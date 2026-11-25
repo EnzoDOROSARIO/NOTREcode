@@ -1,0 +1,273 @@
+#!/usr/bin/env node
+import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import { Host } from '@maocode/host'
+import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Catalog, type CatalogData, type CatalogEntry, CatalogInvalid } from './catalog.ts'
+import { collectInstallation } from './collect.ts'
+import { ReferencePages } from './reference.ts'
+import { Site } from './site.ts'
+import { type PathKind, type SitePage, Starlight } from './starlight.ts'
+
+const usage = `pnpm run docs:build   regenerate docs/reference/ from the registry, then build the Starlight site into docs/site/dist/
+pnpm run docs:check   fail when docs/reference/ is stale, a built-in has no catalog page or a page links to a missing file (CI)
+  --reference-dir <d>   compare against <d> instead of docs/reference (tests)`
+
+class DocsFailed extends Schema.TaggedError<DocsFailed>()('DocsFailed', { message: Schema.String, hint: Schema.String }) {}
+
+/** Every hand-written and README page: Start, Guides, Reference, and each package, plugin and app README. */
+const sourcePages = (options: { readonly repo: string; readonly reference: ReadonlyArray<readonly [string, string]> }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const read = (relative: string) => fs.readFileString(path.join(options.repo, relative))
+    const readmes = (directory: string, label: string) =>
+      Effect.gen(function* () {
+        const names = (yield* fs.readDirectory(path.join(options.repo, directory))).sort()
+        const pages = yield* Effect.forEach(names, name =>
+          Effect.map(Effect.option(read(`${directory}/${name}/README.md`)), (text): ReadonlyArray<SitePage> =>
+            text._tag === 'None' ? [] : [{ route: `${label}/${name}`, title: name, source: `${directory}/${name}/README.md`, markdown: text.value }],
+          ),
+        )
+        return pages.flat()
+      })
+    const guideDirectory = path.join(options.repo, 'docs', 'guide')
+    const guideFiles = new Map<string, string>()
+    const guideRaw = yield* read('docs/guide/plugin-author.md')
+    for (const match of guideRaw.matchAll(/<!-- include: ([^\s]+) -->/gu)) {
+      const file = match[1] ?? ''
+      guideFiles.set(file, yield* fs.readFileString(path.join(guideDirectory, file)))
+    }
+    const titles = new Map<string, readonly [string, number]>([
+      ['operations.md', ['Operations', 1]],
+      ['commands.md', ['Commands', 2]],
+      ['config.md', ['Configuration', 3]],
+    ])
+    const start: ReadonlyArray<SitePage> = [
+      { route: '', title: 'Overview', source: 'README.md', markdown: yield* read('README.md') },
+      { route: 'start/principles', title: 'Principles', source: 'PRINCIPLES.md', markdown: yield* read('PRINCIPLES.md'), order: 1 },
+      { route: 'start/golden-rules', title: 'Golden rules', source: 'AGENTS.md', markdown: Site.goldenRules(yield* read('AGENTS.md')), order: 2 },
+      {
+        route: 'guides/what-you-can-do',
+        title: 'What you can do',
+        source: 'docs/guide/what-you-can-do.md',
+        markdown: yield* read('docs/guide/what-you-can-do.md'),
+        order: 0,
+      },
+      {
+        route: 'guides/plugin-author',
+        title: 'Write a plugin',
+        source: 'docs/guide/plugin-author.md',
+        markdown: Site.expandIncludes(guideRaw, file => guideFiles.get(file)),
+        order: 1,
+      },
+      { route: 'guides/docs', title: 'About these docs', source: 'docs/README.md', markdown: yield* read('docs/README.md'), order: 2 },
+      ...options.reference.flatMap(([file, markdown]): ReadonlyArray<SitePage> => {
+        const known = titles.get(file)
+        if (known === undefined) return []
+        return [{ route: `reference/${file.replace(/\.md$/u, '')}`, title: known[0], source: `docs/reference/${file}`, markdown, order: known[1] }]
+      }),
+    ]
+    return [...start, ...(yield* readmes('packages', 'packages')), ...(yield* readmes('plugins', 'plugins')), ...(yield* readmes('apps', 'apps'))]
+  })
+
+/** `docs/catalog/<id>.md` for every file there, parsed; a malformed one fails with its fix. */
+const readEntries = (repo: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const directory = path.join(repo, 'docs', 'catalog')
+    const files = (yield* fs.readDirectory(directory)).filter(file => file.endsWith('.md') && file !== 'README.md').sort()
+    return yield* Effect.forEach(files, file =>
+      Effect.flatMap(fs.readFileString(path.join(directory, file)), text => {
+        const entry = Catalog.parseEntry({ id: file.replace(/\.md$/u, ''), text })
+        return entry instanceof CatalogInvalid ? Effect.fail(entry) : Effect.succeed(entry)
+      }),
+    )
+  })
+
+/** The catalog pages: the front page and one per built-in, with its recordings read from disk. */
+const catalogPages = (options: { readonly repo: string; readonly catalog: CatalogData; readonly entries: ReadonlyArray<CatalogEntry> }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const entries = new Map(options.entries.map(entry => [entry.id, entry] as const))
+    const pages = yield* Effect.forEach(options.catalog.plugins, plugin =>
+      Effect.gen(function* () {
+        const entry = entries.get(plugin.id)
+        if (entry === undefined) return []
+        const recordings = yield* Effect.forEach(entry.recordings, file =>
+          Effect.map(fs.readFileString(path.join(options.repo, file)), text => [file, text] as const),
+        )
+        const page: SitePage = {
+          route: `catalog/${plugin.id}`,
+          title: plugin.id,
+          source: `docs/catalog/${plugin.id}.md`,
+          markdown: Catalog.page({ plugin, entry, recordings }),
+        }
+        return [plugin.enabledByDefault ? page : { ...page, badge: { text: 'off', variant: 'caution' as const } }]
+      }),
+    )
+    const index: SitePage = {
+      route: 'catalog',
+      title: 'Plugin catalog',
+      source: 'docs/catalog/README.md',
+      markdown: Catalog.indexPage({ catalog: options.catalog, entries }),
+      order: 0,
+      label: 'All plugins',
+    }
+    return [index, ...pages.flat()]
+  })
+
+/** What the profile builder page imports: the catalog plus each entry's pitch and key-setting explanations. */
+const builderData = (catalog: CatalogData, entries: ReadonlyArray<CatalogEntry>) =>
+  `${JSON.stringify(
+    {
+      catalog,
+      entries: Object.fromEntries(
+        entries.map(entry => [
+          entry.id,
+          { pitch: (entry.body.split('\n\n')[0] ?? '').replace(/\n/gu, ' '), keySettings: Object.fromEntries(entry.keySettings) },
+        ]),
+      ),
+    },
+    null,
+    2,
+  )}\n`
+
+/** `astro build` in docs/site with the absolute node binary (a PATH lookup can stall under Nix shims). */
+const astroBuild = (site: string) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const host = yield* Host
+      const path = yield* Path.Path
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const handle = yield* spawner.spawn(
+        ChildProcess.make(host.execPath, [path.join(site, '..', 'node_modules', 'astro', 'bin', 'astro.mjs'), 'build'], {
+          cwd: site,
+          stdin: 'ignore',
+          env: { ASTRO_TELEMETRY_DISABLED: '1' },
+        }),
+      )
+      const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
+        concurrency: 2,
+      })
+      const code = yield* handle.exitCode
+      if (code !== 0)
+        return yield* new DocsFailed({
+          message: `astro build exited ${code}:\n${`${stdout}\n${stderr}`.trim().split('\n').slice(-40).join('\n')}`,
+          hint: 'Fix the page or link it names (generated pages come from the source shown in their editUrl), then run pnpm run docs:build again.',
+        })
+      return stdout
+    }),
+  ).pipe(Effect.withSpan('docs astro build'))
+
+/** Replace a generated directory with these files. */
+const writeTree = (options: { readonly root: string; readonly files: ReadonlyArray<readonly [string, string | Uint8Array]> }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.remove(options.root, { recursive: true }).pipe(Effect.ignore)
+    yield* Effect.forEach(
+      options.files,
+      ([file, content]) =>
+        Effect.andThen(
+          fs.makeDirectory(path.dirname(path.join(options.root, file)), { recursive: true }),
+          typeof content === 'string' ? fs.writeFileString(path.join(options.root, file), content) : fs.writeFile(path.join(options.root, file), content),
+        ),
+      { concurrency: 16, discard: true },
+    )
+  })
+
+const parseArguments = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const [mode, ...rest] = args
+    if (mode !== 'build' && mode !== 'check') return yield* new DocsFailed({ message: `unknown mode ${mode ?? '(none)'}`, hint: usage })
+    if (rest.length === 0) return { mode, referenceDirectory: undefined }
+    if (rest[0] === '--reference-dir' && rest[1] !== undefined && rest.length === 2) return { mode, referenceDirectory: rest[1] }
+    return yield* new DocsFailed({ message: `unknown arguments ${rest.join(' ')}`, hint: usage })
+  })
+
+/** Build the site (and refresh the reference) or check that the committed reference, the catalog and every link are current. */
+export const runDocs = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const options = yield* parseArguments(args)
+    const repo = path.resolve(yield* path.fromFileUrl(new URL('../..', import.meta.url)))
+    const [installation, entries] = yield* Effect.all([collectInstallation(repo), readEntries(repo)], {
+      concurrency: 'unbounded',
+    })
+    const { registry, catalog: catalogRegistry } = installation
+    const catalog = Catalog.data({ registry, catalog: catalogRegistry })
+    const reference = [...ReferencePages.all(registry), ['catalog.json', Catalog.json(catalog)] as const]
+    const referenceDirectory = options.referenceDirectory ?? path.join(repo, 'docs', 'reference')
+    const stale = yield* Effect.filter(reference, ([file, text]) =>
+      Effect.map(fs.readFileString(path.join(referenceDirectory, file)).pipe(Effect.orElseSucceed(() => '')), current => current !== text),
+    )
+
+    const pages = [...(yield* sourcePages({ repo, reference })), ...(yield* catalogPages({ repo, catalog, entries }))]
+    const schemas = ReferencePages.schemaFiles(registry)
+    const served = new Map(schemas.map(([file]) => [`docs/reference/schemas/${file}`, `/reference/schemas/${file}`] as const))
+    // Two passes: learn every repository path the pages and entries mention, stat each once, then generate for real.
+    const mentioned = new Set(entries.flatMap(entry => [entry.readme, ...entry.screenshots, ...entry.recordings]))
+    Starlight.generate({
+      pages,
+      served,
+      kind: relative => {
+        mentioned.add(relative)
+        return 'file'
+      },
+    })
+    const kinds = new Map<string, PathKind>()
+    yield* Effect.forEach(
+      [...mentioned],
+      relative =>
+        Effect.map(Effect.option(fs.stat(path.join(repo, relative))), info =>
+          kinds.set(relative, info._tag === 'None' ? undefined : info.value.type === 'Directory' ? 'directory' : 'file'),
+        ),
+      { concurrency: 32, discard: true },
+    )
+    const generated = Starlight.generate({ pages, served, kind: relative => kinds.get(relative) })
+    const catalogProblems = Catalog.validate({ catalog, entries, exists: file => kinds.get(file) !== undefined })
+
+    const linkProblems = generated.missing.map(link => `/${link.page} links to ${link.target}, which does not exist (fix the link in its source)`)
+    if (catalogProblems.length > 0 || linkProblems.length > 0)
+      return yield* new DocsFailed({
+        message: [...catalogProblems, ...linkProblems].join('\n'),
+        hint: 'Every built-in needs docs/catalog/<id>.md and every link a target; fix the files named above, then rerun.',
+      })
+
+    if (options.mode === 'check') {
+      if (stale.length > 0)
+        return yield* new DocsFailed({
+          message: `stale: ${stale.map(([file]) => `docs/reference/${file}`).join(', ')}`,
+          hint: 'Run pnpm run docs:build and commit docs/reference/; the registry (operations, exposure, commands, settings or built-ins) changed since.',
+        })
+      return yield* Console.log(
+        `docs are current: ${reference.length} reference files, ${catalog.plugins.length} catalog pages, ${generated.pages.length} pages render`,
+      )
+    }
+
+    yield* fs.makeDirectory(referenceDirectory, { recursive: true })
+    yield* Effect.forEach(stale, ([file, text]) => fs.writeFileString(path.join(referenceDirectory, file), text), { discard: true })
+    const site = path.join(repo, 'docs', 'site')
+    yield* writeTree({ root: path.join(site, 'src', 'content', 'docs'), files: generated.pages })
+    yield* writeTree({ root: path.join(site, 'src', 'generated'), files: [['builder-data.json', builderData(catalog, entries)]] })
+    const media = yield* Effect.forEach(generated.media, ([from, to]) => Effect.map(fs.readFile(path.join(repo, from)), bytes => [to, bytes] as const), {
+      concurrency: 16,
+    })
+    yield* writeTree({ root: path.join(site, 'public', 'media'), files: media })
+    yield* writeTree({ root: path.join(site, 'public', 'reference'), files: schemas.map(([file, text]) => [`schemas/${file}`, text] as const) })
+    yield* astroBuild(site)
+    yield* Console.log(
+      `built docs/site/dist: ${generated.pages.length} pages (${catalog.plugins.length} catalog pages, ${media.length} images); docs/reference: ${stale.length === 0 ? 'unchanged' : `updated ${stale.map(([file]) => file).join(', ')}`}`,
+    )
+  }).pipe(Effect.catchTag('DocsFailed', error => Console.error(`${error.message}\n${error.hint}`).pipe(Effect.andThen(Effect.fail(error)))))
+
+const program = Effect.gen(function* () {
+  const args = (yield* (yield* Stdio.Stdio).args).filter(arg => arg !== '--')
+  return yield* runDocs(args)
+}).pipe(Effect.catchTag('CatalogInvalid', error => Console.error(`${error.message}\n${error.hint}`).pipe(Effect.andThen(Effect.fail(error)))))
+
+if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

@@ -1,0 +1,283 @@
+$ mao --json setup --yes
+  · sessions/session-sources: left for you (mao sessions enable claude && mao sessions index)
+  · sessions/import-recent: left for you (mao sessions index && mao sessions import <id>)
+  ✓ Adopt logins: claude-default, codex-default, opencode-default
+  ✓ Use profile: minimal
+  · config/own-profile: left for you (mao profiles create <name> --from-current && mao profiles use <name>)
+  ✓ Use this model: offline/default
+  ✓ Set approvals: ask
+  · harness/model-account: left for you (mao plugins configure models '{"accounts":[{"id":"anthropic","provider":"anthropic","apiKey":"secret:ANTHROPIC_KEY"}]}')
+  ✓ Create thread: "First thread" (f87cc384-0539-4a03-8a9e-2d67106e9d97)
+{
+  "outcomes": [
+    {
+      "step": "sessions/session-sources",
+      "outcome": "left",
+      "message": "sessions/session-sources: left for you (mao sessions enable claude && mao sessions index)"
+    },
+    {
+      "step": "sessions/import-recent",
+      "outcome": "left",
+      "message": "sessions/import-recent: left for you (mao sessions index && mao sessions import <id>)"
+    },
+    {
+      "step": "ai-accounts/adopt-logins",
+      "outcome": "done",
+      "message": "Adopt logins: claude-default, codex-default, opencode-default"
+    },
+    {
+      "step": "config/profile",
+      "outcome": "done",
+      "message": "Use profile: minimal"
+    },
+    {
+      "step": "config/own-profile",
+      "outcome": "left",
+      "message": "config/own-profile: left for you (mao profiles create <name> --from-current && mao profiles use <name>)"
+    },
+    {
+      "step": "harness/default-model",
+      "outcome": "done",
+      "message": "Use this model: offline/default"
+    },
+    {
+      "step": "harness/approvals",
+      "outcome": "done",
+      "message": "Set approvals: ask"
+    },
+    {
+      "step": "harness/model-account",
+      "outcome": "left",
+      "message": "harness/model-account: left for you (mao plugins configure models '{\"accounts\":[{\"id\":\"anthropic\",\"provider\":\"anthropic\",\"apiKey\":\"secret:ANTHROPIC_KEY\"}]}')"
+    },
+    {
+      "step": "harness/first-thread",
+      "outcome": "done",
+      "message": "Create thread: \"First thread\" (f87cc384-0539-4a03-8a9e-2d67106e9d97)"
+    }
+  ],
+  "report": {
+    "complete": true,
+    "steps": [
+      {
+        "plugin": "harness",
+        "id": "trust",
+        "title": "Trust this project",
+        "optional": false,
+        "unattended": "run",
+        "command": "mao trust",
+        "action": null,
+        "status": "done",
+        "hint": "Trust the project so its .maocode/ config and plugins load; you see what would load first."
+      },
+      {
+        "plugin": "sessions",
+        "id": "session-sources",
+        "title": "Choose which agent sessions to search",
+        "optional": true,
+        "unattended": "leave",
+        "command": "mao sessions enable claude && mao sessions index",
+        "action": {
+          "operation": "sessions.enable",
+          "input": {
+            "source": "{{source}}",
+            "enabled": true
+          },
+          "label": "Enable source",
+          "prompts": [
+            {
+              "key": "source",
+              "label": "Source",
+              "default": "claude",
+              "choices": [
+                "claude",
+                "codex",
+                "opencode",
+                "pi"
+              ]
+            }
+          ]
+        },
+        "status": "todo",
+        "hint": "Enable a source to index that tool's local session files (read only, never sent anywhere), then index them."
+      },
+      {
+        "plugin": "sessions",
+        "id": "import-recent",
+        "title": "Import your most recent sessions",
+        "optional": true,
+        "unattended": "leave",
+        "command": "mao sessions index && mao sessions import <id>",
+        "action": {
+          "operation": "sessions.importRecent",
+          "input": {
+            "limit": 3
+          },
+          "label": "Import 3 sessions",
+          "prompts": []
+        },
+        "status": "todo",
+        "hint": "Index the enabled sources and import the three most recent sessions as maocode threads, to pick up where you left off."
+      },
+      {
+        "plugin": "ai-accounts",
+        "id": "adopt-logins",
+        "title": "Use the CLI logins already on this machine",
+        "optional": true,
+        "unattended": "run",
+        "command": "mao accounts adopt",
+        "action": null,
+        "status": "done",
+        "hint": "Claude Code, Codex, OpenCode or Copilot CLI profiles were found: adopt them as accounts. maocode runs the official CLI on its own profile and never reads its tokens."
+      },
+      {
+        "plugin": "ai-accounts",
+        "id": "agent-runtimes",
+        "title": "Turn on the runtime of your signed-in subscription",
+        "optional": true,
+        "unattended": "run",
+        "command": "mao plugins enable agent-runtimes",
+        "action": null,
+        "status": "done",
+        "hint": "A signed-in Claude Code or Codex login runs turns only through its official CLI, as the `claude-code` or `codex` agent: turn on their runtimes."
+      },
+      {
+        "plugin": "config",
+        "id": "profile",
+        "title": "Pick a profile",
+        "optional": true,
+        "unattended": "run",
+        "command": "mao profiles use <name>",
+        "action": null,
+        "status": "done",
+        "hint": "minimal keeps the defaults; full turns on every first-party plugin that makes sense for one person; a project may carry its collaborators’ own."
+      },
+      {
+        "plugin": "config",
+        "id": "own-profile",
+        "title": "Make your own profile",
+        "optional": true,
+        "unattended": "leave",
+        "command": "mao profiles create <name> --from-current && mao profiles use <name>",
+        "action": {
+          "operation": "profiles.create",
+          "input": {
+            "name": "{{name}}",
+            "fromCurrent": true
+          },
+          "label": "Create profile",
+          "prompts": [
+            {
+              "key": "name",
+              "label": "Profile name (lower-case, e.g. your first name)",
+              "default": null,
+              "choices": []
+            }
+          ]
+        },
+        "status": "todo",
+        "hint": "Save what you set up as a profile with your name, in the project so collaborators can add theirs next to it."
+      },
+      {
+        "plugin": "harness",
+        "id": "default-model",
+        "title": "Pick a default model",
+        "optional": false,
+        "unattended": "run",
+        "command": "mao config set agent-loop.defaultModel <provider/model>",
+        "action": null,
+        "status": "done",
+        "hint": "The cheapest available model is offered first; with no account the offline fallback answers until you add one."
+      },
+      {
+        "plugin": "harness",
+        "id": "subscription-agent",
+        "title": "Run turns on your subscription",
+        "optional": true,
+        "unattended": "run",
+        "command": "mao config set agent-loop.defaultAgent <codex|claude-code>",
+        "action": null,
+        "status": "done",
+        "hint": "A signed-in subscription (Codex, Claude Code) runs turns through its official CLI at no cost per call: make its agent the default."
+      },
+      {
+        "plugin": "harness",
+        "id": "approvals",
+        "title": "Choose what agents may do unasked",
+        "optional": false,
+        "unattended": "run",
+        "command": "mao config set approvals.mode ask",
+        "action": null,
+        "status": "done",
+        "hint": "ask: every change asks; auto-edit: file edits run, commands ask; full-access: nothing asks. A thread or project can tighten it later."
+      },
+      {
+        "plugin": "harness",
+        "id": "network-sandbox",
+        "title": "Network for isolated plugins",
+        "optional": false,
+        "unattended": "leave",
+        "command": "mao plugins enable <id> --grant net",
+        "action": null,
+        "status": "done",
+        "hint": "No network sandbox here (sandbox-exec on macOS, unshare on Linux): installed plugins not granted `net` are refused. Grant one plugin the network, or allow them all to run unenforced."
+      },
+      {
+        "plugin": "harness",
+        "id": "model-account",
+        "title": "Add an API-key model account",
+        "optional": true,
+        "unattended": "leave",
+        "command": "mao plugins configure models '{\"accounts\":[{\"id\":\"anthropic\",\"provider\":\"anthropic\",\"apiKey\":\"secret:ANTHROPIC_KEY\"}]}'",
+        "action": {
+          "operation": "plugins.configure",
+          "input": {
+            "id": "models",
+            "config": {
+              "accounts": [
+                {
+                  "id": "{{provider}}",
+                  "provider": "{{provider}}",
+                  "apiKey": "secret:{{secret}}"
+                }
+              ]
+            }
+          },
+          "label": "Add account",
+          "prompts": [
+            {
+              "key": "provider",
+              "label": "Provider",
+              "default": "anthropic",
+              "choices": [
+                "anthropic",
+                "openai",
+                "deepseek",
+                "openrouter"
+              ]
+            },
+            {
+              "key": "secret",
+              "label": "Secret alias (the key is read from MAOCODE_SECRET_<alias>)",
+              "default": "ANTHROPIC_KEY",
+              "choices": []
+            }
+          ]
+        },
+        "status": "todo",
+        "hint": "Add an account for a model provider; its API key stays an environment variable (MAOCODE_SECRET_<ALIAS>), referenced as secret:<ALIAS>."
+      },
+      {
+        "plugin": "harness",
+        "id": "first-thread",
+        "title": "Start a first thread",
+        "optional": true,
+        "unattended": "run",
+        "command": "mao chat new \"What does this project do?\"",
+        "action": null,
+        "status": "done",
+        "hint": "Start a thread: ask the agent something about this project."
+      }
+    ]
+  }
+}

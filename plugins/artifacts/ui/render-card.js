@@ -1,0 +1,111 @@
+// HTML and Mermaid cards in the conversation (timeline.card:artifacts.put), reimplementing @dshfiles/html-render's
+// sandboxed page card and @dshfiles/mermaid-diagrams' lazily loaded renderer (MIT, React) as a Foldkit module. An agent
+// shows a page or a diagram by storing it with artifacts.put (`text` + `mediaType: "text/html"` or
+// `"text/vnd.mermaid"`); the card under that tool row draws it in a sandboxed frame: an opaque origin that cannot reach
+// the page, the kernel or the user's cookies. HTML gets no network at all; a diagram may load only the pinned Mermaid
+// build, and shows its source until (or unless) that loads. Any other artifact draws nothing here.
+export default api => {
+  const { Schema, Effect } = api
+  const mermaidModule = 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs'
+  const Stored = Schema.Struct({ id: Schema.String, mediaType: Schema.String, name: Schema.NullOr(Schema.String) })
+  const decodeStored = Schema.decodeUnknownOption(Stored)
+  const Page = Schema.Struct({ messages: Schema.Array(Schema.Struct({ parts: Schema.Array(Schema.Unknown) })) })
+  const decodePage = Schema.decodeUnknownOption(Page)
+  const ResultPart = Schema.Struct({ _tag: Schema.Literal('ToolResult'), callId: Schema.String, output: Schema.Unknown, isError: Schema.Boolean })
+  const decodeResultPart = Schema.decodeUnknownOption(ResultPart)
+  const Read = Schema.Struct({ text: Schema.NullOr(Schema.String), truncated: Schema.Boolean })
+  const decodeRead = Schema.decodeUnknownOption(Read)
+  const Kind = Schema.Literals(['html', 'mermaid'])
+  const Card = Schema.Struct({ kind: Kind, title: Schema.String, source: Schema.String, truncated: Schema.Boolean })
+  const State = Schema.Struct({ card: Schema.NullOr(Card), error: Schema.NullOr(Schema.String) })
+  const Input = Schema.Struct({ threadId: Schema.String, callId: Schema.String })
+  const Message = api.defineMessageUnion({ Loaded: { card: Schema.NullOr(Card) }, Failed: { error: Schema.String } })
+
+  const kindOf = stored => {
+    const type = stored.mediaType.split(';')[0].trim().toLowerCase()
+    const name = (stored.name ?? '').toLowerCase()
+    if (type === 'text/html' || name.endsWith('.html')) return 'html'
+    if (type === 'text/vnd.mermaid' || name.endsWith('.mmd') || name.endsWith('.mermaid')) return 'mermaid'
+    return null
+  }
+
+  const storedFor = (threadId, callId) =>
+    Effect.map(api.invoke('messages.list', { thread: threadId, order: 'desc', limit: 200 }), output => {
+      const page = decodePage(output)
+      if (page._tag === 'None') return null
+      for (const message of page.value.messages)
+        for (const part of message.parts) {
+          const result = decodeResultPart(part)
+          if (result._tag === 'Some' && result.value.callId === callId && !result.value.isError) {
+            const stored = decodeStored(result.value.output)
+            return stored._tag === 'Some' ? stored.value : null
+          }
+        }
+      return null
+    })
+
+  const Load = api.Command.define('ArtifactCardLoad', {
+    args: { threadId: Schema.String, callId: Schema.String },
+    messages: [Message.Loaded, Message.Failed],
+    execute: ({ threadId, callId }) =>
+      Effect.gen(function* () {
+        const stored = yield* storedFor(threadId, callId)
+        const kind = stored === null ? null : kindOf(stored)
+        if (stored === null || kind === null) return Message.Loaded({ card: null })
+        const read = decodeRead(yield* api.invoke('artifacts.get', { id: stored.id, include: 'text', maxChars: 200_000 }))
+        if (read._tag === 'None' || read.value.text === null) return Message.Loaded({ card: null })
+        return Message.Loaded({
+          card: { kind, title: stored.name ?? (kind === 'html' ? 'Page' : 'Diagram'), source: read.value.text, truncated: read.value.truncated },
+        })
+      }).pipe(
+        Effect.catch(error => Effect.succeed(Message.Failed({ error: `${error?.message ?? 'The card could not be read'}. Reload the thread to retry.` }))),
+      ),
+  })
+
+  const escape = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  const htmlDocument = source =>
+    `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:">${source}`
+  const mermaidDocument = source =>
+    `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; img-src data:; font-src data:">` +
+    `<style>body{margin:0;font:14px system-ui;display:flex;justify-content:center}pre{white-space:pre-wrap;color:#555}</style>` +
+    `<pre class="mermaid">${escape(source)}</pre>` +
+    `<script type="module">import m from '${mermaidModule}';m.initialize({startOnLoad:false,securityLevel:'strict'});await m.run({querySelector:'.mermaid'})</script>`
+
+  const view = api.defineView((state, _input, h) => {
+    const card = state.card
+    if (card === null)
+      return state.error === null
+        ? h.span([h.DataAttribute('artifact-card', 'none')], [])
+        : h.p([h.Role('alert'), h.DataAttribute('artifact-card', 'failed')], [state.error])
+    return h.figure(
+      [
+        h.DataAttribute('artifact-card', card.kind),
+        h.Style({ margin: '4px 0 8px', border: '1px solid var(--mao-color-border)', borderRadius: '8px', overflow: 'hidden' }),
+      ],
+      [
+        h.iframe(
+          [
+            h.Title(card.title),
+            h.Sandbox('allow-scripts'),
+            h.Srcdoc(card.kind === 'html' ? htmlDocument(card.source) : mermaidDocument(card.source)),
+            h.Style({ display: 'block', width: '100%', height: card.kind === 'html' ? '360px' : '320px', border: 'none', background: 'white' }),
+          ],
+          [],
+        ),
+        h.figcaption(
+          [h.Style({ padding: '4px 8px', fontSize: '12px', color: 'var(--mao-color-fg-muted)' })],
+          [`${card.title}${card.truncated ? ' (shortened to 200 000 characters)' : ''}`],
+        ),
+      ],
+    )
+  })
+
+  return api.hosted({
+    State,
+    Message,
+    Input,
+    init: input => [{ card: null, error: null }, [Load({ threadId: input.threadId, callId: input.callId })]],
+    update: (state, message) => (message._tag === 'Loaded' ? { model: { card: message.card, error: null } } : { model: { ...state, error: message.error } }),
+    render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
+  })
+}

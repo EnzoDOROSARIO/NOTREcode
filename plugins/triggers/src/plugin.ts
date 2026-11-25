@@ -1,4 +1,4 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelShape } from '@maocode/kernel'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelShape, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { threadsGet } from '@maocode/threads/contracts'
@@ -30,6 +30,7 @@ import {
   type WebhookResult,
   wakeMe,
 } from './contracts.ts'
+import { triggerExposures } from './exposures.ts'
 import { defaultMaxDepth, makePipeline } from './pipeline.ts'
 import { triggerSource } from './source.ts'
 import { commandSources } from './sources/commands.ts'
@@ -606,23 +607,9 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         ...[
           exposeTools({
             name: 'triggers',
-            entries: [
-              ...[
-                triggersList,
-                triggersGet,
-                triggersHistory,
-                triggersSources,
-                triggersCreate,
-                triggersUpdate,
-                triggersEnable,
-                triggersDisable,
-                triggersFire,
-                wakeMe,
-              ].map(operation => ({ _tag: 'Tool' as const, operation: operation.id })),
-              { _tag: 'Tool' as const, operation: triggersRemove.id, destructive: true },
-            ],
+            entries: triggerExposures,
           }),
-        ].map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })),
+        ].map(whenLoaded),
       ]
     }),
   })

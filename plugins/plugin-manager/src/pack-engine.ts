@@ -859,7 +859,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       if (current === undefined) return { outcome: 'kept' as const, reason: 'already removed' }
       if (current.revision !== applied.value.revision)
         return { outcome: 'kept' as const, reason: 'edited since the pack saved it; remove it by hand (mao prompts) if it should go' }
-      yield* call(promptsRemove, { id: applied.value.id, expectedRevision: current.revision })
+      yield* call(promptsRemove, { id: applied.value.id, expectedRevision: current.revision, confirm: true })
       return { outcome: 'removed' as const, reason: null }
     })
 
@@ -899,7 +899,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         }
         case 'mcp': {
           if (item.previous === null) {
-            yield* call(mcpServersRemove, { name: item.id })
+            yield* call(mcpServersRemove, { name: item.id, confirm: true })
             return { outcome: 'removed' as const, reason: null }
           }
           const server = yield* Schema.decodeUnknownEffect(mcpServersAdd.input)({ server: item.previous, replace: true }).pipe(

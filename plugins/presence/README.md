@@ -1,0 +1,76 @@
+# @maocode/presence
+
+Who is watching a thread now: people in the web app or a terminal, paired devices, peers on another installation and the agent runs holding the thread. The thread header shows "3 watching" with each watcher's initials; `mao presence list <thread>` prints the same list. Closes VISION §6.6 ("there is no presence UI yet").
+
+## Operations
+
+| Operation          | Kind         | CLI (generated)                                                                         | What it does                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------ | ------------ | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `presence.watch`   | mutation     | `mao presence watch <thread> [--via web\|cli\|…] [--session s] [--name n] [--run-id r]` | Heartbeat: renews the caller's lease on the thread for `ttlMillis` and returns the current view, `joined` and `self`. The caller is the authenticated participant, never a field.                                                                                                                                                                                      |
+| `presence.list`    | query        | `mao presence list <thread>`                                                            | The one public presence answer: `attended` / `unattended` (a person, not stale, watches) and the watchers by `source`: `lease` (heartbeats, every process and peer), `subscription` (this process's open `messages.watch`, threads plugin) and `run` (active agent runs), with kind, `via`, since, heartbeat age and `stale`. Expired leases are left out and deleted. |
+| `presence.leave`   | mutation     | `mao presence leave <thread> [--session s]`                                             | Drops the caller's lease now instead of waiting for it to expire.                                                                                                                                                                                                                                                                                                      |
+| `presence.changed` | subscription | — (Internal: tools are unary)                                                           | The view first, then a new view when someone joins, leaves or expires. A renewal sends nothing. Ends with `PresenceDenied` when the caller loses read access.                                                                                                                                                                                                          |
+
+One `exposeTools` declaration gives `watch`, `list` and `leave` as agent tools, MCP tools, generated `mao presence …` commands and palette actions. The thread defaults to the caller's scope, so an agent calls `presence_watch { runId }` without naming its thread. Recorded session against a real `mao` on a temp home: [artifacts/presence-session.txt](artifacts/presence-session.txt).
+
+`presence.get` (threads plugin) is no longer exposed (one public answer): it is the process-local subset (open `messages.watch` subscriptions) the inbox reads, and `presence.list` merges it. The merge asks `presence.get` only when the access check found the threads plugin loaded (`threads.get` answered), so without threads there is no extra call. A subscriber that also heartbeats is listed once, by its lease.
+
+## Participants
+
+| Kind      | Who                                                                                                                                                                                                                                                                       |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `human`   | A person: the local participant or a server-token participant (`via` says web, cli, tui, mcp).                                                                                                                                                                            |
+| `device`  | A paired relay device (participant id `did:…`, no installation).                                                                                                                                                                                                          |
+| `peer`    | A caller from another installation (the kernel's `participant.installation` is set): federation over the bus.                                                                                                                                                             |
+| `agent`   | An agent participant that heartbeats (with its `runId`), **and** every run of the thread in `running`, `waitingApproval` or `waiting`, read from `runs.list` at read time (`source: 'run'`, participant `run:<id>`, no write). A run that also heartbeats is listed once. |
+| `service` | Any other participant kind (bot, webhook, automation, …).                                                                                                                                                                                                                 |
+
+## Privacy
+
+Presence follows the thread's read right without depending on the members plugin: every presence call first asks `threads.get` **as the caller**. The members guards, when loaded, refuse it on a private thread the caller cannot read, and presence answers `PresenceDenied` with a recovery hint (`mao threads share <thread> --with <you>`). Only a refusal denies: with no members plugin, no threads plugin, or a thread this installation does not hold (a peer's), presence is open like the thread itself. A refused heartbeat writes nothing.
+
+## Cost: nothing while nobody looks
+
+1. Setup does no I/O and starts no fiber or timer: it decodes the config and resolves the events bus. The `presence_leases` table is created by the first presence call.
+2. A heartbeat is one upsert of one row (`thread, participant, session` primary key) plus a delete of that thread's expired rows; a renewal publishes nothing, only a join, a leave or an expiry publishes a `presence.changes` bus notice (thread id only).
+3. Expiry is lazy: reads filter on `expires_at` and delete what they skip; a heartbeat also sweeps every thread's expired rows at most once per `sweepEveryMillis`. No timer per thread, no timer at all.
+4. No span per heartbeat; one `presence sweep` span per sweep with the thread count.
+5. The web chip heartbeats only while the thread header is on screen and the tab is visible. Hiding the tab (`visibilitychange`) or unloading the page (`pagehide`) calls `presence.leave` and stops heartbeating; showing it again watches at once. A heartbeat that lands after the hide leaves again. Closing the thread stops the heartbeats; the lease expires on its own.
+
+## Decision: on by default
+
+On by default (`mao plugins disable presence` turns it off). The entry cost is one lazily imported module and three exposed tools, which the progressive tool surface defers past its threshold; no table, row, fiber or timer exists until someone opens a thread or calls a presence tool (proven by the "costs nothing while nobody watches" test). Off by default would leave the header chip dark for everyone, which defeats the feature.
+
+## Configuration (`plugins.builtin.presence.config`)
+
+| Key                | Default | Meaning                                                                    |
+| ------------------ | ------- | -------------------------------------------------------------------------- |
+| `ttlMillis`        | `30000` | How long one heartbeat keeps a watcher listed.                             |
+| `staleAfterMillis` | `15000` | Not seen for this long: still listed, marked `stale` (dimmed in the chip). |
+| `heartbeatMillis`  | `10000` | The interval clients are told to heartbeat at (in every answer).           |
+| `sweepEveryMillis` | `60000` | How often a heartbeat may also clear other threads' expired leases.        |
+| `includeRuns`      | `true`  | List active agent runs of the thread from `runs.list`.                     |
+| `maxWatchers`      | `50`    | Watchers one answer lists at most; `watching` still counts everyone.       |
+| `panel`            | `true`  | Contribute the "N watching" chip to `thread.header.actions`.               |
+
+## UI: the watching chip
+
+A `SlotItem` in `thread.header.actions` (`contributeUi`), source `ui/watching.js`: a Foldkit module on the plugin UI API, served by `serveUiFolder` through `ui.module`. The slot passes `{ threadId }`; `init` sends `presence.watch { via: 'web', session }` (a random session per chip, so two tabs are two leases of one person), and each answer schedules the next heartbeat after `heartbeatMillis`. Each answer is the whole view, so the chip needs no subscription. Alone on a thread it renders nothing; otherwise up to three initials avatars, `+N`, and "N watching" in a 44 px button whose list names each watcher with kind, channel and "away 20s" when stale. Max 92 vw wide on a phone.
+
+## Tests
+
+`pnpm exec vitest run --project unit plugins/presence` (13): the fold (real threads plugin: an agent-only view is `unattended`, merged sources `lease`/`subscription`, a heartbeating subscriber listed once, closed views leave; no `presence.get` call without `threads.get`); the chip leaving on a real `visibilitychange` event, refusing to heartbeat after hide and watching again on show, against the real plugin; lease appears, second watcher sees two, two tabs count once, renewal keeps `since`, leave; stale then expired-on-read with `TestClock`, the read deletes the row, a rejoin starts a new lease; the coarse sweep runs once per interval; an active run listed as `agent` with its run id, deduplicated against the agent's own heartbeat, `includeRuns: false`; no table or row after boot, thread work and runs, a read writes no row; missing thread hint; private thread with the real members + threads plugins (bob neither lists, heartbeats nor follows; his refused heartbeat leaves no lease); `presence.changed` sends join and leave but not a renewal or another thread; the chip loaded through the real docklayout registry with a fake `presence.watch` answer of 3 shows `watching: 3` and schedules the next heartbeat, a lost connection becomes `Failed` with a recovery step.
+
+Mutation checks run 2026-11-25 (each fails exactly its test): no expiry filter/delete, no `OperationDenied` mapping, table created at setup, no join notice; round 2: subscribers always queried, no subscription merge, hide without leave.
+
+## Open items
+
+1. A members revocation does not publish on `presence.changes`, so a `presence.changed` follower that lost access ends at the next presence change, not at once.
+2. The inbox still reads `presence.get` (per process); it could read `presence.list` to know about watchers in other processes and peers.
+3. Leaving on unload is best effort: the plugin UI API has no `sendBeacon`, so a call cut by the unload leaves the lease to expire after `ttlMillis`.
+4. Chip screenshots (desktop + phone): h-feedback-verify captures them from the running app; none in this package yet.
+
+## Progress
+
+1. 2026-11-25: contracts, lease store, plugin, exposures, chip module, runtime built-in (on by default), 10 tests green.
+2. 2026-11-25 (round 2): `presence.list` folds the threads plugin's `messages.watch` subscribers and answers `attended`/`unattended`; `presence.get` unexposed (runtime `@default` lists `presence.list` in its place, harness exposure Internal); the chip leaves on hide/unload and watches again on show; 13 tests.

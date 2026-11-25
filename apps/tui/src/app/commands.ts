@@ -1,0 +1,237 @@
+import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentProgress } from '@maocode/agent-loop/contracts'
+import { agentContext } from '@maocode/agent-loop/context'
+import { budgetsStatus } from '@maocode/budgets/contracts'
+import { goalsGet } from '@maocode/goals/contracts'
+import { inboxCounts, inboxList, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
+import { toolsList } from '@maocode/mcp/contracts'
+import { RenderFormatterOutput, renderedFromFormatter, renderOutput } from '@maocode/mcp/render'
+import { modelsList } from '@maocode/models/contracts'
+import { reviewsAccept, reviewsList, reviewsReject, reviewsRequestChanges } from '@maocode/reviews/contracts'
+import { runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/runs/contracts'
+import { type Connection, errorHint, OperationDenied, ResolutionError } from '@maocode/sdk/client'
+import { messagesSend, messagesWatch, threadsCreate, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
+import { Cause, Effect, Option, Schema, Stream } from 'effect'
+import { type Command, type Feature, type Msg, type Subscription, TuiModel } from './model.ts'
+
+type Emit = (msg: Msg) => Effect.Effect<void>
+
+const describe = (error: unknown): string => {
+  const tag = Schema.is(Schema.Struct({ _tag: Schema.String }))(error) ? error._tag : 'Error'
+  const message = error instanceof Error && error.message !== '' ? error.message : tag
+  return `${message} → ${errorHint(error)}`
+}
+
+/** A missing plugin (not loaded locally, not exposed remotely) hides the feature; anything else is a banner with the hint. */
+const isMissing = (error: unknown) => error instanceof ResolutionError || (error instanceof OperationDenied && error.by === 'transport')
+
+const failure = (error: unknown, feature: Feature | undefined): Msg =>
+  feature !== undefined && isMissing(error) ? { _tag: 'Unavailable', feature } : { _tag: 'Failed', message: describe(error) }
+
+const featureOf = (command: Command): Feature | undefined => {
+  switch (command._tag) {
+    case 'LoadInbox':
+    case 'LoadInboxItems':
+    case 'MarkRead':
+      return 'inbox'
+    case 'LoadBudget':
+      return 'budgets'
+    case 'LoadContext':
+      return 'context'
+    case 'LoadGoal':
+      return 'goals'
+    case 'LoadReview':
+    case 'DecideReview':
+      return 'reviews'
+    case 'LoadModels':
+      return 'models'
+    case 'LoadAgents':
+      return 'agents'
+    case 'LoadTools':
+      return 'tools'
+    case 'SearchThreads':
+      return 'search'
+    default:
+      return undefined
+  }
+}
+
+const sendAndRun = (
+  connection: Connection,
+  emit: Emit,
+  options: { readonly thread: string; readonly text: string; readonly agent: string | null; readonly model: string | null },
+) =>
+  Effect.gen(function* () {
+    yield* connection.invoke(messagesSend, { thread: options.thread, parts: [{ _tag: 'Text', text: options.text }] })
+    const started = yield* connection.invoke(agentRun, {
+      threadId: options.thread,
+      wait: false,
+      ...(options.agent === null ? {} : { agent: options.agent }),
+      ...(options.model === null ? {} : { model: options.model }),
+    })
+    yield* emit({ _tag: 'RunStarted', thread: options.thread, runId: started.runId })
+  })
+
+const body = (connection: Connection, command: Command, emit: Emit): Effect.Effect<void, unknown> => {
+  switch (command._tag) {
+    case 'Connect':
+      return Effect.flatMap(connection.participant, participant => emit({ _tag: 'Connected', me: participant.id }))
+    case 'SearchThreads':
+      return Effect.flatMap(connection.invoke(threadsSearch, { query: command.query, limit: 20 }), result =>
+        emit({ _tag: 'SearchHits', query: command.query, hits: result.hits }),
+      )
+    case 'CreateThread':
+      return Effect.gen(function* () {
+        const thread = yield* connection.invoke(threadsCreate, { title: command.title })
+        yield* emit({ _tag: 'ThreadCreated', thread })
+        yield* sendAndRun(connection, emit, { thread: thread.id, text: command.text, agent: null, model: null })
+      })
+    case 'SendAndRun':
+      return sendAndRun(connection, emit, command)
+    case 'Steer':
+      return Effect.flatMap(connection.invoke(agentSteer, { runId: command.runId, text: command.text, mode: command.mode }), result =>
+        emit({ _tag: 'Steered', mode: command.mode, runId: result.runId, delivered: result.delivered }),
+      )
+    case 'Interrupt':
+      return Effect.andThen(
+        connection.invoke(agentInterrupt, { runId: command.runId, reason: 'interrupted from the TUI' }),
+        emit({ _tag: 'Notice', text: 'interrupted' }),
+      )
+    case 'Approve':
+      return Effect.asVoid(connection.invoke(runsApprove, { runId: command.runId, approval: command.key }))
+    case 'Reject':
+      return Effect.asVoid(connection.invoke(runsReject, { runId: command.runId, approval: command.key, reason: 'rejected by the operator from the TUI' }))
+    case 'ReadRun':
+      return Effect.flatMap(connection.invoke(runsGet, { runId: command.runId }), run => emit({ _tag: 'RunRead', run }))
+    case 'FindRun':
+      return Effect.flatMap(connection.invoke(runsList, { threadId: command.thread, states: [...TuiModel.activeRunStates], limit: 1 }), runs =>
+        emit({ _tag: 'RunFound', thread: command.thread, run: runs[0] ?? null }),
+      )
+    case 'LoadAgents':
+      return Effect.flatMap(connection.invoke(agentsList, {}), agents => emit({ _tag: 'AgentsLoaded', agents }))
+    case 'LoadModels':
+      return Effect.flatMap(connection.invoke(modelsList, {}), models => emit({ _tag: 'ModelsLoaded', models }))
+    case 'LoadTools':
+      return Effect.flatMap(connection.invoke(toolsList, {}), result => emit({ _tag: 'ToolsLoaded', tools: result.tools }))
+    case 'LoadInbox':
+      return Effect.flatMap(connection.invoke(inboxCounts, {}), counts => emit({ _tag: 'InboxLoaded', counts }))
+    case 'LoadInboxItems':
+      return Effect.flatMap(connection.invoke(inboxList, { status: 'unread', limit: 50 }), result => emit({ _tag: 'InboxItems', items: result.items }))
+    case 'MarkRead':
+      return Effect.asVoid(connection.invoke(inboxMarkRead, { ids: [command.id] }))
+    case 'LoadBudget':
+      return Effect.flatMap(connection.invoke(budgetsStatus, command.thread === null ? {} : { thread: command.thread }), statuses =>
+        emit({ _tag: 'BudgetLoaded', budget: statuses[0] ?? null }),
+      )
+    case 'LoadGoal':
+      return Effect.flatMap(connection.invoke(goalsGet, { threadId: command.thread }), result =>
+        emit({ _tag: 'GoalLoaded', thread: command.thread, goal: result.goal }),
+      )
+    case 'LoadContext':
+      return Effect.flatMap(connection.invoke(agentContext, { threadId: command.thread }), context =>
+        emit({
+          _tag: 'ContextLoaded',
+          thread: command.thread,
+          context: { through: context.through, percent: context.window.percent, mode: context.mode, hitPercent: context.cache?.hitPercent ?? null },
+        }),
+      )
+    case 'LoadReview':
+      return Effect.flatMap(connection.invoke(reviewsList, { threadId: command.thread, status: 'pending', limit: 1 }), reviews =>
+        emit({ _tag: 'ReviewLoaded', thread: command.thread, review: reviews[0] ?? null }),
+      )
+    case 'DecideReview':
+      return command.decision === 'accept'
+        ? Effect.asVoid(connection.invoke(reviewsAccept, { reviewId: command.reviewId }))
+        : command.decision === 'changes'
+          ? Effect.asVoid(connection.invoke(reviewsRequestChanges, { reviewId: command.reviewId }))
+          : Effect.asVoid(connection.invoke(reviewsReject, { reviewId: command.reviewId }))
+    case 'Invoke':
+      return Effect.gen(function* () {
+        const input = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(command.input).pipe(Effect.option)
+        if (input._tag === 'None')
+          return yield* emit({
+            _tag: 'Invoked',
+            operation: command.operation,
+            text: 'The input is not JSON: write an object such as {"thread":"…"}.',
+            isError: true,
+          })
+        const result = yield* connection.invokeEncoded(command.operation, input.value).pipe(Effect.result)
+        if (result._tag === 'Failure') return yield* emit({ _tag: 'Invoked', operation: command.operation, text: describe(result.failure), isError: true })
+        // The exposure's render spec: the same text `mao <group> <verb>` prints; a formatter spec is one more call.
+        const spec = command.render
+        const formatted =
+          spec?._tag === 'Formatter'
+            ? yield* Schema.decodeUnknownEffect(Schema.Json)({ operation: command.operation, input: input.value, output: result.success }).pipe(
+                Effect.flatMap(payload => connection.invokeEncoded(spec.operation, payload)),
+                Effect.flatMap(Schema.decodeUnknownEffect(RenderFormatterOutput)),
+                Effect.map(renderedFromFormatter),
+                Effect.option,
+              )
+            : undefined
+        const rendered =
+          spec === undefined
+            ? undefined
+            : spec._tag === 'Formatter'
+              ? Option.getOrUndefined(formatted ?? Option.none())
+              : renderOutput({ spec, output: result.success, input: input.value })
+        yield* emit({
+          _tag: 'Invoked',
+          operation: command.operation,
+          text: rendered === undefined ? (JSON.stringify(result.success, null, 2) ?? 'null') : rendered.lines.map(line => line.text).join('\n'),
+          isError: false,
+        })
+      })
+  }
+}
+
+/**
+ * Runs one command: the kernel operations it names, answering with messages. Failures become a message too (a banner
+ * with the recovery hint, or a hidden feature when its plugin is missing); a defect (a local boot failure) is reported
+ * the same way, so the UI never dies with the terminal in raw mode.
+ */
+export const runCommand = (connection: Connection, command: Command, emit: Emit): Effect.Effect<void> =>
+  body(connection, command, emit).pipe(
+    Effect.catchCause(cause => {
+      if (Cause.hasInterruptsOnly(cause)) return Effect.void
+      const error = Cause.squash(cause)
+      if (command._tag === 'Connect') return emit({ _tag: 'ConnectFailed', message: describe(error) })
+      return emit(failure(error, featureOf(command)))
+    }),
+    Effect.withSpan('tui command', { attributes: { command: command._tag } }),
+  )
+
+/** The stream behind a subscription, as messages. Ends quietly when its plugin is missing (the feature hides). */
+export const subscriptionStream = (connection: Connection, subscription: Subscription): Stream.Stream<Msg> => {
+  const source: Stream.Stream<Msg, unknown> = (() => {
+    switch (subscription._tag) {
+      case 'Threads':
+        return Stream.map(connection.stream(threadsWatch, {}), (event): Msg => ({ _tag: 'Threads', event }))
+      case 'Messages':
+        return Stream.map(connection.stream(messagesWatch, { thread: subscription.thread }), (event): Msg => ({
+          _tag: 'Messages',
+          thread: subscription.thread,
+          event,
+        }))
+      case 'AgentEvents':
+        return Stream.map(Stream.filter(connection.stream(agentEvents, { threadId: subscription.thread }), isAgentProgress), (event): Msg => ({
+          _tag: 'Agent',
+          thread: subscription.thread,
+          event,
+        }))
+      case 'Run':
+        return Stream.flatMap(connection.stream(runsWatch, { runId: subscription.runId }), (entry): Stream.Stream<Msg> => {
+          if (entry.event._tag !== 'Lifecycle') return Stream.empty
+          const msg: Msg = { _tag: 'RunState', runId: subscription.runId, state: entry.event.state, reason: entry.event.reason }
+          return Stream.make(msg)
+        })
+      case 'Inbox':
+        return Stream.map(connection.stream(inboxWatch, { status: 'unread' }), (): Msg => ({ _tag: 'InboxChanged' }))
+    }
+  })()
+  const feature: Feature | undefined = subscription._tag === 'Inbox' ? 'inbox' : undefined
+  return source.pipe(
+    Stream.catchCause(cause => {
+      if (Cause.hasInterruptsOnly(cause)) return Stream.empty
+      return Stream.make(failure(Cause.squash(cause), feature))
+    }),
+  )
+}

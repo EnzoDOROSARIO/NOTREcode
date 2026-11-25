@@ -1,5 +1,5 @@
 import { NodeServices } from '@effect/platform-node'
-import { type Invocation, type KernelShape, makeKernel } from '@maocode/kernel'
+import { type KernelShape, makeKernel } from '@maocode/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { type CodeIntelSettings, codeIntelPlugin } from '../src/index.ts'
@@ -13,9 +13,7 @@ export const formatterSource = fixtureShim('tiny-formatter.mjs')
 /** A language server that speaks just enough LSP; see `fixtures/fake-lsp.mjs` for its env switches. */
 export const fakeLspSource = fixtureShim('fake-lsp.mjs')
 
-export const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'alice' }
-
-export interface TestWorkspace {
+interface TestWorkspace {
   readonly kernel: KernelShape
   readonly root: string
   readonly fs: FileSystem.FileSystem
@@ -32,7 +30,7 @@ export interface ScriptPaths {
   readonly execPath: string
 }
 
-export type CodeIntelOption = CodeIntelSettings | ((paths: ScriptPaths) => CodeIntelSettings)
+type CodeIntelOption = CodeIntelSettings | ((paths: ScriptPaths) => CodeIntelSettings)
 
 export interface TestWorkspaceOptions {
   readonly files?: Readonly<Record<string, string>>

@@ -1,6 +1,7 @@
 import { type ParticipantKind, defineOperation } from '@maocode/kernel'
 import { Message, Thread } from '@maocode/threads/contracts'
 import { Context, Schema } from 'effect'
+import { FederationError } from './errors.ts'
 import { Did, HostUrl, ResourceId } from './resources.ts'
 
 export { Did, HostUrl, ResourceId, ResourceIds } from './resources.ts'
@@ -22,12 +23,12 @@ export const FederatedParticipant: Schema.Codec<FederatedParticipant> = Schema.S
   onBehalfOf: Schema.optionalKey(Schema.suspend((): Schema.Codec<FederatedParticipant> => FederatedParticipant)),
 })
 
-/** The only operations a peer may invoke on another installation. Everything else is local, whatever its signature. */
+/** The thread operations a thread invitation names. The full peer allowlist is `peers.operations` (`./peers.ts`). */
 export const federatedOperations = ['messages.send', 'messages.list', 'messages.watch'] as const
 export const FederatedOperationId = Schema.Literals(federatedOperations)
 export type FederatedOperationId = typeof FederatedOperationId.Type
 
-/** The security floor: peers reach exactly these three operations, whatever their signature says. */
+/** The thread operations: what `mao share` grants and what `messages.*` routing checks. */
 export class FederatedOperations {
   static readonly includes = (value: string): value is FederatedOperationId => Schema.is(FederatedOperationId)(value)
 }
@@ -38,7 +39,8 @@ export const Capability = Schema.Struct({
   resource: ResourceId,
   issuer: Did,
   grantee: Did,
-  operations: Schema.Array(FederatedOperationId),
+  /** Operation ids from `peers.operations` whose resource kind matches the resource; checked when granting. */
+  operations: Schema.Array(Schema.NonEmptyString),
   expiresAt: Schema.Int,
 })
 export type Capability = typeof Capability.Type
@@ -64,10 +66,30 @@ export const Invitation = Schema.Struct({ capability: SignedCapability, host: Si
 export type Invitation = typeof Invitation.Type
 
 /** Everything the new host needs to keep the same resource id serving the same thread. */
+/**
+ * An attachment a moved thread references: its bytes travel, and the target re-stores them under the same content hash.
+ * `pinned` is the source's retention state; it is optional so a bundle written before this field still decodes (such an
+ * attachment arrived pinned, which was the only behaviour then).
+ */
+export const CarriedAttachment = Schema.Struct({
+  id: Schema.String,
+  mediaType: Schema.String,
+  name: Schema.NullOr(Schema.String),
+  base64: Schema.String,
+  pinned: Schema.optionalKey(Schema.Boolean),
+})
+export type CarriedAttachment = typeof CarriedAttachment.Type
+
+/** A thread-scope setting a moved thread keeps; one holding a `secret:` reference never travels. */
+export const CarriedSetting = Schema.Struct({ key: Schema.String, value: Schema.Json })
+export type CarriedSetting = typeof CarriedSetting.Type
+
 export const ThreadBundle = Schema.Struct({
   host: SignedHostRecord,
   thread: Thread,
   messages: Schema.Array(Message),
+  attachments: Schema.Array(CarriedAttachment),
+  settings: Schema.Array(CarriedSetting),
   /** Capability ids revoked while this installation hosted the thread; they travel with the data. */
   revoked: Schema.Array(Schema.String),
 })
@@ -90,30 +112,7 @@ export type SignedRevocation = typeof SignedRevocation.Type
 export const HostLocation = Schema.Union([Schema.TaggedStruct('Local', {}), Schema.TaggedStruct('Remote', { host: SignedHostRecord })])
 export type HostLocation = typeof HostLocation.Type
 
-export class UnknownResource extends Schema.TaggedError<UnknownResource>()('UnknownResource', {
-  resource: Schema.String,
-  reason: Schema.String,
-  hint: Schema.String,
-}) {}
-
-export class HostUnreachable extends Schema.TaggedError<HostUnreachable>()('HostUnreachable', {
-  url: Schema.String,
-  reason: Schema.String,
-  hint: Schema.String,
-}) {}
-
-export class InvalidRecord extends Schema.TaggedError<InvalidRecord>()('InvalidRecord', {
-  reason: Schema.String,
-  hint: Schema.String,
-}) {}
-
-export class FederationStorageFailure extends Schema.TaggedError<FederationStorageFailure>()('FederationStorageFailure', {
-  message: Schema.String,
-  hint: Schema.String,
-}) {}
-
-export const FederationError = Schema.Union([UnknownResource, HostUnreachable, InvalidRecord, FederationStorageFailure])
-export type FederationError = typeof FederationError.Type
+export { FederationError, FederationStorageFailure, HostUnreachable, InvalidRecord, PeerCallFailed, ShareTargetMissing, UnknownResource } from './errors.ts'
 
 const Name = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(100))
 
@@ -133,11 +132,11 @@ export const capabilitiesGrant = defineOperation({
   id: 'capabilities.grant',
   kind: 'mutation',
   description:
-    'Sign a capability letting one participant of another installation use the federated operations on a resource this installation owns. Returns an invitation to hand over out of band. Runs only when the user asked.',
+    'Sign a capability letting one participant of another installation use peer operations (`peers.operations`) on a resource this installation owns. Returns an invitation to hand over out of band. Runs only when the user asked.',
   input: Schema.Struct({
     resource: ResourceId,
     grantee: Did,
-    operations: Schema.NonEmptyArray(FederatedOperationId),
+    operations: Schema.NonEmptyArray(Schema.NonEmptyString),
     ttlMs: TtlMillis,
   }),
   output: Invitation,
@@ -183,17 +182,41 @@ export const resourcesResolve = defineOperation({
   error: FederationError,
 })
 
+/** What `hosting.export` would move, returned while `confirm` is absent: nothing changed yet. */
+export const ExportPreview = Schema.TaggedStruct('Preview', {
+  resource: ResourceId,
+  to: Schema.Struct({ installation: Did, url: HostUrl }),
+  messages: Schema.Int,
+  /** Stored attachments those messages reference: their contents move and are re-stored on the target by content hash. */
+  attachments: Schema.Int,
+  attachmentBytes: Schema.Int,
+  /** Thread-scope settings that move with the thread. */
+  settings: Schema.Int,
+  /** Thread-scope settings holding a `secret:` reference: credentials stay here; set them again on the target. */
+  credentialSettings: Schema.Int,
+  /** Thread-scope settings the target does not know (a plugin missing or older): they won't move and stay here. */
+  unknownSettings: Schema.Array(Schema.String),
+  /** Revoked capability ids, which travel with the thread so the new host keeps refusing them. */
+  revokedCapabilities: Schema.Int,
+  hint: Schema.String,
+})
+export type ExportPreview = typeof ExportPreview.Type
+
+/** `unknownSettings` is not signed: it reports what the source left behind after probing the target, never thread data. */
+export const ExportDone = Schema.TaggedStruct('Exported', { ...SignedBundle.fields, unknownSettings: Schema.Array(Schema.String) })
+export type ExportDone = typeof ExportDone.Type
+
 export const hostingExport = defineOperation({
   id: 'hosting.export',
   kind: 'mutation',
   description:
-    'Hand a thread this installation hosts to another installation: fences local writes, pushes an owner-signed bundle, commits the owner-signed redirect. Only the owner key can sign the redirect. Reverse by exporting it back. Runs only when the user asked.',
+    'Hand a thread this installation hosts to another installation: fences local writes, pushes an owner-signed bundle, commits the owner-signed redirect. It takes the messages, the stored attachments (re-stored on the target by content hash, keeping pinned or unpinned) and the thread-scope settings; settings holding a secret: reference stay. A setting the target does not know (plugin missing or older) is listed as won’t move: unknown on target and the move proceeds without it. Without `confirm` it changes nothing and returns a preview of what leaves (counts and bytes); `confirm: true` moves it. Only the owner key can sign the redirect. Reverse by exporting it back. Runs only when the user asked.',
   input: Schema.Struct({
     resource: ResourceId,
     to: Schema.Struct({ installation: Did, url: HostUrl }),
-    confirm: Schema.Literal(true),
+    confirm: Schema.optionalKey(Schema.Literal(true)),
   }),
-  output: SignedBundle,
+  output: Schema.Union([ExportPreview, ExportDone]),
   error: FederationError,
 })
 
@@ -218,7 +241,7 @@ export const installationInfo = defineOperation({
 /** One capability another installation granted this one, as `mao threads remote list` shows it. */
 export const HeldCapability = Schema.Struct({
   resource: ResourceId,
-  operations: Schema.Array(FederatedOperationId),
+  operations: Schema.Array(Schema.String),
   expiresAt: Schema.Int,
   /** Where the resource is hosted now, from the newest owner-signed host record. */
   host: HostUrl,
@@ -260,4 +283,9 @@ export const operations = [
 ] as const
 
 /** Present only while serving an authenticated request from another installation. Local calls never see it. */
-export class FederatedRequest extends Context.Service<FederatedRequest, { readonly capability: SignedCapability }>()('maocode/federation/FederatedRequest') {}
+export class FederatedRequest extends Context.Service<FederatedRequest, { readonly capability: SignedCapability | undefined; readonly installation: string }>()(
+  'maocode/federation/FederatedRequest',
+) {}
+
+export * from './peer-contracts.ts'
+export * from './sharing-contracts.ts'

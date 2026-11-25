@@ -1,0 +1,445 @@
+import type { Migration } from '@maocode/storage-sqlite'
+import { Effect, Result, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import type { Doc } from 'yjs'
+import { DraftInputInvalid, DraftLimitReached, DraftNotFound, DraftStorageFailure, type DraftSummary, DraftTooLarge } from './contracts.ts'
+import { DraftDocuments } from './document.ts'
+
+/**
+ * Drafts in SQLite, following `@maocode/storage-sqlite`: one migration set owned by this plugin, WAL and a busy timeout
+ * so several processes on one home share it.
+ *
+ * Three tables hold one draft: `draft_documents` (metadata, the log head and the compaction watermark),
+ * `draft_snapshots` (the compacted state, one row per draft) and `draft_updates` (the bounded re-read window of CRDT
+ * updates). The log is not a history: it exists so a watcher can resume, so it is folded into the snapshot and pruned
+ * once it passes `maxLogUpdates`.
+ *
+ * Base64 is stored as TEXT rather than BLOB: the three SQLite drivers (`node`, `bun`, Durable Objects) disagree on binary
+ * values, and a draft is small enough that the 33 % overhead costs nothing next to a portable contract.
+ */
+export const migrations: ReadonlyArray<Migration> = [
+  {
+    id: '001-drafts',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE TABLE draft_documents (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            thread TEXT,
+            message TEXT,
+            created_by TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            characters INTEGER NOT NULL,
+            seq INTEGER NOT NULL,
+            compacted_through INTEGER NOT NULL
+          )`,
+          sql`CREATE INDEX draft_documents_by_updated ON draft_documents (updated_at DESC)`,
+          sql`CREATE INDEX draft_documents_by_thread ON draft_documents (thread)`,
+          sql`CREATE TABLE draft_snapshots (
+            draft_id TEXT PRIMARY KEY,
+            seq INTEGER NOT NULL,
+            state TEXT NOT NULL
+          )`,
+          sql`CREATE TABLE draft_updates (
+            draft_id TEXT NOT NULL,
+            seq INTEGER NOT NULL,
+            update_bytes TEXT NOT NULL,
+            at INTEGER NOT NULL,
+            PRIMARY KEY (draft_id, seq)
+          )`,
+        ]),
+      ),
+    ),
+  },
+]
+
+/** The bounds one plugin instance runs with; each is a config field, `plugin.ts` supplies the defaults. */
+export interface DraftBounds {
+  readonly maxCharacters: number
+  readonly maxLogUpdates: number
+  readonly maxDrafts: number
+  readonly maxUpdateBytes: number
+  readonly maxCachedDocuments: number
+}
+
+const DraftRow = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  thread: Schema.NullOr(Schema.String),
+  message: Schema.NullOr(Schema.String),
+  created_by: Schema.String,
+  created_at: Schema.Number,
+  updated_at: Schema.Number,
+  characters: Schema.Number,
+  seq: Schema.Number,
+  compacted_through: Schema.Number,
+})
+type DraftRow = typeof DraftRow.Type
+
+const SnapshotRow = Schema.Struct({ seq: Schema.Number, state: Schema.String })
+const UpdateRow = Schema.Struct({ seq: Schema.Number, update_base64: Schema.String })
+const CountRow = Schema.Struct({ count: Schema.Number })
+const HeadRow = Schema.Struct({ seq: Schema.Number, compacted_through: Schema.Number })
+const RemovedRow = Schema.Struct({ seq: Schema.Number })
+
+const decodeRows = Schema.decodeUnknownEffect(Schema.Array(DraftRow))
+const decodeSnapshots = Schema.decodeUnknownEffect(Schema.Array(SnapshotRow))
+const decodeUpdates = Schema.decodeUnknownEffect(Schema.Array(UpdateRow))
+const decodeCounts = Schema.decodeUnknownEffect(Schema.Array(CountRow))
+const decodeHeads = Schema.decodeUnknownEffect(Schema.Array(HeadRow))
+const decodeRemoved = Schema.decodeUnknownEffect(Schema.Array(RemovedRow))
+
+const failStorage = (cause: { readonly message: string }) => Effect.fail(storageFailure(cause))
+
+const storageFailure = (cause: { readonly message: string }) =>
+  new DraftStorageFailure({
+    message: `the drafts could not be read or written: ${cause.message}`,
+    hint: 'check that the SQLite database file is writable and not locked by another process, then retry; the stored drafts are unchanged',
+  })
+
+const notFound = (draftId: string) => new DraftNotFound({ draftId, hint: 'list the drafts with drafts.list; a removed draft has to be created again' })
+
+const storageCorrupt = () =>
+  new DraftStorageFailure({
+    message: 'a stored draft snapshot or update is not valid CRDT data',
+    hint: 'read the readable drafts with drafts.get, then remove and recreate the affected draft; the log for it is unusable',
+  })
+
+const toSummary = (row: DraftRow): DraftSummary => ({
+  id: row.id,
+  title: row.title,
+  thread: row.thread,
+  message: row.message,
+  createdBy: row.created_by,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+  characters: row.characters,
+  seq: row.seq,
+  compactedThrough: row.compacted_through,
+})
+
+/** What the in-process document cache holds: a materialized CRDT document at one log position. */
+interface Cached {
+  readonly doc: Doc
+  readonly seq: number
+  readonly compactedThrough: number
+}
+
+/** A `LIKE` pattern that matches the search literally: a caller's `%` or `_` is one character, not a wildcard. */
+const likePatternOf = (search: string): string => `%${search.toLowerCase().replace(/[%_\\]/g, character => `\\${character}`)}%`
+
+export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly bounds: DraftBounds }) => {
+  const { sql, bounds } = options
+  /** Materialized documents, most recently used last. Bounded by `maxCachedDocuments`. */
+  const cache = new Map<string, Cached>()
+
+  const remember = (id: string, entry: Cached) => {
+    cache.delete(id)
+    cache.set(id, entry)
+    while (cache.size > bounds.maxCachedDocuments) {
+      const oldest = cache.keys().next()
+      if (oldest.done === true) return
+      cache.delete(oldest.value)
+    }
+  }
+
+  const readRow = (id: string) =>
+    sql`SELECT id, title, thread, message, created_by, created_at, updated_at, characters, seq, compacted_through
+        FROM draft_documents WHERE id = ${id}`.pipe(
+      Effect.flatMap(decodeRows),
+      Effect.map(rows => rows[0]),
+      Effect.mapError(storageFailure),
+    )
+
+  const readSnapshot = (id: string) =>
+    sql`SELECT seq, state FROM draft_snapshots WHERE draft_id = ${id}`.pipe(
+      Effect.flatMap(decodeSnapshots),
+      Effect.map(rows => rows[0]),
+      Effect.mapError(storageFailure),
+    )
+
+  /** The log rows from after `after` up to `through` (inclusive), oldest first. */
+  const readUpdates = (id: string, after: number, through: number) =>
+    sql`SELECT seq, update_bytes AS update_base64 FROM draft_updates WHERE draft_id = ${id} AND seq > ${after} AND seq <= ${through} ORDER BY seq ASC`.pipe(
+      Effect.flatMap(decodeUpdates),
+      Effect.mapError(storageFailure),
+    )
+
+  /**
+   * The document at `row.seq`: the snapshot plus every log row after it. The cache only answers when it is exactly at the
+   * position and compaction watermark the row names, so another process's write is never papered over.
+   */
+  const documentAt = (row: DraftRow): Effect.Effect<Doc, DraftStorageFailure> =>
+    Effect.gen(function* () {
+      const cached = cache.get(row.id)
+      if (cached !== undefined && cached.seq === row.seq && cached.compactedThrough === row.compacted_through) return cached.doc
+      const snapshot = yield* readSnapshot(row.id)
+      const doc = DraftDocuments.empty()
+      if (snapshot !== undefined) {
+        const restored = DraftDocuments.apply(doc, snapshot.state)
+        if (Result.isFailure(restored)) {
+          doc.destroy()
+          return yield* Effect.fail(storageCorrupt())
+        }
+      }
+      const updates = yield* readUpdates(row.id, snapshot?.seq ?? 0, row.seq)
+      for (const entry of updates) {
+        const applied = DraftDocuments.apply(doc, entry.update_base64)
+        if (Result.isFailure(applied)) {
+          doc.destroy()
+          return yield* Effect.fail(storageCorrupt())
+        }
+      }
+      return doc
+    })
+
+  const writeSnapshot = (id: string, seq: number, state: string) =>
+    sql`INSERT INTO draft_snapshots (draft_id, seq, state) VALUES (${id}, ${seq}, ${state})
+        ON CONFLICT (draft_id) DO UPDATE SET seq = excluded.seq, state = excluded.state`.pipe(Effect.mapError(storageFailure))
+
+  /** The draft and its document; the document may be the cached one, so callers only read from it. */
+  const documentFor = (row: DraftRow): Effect.Effect<{ readonly summary: DraftSummary; readonly doc: Doc }, DraftStorageFailure> =>
+    Effect.map(documentAt(row), doc => ({ doc, summary: toSummary(row) }))
+
+  const forget = (id: string) => {
+    const cached = cache.get(id)
+    if (cached === undefined) return
+    cache.delete(id)
+    cached.doc.destroy()
+  }
+
+  return {
+    /** One draft's metadata and CRDT document, materialized from the snapshot and the log. */
+    get: (id: string): Effect.Effect<{ readonly summary: DraftSummary; readonly doc: Doc }, DraftNotFound | DraftStorageFailure> =>
+      Effect.gen(function* () {
+        const row = yield* readRow(id)
+        if (row === undefined) return yield* Effect.fail(notFound(id))
+        return yield* documentFor(row)
+      }),
+
+    /** Most recently edited first; `search` matches the title or the id, case-insensitively. */
+    list: (input: {
+      readonly search?: string | undefined
+      readonly thread?: string | undefined
+      readonly limit: number
+    }): Effect.Effect<ReadonlyArray<DraftSummary>, DraftStorageFailure> => {
+      const pattern = input.search === undefined ? null : likePatternOf(input.search)
+      const thread = input.thread ?? null
+      return sql`SELECT id, title, thread, message, created_by, created_at, updated_at, characters, seq, compacted_through
+        FROM draft_documents
+        WHERE (${pattern} IS NULL OR lower(title) LIKE ${pattern} ESCAPE '\\' OR lower(id) LIKE ${pattern} ESCAPE '\\')
+          AND (${thread} IS NULL OR thread = ${thread})
+        ORDER BY updated_at DESC, id ASC
+        LIMIT ${input.limit}`.pipe(
+        Effect.flatMap(decodeRows),
+        Effect.map(rows => rows.map(toSummary)),
+        Effect.mapError(storageFailure),
+      )
+    },
+
+    /** Creates the document, its revision-zero snapshot and its metadata row in one transaction. */
+    create: (input: {
+      readonly title?: string | undefined
+      readonly text?: string | undefined
+      readonly thread?: string | undefined
+      readonly message?: string | undefined
+      readonly createdBy: string
+      readonly at: number
+    }): Effect.Effect<{ readonly summary: DraftSummary; readonly state: string }, DraftTooLarge | DraftLimitReached | DraftStorageFailure> =>
+      Effect.gen(function* () {
+        const text = input.text ?? ''
+        if (text.length > bounds.maxCharacters)
+          return yield* Effect.fail(
+            new DraftTooLarge({
+              characters: text.length,
+              limit: bounds.maxCharacters,
+              hint: `start the draft under ${bounds.maxCharacters} characters (plugins.builtin.drafts.config.maxCharacters) and edit it with drafts.update`,
+            }),
+          )
+        const title = input.title ?? DraftDocuments.titleFromText(text)
+        const id = crypto.randomUUID()
+        const doc = DraftDocuments.of({ text, title })
+        const state = DraftDocuments.state(doc)
+        doc.destroy()
+        return yield* Effect.gen(function* () {
+          const counts = yield* sql`SELECT COUNT(*) AS count FROM draft_documents`.pipe(Effect.flatMap(decodeCounts), Effect.mapError(storageFailure))
+          const drafts = counts[0]?.count ?? 0
+          if (drafts >= bounds.maxDrafts)
+            return yield* Effect.fail(
+              new DraftLimitReached({
+                drafts,
+                limit: bounds.maxDrafts,
+                hint: 'remove a draft with drafts.remove (confirm: true), or raise plugins.builtin.drafts.config.maxDrafts',
+              }),
+            )
+          yield* sql`INSERT INTO draft_documents (id, title, thread, message, created_by, created_at, updated_at, characters, seq, compacted_through)
+            VALUES (${id}, ${title}, ${input.thread ?? null}, ${input.message ?? null}, ${input.createdBy}, ${input.at}, ${input.at}, ${text.length}, 0, 0)`
+          yield* writeSnapshot(id, 0, state)
+          return {
+            summary: {
+              id,
+              title,
+              thread: input.thread ?? null,
+              message: input.message ?? null,
+              createdBy: input.createdBy,
+              createdAt: input.at,
+              updatedAt: input.at,
+              characters: text.length,
+              seq: 0,
+              compactedThrough: 0,
+            } satisfies DraftSummary,
+            state,
+          }
+        }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage))
+      }),
+
+    /**
+     * Appends one CRDT update. The first statement of the transaction allocates the next log position, so two processes
+     * never assign the same seq; the merge is the CRDT's, this never compares edits. Once the log passes
+     * `maxLogUpdates` the merged state replaces it and the folded rows are dropped.
+     */
+    applyUpdate: (input: {
+      readonly id: string
+      readonly update: string
+      readonly at: number
+    }): Effect.Effect<
+      { readonly summary: DraftSummary; readonly seq: number; readonly compacted: number },
+      DraftNotFound | DraftInputInvalid | DraftTooLarge | DraftStorageFailure
+    > =>
+      Effect.gen(function* () {
+        // Updates are deltas, not documents: a caller sending megabytes is not merging, it is doing something else.
+        if (input.update.length > Math.ceil(bounds.maxUpdateBytes / 3) * 4 + 4)
+          return yield* Effect.fail(
+            new DraftInputInvalid({
+              message: `the update carries more than ${bounds.maxUpdateBytes} bytes`,
+              hint: 'send one `doc.on("update")` delta per call; a whole document goes through drafts.create',
+            }),
+          )
+        return yield* Effect.gen(function* () {
+          const heads = yield* sql`UPDATE draft_documents SET seq = seq + 1, updated_at = ${input.at} WHERE id = ${input.id}
+            RETURNING seq, compacted_through`.pipe(Effect.flatMap(decodeHeads), Effect.mapError(storageFailure))
+          const next = heads[0]
+          if (next === undefined) return yield* Effect.fail(notFound(input.id))
+          const row = yield* readRow(input.id)
+          if (row === undefined) return yield* Effect.fail(notFound(input.id))
+          const doc = yield* documentAt({ ...row, seq: next.seq - 1 })
+          const applied = DraftDocuments.apply(doc, input.update)
+          if (Result.isFailure(applied)) {
+            // The rejected bytes may be half-applied to the cached document: rebuild it from the store next time.
+            forget(input.id)
+            return yield* Effect.fail(applied.failure)
+          }
+          const text = DraftDocuments.text(doc)
+          if (text.length > bounds.maxCharacters) {
+            forget(input.id)
+            return yield* Effect.fail(
+              new DraftTooLarge({
+                characters: text.length,
+                limit: bounds.maxCharacters,
+                hint: 'delete part of the draft, or raise plugins.builtin.drafts.config.maxCharacters; the rejected edit changed nothing',
+              }),
+            )
+          }
+          const title = DraftDocuments.title(doc, row.title)
+          yield* sql`INSERT INTO draft_updates (draft_id, seq, update_bytes, at) VALUES (${input.id}, ${next.seq}, ${input.update}, ${input.at})`.pipe(
+            Effect.mapError(storageFailure),
+          )
+          yield* sql`UPDATE draft_documents SET title = ${title}, characters = ${text.length} WHERE id = ${input.id}`.pipe(Effect.mapError(storageFailure))
+          let compactedThrough = next.compacted_through
+          let compacted = 0
+          if (next.seq - next.compacted_through > bounds.maxLogUpdates) {
+            yield* writeSnapshot(input.id, next.seq, DraftDocuments.state(doc))
+            const removed = yield* sql`DELETE FROM draft_updates WHERE draft_id = ${input.id} AND seq <= ${next.seq} RETURNING seq`.pipe(
+              Effect.flatMap(decodeRemoved),
+              Effect.mapError(storageFailure),
+            )
+            compacted = removed.length
+            compactedThrough = next.seq
+            yield* sql`UPDATE draft_documents SET compacted_through = ${compactedThrough} WHERE id = ${input.id}`.pipe(Effect.mapError(storageFailure))
+          }
+          remember(input.id, { doc, seq: next.seq, compactedThrough })
+          return {
+            summary: toSummary({
+              ...row,
+              title,
+              characters: text.length,
+              seq: next.seq,
+              compacted_through: compactedThrough,
+              updated_at: input.at,
+            }),
+            seq: next.seq,
+            compacted,
+          }
+        }).pipe(
+          sql.withTransaction,
+          Effect.catchTag('SqlError', error => Effect.sync(() => forget(input.id)).pipe(Effect.andThen(failStorage(error)))),
+        )
+      }),
+
+    /** Folds the log into a snapshot now and returns the merged state. */
+    snapshot: (input: {
+      readonly id: string
+    }): Effect.Effect<
+      { readonly summary: DraftSummary; readonly text: string; readonly state: string; readonly removedUpdates: number },
+      DraftNotFound | DraftStorageFailure
+    > =>
+      Effect.gen(function* () {
+        return yield* Effect.gen(function* () {
+          const row = yield* readRow(input.id)
+          if (row === undefined) return yield* Effect.fail(notFound(input.id))
+          const { doc } = yield* documentFor(row)
+          const state = DraftDocuments.state(doc)
+          const text = DraftDocuments.text(doc)
+          yield* writeSnapshot(input.id, row.seq, state)
+          const removed = yield* sql`DELETE FROM draft_updates WHERE draft_id = ${input.id} AND seq <= ${row.seq} RETURNING seq`.pipe(
+            Effect.flatMap(decodeRemoved),
+            Effect.mapError(storageFailure),
+          )
+          yield* sql`UPDATE draft_documents SET compacted_through = ${row.seq} WHERE id = ${input.id}`.pipe(Effect.mapError(storageFailure))
+          remember(input.id, { doc, seq: row.seq, compactedThrough: row.seq })
+          return { summary: { ...toSummary(row), compactedThrough: row.seq }, text, state, removedUpdates: removed.length }
+        }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage))
+      }),
+
+    remove: (input: { readonly id: string }): Effect.Effect<DraftSummary, DraftNotFound | DraftStorageFailure> =>
+      Effect.gen(function* () {
+        return yield* Effect.gen(function* () {
+          const row = yield* readRow(input.id)
+          if (row === undefined) return yield* Effect.fail(notFound(input.id))
+          yield* sql`DELETE FROM draft_updates WHERE draft_id = ${input.id}`.pipe(Effect.mapError(storageFailure))
+          yield* sql`DELETE FROM draft_snapshots WHERE draft_id = ${input.id}`.pipe(Effect.mapError(storageFailure))
+          yield* sql`DELETE FROM draft_documents WHERE id = ${input.id}`.pipe(Effect.mapError(storageFailure))
+          forget(input.id)
+          return toSummary(row)
+        }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage))
+      }),
+
+    /** Log rows after `cursor`, for a watcher catching up from the store rather than from bus payloads. */
+    updatesAfter: (input: { readonly id: string; readonly cursor: number; readonly limit: number }) =>
+      sql`SELECT seq, update_bytes AS update_base64 FROM draft_updates WHERE draft_id = ${input.id} AND seq > ${input.cursor} ORDER BY seq ASC LIMIT ${input.limit}`.pipe(
+        Effect.flatMap(decodeUpdates),
+        Effect.mapError(storageFailure),
+      ),
+
+    /** The draft's position, or undefined once it is removed. */
+    head: (id: string): Effect.Effect<{ readonly seq: number; readonly compactedThrough: number } | undefined, DraftStorageFailure> =>
+      Effect.map(readRow(id), row => (row === undefined ? undefined : { seq: row.seq, compactedThrough: row.compacted_through })),
+
+    /** Drops every cached document, so a reload or a test starts from what the store holds. */
+    forgetAll: () => {
+      for (const id of Array.from(cache.keys())) forget(id)
+    },
+
+    /** Exposed for tests: how many log rows one draft holds right now. */
+    logRows: (id: string): Effect.Effect<number, DraftStorageFailure> =>
+      sql`SELECT COUNT(*) AS count FROM draft_updates WHERE draft_id = ${id}`.pipe(
+        Effect.flatMap(decodeCounts),
+        Effect.map(rows => rows[0]?.count ?? 0),
+        Effect.mapError(storageFailure),
+      ),
+  }
+}
+
+export type DraftStore = ReturnType<typeof makeStore>

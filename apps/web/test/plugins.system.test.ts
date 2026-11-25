@@ -82,6 +82,8 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* seeText(page, '#onboarding', 'Set up maocode')
             yield* seeAttached(page, '#onboarding [data-step="harness/trust"][data-status="done"]')
             yield* seeAttached(page, '#onboarding [data-step="harness/model-account"][data-status="todo"]')
+            // Each pending step can be skipped (onboarding.skip), and a skipped one offered again.
+            yield* seeAttached(page, '#onboarding-skip-harness-model-account')
             yield* shoot('01-onboarding')
 
             if (phone(viewport)) yield* click(page, 'button', 'Threads')
@@ -92,7 +94,8 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* shoot('02-plugins')
 
             // Search, then a switch: disabling inbox applies live and says what it wrote.
-            yield* fill(page, '#plugin-search', 'inbox')
+            // Every word must match: "attention inbox" names the inbox plugin only (health's description mentions the inbox too).
+            yield* fill(page, '#plugin-search', 'attention inbox')
             yield* seeText(page, '#plugin-count', '1 shown')
             yield* Effect.promise(() => page.locator('#plugin-toggle-inbox').click())
             yield* seeText(page, '#plugin-notice', 'Disabled inbox')

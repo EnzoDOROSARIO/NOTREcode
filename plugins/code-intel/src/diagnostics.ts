@@ -8,7 +8,7 @@ import { WorkspacePaths } from './workspace.ts'
 const textLimitBytes = 1_000_000
 const severityRank = { error: 0, warning: 1, info: 2, hint: 3 } satisfies Record<Diagnostic['severity'], number>
 
-export interface DiagnosedFile {
+interface DiagnosedFile {
   readonly absolute: string
   readonly relative: string
 }

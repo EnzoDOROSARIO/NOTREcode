@@ -226,6 +226,8 @@ describe('external agent turns', () => {
       assert.strictEqual((yield* kernel.invoke(agentExternalAccount, { agent: 'claude-code', threadId: 't2', exclude: [] })).account, 'cc-b')
       const codex = yield* kernel.invoke(agentExternalAccount, { agent: 'codex', threadId: 't1', exclude: [] })
       assert.deepStrictEqual(codex, { account: null, environment: {} }, 'no codex account: the CLI keeps its own login')
+      const unmapped = yield* kernel.invoke(agentExternalAccount, { agent: 'claude-hang', threadId: 't1', exclude: [] })
+      assert.deepStrictEqual(unmapped, { account: null, environment: {} }, 'an agent no `agents` entry maps keeps its own login')
       const exhausted = yield* Effect.flip(kernel.invoke(agentExternalAccount, { agent: 'claude-code', threadId: 't1', exclude: ['cc-b'] }))
       assert(exhausted._tag === 'ExternalAccountUnavailable')
       assert.match(exhausted.message, /cc-a \(quota exhausted/)

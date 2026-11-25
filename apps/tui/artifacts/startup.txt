@@ -1,0 +1,21 @@
+$ node apps/tui/bench/startup.ts 7 --bundle   # Apple M4, load average ~17
+{
+  "mode": "bundle + compile cache",
+  "runs": 7,
+  "node": "v24.11.1",
+  "platform": "darwin-arm64",
+  "firstFrameMs": 46,
+  "connectedMs": 176,
+  "coldConnectedMs": 193
+}
+
+$ node apps/tui/bench/startup.ts 7
+{
+  "mode": "sources",
+  "runs": 7,
+  "node": "v24.11.1",
+  "platform": "darwin-arm64",
+  "firstFrameMs": 264,
+  "connectedMs": 1231,
+  "coldConnectedMs": 1005
+}

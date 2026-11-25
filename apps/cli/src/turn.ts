@@ -1,7 +1,7 @@
-import { agentEvents, agentInterrupt, agentRun, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
+import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
 import { type KernelShape } from '@maocode/kernel'
-import { type PendingApproval, type RunEvent, type RunState, type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs'
-import { type MessagePart, messagesSend } from '@maocode/threads/contracts'
+import { type PendingApproval, type RunEvent, type RunState, type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs/contracts'
+import { type AttachmentInput, type MessagePart, messagesSend } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, Ref, Semaphore, Stream } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 
@@ -22,6 +22,7 @@ export type TurnEvent =
   | { readonly type: 'steer'; readonly messageId: string; readonly mode: 'next-step' | 'now'; readonly state: 'queued' | 'delivered' | 'applied' }
   | { readonly type: 'run'; readonly state: RunState; readonly reason: string | null }
   | { readonly type: 'run_activity'; readonly name: string; readonly status: string; readonly error: string | null }
+  | { readonly type: 'run_compensation'; readonly state: string; readonly steps: number; readonly error: string | null }
 
 export interface Emitted {
   readonly runId: string | null
@@ -29,7 +30,7 @@ export interface Emitted {
 }
 
 /** What a parked approval gets: answered now, or left parked for someone else (the REPL's `/approve`, another shell). */
-export type ApprovalAnswer = 'approve' | 'reject' | 'park'
+type ApprovalAnswer = 'approve' | 'reject' | 'park'
 
 export type Decide<R = never> = (pending: PendingApproval, run: RunSummary) => Effect.Effect<ApprovalAnswer, CliFailure, R>
 
@@ -61,10 +62,16 @@ const fromAgentEvent = (event: AgentEvent): TurnEvent | undefined => {
   }
 }
 
-const fromRunEvent = (entry: RunEvent): TurnEvent =>
-  entry.event._tag === 'Lifecycle'
-    ? { type: 'run', state: entry.event.state, reason: entry.event.reason }
-    : { type: 'run_activity', name: entry.event.name, status: entry.event.status, error: entry.event.error }
+const fromRunEvent = (entry: RunEvent): TurnEvent => {
+  switch (entry.event._tag) {
+    case 'Lifecycle':
+      return { type: 'run', state: entry.event.state, reason: entry.event.reason }
+    case 'Activity':
+      return { type: 'run_activity', name: entry.event.name, status: entry.event.status, error: entry.event.error }
+    case 'Compensation':
+      return { type: 'run_compensation', state: entry.event.state, steps: entry.event.steps, error: entry.event.error }
+  }
+}
 
 /**
  * Text written to stdout per event, so text mode and the `result` text are the same string by construction: deltas
@@ -107,7 +114,7 @@ const makeTranscript = () => {
   }
 }
 
-export interface TurnOptions<R> {
+interface TurnOptions<R> {
   readonly kernel: KernelShape
   readonly threadId: string
   /**
@@ -115,7 +122,7 @@ export interface TurnOptions<R> {
    * `/approve` and `/reject`) and follow the resumed run the same way.
    */
   readonly start:
-    | { readonly _tag: 'message'; readonly parts: ReadonlyArray<MessagePart> }
+    | { readonly _tag: 'message'; readonly parts: ReadonlyArray<MessagePart>; readonly attachments?: ReadonlyArray<AttachmentInput> }
     | { readonly _tag: 'answer'; readonly runId: string; readonly answer: 'approve' | 'reject'; readonly reason: string | undefined }
   readonly agent: string | undefined
   readonly model: string | undefined
@@ -202,6 +209,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     const emit = (event: TurnEvent) => Effect.flatMap(Ref.get(currentRun), runId => options.emit({ runId, event }))
 
     const events = yield* kernel.stream(agentEvents, { threadId: options.threadId }).pipe(
+      Stream.filter(isAgentProgress),
       Stream.onStart(Deferred.succeed(subscribed, undefined)),
       Stream.runForEach(event =>
         Effect.gen(function* () {
@@ -222,9 +230,11 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
       start._tag === 'answer'
         ? start.runId
         : yield* Effect.gen(function* () {
-            const [first, ...rest] = start.parts
-            if (first !== undefined)
-              yield* kernel.invoke(messagesSend, { thread: options.threadId, parts: [first, ...rest] }).pipe(Effect.mapError(cliErrors.renderError))
+            const attachments = start.attachments ?? []
+            if (start.parts.length > 0 || attachments.length > 0)
+              yield* kernel
+                .invoke(messagesSend, { thread: options.threadId, parts: start.parts, ...(attachments.length === 0 ? {} : { attachments }) })
+                .pipe(Effect.mapError(cliErrors.renderError))
             const started = yield* kernel
               .invoke(agentRun, {
                 threadId: options.threadId,

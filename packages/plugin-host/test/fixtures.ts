@@ -57,8 +57,37 @@ export const basePlugin = definePlugin({
 /** Lets a test hold a plugin's `check` export open: the check signals `started`, then waits for `open`. */
 export const gates = new Map<string, { readonly started: Deferred.Deferred<void>; readonly open: Latch.Latch }>()
 
+/**
+ * The gated check's body, called by name from the plugin source the test writes to disk (`greeter.plugin.ts`), so no
+ * module imports it and the unused-code gate cannot see the reference.
+ * @public
+ */
 export const gate = (name: string) =>
   Effect.suspend(() => {
     const found = gates.get(name)
     return found ? Effect.andThen(Deferred.succeed(found.started, undefined), found.open.await) : Effect.void
   })
+
+export const exposedTools = defineOperation({
+  id: 'tools.exposed',
+  kind: 'query',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Struct({ _tag: Schema.Literal('Tool'), operation: Schema.String })),
+})
+
+export const uiEntries = defineOperation({
+  id: 'ui.contributions',
+  kind: 'query',
+  input: Schema.Struct({ slot: Schema.optionalKey(Schema.String) }),
+  output: Schema.Array(Schema.Struct({ _tag: Schema.Literal('SlotItem'), plugin: Schema.String, slot: Schema.String, id: Schema.String })),
+})
+
+export const catalogPlugin = definePlugin({
+  id: 'catalog',
+  version: '1.0.0',
+  operations: [exposedTools, uiEntries],
+  setup: Effect.succeed([
+    contribute(exposedTools).impl({ name: 'default', strength: 'default', run: () => Effect.succeed([]) }),
+    contribute(uiEntries).impl({ name: 'default', strength: 'default', run: () => Effect.succeed([]) }),
+  ]),
+})

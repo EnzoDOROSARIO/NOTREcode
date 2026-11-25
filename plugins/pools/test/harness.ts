@@ -1,0 +1,60 @@
+import { contribute, definePlugin, type Invocation, type Kernel, makeKernel, type Participant, type Plugin, withInvocation } from '@maocode/kernel'
+import { toolsExposed } from '@maocode/mcp/contracts'
+import { envSecrets, modelsPlugin, type Secrets, scriptedModels } from '@maocode/models'
+import { memoryUsageStore, usagePlugin } from '@maocode/observability'
+import { node } from '@maocode/storage-sqlite/node'
+import type { NodeServices } from '@effect/platform-node'
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
+import { ShellJobs, Workspace } from '@maocode/tools-core'
+import { Effect, FileSystem, Layer, Path, type Scope } from 'effect'
+import type { Digest } from 'effect/crypto'
+import type { SqlClient } from 'effect/sql'
+import { poolsPlugin } from '../src/index.ts'
+
+type InstallationServices = NodeServices.NodeServices | SqlClient.SqlClient | Secrets | Workspace | ShellJobs | Digest.Digest
+
+/** `tools.exposed` needs a base implementation; in a runtime the MCP plugin provides it. */
+const exposureBase = definePlugin({
+  id: 'exposure-base',
+  version: '1.0.0',
+  operations: [toolsExposed],
+  setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
+})
+
+/** usage.record over an in-memory store, so model calls write the records receipts are measured from. */
+export const memoryUsage: Plugin<never> = definePlugin({ ...usagePlugin, setup: usagePlugin.setup.pipe(Effect.provide(memoryUsageStore)) })
+
+/** One token per character of the reply and the prompt, reported by the "provider", so units are predictable. */
+export const scripted = (owner: string) =>
+  scriptedModels({
+    repeat: true,
+    turns: [request => ({ text: [`${owner} answers ${request.messages.length}`], usage: { inputTokens: 10, outputTokens: 5 } })],
+  })
+
+export const human = (id: string): Participant => ({ id, kind: 'human' })
+
+export const as =
+  (participant: Participant) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    withInvocation({ participant, scope: {}, correlationId: `test-${participant.id}` } satisfies Invocation)(effect)
+
+export const ask = (text: string) => ({
+  _tag: 'Model' as const,
+  request: { model: 'scripted/default', messages: [{ role: 'user' as const, content: text }], maxOutputTokens: 8 },
+})
+
+/** One installation: its own SQLite file (so it has an installation key), usage, scripted models, pools and `plugins`. */
+export const localInstallation = (
+  input: { readonly plugins?: ReadonlyArray<Plugin<InstallationServices>> } = {},
+): Effect.Effect<Kernel['Service'], unknown, Scope.Scope | NodeServices.NodeServices> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-pools-' })
+    const services = yield* Layer.build(
+      Layer.mergeAll(node({ filename: path.join(directory, 'pools.sqlite') }), envSecrets, Workspace.layer(directory), ShellJobs.layer, NodeCrypto.layerDigest),
+    )
+    return yield* makeKernel([exposureBase, memoryUsage, modelsPlugin(), scripted('local'), poolsPlugin(), ...(input.plugins ?? [])]).pipe(
+      Effect.provideContext(services),
+    )
+  })

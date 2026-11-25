@@ -1,8 +1,10 @@
 import { contribute, CurrentInvocation, definePlugin, type Invocation, invoke, type Participant } from '@maocode/kernel'
+import { reportHealth } from '@maocode/observability/health'
 import { migrate } from '@maocode/storage-sqlite'
 import { runsApprove, runsCancel, runsPause, runsRecover, runsReject, runsResume, runsRetry, runsStart, type RunState, type RunSummary } from '@maocode/runs'
 import { type Message, messagesList, messagesSend, type ParticipantRef, presenceGet, type Thread, threadsGet } from '@maocode/threads/contracts'
-import { Clock, Effect, PubSub, Semaphore, Stream } from 'effect'
+import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
+import { Clock, Effect, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   type AttentionItem,
@@ -11,7 +13,7 @@ import {
   inboxList,
   inboxMarkAllRead,
   inboxMarkRead,
-  type InboxEvent,
+  InboxEvent,
   inboxWatch,
   InboxStorageFailure,
   needsYou,
@@ -38,15 +40,14 @@ export interface InboxOptions {
   readonly terminalNotifications?: boolean
 }
 
-interface Published {
-  readonly participant: string
-  readonly cursor: number
-  readonly event: InboxEvent
-}
+const Published = Schema.Struct({ participant: Schema.String, cursor: Schema.Number, event: InboxEvent })
 
-/** In-process change feed and write order for one database, kept across kernel reloads by the shared `SqlClient`. */
+/** The change feed on the event bus: every process sharing the bus backend sees it. */
+const inboxTopic = EventTopic.make({ name: 'inbox.changes', schema: Published })
+
+/** The bus and the write order for one database, kept across kernel reloads by the shared `SqlClient`. */
 interface Live {
-  readonly changes: PubSub.PubSub<Published>
+  readonly bus: EventBusShape
   readonly writes: Semaphore.Semaphore
 }
 
@@ -56,8 +57,7 @@ const liveFor = (sql: SqlClient.SqlClient) =>
   Effect.gen(function* () {
     const existing = lives.get(sql)
     if (existing) return existing
-    // audit-justified unbounded-queue: watchers need every inbox change; writes are serialized by `writes` and happen at human or agent speed
-    const created: Live = { changes: yield* PubSub.unbounded<Published>(), writes: yield* Semaphore.make(1) }
+    const created: Live = { bus: yield* EventBuses.resolve(sql), writes: yield* Semaphore.make(1) }
     const live = lives.get(sql) ?? created
     lives.set(sql, live)
     return live
@@ -122,17 +122,27 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
       const withWrites = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(live.writes)(effect)
 
       const logFailure = (what: string) =>
-        Effect.catchCause(cause => Effect.logWarning(`inbox: ${what}; the operation it observed is unaffected`, { cause: String(cause) }))
+        Effect.catchCause(cause =>
+          Effect.andThen(
+            Effect.logWarning(`inbox: ${what}; the operation it observed is unaffected`, { cause: String(cause) }),
+            reportHealth({
+              source: 'inbox.observer',
+              problem: `inbox: ${what}`,
+              hint: 'The item is missing from the inbox; check that the SQLite database under MAOCODE_HOME is writable. The run or message itself is unaffected (runs.list, messages.list).',
+              cause,
+            }),
+          ),
+        )
 
       const publish = (change: InboxChange) =>
-        PubSub.publish(live.changes, {
+        live.bus.publish(inboxTopic, {
           participant: change.item.participant.id,
           cursor: change.cursor,
           event: { _tag: 'Upserted', item: change.item, cursor: change.cursor },
         })
 
       const publishRemoval = (removal: { readonly id: string; readonly cursor: number; readonly participant: string }) =>
-        PubSub.publish(live.changes, {
+        live.bus.publish(inboxTopic, {
           participant: removal.participant,
           cursor: removal.cursor,
           event: { _tag: 'Removed', id: removal.id, cursor: removal.cursor },
@@ -146,7 +156,15 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         invoke(notificationsDeliver, { item, notify }).pipe(
           Effect.asVoid,
           Effect.catchCause(cause =>
-            Effect.logWarning('inbox: delivering an item failed; it is recorded and can be read with inbox.list', { cause: String(cause) }),
+            Effect.andThen(
+              Effect.logWarning('inbox: delivering an item failed; it is recorded and can be read with inbox.list', { cause: String(cause) }),
+              reportHealth({
+                source: 'inbox.delivery',
+                problem: 'a delivery plugin failed to send an inbox item',
+                hint: 'The item is still in the inbox (inbox.list); check the delivery plugin settings (plugins.builtin.inbox.config.desktopNotifications).',
+                cause,
+              }),
+            ),
           ),
         )
 
@@ -362,12 +380,20 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                 const participant = invocation.participant.id
                 const status = input.status ?? 'unread'
                 // Subscribe before the snapshot: a change committed in between is in the snapshot or has a higher cursor.
-                const subscription = yield* PubSub.subscribe(live.changes)
+                const subscription = yield* live.bus.subscribe(inboxTopic)
                 const snapshot = yield* store.snapshot({ participant, status, thread: input.thread })
                 const seen = Math.max(input.after ?? 0, snapshot.cursor)
-                const deltas = Stream.fromSubscription(subscription).pipe(
-                  Stream.filter(change => change.participant === participant && change.cursor > seen),
-                  Stream.map(change => matches({ status, thread: input.thread }, change.event)),
+                // A lagged watcher missed changes: a fresh snapshot replaces its view, as after a restart.
+                const deltas = subscription.pipe(
+                  Stream.filter(delivery => delivery._tag === 'Lagged' || (delivery.value.participant === participant && delivery.value.cursor > seen)),
+                  Stream.mapEffect((delivery): Effect.Effect<InboxEvent, InboxStorageFailure> => {
+                    if (delivery._tag === 'Event') return Effect.succeed(matches({ status, thread: input.thread }, delivery.value.event))
+                    return Effect.map(store.snapshot({ participant, status, thread: input.thread }), next => ({
+                      _tag: 'Snapshot',
+                      items: next.items,
+                      cursor: next.cursor,
+                    }))
+                  }),
                 )
                 return Stream.concat(Stream.succeed<InboxEvent>({ _tag: 'Snapshot', items: snapshot.items, cursor: snapshot.cursor }), deltas)
               }),

@@ -1,4 +1,4 @@
-import { type Process, processesFollow, processesList, processesLogs, processesRestart, processesStart, processesStop } from '@maocode/processes/contracts'
+import { type Process, processesFollow, processesLogs, processesStart } from '@maocode/processes/contracts'
 import { Effect, Stream } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
@@ -10,22 +10,6 @@ const profile = { capabilities: ['tools', 'processes'] } as const
 
 const processLine = (process: Process) =>
   `${process.name}\t${process.status}\t${process.pid ?? '-'}\t${formats.isoTime(process.updatedAt)}\t${process.command}${process.note === null ? '' : `\t${process.note}`}`
-
-const list = () =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const processes = yield* kernel.invoke(processesList, {}).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          processes,
-          processes.length === 0
-            ? out.line('no processes yet; `mao processes start <name> "<command>"` starts one.')
-            : Effect.forEach(processes, process => out.line(processLine(process)), { discard: true }),
-        )
-      }),
-    profile,
-  )
 
 export interface StartOptions {
   readonly name: string
@@ -80,27 +64,5 @@ const logs = (options: { readonly name: string; readonly tail: number | undefine
     profile,
   )
 
-const stop = (name: string) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const process = yield* kernel.invoke(processesStop, { name }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(process, out.line(processLine(process)))
-      }),
-    profile,
-  )
-
-const restart = (name: string) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const process = yield* kernel.invoke(processesRestart, { name }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(process, out.line(processLine(process)))
-      }),
-    profile,
-  )
-
 /** The process commands, grouped so the module has one export. */
-export const processes = { list, logs, restart, start, stop }
+export const processes = { logs, start }

@@ -2,12 +2,14 @@ import {
   type AnyOperation,
   type Contribution,
   defineOperation,
+  type EachContribution,
   Kernel,
   KernelHandle,
   type KernelShape,
   type ObserveEvent,
   OperationDenied,
   type Plugin,
+  whenLoaded,
 } from '@maocode/kernel'
 import { Cause, type Context, Deferred, type Duration, Effect, Exit, Option, Queue, Ref, Schema, Scope, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
@@ -37,7 +39,7 @@ export class IsolatedPluginFault extends Schema.TaggedError<IsolatedPluginFault>
   hint: Schema.String,
 }) {
   override get message() {
-    return `isolated plugin ${this.plugin}: ${this.reason}`
+    return `isolated plugin ${this.plugin}: ${this.reason}. ${this.hint}`
   }
 }
 
@@ -54,7 +56,14 @@ export interface IsolationSettings {
   readonly resolveSecret: (ref: string) => Effect.Effect<string, unknown>
   /** The plugin's own config (`PluginControl.settingsOf`). */
   readonly settingsOf: (id: string) => Effect.Effect<Json | undefined, unknown>
+  readonly network: NetworkDenial
 }
+
+/** How a child not granted `net` loses the network, which Node's permission model cannot take away. */
+export type NetworkDenial =
+  | { readonly _tag: 'Wrapped'; readonly prefix: readonly [string, ...Array<string>] }
+  /** No wrapper here; `allowUnenforced` runs the child with the network anyway, otherwise it is refused. */
+  | { readonly _tag: 'Unavailable'; readonly reason: string; readonly allowUnenforced: boolean }
 
 interface RunContext {
   /** `around`'s `next` or `impl`'s `previous`, encoded in and out. */
@@ -79,7 +88,7 @@ type NextRun = (input: unknown) => Effect.Effect<unknown, unknown, Kernel> | Str
 const isStreamingKind = (kind: string) => kind === 'stream' || kind === 'subscription'
 
 /** The node flags that confine one isolated plugin to its grant. */
-export const permissionArgs = (options: { readonly settings: IsolationSettings; readonly root: string; readonly grant: IsolationGrant }) => [
+const permissionArgs = (options: { readonly settings: IsolationSettings; readonly root: string; readonly grant: IsolationGrant }) => [
   '--permission',
   ...[...options.settings.runtimeRoots, options.root, ...options.grant.read].map(path => `--allow-fs-read=${path}`),
   ...options.grant.write.map(path => `--allow-fs-write=${path}`),
@@ -89,13 +98,41 @@ export const permissionArgs = (options: { readonly settings: IsolationSettings; 
   options.settings.runner,
 ]
 
+/**
+ * The command one isolated child runs: `node` with its permission flags, under the network-deny wrapper unless the
+ * grant includes `net`. Fails closed: no wrapper and no explicit `allowUnenforced` means the plugin does not start.
+ */
+const commandFor = (options: { readonly settings: IsolationSettings; readonly root: string; readonly grant: IsolationGrant; readonly plugin: string }) =>
+  Effect.gen(function* () {
+    const node = { command: options.settings.node, args: permissionArgs(options), network: options.grant.net ? 'granted' : 'unenforced' }
+    if (options.grant.net) return node
+    const denial = options.settings.network
+    if (denial._tag === 'Wrapped') {
+      const [program, ...prefix] = denial.prefix
+      return { command: program, args: [...prefix, node.command, ...node.args], network: 'denied' }
+    }
+    if (denial.allowUnenforced) {
+      yield* Effect.logWarning(`isolated plugin ${options.plugin} runs with network access it was not granted: ${denial.reason}`)
+      return node
+    }
+    return yield* new IsolatedPluginFault({
+      plugin: options.plugin,
+      reason: `it is not granted network access and this host cannot take it away: ${denial.reason}`,
+      hint: `Grant it the network (mao plugins enable ${options.plugin} --grant net), install the platform's sandbox (sandbox-exec on macOS, unshare on Linux) or set plugins.isolationNetwork.denyWrapper to a command prefix that denies the network; to run such plugins with the network anyway, set plugins.isolationNetwork.allowUnenforced to true.`,
+    })
+  })
+
+/** Any JSON on the host side, described by the child's real JSON Schema when it sent one (the child validates). */
+const describedJson = (jsonSchema: OperationMeta['inputSchema']) =>
+  jsonSchema === undefined ? Schema.Json : Schema.Json.check(Schema.makeFilter(() => true, { toJsonSchema: () => jsonSchema }))
+
 /** Operations an isolated plugin defines: JSON contracts on the host side; the child validates with the real Schemas. */
 const operationOf = (meta: OperationMeta): AnyOperation =>
   defineOperation({
     id: meta.id,
     kind: meta.kind,
-    input: Schema.Json,
-    output: Schema.Json,
+    input: describedJson(meta.inputSchema),
+    output: describedJson(meta.outputSchema),
     error: Schema.Json,
     ...(meta.description === undefined ? {} : { description: meta.description }),
     ...(meta.version === undefined ? {} : { version: meta.version }),
@@ -124,10 +161,16 @@ export const makeIsolatedPlugin = (options: {
     new IsolatedPluginFault({ plugin, reason, hint })
 
   const start = Effect.gen(function* () {
-    const args = permissionArgs({ settings, root: options.root, grant })
+    const command = yield* commandFor({ settings, root: options.root, grant, plugin })
+    yield* Effect.annotateCurrentSpan('network', command.network)
+    const wrapperHint = command.network === 'denied' ? '; if the network-deny wrapper is what fails, see plugins.isolationNetwork' : ''
     const handle = yield* settings.spawner
-      .spawn(ChildProcess.make(settings.node, args, { env: {}, extendEnv: false, forceKillAfter: '1 second' }))
-      .pipe(Effect.mapError(error => fault(`its process (${settings.node}) could not start: ${error.message}`, 'Check the Node binary the host uses.')))
+      .spawn(ChildProcess.make(command.command, command.args, { env: {}, extendEnv: false, forceKillAfter: '1 second' }))
+      .pipe(
+        Effect.mapError(error =>
+          fault(`its process (${command.command}) could not start: ${error.message}`, `Check the Node binary the host uses${wrapperHint}.`),
+        ),
+      )
     // audit-justified unbounded-queue: one frame per call the kernel routes to this plugin, bounded by the callers
     const outbox = yield* Queue.unbounded<string>()
     yield* Stream.fromQueue(outbox).pipe(
@@ -476,7 +519,9 @@ export const makeIsolatedPlugin = (options: {
         }
       })
 
-    const contributions = yield* Effect.forEach(declared.contributions, proxy)
+    const contributions: ReadonlyArray<Contribution | EachContribution> = yield* Effect.forEach(declared.contributions, meta =>
+      Effect.map(proxy(meta), contribution => (meta.conditional === true ? whenLoaded(contribution) : contribution)),
+    )
     operations = declared.operations.map(operationOf)
     return contributions
   })

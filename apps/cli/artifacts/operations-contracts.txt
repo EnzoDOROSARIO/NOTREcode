@@ -1,0 +1,45 @@
+$ mao --json operations contracts --ids tags.normalize
+{
+  "manifestVersion": 1,
+  "encoding": "effect-canonical-json",
+  "operations": [
+    {
+      "id": "tags.normalize",
+      "kind": "query",
+      "description": "Lower-cases, trims, de-duplicates and sorts tags. Implemented in Lua.",
+      "fingerprint": "913a9b7fc2444334",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "tags"
+        ],
+        "additionalProperties": true
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "tags"
+        ],
+        "additionalProperties": true
+      }
+    }
+  ]
+}

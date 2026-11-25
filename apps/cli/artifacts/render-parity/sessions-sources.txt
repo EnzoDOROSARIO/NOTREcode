@@ -1,0 +1,17 @@
+$ mao sessions sources
+claude	enabled	0 sessions	never indexed
+	<home>/.claude/projects
+  Enabled, not indexed yet: run `mao sessions index --source claude` (sessions.index).
+codex	enabled	0 sessions	never indexed
+	<home>/.codex/sessions
+	<home>/.codex/archived_sessions
+  Enabled, not indexed yet: run `mao sessions index --source codex` (sessions.index).
+opencode	enabled	0 sessions	never indexed
+	<home>/.local/share/opencode/storage
+  Enabled, not indexed yet: run `mao sessions index --source opencode` (sessions.index).
+pi	enabled	0 sessions	never indexed
+	<home>/.pi/agent/sessions
+  Enabled, not indexed yet: run `mao sessions index --source pi` (sessions.index).
+maocode	enabled	0 sessions	never indexed
+  Enabled, not indexed yet: run `mao sessions index --source maocode` (sessions.index).
+

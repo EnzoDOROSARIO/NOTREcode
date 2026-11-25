@@ -1,0 +1,51 @@
+$ mao mcp serve (profile full) as an MCP client without tool search, then as claude-code
+client some-agent: tools/list → 11 tools, ~1666 tokens
+inbox.list
+messages.list
+messages.send
+runs.get
+runtime.info
+threads.create
+threads.get
+threads.list
+tools.call
+tools.describe
+tools.search
+
+tools.surface mcp → {"mode":"progressive","deferred":303,"estimatedTokens":1678,"flatEstimatedTokens":56445}
+
+tools.search "durable runs list states" →
+{
+  "tools": [
+    {
+      "operation": "runs.list",
+      "kind": "query",
+      "description": "Runs, most recently updated first, filtered by state, kind or thread."
+    },
+    {
+      "operation": "tasks.list",
+      "kind": "query",
+      "description": "Published tasks, newest first, optionally in one state."
+    },
+    {
+      "operation": "accounts.list",
+      "kind": "query",
+      "description": "AI accounts (subscription CLIs and API keys), with their last known auth status and quota."
+    },
+    {
+      "operation": "triggers.list",
+      "kind": "query",
+      "description": "Triggers, newest first; filter by enabled state or by the thread a wake action targets."
+    },
+    {
+      "operation": "mcp.servers.list",
+      "kind": "query",
+      "description": "Configured MCP servers: connection state, the operations their tools registered, and the last connection error."
+    }
+  ],
+  "searched": 314
+}
+
+tools.call runs.list → ok: []
+
+client claude-code: tools/list → 314 tools, ~56163 tokens (it defers them with its own tool search)

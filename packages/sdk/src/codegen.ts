@@ -101,6 +101,7 @@ const makeRenderer = () => {
   const usedNames = new Set<string>(['ExposedOperations', 'OperationRegistry'])
   let hoisting = false
   let defs: Readonly<Record<string, JsonSchemaNode>> = {}
+  const resolving = new Set<string>()
 
   const nameFor = (hint: string) => {
     const base = pascal(hint)
@@ -138,7 +139,12 @@ const makeRenderer = () => {
     if (node.$ref !== undefined) {
       const name = node.$ref.split('/').at(-1) ?? ''
       const target = defs[name]
-      return target === undefined ? { inline: 'unknown', text: 'unknown' } : render(target, name)
+      // A recursive definition (`Schema.Json`, a tree) renders its back-reference as `unknown` instead of recursing forever.
+      if (target === undefined || resolving.has(name)) return { inline: 'unknown', text: 'unknown' }
+      resolving.add(name)
+      const rendered = render(target, name)
+      resolving.delete(name)
+      return rendered
     }
     if (node.const !== undefined) return { inline: literal(node.const), text: literal(node.const) }
     if (node.enum !== undefined) {

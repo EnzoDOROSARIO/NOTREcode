@@ -6,11 +6,18 @@ real LSP server, a browser bundler, a second process, or a cloud account. Each o
 test proves.
 
 ```sh
-pnpm run verify:periodic                # run every check that this machine can run
-pnpm run verify:periodic --dry          # list them and the reason each would skip; runs nothing, writes nothing
+pnpm run verify:periodic                # lists every check (id, spend class, what it proves) and exits 2: runs nothing
+pnpm run verify:periodic --dry          # what this machine would run or skip, and why; runs nothing, writes nothing
 pnpm run verify:periodic --only 'sdk.*,agents/*'
 pnpm run verify:periodic --only ai-accounts/codex-quota --json
+pnpm run verify:periodic --all          # every check this machine can run, token- and money-spending ones included
 ```
+
+A run needs `--only` or `--all` (plans/14 X-13, dshfiles' `check:e2e` guard): nine checks spend tokens or a cloud
+bill, so a mistyped or bare command costs a second, not a provider invoice. The refusal lists the checks, exits 2 and
+probes no requirement; `verification/test/periodic.test.ts` proves an unfiltered run invokes no check and `--all`
+invokes each, `verification/test/cli.system.test.ts` the exit code and listing of the real entry. A topic filter is
+`sdk.*` or `sdk/*`.
 
 Never part of `pnpm test`, `pnpm run test:system` or `pnpm run test:acceptance`: a run may spend tokens, a subscription
 or minutes of machine time.
@@ -33,28 +40,37 @@ Results are gitignored: they name a machine and a date, not a decision. The deci
 
 ## Checks
 
-| Check                                   | Needs                                    | Spends  | Ledger | What it proves                                                                                                     |
-| --------------------------------------- | ---------------------------------------- | ------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
-| `models/deepseek-flash`                 | `DEEPSEEK_API_KEY`                       | tokens  | M1     | A real DeepSeek V4.1 flash turn streams parts, a tool call and recorded usage (`plugins/models/smoke.ts`)          |
-| `models/anthropic-haiku`                | `ANTHROPIC_API_KEY`                      | tokens  | M2     | The same on `anthropic/claude-haiku-4-5`                                                                           |
-| `clis/claude-probe`                     | `claude` on PATH, signed in              | tokens  | C1     | `claude -p … --model claude-haiku-4-5` answers `pong`                                                              |
-| `clis/codex-probe`                      | `codex` on PATH, signed in               | tokens  | C2     | `codex exec --sandbox read-only` answers `pong` in a temp directory                                                |
-| `agent-runtimes/claude-turn`            | `claude` on PATH, signed in              | tokens  | C3     | A whole thread turn on the real Claude Code CLI reaches `completed` (`plugins/agent-runtimes/smoke.ts`)            |
-| `ai-accounts/claude-quota`              | `claude`, `MAOCODE_SMOKE_CLAUDE_PROFILE` | tokens  | A2     | Claude Code reports real session/weekly windows (`"state": "known"`)                                               |
-| `ai-accounts/codex-quota`               | `codex`, `MAOCODE_SMOKE_CODEX_PROFILE`   | tokens  | A3     | Codex's app-server probe reports a real quota reading                                                              |
-| `agents/remote-events`                  | nothing (the models are scripted)        | none    | R1     | A remote SDK client receives live `agent.events` for a turn over the WebSocket transport                           |
-| `code-intel/tsrs`                       | `tsrs` (in `node_modules/.bin`), `pnpm`  | machine | L1     | A real `tsrs --lsp` server reports a type error introduced by an edit                                              |
-| `code-intel/typescript-language-server` | `typescript-language-server`, `pnpm`     | machine | L2     | The same with the reference TypeScript server                                                                      |
-| `codemode/network-isolation`            | macOS, `sandbox-exec`                    | machine | E1     | The same loopback connect is `ECONNREFUSED` without the wrapper and `EPERM` under `(deny network*)`                |
-| `sdk/browser-bundle`                    | nothing (rolldown is a dependency)       | machine | S1     | `@maocode/sdk/client` bundles for the browser: one chunk, no `node:` builtin, no `process.env`, under the size cap |
-| `fleet/loopback-two-processes`          | `pnpm`, `jj`, `git`                      | machine | F1     | Acceptance 9 and 10: two real processes over loopback share a thread and a shard (the stand-in for two machines)   |
-| `deploy/cloudflare-plan`                | `CLOUDFLARE_API_TOKEN`, `pnpm`           | machine | D1     | `alchemy plan` resolves the Worker and Durable Object against the real API (creates nothing)                       |
-| `deploy/vps-plan`                       | `MAOCODE_VPS_HOST`, `pnpm`               | machine | D2     | `alchemy plan` resolves the VPS stack against the real host (creates nothing)                                      |
+| Check                                   | Needs                                                                                                      | Spends  | Ledger | What it proves                                                                                                                                                                                |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `models/deepseek-flash`                 | `DEEPSEEK_API_KEY`                                                                                         | tokens  | M1     | A real DeepSeek V4.1 flash turn streams parts, a tool call and recorded usage (`plugins/models/smoke.ts`)                                                                                     |
+| `models/anthropic-haiku`                | `ANTHROPIC_API_KEY`                                                                                        | tokens  | M2     | The same on `anthropic/claude-haiku-4-5`                                                                                                                                                      |
+| `clis/claude-probe`                     | `claude` on PATH, signed in                                                                                | tokens  | C1     | `claude -p … --model claude-haiku-4-5` answers `pong`                                                                                                                                         |
+| `clis/codex-probe`                      | `codex` on PATH, signed in                                                                                 | tokens  | C2     | `codex exec --sandbox read-only` answers `pong` in a temp directory                                                                                                                           |
+| `agent-runtimes/claude-turn`            | `claude` on PATH, signed in                                                                                | tokens  | C3     | A whole thread turn on the real Claude Code CLI reaches `completed` (`plugins/agent-runtimes/smoke.ts`)                                                                                       |
+| `ai-accounts/claude-quota`              | `claude`, `MAOCODE_SMOKE_CLAUDE_PROFILE`                                                                   | tokens  | A2     | Claude Code reports real session/weekly windows (`"state": "known"`)                                                                                                                          |
+| `ai-accounts/codex-quota`               | `codex`, `MAOCODE_SMOKE_CODEX_PROFILE`                                                                     | tokens  | A3     | Codex's app-server probe reports a real quota reading                                                                                                                                         |
+| `agents/remote-events`                  | nothing (the models are scripted)                                                                          | none    | R1     | A remote SDK client receives live `agent.events` for a turn over the WebSocket transport                                                                                                      |
+| `code-intel/tsrs`                       | `tsrs` (in `node_modules/.bin`), `pnpm`                                                                    | machine | L1     | A real `tsrs --lsp` server reports a type error introduced by an edit                                                                                                                         |
+| `code-intel/typescript-language-server` | `typescript-language-server`, `pnpm`                                                                       | machine | L2     | The same with the reference TypeScript server                                                                                                                                                 |
+| `codemode/network-isolation`            | macOS, `sandbox-exec`                                                                                      | machine | E1     | The same loopback connect is `ECONNREFUSED` without the wrapper and `EPERM` under `(deny network*)`                                                                                           |
+| `sdk/browser-bundle`                    | nothing (rolldown is a dependency)                                                                         | machine | S1     | `@maocode/sdk/client` bundles for the browser: one chunk, no `node:` builtin, no `process.env`, under the size cap                                                                            |
+| `web-tools/brave-search`                | `MAOCODE_SECRET_BRAVE`                                                                                     | tokens  | WT1    | A real Brave query through `web.search` returns normalized hits (`plugins/web-tools`)                                                                                                         |
+| `web-tools/fetch-public`                | network                                                                                                    | none    | WT2    | `web.fetch` reads example.com through real DNS and the address guard; `localhost` is refused                                                                                                  |
+| `fleet/loopback-two-processes`          | `pnpm`, `jj`, `git`                                                                                        | machine | F1     | Acceptance 9 and 10: two real processes over loopback share a thread and a shard (the stand-in for two machines)                                                                              |
+| `compute/docker-real`                   | `docker` daemon, `pnpm`                                                                                    | machine | CP1    | A real container worker joins through host.docker.internal, runs a command and is removed on release                                                                                          |
+| `compute/ssh-real`                      | `MAOCODE_VERIFY_SSH_TARGET` or `MULTI_HOST_SSH_TARGET`, `ssh`, `scp`                                       | machine | CP2    | A bundled worker on a real host over ssh joins, runs `fleet.run` there and is removed (the Raspberry Pi: `raspberrypi@raspberrypi.local`)                                                     |
+| `compute/hetzner-real`                  | `MAOCODE_VERIFY_SPEND=1`, `MAOCODE_SECRET_HCLOUD_TOKEN`, `MAOCODE_VERIFY_PUBLIC_HOST`                      | money   | CP3    | A real cx23 server boots, enrolls, runs a command and is deleted in a finalizer; spends about €0.01                                                                                           |
+| `compute/microvm-lifecycle`             | `MAOCODE_VERIFY_FC_TARGET` (else the CP2 target), `ssh`, `scp`; KVM, Node 22+, user namespaces on the host | machine | CP6    | Gated on ≥1 GB memory, ≥3 GB disk, low load; a rootless Firecracker microVM under `~/.cache/maocode-fc-check` enrolls, runs `fleet.run`, is released; everything removed, 0 leftovers checked |
+| `compute/microvm-real`                  | `MAOCODE_VERIFY_MICROVM_HOSTS` (`name=user@host,…`), else the CP2 target and `VPS_DEPLOY_HOST`; `ssh`      | machine | CP5    | Read-only probe of your own hosts: OS, KVM, engines, and the engine/isolation `--provider microvm` would choose; installs and starts nothing                                                  |
+| `scratch/map`                           | nothing (three CLI boots, ~50 s)                                                                           | none    | X-14   | The `verify-maocode` feature map lists every operation a boot with all built-ins on serves; every evidence path resolves                                                                      |
+| `scratch/smoke`                         | Playwright Chromium; slow (~90 s, `--skip-slow` leaves it out)                                             | none    | X-14   | One scratch instance: up, doctor, CLI turn on the scripted model, the CLI's thread on web desktop and phone, clean teardown                                                                   |
+| `deploy/cloudflare-plan`                | `CLOUDFLARE_API_TOKEN`, `pnpm`                                                                             | machine | D1     | `alchemy plan` resolves the Worker and Durable Object against the real API (creates nothing)                                                                                                  |
+| `deploy/vps-plan`                       | `MAOCODE_VPS_HOST`, `pnpm`                                                                                 | machine | D2     | `alchemy plan` resolves the VPS stack against the real host (creates nothing)                                                                                                                 |
 
 ## Adding a check
 
 1. Create `verification/src/checks/<topic>.ts` exporting a `Check` (`src/check.ts`): `id` (`<topic>/<slug>`), `title`,
-   `cost` (`none` | `tokens` | `machine`), `requires`, the `ledger` row it closes, and `run`.
+   `cost` (`none` | `tokens` | `money` | `machine`), `requires`, the `ledger` row it closes, and `run`.
 2. `run` gets a `CheckContext` (`repoRoot`, `env`, `platform`) and returns `Effect<CheckResult, CheckFailure, CheckServices>`
    with `FileSystem`, `Path`, a `ChildProcessSpawner` and a `Scope`. Use `runCommand` (`src/command.ts`) for a process,
    `tempDirectory` for scratch space, `passed` / `requireThat` for the assertions, and fail with `CheckFailure` (message,
@@ -70,9 +86,51 @@ a fixed sleep: wait on a line, a signal or a reading.
 
 | File                  | What                                                                                                             |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `src/main.ts`         | The CLI: `--dry`, `--only`, `--out`, `--timeout-ms`, `--json`; sequential so token spend is predictable          |
+| `src/main.ts`         | The entry: wires `runPeriodic` to the registered checks; usage errors and a refused run exit 2                   |
+| `src/periodic.ts`     | `runPeriodic`: `--all`, `--only`, `--dry`, `--out`, `--timeout-ms`, `--json`; sequential so spend is predictable |
+| `src/scratch/*`       | The scratch instance behind the `verify-maocode` skill (below)                                                   |
 | `src/check.ts`        | `Check`, `Requirement`, `CheckResult`, `CheckFailure`, `passed`/`failed`/`skipped`, `requireThat`                |
 | `src/command.ts`      | `runCommand` (inherited environment, killed on scope close), `findBinary`, `tempDirectory`, `process.env` access |
 | `src/requirements.ts` | Why a check would skip: one line per missing variable, binary or platform                                        |
 | `src/report.ts`       | The `Report`, `results/<date>.json` and its markdown summary                                                     |
 | `src/checks/*`        | One module per topic; `index.ts` holds the order the report lists                                                |
+
+## Scratch instance (`verify-maocode` skill)
+
+`node verification/src/scratch/main.ts` (package scripts `scratch`, `scratch:smoke`, `scratch:map`) is the one scripted
+way to prove a change on the running app (plans/14 X-14, adapted from dshfiles' `dshx dev up/doctor/open/shot/down`,
+plans/23 §3). The agent-facing instructions are [.agents/skills/verify-maocode/SKILL.md](../.agents/skills/verify-maocode/SKILL.md).
+
+| Command                                           | What it does                                                                                                               |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `smoke`                                           | up → doctor → `mao status`, `threads new`, `-p`, `threads list` → the CLI's thread visible on web desktop and phone → down |
+| `up`                                              | `apps/web/src/dev.ts --port 0 --home <scratch>/home`, detached (own process group), waits on `READY` in its log            |
+| `doctor`                                          | read-only: process group alive, page served with its transport meta, home written, kernel on the scripted model            |
+| `mao -- <args>`                                   | the real CLI on the scratch home, from an empty project dir; appended to `<evidence>/cli.txt`                              |
+| `shot --name <n> [--at] [--expect] [--phone-tap]` | Playwright Chromium, 1280×800 and 390×844 (touch); waits for the connection and visible `--expect` text                    |
+| `down [--dry-run]`                                | SIGTERM to the process group (SIGKILL after 15 s), removes the scratch dir, fails if any process still names it            |
+| `map --check [--registry <ops.json>]`             | the skill's feature map against every operation (all built-ins on, see 4.): unmapped, stale, duplicate, unresolved paths   |
+
+Decisions:
+
+1. **Scripted model, sealed environment.** Every scratch process gets only `PATH`, `TMPDIR`, `LANG`, `TERM` plus
+   `MAOCODE_HOME`, `MAOCODE_SCRIPTED_MODEL` and a `HOME` inside the scratch dir: no provider key, no `~/.maocode`, no
+   signed-in CLI to adopt. The instance cannot spend a token, so the skill is safe to run on every change.
+2. **The CLI runs locally on the shared home**, not `--remote`: that is how a user runs `mao` beside the web app, and
+   the smoke proves the two channels see one store (a thread made with `mao` shows in the web list).
+3. **Detached process group, state file.** `up` returns; `<dir>/state.json` (mode 600) records the group pid, URLs and
+   paths. `down` signals that group only, never by pattern, then lists `ps` lines naming the dir: zero or it fails.
+4. **The map is one row per operation namespace with every operation id**, so adding an operation to an existing
+   namespace still fails the check until someone places it and names its evidence. The registry is read the way
+   `docs/src/collect.ts` reads it for the reference: `mao plugins list`, then `mao ops --json` and
+   `tools.list {"scope":"all"}` on a fresh home with every built-in switched on. `mao ops --json` alone lists only the
+   contracts a default boot loads (256 of 476 on 2026-11-25) and missed off-by-default plugins such as presence.
+
+**Skill or check?** Use the skill (`up` … `down`) while working on a change: you drive the feature you touched and keep
+its screenshots and CLI output as the feature's evidence. The `scratch/map` and `scratch/smoke` periodic checks only
+prove the harness itself still works (the map matches the registry, an instance comes up and down clean); run them with
+`--only scratch.*` after touching the dev entry, the CLI boot, the skill or an operation id, never instead of driving
+your own feature. `--skip-slow` leaves the smoke out of a broad run.
+
+Evidence defaults to `verification/results/scratch/<time>/` (gitignored). The recorded clean-shell smoke run is
+[evidence/scratch-smoke/](evidence/scratch-smoke/).

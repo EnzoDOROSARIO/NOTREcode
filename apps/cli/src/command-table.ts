@@ -11,8 +11,11 @@ export type CommandTarget =
   | { readonly kind: 'any-operation' }
   | { readonly kind: 'local'; readonly action: string }
 
-/** Live candidates for the first positional argument, resolved by `mao __complete`. */
-export type ArgumentCompletion = 'operation' | 'thread' | 'run' | 'agent' | 'shell' | 'chapter' | 'group'
+/**
+ * Live candidates for the first positional argument, resolved by `mao __complete`. `{ list }`: the ids an exposed list
+ * operation returns (generated commands).
+ */
+export type ArgumentCompletion = 'operation' | 'thread' | 'run' | 'agent' | 'shell' | 'chapter' | 'group' | { readonly list: string; readonly rows?: string }
 
 export interface CommandEntry {
   /** Words after `mao`, space-separated (`threads list`). The root command is the empty path. */
@@ -26,6 +29,13 @@ export interface CommandEntry {
   readonly hidden?: boolean
   /** Long-running or process-owning commands cannot run as a REPL slash command. */
   readonly repl?: false
+  /**
+   * Exposed operations this hand-written command stands in for at another path, so no `mao <group> <verb>` is generated
+   * for them (`wake` replaces `wake.me`). A hand-written command at the generated path overrides it without this.
+   */
+  readonly replaces?: ReadonlyArray<string>
+  /** Generated from an exposed operation (`exposed/plan.ts`), never written in this file. */
+  readonly generated?: true
 }
 
 const ops = (...operations: ReadonlyArray<string>): CommandTarget => ({ kind: 'operations', operations })
@@ -46,6 +56,9 @@ export const commandGroups: Readonly<Record<string, string>> = {
   skills: 'Skills: SKILL.md folders installed by packs or kept in the project (.agents/skills), read on demand.',
   workspaces: "One JJ workspace per thread: create, inspect, snapshot, integrate a thread's work onto its base, remove.",
   memory: 'Durable notes and ranked search.',
+  drafts: 'Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed.',
+  layout: "The web panel layout: this device's arrangement, reset to the default, named presets.",
+  ui: 'The UI plugins contribute: panel kinds and slot items, with their order and where their code loads from.',
   budgets:
     'Budgets: limits on cost, tokens, calls, wall time or subscription quota per installation, project, thread, agent, participant, trigger or run tree.',
   config: 'Settings: what differs from the defaults and where each value comes from; set, unset, search, export, import, edit.',
@@ -53,15 +66,24 @@ export const commandGroups: Readonly<Record<string, string>> = {
   processes: 'Long-running processes (dev servers, watchers) under a supervisor that survives restarts.',
   code: 'Code intelligence: language-server diagnostics.',
   mcp: 'MCP: serve the exposed tools to MCP clients, and use MCP servers as operations.',
+  page: 'An open maocode web page: list and call the WebMCP tools it registered, through the Chrome DevTools protocol.',
   fleet: "This installation's fleet coordinator (fleet.enabled in config.json, hosted by `mao serve`).",
   worker: 'Fleet workers: dial out to a coordinator and serve its work.',
+  compute: 'On-demand workers (fleet.compute): provision a machine with a provider (local, ssh, docker), list, show, release.',
   tests: 'Run test files through the fleet: planned here or sharded across workers.',
   federation: 'Share individual threads with another installation (federation.enabled in config.json).',
+  discovery: 'Public discovery over federation: opt-in signed entries for agents, skills, packs and compute offers; search peers.',
   devices: 'Phones and other devices paired through the relay: list them, revoke one.',
   relay: 'The end-to-end encrypted relay this installation is reachable through.',
+  artifacts: 'Stored files and images: attachments, tool screenshots; put, get, list, remove and prune them.',
   watchtower: 'Watch related harnesses (t3code, OpenCode, DSH, pi, Claude Code, Codex, dshfiles) and keep the comparison current.',
   sessions: 'Search archive of Claude Code, Codex, opencode and pi sessions and maocode threads: local, read only, redacted.',
   lkg: 'Last known good build: a pinned, health-gated copy of the CLI that `mao-lkg` runs when the main build is broken.',
+  compositions: 'Compositions: how operations compose, as versioned data; history, diff, rollback, proposals a person approves, building blocks.',
+  hooks: 'Claude Code / Codex hooks (hooks.json, .claude/settings.json) running as contributions: list, approve, revoke, history.',
+  backup: 'Back up the whole installation to one archive (database, config, plugins, lockfile, trust) and restore it into this or a fresh home.',
+  traces: 'Traces the tracing plugin kept locally: list them, open one as a span tree; `mao runs inspect` joins them with a run.',
+  health: 'Background failures that would otherwise only be logged, each with a recovery hint; dismiss one once fixed.',
 }
 
 const turnOperations = [
@@ -93,9 +115,18 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     repl: false,
   },
   {
+    path: 'tui',
+    summary:
+      'The full-screen terminal UI: threads, the timeline, approvals, the palette of every exposed operation. `cli.defaultInterface: tui` makes bare `mao` open it.',
+    target: local('Full-screen terminal UI over the kernel operations'),
+    json: 'not applicable (interactive)',
+    repl: false,
+  },
+  {
     path: 'status',
     summary: 'What the runtime booted: profile, home, participant, project, database, plugins, approvals, trust, inbox counts, context variables.',
     target: ops('runtime.info', 'inbox.counts'),
+    replaces: ['runtime.info'],
     json: 'RuntimeInfo & {inbox: InboxCounts|null}: {profile, home, project, participant, sqlite, plugins, approvals, trust, bootMillis, server, inbox}',
   },
   {
@@ -140,29 +171,17 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     complete: 'operation',
   },
   {
-    path: 'threads list',
-    summary: 'List threads, most recently updated first, one page at a time.',
-    target: ops('threads.list'),
-    json: '{threads: Thread[], next: string|null}',
-  },
-  {
-    path: 'threads rename',
-    summary: 'Rename a thread (default: $MAO_THREAD_ID).',
-    target: ops('threads.rename'),
-    json: 'Thread',
-    complete: 'thread',
-  },
-  {
-    path: 'threads archive',
-    summary: 'Archive a thread: hidden from lists and read-only, nothing deleted; `threads unarchive` reverses it (default: $MAO_THREAD_ID).',
-    target: ops('threads.archive'),
-    json: 'Thread',
-    complete: 'thread',
+    path: 'ops exposed',
+    summary:
+      'The exposed operations `mao` turns into `<group> <verb>` commands, from the cached manifest; --refresh boots the runtime and rewrites it (after editing a plugin in a checkout).',
+    target: ops('tools.list'),
+    json: '{file, fresh, commands: [{path, operation, destructive, flags}], overridden: [{operation, by}]}',
   },
   {
     path: 'threads messages',
     summary: "One page of a thread's messages, oldest first (--order desc: newest first); --cursor is the previous page's `next`.",
     target: ops('messages.list'),
+    replaces: ['messages.list'],
     json: '{messages: Message[], next: number|null}',
     complete: 'thread',
   },
@@ -170,6 +189,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     path: 'threads send',
     summary: 'Post a message to a thread as you without starting a turn (- reads the text from stdin).',
     target: ops('messages.send'),
+    replaces: ['messages.send'],
     json: 'Message',
     complete: 'thread',
   },
@@ -202,42 +222,16 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: 'ThreadDigest {thread, participants[], turns[], tools[], files[], state{messages, lastSeq, lastAt, lastAuthor, run, unansweredCalls}, attention[], truncated}',
     complete: 'thread',
   },
-  {
-    path: 'threads unarchive',
-    summary: 'Restore an archived thread (default: $MAO_THREAD_ID).',
-    target: ops('threads.unarchive'),
-    json: 'Thread',
-    complete: 'thread',
-  },
-  { path: 'threads new', summary: 'Create a thread and print its id.', target: ops('threads.create'), json: 'Thread' },
+  { path: 'threads new', summary: 'Create a thread and print its id.', target: ops('threads.create'), json: 'Thread', replaces: ['threads.create'] },
   {
     path: 'threads show',
     summary: 'Show one thread and its newest messages (default: $MAO_THREAD_ID).',
     target: ops('threads.get', 'messages.list'),
+    replaces: ['threads.get'],
     json: '{thread: Thread, messages: Message[], next: number|null}',
     complete: 'thread',
   },
-  {
-    path: 'threads search',
-    summary: 'Full-text search over thread titles and messages, best match first.',
-    target: ops('threads.search'),
-    json: '{hits: [{thread, snippet, matches}]}',
-  },
-  {
-    path: 'threads export',
-    summary: 'Print a thread with all its messages as a versioned JSON document (default: $MAO_THREAD_ID).',
-    target: ops('threads.export'),
-    json: 'ThreadExport {format, version, exportedAt, thread, messages} (JSON in every mode)',
-    complete: 'thread',
-  },
   { path: 'threads import', summary: 'Import an export document (file or - for stdin) as a new thread.', target: ops('threads.import'), json: 'Thread' },
-  {
-    path: 'threads fork',
-    summary: 'Copy a thread (up to --at-seq) into a new thread that records where it forked from.',
-    target: ops('threads.fork'),
-    json: 'Thread',
-    complete: 'thread',
-  },
   {
     path: 'threads remote list',
     summary: 'Remote threads and their current hosts, from the capabilities this installation holds.',
@@ -253,19 +247,6 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     repl: false,
   },
   {
-    path: 'runs list',
-    summary: 'List runs, most recently updated first; filter by state, kind or thread.',
-    target: ops('runs.list'),
-    json: 'RunSummary[]',
-  },
-  {
-    path: 'runs show',
-    summary: 'Show one run: state, pending approval, input, output, committed activities (default: $MAO_RUN_ID).',
-    target: ops('runs.get'),
-    json: 'RunDetail',
-    complete: 'run',
-  },
-  {
     path: 'runs watch',
     summary: 'Follow a run (or every run) from its journal: lifecycle and activity events.',
     target: ops('runs.watch'),
@@ -274,98 +255,30 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     repl: false,
   },
   {
-    path: 'runs approve',
-    summary: 'Approve the call a run waits for and resume it.',
-    target: ops('runs.approve'),
-    json: '{recorded, run: RunSummary}',
-    complete: 'run',
-  },
-  { path: 'runs reject', summary: 'Reject the call a run waits for.', target: ops('runs.reject'), json: '{recorded, run: RunSummary}', complete: 'run' },
-  {
-    path: 'runs cancel',
-    summary: 'Cancel a run (a parked run at once, a running one at its next boundary).',
-    target: ops('runs.cancel'),
-    json: '{recorded, run: RunSummary}',
-    complete: 'run',
-  },
-  {
-    path: 'runs pause',
-    summary: 'Pause a running run at its next activity boundary; `runs resume` continues it.',
-    target: ops('runs.pause'),
-    json: '{recorded, run: RunSummary}',
-    complete: 'run',
-  },
-  {
-    path: 'runs resume',
-    summary: 'Resume a paused or stranded run on the plugins it was pinned to (--re-pin to use the current ones).',
-    target: ops('runs.resume'),
-    json: 'RunSummary',
-    complete: 'run',
-  },
-  {
-    path: 'runs retry',
-    summary: 'Retry a failed run: committed activities are skipped, the failed one runs again.',
-    target: ops('runs.retry'),
-    json: 'RunSummary',
-    complete: 'run',
-  },
-  {
-    path: 'runs kinds',
-    summary: 'The run kinds plugins registered, which `runs.start` accepts.',
-    target: ops('runs.kinds'),
-    json: 'RunKindInfo[]',
+    // A subscription, so it is not a generated command (a tool is a unary call); it prints the same DraftEvent stream.
+    path: 'drafts watch',
+    summary: 'Follow one shared draft: a snapshot, then one event per co-editing edit, resuming with --after <seq>.',
+    target: ops('drafts.watch'),
+    json: 'JSONL: DraftEvent {_tag, draft, seq, text, state|update}',
+    complete: { list: 'drafts.list', rows: 'drafts' },
+    repl: false,
   },
   {
     path: 'wake',
     summary:
       'Wake a thread’s agent when something happens: `mao wake <thread> on timer 30m`, `on pr owner/repo#12 --event merged`, `on script ./check.sh`, `on run <id>`, `on thread <id>`, `on process <name>`, `on tests`, `on event mcp:github`, `on poll "<cmd>"`, `on webhook github --secret secret:GH`.',
     target: ops('wake.me'),
+    replaces: ['wake.me'],
     json: '{trigger, summary}',
     complete: 'thread',
   },
-  { path: 'triggers list', summary: 'Every trigger: id, on/off, source, what it watches, fires, name.', target: ops('triggers.list'), json: 'Trigger[]' },
-  { path: 'triggers show', summary: 'One trigger: source, filter, action, limits and counters.', target: ops('triggers.get'), json: 'Trigger' },
-  {
-    path: 'triggers history',
-    summary: 'Why each trigger fired or did not: fired, failed, deduped, rateLimited, loop, rejected, dryRun, newest first.',
-    target: ops('triggers.history'),
-    json: 'Fire[]',
-  },
-  { path: 'triggers sources', summary: 'The source types a trigger can watch (plugins add more).', target: ops('triggers.sources'), json: 'SourceInfo[]' },
-  { path: 'triggers enable', summary: 'Turn a trigger back on.', target: ops('triggers.enable'), json: 'Trigger' },
-  { path: 'triggers disable', summary: 'Turn a trigger off without deleting it or its history.', target: ops('triggers.disable'), json: 'Trigger' },
   { path: 'triggers remove', summary: 'Delete a trigger (needs --confirm); its history stays.', target: ops('triggers.remove'), json: '{removed, trigger}' },
-  {
-    path: 'triggers fire',
-    summary: 'Fire a trigger now with a test event (--data JSON), through the same filter, dedup, rate limit and loop checks; --dry-run only reports.',
-    target: ops('triggers.fire'),
-    json: 'Fire',
-  },
   {
     path: 'triggers run',
     summary: 'Run every enabled trigger in the foreground (what `mao serve` does) and print each fire.',
     target: ops('triggers.run'),
     json: 'Fire (JSONL)',
     repl: false,
-  },
-  {
-    path: 'agents list',
-    summary: 'The configured agents with their model, approval mode and tools.',
-    target: ops('agents.list'),
-    json: 'AgentInfo[]',
-  },
-  {
-    path: 'agents show',
-    summary: 'One configured agent: model, system prompt, approval mode and its tools.',
-    target: ops('agents.get'),
-    json: 'AgentInfo',
-    complete: 'agent',
-  },
-  {
-    path: 'models list',
-    summary: 'Language models the installed providers offer, with prices and whether an account is configured.',
-    target: ops('models.list'),
-    json: 'ModelInfo[]',
   },
   {
     path: 'usage',
@@ -517,6 +430,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     path: 'plugins onboarding',
     summary: "One plugin's onboarding steps and whether each is done.",
     target: ops('onboarding.status'),
+    replaces: ['onboarding.status'],
     json: 'OnboardingReport {complete, steps}',
   },
   {
@@ -556,24 +470,19 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('packs.export'),
     json: 'PackDocument {format, schema, name, description, plugins, agents, skills, triggers, mcpServers, prompts}',
   },
-  { path: 'skills list', summary: 'Installed and project skills with their description and origin.', target: ops('skills.list'), json: 'SkillSummary[]' },
   {
     path: 'skills show',
     summary: "One skill's instructions (its SKILL.md body) and files.",
     target: ops('skills.get'),
+    replaces: ['skills.get'],
     json: 'SkillDetail {name, description, origin, path, files, pack, instructions, contents}',
   },
   {
     path: 'setup',
-    summary: "Guided setup: trust, a model account, a first thread and each plugin's onboarding; --json (or a pipe) prints the steps.",
+    summary:
+      "Guided setup: trust, a model account, a first thread and each plugin's onboarding; --json (or a pipe) prints the steps; --web serves the profile builder to pick, review and apply plugins and settings.",
     target: ops('onboarding.status'),
     json: 'OnboardingReport {complete, steps: [{plugin, id, title, status, optional, hint, command, action}]}',
-  },
-  {
-    path: 'workspaces list',
-    summary: 'Every recorded thread workspace: thread, base revision and directory.',
-    target: ops('workspaces.list'),
-    json: 'ThreadWorkspace[]',
   },
   {
     path: 'workspaces integrate',
@@ -587,27 +496,6 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: "Create the thread's JJ workspace beside the project, branched from --base (default: main).",
     target: ops('workspaces.create'),
     json: 'Workspace {thread, project, name, path, base, createdAt}',
-    complete: 'thread',
-  },
-  {
-    path: 'workspaces status',
-    summary: "The workspace's `jj status` and the revisions it holds above its base (default: $MAO_THREAD_ID).",
-    target: ops('workspaces.status'),
-    json: 'WorkspaceStatus {workspace, status, revisions: Revision[]}',
-    complete: 'thread',
-  },
-  {
-    path: 'workspaces snapshot',
-    summary: "Describe the workspace's current change with -m and start a new one on top: what integrate will land.",
-    target: ops('workspaces.snapshot'),
-    json: '{changeId, description}',
-    complete: 'thread',
-  },
-  {
-    path: 'workspaces path',
-    summary: 'Print the workspace directory, for `cd "$(mao workspaces path <thread>)"` (default: $MAO_THREAD_ID).',
-    target: ops('workspaces.get'),
-    json: 'Workspace',
     complete: 'thread',
   },
   {
@@ -631,26 +519,6 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: 'TrustReport {project, status, source, fingerprint, trustedFingerprint, reaskOnChange, loads, hint}',
   },
   {
-    path: 'trust status',
-    summary: 'Whether this project is trusted, untrusted or changed since the grant, and what its .maocode/ would load.',
-    target: ops('trust.status'),
-    json: 'TrustReport',
-  },
-  { path: 'trust revoke', summary: "Forget this project's trust grant; its .maocode/ stops loading.", target: ops('trust.revoke'), json: 'TrustReport' },
-  {
-    path: 'checkpoints list',
-    summary: "A thread's checkpoints, newest first (default: $MAO_THREAD_ID).",
-    target: ops('checkpoints.list'),
-    json: 'Checkpoint[]',
-    complete: 'thread',
-  },
-  {
-    path: 'checkpoints diff',
-    summary: 'Files changed and messages posted since a checkpoint.',
-    target: ops('checkpoints.diff'),
-    json: 'CheckpointDiffResult {checkpointId, threadId, messageSeq, files, truncated, conversation}',
-  },
-  {
     path: 'checkpoints rewind',
     summary: 'Restore the files and fork the conversation at a checkpoint (--files / --conversation for one half); asks unless --yes.',
     target: ops('checkpoints.rewind'),
@@ -660,31 +528,14 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     path: 'review list',
     summary: 'Reviews waiting for a decision (--all for decided ones, --thread to narrow).',
     target: ops('reviews.list'),
+    replaces: ['reviews.list'],
     json: 'ReviewSummary[] {id, runId, threadId, agent, mode, status, round, createdAt, files, comments}',
   },
-  {
-    path: 'review show',
-    summary: 'One review: summary, commands and tests run, the diff with line numbers, comments, decision.',
-    target: ops('reviews.get'),
-    json: 'Review {id, runId, threadId, status, summary, changes, commands, comments, agentVerdict, integration}',
-  },
-  {
-    path: 'review accept',
-    summary: 'Accept the work: the held run completes; --integrate also lands the thread workspace on its base.',
-    target: ops('reviews.accept'),
-    json: 'Review',
-  },
-  {
-    path: 'review changes',
-    summary: 'Request changes: --text and the pending line comments go to the agent, whose turn continues.',
-    target: ops('reviews.requestChanges'),
-    json: 'Review',
-  },
-  { path: 'review reject', summary: 'Reject the work: the held turn ends, nothing is integrated.', target: ops('reviews.reject'), json: 'Review' },
   {
     path: 'review comment',
     summary: 'Comment on file:line of the reviewed diff (--old for a deleted line); it reaches the agent with the next message.',
     target: ops('reviews.comment'),
+    replaces: ['reviews.comment'],
     json: 'ReviewComment {id, file, line, side, body, delivered}',
   },
   {
@@ -694,10 +545,6 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: 'Envelope {id, threadId, runId, scope, approvedBy, expiresAt, uses}',
   },
   { path: 'envelopes list', summary: 'Active envelopes (--all for ended ones, --thread to narrow).', target: ops('envelopes.list'), json: 'Envelope[]' },
-  { path: 'envelopes show', summary: 'One envelope with every call it admitted.', target: ops('envelopes.get'), json: 'Envelope' },
-  { path: 'envelopes revoke', summary: 'End an envelope now; later calls ask again.', target: ops('envelopes.revoke'), json: 'Envelope' },
-  { path: 'ps', summary: 'Every managed process: name, status, pid, command (same as `processes list`).', target: ops('processes.list'), json: 'Process[]' },
-  { path: 'processes list', summary: 'Every managed process, running first.', target: ops('processes.list'), json: 'Process[]' },
   {
     path: 'processes start',
     summary: 'Start a named long-running command under the supervisor; idempotent by name.',
@@ -710,17 +557,11 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('processes.logs', 'processes.follow'),
     json: '{process, text, cursor, truncated}; -f: JSONL ProcessLogEvent',
   },
-  { path: 'processes stop', summary: 'Stop a process and its process group; the record and log stay.', target: ops('processes.stop'), json: 'Process' },
-  {
-    path: 'processes restart',
-    summary: 'Stop a process if it runs and start it again with the same settings.',
-    target: ops('processes.restart'),
-    json: 'Process',
-  },
   {
     path: 'inbox',
     summary: 'What needs you: approvals, failures, mentions, finished runs and notifications, "needs you" first (--all: read ones too).',
     target: ops('inbox.list'),
+    replaces: ['inbox.list'],
     json: '{items: AttentionItem[]}',
   },
   {
@@ -730,9 +571,23 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: '{marked: number}',
   },
   {
+    path: 'page tools',
+    summary:
+      "The tools an open maocode page registered (WebMCP), listed over the Chrome DevTools protocol: --devtools <url|port>, or --launch <url> to open Playwright's Chromium with WebMCP.",
+    target: ops('page.tools'),
+    json: '{devtools, page: {id, title, url}, tools: {name, title, description, readOnly, consequential, inputSchema}[]}',
+  },
+  {
+    path: 'page call',
+    summary: 'Call one tool an open maocode page registered (page.state, a page.layout.* action or an exposed operation): --input <json>.',
+    target: ops('page.call'),
+    json: '{devtools, page: {id, title, url}, tool, text, structuredContent?}',
+  },
+  {
     path: 'tools',
     summary: 'Exposed tools and resources: what plugins mark, the same list agents and MCP clients get (--include adds ids or prefix.*).',
     target: ops('tools.list'),
+    replaces: ['tools.list'],
     json: '{tools: ToolDescriptor[], resources: ResourceDescriptor[]}',
   },
   {
@@ -750,37 +605,12 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     repl: false,
   },
   {
-    path: 'mcp list',
-    summary: 'Configured MCP servers: state, registered tool operations, last error.',
-    target: ops('mcp.servers.list'),
-    json: 'ServerStatus[]: {name, transport, target, state, error, operations, serverInfo}',
-  },
-  {
     path: 'mcp add',
     summary: 'Add an MCP server (`-- <command…>` or --url) whose tools become mcp.<name>.<tool> operations; --header/--env take secret:ALIAS.',
     target: ops('mcp.servers.add'),
     json: 'ServerStatus',
   },
-  {
-    path: 'mcp remove',
-    summary: 'Remove an MCP server and unregister its tool operations (`mcp add` again to undo).',
-    target: ops('mcp.servers.remove'),
-    json: '{name, removed}',
-  },
-  {
-    path: 'mcp refresh',
-    summary: 'Reconnect MCP servers and re-register their tools (one server, or all).',
-    target: ops('mcp.servers.refresh'),
-    json: 'ServerStatus[]',
-  },
-  {
-    path: 'code diagnostics',
-    summary: 'Language-server diagnostics for the named files, errors first; files no server answered for are listed on stderr.',
-    target: ops('code.diagnostics'),
-    json: '{diagnostics: Diagnostic[], checked, unchecked, truncated}',
-  },
   { path: 'memory note', summary: 'Save a durable note.', target: ops('memory.note'), json: 'Note' },
-  { path: 'memory search', summary: 'Search notes by words, ranked by match, recency and kind.', target: ops('memory.search'), json: 'NoteHit[]' },
   {
     path: 'fleet enroll',
     summary: 'Issue a short-lived token and print the `mao worker join` command for the other machine.',
@@ -792,6 +622,31 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Workers connected to the coordinator, with capabilities and cached blobs.',
     target: ops('fleet.workers'),
     json: 'Worker[]',
+  },
+  {
+    path: 'compute providers',
+    summary: 'Compute providers the enabled adapters offer: configured or not (with the fix), cost per hour, spec fields honoured.',
+    target: ops('compute.providers'),
+    json: 'ProviderInfo[]',
+  },
+  {
+    path: 'compute provision',
+    summary: 'Provision a machine and wait until its worker joined (one-time token, durable run). Spends money or machine time.',
+    target: ops('compute.provision'),
+    json: 'Machine',
+  },
+  {
+    path: 'compute list',
+    summary: 'Provisioned machines, newest first: state, labels, accrued cost.',
+    target: ops('compute.list'),
+    json: 'Machine[]',
+  },
+  { path: 'compute show', summary: 'One machine: state, worker, provisioning run, reason, cost.', target: ops('compute.get'), json: 'Machine' },
+  {
+    path: 'compute release',
+    summary: 'Drain, destroy and record the cost of a machine (--confirm).',
+    target: ops('compute.release'),
+    json: 'Machine',
   },
   {
     path: 'worker join',
@@ -814,59 +669,10 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: '{participant: {id, kind}, federation: {enabled, did, url}, project, trust: TrustInfo|null}',
   },
   {
-    path: 'watchtower scan',
-    summary: 'Scan the watched projects (git fetch unless --offline) and print new commits and detected features per project.',
-    target: ops('watchtower.scan'),
-    json: 'ScanResult {scanId, at, sources: SourceScan[]}',
-    repl: false,
-  },
-  {
-    path: 'watchtower report',
-    summary: 'Render the comparison (COMPARISON.md) from the current feature map: Markdown on stdout, or --write <path>.',
-    target: ops('watchtower.report'),
-    json: 'Report {reportId, at, markdown, written}',
-  },
-  {
-    path: 'watchtower diff',
-    summary: 'What changed since the last recorded report: commits, detected features and status changes per project.',
-    target: ops('watchtower.diff'),
-    json: 'WatchDiff {sinceReportId, sinceAt, sources[], statusChanges[]}',
-  },
-  {
-    path: 'sessions sources',
-    summary: 'Each archive source: enabled or not, the directories it reads (account profiles too), indexed sessions, what to do next.',
-    target: ops('sessions.sources'),
-    json: '{sources: SourceStatus[], enabledExternal}',
-  },
-  {
     path: 'sessions enable',
     summary: 'Enable a source (claude, codex, opencode, pi, maocode) so its local session files are indexed; --off disables it and drops its sessions.',
     target: ops('sessions.enable'),
     json: 'SourceStatus',
-  },
-  {
-    path: 'sessions index',
-    summary: 'Bring the index up to date: only changed files are read again (by modification time and size); --rebuild reads everything.',
-    target: ops('sessions.index'),
-    json: '{scanned, indexed, unchanged, removed, unsupported, failed[]}',
-  },
-  {
-    path: 'sessions search',
-    summary: 'Full-text search across archived sessions, most query words first, with redacted snippets.',
-    target: ops('sessions.search'),
-    json: '{hits: [{session, snippet, matches, words}], indexing}',
-  },
-  {
-    path: 'sessions show',
-    summary: 'One archived session read from its raw file: its summary and a page of redacted messages.',
-    target: ops('sessions.show'),
-    json: '{session, messages[], next}',
-  },
-  {
-    path: 'sessions import',
-    summary: 'Import an external session as a new maocode thread (threads.import); the raw file is not changed.',
-    target: ops('sessions.import'),
-    json: 'Thread',
   },
   {
     path: 'federation id',
@@ -1026,6 +832,14 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: '{autoFallback, keep, gateTests}',
   },
   {
+    path: 'upgrade',
+    summary:
+      'How this mao was installed (source checkout, npm, Bun binary, nix) and the command that updates it; from a checkout or --from <dist>, preview the migrations the new build applies, refuse a downgrade and promote it through the LKG gate. --check changes nothing; --run prints the update command of this install (npm, pnpm, nix, binary rebuild) and --run --yes runs it.',
+    target: local('Install-kind detection, a build of the checkout and the LKG gate (CLI-local: it acts on the running binary, not on installation state)'),
+    json: '--check: {installation: {kind, evidence, update, builds}, current, candidate: {version, dist, pending, unknown}|null, downgrade, applied}; --run: {installation, current, command, ran, exitCode, output}; otherwise the `lkg promote` result',
+    repl: false,
+  },
+  {
     path: '__complete',
     summary: 'Completion candidates for the words after `mao`, one per line (used by the completion scripts).',
     target: local('candidate listing from this table, the registry and live ids'),
@@ -1066,7 +880,38 @@ export const replCommands: ReadonlyArray<{ readonly name: string; readonly usage
     summary: "This thread's checkpoints; with an id, restore the files and continue in a fork at that point.",
     target: ops('checkpoints.list', 'checkpoints.rewind'),
   },
+  {
+    name: 'fork',
+    usage: '/fork [seq]',
+    summary: 'Branch this thread at a message seq (default: all of it) and continue in the branch; the source keeps its history.',
+    target: ops('threads.fork'),
+  },
+  { name: 'tree', usage: '/tree', summary: "This thread's branches: forks, imports, subagents and handoffs as one tree.", target: ops('threads.tree') },
+  {
+    name: 'diff',
+    usage: '/diff [otherThreadId]',
+    summary: 'What this branch and its parent (or another thread) each have after the fork point.',
+    target: ops('threads.diff'),
+  },
+  {
+    name: 'handoff',
+    usage: '/handoff <agent> [summarize|continue] [note]',
+    summary: 'Hand the thread to another agent or runtime: a new thread from a brief (summarize), or this one with its history (continue).',
+    target: ops('threads.handoff', 'agent.run'),
+  },
   { name: 'compact', usage: '/compact', summary: "Shrink the thread's prompt now.", target: ops('context.compact') },
+  {
+    name: 'plan',
+    usage: '/plan [off|approve]',
+    summary: 'Plan mode: the agent only reads and answers with a plan; /plan approve switches back to build and runs it, /plan off just switches back.',
+    target: ops('agent.mode', 'agent.plan.approve'),
+  },
+  {
+    name: 'context',
+    usage: '/context',
+    summary: "Where this thread's prompt tokens go: sections, window, cache hit rate, what compaction would drop.",
+    target: ops('agent.context'),
+  },
   { name: 'status', usage: '/status', summary: 'Runtime, thread, run, model and agent of this session.', target: ops('runtime.info') },
   { name: 'help', usage: '/help', summary: 'This list, then every command you can run as /<command>.', target: local('command table') },
   {

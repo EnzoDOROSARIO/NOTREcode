@@ -1,0 +1,9 @@
+{
+  "id": "hello",
+  "name": "Hello",
+  "description": "Greets people and remembers who it met.",
+  "version": "1.0.0",
+  "entry": "src/plugin.ts",
+  "config": "configSchema",
+  "capabilities": { "operations": ["hello.*"], "permissions": [] }
+}

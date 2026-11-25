@@ -1,0 +1,21 @@
+{
+  "name": "@maocode/agent-loop-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/config": "workspace:*",
+    "@maocode/docklayout": "workspace:*",
+    "@maocode/goals": "workspace:*",
+    "@maocode/inbox": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/references": "workspace:*",
+    "@maocode/runs": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "@maocode/workspace-jj": "workspace:*"
+  }
+}

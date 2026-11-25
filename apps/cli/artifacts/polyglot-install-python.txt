@@ -1,0 +1,8 @@
+$ mao plugins install <examples>/python --yes
+text-tools asks for:
+  operation:demo.name
+installed text-tools 1.0.0 (sha256-e12342e1c93c…)
+  <tmp>/home/plugins.lock.json: text-tools: sha256-e12342e1c93cc511e610b57ab27fe6ba85c3872c9b3bbaa645ca513085d2d2c6
+  <tmp>/home/plugins/text-tools/text-tools.plugin.ts: written
+  <tmp>/home/config.json: plugins.installed.text-tools.enabled = true
+  generation 3: +text-tools

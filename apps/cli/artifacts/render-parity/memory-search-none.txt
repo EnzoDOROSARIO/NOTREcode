@@ -1,0 +1,3 @@
+$ mao memory search zzzunmatched
+no notes matched.
+

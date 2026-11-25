@@ -67,7 +67,9 @@ describe('thread list pages and search', () => {
 
   it('tells the shell which thread to open', () => {
     const selected = answered({ _tag: 'Selected', threadId: 'a', title: 'Alpha' })
-    assert.deepStrictEqual(selected.outMessage, { _tag: 'SelectedThread', threadId: 'a', title: 'Alpha' })
+    assert.deepStrictEqual(selected.outMessage, { _tag: 'SelectedThread', threadId: 'a', title: 'Alpha', newTab: false })
+    const beside = answered({ _tag: 'Selected', threadId: 'a', title: 'Alpha', newTab: true })
+    assert.deepStrictEqual(beside.outMessage, { _tag: 'SelectedThread', threadId: 'a', title: 'Alpha', newTab: true })
     assert.strictEqual(answered({ _tag: 'StartedNew' }).outMessage?._tag, 'StartedThread')
   })
 })

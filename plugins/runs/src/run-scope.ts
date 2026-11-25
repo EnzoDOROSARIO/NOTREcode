@@ -1,17 +1,55 @@
-import { Context, Effect, Option, Schema } from 'effect'
+import { Context, Duration, Effect, Option, type Schedule, Schema } from 'effect'
 import { type ApprovalDecision, ApprovalMode } from './approval.ts'
-import type { JournalError, StaleEpoch, WaitOutcome } from './contracts.ts'
+import { ActivityTimedOut, type JournalError, RunSuspended, SkipRejected, type StaleEpoch, type WaitOutcome } from './contracts.ts'
 import { describe, isRunControl, type RunControl } from './run-control.ts'
+import type { RunState } from './run-schemas.ts'
+
+/** Where a child run stands when the parent looks: settled (with its output or reason) or still going. */
+export interface ChildStatus {
+  readonly state: RunState
+  readonly reason: string | null
+  readonly output: typeof Schema.Json.Type | null
+  /** The child (or one of its children) committed an activity with a compensation. */
+  readonly compensable: boolean
+}
 
 /** The driver's side of a run body: journal access fenced on the drive's claim. Built by the runs plugin per drive. */
 export interface RunScopeShape {
   readonly runId: string
-  readonly lookup: (name: string) => Effect.Effect<Option.Option<string>, JournalError>
+  /**
+   * `forward` drives the run. `compensate` replays it for a saga: committed activities return their results and
+   * register their compensations, and the first uncommitted step ends the replay (`RunSuspended`). `replay`
+   * (`runs.replay`) answers every step from the journal in its committed order and never runs an effect: the first
+   * step that differs ends it as a divergence.
+   */
+  readonly mode: 'forward' | 'compensate' | 'replay'
+  /** False when the installation turned run records off (`runs.records: false`): `recordStep` stores nothing. */
+  readonly recording: boolean
+  /** Forward mode: stores what a step depended on in the run record (`runs.record`). Otherwise nothing. */
+  readonly record: (name: string, data: typeof Schema.Json.Type) => Effect.Effect<void>
+  /**
+   * Replay mode: compares what a step would depend on now with what it recorded; a difference ends the replay as a
+   * divergence (`RunSuspended`). Otherwise nothing.
+   */
+  readonly verify: (name: string, data: typeof Schema.Json.Type) => Effect.Effect<void, RunControl>
+  /** A replay fails with `RunSuspended` when the journal has another step at this position. */
+  readonly lookup: (name: string) => Effect.Effect<Option.Option<string>, RunControl>
   /** Applies pending signals; fails with `RunSuspended` once the run is no longer running (paused, cancelled). */
   readonly boundary: Effect.Effect<void, RunControl>
-  readonly started: (name: string, idempotencyKey: string) => Effect.Effect<void, JournalError>
-  readonly failed: (name: string, idempotencyKey: string, error: string) => Effect.Effect<void, JournalError>
-  readonly commit: (name: string, idempotencyKey: string, result: string) => Effect.Effect<void, JournalError | StaleEpoch>
+  readonly started: (name: string, idempotencyKey: string, attempt: number) => Effect.Effect<void, JournalError>
+  readonly failed: (name: string, idempotencyKey: string, error: string, attempt: number) => Effect.Effect<void, JournalError>
+  readonly commit: (name: string, idempotencyKey: string, result: string, compensable: boolean) => Effect.Effect<void, JournalError | StaleEpoch>
+  /** Compensate mode only: remembers the undo of a committed activity; the engine runs them newest first after the replay. */
+  readonly registerCompensation: (name: string, compensation: Effect.Effect<void, unknown>) => Effect.Effect<void>
+  /** The `runs.skip` value waiting for this activity, if any. */
+  readonly pendingSkip: (name: string) => Effect.Effect<Option.Option<{ readonly signalId: string; readonly value: typeof Schema.Json.Type }>, JournalError>
+  /** Commits a skip value as the activity's result (`skipped`), or consumes a rejected one so the run fails once. */
+  readonly settleSkip: (
+    name: string,
+    idempotencyKey: string,
+    signalId: string,
+    outcome: { readonly _tag: 'Accepted'; readonly result: string } | { readonly _tag: 'Rejected'; readonly error: string },
+  ) => Effect.Effect<void, JournalError | StaleEpoch>
   readonly nextApprovalKey: Effect.Effect<string>
   /**
    * Persists the wait, applies signals that already arrived, and returns the journaled decision. A rejection only
@@ -27,6 +65,17 @@ export interface RunScopeShape {
     key: string,
     spec: { readonly kind: 'timer' | 'event'; readonly until: number | null; readonly event: string | null },
   ) => Effect.Effect<WaitOutcome, RunControl>
+  readonly nextChildKey: Effect.Effect<string>
+  /** Creates the child run once (same pin and thread as this run), drives it until it settles or parks, and reports it. */
+  readonly child: (spec: {
+    readonly childRunId: string
+    readonly kind: string
+    readonly input: typeof Schema.Json.Type
+  }) => Effect.Effect<ChildStatus, RunControl>
+  /** Parks this run until the child settles; returns at once when it already has. */
+  readonly awaitChild: (childRunId: string) => Effect.Effect<void, RunControl>
+  /** A completed child's saga, run as part of the parent's compensation. */
+  readonly compensateChild: (childRunId: string) => Effect.Effect<void, unknown>
 }
 
 export class RunScope extends Context.Service<RunScope, RunScopeShape>()('maocode/runs/RunScope') {}
@@ -38,11 +87,31 @@ const Envelope = Schema.fromJsonString(Schema.Struct({ value: Schema.optionalKey
 const decodeEnvelope = Schema.decodeUnknownEffect(Envelope)
 const encodeEnvelope = Schema.encodeEffect(Envelope)
 
-export interface ActivityOptions<A> {
+export interface ActivityOptions<A, E = never, RC = never> {
   /** Codec of the result: the journal stores it as JSON and a replay decodes it instead of running the effect. */
   readonly output: Schema.Codec<A, unknown>
   /** Key the side effect deduplicates itself with, so a crash between the effect and its commit cannot repeat it. Defaults to `<runId>/<name>`. */
   readonly idempotencyKey?: string
+  /** Bounds each attempt; an attempt that runs longer is interrupted and fails with `ActivityTimedOut`. */
+  readonly timeout?: Duration.Input
+  /**
+   * Runs the effect again on a typed failure (a timeout included) as long as the schedule continues, e.g.
+   * `Schedule.exponential('1 second').pipe(Schedule.take(3))`. Every attempt is journaled (`started`/`failed` with its
+   * number); the engine's control flow (cancel, pause, fencing) is never retried.
+   */
+  readonly retry?: Schedule.Schedule<unknown, E | ActivityTimedOut>
+  /**
+   * The saga step that undoes this activity, given its committed result. A failed or cancelled run (per its kind's
+   * `compensateOn`) or `runs.compensate` runs the compensations of committed activities, newest first, each once.
+   * It receives `<idempotencyKey>/compensate` so the undo can reconcile too.
+   */
+  readonly compensate?: (result: A, context: { readonly idempotencyKey: string }) => Effect.Effect<unknown, unknown, RC>
+  /**
+   * `runs.replay` only: recomputes from the committed result what this step depended on (its prompt, tool definitions,
+   * model), in the shape the effect stored with `recordStep(name, …)`; only the keys it returns are compared. It must
+   * only read. Never runs in a forward drive, so it costs nothing there.
+   */
+  readonly replayCheck?: (committed: A) => Effect.Effect<typeof Schema.Json.Type, unknown, RC>
 }
 
 /** The effect, or a function of the idempotency key for effects that need it (tool calls, payments, appends). */
@@ -52,25 +121,89 @@ export type ActivityEffect<A, E, R> = Effect.Effect<A, E, R> | ((context: { read
  * A journaled step of a run body. `name` is unique within the run. On replay a committed activity returns its
  * journaled result without running; otherwise pending signals apply first (cancel and pause take effect here), then the
  * effect runs and its result is committed. A crash between the effect and its commit runs it again with the same
- * idempotency key: the effect must reconcile on it.
+ * idempotency key: the effect must reconcile on it. A `runs.skip` value, when one waits, replaces the effect.
  */
-export const activity = <A, E, R>(name: string, effect: ActivityEffect<A, E, R>, options: ActivityOptions<A>): Effect.Effect<A, E | RunControl, R | RunScope> =>
+export const activity = <A, E, R, RC = never>(
+  name: string,
+  effect: ActivityEffect<A, E, R>,
+  options: ActivityOptions<A, E, RC>,
+): Effect.Effect<A, E | RunControl | ActivityTimedOut | SkipRejected, R | RC | RunScope> =>
   Effect.gen(function* () {
     const scope = yield* RunScope
     const idempotencyKey = options.idempotencyKey ?? `${scope.runId}/${name}`
     const codec = Schema.toCodecJson(options.output)
+    const register = (result: A) =>
+      options.compensate === undefined || scope.mode !== 'compensate'
+        ? Effect.void
+        : Effect.flatMap(Effect.context<RC>(), context =>
+            scope.registerCompensation(
+              name,
+              Effect.asVoid(
+                Effect.provideContext(
+                  Effect.suspend(() => options.compensate?.(result, { idempotencyKey: `${idempotencyKey}/compensate` }) ?? Effect.void),
+                  context,
+                ),
+              ),
+            ),
+          )
     const committed = yield* scope.lookup(name)
     if (Option.isSome(committed)) {
       const envelope = yield* Effect.orDie(decodeEnvelope(committed.value))
-      return yield* Effect.orDie(Schema.decodeUnknownEffect(codec)(envelope.value))
+      const value = yield* Effect.orDie(Schema.decodeUnknownEffect(codec)(envelope.value))
+      yield* register(value)
+      if (scope.mode === 'replay' && options.replayCheck !== undefined) {
+        const now = yield* Effect.result(options.replayCheck(value))
+        yield* scope.verify(name, now._tag === 'Success' ? now.success : { unavailable: describe(now.failure) })
+      }
+      return value
     }
+    // A saga or debug replay ends at the first step that never committed: nothing after it ran, and nothing runs now.
+    if (scope.mode !== 'forward') return yield* new RunSuspended()
     yield* scope.boundary
-    yield* scope.started(name, idempotencyKey)
-    const result = yield* (Effect.isEffect(effect) ? effect : effect({ idempotencyKey })).pipe(
-      Effect.tapError(error => (isRunControl(error) ? Effect.void : scope.failed(name, idempotencyKey, describe(error)))),
-    )
+    const skip = yield* scope.pendingSkip(name)
+    if (Option.isSome(skip)) {
+      const decoded = yield* Effect.result(Schema.decodeUnknownEffect(codec)(skip.value.value))
+      if (decoded._tag === 'Failure') {
+        const message = `runs.skip value for ${name} does not match its output: ${decoded.failure.message}`
+        yield* scope.settleSkip(name, idempotencyKey, skip.value.signalId, { _tag: 'Rejected', error: message })
+        return yield* new SkipRejected({ runId: scope.runId, activity: name, message })
+      }
+      const result = yield* Effect.orDie(encodeEnvelope({ value: skip.value.value }))
+      yield* scope.settleSkip(name, idempotencyKey, skip.value.signalId, { _tag: 'Accepted', result })
+      return decoded.success
+    }
+    let attempt = 0
+    const once = Effect.suspend(() => {
+      const current = ++attempt
+      const run = Effect.isEffect(effect) ? effect : effect({ idempotencyKey })
+      const bounded =
+        options.timeout === undefined
+          ? run
+          : Effect.timeoutOrElse(run, {
+              duration: options.timeout,
+              orElse: () => {
+                const timeoutMillis = Duration.toMillis(Duration.fromInputUnsafe(options.timeout ?? 0))
+                return Effect.fail(
+                  new ActivityTimedOut({
+                    activity: name,
+                    timeoutMillis,
+                    attempt: current,
+                    message: `activity ${name} timed out after ${timeoutMillis} ms (attempt ${current})`,
+                  }),
+                )
+              },
+            })
+      // Journaling an attempt is not a failure of the attempt: a journal error here is a defect, so `retry` only sees the effect's errors.
+      return Effect.andThen(
+        Effect.orDie(scope.started(name, idempotencyKey, current)),
+        bounded.pipe(
+          Effect.tapError(error => (isRunControl(error) ? Effect.void : Effect.orDie(scope.failed(name, idempotencyKey, describe(error), current)))),
+        ),
+      )
+    })
+    const result: A = options.retry === undefined ? yield* once : yield* Effect.retry(once, { schedule: options.retry, while: error => !isRunControl(error) })
     const encoded = yield* Effect.orDie(Effect.flatMap(Schema.encodeUnknownEffect(codec)(result), value => encodeEnvelope({ value })))
-    yield* scope.commit(name, idempotencyKey, encoded)
+    yield* scope.commit(name, idempotencyKey, encoded, options.compensate !== undefined)
     return result
   }).pipe(Effect.withSpan('run activity', { attributes: { name } }))
 

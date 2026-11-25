@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 import type { Path } from 'effect'
-import { Ports, Process, ProcessName, RestartPolicy } from './contracts.ts'
+import { Ports, ProcessName, RestartPolicy } from './contracts.ts'
 
 /**
  * Wire protocol between the plugin and its supervisor: newline-free JSON files exchanged through a control directory,
@@ -30,8 +30,8 @@ export const PingInfo = Schema.Struct({
 export type PingInfo = typeof PingInfo.Type
 
 /** A lock file's content: who claimed the supervisor slot and when. */
-export const LockFile = Schema.Struct({ pid: Schema.Int, startedAt: Schema.Int })
-export type LockFile = typeof LockFile.Type
+const LockFile = Schema.Struct({ pid: Schema.Int, startedAt: Schema.Int })
+type LockFile = typeof LockFile.Type
 
 export const startRequest = Schema.Struct({
   name: ProcessName,
@@ -42,9 +42,6 @@ export const startRequest = Schema.Struct({
   restart: RestartPolicy,
 })
 export type StartRequest = typeof startRequest.Type
-
-export const followRequest = Schema.Struct({ name: ProcessName })
-export const stopRequest = Schema.Struct({ name: ProcessName, timeoutMs: Schema.Int })
 
 export const WireRequest = Schema.Struct({
   /** Unique per call; names the response file. */
@@ -85,10 +82,6 @@ export const processPaths = (path: Path.Path, home: string) => {
 }
 export type ProcessPaths = ReturnType<typeof processPaths>
 
-/** A process log is per record, so two names that sanitize alike never share one. */
-export const logPath = (path: Path.Path, paths: ProcessPaths, id: string) => path.join(paths.logs, `${id}.log`)
-
-export const ProcessList = Schema.Array(Process)
 export const ShutdownResult = Schema.Struct({ stopped: Schema.Array(Schema.String) })
 
 /** What `processes.logs` reads back from a log file. */

@@ -269,7 +269,7 @@ export const runHeadless = (options: HeadlessOptions) => {
             .run({
               kernel,
               threadId: thread.id,
-              start: { _tag: 'message', parts },
+              start: { _tag: 'message', parts, attachments: expanded.attachments },
               agent: options.agent,
               model: options.model,
               decide: turnRender.oneShotDecide({ yes: options.yes, interactive: options.outputFormat === 'text' }),
@@ -359,6 +359,8 @@ const payloadOf = (emitted: Emitted): Record<string, unknown> => {
       return { state: event.state, reason: event.reason }
     case 'run_activity':
       return { name: event.name, status: event.status, error: event.error }
+    case 'run_compensation':
+      return { state: event.state, steps: event.steps, error: event.error }
     case 'steer':
       return { messageId: event.messageId, mode: event.mode, state: event.state }
   }

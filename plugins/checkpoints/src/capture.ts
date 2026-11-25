@@ -1,10 +1,18 @@
 import { type InvokeError, Kernel } from '@maocode/kernel'
 import { messagesList, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { workspacesGet } from '@maocode/workspace-jj/contracts'
+import { type WorkspaceRepo, workspacesGet, workspaceRepos } from '@maocode/workspace-jj/contracts'
 import { Effect, Option } from 'effect'
 import { type BlobDeps, captureTree } from './blobs.ts'
-import { type Checkpoint, CheckpointIoFailure, type CheckpointRepoFailed, type CheckpointStorageFailure, CheckpointWorkspaceUnavailable } from './contracts.ts'
+import {
+  type Checkpoint,
+  type CheckpointRepo,
+  CheckpointIoFailure,
+  type CheckpointRepoFailed,
+  type CheckpointStorageFailure,
+  CheckpointWorkspaceUnavailable,
+} from './contracts.ts'
+import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 import type { CheckpointStore, StoredBlob, StoredFile } from './store.ts'
 
@@ -21,6 +29,7 @@ export type CheckpointCaptureError =
 export interface RecorderDeps {
   readonly store: CheckpointStore
   readonly jj: Jj
+  readonly git: Git
   readonly blobs: BlobDeps
 }
 
@@ -45,6 +54,33 @@ const noRoot = (threadId: string) =>
   new CheckpointWorkspaceUnavailable({
     threadId,
     hint: 'Load @maocode/workspace-jj (per-thread JJ workspaces) or @maocode/tools-core (workspace.root) so a checkpoint has a directory to cover.',
+  })
+
+/** One repository's state: JJ metadata, or the commit a git working copy is at. */
+const captureRepo = (deps: Pick<RecorderDeps, 'jj' | 'git'>, repo: WorkspaceRepo): Effect.Effect<CheckpointRepo, CheckpointRepoFailed> =>
+  Effect.gen(function* () {
+    if (repo.vcs === 'git') {
+      const state = yield* deps.git.state(repo.path)
+      return {
+        name: repo.name,
+        project: repo.project,
+        workspacePath: repo.path,
+        vcs: 'git',
+        operationId: null,
+        changeId: state.changeId,
+        commitId: state.commitId,
+      }
+    }
+    const state = yield* deps.jj.state(repo.path)
+    return {
+      name: repo.name,
+      project: repo.project,
+      workspacePath: repo.path,
+      vcs: 'jj',
+      operationId: state.operationId,
+      changeId: state.changeId,
+      commitId: state.commitId,
+    }
   })
 
 /** Content-addressed blob rows for one capture: a hash twice (same content in two files) stores once. */
@@ -72,18 +108,41 @@ export const makeRecorder = (deps: RecorderDeps) => {
       const workspace = yield* Effect.option(kernel.invoke(workspacesGet, { thread: input.threadId }))
 
       if (Option.isSome(workspace)) {
-        const path = workspace.value.path
+        const recorded = workspace.value
+        const path = recorded.path
         const exists = yield* fileExists(deps.blobs, path)
         if (!exists) return yield* missingWorkspace(input.threadId)
-        const state = yield* deps.jj.state(path)
+        const repos = workspaceRepos(recorded)
+        // A single JJ workspace keeps the cheap JJ-only checkpoint (three columns, no rows). A project that spans
+        // repositories, or a single git repository, records one commit id per repository so a rewind covers them all.
+        if (recorded.vcs !== 'multi' && repos.every(repo => repo.vcs === 'jj')) {
+          const state = yield* deps.jj.state(path)
+          const checkpoint: Checkpoint = {
+            ...base,
+            kind: 'jj',
+            repos: [],
+            project: recorded.project,
+            workspacePath: path,
+            jjOperationId: state.operationId,
+            jjChangeId: state.changeId,
+            jjCommitId: state.commitId,
+            fileCount: 0,
+            byteCount: 0,
+            truncated: false,
+          }
+          yield* deps.store.insert({ checkpoint, files: [], blobs: [] })
+          return checkpoint
+        }
+        const states = yield* Effect.forEach(repos, repo => captureRepo(deps, repo), { concurrency: 1 })
         const checkpoint: Checkpoint = {
           ...base,
-          kind: 'jj',
-          project: workspace.value.project,
+          kind: 'repos',
+          repos: states,
+          project: recorded.project,
           workspacePath: path,
-          jjOperationId: state.operationId,
-          jjChangeId: state.changeId,
-          jjCommitId: state.commitId,
+          jjOperationId: null,
+          jjChangeId: null,
+          jjCommitId: null,
           fileCount: 0,
           byteCount: 0,
           truncated: false,
@@ -98,6 +157,7 @@ export const makeRecorder = (deps: RecorderDeps) => {
       const checkpoint: Checkpoint = {
         ...base,
         kind: 'blobs',
+        repos: [],
         project: null,
         workspacePath: root.value.root,
         jjOperationId: null,

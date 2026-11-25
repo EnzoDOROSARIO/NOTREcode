@@ -1,5 +1,5 @@
-import { defineOperation, InvalidInput, type OperationDef, type Participant, type StreamKind, type UnaryKind } from '@maocode/kernel'
-import { connect as connectTransport, type ConnectOptions } from '@maocode/transport/client'
+import { InvalidInput, type OperationDef, type Participant, type StreamKind, type UnaryKind } from '@maocode/kernel'
+import { connect as connectTransport, type ConnectOptions, encodedOperation } from '@maocode/transport/client'
 import { Effect, Schema, type Scope, Stream } from 'effect'
 import type { Socket } from 'effect/socket'
 import { asEncodedCallError, type Disconnected, type EncodedCallError, type ProtocolError, type SdkError, type Unauthenticated } from './errors.ts'
@@ -18,10 +18,6 @@ export interface Connection {
   readonly streamEncoded: (operationId: string, input: Schema.Json) => Stream.Stream<unknown, EncodedCallError>
   readonly close: Effect.Effect<void>
 }
-
-/** A JSON-in, JSON-out stand-in for an operation the client knows only by id; the server decodes with the real contract. */
-const encodedOperation = <K extends UnaryKind | StreamKind>(id: string, kind: K) =>
-  defineOperation({ id, kind, input: Schema.Json, output: Schema.Json, error: Schema.Json })
 
 /** Checks a caller's value is JSON before it travels, failing like the kernel boundary would. */
 export const decodeJsonInput = (operationId: string, input: unknown) =>

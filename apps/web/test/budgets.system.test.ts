@@ -52,9 +52,12 @@ describe('web: budgets', () => {
             const expected = phone(viewport) ? '84%' : '42%'
             yield* seeText(page, '#budget-indicator', expected)
             assert.strictEqual(yield* Effect.promise(() => page.locator('#budget-indicator').getAttribute('data-state')), phone(viewport) ? 'alert' : 'ok')
-            // The chip never squeezes the title to an ellipsis on a phone: the model chip gives way first.
-            const titleWidth = yield* Effect.promise(() => page.locator('#thread-title').evaluate(element => element.getBoundingClientRect().width))
-            assert.isAtLeast(titleWidth, 96, `the title keeps room for a few words (${titleWidth}px)`)
+            // The chip never squeezes the title to an ellipsis on a phone: the model chip gives way first. A wide screen
+            // names the thread in its tab only (DESIGN.md, Panels 1).
+            if (phone(viewport)) {
+              const titleWidth = yield* Effect.promise(() => page.locator('#thread-title').evaluate(element => element.getBoundingClientRect().width))
+              assert.isAtLeast(titleWidth, 96, `the title keeps room for a few words (${titleWidth}px)`)
+            } else yield* seeText(page, '[data-wb-tab]', 'Spend some tokens')
             yield* shoot('01-header')
 
             yield* openBudgets

@@ -13,7 +13,7 @@ export const platform = Layer.merge(NodeServices.layer, Digest.layerWebCrypto)
  */
 export const pythonSpawnTimeout = 5_000
 
-export class PythonFailed extends Schema.TaggedError<PythonFailed>()('PythonFailed', { exitCode: Schema.Number, stderr: Schema.String }) {}
+class PythonFailed extends Schema.TaggedError<PythonFailed>()('PythonFailed', { exitCode: Schema.Number, stderr: Schema.String }) {}
 
 /** Runs a Python script from src/python with the SDK on its path; resolves its stdout. A stdin stream lets the process start before its input exists. */
 export const runPython = Effect.fn('python run')(function* (options: {

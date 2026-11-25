@@ -1,0 +1,15 @@
+$ mao backlog
+Inbox (inbox)
+  b:<item1>	high	-	-	Fix the login
+  b:<item2>	-	-	-	Write docs
+Todo (todo)
+  -
+Doing (doing)
+  -
+Review (review)
+  -
+Done (done)
+  -
+Dropped (dropped)
+  -
+2 item(s); `mao backlog get <id>` shows one, `mao backlog move <id> --status <column>` moves it.

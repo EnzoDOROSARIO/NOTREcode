@@ -1,0 +1,118 @@
+$ pnpm exec vitest run apps/cli/test/profiles.test.ts  # MAOCODE_SCREENSHOTS=1 refreshes this file
+$ mao profiles list
+active: minimal (defaults)
+  alex	project	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan,reviews,goals,self-improve	approvals full-access	Alex's setup, mapped from the DSH web profile (~/.dsh/profiles/web): full access
+  full	builtin	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan	Every first-party plugin that makes sense for one person: tracing, budgets, the 
+  minimal	builtin	The defaults: only what every installation runs (threads, runs, the inbox, MCP, 
+
+$ mao profiles show alex
+alex · project · <project>/.maocode/profiles/alex.json · extends full
+Alex's setup, mapped from the DSH web profile (~/.dsh/profiles/web): full access, every first-party plugin he uses on, one JJ workspace per thread.
+differs from the defaults:
+  approvals.mode = "full-access"  [was "ask" · default]
+  inbox.desktopNotifications = {"enabled":true}  [was null · default]
+  tracing.enabled = true  [was false · default]
+  budgets.enabled = true  [was false · default]
+  backlog.enabled = true  [was false · default]
+  task-collab.enabled = true  [was false · default]
+  prompt-stash.enabled = true  [was false · default]
+  policies.enabled = true  [was false · default]
+  references.enabled = true  [was false · default]
+  workspace.autoWorkspace = true  [was null · default]
+
+$ mao profiles import maoprofile1.<share> --name alex-copy --place home
+preview alex-copy → <home>/profiles/alex-copy.json
+  approvals.mode = "full-access"  [was "ask" · default]
+  inbox.desktopNotifications = {"enabled":true}  [was null · default]
+  tracing.enabled = true  [was false · default]
+  budgets.enabled = true  [was false · default]
+  backlog.enabled = true  [was false · default]
+  task-collab.enabled = true  [was false · default]
+  prompt-stash.enabled = true  [was false · default]
+  policies.enabled = true  [was false · default]
+  references.enabled = true  [was false · default]
+  workspace.autoWorkspace = true  [was null · default]
+Nothing was written. Re-run with apply and confirm (`mao profiles import <share> --apply --confirm`).
+
+$ mao profiles import maoprofile1.<share> --name alex-copy --place home --apply --confirm
+saved alex-copy → <home>/profiles/alex-copy.json
+  approvals.mode = "full-access"  [was "ask" · default]
+  inbox.desktopNotifications = {"enabled":true}  [was null · default]
+  tracing.enabled = true  [was false · default]
+  budgets.enabled = true  [was false · default]
+  backlog.enabled = true  [was false · default]
+  task-collab.enabled = true  [was false · default]
+  prompt-stash.enabled = true  [was false · default]
+  policies.enabled = true  [was false · default]
+  references.enabled = true  [was false · default]
+  workspace.autoWorkspace = true  [was null · default]
+Saved. Try it with `mao --profile alex-copy …`, or `mao profiles use alex-copy`.
+
+$ mao profiles diff alex-copy --against alex
+alex-copy vs alex: 0 setting(s)
+  (identical)
+
+$ mao --profile alex config get approvals.mode
+approvals.mode = full-access
+  source   profile
+  default  ask
+  applies  live, without a restart; scopes installation, project, thread
+  profile      full-access  (<project>/.maocode/profiles/alex.json (extends full))
+  When agents ask before acting: ask, auto-edit or full-access. The stricter of all layers wins, so a project cannot loosen it.
+
+$ mao config get approvals.mode
+approvals.mode = ask
+  source   default
+  default  ask
+  applies  live, without a restart; scopes installation, project, thread
+  When agents ask before acting: ask, auto-edit or full-access. The stricter of all layers wins, so a project cannot loosen it.
+
+$ mao profiles create bob --enable prompt-stash --description Bob
+created bob at <project>/.maocode/profiles/bob.json
+  prompt-stash.enabled = true  [was false · default]
+Try it once with `mao --profile bob …`; make it your default with `mao profiles use bob`. Commit the file so collaborators see it.
+
+$ mao --profile bob config get backlog.enabled
+backlog.enabled = false
+  source   default
+  default  false
+  applies  live, without a restart; scopes installation, project
+  Load the backlog plugin. Backlog and kanban: items, claims, item → thread + workspace + agent run → review → done, b:<id> references, GitHub/Linear sync.
+
+$ mao --profile alex config get backlog.enabled
+backlog.enabled = true
+  source   profile
+  default  false
+  applies  live, without a restart; scopes installation, project
+  profile      true  (<project>/.maocode/profiles/alex.json (extends full))
+  Load the backlog plugin. Backlog and kanban: items, claims, item → thread + workspace + agent run → review → done, b:<id> references, GitHub/Linear sync.
+
+$ mao profiles use alex
+profile.default = alex
+alex applies from now on; `mao profiles use --clear` returns to the defaults.
+
+$ mao profiles list
+active: alex (installation, project)
+* alex	project	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan,reviews,goals,self-improve	approvals full-access	Alex's setup, mapped from the DSH web profile (~/.dsh/profiles/web): full access
+  alex-copy	home	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan,reviews,goals,self-improve	approvals full-access	Alex's setup, mapped from the DSH web profile (~/.dsh/profiles/web): full access
+  bob	project	+prompt-stash	Bob
+  full	builtin	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan	Every first-party plugin that makes sense for one person: tracing, budgets, the 
+  minimal	builtin	The defaults: only what every installation runs (threads, runs, the inbox, MCP, 
+
+$ mao profiles diff alex --against full
+alex vs full: 3 setting(s)
+  approvals.mode = "full-access"  [was "ask" · default]
+  inbox.desktopNotifications = {"enabled":true}  [was null · default]
+  workspace.autoWorkspace = true  [was null · default]
+
+$ mao --profile nope profiles list
+error: configuration: no profile is named nope. Use one of alex, alex-copy, bob, full, minimal (`mao profiles list`), or create it: `mao profiles create nope`.
+hint: Use one of alex, alex-copy, bob, full, minimal (`mao profiles list`), or create it: `mao profiles create nope`.
+
+$ mao profiles remove bob --yes
+removed bob (<project>/.maocode/profiles/bob.json)
+Removed.
+
+$ mao profiles use --clear
+profile.default = (defaults) (was alex)
+Back to the defaults (minimal).

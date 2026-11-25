@@ -1,0 +1,59 @@
+import type { KeyCommand } from './model.ts'
+
+/** Modifier state, as a keyboard event carries it. */
+export interface Modifiers {
+  readonly shiftKey: boolean
+  readonly ctrlKey: boolean
+  readonly altKey: boolean
+  readonly metaKey: boolean
+}
+
+/** The keyboard commands, as data the palette and the help sheet can list. All use Ctrl+Alt so typing never triggers one. */
+export const keyBindings: ReadonlyArray<{ readonly command: KeyCommand; readonly keys: string; readonly title: string }> = [
+  { command: 'focusNext', keys: 'Ctrl+Alt+]', title: 'Focus next group' },
+  { command: 'focusPrevious', keys: 'Ctrl+Alt+[', title: 'Focus previous group' },
+  { command: 'nextTab', keys: 'Ctrl+Alt+PageDown', title: 'Next tab' },
+  { command: 'previousTab', keys: 'Ctrl+Alt+PageUp', title: 'Previous tab' },
+  { command: 'splitRight', keys: 'Ctrl+Alt+\\', title: 'Split right' },
+  { command: 'splitDown', keys: 'Ctrl+Alt+-', title: 'Split down' },
+  { command: 'moveLeft', keys: 'Ctrl+Alt+Shift+ArrowLeft', title: 'Move tab to a new group on the left' },
+  { command: 'moveRight', keys: 'Ctrl+Alt+Shift+ArrowRight', title: 'Move tab to a new group on the right' },
+  { command: 'moveUp', keys: 'Ctrl+Alt+Shift+ArrowUp', title: 'Move tab to a new group above' },
+  { command: 'moveDown', keys: 'Ctrl+Alt+Shift+ArrowDown', title: 'Move tab to a new group below' },
+  { command: 'closeTab', keys: 'Ctrl+Alt+W', title: 'Close tab' },
+  { command: 'maximize', keys: 'Ctrl+Alt+Enter', title: 'Maximize or restore group' },
+  { command: 'float', keys: 'Ctrl+Alt+F', title: 'Float or dock group' },
+  { command: 'toggleLeft', keys: 'Ctrl+Alt+B', title: 'Show or hide the left sidebar' },
+  { command: 'toggleRight', keys: 'Ctrl+Alt+Shift+B', title: 'Show or hide the right sidebar' },
+]
+
+const plain: Readonly<Record<string, KeyCommand>> = {
+  BracketRight: 'focusNext',
+  BracketLeft: 'focusPrevious',
+  PageDown: 'nextTab',
+  PageUp: 'previousTab',
+  Backslash: 'splitRight',
+  Minus: 'splitDown',
+  KeyW: 'closeTab',
+  Enter: 'maximize',
+  NumpadEnter: 'maximize',
+  KeyF: 'float',
+  KeyB: 'toggleLeft',
+}
+
+const shifted: Readonly<Record<string, KeyCommand>> = {
+  ArrowLeft: 'moveLeft',
+  ArrowRight: 'moveRight',
+  ArrowUp: 'moveUp',
+  ArrowDown: 'moveDown',
+  KeyB: 'toggleRight',
+}
+
+/**
+ * The command a key press runs, if any. It reads the physical key (`code`): with Alt held, macOS reports a typed
+ * character in `key` (Option+] is "‘"), which would make the bindings layout- and platform-dependent.
+ */
+export const commandFor = (code: string, modifiers: Modifiers): KeyCommand | undefined => {
+  if (!modifiers.ctrlKey || !modifiers.altKey || modifiers.metaKey) return undefined
+  return (modifiers.shiftKey ? shifted : plain)[code]
+}

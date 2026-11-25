@@ -110,8 +110,8 @@ describe('memory.forget', () => {
       const kernel = yield* makeKernel([memoryPlugin()])
       const note = yield* addNote(kernel, { scope: 'project', kind: 'project', text: 'Ephemeral decision: drop the legacy queue.' })
 
-      const refused = yield* Effect.flip(kernel.invoke(memoryForget, { id: note.id, confirm: false }))
-      assert.isTrue(refused._tag === 'MemoryConfirmRequired' && refused.hint.includes('confirm: true'))
+      const refused = yield* Effect.flip(kernel.invokeEncoded(memoryForget.id, { id: note.id, confirm: false }))
+      assert.strictEqual(refused._tag, 'InvalidInput', 'forgetting needs the explicit confirm: true opt-in')
       assert.deepStrictEqual(
         (yield* kernel.invoke(memoryList, {})).map(listed => listed.id),
         [note.id],

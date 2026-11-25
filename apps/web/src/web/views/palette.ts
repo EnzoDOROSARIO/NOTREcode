@@ -1,25 +1,50 @@
 import { ThreadSearchHit } from '@maocode/threads/contracts'
-import { Option, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import type { Html, HtmlBuilder } from 'foldkit/html'
 import { classes, inlineError, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { fuzzyRank } from '../fuzzy.ts'
 import { icon } from '../icons.ts'
 import { overlayStyles } from './overlay-styles.ts'
+import { loadedPaletteTools, PaletteTool, ToolForm, ToolResult } from './palette-tools.ts'
+import type { PaletteQuery, ShellAction } from '../shell-actions.ts'
 
-/** Every action the palette lists: shell transitions, the picker, and the kernel writes the shell answers. */
+let loadedActions: ReadonlyArray<ShellAction> | undefined
+
+/**
+ * Fetches the shell actions once (`shell-actions.ts`, a lazy chunk shared with the WebMCP glue): the shell asks right
+ * after boot, so the palette's rows are here before the first ⌘K without their Schemas and texts in the entry.
+ */
+export const loadShellActions: Effect.Effect<ReadonlyArray<ShellAction>> = Effect.suspend(() =>
+  loadedActions === undefined
+    ? Effect.promise(() => import('../shell-actions.ts')).pipe(
+        Effect.map(chunk => chunk.shellActions),
+        Effect.tap(actions => Effect.sync(() => (loadedActions = actions))),
+      )
+    : Effect.succeed(loadedActions),
+)
+
+/** The shell actions if they arrived already. */
+export const loadedShellActions = (): ReadonlyArray<ShellAction> | undefined => loadedActions
+
+/** Every action a palette row or a page action runs: shell transitions, the picker, and the kernel writes the shell answers. */
 export const PaletteAction = Schema.Union([
   Schema.TaggedStruct('NewThread', {}),
   Schema.TaggedStruct('SwitchThread', { threadId: Schema.String, title: Schema.String }),
-  Schema.TaggedStruct('OpenSettings', {}),
+  /** Settings › Profile: the active profile, where it came from, the others to switch to. */
+  Schema.TaggedStruct('OpenProfiles', {}),
   Schema.TaggedStruct('ChangeModel', {}),
-  Schema.TaggedStruct('Approve', { runId: Schema.String, approval: Schema.String }),
-  Schema.TaggedStruct('Reject', { runId: Schema.String, approval: Schema.String }),
-  Schema.TaggedStruct('Interrupt', { runId: Schema.String }),
-  Schema.TaggedStruct('AcceptReview', { reviewId: Schema.String }),
-  Schema.TaggedStruct('RejectReview', { reviewId: Schema.String }),
-  Schema.TaggedStruct('ResumeBudget', { budgetId: Schema.String }),
-  Schema.TaggedStruct('WakeMe', { threadId: Schema.String }),
+  // `correlationId`: the WebMCP call that asked (`webmcp:page.<name>:<n>`), carried by the kernel call.
+  Schema.TaggedStruct('Approve', { runId: Schema.String, approval: Schema.String, correlationId: Schema.optionalKey(Schema.String) }),
+  Schema.TaggedStruct('Reject', { runId: Schema.String, approval: Schema.String, correlationId: Schema.optionalKey(Schema.String) }),
+  Schema.TaggedStruct('Interrupt', { runId: Schema.String, correlationId: Schema.optionalKey(Schema.String) }),
+  Schema.TaggedStruct('ResumeBudget', { budgetId: Schema.String, correlationId: Schema.optionalKey(Schema.String) }),
+  /** An exposed operation from `tools.list`: opens its form. */
+  Schema.TaggedStruct('OpenTool', { operation: Schema.String }),
+  /** Calls the exposed operation with the input its form stands for. */
+  Schema.TaggedStruct('RunTool', { operation: Schema.String, input: Schema.Json }),
+  /** A shell action (`shell-actions.ts`, the same declaration WebMCP registers as `page.<name>`) with its input. */
+  Schema.TaggedStruct('Page', { name: Schema.String, input: Schema.Json }),
 ])
 export type PaletteAction = typeof PaletteAction.Type
 
@@ -32,10 +57,26 @@ export const PaletteState = Schema.Struct({
   loading: Schema.Boolean,
   answering: Schema.Boolean,
   error: Schema.String,
+  /** What `tools.list` offered when the palette opened: one generated action per exposed operation. */
+  tools: Schema.Array(PaletteTool),
+  /** The generated action being filled in; `null` lists the rows. */
+  form: Schema.NullOr(ToolForm),
+  result: Schema.NullOr(ToolResult),
 })
 export type PaletteState = typeof PaletteState.Type
 
-export const paletteInitial: PaletteState = { open: false, query: '', active: '', hits: [], loading: false, answering: false, error: '' }
+export const paletteInitial: PaletteState = {
+  open: false,
+  query: '',
+  active: '',
+  hits: [],
+  loading: false,
+  answering: false,
+  error: '',
+  tools: [],
+  form: null,
+  result: null,
+}
 
 export interface PaletteContext {
   readonly threadId: string
@@ -46,6 +87,12 @@ export interface PaletteContext {
   readonly pendingReview: { readonly reviewId: string } | null
   /** Budgets holding runs (paused or refused), with how many. */
   readonly heldBudgets: ReadonlyArray<{ readonly budgetId: string; readonly runs: number }>
+  /** A thread tab (or the new-thread page) with its message box is focused. */
+  readonly composerOpen: boolean
+  /** Its message box holds text or files to send. */
+  readonly canSend: boolean
+  /** It takes another file now (no turn running, under the file limit). */
+  readonly canAttach: boolean
 }
 
 export interface PaletteRow {
@@ -56,79 +103,44 @@ export interface PaletteRow {
   readonly action: PaletteAction
 }
 
-const actionRows = (context: PaletteContext): ReadonlyArray<PaletteRow> => {
-  const rows: Array<PaletteRow> = [
-    { key: 'action:new-thread', label: 'New thread', description: '', keywords: 'create compose conversation', action: { _tag: 'NewThread' } },
-    {
-      key: 'action:change-model',
-      label: 'Change agent or model',
-      description: '',
-      keywords: 'model agent picker switch',
-      action: { _tag: 'ChangeModel' },
-    },
-    { key: 'action:open-settings', label: 'Open settings', description: '', keywords: 'plugins usage preferences', action: { _tag: 'OpenSettings' } },
-  ]
-  if (context.pendingApproval !== null) {
-    const { runId, approval } = context.pendingApproval
-    rows.push({
-      key: 'action:approve',
-      label: 'Approve pending tool call',
-      description: '',
-      keywords: 'allow accept',
-      action: { _tag: 'Approve', runId, approval },
-    })
-    rows.push({
-      key: 'action:reject',
-      label: 'Reject pending tool call',
-      description: '',
-      keywords: 'deny decline',
-      action: { _tag: 'Reject', runId, approval },
-    })
-  }
-  if (context.pendingReview !== null) {
-    const { reviewId } = context.pendingReview
-    rows.push({
-      key: 'action:accept-review',
-      label: 'Accept review',
-      description: '',
-      keywords: 'approve merge land',
-      action: { _tag: 'AcceptReview', reviewId },
-    })
-    rows.push({
-      key: 'action:reject-review',
-      label: 'Reject review',
-      description: '',
-      keywords: 'deny decline discard',
-      action: { _tag: 'RejectReview', reviewId },
-    })
-  }
-  for (const held of context.heldBudgets)
-    rows.push({
-      key: `action:resume-budget:${held.budgetId}`,
-      label: `Resume runs held by ${held.budgetId}`,
-      description: `${held.runs} run${held.runs === 1 ? '' : 's'} held`,
-      keywords: 'budget continue unpause spend',
-      action: { _tag: 'ResumeBudget', budgetId: held.budgetId },
-    })
-  if (context.threadId !== '')
-    rows.push({
-      key: 'action:wake-me',
-      label: 'Wake me when…',
-      description: '',
-      keywords: 'notify trigger ci pr timer',
-      action: { _tag: 'WakeMe', threadId: context.threadId },
-    })
-  if (context.busy && context.runId !== '') {
-    rows.push({
-      key: 'action:interrupt',
-      label: 'Interrupt turn',
-      description: '',
-      keywords: 'stop cancel',
-      action: { _tag: 'Interrupt', runId: context.runId },
-    })
-  }
-  return rows
+const wordsStart = (query: string, text: string) => {
+  const words = text.toLowerCase().split(/[^a-z0-9]+/u)
+  return query
+    .toLowerCase()
+    .split(/[^a-z0-9]+/u)
+    .filter(part => part !== '')
+    .every(part => words.some(word => word.startsWith(part)))
 }
+
+/**
+ * The shell actions' rows for this context. A row marked `onQuery` (the theme switch, the profile picker) is listed
+ * only for a query whose every word starts one of its own ("dark", "theme", "profile"): a subsequence would offer
+ * "Theme: follow the system" for most queries, and the resting list stays short.
+ */
+const actionRows = (actions: ReadonlyArray<ShellAction>, query: PaletteQuery): ReadonlyArray<PaletteRow> =>
+  actions.flatMap(action =>
+    action
+      .palette(query)
+      .filter(entry => entry.onQuery !== true || (query.query.trim() !== '' && wordsStart(query.query.trim(), `${entry.label} ${entry.keywords}`)))
+      .map(entry => ({
+        key: `action:${action.name}${entry.key === undefined ? '' : `:${entry.key}`}`,
+        label: entry.label,
+        description: entry.description ?? '',
+        keywords: entry.keywords,
+        action: { _tag: 'Page', name: action.name, input: entry.input },
+      })),
+  )
+
+/** A generated action per exposed operation, labelled by its title or id, searchable by its description. */
+const toolRows = (tools: ReadonlyArray<PaletteTool>): ReadonlyArray<PaletteRow> =>
+  tools.map(tool => ({
+    key: `tool:${tool.operation}`,
+    label: tool.title ?? tool.operation,
+    description: tool.description,
+    // Ranked by the id's words and the title: a description match ranks everything that mentions a word.
+    keywords: `${tool.operation.replaceAll('.', ' ')} ${tool.operation} ${tool.title ?? ''}`,
+    action: { _tag: 'OpenTool', operation: tool.operation },
+  }))
 
 const threadRows = (hits: ReadonlyArray<ThreadSearchHit>): ReadonlyArray<PaletteRow> =>
   hits.map(hit => ({
@@ -136,7 +148,7 @@ const threadRows = (hits: ReadonlyArray<ThreadSearchHit>): ReadonlyArray<Palette
     label: hit.thread.title,
     description: hit.snippet,
     keywords: '',
-    action: { _tag: 'SwitchThread', threadId: hit.thread.id, title: hit.thread.title },
+    action: { _tag: 'Page', name: 'thread.open', input: { threadId: hit.thread.id, title: hit.thread.title } },
   }))
 
 /** The palette's rows and keyboard order: its actions, fuzzy-ranked, then the threads `threads.search` found. */
@@ -145,10 +157,20 @@ export class Palette {
    * What the palette lists for a query. A thread row only exists while there is a query, so the resting palette stays a
    * short list of actions.
    */
-  static rows(input: { readonly query: string; readonly hits: ReadonlyArray<ThreadSearchHit>; readonly context: PaletteContext }): ReadonlyArray<PaletteRow> {
+  static rows(input: {
+    readonly query: string
+    readonly hits: ReadonlyArray<ThreadSearchHit>
+    readonly context: PaletteContext
+    readonly tools?: ReadonlyArray<PaletteTool>
+    /** The shell actions (`shell-actions.ts`), once their chunk is here. */
+    readonly actions?: ReadonlyArray<ShellAction>
+  }): ReadonlyArray<PaletteRow> {
     const query = input.query.trim()
-    const actions = fuzzyRank(actionRows(input.context), query, row => `${row.label} ${row.keywords}`)
-    return [...actions, ...(query === '' ? [] : threadRows(input.hits))]
+    const actions = fuzzyRank(actionRows(input.actions ?? [], { ...input.context, query: input.query }), query, row => `${row.label} ${row.keywords}`)
+    if (query === '') return actions
+    // The curated actions stay on top; every exposed operation follows, then the threads.
+    const tools = fuzzyRank(toolRows(input.tools ?? []), query, row => row.keywords)
+    return [...actions, ...tools, ...threadRows(input.hits)]
   }
 
   /** The key the next arrow press lands on, wrapping; empty when nothing is listed. */
@@ -167,6 +189,12 @@ export interface PaletteViewOptions<Message> {
   readonly onMove: (key: string) => Message
   readonly onRun: (action: PaletteAction) => Message
   readonly onClose: Message
+  readonly onToolEdit: (key: string, value: string) => Message
+  readonly onToolConfirm: Message
+  readonly onToolSubmit: Message
+  readonly onToolBack: Message
+  /** Plugin controls (`palette.actions`), drawn under the rows by the shell; omitted when nothing is contributed. */
+  readonly pluginActions?: Html
 }
 
 const styles = {
@@ -253,7 +281,7 @@ const rowView = <Message>(row: PaletteRow, active: string, onRun: (action: Palet
 export const paletteView = <Message>(options: PaletteViewOptions<Message>, h: HtmlBuilder<Message>): Html => {
   const model = options.model
   if (!model.open) return h.div([h.Hidden(true)], [])
-  const rows = Palette.rows({ query: model.query, hits: model.hits, context: options.context })
+  const rows = Palette.rows({ query: model.query, hits: model.hits, context: options.context, tools: model.tools, actions: loadedShellActions() ?? [] })
   const active = rows.some(row => row.key === model.active) ? model.active : (rows[0]?.key ?? '')
   const move = (delta: number) => {
     const key = Palette.nextKey(rows, active, delta)
@@ -261,7 +289,10 @@ export const paletteView = <Message>(options: PaletteViewOptions<Message>, h: Ht
   }
   const run = (key: string) => rows.find(row => row.key === key)?.action
   const actions = rows.filter(row => row.key.startsWith('action:'))
+  const tools = rows.filter(row => row.key.startsWith('tool:'))
   const threads = rows.filter(row => row.key.startsWith('thread:'))
+  const chosen = model.form === null ? undefined : model.tools.find(tool => tool.operation === model.form?.operation)
+  const toolsBody = loadedPaletteTools()
   const section = (heading: string, listed: ReadonlyArray<PaletteRow>) =>
     listed.length === 0
       ? []
@@ -309,16 +340,32 @@ export const paletteView = <Message>(options: PaletteViewOptions<Message>, h: Ht
               ]),
             ],
           ),
-          h.div(
-            [h.Id('palette-list'), h.Class(styles.list), h.Role('listbox'), h.AriaLabel('Commands')],
-            [
-              ...section('Actions', actions),
-              ...section('Threads', threads),
-              rows.length === 0
-                ? h.p([h.Id('palette-empty'), h.Class(overlayStyles.empty)], [model.loading ? 'Searching…' : 'No commands or threads match.'])
-                : h.span([], []),
-            ],
-          ),
+          chosen !== undefined && model.form !== null && toolsBody !== undefined
+            ? toolsBody.formView(
+                {
+                  tool: chosen,
+                  form: model.form,
+                  result: model.result,
+                  running: model.answering,
+                  onEdit: options.onToolEdit,
+                  onToggleConfirm: options.onToolConfirm,
+                  onRun: options.onToolSubmit,
+                  onBack: options.onToolBack,
+                },
+                h,
+              )
+            : h.div(
+                [h.Id('palette-list'), h.Class(styles.list), h.Role('listbox'), h.AriaLabel('Commands')],
+                [
+                  ...section('Actions', actions),
+                  ...section('Operations', tools),
+                  ...section('Threads', threads),
+                  rows.length === 0
+                    ? h.p([h.Id('palette-empty'), h.Class(overlayStyles.empty)], [model.loading ? 'Searching…' : 'No commands or threads match.'])
+                    : h.span([], []),
+                ],
+              ),
+          model.form === null ? (options.pluginActions ?? null) : null,
           model.error === '' ? h.p([h.Id('palette-error')], []) : h.p([h.Id('palette-error'), h.Class(inlineError), h.Role('alert')], [model.error]),
         ],
       ),

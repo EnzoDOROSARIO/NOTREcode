@@ -9,6 +9,8 @@ import { type AccountsSettings, makeAccounts } from './accounts.ts'
 import {
   type AccountKind,
   accountsAdd,
+  accountsAdopt,
+  accountsDetect,
   accountsDisable,
   accountsEnable,
   accountsList,
@@ -24,53 +26,14 @@ import {
   accountsStatus,
   localHost,
 } from './contracts.ts'
+import { Logins } from './detect.ts'
 import { rankBy } from './strategies.ts'
 import { makeStore, migrations } from './store.ts'
+import { subscriptionRoute } from './subscription-route.ts'
 
-const CliOverride = Schema.Struct({ binary: Schema.String, args: Schema.optionalKey(Schema.Array(Schema.String)) })
-const Millis = Schema.Int.check(Schema.isGreaterThan(0))
+import { AiAccountsOptions } from './options.ts'
 
-export const AiAccountsOptions = Schema.Struct({
-  /** Where new private profiles go (`<root>/<kind>/<id>`). Default: `$MAOCODE_HOME/ai-accounts/profiles`, else `~/.maocode/…`. */
-  profilesRoot: Schema.optionalKey(Schema.String),
-  /** The default `accounts.select` strategy: priority (default), most-remaining, round-robin, sticky, or a contributed one. */
-  strategy: Schema.optionalKey(Schema.String),
-  /**
-   * Re-read stale auth status and quota on `accounts.select` through the CLIs (at most one process per stale account and
-   * TTL, no tokens), waiting at most `probeDeadlineMs`. Default true. False: routing uses only what `accounts.status`,
-   * `accounts.quota`, turn reports and runtime refusals recorded.
-   */
-  probeOnSelect: Schema.optionalKey(Schema.Boolean),
-  /** How long a select waits for its stale reads before routing on the recorded readings; the reads still land. Default 2 s. */
-  probeDeadlineMs: Schema.optionalKey(Millis),
-  /** A recorded auth status is re-read after this. Default 5 minutes. */
-  statusTtlMs: Schema.optionalKey(Millis),
-  /** A recorded quota is re-read after this, or as soon as one of its plan windows resets. Default 5 minutes. */
-  quotaTtlMs: Schema.optionalKey(Millis),
-  /**
-   * Also refresh stale local accounts in the background every this many milliseconds (`accounts.refresh`), so selects
-   * rarely wait. Off by default: it spends process starts while nobody routes.
-   */
-  refreshIntervalMs: Schema.optionalKey(Millis),
-  /** How long a runtime-reported exhaustion lasts when the provider reported no reset. Default 15 minutes. */
-  exhaustedCooldownMs: Schema.optionalKey(Millis),
-  /** Per CLI call (status, quota). Default 20 s. */
-  cliTimeoutMs: Schema.optionalKey(Millis),
-  /** For `accounts.login` in interactive mode. Default 15 minutes. */
-  loginTimeoutMs: Schema.optionalKey(Millis),
-  /** Override a CLI binary (and leading args) per kind. */
-  cli: Schema.optionalKey(
-    Schema.Struct({
-      claude: Schema.optionalKey(CliOverride),
-      codex: Schema.optionalKey(CliOverride),
-      opencode: Schema.optionalKey(CliOverride),
-      copilot: Schema.optionalKey(CliOverride),
-    }),
-  ),
-  /** External agent id → account kind it runs as. Default `{ 'claude-code': 'claude', codex: 'codex' }`; `{}` turns the integration off. */
-  agents: Schema.optionalKey(Schema.Record(Schema.String, Schema.Literals(['claude', 'codex', 'opencode', 'copilot']))),
-})
-export type AiAccountsOptions = typeof AiAccountsOptions.Type
+export { AiAccountsOptions }
 
 const defaultAgents = { 'claude-code': 'claude', codex: 'codex' } satisfies Record<string, Exclude<AccountKind, 'api'>>
 const minute = 60_000
@@ -110,6 +73,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         cliTimeout: decoded.cliTimeoutMs ?? 20_000,
         loginTimeout: decoded.loginTimeoutMs ?? 15 * minute,
         cli: decoded.cli ?? {},
+        defaultProfiles: yield* Logins.defaults(yield* Path.Path),
       }
       const accounts = makeAccounts({
         store,
@@ -211,9 +175,20 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         }),
       ])
 
+      // An external agent no `agents` entry maps (a custom `externalAgentPlugin`) keeps its CLI's own login, as
+      // without this plugin; the keyed impls above win for the mapped ones (normal beats default strength).
+      const unmapped = contribute(agentExternalAccount).impl({
+        name: 'account-unmapped',
+        strength: 'default',
+        run: () => Effect.succeed({ account: null, environment: {} }),
+      })
+
       return [
+        unmapped,
         contribute(accountsList).impl({ name: 'sqlite', run: input => accounts.list(input) }),
         contribute(accountsAdd).impl({ name: 'sqlite', run: input => accounts.add(input) }),
+        contribute(accountsDetect).impl({ name: 'files', run: () => accounts.detect() }),
+        contribute(accountsAdopt).impl({ name: 'sqlite', run: input => accounts.adopt(input) }),
         contribute(accountsLogin).impl({ name: 'cli', run: input => accounts.login(input) }),
         contribute(accountsStatus).impl({ name: 'cli', run: input => accounts.status(input.account) }),
         contribute(accountsQuota).impl({ name: 'cli', run: input => accounts.quota(input.account) }),
@@ -226,6 +201,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsSelect).impl({ name: 'strategies', run: input => accounts.select(input) }),
         ...strategies,
         ...agentIntegration,
+        subscriptionRoute({ agents, list: accounts.list({ host: localHost }), status: accounts.status }),
       ]
     }),
   })

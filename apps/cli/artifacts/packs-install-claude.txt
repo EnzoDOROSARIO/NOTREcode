@@ -1,10 +1,13 @@
 $ mao packs install <repo>/plugins/plugin-manager/test/fixtures/claude-marketplace/plugins/review-kit --yes
-installed pack review-kit: 11 added, 1 changed
-  enabled prompt-stash
+installed pack review-kit: 11 added, 2 changed
+  enabled prompt-stash, external-hooks
+  configured external-hooks
   <tmp>/home/packs/files/review-kit: copied
   <tmp>/home/config.json: plugins.builtin.prompt-stash.enabled = true
+  <tmp>/home/config.json: plugins.builtin.external-hooks.enabled = true
+  <tmp>/home/config.json: plugins.builtin.external-hooks.config = {"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"<tmp>/home/packs/files/review-kit/scripts/guard.sh"}]}]}}
   <tmp>/home/config.json: plugins.builtin.agent-loop.config.agents: +reviewer +scribe
-  <tmp>/home/packs/installed/review-kit.json: 12 items recorded
-  generation 3: +prompt-stash
-  10 part(s) not mapped; mao packs preview lists them
+  <tmp>/home/packs/installed/review-kit.json: 13 items recorded
+  generation 3: +external-hooks +prompt-stash
+  9 part(s) not mapped; mao packs preview lists them
   undo: mao packs remove review-kit

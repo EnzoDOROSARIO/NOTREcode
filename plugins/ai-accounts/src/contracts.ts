@@ -369,8 +369,51 @@ export const accountsSelect = defineOperation({
   error: AccountsError,
 })
 
+export const DetectedLogin = Schema.Struct({
+  kind: Schema.Literals(['claude', 'codex', 'opencode', 'copilot']),
+  /** The CLI's default profile directory (or what was found instead of it). */
+  profileDir: Schema.String,
+  /** False when what was found cannot back an account (the `gh copilot` extension). */
+  adoptable: Schema.Boolean,
+  /** The account already using this profile, or null. */
+  account: Schema.NullOr(AccountId),
+  hint: Schema.String,
+})
+export type DetectedLogin = typeof DetectedLogin.Type
+
+export const Detection = Schema.Struct({
+  logins: Schema.Array(DetectedLogin),
+  /** Adoptable logins no account uses yet. */
+  pending: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** No login is waiting to be adopted. */
+  settled: Schema.Boolean,
+})
+export type Detection = typeof Detection.Type
+
+export const accountsDetect = defineOperation({
+  id: 'accounts.detect',
+  kind: 'query',
+  description:
+    "The official CLI logins already on this machine (Claude Code's ~/.claude, Codex's ~/.codex, OpenCode's data directory, the Copilot CLI's ~/.copilot) and whether an account uses each. Checks that the directories exist; never opens a file in them, so no token is read.",
+  input: Schema.Struct({}),
+  output: Detection,
+  error: AccountsError,
+})
+
+export const accountsAdopt = defineOperation({
+  id: 'accounts.adopt',
+  kind: 'mutation',
+  description:
+    "Adds an account for each detected CLI login no account uses yet (all, or `kinds`), on the CLI's own default profile: maocode runs the official CLI as it already is, never copies or reads its tokens, and never deletes that profile. Remove one with accounts.remove. Runs only when the user asked.",
+  input: Schema.Struct({ kinds: Schema.optionalKey(Schema.Array(Schema.Literals(['claude', 'codex', 'opencode', 'copilot']))) }),
+  output: Schema.Struct({ adopted: Schema.Array(Account), skipped: Schema.Array(Schema.Struct({ profileDir: Schema.String, reason: Schema.String })) }),
+  error: AccountsError,
+})
+
 export const accountsOperations = [
   accountsList,
+  accountsDetect,
+  accountsAdopt,
   accountsAdd,
   accountsLogin,
   accountsStatus,

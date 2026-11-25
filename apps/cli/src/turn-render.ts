@@ -20,6 +20,8 @@ const diagnosticOf = (event: TurnEvent): string | undefined => {
       return `[run ${event.state}${event.reason === null ? '' : `: ${event.reason}`}]`
     case 'run_activity':
       return `[run activity ${event.name} ${event.status}]`
+    case 'run_compensation':
+      return `[run compensation ${event.state}, ${event.steps} step(s)${event.error === null ? '' : `: ${event.error}`}]`
     case 'steer':
       return `[steer ${event.state}${event.mode === 'now' ? ' (now)' : ''}]`
     default:
@@ -39,7 +41,7 @@ const textRenderer = (push: (event: TurnEvent) => string) => (emitted: Emitted) 
     if (diagnostic !== undefined) yield* out.status(diagnostic)
   })
 
-export interface ApprovalPolicy {
+interface ApprovalPolicy {
   /** `--yes`: approve every parked call. */
   readonly yes: boolean
   /** Prompt on a terminal. False for `--json`/`stream-json`, which never prompt. */

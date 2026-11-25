@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, invoke, type KernelShape, makeKernel } from '@maocode/kernel'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
 import { mcpPlugin } from '@maocode/mcp/plugin'
 import { awaitEvent, runKind, runsPlugin, WaitOutcome } from '@maocode/runs'
 import { layerEnvSecrets } from '@maocode/runtime'
@@ -8,7 +8,7 @@ import { threadsPlugin } from '@maocode/threads'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Queue, Ref, Schema, Stream } from 'effect'
 import { type Fire, triggersPlugin, type TriggersOptions, triggersRun } from '../src/index.ts'
 
-export const fixtureRecord = defineOperation({
+const fixtureRecord = defineOperation({
   id: 'fixture.record',
   kind: 'mutation',
   description: 'Records its input and caller. Runs only when the user asked.',
@@ -16,7 +16,7 @@ export const fixtureRecord = defineOperation({
   output: Schema.Struct({ participant: Schema.String, correlationId: Schema.String }),
 })
 
-export const fixtureStatus = defineOperation({
+const fixtureStatus = defineOperation({
   id: 'fixture.status',
   kind: 'query',
   description: 'The current status a test controls.',
@@ -34,7 +34,7 @@ export interface Recorded {
 }
 
 /** `fixture.record` (what an Invoke action ran, as whom) and run kind `fixture.await` (waits for a named event). */
-export const fixturePlugin = (calls: Ref.Ref<ReadonlyArray<Recorded>>) =>
+const fixturePlugin = (calls: Ref.Ref<ReadonlyArray<Recorded>>) =>
   definePlugin({
     id: 'fixture-triggers',
     version: '1.0.0',
@@ -66,7 +66,7 @@ export const fixturePlugin = (calls: Ref.Ref<ReadonlyArray<Recorded>>) =>
 export const secretValue = 'whsec-test-value'
 
 /** Resolves `secret:HOOK` only, as the runtime's Secrets service would from MAOCODE_SECRET_HOOK. */
-export const resolveSecret = (ref: string) =>
+const resolveSecret = (ref: string) =>
   ref === 'secret:HOOK' ? Effect.succeed(secretValue) : Effect.fail(`${ref} is not set: export MAOCODE_SECRET_${ref.slice(7)}`)
 
 export const scratch = Effect.gen(function* () {
@@ -106,5 +106,3 @@ export const supervise = (kernel: KernelShape) =>
 
 export const as = <A, E, R>(effect: Effect.Effect<A, E, R>, participant = 'alice') =>
   Effect.provideService(effect, CurrentInvocation, { participant: { id: participant, kind: 'human' }, scope: {}, correlationId: `test:${participant}` })
-
-export { invoke }

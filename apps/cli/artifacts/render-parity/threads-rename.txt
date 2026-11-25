@@ -1,0 +1,3 @@
+$ mao threads rename <id> 'renamed parity thread'
+<id>	renamed parity thread
+

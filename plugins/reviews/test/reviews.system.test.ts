@@ -87,3 +87,84 @@ describe('review gates on a JJ thread workspace', () => {
     20_000,
   )
 })
+
+describe('review gates on a multi-repo thread workspace', () => {
+  /** A jj repository at `root`, for a folder-of-repositories project. */
+  const initRepoAt = (root: string) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      yield* fs.makeDirectory(root, { recursive: true })
+      yield* jj(root, ['git', 'init'])
+      yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
+      yield* jj(root, ['describe', '-m', 'base'])
+      yield* jj(root, ['bookmark', 'create', 'main', '-r', '@'])
+      yield* jj(root, ['new'])
+    })
+
+  it.live(
+    "the review shows every repository's diff and accepting with integrate lands them all in one action",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-reviews-multi-' })
+        const project = path.join(root, 'workspace')
+        yield* fs.makeDirectory(project, { recursive: true })
+        yield* initRepoAt(path.join(project, 'api'))
+        yield* initRepoAt(path.join(project, 'web'))
+
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            reviews: { mode: 'human' },
+            plugins: [workspaceJjPlugin({ environment: jjEnvironment })],
+            turns: [
+              {
+                toolCalls: [
+                  { name: 'fs_write', params: { path: 'api/a.txt', content: 'api line\n' } },
+                  { name: 'fs_write', params: { path: 'web/w.txt', content: 'web line\n' } },
+                ],
+              },
+              { text: ['touched both repositories'] },
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('touch two repositories')
+            yield* kernel.invoke(workspacesCreate, { thread: threadId, project })
+            const held = yield* kernel.invoke(agentRun, { threadId, wait: true })
+            assert.strictEqual(held.state, 'waiting')
+            yield* untilState(held.runId, 'waiting')
+
+            const [summary] = yield* kernel.invoke(reviewsList, { threadId, status: 'pending' })
+            const review = yield* kernel.invoke(reviewsGet, { reviewId: summary?.id ?? '' })
+            assert.strictEqual(review.changes.source, 'jj')
+            assert.deepStrictEqual(review.changes.files.map(file => [file.path, file.status]).sort(), [
+              ['api/a.txt', 'added'],
+              ['web/w.txt', 'added'],
+            ])
+            // The review's paths are their paths under the thread workspace root, so a comment on one resolves.
+            const comment = yield* kernel.invoke(reviewsComment, { reviewId: review.id, file: 'web/w.txt', line: 1, body: 'nice' })
+            assert.strictEqual(comment.file, 'web/w.txt')
+
+            const accepted = yield* kernel.invoke(reviewsAccept, { reviewId: review.id, integrate: true })
+            assert.isTrue(accepted.integration?.baseAdvanced, accepted.integration?.note ?? 'no note')
+            assert.deepStrictEqual(
+              accepted.integration?.repos?.map(repo => [repo.name, repo.baseAdvanced]),
+              [
+                ['api', true],
+                ['web', true],
+              ],
+            )
+            yield* untilState(held.runId, 'completed')
+            assert.strictEqual((yield* jj(path.join(project, 'api'), ['file', 'show', '-r', 'main', 'a.txt'])).trim(), 'api line')
+            assert.strictEqual((yield* jj(path.join(project, 'web'), ['file', 'show', '-r', 'main', 'w.txt'])).trim(), 'web line')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+})

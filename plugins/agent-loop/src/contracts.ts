@@ -1,7 +1,8 @@
+import { BusLagged } from '@maocode/events-bus'
 import { defineOperation } from '@maocode/kernel'
-import { ModelId, ModelMessage, ToolSpec } from '@maocode/models/contracts'
-import { RunState } from '@maocode/runs'
-import { ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
+import { ModelId } from '@maocode/models/contracts'
+import { RunState } from '@maocode/runs/contracts'
+import { MessageAttachmentFailed, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -18,96 +19,11 @@ export const AgentApprovalMode = Schema.Literals(['inherit', 'ask'])
 export type AgentApprovalMode = typeof AgentApprovalMode.Type
 
 /**
- * How the agent's tool catalog reaches the model. `auto`: in full while it is small (`deferThreshold`), else deferred.
- * `always`: deferred: the model gets `tools_search`, and the full schemas of what a search found from the next step on.
- * `off`: every catalog tool is in every model call.
+ * `build`: every allowed tool. `plan`: read-only: the model is offered queries only, any mutation it still calls is
+ * refused with a hint, and it answers with a plan the user approves (`agent.plan.approve`) to switch back to `build`.
  */
-export const DeferredMode = Schema.Literals(['auto', 'always', 'off'])
-export type DeferredMode = typeof DeferredMode.Type
-
-export const DeferThreshold = Schema.Struct({
-  /** `auto` defers once the catalog has more tools than this. Default 8. */
-  tools: Schema.optionalKey(Count),
-  /** `auto` defers once the catalog's schemas would cost more estimated tokens than this. Default 2000. */
-  tokens: Schema.optionalKey(Count),
-})
-export type DeferThreshold = typeof DeferThreshold.Type
-
-/** A named agent as configured. Omitted fields take the plugin defaults. */
-export const AgentDefinition = Schema.Struct({
-  id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/)),
-  description: Schema.optionalKey(Schema.String),
-  model: Schema.optionalKey(ModelId),
-  systemPrompt: Schema.optionalKey(Schema.String),
-  /** Operation ids the agent may call as tools. Streaming operations are never offered. */
-  tools: Schema.optionalKey(Schema.Array(Schema.String)),
-  approvalMode: Schema.optionalKey(AgentApprovalMode),
-  maxSteps: Schema.optionalKey(PositiveCount),
-  /**
-   * The catalog beyond `tools`: `@exposed` (what plugins mark, `tools.list`), operation ids, `prefix.*`, and `!pattern`
-   * to leave some out. Default for an agent without `tools`: `['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list']`
-   * (the exposed tools and every MCP server's tools); for an agent with `tools`: none.
-   */
-  deferredTools: Schema.optionalKey(Schema.Array(Schema.String)),
-  deferred: Schema.optionalKey(DeferredMode),
-  deferThreshold: Schema.optionalKey(DeferThreshold),
-})
-export type AgentDefinition = typeof AgentDefinition.Type
-
-export const CompactionSettings = Schema.Struct({
-  /** Compact automatically before a model call whose prompt passes the threshold. On by default: without it a long thread fails once it outgrows the window. */
-  enabled: Schema.optionalKey(Schema.Boolean),
-  /** Context window in tokens for models not listed in `contextWindows`. */
-  contextWindow: Schema.optionalKey(PositiveCount),
-  contextWindows: Schema.optionalKey(Schema.Record(Schema.String, PositiveCount)),
-  /** Fraction of the window the estimated prompt may fill before compaction runs. */
-  threshold: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0.05, maximum: 1 }))),
-  /** User turns kept verbatim at the end of the prompt. */
-  keepRecentTurns: Schema.optionalKey(PositiveCount),
-  /** Older tool results longer than this (JSON characters) are pruned before anything is summarized. */
-  pruneMinChars: Schema.optionalKey(PositiveCount),
-  /** Model that writes summaries; defaults to the turn's model. */
-  model: Schema.optionalKey(ModelId),
-})
-export type CompactionSettings = typeof CompactionSettings.Type
-
-/**
- * The memory digest included in every system prompt. On when the memory plugin is loaded: it is bounded, and without it
- * the agent cannot see notes that a future thread would otherwise have to rediscover.
- */
-export const MemorySettings = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
-  /** Byte budget for the digest block. */
-  maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 128, maximum: 8_000 }))),
-})
-export type MemorySettings = typeof MemorySettings.Type
-
-/** How `agent.steer { mode: 'now' }` treats a tool call in flight. */
-export const SteeringSettings = Schema.Struct({
-  /**
-   * Operations a `now` steer may cancel while they run, besides every query (reads are always safe to cut). A mutation
-   * not listed here finishes first; tool calls the step had not started yet are skipped either way.
-   */
-  interruptibleTools: Schema.optionalKey(Schema.Array(Schema.String)),
-})
-export type SteeringSettings = typeof SteeringSettings.Type
-
-/** Plugin configuration (`plugins.builtin.agent-loop.config` once the runtime lists it). */
-export const AgentLoopSettings = Schema.Struct({
-  steering: Schema.optionalKey(SteeringSettings),
-  agents: Schema.optionalKey(Schema.Array(AgentDefinition)),
-  /** The agent `agent.run` uses without `agent`. Defaults to `default`, which exists even when `agents` does not list it. */
-  defaultAgent: Schema.optionalKey(Schema.String),
-  /** Model for agents that name none. */
-  defaultModel: Schema.optionalKey(ModelId),
-  /** Model calls per run before the loop stops; agents may set their own. */
-  maxSteps: Schema.optionalKey(PositiveCount),
-  /** How the tool catalog reaches the model for agents that set no `deferred` of their own. Default `auto`. */
-  deferred: Schema.optionalKey(DeferredMode),
-  compaction: Schema.optionalKey(CompactionSettings),
-  memory: Schema.optionalKey(MemorySettings),
-})
-export type AgentLoopSettings = typeof AgentLoopSettings.Type
+export const AgentMode = Schema.Literals(['build', 'plan'])
+export type AgentMode = typeof AgentMode.Type
 
 export const AgentTool = Schema.Struct({
   operationId: Schema.String,
@@ -144,7 +60,7 @@ export class AgentRunNotFound extends Schema.TaggedError<AgentRunNotFound>()('Ag
 /** A dependency (runs, threads, models) failed; `message` names it and `hint` says what to do. */
 export class AgentLoopFailure extends Schema.TaggedError<AgentLoopFailure>()('AgentLoopFailure', { message: Schema.String, hint: Schema.String }) {}
 
-const ThreadErrors = [ThreadNotFound, ThreadArchived, ThreadsStorageFailure] as const
+export const ThreadErrors = [ThreadNotFound, ThreadArchived, ThreadsStorageFailure, MessageAttachmentFailed] as const
 
 export const agentRun = defineOperation({
   id: 'agent.run',
@@ -156,6 +72,8 @@ export const agentRun = defineOperation({
     model: Schema.optionalKey(ModelId),
     agent: Schema.optionalKey(Schema.String),
     wait: Schema.optionalKey(Schema.Boolean),
+    /** The id a new turn gets, so a caller can watch it before it starts (delegation's wake trigger); ignored when the call joins an active turn. */
+    runId: Schema.optionalKey(Schema.NonEmptyString),
   }),
   output: Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: RunState }),
   error: Schema.Union([AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
@@ -225,32 +143,6 @@ export const agentsGet = defineOperation({
   error: AgentNotFound,
 })
 
-export const AgentContext = Schema.Struct({
-  agent: Schema.String,
-  model: Schema.String,
-  system: Schema.String,
-  messages: Schema.Array(ModelMessage),
-  tools: Schema.Array(ToolSpec),
-  estimatedTokens: Count,
-  /** Highest message seq the prompt includes. */
-  through: Count,
-  /** Instruction files that were included, in order. */
-  instructions: Schema.Array(Schema.String),
-  /** The bounded memory digest appended after the instructions, or null when the memory plugin is not loaded. */
-  memory: Schema.NullOr(Schema.Struct({ notes: Count, bytes: Count, truncated: Schema.Boolean })),
-})
-export type AgentContext = typeof AgentContext.Type
-
-export const agentContext = defineOperation({
-  id: 'agent.context',
-  kind: 'query',
-  description:
-    "The exact prompt the agent's next model call on a thread would send: system prompt with instructions, messages after compaction, tools, and the token estimate.",
-  input: Schema.Struct({ threadId: Schema.String, agent: Schema.optionalKey(Schema.String), model: Schema.optionalKey(ModelId) }),
-  output: AgentContext,
-  error: Schema.Union([AgentNotFound, AgentModelMissing, AgentLoopFailure, ...ThreadErrors]),
-})
-
 export const CompactResult = Schema.Struct({
   compacted: Schema.Boolean,
   /** Tool-call ids whose results are now replaced by a placeholder in the prompt. */
@@ -299,13 +191,23 @@ export const AgentEvent = Schema.Union([
 ])
 export type AgentEvent = typeof AgentEvent.Type
 
+/**
+ * What `agent.events` sends: an `AgentEvent`, or `Lagged` when this watcher fell further behind than the bus retains.
+ * The partial updates in the lagged range are gone; the completed steps are in the thread (`messages.watch`).
+ */
+export const AgentEventsOutput = Schema.Union([AgentEvent, BusLagged])
+export type AgentEventsOutput = typeof AgentEventsOutput.Type
+
+/** For watchers that only render progress: keeps the `AgentEvent`s, drops `Lagged` (the thread has the completed steps). */
+export const isAgentProgress = (output: AgentEventsOutput): output is AgentEvent => output._tag !== 'Lagged'
+
 export const agentEvents = defineOperation({
   id: 'agent.events',
   kind: 'subscription',
   description:
-    'Live progress of agent turns running in this process (text and reasoning deltas, tool calls, approvals, compaction), filtered by run or thread. Completed steps are messages in the thread; read them with messages.watch.',
+    'Live progress of agent turns (text and reasoning deltas, tool calls, approvals, compaction), filtered by run or thread: turns of this process, and of every process on the same home when the event bus backend is `sqlite`. A `Lagged` event says partial updates were dropped for a slow watcher. Completed steps are messages in the thread; read them with messages.watch.',
   input: Schema.Struct({ runId: Schema.optionalKey(Schema.String), threadId: Schema.optionalKey(Schema.String) }),
-  output: AgentEvent,
+  output: AgentEventsOutput,
 })
 
 const ToolRef = Schema.Struct({ operationId: Schema.String, toolName: Schema.String })
@@ -318,7 +220,8 @@ export const AgentToolset = Schema.Struct({
   alwaysLoaded: Schema.Array(ToolRef),
   /** Catalog tools a search in this thread found, offered in full from then on (deferred mode, with `threadId`). */
   loaded: Schema.Array(ToolRef),
-  catalog: Schema.Struct({ size: Count, estimatedTokens: Count }),
+  /** `operations` (the catalog's ids) only when the input asks with `catalog: true`. */
+  catalog: Schema.Struct({ size: Count, estimatedTokens: Count, operations: Schema.optionalKey(Schema.Array(Schema.String)) }),
   /** What the next model call offers: tool count and estimated schema tokens. */
   offered: Schema.Struct({ tools: Count, estimatedTokens: Count }),
 })
@@ -329,9 +232,18 @@ export const agentTools = defineOperation({
   kind: 'query',
   description:
     "An agent's resolved tool set: the always-loaded tools, the deferred catalog's size and token cost, and with `threadId` the catalog tools a search in that thread loaded.",
-  input: Schema.Struct({ agent: Schema.optionalKey(Schema.String), threadId: Schema.optionalKey(Schema.String) }),
+  input: Schema.Struct({
+    agent: Schema.optionalKey(Schema.String),
+    threadId: Schema.optionalKey(Schema.String),
+    /** Also list the catalog's operation ids (code mode lets a program call any of them). */
+    catalog: Schema.optionalKey(Schema.Boolean),
+  }),
   output: AgentToolset,
   error: Schema.Union([AgentNotFound, AgentLoopFailure, ...ThreadErrors]),
 })
 
-export const operations = [agentRun, agentSteer, agentInterrupt, agentsList, agentsGet, agentContext, agentTools, contextCompact, agentEvents] as const
+/**
+ * The operations of this module. `agent.context` (`./context`) and the plan-mode operations (`./modes`) live in their own
+ * modules so a client that imports these contracts (the web entry) does not carry their schemas; the plugin registers all.
+ */
+export const operations = [agentRun, agentSteer, agentInterrupt, agentsList, agentsGet, agentTools, contextCompact, agentEvents] as const

@@ -14,7 +14,7 @@ const clientError = (description: string) => new McpClientError.McpClientError({
 
 const isRequest = (message: McpSchema.JsonRpcMessage): message is McpSchema.JsonRpcRequest => 'method' in message && 'id' in message
 
-export interface StdioTransport {
+interface StdioTransport {
   readonly transport: McpClient.Transport
   /** Server-to-client notifications (`notifications/tools/list_changed`, `notifications/resources/updated`, …), in arrival order. */
   readonly notifications: Queue.Dequeue<JsonRpcNotification>

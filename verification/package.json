@@ -8,12 +8,18 @@
     ".": "./src/main.ts"
   },
   "scripts": {
-    "verify": "node src/main.ts"
+    "verify": "node src/main.ts",
+    "scratch": "node src/scratch/main.ts",
+    "scratch:smoke": "node src/scratch/main.ts smoke",
+    "scratch:map": "node src/scratch/main.ts map --check"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/host": "workspace:*",
+    "@maocode/kernel": "workspace:*",
     "@maocode/sdk": "workspace:*",
+    "@maocode/web-tools": "workspace:*",
+    "@playwright/test": "catalog:",
     "effect": "catalog:",
     "rolldown": "catalog:"
   }

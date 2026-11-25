@@ -5,7 +5,7 @@ import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Path, Ref } from 'effect'
-import { sessionsEnable, sessionsImport, sessionsIndex, sessionsSearch, sessionsShow, sessionsSources } from '../src/contracts.ts'
+import { sessionsEnable, sessionsImport, sessionsImportRecent, sessionsIndex, sessionsSearch, sessionsShow, sessionsSources } from '../src/contracts.ts'
 import { makeLanes, rankSessions, SessionFormats, sessionsPlugin } from '../src/index.ts'
 import { claudeTranscript, codexRollout, piSession, writeFixtureHome } from './fixtures.ts'
 
@@ -214,6 +214,31 @@ describe('session archive', () => {
         const own = yield* kernel.invoke(sessionsSearch, { query: 'token bucket', source: 'maocode' })
         assert.strictEqual(own.hits[0]?.session.id, `maocode:${thread.id}`, 'the imported thread is searchable as a maocode thread')
         assert.strictEqual((yield* Effect.flip(kernel.invoke(sessionsImport, { id: `maocode:${thread.id}` })))._tag, 'SessionImportUnsupported')
+      }),
+    ),
+  )
+
+  it.live('importRecent indexes, then imports the newest never-imported sessions of other tools; the counts follow', () =>
+    archive(({ kernel }) =>
+      Effect.gen(function* () {
+        yield* enableAll(kernel)
+        const before = yield* kernel.invoke(sessionsSources, {})
+        assert.deepInclude(before, { indexedExternal: 0, importedExternal: 0 })
+        const first = yield* kernel.invoke(sessionsImportRecent, { limit: 2 })
+        assert.lengthOf(first.imported, 2)
+        const indexed = yield* kernel.invoke(sessionsSearch, { query: 'login', limit: 50 })
+        assert.isAbove(indexed.hits.length, 0)
+        const after = yield* kernel.invoke(sessionsSources, {})
+        assert.isAtLeast(after.indexedExternal, 3)
+        assert.strictEqual(after.importedExternal, 2)
+        // Newest first, and never the same session twice.
+        const second = yield* kernel.invoke(sessionsImportRecent, { limit: 2 })
+        const sessions = [...first.imported, ...second.imported].map(entry => entry.session)
+        assert.strictEqual(new Set(sessions).size, sessions.length)
+        assert.strictEqual((yield* kernel.invoke(sessionsSources, {})).importedExternal, sessions.length)
+        // sessions.import counts too, and a re-index keeps the record.
+        yield* kernel.invoke(sessionsIndex, { rebuild: true })
+        assert.strictEqual((yield* kernel.invoke(sessionsSources, {})).importedExternal, sessions.length)
       }),
     ),
   )

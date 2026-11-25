@@ -1,0 +1,286 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
+---
+
+<StarlightPage frontmatter={{ title: 'Build your profile', tableOfContents: false, template: 'splash' }}>
+  <p>
+    Turn built-in plugins on or off, set the settings that matter to you, and copy the result: an import string for
+    <code>mao config import</code>, a named profile file, or plain <code>mao config set</code> lines. It runs in your
+    browser; the link keeps your choices.
+  </p>
+  <div id="mao-builder" data-ready="false"><noscript>The profile builder needs JavaScript; the plugin catalog pages list every setting.</noscript></div>
+</StarlightPage>
+
+<script>
+  import data from '../generated/builder-data.json'
+  import { mountBuilder } from '../../../src/builder-view.ts'
+
+  const root = document.getElementById('mao-builder')
+  if (root !== null) {
+    mountBuilder(root, data)
+    root.dataset.ready = 'true'
+  }
+</script>
+
+<style is:global>
+  .mao-builder {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 26rem);
+    gap: 1.5rem;
+    align-items: start;
+  }
+  .mao-result {
+    position: sticky;
+    top: calc(var(--sl-nav-height) + 1rem);
+    max-height: calc(100vh - var(--sl-nav-height) - 2rem);
+    overflow: auto;
+  }
+  @media (max-width: 60rem) {
+    .mao-builder {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .mao-result {
+      position: static;
+      max-height: none;
+      padding-bottom: 4rem;
+    }
+    .mao-summary {
+      display: flex;
+    }
+  }
+  .mao-summary {
+    display: none;
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 10;
+    min-height: 52px;
+    align-items: center;
+    justify-content: center;
+    background: var(--sl-color-accent);
+    color: #ffffff;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .mao-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+  }
+  .mao-builder input[type='search'],
+  .mao-builder input[type='text'],
+  .mao-builder input[type='number'],
+  .mao-builder select {
+    width: 9rem;
+    min-height: 44px;
+    padding: 0 0.75rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 8px;
+    background: var(--sl-color-black);
+    color: var(--sl-color-white);
+    font: inherit;
+  }
+  .mao-toolbar input[type='search'],
+  .mao-toolbar select {
+    flex: 1 1 12rem;
+    width: auto;
+    min-width: 0;
+  }
+  .mao-builder button {
+    min-height: 44px;
+    padding: 0 1rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 8px;
+    background: var(--sl-color-gray-6);
+    color: var(--sl-color-white);
+    font: inherit;
+    cursor: pointer;
+  }
+  .mao-builder input[type='checkbox'] {
+    width: 22px;
+    height: 22px;
+    margin: 11px;
+    accent-color: var(--sl-color-accent);
+  }
+  .mao-plugins {
+    display: grid;
+    gap: 0.75rem;
+  }
+  .mao-plugin {
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 8px;
+    padding: 0.5rem 1rem 0.75rem 0.25rem;
+    margin: 0;
+  }
+  .mao-plugin[hidden] {
+    display: none;
+  }
+  .mao-plugin-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .mao-plugin-head label {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+  }
+  .mao-plugin-head a {
+    margin-left: auto;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+  .mao-plugin > .mao-explain,
+  .mao-settings {
+    margin: 0.25rem 0 0 2.75rem;
+  }
+  .mao-badge {
+    font-size: var(--sl-text-xs);
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--sl-color-gray-5);
+  }
+  .mao-badge.on {
+    color: var(--sl-color-green-high, #4cc38a);
+  }
+  .mao-badge.off {
+    color: var(--sl-color-gray-3);
+  }
+  .mao-setting {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 0.75rem;
+    align-items: center;
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--sl-color-gray-6);
+    margin: 0;
+  }
+  .mao-setting > p {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .mao-explain {
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-sm);
+  }
+  .mao-meta {
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-xs);
+  }
+  .mao-error {
+    color: var(--sl-color-red-high, #ff6b6b);
+    font-size: var(--sl-text-sm);
+  }
+  .mao-error:empty {
+    display: none;
+  }
+  .mao-settings > summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+  }
+  .mao-name {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+  }
+  .mao-name input {
+    flex: 1;
+    width: auto;
+  }
+  .mao-output {
+    margin: 0 0 1.25rem;
+  }
+  .mao-output-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .mao-output h3 {
+    font-size: var(--sl-text-base);
+    margin: 0;
+  }
+  .mao-output pre {
+    margin-top: 0.5rem;
+    max-height: 18rem;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    font-size: var(--sl-text-xs);
+    padding: 0.75rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 8px;
+    background: var(--sl-color-gray-6);
+  }
+  .mao-setup {
+    border: 1px solid var(--sl-color-accent);
+    border-radius: 8px;
+    padding: 0.75rem 1rem;
+    margin-bottom: 1.25rem;
+  }
+  .mao-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    counter-reset: step;
+  }
+  .mao-steps li {
+    counter-increment: step;
+    margin: 0;
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+  }
+  .mao-steps li::before {
+    content: counter(step) '. ';
+  }
+  .mao-steps li.done {
+    color: var(--sl-color-gray-2);
+  }
+  .mao-steps li.done::before {
+    content: '✓ ';
+  }
+  .mao-steps li.current {
+    color: var(--sl-color-white);
+    font-weight: 600;
+  }
+  .mao-setup-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+  }
+  .mao-setup-actions select {
+    width: auto;
+    flex: 1 1 12rem;
+  }
+  .mao-setup button[data-setup='apply']:not(:disabled) {
+    background: var(--sl-color-accent);
+    border-color: var(--sl-color-accent);
+    color: #ffffff;
+  }
+  .mao-builder button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .mao-diff {
+    list-style: none;
+    padding: 0;
+    font-family: var(--sl-font-mono);
+    font-size: var(--sl-text-sm);
+  }
+  .mao-diff .add {
+    color: var(--sl-color-green-high, #4cc38a);
+  }
+  .mao-diff .remove {
+    color: var(--sl-color-red-high, #ff6b6b);
+  }
+</style>

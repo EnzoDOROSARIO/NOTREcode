@@ -1,4 +1,4 @@
-import { type Exit, Layer, Option, Tracer } from 'effect'
+import { Cause, type Exit, Layer, Option, Tracer } from 'effect'
 
 /** What an exporter receives once a span ends: identities, timing and attributes, never the span object itself. */
 export interface FinishedSpan {
@@ -39,12 +39,23 @@ class ExportingSpan extends Tracer.NativeSpan {
       startTimeNanos: this.startTime,
       endTimeNanos: endTime,
       attributes: new Map(this.attributes),
-      status: exit._tag === 'Success' ? 'ok' : 'error',
+      // A subscriber closing its stream interrupts it: that is how it ends, not a failure (Effect's OTLP tracer agrees).
+      status: exit._tag === 'Success' || Cause.hasInterruptsOnly(exit.cause) ? 'ok' : 'error',
     })
   }
 }
 
-/** Effect's native tracer, plus a hand-off of every ended span to `exporter`. */
-export const exportingTracer = (exporter: SpanExporter): Tracer.Tracer => Tracer.make({ span: options => new ExportingSpan(options, exporter) })
+/**
+ * Effect's native tracer, plus a hand-off of every ended span to `exporter`. A span whose parent is another tracer's
+ * native span (a server's long-lived connection span, which this exporter never sees) starts its own trace, or every
+ * call over that connection would join one endless trace; a propagated `ExternalSpan` parent is kept.
+ */
+export const exportingTracer = (exporter: SpanExporter): Tracer.Tracer =>
+  Tracer.make({
+    span: options => {
+      const foreign = Option.isSome(options.parent) && options.parent.value._tag === 'Span' && !(options.parent.value instanceof ExportingSpan)
+      return new ExportingSpan(foreign ? { ...options, parent: Option.none() } : options, exporter)
+    },
+  })
 
 export const tracerLayer = (exporter: SpanExporter): Layer.Layer<never> => Layer.succeed(Tracer.Tracer, exportingTracer(exporter))

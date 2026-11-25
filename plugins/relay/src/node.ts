@@ -10,6 +10,8 @@ export interface RelayServer {
   /** `ws://host:port`: what an installation's `relay.url` points at. */
   readonly wsUrl: string
   readonly rooms: Effect.Effect<number>
+  /** WebSockets accepted since start, per role. */
+  readonly connections: Effect.Effect<{ readonly host: number; readonly client: number }>
 }
 
 /**
@@ -23,7 +25,7 @@ export const serveRelay = Effect.fn('relay serve')(function* (
   const server = yield* makeNodeHttpServer({ port: options.port ?? 0, host: options.host ?? '127.0.0.1', websocket: { clientTracking: false } })
   yield* server.serve(relay.app)
   const url = HttpServer.formatAddress(server.address)
-  const running: RelayServer = { url, wsUrl: url.replace(/^http/, 'ws'), rooms: relay.hub.rooms }
+  const running: RelayServer = { url, wsUrl: url.replace(/^http/, 'ws'), rooms: relay.hub.rooms, connections: relay.connections }
   return running
 })
 

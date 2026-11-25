@@ -1,0 +1,129 @@
+import type { Exposure } from '@maocode/mcp/contracts'
+
+const shareLine = '{capabilityId|head:8}\t{kind}\t{name}\t{grantee|head:24}…\t{operations|join:,}\t{expiresAt|time}{revoked|yes:\trevoked}'
+const offerLine = '{kind}\t{resource}\t{operations|join:,}\tuntil {expiresAt|time}'
+
+/** Every federation sharing operation on every channel: agent tool, MCP tool, generated `mao` command and palette action. */
+export const federationExposures: ReadonlyArray<Exposure> = [
+  {
+    _tag: 'Tool',
+    operation: 'agents.share',
+    cli: { positional: ['agent'], flags: { ttlMs: 'ttl-ms' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{invitation|json}',
+        { status: 'shared {resource} ({operations|join:, }) until {expiresAt|time}; the agent acts as {agentDid}' },
+        { status: 'on the peer: `mao peers discover <this installation url> --accept`, or `mao accept` the JSON above' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'workers.share',
+    cli: { positional: ['worker'], flags: { ttlMs: 'ttl-ms' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{invitation|json}',
+        { status: 'shared {resource} ({operations|join:, }) until {expiresAt|time}' },
+        { status: 'on the peer: `mao peers discover <this installation url> --accept`, then `mao workers remote run`' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'shares.list',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: '', lines: [shareLine], empty: 'nothing shared yet; `mao agents share <agent> --with <did> --scope invoke` shares one.' }],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'shares.revoke',
+    destructive: true,
+    cli: { positional: ['capabilityId'], capabilities: [] },
+    render: { _tag: 'Text', lines: [shareLine, { status: 'revoked; the host refuses the next call. Share again to reverse.' }] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'shares.audit',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: '', lines: ['{at|time}\t{outcome}\t{operation}\t{resource}\t{participant|head:24}\t{detail|head:80}'], empty: 'no share activity yet.' }],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'peers.discover',
+    cli: { positional: ['url'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { status: '{installation} offers {offers|count} resource(s){accepted|unless:0|present: — accepted}' },
+        { each: 'offers', lines: [offerLine], empty: 'nothing shared with you there; ask its owner to share an agent, worker or thread with your did.' },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'peers.operations', cli: { capabilities: [] } },
+  { _tag: 'Tool', operation: 'peers.call' },
+  { _tag: 'Tool', operation: 'peers.watch' },
+  { _tag: 'Internal', operation: 'peers.ask', reason: 'a signed resource-free peer call; discovery and pre-move probes use it, never people' },
+  { _tag: 'Internal', operation: 'peers.offers', reason: 'served to peers; people and agents reach it through peers.discover' },
+  {
+    _tag: 'Internal',
+    operation: 'hosting.probe',
+    reason: "peers call it before a move; people see its effect as hosting.export's preview and unknownSettings",
+  },
+  { _tag: 'Internal', operation: 'peers.authorize', reason: 'the peer app’s gate after the envelope checks' },
+  { _tag: 'Internal', operation: 'peers.redact', reason: 'the peer app applies the redaction rules to answers; redaction.preview is the exposed read' },
+  {
+    _tag: 'Tool',
+    operation: 'agents.remote.describe',
+    cli: { positional: ['agent'] },
+    render: { _tag: 'Text', lines: ['{agent}\t{model|default:-}\t{did}', '{description}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'agents.remote.run',
+    cli: { positional: ['agent'] },
+    render: { _tag: 'Text', lines: [{ status: 'run {runId} {state} on {thread}' }, '[[{reply}]]'] },
+  },
+  { _tag: 'Tool', operation: 'agents.remote.events', cli: { positional: ['agent', 'runId'] } },
+  {
+    _tag: 'Tool',
+    operation: 'workers.remote.describe',
+    cli: { positional: ['worker'] },
+    render: { _tag: 'Text', lines: ['{worker}\t{platform}\t{slots} slots\t{tools|join:,}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'workers.remote.run',
+    cli: { positional: ['worker', 'command'] },
+    render: {
+      _tag: 'Text',
+      lines: [{ status: '{command} → {status} {exitCode|default:signal} on {ranOn} in {durationMs} ms' }, '[[{stdout|chomp}]]', '[[{stderr|chomp}]]'],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'redaction.preview',
+    cli: { positional: ['text'], capabilities: [] },
+    render: { _tag: 'Text', lines: ['{text}', { status: '{redactions} redaction(s)[[: {rules|join:, }]]' }] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'federation.spread',
+    render: {
+      _tag: 'Text',
+      lines: [
+        { status: 'run {runId} {state}' },
+        { when: '{output.results}', lines: [{ each: 'output.results', lines: ['{worker}\t{status} {exitCode|default:signal}\t{ranOn}'] }] },
+        '[[passed: {output.passed|yes:yes|no:no}]]',
+      ],
+    },
+  },
+]

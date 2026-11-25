@@ -23,7 +23,7 @@ export const defaultLimits: BlobLimits = {
   ignore: defaultIgnores,
 }
 
-export interface CapturedFile {
+interface CapturedFile {
   /** `/`-separated, relative to the captured root. */
   readonly path: string
   readonly hash: string
@@ -39,7 +39,7 @@ export interface CapturedTree {
 }
 
 /** The one digest operation a snapshot needs; typed structurally so it accepts `effect/crypto`'s `Digest` service. */
-export interface DigestService {
+interface DigestService {
   readonly digestHex: (algorithm: typeof Digest.sha256, data: Uint8Array) => Effect.Effect<string>
 }
 

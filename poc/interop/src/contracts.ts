@@ -4,7 +4,7 @@ import { contribute, defineOperation, definePlugin, Kernel } from '@maocode/kern
 // The `u` flag is what lets Effect export the regex as a JSON Schema `pattern`.
 const Slug = Schema.String.check(Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u)).annotate({ identifier: 'Slug' })
 
-export const Note = Schema.Struct({
+const Note = Schema.Struct({
   id: Schema.String,
   title: Schema.NonEmptyString,
   slug: Slug,
@@ -12,7 +12,7 @@ export const Note = Schema.Struct({
   words: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   tags: Schema.Array(Schema.String),
 }).annotate({ identifier: 'Note' })
-export type Note = typeof Note.Type
+type Note = typeof Note.Type
 
 export class NoteRejected extends Schema.TaggedError<NoteRejected>()('NoteRejected', { reason: Schema.String }) {}
 
@@ -33,7 +33,7 @@ export const notesCreate = defineOperation({
   error: NoteRejected,
 })
 
-export const notesList = defineOperation({
+const notesList = defineOperation({
   id: 'notes.list',
   kind: 'query',
   description: 'Lists notes, optionally filtered by tag.',
@@ -41,7 +41,7 @@ export const notesList = defineOperation({
   output: Schema.Array(Note),
 })
 
-export const notesWatch = defineOperation({
+const notesWatch = defineOperation({
   id: 'notes.watch',
   kind: 'subscription',
   description: 'Live list of notes.',

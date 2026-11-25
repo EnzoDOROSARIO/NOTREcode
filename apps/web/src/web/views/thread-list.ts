@@ -7,13 +7,15 @@ import type { Html, HtmlBuilder } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { classes, inlineError, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { Format } from '../format.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { ButtonStyles } from '../ui/button.ts'
+import { listRefreshesOn, unreadCountFor } from './thread-list-helpers.ts'
 
 /** One page of the sidebar: small enough to page, large enough that most lists never ask for a second. */
 const pageSize = 30
@@ -39,7 +41,8 @@ type Model = typeof Model.Type
 
 const Message = defineMessageUnion({
   StartedNew: {},
-  Selected: { threadId: Schema.String, title: Schema.String },
+  /** `newTab`: open beside the current thread (middle click, Ctrl/⌘+Enter) instead of in its panel. */
+  Selected: { threadId: Schema.String, title: Schema.String, newTab: Schema.optionalKey(Schema.Boolean) },
   ArchiveThread: { threadId: Schema.String },
   Archived: { threadId: Schema.String },
   Refresh: {},
@@ -57,7 +60,7 @@ const Message = defineMessageUnion({
 type Message = typeof Message.Type
 
 /** What the thread list tells the shell: the thread the user picked, or that they want a new one. */
-const SelectedThread = Schema.TaggedStruct('SelectedThread', { threadId: Schema.String, title: Schema.String })
+const SelectedThread = Schema.TaggedStruct('SelectedThread', { threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean })
 const StartedThread = Schema.TaggedStruct('StartedThread', {})
 const ThreadListOut = Schema.Union([SelectedThread, StartedThread])
 type ThreadListOut = typeof ThreadListOut.Type
@@ -143,11 +146,11 @@ const mergePage = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>):
 
 const update = (model: Model, message: Message) =>
   Message.match<Update.ReturnWithOutMessage<Model, Message, ThreadListOut, KernelClient>>(message, {
-    Selected: ({ threadId, title }) => {
+    Selected: ({ threadId, title, newTab }) => {
       const ids = model.unread.filter(row => row.thread === threadId).map(row => row.id)
       return {
         model: { ...model, query: '', hits: [], searching: false, opened: threadId },
-        outMessage: SelectedThread.make({ threadId, title }),
+        outMessage: SelectedThread.make({ threadId, title, newTab: newTab === true }),
         ...(ids.length === 0 ? {} : { commands: [MarkRead({ ids })] }),
       }
     },
@@ -203,7 +206,7 @@ const subscriptions = () =>
         modelToDependencies: () => ({}),
         dependenciesToStream: () =>
           Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, {})))).pipe(
-            Stream.filter(event => event._tag === 'TurnFinished'),
+            Stream.filter(event => event._tag !== 'Lagged' && listRefreshesOn(event)),
             Stream.map(() => Message.Refresh()),
             Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
           ),
@@ -248,8 +251,8 @@ const subscriptions = () =>
     ),
   }))
 
-const NewThreadStyle = Recipes.Button.style({ variant: 'ghost', tone: 'neutral' })
-const ArchiveStyle = Recipes.Button.style({ variant: 'icon', tone: 'neutral', size: 'sm' })
+const NewThreadStyle = ButtonStyles.ghost
+const ArchiveStyle = ButtonStyles.iconSm
 
 const selectBase = {
   display: 'flex',
@@ -279,17 +282,15 @@ const ageBase = {
 
 const styles = {
   list: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflowY: 'auto', paddingTop: 0, paddingInline: 1, paddingBottom: 1 }),
+  searchBox: css.class({ position: 'sticky', top: 0, zIndex: 2, flex: 'none', marginBottom: 1, color: 'fg-subtle' }),
+  searchIcon: css.class({ position: 'absolute', top: 0, bottom: 0, left: '10px', display: 'flex', alignItems: 'center', pointerEvents: 'none' }),
   search: css.class({
-    position: 'sticky',
-    top: 0,
-    zIndex: 2,
     boxSizing: 'border-box',
-    flex: 'none',
     width: '100%',
     height: '30px',
-    marginBottom: 1,
     paddingBlock: 0,
-    paddingInline: 1.25,
+    paddingRight: 1.25,
+    paddingLeft: 4,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'transparent',
@@ -298,10 +299,9 @@ const styles = {
     color: 'fg',
     font: 'inherit',
     fontSize: 'md',
-    outline: 'none',
     appearance: 'none',
     _placeholder: { color: 'fg-subtle' },
-    _focus: { borderColor: 'border-strong', backgroundColor: 'bg-raised' },
+    _focus: { borderColor: 'accent', backgroundColor: 'bg-raised' },
     '&::-webkit-search-cancel-button': { appearance: 'none' },
     phone: { height: '44px' },
   }),
@@ -313,15 +313,22 @@ const styles = {
     display: 'flex',
     alignItems: 'center',
     borderRadius: 'md',
-    '&:not([data-active="true"]):hover, &:not([data-active="true"]):focus-within': { backgroundColor: 'bg-hover' },
+    _hover: { '&:not([data-active="true"])': { backgroundColor: 'bg-hover' } },
+    '&:not([data-active="true"]):focus-within': { backgroundColor: 'bg-hover' },
     '&[data-active="true"]': { backgroundColor: 'bg-active' },
   }),
   select: css.class(selectBase, { paddingBlock: 0.75 }),
-  hitSelect: css.class(selectBase, { flexDirection: 'column', alignItems: 'flex-start', gap: 'px', $raw: { paddingBlock: '7px' } }),
+  hitSelect: css.class(selectBase, {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 'px',
+    overflow: 'hidden',
+    $raw: { paddingBlock: '7px', paddingRight: '44px' },
+  }),
   title: css.class({ flex: 1, minWidth: 0 }),
   snippet: css.class({ display: 'block', width: '100%', color: 'fg-subtle', fontSize: 'xs' }),
   age: css.class(ageBase),
-  hitAge: css.class(ageBase, { position: 'absolute', top: '8px', right: '10px' }),
+  hitTitleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, width: '100%', minWidth: 0 }),
   archive: css.class({
     position: 'absolute',
     right: '2px',
@@ -346,9 +353,11 @@ const styles = {
   }),
 }
 
-const unreadBadge = (model: Model, threadId: string, h: HtmlBuilder<Message>): ReadonlyArray<Html> => {
-  const count = model.unread.filter(row => row.thread === threadId).length
-  return count === 0 ? [] : [h.span([h.Class(styles.unread), h.DataAttribute('part', 'unread'), h.AriaLabel(`${count} unread`)], [String(count)])]
+const unreadBadge = (model: Model, threadId: string, openIds: ReadonlyArray<string>, h: HtmlBuilder<Message>): ReadonlyArray<Html> => {
+  const count = unreadCountFor(model.unread, threadId, openIds)
+  return count === 0
+    ? []
+    : [h.span([h.Class(styles.unread), h.DataAttribute('part', 'unread'), h.AriaLabel(`${count} unread`)], [count > 99 ? '99+' : String(count)])]
 }
 
 /** `group` is the marker the row's hover and focus conditions (`_groupHover`, `_groupFocusWithin`) look for. */
@@ -357,6 +366,8 @@ const rowClass = classes('group', styles.row)
 interface Inputs {
   /** The thread the main column shows, so its row reads as current. */
   readonly activeId: string
+  /** Threads open in any panel: their rows never wear an unread badge. */
+  readonly openIds: ReadonlyArray<string>
 }
 
 const row = (model: Model, thread: Thread, inputs: Inputs, h: HtmlBuilder<Message>) =>
@@ -370,10 +381,18 @@ const row = (model: Model, thread: Thread, inputs: Inputs, h: HtmlBuilder<Messag
           h.Class(styles.select),
           ...(thread.id === inputs.activeId ? [h.AriaCurrent('page')] : []),
           h.OnClick(Message.Selected({ threadId: thread.id, title: thread.title })),
+          h.OnPointerDown((_type, button) =>
+            button === 1 ? Option.some(Message.Selected({ threadId: thread.id, title: thread.title, newTab: true })) : Option.none(),
+          ),
+          h.OnKeyDownPreventDefault((key, modifiers) =>
+            key === 'Enter' && (modifiers.metaKey || modifiers.ctrlKey)
+              ? Option.some(Message.Selected({ threadId: thread.id, title: thread.title, newTab: true }))
+              : Option.none(),
+          ),
         ],
         [
           h.span([h.Class(classes(styles.title, truncate))], [thread.title]),
-          ...unreadBadge(model, thread.id, h),
+          ...unreadBadge(model, thread.id, inputs.openIds, h),
           h.span([h.Class(styles.age)], [Format.relativeTime({ now: model.now, at: thread.updatedAt })]),
         ],
       ),
@@ -398,9 +417,14 @@ const hitRow = (model: Model, hit: ThreadSearchHit, inputs: Inputs, h: HtmlBuild
       h.button(
         [h.Class(styles.hitSelect), h.OnClick(Message.Selected({ threadId: hit.thread.id, title: hit.thread.title }))],
         [
-          h.span([h.Class(classes(styles.title, truncate))], [hit.thread.title]),
+          h.span(
+            [h.Class(styles.hitTitleRow)],
+            [
+              h.span([h.Class(classes(styles.title, truncate))], [hit.thread.title]),
+              h.span([h.Class(styles.age)], [Format.relativeTime({ now: model.now, at: hit.thread.updatedAt })]),
+            ],
+          ),
           h.span([h.Class(classes(styles.snippet, truncate))], [hit.snippet]),
-          h.span([h.Class(styles.hitAge)], [Format.relativeTime({ now: model.now, at: hit.thread.updatedAt })]),
         ],
       ),
     ],
@@ -436,16 +460,22 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
   return h.div(
     [h.Id('thread-list'), h.Class(styles.list)],
     [
-      h.input([
-        h.Id('thread-search'),
-        h.Class(styles.search),
-        h.Type('search'),
-        h.AriaLabel('Search threads'),
-        h.Placeholder('Search'),
-        h.Value(model.query),
-        h.OnInput(value => Message.TypedQuery({ value })),
-        h.OnKeyDownPreventDefault(key => (key === 'Escape' ? Option.some(Message.ClearedQuery()) : Option.none())),
-      ]),
+      h.div(
+        [h.Class(styles.searchBox)],
+        [
+          h.span([h.Class(styles.searchIcon)], [icon('search', h, '2xs')]),
+          h.input([
+            h.Id('thread-search'),
+            h.Class(styles.search),
+            h.Type('search'),
+            h.AriaLabel('Search threads'),
+            h.Placeholder('Search'),
+            h.Value(model.query),
+            h.OnInput(value => Message.TypedQuery({ value })),
+            h.OnKeyDownPreventDefault(key => (key === 'Escape' ? Option.some(Message.ClearedQuery()) : Option.none())),
+          ]),
+        ],
+      ),
       Button.view(
         {
           label: 'New thread',
@@ -476,4 +506,3 @@ export const ThreadList = Bundle.make('ThreadList', {
 })
 
 export { SelectedThread }
-export type ThreadListModel = Model

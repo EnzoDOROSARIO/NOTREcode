@@ -9,10 +9,10 @@ import { type Json, Template } from './template.ts'
 /** How many trigger hops one outside event may cause (a trigger whose action feeds another trigger's source). */
 export const defaultMaxDepth = 3
 
-export type FireMode = 'live' | 'test' | 'dryRun'
+type FireMode = 'live' | 'test' | 'dryRun'
 
 /** The automation participant a trigger acts as: its own identity, on behalf of whoever created it. */
-export const triggerParticipant = (trigger: Trigger): Participant => ({
+const triggerParticipant = (trigger: Trigger): Participant => ({
   id: `trigger:${trigger.id}`,
   kind: 'automation',
   onBehalfOf: { id: trigger.createdBy, kind: trigger.createdBy.startsWith('agent:') ? 'agent' : 'human' },

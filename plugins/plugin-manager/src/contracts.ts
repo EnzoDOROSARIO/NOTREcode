@@ -1,3 +1,4 @@
+import { ConformanceReport } from '@maocode/conformance/report'
 import { defineOperation } from '@maocode/kernel'
 import { ServerConfig } from '@maocode/mcp/contracts'
 import { PromptContent } from '@maocode/prompt-stash/contracts'
@@ -43,6 +44,10 @@ export const LockEntry = Schema.Struct({
   entry: Schema.String,
   /** What the user granted. Without `trusted` the plugin runs isolated with exactly these; absent means nothing granted. */
   grant: Schema.optionalKey(Schema.Array(GrantToken)),
+  /** The manifest's `kind` when it is not TypeScript: the shim then hands the plugin to the language host. */
+  kind: Schema.optionalKey(Schema.Literals(['stdio', 'wasm', 'lua'])),
+  /** `stdio`: the program and its arguments, relative to the content directory. */
+  command: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type LockEntry = typeof LockEntry.Type
 
@@ -99,8 +104,11 @@ export const OnboardingStepStatus = Schema.Struct({
   plugin: Schema.String,
   id: Schema.String,
   title: Schema.String,
-  status: Schema.Literals(['done', 'todo', 'unavailable']),
+  /** `skipped`: the user chose to leave it (onboarding.skip); like `unavailable`, it never blocks `complete`. */
+  status: Schema.Literals(['done', 'todo', 'unavailable', 'skipped']),
   optional: Schema.Boolean,
+  /** What `mao setup --yes` does with it: `run` its action with the defaults, or `leave` it for the user. */
+  unattended: Schema.Literals(['run', 'leave']),
   hint: Schema.String,
   command: Schema.NullOr(Schema.String),
   action: Schema.NullOr(
@@ -117,7 +125,7 @@ export const OnboardingStepStatus = Schema.Struct({
 export type OnboardingStepStatus = typeof OnboardingStepStatus.Type
 
 export const OnboardingReport = Schema.Struct({
-  /** True when every required step is done. */
+  /** True when every required step is done, skipped or cannot be checked here (its plugin is not loaded). */
   complete: Schema.Boolean,
   steps: Schema.Array(OnboardingStepStatus),
 })
@@ -601,6 +609,53 @@ export const onboardingStatus = defineOperation({
   error: PluginManagerError,
 })
 
+export const onboardingSkip = defineOperation({
+  id: 'onboarding.skip',
+  kind: 'mutation',
+  description:
+    'Marks one setup step skipped (or, with `skipped: false`, offered again), so `mao setup` and the first-run checklist stop asking; a skipped step never blocks completion. Stored under the maocode home. Runs only when the user asked.',
+  input: Schema.Struct({ plugin: Schema.String, id: Schema.String, skipped: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Struct({ plugin: Schema.String, id: Schema.String, skipped: Schema.Boolean }),
+  error: PluginManagerError,
+})
+
+export const IsolationStatus = Schema.Struct({
+  /** `available`: plugins not granted `net` run without the network. */
+  sandbox: Schema.Literals(['available', 'unavailable']),
+  /** The wrapper command, or why there is none. */
+  detail: Schema.String,
+  /** `plugins.isolationNetwork.allowUnenforced`: without a sandbox, such plugins run with the network anyway. */
+  allowUnenforced: Schema.Boolean,
+  /** Isolated installed plugins without `net` that are refused while there is no sandbox and no allowUnenforced. */
+  refused: Schema.Array(Schema.String),
+  /** Nothing is refused: a sandbox exists, allowUnenforced is set, or no installed plugin lacks `net`. */
+  ok: Schema.Boolean,
+  /** What plugins.allowNetwork takes: each refused plugin id, then `allowUnenforced`. Empty when `ok`. */
+  choices: Schema.Array(Schema.String),
+  hint: Schema.String,
+})
+export type IsolationStatus = typeof IsolationStatus.Type
+
+export const pluginsIsolation = defineOperation({
+  id: 'plugins.isolation',
+  kind: 'query',
+  description:
+    'Whether this machine can take the network away from isolated plugins that were not granted `net` (sandbox-exec on macOS, unshare on Linux, or plugins.isolationNetwork.denyWrapper), and which installed plugins are refused because it cannot. Starts nothing.',
+  input: Schema.Struct({}),
+  output: IsolationStatus,
+  error: PluginManagerError,
+})
+
+export const pluginsAllowNetwork = defineOperation({
+  id: 'plugins.allowNetwork',
+  kind: 'mutation',
+  description:
+    'Lets a refused isolated plugin start without a network sandbox: `target` is a plugin id (grant it `net`, recorded in plugins.lock.json; plugins.enable with a narrower grant reverses it) or `allowUnenforced` (set plugins.isolationNetwork.allowUnenforced in the installation config, for every such plugin, until it is unset). Runs only when the user asked.',
+  input: Schema.Struct({ target: Schema.NonEmptyString }),
+  output: Schema.Struct({ target: Schema.String, files: Schema.Array(FileChange), restartRequired: Schema.Boolean }),
+  error: PluginManagerError,
+})
+
 export const PluginPermissions = Schema.Struct({
   id: Schema.String,
   kind: PluginKind,
@@ -625,6 +680,80 @@ export const pluginsPermissions = defineOperation({
   error: PluginManagerError,
 })
 
+export const CreateInput = Schema.Struct({
+  /** The new plugin's id: lower-case letters, digits and `-`, starting with a letter. */
+  id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/, { message: 'a new plugin id is lower-case letters, digits and "-", starting with a letter' })),
+  description: Schema.optionalKey(Schema.NonEmptyString),
+  /** The operation the template defines. Default `<id>.hello`. */
+  operation: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*\.[a-z][A-Za-z0-9]*$/, { message: 'an operation id is <plugin>.<verb>, like notes.create' })),
+  ),
+  /** Where to write it. Default `<project>/.maocode/plugins/<id>` (a subdirectory: the plugin host loads only top-level plugin files), else `<home>/plugin-src/<id>`. Must be empty or missing. */
+  directory: Schema.optionalKey(Schema.NonEmptyString),
+  /** Run the scaffold's tests after writing it. Default true. */
+  test: Schema.optionalKey(Schema.Boolean),
+  /** Install, enable and load it live once its tests pass (`plugins.install` with `grant`). Default false. */
+  activate: Schema.optionalKey(Schema.Boolean),
+  /** The permissions activation grants. Default: what the manifest declares, so it runs isolated; pass `["trusted"]` to run it in-process. */
+  grant: Schema.optionalKey(Schema.Array(GrantToken)),
+})
+export type CreateInput = typeof CreateInput.Type
+
+export const ScaffoldTests = Schema.Struct({
+  passed: Schema.Boolean,
+  exitCode: Schema.Int,
+  command: Schema.Array(Schema.String),
+  /** The end of the test output (at most 4000 characters). */
+  output: Schema.String,
+})
+
+export const CreateResult = Schema.Struct({
+  id: Schema.String,
+  directory: Schema.String,
+  operation: Schema.String,
+  files: Schema.Array(Schema.String),
+  /** Packages linked into the scaffold's `node_modules` from this maocode. */
+  links: Schema.Array(Schema.Struct({ name: Schema.String, target: Schema.String })),
+  /** `null` when tests were not run (`test: false`, or no vitest next to this maocode). */
+  tests: Schema.NullOr(ScaffoldTests),
+  /** The install result when `activate` was set and the tests passed. */
+  activated: Schema.NullOr(InstallResult),
+  next: Schema.String,
+})
+export type CreateResult = typeof CreateResult.Type
+
+export const pluginsCreate = defineOperation({
+  id: 'plugins.create',
+  kind: 'mutation',
+  description:
+    'Scaffold a new plugin (manifest, contract, implementation, plugin, a test through a real kernel, README) into the project plugin directory, run its tests, and with `activate: true` install and load it live once they pass (isolated with the permissions its manifest declares; `grant: ["trusted"]` runs it in-process). The way an agent extends maocode: create, edit the files, `plugins.update`. Runs only when the user asked.',
+  input: CreateInput,
+  output: CreateResult,
+  error: PluginManagerError,
+})
+
+export const ConformanceResult = Schema.Struct({
+  plugin: Schema.String,
+  kind: PluginKind,
+  /** No check of any report failed. */
+  passed: Schema.Boolean,
+  /** One report per plugin the entry loads (a built-in entry may load several: models and its providers). */
+  reports: Schema.Array(ConformanceReport),
+  /** How the run was done and what it could not check here. */
+  method: Schema.String,
+})
+export type ConformanceResult = typeof ConformanceResult.Type
+
+export const pluginsConformance = defineOperation({
+  id: 'plugins.conformance',
+  kind: 'query',
+  description:
+    "Runs the plugin conformance suite on one plugin and reports each check (contracts serialize, writes say when they run, destructive operations take confirm, errors carry a hint, every operation is classified, it loads alone with only its requirements, it hot-reloads, and for an installed plugin it loads isolated with only the permissions it requests). A built-in is loaded in a scratch runtime with a temporary home, so this installation's data is never touched; an installed or hot plugin is checked from the operations it serves now. Changes nothing.",
+  input: Schema.Struct({ plugin: Schema.NonEmptyString }),
+  output: ConformanceResult,
+  error: PluginManagerError,
+})
+
 export const operations = [
   pluginsList,
   pluginsPermissions,
@@ -643,4 +772,9 @@ export const operations = [
   packsUpdate,
   packsExport,
   onboardingStatus,
+  onboardingSkip,
+  pluginsIsolation,
+  pluginsAllowNetwork,
+  pluginsCreate,
+  pluginsConformance,
 ] as const

@@ -1,0 +1,131 @@
+import { SqliteClient } from '@effect/sql-sqlite-node'
+import { assert, describe, it } from '@effect/vitest'
+import { type KernelShape, makeKernel } from '@maocode/kernel'
+import { Effect, Layer, Tracer } from 'effect'
+import { TestClock } from 'effect/testing'
+import { memoryUsageStore, tracesGet, tracesList, usagePlugin } from '../src/index.ts'
+import { makeTracingPlugin, type TraceStoreOptions } from '../src/tracing-entry.ts'
+import { asBuilder, chatInvoke, chatPlugin } from './fixtures.ts'
+
+/** Spans are written by a background fiber; closing the kernel writes what is queued, so a fresh kernel reads it all. */
+const traced = <E>(store: TraceStoreOptions, calls: (kernel: KernelShape) => Effect.Effect<unknown, E>) =>
+  Effect.scoped(Effect.flatMap(makeKernel([makeTracingPlugin({ store }), usagePlugin, chatPlugin]), calls))
+
+const reader = (store: TraceStoreOptions = {}) => makeKernel([makeTracingPlugin({ store })])
+
+const services = () => Layer.mergeAll(memoryUsageStore, SqliteClient.layer({ filename: ':memory:' }))
+
+describe('local trace store', () => {
+  it.effect('keeps each call as a trace whose span tree nests the calls it made, with identities and no payloads', () =>
+    Effect.gen(function* () {
+      yield* traced({}, kernel => kernel.invoke(chatInvoke, { prompt: 'secret prompt text', costMicros: 5 }).pipe(asBuilder, Effect.asVoid))
+      const kernel = yield* reader()
+      const { traces } = yield* kernel.invoke(tracesList, {})
+      assert.strictEqual(traces.length, 1)
+      const [summary] = traces
+      assert.include(summary, {
+        name: 'op chat.invoke',
+        operationId: 'chat.invoke',
+        spans: 2,
+        errors: 0,
+        correlationId: 'turn-42',
+        thread: 'th-1',
+        runId: null,
+      })
+      const detail = yield* kernel.invoke(tracesGet, { traceId: summary?.traceId ?? '' })
+      assert.deepStrictEqual(
+        detail.tree.map(span => `${span.indent}${span.name} (${span.status})`),
+        ['op chat.invoke (ok)', '  op usage.record (ok)'],
+      )
+      assert.deepStrictEqual(detail.tree[0]?.attributes, {
+        'operation.id': 'chat.invoke',
+        'participant.id': 'agent:builder',
+        'participant.kind': 'agent',
+        'correlation.id': 'turn-42',
+        'scope.thread': 'th-1',
+        'scope.project': 'maocode',
+      })
+      assert.notInclude(JSON.stringify(detail), 'secret prompt text')
+    }).pipe(Effect.provide(services())),
+  )
+
+  it.effect('filters by errors and operation', () =>
+    Effect.gen(function* () {
+      yield* traced({}, kernel =>
+        Effect.andThen(kernel.invoke(chatInvoke, { prompt: 'ok', costMicros: 1 }), Effect.ignore(kernel.invoke(chatInvoke, { prompt: 'fail', costMicros: 0 }))),
+      )
+      const kernel = yield* reader()
+      const failed = yield* kernel.invoke(tracesList, { errors: true })
+      assert.deepStrictEqual(
+        failed.traces.map(trace => [trace.name, trace.errors]),
+        [['op chat.invoke', 1]],
+      )
+      const records = yield* kernel.invoke(tracesList, { operation: 'usage.record' })
+      assert.strictEqual(records.traces.length, 1)
+      const missing = yield* Effect.flip(kernel.invoke(tracesGet, { traceId: 'nope' }))
+      assert.strictEqual(missing._tag, 'TraceNotFound')
+    }).pipe(Effect.provide(services())),
+  )
+
+  it.effect('retention keeps at most maxSpans spans, the newest', () =>
+    Effect.gen(function* () {
+      yield* traced({ maxSpans: 3 }, kernel =>
+        Effect.forEach(
+          [1, 2, 3],
+          index => Effect.andThen(TestClock.adjust('1 second'), kernel.invoke(chatInvoke, { prompt: `p${index}`, costMicros: index })),
+          {
+            discard: true,
+          },
+        ),
+      )
+      const kernel = yield* reader()
+      const { traces } = yield* kernel.invoke(tracesList, {})
+      assert.deepStrictEqual(
+        traces.map(trace => [trace.startedAt, trace.spans]),
+        [
+          [3_000, 2],
+          [2_000, 1],
+        ],
+      )
+    }).pipe(Effect.provide(services())),
+  )
+
+  it.effect('retention drops spans older than maxAgeMillis', () =>
+    Effect.gen(function* () {
+      const store = { maxAgeMillis: 3_600_000 }
+      yield* traced(store, kernel =>
+        Effect.gen(function* () {
+          yield* kernel.invoke(chatInvoke, { prompt: 'old', costMicros: 1 })
+          yield* TestClock.adjust('2 hours')
+        }),
+      )
+      yield* traced(store, kernel => Effect.asVoid(kernel.invoke(chatInvoke, { prompt: 'new', costMicros: 1 })))
+      const kernel = yield* reader(store)
+      const { traces } = yield* kernel.invoke(tracesList, {})
+      assert.deepStrictEqual(
+        traces.map(trace => trace.startedAt),
+        [7_200_000],
+      )
+    }).pipe(Effect.provide(services())),
+  )
+
+  it.effect('calls under a foreign long-lived span (a server connection) are separate traces; a propagated external parent is kept', () =>
+    Effect.gen(function* () {
+      yield* traced({}, kernel =>
+        Effect.gen(function* () {
+          // Two calls over one "connection": the default tracer's span, never stored, must not join them into one trace.
+          yield* Effect.withSpan(
+            Effect.andThen(kernel.invoke(chatInvoke, { prompt: 'a', costMicros: 1 }), kernel.invoke(chatInvoke, { prompt: 'b', costMicros: 1 })),
+            'connection',
+          )
+          const external = Tracer.externalSpan({ traceId: 'f'.repeat(32), spanId: 'e'.repeat(16) })
+          yield* kernel.invoke(chatInvoke, { prompt: 'c', costMicros: 1 }).pipe(Effect.withParentSpan(external))
+        }),
+      )
+      const kernel = yield* reader()
+      const { traces } = yield* kernel.invoke(tracesList, { operation: 'chat.invoke' })
+      assert.strictEqual(traces.length, 3)
+      assert.isTrue(traces.some(trace => trace.traceId === 'f'.repeat(32)))
+    }).pipe(Effect.provide(services())),
+  )
+})

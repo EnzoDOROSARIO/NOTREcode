@@ -1,0 +1,68 @@
+{
+  // Unused files, exports, types and dependencies, checked by `node --run lint:unused` (tooling/knip) under a
+  // per-workspace ratchet. Every pattern here is an entry point something launches by path (a `node <file>` command in a
+  // README or a check, a module a plugin loads at runtime, a process a test spawns), never a blanket ignore: a file that
+  // nothing launches and nothing imports is dead code and must fail the gate.
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  "workspaces": {
+    ".": {
+      // `node bench/<experiment>/<script>.ts`; the experiment bundles each file under entries/ by path.
+      "entry": ["bench/*/*.ts", "bench/*/entries/*.{ts,mjs}"],
+      "project": ["bench/**/*.{ts,mjs}", "tooling/**/*.{ts,mjs}", "*.ts"],
+      // tooling/lint-ratchet spawns node_modules/.bin/oxlint by path.
+      "ignoreDependencies": ["oxlint"],
+    },
+    "packages/*": {
+      // `node <pkg>/bench/<name>.ts`: speed claims live in bench scripts (AGENTS.md "Performance").
+      "entry": ["bench/*.ts"],
+    },
+    "packages/docklayout": {
+      // `node packages/docklayout/test/demo/serve.ts` serves the demo; the bundle-size script and budget test bundle
+      // test/bundle-entry.ts by path.
+      "entry": ["bench/*.ts", "test/demo/serve.ts", "test/demo/entry.ts", "test/bundle-entry.ts", "test/print-bundle-size.ts"],
+    },
+    "plugins/*": {
+      // bench/*.ts and scripts/*.ts run with node; smoke.ts and test/smoke.ts are opt-in real-CLI checks the
+      // verification suite spawns; ui/*.js are browser modules a plugin registers by path (`{ _tag: 'Module', path }`);
+      // test/fixtures/*.{ts,mjs} are processes tests spawn (fake LSP and MCP servers).
+      "entry": ["bench/*.ts", "scripts/*.ts", "smoke.ts", "test/smoke.ts", "ui/*.js", "test/fixtures/*.{ts,mjs}"],
+    },
+    "plugins/*/test": {
+      // `node plugins/<id>/test/smoke.ts`: opt-in checks against a real provider CLI, spawned by verification/.
+      "entry": ["smoke.ts"],
+    },
+    "plugins/compute-microvm": {
+      // The relay process the micro-VM boots by path (options.ts `relayMain`).
+      "entry": ["src/relay-main.ts"],
+    },
+    "apps/cli": {
+      // `node apps/cli/build.ts` bundles `mao`; bench/*.ts are its startup and table benchmarks.
+      "entry": ["build.ts", "bench/*.ts"],
+    },
+    "apps/tui": {
+      "entry": ["bench/*.ts"],
+    },
+    "apps/web": {
+      // The service worker install.ts registers by URL.
+      "entry": ["public/sw.js"],
+    },
+    "deploy": {
+      // `alchemy deploy alchemy.<target>.ts`; build-worker.ts bundles src/worker.ts (which imports the relay object) by path.
+      "entry": ["alchemy.*.ts", "src/worker.ts"],
+    },
+    "docs": {
+      // The Starlight site runs with `astro dev --root site`; the hello-panel guide plugin registers ui/*.js by path.
+      "entry": ["site/astro.config.mjs", "site/src/content.config.mjs", "site/src/pages/**/*.astro", "guide/*/ui/*.js"],
+    },
+    "poc/*": {
+      "entry": ["bench.ts", "bench/*.ts"],
+    },
+  },
+  // Workspace-to-workspace edges belong to tooling/workspace-cycles/unused.ts (`lint:cycles`), which knows the
+  // test-package convention (a test package links its parent) and the acceptance suite's exemption.
+  "ignoreDependencies": ["^@maocode/"],
+  // `pnpm run sdk:gen` emits one named type per operation shape for SDK callers; the operation Schema is the source.
+  "ignoreIssues": { "packages/sdk/src/generated/**": ["types"] },
+  // Lint rule fixtures are data: check-fixtures.ts feeds each file to oxlint and nothing imports them.
+  "ignore": ["tooling/antislop/*/fixtures/**"],
+}

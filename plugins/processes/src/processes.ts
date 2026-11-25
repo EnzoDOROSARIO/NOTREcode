@@ -15,7 +15,6 @@ import {
   type processStatuses,
   ProcessStartFailed,
   type RestartPolicy,
-  SupervisorStopNotConfirmed,
 } from './contracts.ts'
 import { scanOsc } from '@maocode/inbox/osc'
 import type { Attention } from './attention.ts'
@@ -196,14 +195,7 @@ export const processContributions = ({ client, followPollMs, attention }: Proces
       contribute(processesShutdown).impl({
         name: 'supervisor',
         strength: 'default',
-        run: input =>
-          input.confirm
-            ? client.shutdown(startTimeoutMs)
-            : Effect.fail(
-                new SupervisorStopNotConfirmed({
-                  hint: 'Call `processes.shutdown` with `confirm: true` when you mean to stop every managed process of this installation.',
-                }),
-              ),
+        run: () => client.shutdown(startTimeoutMs),
       }),
     ]
     return contributions

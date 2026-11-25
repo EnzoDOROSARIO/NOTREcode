@@ -1,0 +1,24 @@
+┌─ threads 4 ──────────┐┌─ Fix the flaky watcher test ────────────── ↑ 17 ─────┐
+│/ search              ││  The watcher races its first event with the          │
+│●┌─ palette ────────────────────────────────────────────────────────────────┐ │
+│ │ ›                                                                        │ │
+│ │   New thread            ctrl+n                                           │ │
+│ │ › Choose agent or model ctrl+o                                           │'│
+│ │   Search threads        ctrl+f                                           │ │
+│ │   Toggle sidebar        ctrl+b                                           │ │
+│ │   Open inbox            ctrl+t                                           │ │
+│ │   Approve pending call  a                                                │ │
+│ │   Reject pending call   r                                                │ │
+│ │   Interrupt run         ctrl+c                                           │ │
+│ │   Keys                  f1                                               │ │
+│ │   Quit                  ctrl+q                                           │ │
+│ │   threads.list          One page of threads, most recently updated firs… │ │
+│ │   threads.rename        Rename a thread.                                 │ │
+│ │   runs.list             Runs, most recently updated first, filtered by … │ │
+│ │   memory.search         Ranked search over durable notes.                │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ⏸ approval  default  budget 42%  ✉ 3 !1  ctrl+k palette · ctrl+o model …

@@ -1,0 +1,3 @@
+$ mao threads list
+<id>	<time>	renamed parity thread (fork)
+

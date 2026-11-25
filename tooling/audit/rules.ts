@@ -5,8 +5,8 @@ import { type CallExpression, type Class, type Expression, type ObjectExpression
  * the evidence (`path:line`) and the fix; a heuristic says so in its message and never reports an error.
  */
 
-export const severities = ['error', 'warn', 'info'] as const
-export type Severity = (typeof severities)[number]
+const severities = ['error', 'warn', 'info'] as const
+type Severity = (typeof severities)[number]
 
 export interface Finding {
   readonly rule: string
@@ -33,11 +33,19 @@ export interface DefinedOperation {
   readonly line: number
 }
 
-export interface FileReport {
+interface FileReport {
   readonly findings: ReadonlyArray<Finding>
   readonly operations: ReadonlyArray<DefinedOperation>
   /** Identifiers named inside `exposeTools(...)` calls, and string literals in exposure lists. */
   readonly exposedNames: ReadonlyArray<string>
+  /** `{ _tag: 'Tool' | 'Internal', operation }` objects: the operation as a literal id or as `<const>.id`. */
+  readonly exposureEntries: ReadonlyArray<ExposureEntry>
+}
+
+interface ExposureEntry {
+  readonly tag: 'Tool' | 'Internal'
+  readonly id: string | undefined
+  readonly constName: string | undefined
 }
 
 const destructiveVerbs = /^(remove|delete|purge|drop|reset|wipe|destroy|clear|prune|uninstall|revert|discard|forget)/i
@@ -157,6 +165,7 @@ const analyzeFile = (file: SourceFile): FileReport => {
   const findings: Array<Finding> = []
   const operations: Array<DefinedOperation> = []
   const exposedNames: Array<string> = []
+  const exposureEntries: Array<ExposureEntry> = []
   const starts = lineStarts(file.text)
   const at = (offset: number) => lineAt(starts, offset)
   const add = (finding: Omit<Finding, 'path'>) => findings.push({ ...finding, path: file.path })
@@ -203,6 +212,31 @@ const analyzeFile = (file: SourceFile): FileReport => {
   }
 
   new Visitor({
+    ObjectExpression(node) {
+      const tag = staticText(propertyValue(node, '_tag'), constants)
+      if (tag !== 'Tool' && tag !== 'Internal') return
+      const operation = propertyValue(node, 'operation')
+      if (operation === undefined) return
+      const id = staticText(operation, constants)
+      const constName =
+        operation.type === 'MemberExpression' && !operation.computed && operation.object.type === 'Identifier' && operation.property.type === 'Identifier'
+          ? operation.property.name === 'id'
+            ? operation.object.name
+            : undefined
+          : undefined
+      exposureEntries.push({ tag, id, constName })
+      if (tag !== 'Internal' || test) return
+      const reason = staticText(propertyValue(node, 'reason'), constants)
+      if (reason !== undefined && reason.trim().length >= 12) return
+      add({
+        rule: 'internal-reason',
+        severity: 'error',
+        line: at(node.start),
+        message: `${id ?? constName ?? 'an operation'} is marked internal without a reason`,
+        fix: 'say why it is not offered as a tool: a seam another operation drives, a boot step, an agent-only tool, a subscription',
+        principle: 'Golden rule 3 (every channel): each unexposed operation is a recorded decision',
+      })
+    },
     VariableDeclarator(node) {
       if (node.id.type !== 'Identifier' || node.init === null) return
       const text = staticText(node.init, constants)
@@ -349,7 +383,7 @@ const analyzeFile = (file: SourceFile): FileReport => {
         principle: 'AGENTS writing plugins 3 / Security 3 (observable by default)',
       })
   }
-  return { findings, operations, exposedNames }
+  return { findings, operations, exposedNames, exposureEntries }
 }
 
 export interface PackageShape {
@@ -389,8 +423,9 @@ const packageFindings = (shape: PackageShape): ReadonlyArray<Finding> => [
 ]
 
 /**
- * Operations defined in the audited files that nothing marks as exposed. Informational: internal operations
- * (plugin-to-plugin seams) are legitimately unexposed, but each one should be a decision.
+ * Operations defined in the audited files that no exposure entry classifies: neither a `Tool` (offered on every channel)
+ * nor an `Internal` with its reason. Informational, so a new operation does not break the build, but `pnpm run audit
+ * plugins packages apps` stays at zero of them.
  */
 const exposureFindings = (input: {
   readonly operations: ReadonlyArray<DefinedOperation>
@@ -405,8 +440,8 @@ const exposureFindings = (input: {
       severity: 'info' as const,
       path: operation.path,
       line: operation.line,
-      message: `${operation.id} is not in any exposeTools(...) entry or the runtime client exposure list`,
-      fix: 'mark it with exposeTools (a tool, MCP, CLI and palette from one declaration), or note in the README why it stays internal',
+      message: `${operation.id} is unclassified: no { _tag: 'Tool' } or { _tag: 'Internal', reason } exposure entry names it`,
+      fix: "mark it with exposeTools (a tool, MCP, CLI and palette from one declaration), or as { _tag: 'Internal', operation, reason }",
       principle: 'Golden rule 3 (every channel) / Architecture 12',
     }))
 

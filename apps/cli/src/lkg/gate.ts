@@ -1,6 +1,7 @@
 import { Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import { LkgData } from './data.ts'
 import { type Captured, capture, shellQuote } from './process.ts'
+import { untilReadyLine } from './ready-line.ts'
 import type { GateCheck, MigrationRef } from './store.ts'
 
 interface GateInput {
@@ -64,11 +65,13 @@ const prepareDataHome = (options: { readonly input: GateInput; readonly home: st
  * 1. `boots` — `--version` exits 0 and names a version.
  * 2. `ops` — `ops --json` lists the registry, `threads.create` included.
  * 3. `storage` — `status --json` and `threads list --json` on a snapshot of the live data and config.
+ * 3b. `serve` — `serve --port 0` on a home of its own prints its URL (then the gate stops it). The server path loads
+ *    code no short command does: a Bun binary once crashed on `serve` alone while 1–3 passed.
  * 4. `migrations` — the candidate's migrations, applied to a fresh home, cover every migration in the live data for the
  *    plugins it has: migrations are forward-only, so a build older than the data is refused.
  * 5. `tests` — the configured vitest files, from the checkout (only when `gateTests` names some).
  *
- * 1–3 run for the bundle and again for the Bun binary when the build has one.
+ * 1–3b run for the bundle and again for the Bun binary when the build has one.
  */
 export const runGate = Effect.fn('lkg gate')(function* (input: GateInput) {
   const fs = yield* FileSystem.FileSystem
@@ -78,8 +81,16 @@ export const runGate = Effect.fn('lkg gate')(function* (input: GateInput) {
   const project = path.join(input.workdir, 'project')
   const dataHome = path.join(input.workdir, 'data-home')
   const freshHome = path.join(input.workdir, 'fresh-home')
+  const serveHome = path.join(input.workdir, 'serve-home')
   yield* fs.makeDirectory(project, { recursive: true })
   yield* fs.makeDirectory(freshHome, { recursive: true })
+  yield* fs.makeDirectory(serveHome, { recursive: true })
+  // `serve` refuses to start without a token; this one is random and lives only as long as the probe.
+  yield* fs.writeFileString(
+    path.join(serveHome, 'config.json'),
+    JSON.stringify({ server: { host: '127.0.0.1', tokens: [{ token: 'secret:LKG_GATE', participant: { id: 'lkg-gate', kind: 'human' } }] } }),
+  )
+  const gateToken = crypto.randomUUID()
   const database = yield* prepareDataHome({ input, home: dataHome })
   const data = yield* LkgData.readMigrations(database)
 
@@ -143,6 +154,31 @@ export const runGate = Effect.fn('lkg gate')(function* (input: GateInput) {
           runtime: runtime.name,
           ok: stored,
           detail: stored ? `status and threads list on a snapshot of the live data (${data.length} migrations)` : failure(threads),
+        }))
+      )
+        return Option.none<string>()
+
+      const serveArgs = [...runtime.args, 'serve', '--port', '0']
+      const served = yield* untilReadyLine({
+        command: runtime.command,
+        args: serveArgs,
+        cwd: project,
+        env: { MAOCODE_HOME: serveHome, MAOCODE_PROJECT: project, MAOCODE_LKG_ID: '', MAOCODE_LKG_ROOT: '', NO_COLOR: '1', MAOCODE_SECRET_LKG_GATE: gateToken },
+        ready: /^https?:\/\//u,
+      })
+      yield* Ref.update(
+        log,
+        text => `${text}$ ${shellQuote([runtime.command, ...serveArgs])}\n${Option.getOrElse(served.ready, () => '')}\n${served.stderr}\n\n`,
+      )
+      if (
+        !(yield* record({
+          name: 'serve',
+          runtime: runtime.name,
+          ok: Option.isSome(served.ready),
+          detail: Option.match(served.ready, {
+            onSome: () => 'serve --port 0 printed its URL',
+            onNone: () => failure({ exitCode: -1, stdout: '', stderr: served.stderr }),
+          }),
         }))
       )
         return Option.none<string>()

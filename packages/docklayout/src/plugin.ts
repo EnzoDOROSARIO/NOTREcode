@@ -1,0 +1,219 @@
+import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { migrate, type Migration } from '@maocode/storage-sqlite'
+import { Clock, Effect, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import {
+  uiContributions,
+  uiModule,
+  layoutGet,
+  layoutReset,
+  layoutSet,
+  layoutOperations,
+  LayoutPresetMissing,
+  layoutPresetsGet,
+  layoutPresetsList,
+  layoutPresetsRemove,
+  layoutPresetsSave,
+  LayoutStorageFailure,
+} from './contracts.ts'
+import { LayoutDocument } from './layout/document.ts'
+import { Documents } from './layout/migrate.ts'
+import { makeUiReader } from './serve-ui.ts'
+
+export const migrations: ReadonlyArray<Migration> = [
+  {
+    id: '001-docklayout-layouts',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE TABLE docklayout_documents (device TEXT PRIMARY KEY, document TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
+          sql`CREATE TABLE docklayout_presets (name TEXT PRIMARY KEY, document TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
+        ]),
+      ),
+    ),
+  },
+  {
+    // The package was `@maocode/layout` (tables `layout_*`) until 2026-11-25; carry its saved layouts and presets over.
+    id: '002-docklayout-from-layout',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        const tables = yield* sql<{
+          readonly name: string
+        }>`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('layout_documents', 'layout_presets')`
+        const names = new Set(tables.map(table => table.name))
+        if (names.has('layout_documents'))
+          yield* sql`INSERT OR IGNORE INTO docklayout_documents (device, document, updated_at) SELECT device, document, updated_at FROM layout_documents`
+        if (names.has('layout_presets'))
+          yield* sql`INSERT OR IGNORE INTO docklayout_presets (name, document, updated_at) SELECT name, document, updated_at FROM layout_presets`
+      }),
+    ),
+  },
+]
+
+const Row = Schema.Struct({ document: Schema.String, updated_at: Schema.Number })
+const PresetRow = Schema.Struct({ name: Schema.String, document: Schema.String, updated_at: Schema.Number })
+const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
+const decodePresetRows = Schema.decodeUnknownEffect(Schema.Array(PresetRow))
+const encodeDocument = Schema.encodeEffect(Schema.fromJsonString(LayoutDocument))
+const parseJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
+
+const storageFailure = (cause: { readonly message: string }) =>
+  new LayoutStorageFailure({
+    message: `the layout documents could not be read or written: ${cause.message}`,
+    hint: 'Check that the SQLite database is writable and not locked by another process, then retry; the stored layouts are unchanged.',
+  })
+
+/** Stored text goes back through the versioned decoder, so an old layout is migrated on read. */
+const readDocument = (text: string) => parseJson(text).pipe(Effect.flatMap(Documents.decodeDocument))
+
+const countPanels = (document: LayoutDocument) => Object.keys(document.layout.panels).length
+
+export const LayoutOptions = Schema.Struct({
+  /** Plugin id → the plugin's folder; `ui.module` serves files under `<folder>/ui/` only. */
+  uiRoots: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+})
+export type LayoutOptions = typeof LayoutOptions.Type
+
+const exposures = exposeTools({
+  name: 'docklayout',
+  entries: [
+    { _tag: 'Tool', operation: uiContributions.id, cli: { path: ['ui', 'contributions'], capabilities: [] } },
+    { _tag: 'Internal', operation: uiModule.id, reason: 'serves plugin UI files to a page; not a tool an agent or a person calls directly' },
+    { _tag: 'Tool', operation: layoutGet.id, cli: { path: ['docklayout', 'get'], capabilities: [] } },
+    { _tag: 'Tool', operation: layoutSet.id, cli: { path: ['docklayout', 'set'], capabilities: [] } },
+    { _tag: 'Tool', operation: layoutReset.id, destructive: true, cli: { path: ['docklayout', 'reset'], capabilities: [] } },
+    {
+      _tag: 'Tool',
+      operation: layoutPresetsList.id,
+      cli: { path: ['docklayout', 'presets', 'list'], capabilities: [] },
+      render: { _tag: 'Text', lines: [{ each: 'presets', lines: ['{name}\t{panels} panels\t{updatedAt|time}'] }] },
+    },
+    { _tag: 'Tool', operation: layoutPresetsGet.id, cli: { path: ['docklayout', 'presets', 'get'], positional: ['name'], capabilities: [] } },
+    { _tag: 'Tool', operation: layoutPresetsSave.id, cli: { path: ['docklayout', 'presets', 'save'], positional: ['name'], capabilities: [] } },
+    {
+      _tag: 'Tool',
+      operation: layoutPresetsRemove.id,
+      destructive: true,
+      cli: { path: ['docklayout', 'presets', 'remove'], positional: ['name'], capabilities: [] },
+    },
+  ],
+})
+
+/**
+ * Layout documents per device and named presets over SQLite, the base of `ui.contributions` (plugins append with
+ * `contributeUi`) and `ui.module`, which serves a plugin's prebuilt UI files from its folder.
+ */
+export const layoutPlugin = (options: LayoutOptions = {}) =>
+  definePlugin({
+    id: 'docklayout',
+    version: '0.1.0',
+    operations: layoutOperations,
+    setup: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* migrate({ plugin: 'docklayout', migrations })
+      const roots = options.uiRoots ?? {}
+
+      const readUi = yield* makeUiReader
+
+      const presetSummaries = sql`SELECT name, document, updated_at FROM docklayout_presets ORDER BY updated_at DESC, name ASC`.pipe(
+        Effect.flatMap(decodePresetRows),
+        Effect.mapError(storageFailure),
+        Effect.flatMap(rows =>
+          Effect.forEach(rows, row =>
+            readDocument(row.document).pipe(
+              Effect.map(document => [{ name: row.name, panels: countPanels(document), updatedAt: row.updated_at }]),
+              // A preset an older or newer build cannot read is skipped from the list, not fatal to it.
+              Effect.orElseSucceed(() => []),
+            ),
+          ),
+        ),
+        Effect.map(rows => ({ presets: rows.flat() })),
+      )
+
+      return [
+        // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
+        whenLoaded(exposures),
+        contribute(uiContributions).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) }),
+        contribute(uiModule).impl({ name: 'plugin-folder', strength: 'default', run: input => readUi(roots[input.plugin], input) }),
+        contribute(layoutGet).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const rows = yield* sql`SELECT document, updated_at FROM docklayout_documents WHERE device = ${input.device}`.pipe(
+                Effect.flatMap(decodeRows),
+                Effect.mapError(storageFailure),
+              )
+              const row = rows[0]
+              if (row === undefined) return { document: null, updatedAt: null }
+              // A stored layout this build cannot read reads as none: the client shows its default and the next save replaces it.
+              const document = yield* readDocument(row.document).pipe(Effect.orElseSucceed(() => null))
+              return { document, updatedAt: row.updated_at }
+            }),
+        }),
+        contribute(layoutSet).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const text = yield* encodeDocument(input.document).pipe(Effect.mapError(storageFailure))
+              const updatedAt = yield* Clock.currentTimeMillis
+              yield* sql`INSERT INTO docklayout_documents (device, document, updated_at) VALUES (${input.device}, ${text}, ${updatedAt})
+                ON CONFLICT (device) DO UPDATE SET document = excluded.document, updated_at = excluded.updated_at`.pipe(Effect.mapError(storageFailure))
+              return { updatedAt }
+            }),
+        }),
+        contribute(layoutReset).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            sql`DELETE FROM docklayout_documents WHERE device = ${input.device} RETURNING device`.pipe(
+              Effect.map(rows => ({ removed: rows.length > 0 })),
+              Effect.mapError(storageFailure),
+            ),
+        }),
+        contribute(layoutPresetsList).impl({ name: 'sqlite', strength: 'default', run: () => presetSummaries }),
+        contribute(layoutPresetsGet).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const rows = yield* sql`SELECT name, document, updated_at FROM docklayout_presets WHERE name = ${input.name}`.pipe(
+                Effect.flatMap(decodePresetRows),
+                Effect.mapError(storageFailure),
+              )
+              const row = rows[0]
+              if (row === undefined)
+                return yield* new LayoutPresetMissing({
+                  message: `no layout preset is named ${input.name}`,
+                  hint: 'List the saved presets with `mao docklayout presets list`, or save the current layout under this name first.',
+                })
+              const document = yield* readDocument(row.document).pipe(Effect.mapError(storageFailure))
+              return { name: row.name, document, updatedAt: row.updated_at }
+            }),
+        }),
+        contribute(layoutPresetsSave).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const text = yield* encodeDocument(input.document).pipe(Effect.mapError(storageFailure))
+              const updatedAt = yield* Clock.currentTimeMillis
+              yield* sql`INSERT INTO docklayout_presets (name, document, updated_at) VALUES (${input.name}, ${text}, ${updatedAt})
+                ON CONFLICT (name) DO UPDATE SET document = excluded.document, updated_at = excluded.updated_at`.pipe(Effect.mapError(storageFailure))
+              return { name: input.name, panels: countPanels(input.document), updatedAt }
+            }),
+        }),
+        contribute(layoutPresetsRemove).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            sql`DELETE FROM docklayout_presets WHERE name = ${input.name} RETURNING name`.pipe(
+              Effect.map(rows => ({ removed: rows.length > 0 })),
+              Effect.mapError(storageFailure),
+            ),
+        }),
+      ]
+    }),
+  })

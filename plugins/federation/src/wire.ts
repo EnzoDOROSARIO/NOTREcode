@@ -1,17 +1,31 @@
 import { WireError } from '@maocode/kernel'
+import { negotiate, ProtocolRange } from '@maocode/transport'
 import { Schema } from 'effect'
 import { Did, FederatedParticipant, SignedBundle, SignedCapability, SignedHostRecord, SignedRevocation } from './contracts.ts'
 
 /**
  * Signed by the participant key. `audience` pins it to one host so a captured request cannot be replayed elsewhere;
  * `input` is the operation's input in its JSON codec form, so the host decodes it with that operation's own codec.
- * The host serves only `federatedOperations`; any other id is denied before the kernel sees it.
+ * The host serves only the operations `peers.operations` lists; any other id is denied before the kernel sees it.
  */
+/**
+ * Federation envelope versions. 1: the envelope before negotiation (no `protocol` field). 2: the signed envelope names
+ * the versions its sender speaks, and the host answers with the one it used (`x-maocode-federation-protocol`).
+ */
+export class FederationProtocol {
+  static readonly supported: ProtocolRange = { min: 1, max: 2 }
+  /** The response header naming the version the host answered in. */
+  static readonly header = 'x-maocode-federation-protocol'
+  /** The version a host serves a request in, or `undefined` when they share none. A request without a range speaks 1. */
+  static readonly negotiate = (requested: ProtocolRange | undefined, supported: ProtocolRange) => negotiate(supported, requested ?? { min: 1, max: 1 })
+}
+
 export const RequestPayload = Schema.Struct({
   operation: Schema.String,
   input: Schema.Unknown,
   participant: FederatedParticipant,
-  capability: SignedCapability,
+  /** Absent only for resource-free peer operations (discovery); every resource operation needs one. */
+  capability: Schema.optionalKey(SignedCapability),
   audience: Did,
   correlationId: Schema.String,
   nonce: Schema.String,
@@ -19,11 +33,16 @@ export const RequestPayload = Schema.Struct({
 })
 export type RequestPayload = typeof RequestPayload.Type
 
-export const SignedRequest = Schema.Struct({ payload: RequestPayload, signature: Schema.String })
+/**
+ * `protocol` is the envelope versions the sender speaks (absent: version 1). It sits beside the signature, not inside the
+ * signed payload: a version-1 host drops unknown payload keys before verifying, so a signed range would fail its check.
+ * Changing it in flight can only pick another version both sides speak, never alter the signed call.
+ */
+export const SignedRequest = Schema.Struct({ payload: RequestPayload, signature: Schema.String, protocol: Schema.optionalKey(ProtocolRange) })
 export type SignedRequest = typeof SignedRequest.Type
 
 export const encodeRequestPayload = Schema.encodeSync(RequestPayload)
-
+export const encodeCapability = Schema.encodeSync(Schema.toCodecJson(SignedCapability))
 /** A non-federated call still addressed to an installation that no longer hosts the resource: follow the owner-signed record. */
 export const Redirect = Schema.TaggedStruct('Redirect', { host: SignedHostRecord })
 export type Redirect = typeof Redirect.Type

@@ -4,8 +4,8 @@ import { Effect, Schema } from 'effect'
 /**
  * What the user granted an isolated plugin, resolved to absolute paths by the plugin manager. `read` and `write` become
  * `--allow-fs-read` / `--allow-fs-write`, `childProcess` becomes `--allow-child-process`; `secrets` and `operations`
- * are checked by the host on every request. `net` is recorded only: Node 24's permission model does not restrict the
- * network (see the README's threat model).
+ * are checked by the host on every request. Without `net` the child runs under an OS wrapper that denies the network,
+ * which Node 24's permission model cannot (see the README's isolation section).
  */
 export const IsolationGrant = Schema.Struct({
   read: Schema.Array(Schema.String),
@@ -37,7 +37,7 @@ const Match = Schema.Struct({
   participant: Schema.optionalKey(Schema.Union([Schema.Literals(participantKinds), Schema.Struct({ id: Schema.String })])),
 })
 
-export const Phase = Schema.Literals(['admit', 'prepare', 'around', 'impl', 'finalize', 'observe'])
+const Phase = Schema.Literals(['admit', 'prepare', 'around', 'impl', 'finalize', 'observe'])
 
 /** A contribution as the child declares it: everything the kernel orders and selects by, nothing it runs. */
 export const ContributionMeta = Schema.Struct({
@@ -52,6 +52,8 @@ export const ContributionMeta = Schema.Struct({
   after: Schema.optionalKey(Schema.Array(Schema.String)),
   strength: Schema.optionalKey(Schema.Literals(strengths)),
   overrides: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Declared through `whenLoaded` / `contributeEach`: the host registers it only when its operation is in the generation. */
+  conditional: Schema.optionalKey(Schema.Boolean),
 })
 export type ContributionMeta = typeof ContributionMeta.Type
 
@@ -61,6 +63,9 @@ export const OperationMeta = Schema.Struct({
   kind: Schema.Literals(['query', 'mutation', 'stream', 'subscription']),
   description: Schema.optionalKey(Schema.String),
   version: Schema.optionalKey(Schema.String),
+  /** JSON Schema of the real input and output, so tools.list, MCP and generated `mao` flags describe the operation. */
+  inputSchema: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+  outputSchema: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
 })
 export type OperationMeta = typeof OperationMeta.Type
 

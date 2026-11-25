@@ -11,7 +11,9 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/events-bus": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/observability": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",

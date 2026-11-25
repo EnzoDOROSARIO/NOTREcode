@@ -1,0 +1,100 @@
+import type { Exposure } from '@maocode/mcp/contracts'
+import type { RenderSpec } from '@maocode/mcp/render'
+import {
+  computeAdapterCreate,
+  computeAdapterDestroy,
+  computeAdapterFork,
+  computeAdapterForkBatch,
+  computeAdapterStart,
+  computeFork,
+  computeGet,
+  computeList,
+  computeProviders,
+  computeProvision,
+  computeRelease,
+} from './contracts.ts'
+
+const machineColumns: Exposure = {
+  _tag: 'Tool',
+  operation: computeList.id,
+  render: {
+    _tag: 'Table',
+    columns: [
+      { label: 'machine', value: '{id}' },
+      { label: 'provider', value: '{provider}' },
+      { label: 'state', value: '{state}' },
+      { label: 'labels', value: '{spec.labels|join:,|default:-}' },
+      { label: 'cost', value: '{costMicros|dollars}' },
+    ],
+    empty: 'no machines; `mao compute provision --provider local` starts one',
+  },
+}
+
+const machineText = (title: string): RenderSpec => ({
+  _tag: 'Text',
+  lines: [
+    `${title} {id} on {provider}: {state}`,
+    '[[worker {workerId}]]',
+    '[[reason: {reason}]]',
+    '[[forked from {forkedFrom}]]',
+    '[[isolation {isolation.kind} ({isolation.via})]]',
+    '[[warning: {isolation.warning}]]',
+    '[[labels {spec.labels|join:,}]]',
+    'cost {costMicros|dollars} at {costMicrosPerHour|dollars}/h, idle TTL {idleTtlMs} ms',
+    { status: '[[provisioning run {runId} (mao runs timeline {runId})]]' },
+  ],
+})
+
+/** Every channel: agent tool, MCP tool, generated `mao` command and palette action, each with its text rendering. */
+export const computeExposures: ReadonlyArray<Exposure> = [
+  {
+    _tag: 'Tool',
+    operation: computeProviders.id,
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'provider', value: '{provider}' },
+        { label: 'ready', value: '{configured|map:true=yes,*=no}' },
+        { label: 'per hour', value: '{costMicrosPerHour|dollars}' },
+        { label: 'supports', value: '{supports|join:,|default:-}' },
+        { label: 'can', value: '{capabilities|join:,|default:-}' },
+        { label: 'hint', value: '{hint|default:}' },
+      ],
+      empty: 'no compute provider is loaded; enable compute-local, compute-ssh or compute-docker',
+    },
+  },
+  { _tag: 'Tool', operation: computeProvision.id, render: machineText('provisioned') },
+  machineColumns,
+  { _tag: 'Tool', operation: computeGet.id, render: machineText('machine') },
+  { _tag: 'Tool', operation: computeRelease.id, destructive: true, render: machineText('released') },
+  {
+    _tag: 'Tool',
+    operation: computeFork.id,
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'machine', value: '{id}' },
+        { label: 'forked from', value: '{forkedFrom}' },
+        { label: 'state', value: '{state}' },
+        { label: 'isolation', value: '{isolation.kind|default:-}' },
+        { label: 'worker', value: '{workerId|default:-}' },
+      ],
+      empty: 'no copies were made',
+    },
+  },
+  { _tag: 'Internal', operation: computeAdapterCreate.id, reason: 'adapter seam: compute.provision calls it inside its durable run' },
+  { _tag: 'Internal', operation: computeAdapterStart.id, reason: 'adapter seam: carries the one-time enrollment token, never offered as a tool' },
+  { _tag: 'Internal', operation: computeAdapterDestroy.id, reason: 'adapter seam: compute.release is the user-facing path' },
+  {
+    _tag: 'Internal',
+    operation: computeAdapterForkBatch.id,
+    reason: "adapter seam: compute.fork calls it once before the copies' durable runs",
+  },
+  { _tag: 'Internal', operation: computeAdapterFork.id, reason: "adapter seam: compute.fork calls it inside each copy's durable run" },
+]
+
+/** The text rendering a channel uses for a compute operation's output (the hand-written `mao compute` commands too). */
+export const computeRender = (operation: string): RenderSpec | undefined => {
+  const entry = computeExposures.find(exposure => exposure._tag === 'Tool' && exposure.operation === operation)
+  return entry?._tag === 'Tool' ? entry.render : undefined
+}

@@ -37,6 +37,8 @@ export interface Decision {
 
 export interface DecisionLogShape {
   readonly record: (decision: Decision) => void
+  /** When it answers true, `Allow` verdicts are recorded too (a sink that samples admissions); otherwise only the rest. */
+  readonly recordsAllowed?: () => boolean
   /** The most recent decisions, oldest first, when the sink keeps them in memory. */
   readonly recent?: () => ReadonlyArray<Decision>
 }
@@ -51,6 +53,7 @@ export const makeDecisionRing = (capacity: number): Required<DecisionLogShape> =
       ring[next % size] = decision
       next++
     },
+    recordsAllowed: () => false,
     recent: () => (next <= size ? ring.slice(0, next) : [...ring.slice(next % size), ...ring.slice(0, next % size)]),
   }
 }

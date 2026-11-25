@@ -15,6 +15,10 @@
     "@effect/platform-node": "catalog:",
     "@maocode/kernel": "workspace:*",
     "@maocode/observability": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/sql-sqlite-node": "catalog:"
   }
 }

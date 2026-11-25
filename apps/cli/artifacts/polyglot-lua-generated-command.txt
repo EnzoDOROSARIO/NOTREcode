@@ -1,0 +1,7 @@
+$ mao --json tags normalize --tags B --tags a
+{
+  "tags": [
+    "a",
+    "b"
+  ]
+}

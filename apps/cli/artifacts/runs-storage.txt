@@ -1,0 +1,36 @@
+$ mao runs storage   # a fresh home
+runs 0 (0 settled, prunable) · held artifacts 0 (0 bytes)
+
+$ mao runs storage --json   # a fresh home
+{
+  "runs": 0,
+  "settled": 0,
+  "heldArtifacts": 0,
+  "heldBytes": 0
+}
+
+$ MAOCODE_SCRIPTED_MODEL=turns.json mao -p "hi" --model scripted/default   # one scripted turn
+[run queued]
+[run running]
+[run activity step:1:model started]
+Recorded.
+[run activity step:1:model committed]
+[run activity step:1:pending started]
+[run activity step:1:pending committed]
+[run activity step:1:review started]
+[run activity step:1:review committed]
+[run activity step:1:close started]
+[run activity step:1:close committed]
+[run completed]
+run <run>: completed
+
+$ mao runs storage
+runs 1 (1 settled, prunable) · held artifacts 1 (244 bytes)
+
+$ mao runs storage --json
+{
+  "runs": 1,
+  "settled": 1,
+  "heldArtifacts": 1,
+  "heldBytes": 244
+}

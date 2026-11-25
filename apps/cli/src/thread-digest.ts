@@ -1,7 +1,8 @@
-import type { RunSummary } from '@maocode/runs'
+import type { RunSummary } from '@maocode/runs/contracts'
 import type { Message, Thread } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
 import { formats } from './format.ts'
+import { messageText } from './message-text.ts'
 
 /**
  * A thread digest: who took part, one line per turn, tool and file counts, the final state and what needs attention.
@@ -9,12 +10,12 @@ import { formats } from './format.ts'
  * the same digest (plan 13 open question 3, decided as a read composition). Pure: the command does the reads.
  */
 
-export interface DigestParticipant {
+interface DigestParticipant {
   readonly participant: string
   readonly messages: number
 }
 
-export interface DigestTurn {
+interface DigestTurn {
   /** 1-based position in the thread. */
   readonly index: number
   readonly fromSeq: number
@@ -30,18 +31,18 @@ export interface DigestTurn {
   readonly answer: string | null
 }
 
-export interface DigestToolCount {
+interface DigestToolCount {
   readonly tool: string
   readonly calls: number
   readonly errors: number
 }
 
-export interface DigestFile {
+interface DigestFile {
   readonly path: string
   readonly tools: ReadonlyArray<string>
 }
 
-export interface DigestRun {
+interface DigestRun {
   readonly runId: string
   readonly state: RunSummary['state']
   readonly reason: string | null
@@ -84,7 +85,7 @@ const excerpt = (text: string): string => {
   return flat.length <= excerptLength ? flat : `${flat.slice(0, excerptLength - 1)}…`
 }
 
-const who = (message: Message) => `${message.author.kind}:${message.author.id}`
+const who = messageText.authorOf
 
 const textOf = (message: Message): string =>
   message.parts

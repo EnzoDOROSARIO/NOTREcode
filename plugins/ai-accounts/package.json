@@ -6,14 +6,14 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./options": "./src/options.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/agent-runtimes": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/models": "workspace:*",
-    "@maocode/observability": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   }

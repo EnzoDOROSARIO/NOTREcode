@@ -1,34 +1,20 @@
-import {
-  BudgetEntry,
-  BudgetMetric,
-  BudgetScope,
-  BudgetStatus,
-  BudgetWindow,
-  budgetsList,
-  budgetsRemove,
-  budgetsResume,
-  budgetsSet,
-  budgetsStatus,
-} from '@maocode/budgets/contracts'
-import { configSet } from '@maocode/config/contracts'
-import { runsWatch } from '@maocode/runs'
+import { BudgetEntry, BudgetMetric, BudgetScope, BudgetStatus, BudgetWindow, budgetsList, budgetsStatus } from '@maocode/budgets/contracts'
+import { runsWatch } from '@maocode/runs/contracts'
 import { Effect, Schema, Stream } from 'effect'
-import { Command, Subscription, type Update } from 'foldkit'
+import { Command, Subscription } from 'foldkit'
 import type { HtmlBuilder } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
-import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
-import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { placeable } from './lazy-bundle.ts'
+import { scopedId } from '../id-scope.ts'
 
-const Draft = Schema.Struct({ id: Schema.String, scope: BudgetScope, metric: BudgetMetric, window: BudgetWindow, limit: Schema.String })
-type Draft = typeof Draft.Type
-const DraftField = Schema.Literals(['id', 'scope', 'metric', 'window', 'limit'])
+export const Draft = Schema.Struct({ id: Schema.String, scope: BudgetScope, metric: BudgetMetric, window: BudgetWindow, limit: Schema.String })
+export type Draft = typeof Draft.Type
+export const DraftField = Schema.Literals(['id', 'scope', 'metric', 'window', 'limit'])
 
-const Model = Schema.Struct({
+export const Model = Schema.Struct({
   /** `off` while no budget is defined (the plugin is not loaded): saving the first one turns it on. */
   available: Schema.Literals(['loading', 'off', 'on']),
   entries: Schema.Array(BudgetEntry),
@@ -37,9 +23,9 @@ const Model = Schema.Struct({
   busy: Schema.Boolean,
   error: Schema.String,
 })
-type Model = typeof Model.Type
+export type Model = typeof Model.Type
 
-const Message = defineMessageUnion({
+export const Message = defineMessageUnion({
   Refresh: {},
   Loaded: { entries: Schema.Array(BudgetEntry), statuses: Schema.Array(BudgetStatus) },
   Off: {},
@@ -49,9 +35,9 @@ const Message = defineMessageUnion({
   Removed: { id: Schema.String },
   Resumed: { id: Schema.String },
 })
-type Message = typeof Message.Type
+export type Message = typeof Message.Type
 
-const load = KernelClient.use(client =>
+export const load = KernelClient.use(client =>
   Effect.gen(function* () {
     const entries = yield* client.invoke(budgetsList, {})
     const statuses = yield* client.invoke(budgetsStatus, {})
@@ -59,59 +45,9 @@ const load = KernelClient.use(client =>
   }),
 ).pipe(Effect.catch(() => Effect.succeed(Message.Off())))
 
-const Load = Command.define('LoadBudgets', { messages: [Message.Loaded, Message.Off], execute: load })
-
-const writeThenLoad = <A, E>(write: Effect.Effect<A, E, KernelClient>) =>
-  write.pipe(
-    Effect.andThen(load),
-    Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
-  )
-
-/** Defining the first budget is the opt-in: while the plugin is off, saving turns it on (live) before storing the budget. */
-const Save = Command.define('SaveBudget', {
-  args: { draft: Draft, enable: Schema.Boolean },
-  messages: [Message.Loaded, Message.Off, Message.Failed],
-  execute: ({ draft, enable }: { readonly draft: Draft; readonly enable: boolean }) =>
-    writeThenLoad(
-      KernelClient.use(client =>
-        Effect.andThen(
-          enable ? client.invoke(configSet, { key: 'budgets.enabled', value: true }) : Effect.void,
-          client.invoke(budgetsSet, {
-            budget: { id: draft.id.trim(), scope: draft.scope, metric: draft.metric, window: draft.window, limit: Number(draft.limit) },
-          }),
-        ),
-      ),
-    ),
-})
-
-const Remove = Command.define('RemoveBudget', {
-  args: { id: Schema.String },
-  messages: [Message.Loaded, Message.Off, Message.Failed],
-  execute: ({ id }: { readonly id: string }) => writeThenLoad(KernelClient.use(client => client.invoke(budgetsRemove, { id, confirm: true }))),
-})
-
-const Resume = Command.define('ResumeBudget', {
-  args: { id: Schema.String },
-  messages: [Message.Loaded, Message.Off, Message.Failed],
-  execute: ({ id }: { readonly id: string }) => writeThenLoad(KernelClient.use(client => client.invoke(budgetsResume, { id }))),
-})
+export const Load = Command.define('LoadBudgets', { messages: [Message.Loaded, Message.Off], execute: load })
 
 const draftInitial: Draft = { id: '', scope: 'thread', metric: 'costMicros', window: 'day', limit: '' }
-
-const update = (model: Model, message: Message) =>
-  Message.match<Update.Return<Model, Message, KernelClient>>(message, {
-    Refresh: () => ({ model, commands: [Load()] }),
-    Loaded: ({ entries, statuses }) => ({ model: { ...model, available: 'on', entries, statuses, busy: false, error: '' } }),
-    Off: () => ({ model: { ...model, available: 'off', busy: false } }),
-    Failed: ({ message: error }) => ({ model: { ...model, busy: false, error } }),
-    Drafted: ({ field, value }) => ({ model: { ...model, draft: Schema.decodeUnknownSync(Draft)({ ...model.draft, [field]: value }) } }),
-    Saved: () =>
-      model.busy || model.draft.id.trim() === '' || model.draft.limit.trim() === ''
-        ? { model: { ...model, error: model.busy ? model.error : 'Give the budget an id and a limit.' } }
-        : { model: { ...model, busy: true, error: '' }, commands: [Save({ draft: model.draft, enable: model.available === 'off' })] },
-    Removed: ({ id }) => (model.busy ? { model } : { model: { ...model, busy: true }, commands: [Remove({ id })] }),
-    Resumed: ({ id }) => (model.busy ? { model } : { model: { ...model, busy: true }, commands: [Resume({ id })] }),
-  })
 
 const subscriptions = () =>
   Subscription.make<Model, Message, KernelClient>()(entry => ({
@@ -123,7 +59,11 @@ const subscriptions = () =>
         modelToDependencies: () => ({}),
         dependenciesToStream: () =>
           Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { fromNow: true })))).pipe(
-            Stream.filter(watched => watched.event._tag === 'Lifecycle' || (watched.event.status === 'committed' && watched.event.name.endsWith(':model'))),
+            Stream.filter(
+              watched =>
+                watched.event._tag === 'Lifecycle' ||
+                (watched.event._tag === 'Activity' && watched.event.status === 'committed' && watched.event.name.endsWith(':model')),
+            ),
             Stream.map(() => Message.Refresh()),
             Stream.catch(() => Stream.empty),
           ),
@@ -139,227 +79,43 @@ const amounts: Record<BudgetMetric, (value: number) => string> = {
   quotaPercent: value => `${value}%`,
 }
 
-const amount = (metric: BudgetMetric, value: number) => amounts[metric](value)
+export const amount = (metric: BudgetMetric, value: number) => amounts[metric](value)
 
-const ActionStyle = Recipes.Button.style({ variant: 'outline', tone: 'neutral', size: 'sm' })
-const PrimaryStyle = Recipes.Button.style({ variant: 'solid', tone: 'accent', size: 'sm' })
-
-const fieldBase = {
-  boxSizing: 'border-box',
-  minHeight: '32px',
-  paddingBlock: 0.5,
+const chip = css.class({
+  display: 'inline-flex',
+  flex: 'none',
+  alignItems: 'center',
+  gap: 0.5,
+  height: '30px',
   paddingInline: 1,
+  borderRadius: 'full',
   borderWidth: '1px',
   borderStyle: 'solid',
   borderColor: 'border',
-  borderRadius: 'md',
-  backgroundColor: 'bg-raised',
-  color: 'fg',
-  font: 'inherit',
-  fontSize: 'md',
-  _focus: { borderColor: 'border-strong' },
-  phone: { minHeight: '44px' },
-} as const
-
-const styles = {
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
-  row: css.class({
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) auto',
-    alignItems: 'center',
-    columnGap: 2,
-    rowGap: 0.75,
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
-    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
-    phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
-  }),
-  text: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, fontSize: 'md' }),
-  id: css.class({ fontFamily: 'mono', fontSize: 'sm' }),
-  meta: css.class({ color: 'fg-muted', fontSize: 'xs' }),
-  meter: css.class({ height: '6px', borderRadius: 'full', backgroundColor: 'bg-muted', overflow: 'hidden' }),
-  fill: css.class({
-    height: '100%',
-    backgroundColor: 'accent',
-    '&[data-state="alert"]': { backgroundColor: 'warning' },
-    '&[data-state="exhausted"]': { backgroundColor: 'danger' },
-  }),
-  actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap' }),
-  form: css.class({
-    display: 'grid',
-    gridTemplateColumns: 'repeat(5, minmax(0, 1fr)) auto',
-    gap: 1,
-    alignItems: 'end',
-    phone: { gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)' },
-  }),
-  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, fontSize: 'xs', color: 'fg-muted' }),
-  input: css.class(fieldBase, { width: '100%' }),
-  heading: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
-  chip: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    alignItems: 'center',
-    gap: 0.5,
-    height: '30px',
-    paddingInline: 1,
-    borderRadius: 'full',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    color: 'fg-muted',
-    fontSize: 'xs',
-    fontVariantNumeric: 'tabular-nums',
-    phone: { paddingInline: 0.75 },
-    '&[data-state="alert"]': { borderColor: 'warning', color: 'fg' },
-    '&[data-state="exhausted"]': { borderColor: 'danger', color: 'danger-ink' },
-  }),
-}
-
-const selectField = <A extends string>(options: {
-  readonly id: string
-  readonly label: string
-  readonly field: typeof DraftField.Type
-  readonly value: A
-  readonly values: ReadonlyArray<A>
-  readonly h: HtmlBuilder<Message>
-}) =>
-  options.h.label(
-    [options.h.Class(styles.field), options.h.For(options.id)],
-    [
-      options.label,
-      options.h.select(
-        [options.h.Id(options.id), options.h.Class(styles.input), options.h.OnChange(value => Message.Drafted({ field: options.field, value }))],
-        options.values.map(value => options.h.option([options.h.Value(value), options.h.Selected(value === options.value)], [value])),
-      ),
-    ],
-  )
-
-const statusRow = (status: BudgetStatus, entry: BudgetEntry | undefined, h: HtmlBuilder<Message>) =>
-  h.keyed('li')(
-    `${status.id}:${status.subject ?? '*'}`,
-    [h.Class(styles.row), h.DataAttribute('state', status.state)],
-    [
-      h.div(
-        [h.Class(styles.text)],
-        [
-          h.span([h.Class(classes(styles.id, truncate))], [`${status.id} · ${status.scope}${status.subject === null ? '' : ` ${status.subject}`}`]),
-          h.div(
-            [h.Class(styles.meter), h.Role('meter'), h.AriaLabel(`${status.id} ${status.percent}% spent`)],
-            [h.div([h.Class(styles.fill), h.DataAttribute('state', status.state), h.Style({ width: `${Math.min(100, status.percent)}%` })], [])],
-          ),
-          h.span(
-            [h.Class(styles.meta)],
-            [
-              `${amount(status.metric, status.spent)} of ${amount(status.metric, status.limit)} · ${status.percent}% · ${status.window}${status.forecast === null ? '' : ` · forecast ${amount(status.metric, status.forecast)}`}${status.held.length === 0 ? '' : ` · ${status.held.length} held`}`,
-            ],
-          ),
-        ],
-      ),
-      h.div(
-        [h.Class(styles.actions)],
-        [
-          ...(status.held.length === 0
-            ? []
-            : [
-                Button.view(
-                  { label: 'Resume', style: ActionStyle, onClick: Message.Resumed({ id: status.id }), attributes: { button: [h.Id(`resume-${status.id}`)] } },
-                  h,
-                ),
-              ]),
-          ...(entry?.source === 'stored'
-            ? [
-                Button.view(
-                  {
-                    label: 'Remove',
-                    style: ActionStyle,
-                    onClick: Message.Removed({ id: status.id }),
-                    attributes: { button: [h.Id(`remove-${status.id}`), h.AriaLabel(`Remove budget ${status.id}`)] },
-                  },
-                  h,
-                ),
-              ]
-            : []),
-        ],
-      ),
-    ],
-  )
-
-const view = defineView<Model, Message>((model, h) => {
-  const byId = new Map(model.entries.map(entry => [entry.budget.id, entry] as const))
-  const shown = new Set(model.statuses.map(status => status.id))
-  return h.section(
-    [h.Id('budgets'), h.Class(settingsPanel)],
-    [
-      model.statuses.length === 0
-        ? h.p([h.Id('budgets-empty'), h.Class(settingsNote)], [model.entries.length === 0 ? 'No budgets yet.' : 'No spend in the current windows.'])
-        : h.ul(
-            [h.Id('budgets-list'), h.Class(styles.list)],
-            model.statuses.map(status => statusRow(status, byId.get(status.id), h)),
-          ),
-      ...(model.entries.some(entry => !shown.has(entry.budget.id))
-        ? [
-            h.p(
-              [h.Class(settingsNote)],
-              [
-                `Not spent yet: ${model.entries
-                  .filter(entry => !shown.has(entry.budget.id))
-                  .map(entry => `${entry.budget.id} (${amount(entry.budget.metric, entry.budget.limit)} per ${entry.budget.window})`)
-                  .join(', ')}`,
-              ],
-            ),
-          ]
-        : []),
-      h.h3([h.Class(styles.heading)], ['Set a budget']),
-      h.div(
-        [h.Id('budget-form'), h.Class(styles.form)],
-        [
-          h.label(
-            [h.Class(styles.field), h.For('budget-id')],
-            [
-              'Id',
-              h.input([
-                h.Id('budget-id'),
-                h.Class(styles.input),
-                h.Type('text'),
-                h.Value(model.draft.id),
-                h.OnInput(value => Message.Drafted({ field: 'id', value })),
-              ]),
-            ],
-          ),
-          selectField({ id: 'budget-scope', label: 'Scope', field: 'scope', value: model.draft.scope, values: BudgetScope.literals, h }),
-          selectField({ id: 'budget-metric', label: 'Metric', field: 'metric', value: model.draft.metric, values: BudgetMetric.literals, h }),
-          selectField({ id: 'budget-window', label: 'Window', field: 'window', value: model.draft.window, values: BudgetWindow.literals, h }),
-          h.label(
-            [h.Class(styles.field), h.For('budget-limit')],
-            [
-              'Limit',
-              h.input([
-                h.Id('budget-limit'),
-                h.Class(styles.input),
-                h.Type('number'),
-                h.Min('0'),
-                h.Value(model.draft.limit),
-                h.OnInput(value => Message.Drafted({ field: 'limit', value })),
-              ]),
-            ],
-          ),
-          Button.view({ label: 'Save', style: PrimaryStyle, onClick: Message.Saved(), attributes: { button: [h.Id('budget-save')] } }, h),
-        ],
-      ),
-      model.error === '' ? h.p([h.Id('budgets-error')], []) : h.p([h.Id('budgets-error'), h.Class(inlineError), h.Role('alert')], [model.error]),
-    ],
-  )
+  color: 'fg-muted',
+  fontSize: 'xs',
+  fontVariantNumeric: 'tabular-nums',
+  phone: { paddingInline: 0.75 },
+  '&[data-state="alert"]': { borderColor: 'warning', color: 'fg' },
+  '&[data-state="exhausted"]': { borderColor: 'danger', color: 'danger-ink' },
 })
 
-/** Settings › Budgets: every budget's spend in its window, held runs, and a form that creates or changes one. */
-export const Budgets = Bundle.make('Budgets', {
-  Model,
-  Message,
-  init: () => ({ model: { available: 'loading', entries: [], statuses: [], draft: draftInitial, busy: false, error: '' }, commands: [Load()] }),
-  update,
-  subscriptions,
-  view,
-})
+/**
+ * Settings › Budgets: every budget's spend in its window, held runs, and a form that creates or changes one. Its update and
+ * view load with the settings chunk (`budgets-body.ts`); the header chip below stays with the page.
+ */
+export const Budgets = placeable(
+  Bundle.lazy(
+    {
+      name: 'Budgets',
+      Model,
+      Message,
+      init: () => ({ model: { available: 'loading', entries: [], statuses: [], draft: draftInitial, busy: false, error: '' }, commands: [Load()] }),
+      subscriptions,
+    },
+    () => import('./budgets-body.ts').then(chunk => chunk.body),
+  ),
+)
 
 export type BudgetsModel = Model
 
@@ -370,11 +126,11 @@ export type BudgetsModel = Model
 export const budgetIndicator = <M>(budgets: Model, threadId: string, h: HtmlBuilder<M>) => {
   const covering = budgets.statuses.filter(status => status.scope === 'installation' || (status.scope === 'thread' && status.subject === threadId))
   const fullest = covering.toSorted((left, right) => right.percent - left.percent)[0]
-  if (fullest === undefined || threadId === '') return h.span([h.Id('budget-indicator'), h.Hidden(true)], [])
+  if (fullest === undefined || threadId === '') return h.span([h.Id(scopedId('budget-indicator')), h.Hidden(true)], [])
   return h.span(
     [
-      h.Id('budget-indicator'),
-      h.Class(styles.chip),
+      h.Id(scopedId('budget-indicator')),
+      h.Class(chip),
       h.DataAttribute('state', fullest.state),
       h.Title(`Budget ${fullest.id}: ${amount(fullest.metric, fullest.spent)} of ${amount(fullest.metric, fullest.limit)} this ${fullest.window}`),
     ],

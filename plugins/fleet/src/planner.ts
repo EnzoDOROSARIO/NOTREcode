@@ -12,7 +12,7 @@ export interface ShardBin {
   readonly runtimeMs: number
 }
 
-export interface EstimateInput {
+interface EstimateInput {
   readonly files: ReadonlyArray<TestFile>
   readonly model: CostModel
 }

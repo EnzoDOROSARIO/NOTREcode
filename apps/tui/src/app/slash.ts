@@ -1,0 +1,156 @@
+import type { ToolDescriptor } from '@maocode/mcp/contracts'
+import { rankByLabel } from './fuzzy.ts'
+import type { Row } from './lists.ts'
+import type { Model } from './model.ts'
+
+/** What a slash command does in the TUI. The names follow the REPL's (`apps/cli/src/command-table.ts` `replCommands`). */
+type SlashCommand =
+  | 'new'
+  | 'threads'
+  | 'search'
+  | 'model'
+  | 'agent'
+  | 'approve'
+  | 'reject'
+  | 'interrupt'
+  | 'steer'
+  | 'now'
+  | 'inbox'
+  | 'palette'
+  | 'help'
+  | 'exit'
+  | 'quit'
+
+type SlashAction =
+  | { readonly _tag: 'Command'; readonly name: SlashCommand }
+  /** An exposed operation: opened like the palette does, with `threadId` filled from the open thread. */
+  | { readonly _tag: 'Operation'; readonly tool: ToolDescriptor }
+
+export interface SlashRow extends Row<SlashAction> {
+  /** What the user types after the slash. */
+  readonly name: string
+  /** `required`: Enter on the bare name completes `/name ` for the argument instead of running. */
+  readonly argument: 'none' | 'optional' | 'required'
+}
+
+interface Entry {
+  readonly name: SlashCommand
+  readonly argument: SlashRow['argument']
+  readonly summary: string
+  readonly when: (model: Model) => boolean
+}
+
+const always = () => true
+
+const commands: ReadonlyArray<Entry> = [
+  { name: 'new', argument: 'none', summary: 'New thread: the next message creates and names it', when: always },
+  { name: 'threads', argument: 'none', summary: 'Threads of this project in the sidebar', when: always },
+  { name: 'search', argument: 'optional', summary: 'Search threads by title and full text', when: always },
+  { name: 'model', argument: 'optional', summary: 'Use a model for the next turns, or pick one', when: always },
+  { name: 'agent', argument: 'optional', summary: 'Use an agent for the next turns, or pick one', when: always },
+  { name: 'approve', argument: 'none', summary: 'Approve the call the run waits for', when: model => model.pending !== null },
+  { name: 'reject', argument: 'none', summary: 'Reject the call the run waits for', when: model => model.pending !== null },
+  { name: 'interrupt', argument: 'none', summary: 'Stop the running turn', when: model => model.run !== null },
+  { name: 'steer', argument: 'required', summary: 'Steer the running turn at its next step', when: model => model.run !== null },
+  { name: 'now', argument: 'required', summary: 'Interrupt the step in flight and continue with this message', when: model => model.run !== null },
+  { name: 'inbox', argument: 'none', summary: 'What needs you', when: model => !model.unavailable.includes('inbox') },
+  { name: 'palette', argument: 'none', summary: 'Every action and exposed operation', when: always },
+  { name: 'help', argument: 'none', summary: 'The keys', when: always },
+  { name: 'exit', argument: 'none', summary: 'Leave; a running turn stays durable', when: always },
+  { name: 'quit', argument: 'none', summary: 'Same as /exit', when: always },
+]
+
+/** REPL slash commands that are one exposed operation on the open thread. Shown when the connection exposes it. */
+const operationCommands: ReadonlyArray<readonly [name: string, operation: string]> = [
+  ['tree', 'threads.tree'],
+  ['fork', 'threads.fork'],
+  ['diff', 'threads.diff'],
+  ['handoff', 'threads.handoff'],
+  ['compact', 'context.compact'],
+  ['plan', 'agent.mode'],
+  ['context', 'agent.context'],
+  ['rewind', 'checkpoints.rewind'],
+  ['status', 'runtime.info'],
+]
+
+const firstSentence = (text: string) => (/^.*?[.!?](\s|$)/u.exec(text)?.[0] ?? text).trim()
+
+const needsThread = (tool: ToolDescriptor) => {
+  const schema = tool.inputSchema
+  if (schema === null || typeof schema !== 'object' || !('required' in schema)) return false
+  const required = schema.required
+  return Array.isArray(required) && required.includes('threadId')
+}
+
+/** Every slash command that applies now: the REPL's names, then each exposed operation as `/<operation id>`. */
+const allRows = (model: Model): ReadonlyArray<SlashRow> => {
+  const tools = model.tools ?? []
+  const usable = (tool: ToolDescriptor) => model.selected !== null || !needsThread(tool)
+  const local = commands
+    .filter(entry => entry.when(model))
+    .map((entry): SlashRow => ({
+      key: `slash:${entry.name}`,
+      name: entry.name,
+      label: `/${entry.name}${entry.argument === 'required' ? ' <message>' : ''}`,
+      detail: entry.summary,
+      argument: entry.argument,
+      action: { _tag: 'Command', name: entry.name },
+    }))
+  const aliases = operationCommands.flatMap(([name, operation]): ReadonlyArray<SlashRow> => {
+    const tool = tools.find(entry => entry.operation === operation)
+    if (tool === undefined || !usable(tool)) return []
+    return [
+      {
+        key: `slash:${name}`,
+        name,
+        label: `/${name}`,
+        detail: `${operation} · ${firstSentence(tool.description)}`,
+        argument: 'none',
+        action: { _tag: 'Operation', tool },
+      },
+    ]
+  })
+  const operations = tools.filter(usable).map((tool): SlashRow => ({
+    key: `slash-op:${tool.operation}`,
+    name: tool.operation,
+    label: `/${tool.operation}`,
+    detail: firstSentence(tool.description),
+    argument: 'none',
+    action: { _tag: 'Operation', tool },
+  }))
+  return [...local, ...aliases, ...operations]
+}
+
+/** The word being typed after `/` while the menu applies: `/mo` → `mo`; null once a space starts the arguments. */
+const queryOf = (text: string): string | null => (/^\/[^\s/]*$/u.test(text) ? text.slice(1) : null)
+
+/** Whether the completion list shows: the composer holds `/word` (no argument yet), it has focus, nothing covers it. */
+const isOpen = (model: Model) => model.overlay._tag === 'None' && model.focus === 'composer' && !model.slash.dismissed && queryOf(model.composer.text) !== null
+
+/** The rows matching what follows the slash: the exact name, names starting with it, then fuzzy matches. */
+const rows = (model: Model): ReadonlyArray<SlashRow> => {
+  return rankByLabel(
+    allRows(model),
+    queryOf(model.composer.text) ?? '',
+    row => row.name,
+    row => row.name,
+  )
+}
+
+/** `/name rest` typed in full: the row it names and its argument. `//text` is a message starting with `/`, not a command. */
+const parse = (model: Model, text: string): { readonly row: SlashRow; readonly argument: string } | 'not-a-command' | 'unknown' => {
+  if (!text.startsWith('/') || text.startsWith('//')) return 'not-a-command'
+  const match = /^\/(\S+)\s*([\s\S]*)$/u.exec(text)
+  const name = match?.[1] ?? ''
+  const row = allRows(model).find(entry => entry.name === name)
+  return row === undefined ? 'unknown' : { row, argument: (match?.[2] ?? '').trim() }
+}
+
+/** The composer's slash commands: the completion list, its rows and parsing a typed command. */
+export class Slash {
+  static readonly rows = rows
+  static readonly isOpen = isOpen
+  static readonly queryOf = queryOf
+  static readonly parse = parse
+  static readonly needsThread = needsThread
+}

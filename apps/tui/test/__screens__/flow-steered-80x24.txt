@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ Say hello ─────────────────────────────── ↑ 5 ──────┐
+│/ search              ││                                                      │
+│● Say hello           ││ you                                                  │
+│                      ││  Touch notes.txt                                     │
+│                      ││                                                      │
+│                      ││ default                                              │
+│                      ││  Touching it.                                        │
+│                      ││  ▸ demo.touch name=notes.txt                       ✓ │
+│                      ││  Touched.                                            │
+│                      ││                                                      │
+│                      ││ you                                                  │
+│                      ││  Wait for the gate                                   │
+│                      ││  ▸ demo.wait                                       ✓ │
+│                      ││                                                      │
+│                      ││ you · steer next-step · applied                      │
+│                      ││  Then say bye                                        │
+│                      ││                                                      │
+│                      ││ default                                              │
+│                      ││  Bye.                                                │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ✓ done  default  ctx 0.2% · cache 0%  ctrl+k palette · ctrl+o model · c…

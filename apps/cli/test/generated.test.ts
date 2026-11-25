@@ -1,0 +1,585 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { CommandSpec } from 'effect/cli'
+import { Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
+import { commandTable } from '../src/command-table.ts'
+import { cliTree } from '../src/cli.ts'
+import { needsCurrent } from '../src/exposed/load.ts'
+import type { ExposedOperation } from '../src/exposed/manifest.ts'
+import { exposedPlan } from '../src/exposed/plan.ts'
+import { generatedInput } from '../src/exposed/call.ts'
+import { fieldsOf } from '@maocode/mcp/schema-fields'
+import { type CliResult, recordOutput, runCliIn, runMainIn } from './harness.ts'
+
+const exposed = (operation: string, inputSchema: Schema.Json, extra: Partial<ExposedOperation> = {}): ExposedOperation => ({
+  operation,
+  kind: 'mutation',
+  description: `${operation} does it.`,
+  readOnly: false,
+  destructive: false,
+  inputSchema,
+  ...extra,
+})
+
+describe('input schema → flags', () => {
+  it('scalars, enums, nullable, repeated arrays, dotted nested objects, JSON for the rest, and the confirm opt-in', () => {
+    const fields = fieldsOf({
+      type: 'object',
+      required: ['title', 'confirm'],
+      properties: {
+        title: { type: 'string', description: 'The title.' },
+        limit: { type: 'integer', minimum: 1, maximum: 500 },
+        ratio: { type: 'number' },
+        archived: { type: 'boolean' },
+        order: { type: 'string', enum: ['asc', 'desc'] },
+        mode: { anyOf: [{ $ref: '#/$defs/Mode' }, { type: 'null' }] },
+        tags: { type: 'array', items: { type: 'string' } },
+        scope: {
+          type: 'object',
+          required: ['operations'],
+          properties: { operations: { type: 'array', items: { type: 'string' } }, maxCalls: { type: 'integer' } },
+        },
+        action: {
+          anyOf: [
+            { type: 'object', properties: { _tag: { type: 'string', enum: ['Wake'] } } },
+            { type: 'object', properties: { _tag: { type: 'string', enum: ['Run'] } } },
+          ],
+        },
+        confirm: { type: 'boolean', enum: [true] },
+      },
+      $defs: { Mode: { type: 'string', enum: ['ask', 'auto'] } },
+    })
+    const byFlag = new Map(fields.map(field => [field.flag, field]))
+    assert.deepStrictEqual(
+      fields.map(field => field.flag),
+      ['title', 'limit', 'ratio', 'archived', 'order', 'mode', 'tags', 'scope.operations', 'scope.max-calls', 'action', 'confirm'],
+    )
+    assert.include(byFlag.get('title'), { type: 'string', required: true, description: 'The title.' })
+    assert.include(byFlag.get('limit'), { type: 'integer', required: false, description: '(1–500)' })
+    assert.strictEqual(byFlag.get('ratio')?.type, 'number')
+    assert.strictEqual(byFlag.get('archived')?.type, 'boolean')
+    assert.deepStrictEqual(byFlag.get('order')?.choices, ['asc', 'desc'])
+    assert.deepStrictEqual(byFlag.get('mode')?.choices, ['ask', 'auto'])
+    assert.include(byFlag.get('tags'), { type: 'string', repeated: true })
+    assert.deepStrictEqual(byFlag.get('scope.operations')?.key, ['scope', 'operations'])
+    // A child is required only when its parent is.
+    assert.isFalse(byFlag.get('scope.operations')?.required)
+    assert.strictEqual(byFlag.get('action')?.type, 'json')
+    assert.isTrue(byFlag.get('confirm')?.confirm)
+  })
+
+  it('a non-object input yields no flags (the whole value goes through --input)', () => {
+    assert.deepStrictEqual(fieldsOf({ type: 'string' }), [])
+    assert.deepStrictEqual(fieldsOf('nope'), [])
+  })
+})
+
+describe('planning commands from exposure', () => {
+  const operations = [
+    exposed('notes.add', { type: 'object', properties: { text: { type: 'string' }, json: { type: 'string' } }, required: ['text'] }),
+    exposed('notes.list', { type: 'object', properties: {} }, { kind: 'query', readOnly: true }),
+    exposed('notes.get', { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }),
+    exposed('notes.tag', { type: 'object', properties: { noteId: { type: 'string' }, threadId: { type: 'string' } }, required: ['noteId'] }),
+    exposed('notes.remove', {
+      type: 'object',
+      properties: { id: { type: 'string' }, confirm: { type: 'boolean', enum: [true] } },
+      required: ['id', 'confirm'],
+    }),
+    exposed('threads.tail', { type: 'object', properties: {} }),
+    exposed('wake.me', { type: 'object', properties: {} }),
+    exposed('single', { type: 'object', properties: {} }),
+  ]
+
+  it('one command per exposed operation; a hand-written path or `replaces` overrides it explicitly', () => {
+    const plan = exposedPlan.commands({ operations })
+    assert.deepStrictEqual(
+      plan.map(command => command.path.join(' ')),
+      ['notes add', 'notes list', 'notes get', 'notes tag', 'notes remove'],
+    )
+    // `threads tail` is hand-written at the same path; `wake` replaces wake.me; `single` has no group.
+    const custom = exposedPlan.commands({ operations, handWritten: { paths: new Set(['notes list']), replaces: new Set(['notes.get']) } })
+    assert.deepStrictEqual(
+      custom.map(command => command.path.join(' ')),
+      ['notes add', 'notes tag', 'notes remove', 'threads tail', 'wake me'],
+    )
+  })
+
+  describe('clash policy', () => {
+    const empty = { type: 'object', properties: {} }
+    const hot = (plugin: string) => ({ origin: { plugin, kind: 'hot' as const } })
+    const paths = (operations: ReadonlyArray<ExposedOperation>) => exposedPlan.commands({ operations }).map(command => command.path.join(' '))
+    const drops = (operations: ReadonlyArray<ExposedOperation>) =>
+      exposedPlan.dropped({ operations }).map(each => [each.operation, each.path, each.alias, each.fallback] as const)
+
+    it('1: a hand-written command at the path wins; the operation is overridden, not dropped', () => {
+      const operations = [exposed('threads.tail', empty)]
+      assert.deepStrictEqual(paths(operations), [])
+      assert.deepStrictEqual(drops(operations), [])
+      assert.deepStrictEqual(exposedPlan.overrides({ operations }), [{ operation: 'threads.tail', by: 'threads tail' }])
+    })
+
+    it('2: a primary path beats an alias, and two aliases on one path are both dropped', () => {
+      const operations = [
+        exposed('notes.list', empty),
+        exposed('notes.find', empty, {
+          cli: {
+            aliases: [
+              ['notes', 'list'],
+              ['notes', 'seek'],
+            ],
+          },
+        }),
+        exposed('notes.search', empty, {
+          cli: {
+            aliases: [
+              ['notes', 'seek'],
+              ['threads', 'tail'],
+            ],
+          },
+        }),
+      ]
+      const plan = new Map(exposedPlan.commands({ operations }).map(command => [command.exposed.operation, command]))
+      assert.deepStrictEqual([...plan.keys()], ['notes.list', 'notes.find', 'notes.search'])
+      assert.deepStrictEqual(plan.get('notes.find')?.aliases, [])
+      assert.deepStrictEqual(plan.get('notes.search')?.aliases, [])
+      assert.deepStrictEqual(drops(operations), [
+        ['notes.find', 'notes list', true, 'mao notes find'],
+        ['notes.find', 'notes seek', true, 'mao notes find'],
+        ['notes.search', 'notes seek', true, 'mao notes search'],
+        ['notes.search', 'threads tail', true, 'mao notes search'],
+      ])
+    })
+
+    it('3: two primaries on one path: neither gets it, both run with mao tool <id>, and neither counts as overridden', () => {
+      const operations = [
+        exposed('notes.show', empty),
+        exposed('acme.show', empty, { ...hot('acme'), cli: { path: ['acme', 'show'] } }),
+        exposed('acme.display', empty, { ...hot('acme'), cli: { path: ['acme', 'show'] } }),
+      ]
+      assert.deepStrictEqual(paths(operations), ['notes show'])
+      assert.deepStrictEqual(drops(operations), [
+        ['acme.show', 'acme show', false, 'mao tool acme.show'],
+        ['acme.display', 'acme show', false, 'mao tool acme.display'],
+      ])
+      assert.include(exposedPlan.dropped({ operations })[0]?.reason ?? '', 'acme.display')
+      assert.deepStrictEqual(exposedPlan.overrides({ operations }), [])
+    })
+
+    it('4: a third-party plugin generates commands only under its own group, never a built-in group or a reserved word', () => {
+      const operations = [
+        exposed('acme.run', empty, hot('acme')),
+        exposed('acme.steal', empty, { ...hot('acme'), cli: { path: ['threads', 'steal'] } }),
+        exposed('acme.short', empty, { ...hot('acme'), cli: { path: ['acme', 'short'], aliases: [['short'], ['acme', 's']] } }),
+        exposed('threads.extra', empty, hot('acme')),
+        exposed('chat.extra', empty, hot('acme')),
+        exposed('backlog.list', empty),
+        exposed('backlog.more', empty, hot('acme')),
+        // Built in: may name a top-level command outside its group.
+        exposed('processes.list', empty, { origin: { plugin: 'processes', kind: 'builtin' }, cli: { path: ['plist'], aliases: [['pk']] } }),
+        // Refused for leaving its group, so it never counts against the built-in `pk` alias.
+        exposed('acme.peek', empty, { ...hot('acme'), cli: { aliases: [['pk']] } }),
+      ]
+      assert.deepStrictEqual(paths(operations), ['acme run', 'acme short', 'backlog list', 'plist', 'acme peek'])
+      assert.deepStrictEqual(exposedPlan.commands({ operations }).find(command => command.path[0] === 'plist')?.aliases, [['pk']])
+      const reasons = new Map(exposedPlan.dropped({ operations }).map(each => [`${each.operation} ${each.path}`, each]))
+      assert.include(reasons.get('acme.steal threads steal')?.reason, 'own group `mao acme`')
+      assert.include(reasons.get('acme.short short')?.reason, 'own group `mao acme`')
+      assert.strictEqual(reasons.get('acme.short short')?.fallback, 'mao acme short')
+      assert.include(reasons.get('threads.extra threads extra')?.reason, '`threads` is a built-in command name')
+      assert.include(reasons.get('chat.extra chat extra')?.reason, '`chat` is a built-in command name')
+      assert.include(reasons.get('backlog.more backlog more')?.reason, '`backlog` is a built-in command name')
+      assert.strictEqual(reasons.get('threads.extra threads extra')?.plugin, 'acme')
+      assert.strictEqual(reasons.get('threads.extra threads extra')?.fallback, 'mao tool threads.extra')
+      assert.deepStrictEqual(exposedPlan.commands({ operations }).find(command => command.exposed.operation === 'acme.short')?.aliases, [['acme', 's']])
+    })
+
+    it('5: the parsed tree has one command per kept path, so help and completion never pick between clashing ones', () => {
+      const operations = [exposed('notes.show', empty, { cli: { aliases: [['notes', 'peek']] } }), exposed('notes.peek', empty)]
+      const cli = cliTree.make({ commands: exposedPlan.commands({ operations }) })
+      const notes = Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', 'notes']))
+      assert.deepStrictEqual(notes?.subcommands.map(sub => sub.name).sort(), ['peek', 'show'])
+      assert.include(Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', 'notes', 'peek']))?.description ?? '', 'Calls notes.peek')
+    })
+  })
+
+  it("ops exposed names the hand-written command at an exposure's cli.path, not only at the id-derived path", () => {
+    // `agents show` hand-written while agents.get is spelled `agents show`: the planner skips the operation, and the
+    // report must name the command that took its place (it looked up `agents get` and found nothing).
+    const renamed = exposed('agents.get', { type: 'object', properties: {} }, { cli: { path: ['agents', 'show'] } })
+    const table = [{ path: 'agents show', summary: 'Show an agent.', target: { kind: 'operations' as const, operations: ['agents.get'] }, json: 'Agent' }]
+    assert.deepStrictEqual(exposedPlan.overrides({ operations: [renamed], table }), [{ operation: 'agents.get', by: 'agents show' }])
+    assert.deepStrictEqual(exposedPlan.overrides({ operations: [renamed], table: [] }), [])
+  })
+
+  it('global flag names are not shadowed, ids become the first argument and complete from the matching list', () => {
+    const plan = new Map(exposedPlan.commands({ operations }).map(command => [command.exposed.operation, command]))
+    assert.deepStrictEqual(
+      plan.get('notes.add')?.fields.map(field => field.flag),
+      ['text', 'json-value'],
+    )
+    assert.strictEqual(plan.get('notes.get')?.positional?.flag, 'id')
+    assert.deepStrictEqual(plan.get('notes.get')?.idLists, { id: 'notes.list' })
+    // `noteId` → `notes.list`; `threadId` would complete from `threads.list`, which is not exposed here.
+    assert.deepStrictEqual(plan.get('notes.tag')?.idLists, { 'note-id': 'notes.list' })
+    assert.isTrue(plan.get('notes.remove')?.destructive)
+    assert.strictEqual(plan.get('notes.remove')?.confirmKey, 'confirm')
+    assert.notInclude(plan.get('notes.remove')?.fields.map(field => field.flag) ?? [], 'confirm')
+    assert.isFalse(plan.get('notes.remove')?.previewFirst)
+  })
+
+  it('an optional opt-in (hosting.export) is still filled by --yes, and the command previews first', () => {
+    const [command] = exposedPlan.commands({
+      operations: [
+        exposed('hosting.export', {
+          type: 'object',
+          properties: { resource: { type: 'string' }, confirm: { type: 'boolean', enum: [true] } },
+          required: ['resource'],
+        }),
+      ],
+    })
+    assert.strictEqual(command?.confirmKey, 'confirm')
+    assert.isTrue(command?.previewFirst)
+    assert.isTrue(command?.destructive)
+    assert.deepStrictEqual(
+      command?.fields.map(field => field.flag),
+      ['resource'],
+    )
+  })
+
+  it('the parsed tree holds every generated command next to the hand-written ones, and the table rows agree', () => {
+    const plan = exposedPlan.commands({ operations: [...operations, exposed('tools.search', { type: 'object', properties: { query: { type: 'string' } } })] })
+    const cli = cliTree.make({ commands: plan })
+    for (const command of plan) {
+      const spec = Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', ...command.path]))
+      assert.isDefined(spec, `mao ${command.path.join(' ')} parses`)
+    }
+    // `tools` is a hand-written leaf: the generated `tools search` became its subcommand, and `mao tools` still runs.
+    const tools = Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', 'tools']))
+    assert.deepStrictEqual(
+      tools?.subcommands.map(sub => sub.name),
+      ['search'],
+    )
+    assert.deepStrictEqual(
+      exposedPlan.entries(plan).map(entry => entry.path),
+      plan.map(command => command.path.join(' ')),
+    )
+  })
+
+  it('only help, completion and paths the hand-written tree does not know need a current manifest', () => {
+    assert.isTrue(needsCurrent(['--help']))
+    assert.isTrue(needsCurrent(['__complete', '--', 'notes', '']))
+    assert.isTrue(needsCurrent(['__complete', '--', '']))
+    assert.isTrue(needsCurrent(['__complete', '--', 'notes', 'get', '']))
+    // Completing a hand-written command's arguments or flags lists nothing generated: no boot.
+    assert.isFalse(needsCurrent(['__complete', '--', 'threads', 'show', '']))
+    assert.isFalse(needsCurrent(['__complete', '--', '-p', '--resume', 'ab']))
+    assert.isTrue(needsCurrent(['notes', 'add', '--text', 'x']))
+    assert.isTrue(needsCurrent(['--json', 'triggers', 'create']))
+    assert.isFalse(needsCurrent(['threads', 'show', '--json']))
+    assert.isFalse(needsCurrent(['status']))
+    assert.isFalse(needsCurrent(['-p', 'hello']))
+    assert.isFalse(needsCurrent(['fix the failing test']))
+    assert.isFalse(needsCurrent([]))
+  })
+
+  it('the exposure names the command: path, unlisted aliases, renamed flags with aliases, ordered and variadic arguments', () => {
+    const named = exposed(
+      'reviews.get',
+      {
+        type: 'object',
+        properties: {
+          reviewId: { type: 'string' },
+          includeRevoked: { type: 'boolean' },
+          message: { type: 'string' },
+          paths: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['reviewId'],
+      },
+      {
+        cli: {
+          path: ['review', 'show'],
+          aliases: [
+            ['reviews', 'get'],
+            ['threads', 'tail'],
+          ],
+          flags: { includeRevoked: 'all', message: { name: 'message', aliases: ['m'] } },
+          positional: [{ field: 'reviewId', env: 'MAO_REVIEW_ID' }, 'paths', 'missing'],
+        },
+      },
+    )
+    const [command] = exposedPlan.commands({ operations: [named] })
+    assert.deepStrictEqual(command?.path, ['review', 'show'])
+    // An alias that a hand-written command holds is dropped: the hand-written command keeps it.
+    assert.deepStrictEqual(command?.aliases, [['reviews', 'get']])
+    assert.deepStrictEqual(
+      command?.fields.map(field => field.flag),
+      ['review-id', 'all', 'message', 'paths'],
+    )
+    assert.deepStrictEqual(command?.flagAliases, { message: ['m'] })
+    // Unknown fields are skipped; the array field takes every remaining argument.
+    assert.deepStrictEqual(
+      command?.positionals.map(each => [each.field.flag, each.env, each.variadic]),
+      [
+        ['review-id', 'MAO_REVIEW_ID', false],
+        ['paths', undefined, true],
+      ],
+    )
+    const cli = cliTree.make({ commands: command === undefined ? [] : [command] })
+    const shown = Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', 'review', 'show']))
+    assert.deepStrictEqual(shown?.flags.find(flag => flag.name === 'message')?.aliases, ['m'])
+    // The alias parses to the same command, and stays out of help and completion.
+    const group = Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', 'reviews']))
+    assert.isDefined(Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', 'reviews', 'get'])))
+    assert.isTrue(group?.subcommands.find(sub => sub.name === 'get')?.unlisted)
+    // A one-word path is a top-level command (`mao ps` for processes.list).
+    const [top] = exposedPlan.commands({ operations: [exposed('processes.list', { type: 'object', properties: {} }, { cli: { path: ['plist'] } })] })
+    assert.deepStrictEqual(top?.path, ['plist'])
+  })
+})
+
+describe('positional arguments follow the input schema', () => {
+  const watch = exposed(
+    'pr-steward.watch',
+    {
+      type: 'object',
+      properties: { repo: { type: 'string' }, number: { type: 'integer' }, ratio: { type: 'number' }, ids: { type: 'array', items: { type: 'integer' } } },
+      required: ['repo', 'number'],
+    },
+    { cli: { path: ['pr-steward', 'watch'], positional: ['repo', 'number', 'ratio', 'ids'] } },
+  )
+  const [command] = exposedPlan.commands({ operations: [watch] })
+  const inputOf = (positionals: ReadonlyArray<string | ReadonlyArray<string> | undefined>) =>
+    command === undefined
+      ? Effect.die('no command')
+      : generatedInput({ command, values: command.fields.map(() => undefined), positionals, input: undefined }).pipe(Effect.provide(Stdio.layerTest({})))
+
+  it.effect('integer and number arguments become numbers; a variadic integer list too', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* inputOf(['acme/app', '42', '0.5', ['1', '2']]), { repo: 'acme/app', number: 42, ratio: 0.5, ids: [1, 2] })
+    }),
+  )
+
+  it.effect('a non-number is refused before any call, naming the argument', () =>
+    Effect.gen(function* () {
+      for (const [positionals, expected] of [
+        [['acme/app', 'twelve'], '<number> must be a whole number, not "twelve"'],
+        [['acme/app', '1.5'], '<number> must be a whole number, not "1.5"'],
+        [['acme/app', '1', 'lots'], '<ratio> must be a number, not "lots"'],
+      ] as const) {
+        const refused = yield* Effect.flip(inputOf(positionals))
+        assert.strictEqual(refused.message, expected)
+        assert.strictEqual(refused.code, 'invalid_value')
+      }
+    }),
+  )
+})
+
+/** A third-party plugin the CLI has never heard of: four operations, all exposed with `exposeTools`. */
+const notesFiles = {
+  'maocode.plugin.json': JSON.stringify({
+    id: 'notes',
+    name: 'Notes',
+    description: 'Keeps notes.',
+    version: '1.0.0',
+    entry: 'src/notes.ts',
+    capabilities: { operations: ['notes.*'] },
+  }),
+  'src/notes.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { Effect, Schema } from 'effect'
+const Note = Schema.Struct({ id: Schema.String, text: Schema.String, tags: Schema.Array(Schema.String), priority: Schema.Literals(['low', 'high']) })
+const add = defineOperation({
+  id: 'notes.add',
+  kind: 'mutation',
+  description: 'Adds a note. Runs only when the user asked.',
+  input: Schema.Struct({
+    text: Schema.String.annotate({ description: 'What to remember.' }),
+    tags: Schema.optionalKey(Schema.Array(Schema.String)),
+    priority: Schema.optionalKey(Schema.Literals(['low', 'high'])),
+    due: Schema.optionalKey(Schema.Struct({ day: Schema.Int, month: Schema.Int })),
+  }),
+  output: Note,
+})
+const list = defineOperation({ id: 'notes.list', kind: 'query', description: 'Every note.', input: Schema.Struct({}), output: Schema.Struct({ notes: Schema.Array(Note) }) })
+const get = defineOperation({ id: 'notes.get', kind: 'query', description: 'One note.', input: Schema.Struct({ id: Schema.String }), output: Note })
+const remove = defineOperation({
+  id: 'notes.remove',
+  kind: 'mutation',
+  description: 'Deletes a note for good. Requires confirm: true.',
+  input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
+  output: Schema.Struct({ removed: Schema.String, confirmed: Schema.Boolean }),
+})
+const stored = [
+  { id: 'n1', text: 'first', tags: [], priority: 'low' as const },
+  { id: 'n2', text: 'second', tags: ['x'], priority: 'high' as const },
+]
+export default definePlugin({
+  id: 'notes',
+  version: '1.0.0',
+  operations: [add, list, get, remove],
+  setup: Effect.succeed([
+    contribute(add).impl({ name: 'notes', run: input => Effect.succeed({ id: 'n3', text: input.text, tags: input.tags ?? [], priority: input.priority ?? 'low' }) }),
+    contribute(list).impl({ name: 'notes', run: () => Effect.succeed({ notes: stored }) }),
+    contribute(get).impl({ name: 'notes', run: input => Effect.succeed(stored.find(note => note.id === input.id) ?? { id: input.id, text: '?', tags: [], priority: 'low' as const }) }),
+    contribute(remove).impl({ name: 'notes', run: input => Effect.succeed({ removed: input.id, confirmed: input.confirm }) }),
+    exposeTools({
+      name: 'notes',
+      entries: [
+        { _tag: 'Tool', operation: 'notes.add' },
+        // \`mao ps\` is built in: a plugin's alias outside its own group is dropped and reported.
+        { _tag: 'Tool', operation: 'notes.list', cli: { aliases: [['ps']] } },
+        { _tag: 'Tool', operation: 'notes.get' },
+        { _tag: 'Tool', operation: 'notes.remove', destructive: true },
+      ],
+    }),
+  ]),
+})
+`,
+}
+
+const Envelope = Schema.fromJsonString(Schema.Struct({ ok: Schema.Literal(false), error: Schema.Struct({ code: Schema.String, hint: Schema.String }) }))
+
+describe('a third-party plugin appears in mao with no CLI edit', () => {
+  it.live(
+    'install → generated help, flags, positional id, --json, missing flag, destructive --yes, completion, and gone after disable',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // Inside the package, so the installed plugin resolves @maocode/kernel, @maocode/mcp and effect from its node_modules.
+        const root = path.join(import.meta.dirname, '..', '.runtime', `generated-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+        const home = path.join(root, 'home')
+        const project = path.join(root, 'project')
+        const source = path.join(root, 'notes')
+        for (const [name, text] of Object.entries(notesFiles)) {
+          yield* fs.makeDirectory(path.dirname(path.join(source, name)), { recursive: true })
+          yield* fs.writeFileString(path.join(source, name), text)
+        }
+        yield* fs.makeDirectory(project, { recursive: true })
+        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args })
+        const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
+          recordOutput({
+            name,
+            command: `mao ${args.map(arg => (/[\s"]/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
+            text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,
+            replace: [[root, '<tmp>']],
+          })
+        const cacheDirectory = path.join(home, 'cache', 'cli-commands')
+
+        // A hand-written command never needs the generated table: no boot to rebuild it, so no manifest is written.
+        const listed = yield* mao('status', '--json')
+        assert.isTrue(listed.success, listed.output)
+        assert.isFalse(yield* fs.exists(cacheDirectory))
+
+        const installed = yield* mao('plugins', 'install', source)
+        assert.isTrue(installed.success, installed.output)
+
+        const help = yield* mao('--help')
+        assert.isTrue(help.success, help.output)
+        assert.match(help.stdout, /GENERATED \(exposed operations\):[\s\S]*\bnotes\b/u)
+        assert.lengthOf(yield* fs.readDirectory(cacheDirectory), 1)
+
+        const groupHelpArgs = ['notes', 'add', '--help']
+        const groupHelp = yield* mao(...groupHelpArgs)
+        assert.include(groupHelp.stdout, '--text string')
+        assert.include(groupHelp.stdout, '(required) What to remember.')
+        assert.include(groupHelp.stdout, '--tags string')
+        assert.include(groupHelp.stdout, '(choices: low, high)')
+        assert.include(groupHelp.stdout, '--due.day integer')
+        assert.include(groupHelp.stdout, "--json: the operation's encoded output (`mao ops describe notes.add` has its schema)")
+        yield* record('generated-help', groupHelpArgs, groupHelp)
+
+        const addArgs = ['notes', 'add', '--text', 'buy milk', '--tags', 'home', '--tags', 'today', '--priority', 'high', '--due.day', '3', '--due.month', '12']
+        const added = yield* mao(...addArgs)
+        assert.isTrue(added.success, added.output)
+        yield* record('generated-command', addArgs, added)
+        const addedJson = yield* mao(...addArgs, '--json')
+        assert.deepStrictEqual(JSON.parse(addedJson.stdout), { id: 'n3', text: 'buy milk', tags: ['home', 'today'], priority: 'high' })
+        // --input carries the whole object; a flag set on top of it wins.
+        const merged = yield* runCliIn({
+          home,
+          project,
+          args: ['notes', 'add', '--input', '-', '--priority', 'low', '--json'],
+          stdin: '{"text":"from stdin","priority":"high"}',
+        })
+        assert.deepStrictEqual(JSON.parse(merged.stdout), { id: 'n3', text: 'from stdin', tags: [], priority: 'low' })
+
+        const got = yield* mao('notes', 'get', 'n2', '--json')
+        assert.strictEqual(JSON.parse(got.stdout).text, 'second')
+        // The REPL runs a generated command as a slash command, and lists it in /help.
+        const repl = yield* runCliIn({ home, project, args: ['repl'], lines: ['/help', '/notes get n2', '/exit'] })
+        assert.isTrue(repl.success, repl.output)
+        assert.include(repl.stdout, '/notes get')
+        assert.include(repl.stdout, '"text": "second"')
+
+        const missing = yield* runMainIn({ home, project, args: ['notes', 'add', '--json'] })
+        assert.strictEqual(missing.exitCode, 2)
+        const envelope = Schema.decodeUnknownSync(Envelope)(missing.stderr.trim())
+        assert.strictEqual(envelope.error.code, 'missing_required')
+        assert.include(envelope.error.hint, '--text')
+
+        const refused = yield* runMainIn({ home, project, args: ['notes', 'remove', 'n1'] })
+        assert.strictEqual(refused.exitCode, 1)
+        assert.match(refused.stderr, /needs a confirmation/u)
+        assert.match(refused.stderr, /--yes/u)
+        yield* recordOutput({
+          name: 'generated-destructive',
+          command: 'mao notes remove n1',
+          text: `${refused.output}[exit ${refused.exitCode}]\n`,
+          replace: [[root, '<tmp>']],
+        })
+        const removed = yield* mao('notes', 'remove', 'n1', '--yes', '--json')
+        assert.deepStrictEqual(JSON.parse(removed.stdout), { removed: 'n1', confirmed: true })
+
+        const verbs = yield* mao('__complete', '--', 'notes', '')
+        assert.deepStrictEqual(verbs.stdout.trim().split('\n'), ['add', 'get', 'list', 'remove'])
+        const priorities = yield* mao('__complete', '--', 'notes', 'add', '--priority', '')
+        assert.deepStrictEqual(priorities.stdout.trim().split('\n'), ['low', 'high'])
+        const ids = yield* mao('__complete', '--', 'notes', 'get', '')
+        assert.deepStrictEqual(ids.stdout.trim().split('\n'), ['n1', 'n2'])
+
+        const exposedReport = yield* mao('ops', 'exposed', '--json')
+        const report = Schema.decodeUnknownSync(
+          Schema.fromJsonString(
+            Schema.Struct({
+              fresh: Schema.Boolean,
+              commands: Schema.Array(Schema.Struct({ path: Schema.String })),
+              overridden: Schema.Array(Schema.Struct({ operation: Schema.String, by: Schema.NullOr(Schema.String) })),
+              dropped: Schema.Array(
+                Schema.Struct({ operation: Schema.String, path: Schema.String, alias: Schema.Boolean, plugin: Schema.NullOr(Schema.String) }),
+              ),
+            }),
+          ),
+        )(exposedReport.stdout)
+        assert.isTrue(report.fresh)
+        assert.include(
+          report.commands.map(command => command.path),
+          'notes add',
+        )
+        assert.deepInclude(report.overridden, { operation: 'wake.me', by: 'wake' })
+        // The clash policy's drops are reported, with the plugin, here and in `mao plugins info`.
+        assert.deepStrictEqual(report.dropped, [{ operation: 'notes.list', path: 'ps', alias: true, plugin: 'notes' }])
+        const info = yield* mao('plugins', 'info', 'notes')
+        assert.include(
+          info.stdout,
+          "! mao ps (notes.list, alias) dropped: a plugin's commands stay under its own group `mao notes`; run it with mao notes list",
+        )
+        // Every exposed operation is a command: generated, or overridden by a hand-written one that names it.
+        for (const each of report.overridden) {
+          const entry = commandTable.find(candidate => candidate.path === each.by)
+          assert.isDefined(entry, `${each.operation} has a command`)
+          const named = entry?.target.kind === 'operations' && entry.target.operations.includes(each.operation)
+          assert.isTrue(named || (entry?.replaces ?? []).includes(each.operation), `mao ${each.by} overrides ${each.operation} and names it`)
+        }
+
+        // Disabling the plugin changes config.json: the manifest is stale, the next --help rebuilds it without `notes`.
+        const disabled = yield* mao('plugins', 'disable', 'notes')
+        assert.isTrue(disabled.success, disabled.output)
+        const after = yield* mao('--help')
+        assert.notMatch(after.stdout, /^\s+notes\s/mu)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Each command boots the full runtime with the plugin host importing the plugin from disk (about twenty boots).
+    120_000,
+  )
+})

@@ -1,0 +1,140 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+/**
+ * Questions an agent asks the user, with choices and an optional HTML preview; the asking call waits for the answer.
+ * Ported from DSH's ask-user tool (`@dshfiles/tool-ask-user` 0.1.0 and `@dshfiles/user-questions` 0.1.0, MIT,
+ * astahmer/dshfiles): the input shape (question, options with descriptions, multi-select, a custom answer, a sandboxed
+ * HTML preview) and the skip semantics. The asking call is an agent's tool, so questions live with the agent loop; the inbox shows each one as a row.
+ */
+
+export const maxOptions = 12
+export const maxPreviewChars = 200_000
+
+export const QuestionOption = Schema.Struct({
+  label: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(120)),
+  description: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(500))),
+})
+export type QuestionOption = typeof QuestionOption.Type
+
+export const QuestionStatus = Schema.Literals(['pending', 'answered', 'skipped', 'expired'])
+export type QuestionStatus = typeof QuestionStatus.Type
+
+export const Answer = Schema.Struct({
+  /** Labels of the chosen options; empty with no `custom` means the user skipped the question. */
+  selected: Schema.Array(Schema.String),
+  custom: Schema.NullOr(Schema.String),
+  by: Schema.String,
+  at: Schema.Int,
+})
+export type Answer = typeof Answer.Type
+
+export const Question = Schema.Struct({
+  id: Schema.String,
+  /** Who asked (an agent's participant id) and on behalf of whom: the person whose inbox shows it. */
+  askedBy: Schema.String,
+  recipient: Schema.String,
+  threadId: Schema.NullOr(Schema.String),
+  question: Schema.String,
+  options: Schema.Array(QuestionOption),
+  multiSelect: Schema.Boolean,
+  allowCustom: Schema.Boolean,
+  /** Self-contained HTML the UI shows in a sandboxed frame (no network, no access to the page); null without one. */
+  preview: Schema.NullOr(Schema.String),
+  status: QuestionStatus,
+  answer: Schema.NullOr(Answer),
+  createdAt: Schema.Int,
+  expiresAt: Schema.Int,
+})
+export type Question = typeof Question.Type
+
+export class QuestionNotFound extends Schema.TaggedError<QuestionNotFound>()('QuestionNotFound', { message: Schema.String, hint: Schema.String }) {}
+
+export class QuestionRefused extends Schema.TaggedError<QuestionRefused>()('QuestionRefused', { message: Schema.String, hint: Schema.String }) {}
+
+export class QuestionStorageFailure extends Schema.TaggedError<QuestionStorageFailure>()('QuestionStorageFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const QuestionError = Schema.Union([QuestionNotFound, QuestionRefused, QuestionStorageFailure])
+
+export const AskOutcome = Schema.Struct({
+  questionId: Schema.String,
+  status: QuestionStatus,
+  selected: Schema.Array(Schema.String),
+  custom: Schema.NullOr(Schema.String),
+  /** What to do next, in words the model can act on. */
+  note: Schema.String,
+})
+export type AskOutcome = typeof AskOutcome.Type
+
+export const questionsAsk = defineOperation({
+  id: 'questions.ask',
+  kind: 'mutation',
+  description:
+    'Ask the user a question and wait for the answer: brief and self-contained, with `options` to pick from (put a recommended one first and say so), `multiSelect` for several, and `allowCustom` (default true) for a typed answer. `preview` is optional self-contained HTML (a mockup, a chart, a table) shown in a sandboxed frame with no network. Use it only for information or a decision inspection cannot settle; keep working on what the answer does not block. An empty answer means the user skipped it: continue without it and do not ask again. Runs only when the work needs the user’s decision.',
+  input: Schema.Struct({
+    question: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(4_000)),
+    options: Schema.optionalKey(Schema.Array(QuestionOption).check(Schema.isMaxLength(maxOptions))),
+    multiSelect: Schema.optionalKey(Schema.Boolean),
+    allowCustom: Schema.optionalKey(Schema.Boolean),
+    preview: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(maxPreviewChars))),
+    threadId: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
+    timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 7 * 24 * 3_600 }))).annotate({
+      description: 'How long to wait; default from config (30 minutes). An unanswered question expires.',
+    }),
+  }),
+  output: AskOutcome,
+  error: QuestionError,
+})
+
+export const questionsAnswer = defineOperation({
+  id: 'questions.answer',
+  kind: 'mutation',
+  description:
+    'Answer a pending question: `selected` option labels and/or a `custom` text; neither skips it. The waiting agent continues with the answer. Only a person answers. Runs only when the user answers.',
+  input: Schema.Struct({
+    id: Schema.NonEmptyString,
+    selected: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(maxOptions))),
+    custom: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(4_000))),
+  }),
+  output: Question,
+  error: QuestionError,
+})
+
+export const questionsGet = defineOperation({
+  id: 'questions.get',
+  kind: 'query',
+  description:
+    'One question with its choices, preview and answer: by `id`, or the question a `questions.ask` tool call of a thread asked (`threadId` + `callId`, as the timeline card asks). Read-only.',
+  input: Schema.Struct({ id: Schema.optionalKey(Schema.String), threadId: Schema.optionalKey(Schema.String), callId: Schema.optionalKey(Schema.String) }),
+  output: Question,
+  error: QuestionError,
+})
+
+export const questionsList = defineOperation({
+  id: 'questions.list',
+  kind: 'query',
+  description: 'Questions asked of the caller, newest first; `status: "pending"` (default) lists what still waits for an answer. Read-only.',
+  input: Schema.Struct({
+    status: Schema.optionalKey(Schema.Literals(['pending', 'all'])),
+    threadId: Schema.optionalKey(Schema.String),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+  }),
+  output: Schema.Array(Question),
+  error: QuestionError,
+})
+
+export const questionOperations = [questionsAsk, questionsAnswer, questionsGet, questionsList] as const
+
+/** `plugins.builtin.agent-loop.config.questions`. */
+export const QuestionsOptions = Schema.Struct({
+  /** Off: no question tools. Default on: asking is how an agent gets a decision instead of guessing. */
+  enabled: Schema.optionalKey(Schema.Boolean),
+  /** How long a question waits when the call names no timeout. Default 1800 s. */
+  defaultTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 7 * 24 * 3_600 }))),
+  /** How often a waiting call looks for an answer given in another process. Default 1000 ms. */
+  pollMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 60_000 }))),
+})
+export type QuestionsOptions = typeof QuestionsOptions.Type

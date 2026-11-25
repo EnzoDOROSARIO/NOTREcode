@@ -1,0 +1,193 @@
+import { Host } from '@maocode/host'
+import { Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { type CreateInput, type CreateResult, PluginOperationFailed } from './contracts.ts'
+
+/**
+ * `plugins.create`: a plugin scaffold an agent (or a person) can test and activate in one call. The template is the
+ * smallest complete maocode plugin: a manifest, a contract (`defineOperation`), an implementation kept apart from the
+ * wiring so it can be tested alone, the plugin, a test that calls the operation through a real kernel, and a README.
+ */
+
+const camel = (text: string) => text.replaceAll(/-([a-z0-9])/g, (_, letter: string) => letter.toUpperCase())
+const title = (id: string) =>
+  id
+    .split('-')
+    .map(word => `${word.slice(0, 1).toUpperCase()}${word.slice(1)}`)
+    .join(' ')
+
+/** The files of a new plugin, relative to its directory. */
+const templateFiles = (options: { readonly id: string; readonly operation: string; readonly description: string }) => {
+  const name = camel(options.operation.split('.').slice(1).join('-')) || 'hello'
+  const constant = `${camel(options.id)}${name.slice(0, 1).toUpperCase()}${name.slice(1)}`
+  return {
+    'maocode.plugin.json': `${JSON.stringify(
+      {
+        id: options.id,
+        name: title(options.id),
+        description: options.description,
+        version: '0.1.0',
+        entry: 'src/plugin.ts',
+        capabilities: { operations: [options.operation], permissions: [] },
+      },
+      null,
+      2,
+    )}\n`,
+    'package.json': `${JSON.stringify({ name: `maocode-plugin-${options.id}`, version: '0.1.0', private: true, type: 'module', description: options.description }, null, 2)}\n`,
+    'src/contract.ts': `import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+export const ${constant} = defineOperation({
+  id: '${options.operation}',
+  kind: 'query',
+  description: 'Greets someone by name. Replace it with what ${options.id} does.',
+  input: Schema.Struct({ name: Schema.NonEmptyString }),
+  output: Schema.Struct({ greeting: Schema.String }),
+})
+`,
+    'src/impl.ts': `import { Effect } from 'effect'
+import type { ${constant} } from './contract.ts'
+
+/** The behavior, kept apart from the wiring so it can change without touching the plugin. */
+export const ${name} = (input: typeof ${constant}.input.Type) => Effect.succeed({ greeting: \`Hello, \${input.name}!\` })
+`,
+    'src/plugin.ts': `import { contribute, definePlugin } from '@maocode/kernel'
+import { Effect } from 'effect'
+import { ${constant} } from './contract.ts'
+import { ${name} } from './impl.ts'
+
+export default definePlugin({
+  id: '${options.id}',
+  version: '0.1.0',
+  operations: [${constant}],
+  setup: Effect.succeed([contribute(${constant}).impl({ name: '${options.id}', run: ${name} })]),
+})
+`,
+    [`test/${options.id}.test.ts`]: `import { assert, describe, it } from '@effect/vitest'
+import { Kernel, layer } from '@maocode/kernel'
+import { Effect } from 'effect'
+import { ${constant} } from '../src/contract.ts'
+import plugin from '../src/plugin.ts'
+
+describe('${options.id}', () => {
+  it.effect('${options.operation} answers through the kernel', () =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      assert.deepStrictEqual(yield* kernel.invoke(${constant}, { name: 'Ada' }), { greeting: 'Hello, Ada!' })
+    }).pipe(Effect.provide(layer([plugin]))),
+  )
+})
+`,
+    'README.md': `# ${title(options.id)}
+
+${options.description}
+
+Scaffolded by \`plugins.create\`. Operations: \`${options.operation}\` (\`src/contract.ts\`, implemented in \`src/impl.ts\`, wired in \`src/plugin.ts\`).
+
+1. Test: \`vitest run --root .\` (the scaffold linked \`node_modules\` to the maocode it was created with).
+2. Activate: \`mao plugins install <this directory>\` (isolated with what the manifest declares; add \`--grant trusted\` to run it in-process); after an edit, \`mao plugins update ${options.id}\`.
+3. Try it: \`mao ops run ${options.operation} '{"name":"Ada"}'\`.
+`,
+  }
+}
+
+/** Packages the scaffold imports, linked from the maocode that created it so its test and plugin resolve them anywhere. */
+const linkedPackages = ['effect', '@maocode/kernel', 'vitest', '@effect/vitest']
+
+const packageDirectory = (name: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const resolved = yield* Effect.try(() => import.meta.resolve(`${name}/package.json`)).pipe(
+      Effect.catch(() => Effect.try(() => import.meta.resolve(name))),
+      Effect.option,
+    )
+    if (Option.isNone(resolved)) return Option.none<string>()
+    let directory = path.dirname(yield* path.fromFileUrl(new URL(resolved.value)).pipe(Effect.orDie))
+    // `effect` resolves to a file under dist/: walk up to the directory that holds its package.json.
+    while (!(yield* fs.exists(path.join(directory, 'package.json')).pipe(Effect.orElseSucceed(() => false)))) {
+      const parent = path.dirname(directory)
+      if (parent === directory) return Option.none<string>()
+      directory = parent
+    }
+    return Option.some(directory)
+  })
+
+const failed = (message: string, hint: string) => new PluginOperationFailed({ message, hint })
+
+const outputTail = 4000
+
+/** Runs the scaffold's tests with the vitest this maocode resolves, on the runtime running maocode. Bounded by `timeout`. */
+const runTests = (options: { readonly directory: string; readonly timeout: Duration.Input }) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const path = yield* Path.Path
+    const host = yield* Host
+    const vitest = yield* packageDirectory('vitest')
+    if (Option.isNone(vitest)) return Option.none<CreateResult['tests']>()
+    const args = [path.join(vitest.value, 'vitest.mjs'), 'run', '--root', options.directory, '--reporter', 'dot']
+    const run = Effect.scoped(
+      Effect.gen(function* () {
+        const child = yield* spawner.spawn(
+          ChildProcess.make(host.execPath, args, { cwd: options.directory, extendEnv: true, env: { CI: '1', NO_COLOR: '1' }, stdin: 'ignore' }),
+        )
+        const [stdout, stderr, exitCode] = yield* Effect.all(
+          [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
+          { concurrency: 'unbounded' },
+        )
+        return { exitCode: Number(exitCode), output: `${stdout}${stderr}` }
+      }),
+    )
+    const result = yield* run.pipe(
+      Effect.timeoutOption(options.timeout),
+      Effect.map(Option.getOrElse(() => ({ exitCode: -1, output: `timed out after ${Duration.format(Duration.fromInputUnsafe(options.timeout))}` }))),
+      Effect.catch(error => Effect.succeed({ exitCode: -1, output: String(error) })),
+      Effect.withSpan('plugin scaffold test', { attributes: { directory: options.directory } }),
+    )
+    return Option.some({
+      passed: result.exitCode === 0,
+      exitCode: result.exitCode,
+      command: [host.execPath, ...args],
+      output: result.output.length > outputTail ? `…${result.output.slice(-outputTail)}` : result.output,
+    })
+  })
+
+/** Writes the scaffold, links its dependencies and runs its tests. Activation is the caller's (`plugins.install`). */
+export const scaffold = Effect.fn('plugin scaffold')(function* (options: {
+  readonly input: CreateInput
+  readonly directory: string
+  readonly testTimeout: Duration.Input
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const input = options.input
+  const directory = path.resolve(options.directory)
+  const io = (error: { readonly message: string }) =>
+    failed(`could not write the scaffold: ${error.message}`, `Check that ${directory} is writable, then retry.`)
+  const existing = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []))
+  if (existing.length > 0)
+    return yield* failed(
+      `${directory} already exists and is not empty`,
+      `Pick another id or pass an empty \`directory\`; to reload an existing plugin after editing it, run \`mao plugins update ${input.id}\`.`,
+    )
+  const operation = input.operation ?? `${input.id}.hello`
+  const files = templateFiles({ id: input.id, operation, description: input.description ?? `What ${input.id} does.` })
+  for (const [relative, content] of Object.entries(files)) {
+    const target = path.join(directory, relative)
+    yield* fs.makeDirectory(path.dirname(target), { recursive: true }).pipe(Effect.mapError(io))
+    yield* fs.writeFileString(target, content).pipe(Effect.mapError(io))
+  }
+  const resolved = yield* Effect.forEach(linkedPackages, name => Effect.map(packageDirectory(name), target => ({ name, target })))
+  const links = resolved.flatMap(each => (Option.isSome(each.target) ? [{ name: each.name, target: each.target.value }] : []))
+  yield* Effect.forEach(
+    links,
+    each => {
+      const link = path.join(directory, 'node_modules', ...each.name.split('/'))
+      return fs.makeDirectory(path.dirname(link), { recursive: true }).pipe(Effect.andThen(fs.symlink(each.target, link)), Effect.mapError(io))
+    },
+    { discard: true },
+  )
+  const tests = input.test === false ? Option.none<CreateResult['tests']>() : yield* runTests({ directory, timeout: options.testTimeout })
+  yield* Effect.annotateCurrentSpan({ id: input.id, files: Object.keys(files).length, links: links.length })
+  return { directory, operation, files: Object.keys(files).map(relative => path.join(directory, relative)), links, tests: Option.getOrNull(tests) }
+})

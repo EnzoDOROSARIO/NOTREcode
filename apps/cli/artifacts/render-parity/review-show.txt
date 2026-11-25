@@ -1,0 +1,11 @@
+$ mao review show <id>-r1
+review <id>-r1  pending  (human, round 1)
+run <id>  thread <id>  agent default
+
+Added greeting.txt.
+
+changes (tool-calls): 1 files
+modified	greeting.txt	+0 -0
+
+next: mao review accept <id>-r1 [--integrate] | mao review changes <id>-r1 --text … | mao review reject <id>-r1
+

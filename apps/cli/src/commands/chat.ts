@@ -2,6 +2,7 @@ import { threadsCreate, threadsGet } from '@maocode/threads/contracts'
 import { workspacesGet } from '@maocode/workspace-jj/contracts'
 import { Effect } from 'effect'
 import { cliErrors } from '../errors.ts'
+import { expandMentions } from '../mentions.ts'
 import { Output, render } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { turns } from '../turn.ts'
@@ -17,6 +18,8 @@ export interface ChatOptions {
   readonly yes: boolean
   /** `--workspace`: create the thread's JJ workspace when the thread is created. */
   readonly workspace: boolean
+  /** `--attach`: files sent with the message; images reach vision models and the artifact store keeps them. */
+  readonly attach: ReadonlyArray<string>
 }
 
 export const titleOf = (message: string) => {
@@ -39,6 +42,20 @@ export const runChat = (options: ChatOptions) => {
     ({ kernel, project }) =>
       Effect.gen(function* () {
         const out = yield* Output
+        // Read before anything is created, so a bad path leaves no empty thread behind.
+        const expanded = yield* expandMentions({ text: options.message, project, attach: options.attach })
+        if (expanded.missing.length > 0)
+          return yield* cliErrors.failure(
+            `--attach names no readable file: ${expanded.missing.join(', ')}`,
+            'Check the path (relative to the project) and retry; nothing was posted.',
+            'invalid_value',
+          )
+        if (expanded.skipped.length > 0 && options.attach.length > 0)
+          return yield* cliErrors.failure(
+            `too large to attach: ${expanded.skipped.join(', ')}`,
+            'Attach a file under 20 MiB, or mention its path in the message so the agent reads it with a tool.',
+            'invalid_value',
+          )
         const threadId =
           options.thread === 'new'
             ? (yield* kernel.invoke(threadsCreate, { title: titleOf(options.message), project }).pipe(Effect.mapError(cliErrors.renderError))).id
@@ -58,11 +75,12 @@ export const runChat = (options: ChatOptions) => {
           yield* out.status(`workspace ${workspace.path}`)
         }
 
+        if (expanded.attached.length > 0) yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
         const transcript = turns.transcript()
         const outcome = yield* turns.run({
           kernel,
           threadId,
-          start: { _tag: 'message', parts: [{ _tag: 'Text', text: options.message }] },
+          start: { _tag: 'message', parts: expanded.parts, attachments: expanded.attachments },
           agent: options.agent,
           model: options.model,
           decide: turnRender.oneShotDecide({ yes: options.yes, interactive: true }),
@@ -70,6 +88,11 @@ export const runChat = (options: ChatOptions) => {
         })
         const run = outcome.run
         yield* out.status(`run ${run.runId}: ${run.state}${run.reason === null ? '' : ` — ${run.reason}`}`)
+        // `runs.pause` records no reason, and a budget at its pause threshold is the usual cause.
+        if (run.state === 'paused')
+          yield* out.status(
+            `held: \`mao budgets status\` shows a budget that paused it; \`mao runs resume ${run.runId}\` continues it once the hold is lifted.`,
+          )
         if (run.state === 'failed')
           return yield* cliErrors.failure(
             `the turn failed: ${run.reason ?? 'no reason recorded'}`,

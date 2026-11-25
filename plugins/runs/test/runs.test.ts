@@ -425,7 +425,13 @@ describe.concurrent('runs operations', () => {
             const live = yield* Effect.forkChild(Stream.runCollect(session.kernel.stream(runsWatch, { runId: 'run-1' }).pipe(Stream.take(7))))
             yield* session.kernel.invoke(runsStart, lines(file, 'A', 'B'))
             const events = yield* Fiber.join(live)
-            const describe = events.map(entry => (entry.event._tag === 'Lifecycle' ? entry.event.state : `${entry.event.name}:${entry.event.status}`))
+            const describe = events.map(entry =>
+              entry.event._tag === 'Lifecycle'
+                ? entry.event.state
+                : entry.event._tag === 'Activity'
+                  ? `${entry.event.name}:${entry.event.status}`
+                  : entry.event.state,
+            )
             assert.deepStrictEqual(describe, ['queued', 'running', 'line:A:started', 'line:A:committed', 'line:B:started', 'line:B:committed', 'completed'])
             const cursor = events[3]?.cursor ?? 0
             const rest = yield* Stream.runCollect(session.kernel.stream(runsWatch, { runId: 'run-1', after: cursor }).pipe(Stream.take(3)))

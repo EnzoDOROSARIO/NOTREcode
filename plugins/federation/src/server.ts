@@ -1,22 +1,24 @@
 import { CurrentInvocation, type Invocation, type KernelShape, OperationDenied, WireError, InvalidInput } from '@maocode/kernel'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { makeNodeHttpServer } from '@maocode/transport'
+import { makeNodeHttpServer, type ProtocolRange } from '@maocode/transport'
 import {
   type FederatedParticipant,
   type SignedHostRecord,
-  FederatedOperations,
   FederatedRequest,
-  ResourceId,
   hostingImport,
+  peersAuthorize,
+  peersRedact,
   resourcesResolve,
   revocationsAccept,
 } from './contracts.ts'
+import { ResourceIds } from './resources.ts'
 import { KeyIdentities, type KeyIdentity } from './identity.ts'
 import { participantFromWire } from './participant.ts'
 import type { FederationEvents } from './services.ts'
 import {
   type RequestPayload,
+  encodeCapability,
   Redirect,
   SignedRequest,
   decodeSignedBundle,
@@ -25,6 +27,7 @@ import {
   encodeSignedBundle,
   encodeSignedRevocation,
   encodeStreamLine,
+  FederationProtocol,
   movedLine,
   wireStatus,
 } from './wire.ts'
@@ -32,7 +35,7 @@ import {
 const requestWindowMs = 60_000
 
 const decodeSignedRequest = Schema.decodeUnknownEffect(Schema.fromJsonString(SignedRequest))
-const decodeThreadInput = Schema.decodeUnknownOption(Schema.Struct({ thread: ResourceId }))
+const decodeJson = Schema.decodeUnknownOption(Schema.Json)
 const encodeWireError = Schema.encodeSync(WireError)
 const encodeRedirect = Schema.encodeSync(Redirect)
 
@@ -46,17 +49,31 @@ const invalid = (error: Schema.SchemaError) =>
     hint: 'Send a signed federation request envelope; peers on another maocode version must upgrade to match.',
   })
 
-const deny = (reason: string) =>
+const deny = (reason: string, by = 'federation') =>
   new OperationDenied({
     operationId: 'federation',
     reason,
-    by: 'federation',
+    by,
     hint: 'Ask the resource owner for a capability (an invitation), accept it, and sign the request with that key.',
   })
 
 const errorResponse = (error: WireError) => HttpServerResponse.jsonUnsafe(encodeWireError(error), { status: wireStatus(error) })
 
 const redirectResponse = (host: SignedHostRecord) => HttpServerResponse.jsonUnsafe(encodeRedirect({ _tag: 'Redirect', host }), { status: 409 })
+
+/**
+ * Nonces seen per installation did, shared by every peer app of that installation in this process (the HTTPS route and
+ * the relay channel), so a signed request accepted on one path cannot be replayed on the other inside the window.
+ */
+const seenNoncesByInstallation = new Map<string, Map<string, number>>()
+
+const seenNoncesOf = (did: string) => {
+  const existing = seenNoncesByInstallation.get(did)
+  if (existing !== undefined) return existing
+  const created = new Map<string, number>()
+  seenNoncesByInstallation.set(did, created)
+  return created
+}
 
 export interface FederationServeOptions {
   readonly kernel: KernelShape
@@ -65,7 +82,20 @@ export interface FederationServeOptions {
   readonly events: FederationEvents['Service']
   /** How far a signed request's `issuedAt` may drift. Defaults to 60 seconds. */
   readonly requestWindowMs?: number | undefined
+  /** The envelope versions this host serves. Default `federationProtocol`; a test narrows it to play an older host. */
+  readonly protocol?: ProtocolRange | undefined
 }
+
+const incompatible = (supported: ProtocolRange, requested: ProtocolRange) =>
+  new InvalidInput({
+    operationId: 'federation',
+    by: 'federation',
+    message: `no federation envelope version in common: this installation serves ${supported.min}–${supported.max}, the request speaks ${requested.min}–${requested.max}`,
+    hint:
+      requested.min > supported.max
+        ? 'Upgrade the installation you are calling (mao upgrade there), then retry.'
+        : 'Upgrade the calling installation (mao upgrade), then retry.',
+  })
 
 /**
  * The peer-facing HTTP app: three signed routes (`call`, `watch`) plus two owner-signed artifact routes (`import`,
@@ -78,19 +108,24 @@ export interface FederationServeOptions {
 export const makeFederationApp = (
   options: FederationServeOptions,
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, never, HttpServerRequest.HttpServerRequest> => {
-  const seenNonces = new Map<string, number>()
+  const seenNonces = seenNoncesOf(options.installation.did)
   const windowMs = options.requestWindowMs ?? requestWindowMs
 
-  const invocationOf = (payload: { readonly participant: FederatedParticipant; readonly correlationId: string }, resource: string): Invocation => ({
+  const invocationOf = (payload: { readonly participant: FederatedParticipant; readonly correlationId: string }, resource: string | null): Invocation => ({
     participant: participantFromWire(payload.participant),
-    scope: { thread: resource },
+    scope: resource !== null && ResourceIds.parse(resource) !== undefined ? { thread: resource } : {},
     correlationId: payload.correlationId,
   })
 
-  const authenticate = (body: string): Effect.Effect<{ readonly payload: RequestPayload; readonly resource: string }, WireError> =>
+  const authenticate = (
+    body: string,
+  ): Effect.Effect<{ readonly payload: RequestPayload; readonly resource: string | null; readonly version: number }, WireError> =>
     Effect.gen(function* () {
       const signed = yield* decodeSignedRequest(body).pipe(Effect.mapError(invalid))
       const payload = signed.payload
+      const supported = options.protocol ?? FederationProtocol.supported
+      const version = FederationProtocol.negotiate(signed.protocol, supported)
+      if (version === undefined) return yield* incompatible(supported, signed.protocol ?? { min: 1, max: 1 })
       if (!(yield* options.identities.verify({ did: payload.participant.id, payload: encodeRequestPayload(payload), signature: signed.signature }))) {
         return yield* deny('the request signature does not match the participant key; sign with the participant key stored on your installation')
       }
@@ -104,55 +139,77 @@ export const makeFederationApp = (
       for (const [nonce, at] of seenNonces) if (now - at > windowMs) seenNonces.delete(nonce)
       if (seenNonces.has(payload.nonce)) return yield* deny('the request nonce was already used; resend with a new nonce')
       seenNonces.set(payload.nonce, now)
-      if (!FederatedOperations.includes(payload.operation)) {
-        return yield* deny(`${payload.operation} is not federated; call it on its own installation`)
-      }
-      const input = decodeThreadInput(payload.input)
-      if (Option.isNone(input)) {
-        return yield* deny('a federated call must name an owner-keyed resource id (mao://…/thread/…), not a local thread id')
-      }
-      return { payload, resource: input.value.thread }
+      const input = decodeJson(payload.input)
+      if (Option.isNone(input)) return yield* deny('the request input is not JSON')
+      const verdict = yield* options.kernel
+        .invoke(peersAuthorize, {
+          operation: payload.operation,
+          input: input.value,
+          participant: payload.participant.id,
+          ...(payload.capability === undefined ? {} : { capability: encodeCapability(payload.capability) }),
+        })
+        .pipe(Effect.mapError(error => deny(`the host could not authorize the request: ${error._tag}`)))
+      if (verdict._tag === 'Denied') return yield* deny(verdict.reason, 'federation/capability')
+      return { payload, resource: verdict.resource, version }
     })
 
-  const remoteHost = (resource: string): Effect.Effect<Option.Option<SignedHostRecord>> =>
-    options.kernel.invoke(resourcesResolve, { resource }).pipe(
-      Effect.option,
-      Effect.map(location => (Option.isSome(location) && location.value._tag === 'Remote' ? Option.some(location.value.host) : Option.none())),
-    )
+  const remoteHost = (resource: string | null): Effect.Effect<Option.Option<SignedHostRecord>> =>
+    resource === null || ResourceIds.parse(resource) === undefined
+      ? Effect.succeed(Option.none())
+      : options.kernel.invoke(resourcesResolve, { resource }).pipe(
+          Effect.option,
+          Effect.map(location => (Option.isSome(location) && location.value._tag === 'Remote' ? Option.some(location.value.host) : Option.none())),
+        )
+
+  const peerContext = (payload: RequestPayload) => ({
+    capability: payload.capability,
+    installation: payload.participant.installation ?? payload.participant.id,
+  })
+
+  /** Every answer leaves through the redaction rules; a failed redaction never sends the unredacted value. */
+  const redact = (value: unknown) =>
+    Option.match(decodeJson(value), {
+      onNone: () => Effect.succeed<unknown>(null),
+      onSome: json => options.kernel.invoke(peersRedact, { value: json }).pipe(Effect.orElseSucceed(() => null)),
+    })
+
+  /** Domain failures carry the host's own text (reasons, command output): they leave through the same rules. */
+  const redactedError = (error: WireError) =>
+    Effect.map(redact(encodeWireError(error)), body => HttpServerResponse.jsonUnsafe(body, { status: wireStatus(error) }))
 
   const call = (body: string) =>
     Effect.gen(function* () {
-      const { payload, resource } = yield* authenticate(body)
+      const { payload, resource, version } = yield* authenticate(body)
       const remote = yield* remoteHost(resource)
       if (Option.isSome(remote)) return redirectResponse(remote.value)
       const output = yield* options.kernel
         .invokeEncoded(payload.operation, payload.input)
-        .pipe(
-          Effect.provideService(CurrentInvocation, invocationOf(payload, resource)),
-          Effect.provideService(FederatedRequest, { capability: payload.capability }),
-        )
-      return HttpServerResponse.jsonUnsafe(output)
-    }).pipe(Effect.catch(error => Effect.succeed(errorResponse(error))))
+        .pipe(Effect.provideService(CurrentInvocation, invocationOf(payload, resource)), Effect.provideService(FederatedRequest, peerContext(payload)))
+      return HttpServerResponse.jsonUnsafe(yield* redact(output), { headers: { [FederationProtocol.header]: String(version) } })
+    }).pipe(Effect.catch(redactedError))
 
   const watch = (body: string) =>
     Effect.gen(function* () {
-      const { payload, resource } = yield* authenticate(body)
+      const { payload, resource, version } = yield* authenticate(body)
       const remote = yield* remoteHost(resource)
       if (Option.isSome(remote)) return redirectResponse(remote.value)
       const elements = options.kernel.streamEncoded(payload.operation, payload.input).pipe(
-        Stream.map(output => encodeStreamLine({ _tag: 'Element', output })),
+        Stream.mapEffect(output => Effect.map(redact(output), redacted => encodeStreamLine({ _tag: 'Element', output: redacted }))),
         // Errors after the headers travel in-band, as the last line, so the peer sees the typed error.
-        Stream.catch(error => Stream.succeed(encodeStreamLine(error))),
+        Stream.catch(error => Stream.fromEffect(Effect.map(redact(encodeWireError(error)), body => JSON.stringify(body)))),
         Stream.map(line => utf8.encode(`${line}\n`)),
         Stream.provideService(CurrentInvocation, invocationOf(payload, resource)),
-        Stream.provideService(FederatedRequest, { capability: payload.capability }),
+        Stream.provideService(FederatedRequest, peerContext(payload)),
       )
       const moved = Stream.fromPubSub(options.events.moved).pipe(
         Stream.filter(record => record.record.resource === resource),
         Stream.take(1),
         Stream.map(record => utf8.encode(`${movedLine(record)}\n`)),
       )
-      return HttpServerResponse.stream(Stream.merge(elements, moved, { haltStrategy: 'either' }), { contentType: 'application/x-ndjson' })
+      return HttpServerResponse.stream(Stream.merge(elements, moved, { haltStrategy: 'either' }), {
+        contentType: 'application/x-ndjson',
+        headers: { [FederationProtocol.header]: String(version) },
+      })
     }).pipe(Effect.catch(error => Effect.succeed(errorResponse(error))))
 
   const importBundle = (body: string) =>
@@ -183,9 +240,11 @@ export const makeFederationApp = (
         return yield* importBundle(body)
       case '/federation/revoke':
         return yield* acceptRevocation(body)
+      case '/federation/info':
+        return HttpServerResponse.jsonUnsafe({ did: options.installation.did })
       default:
         return HttpServerResponse.jsonUnsafe(
-          { error: 'unknown route; use /federation/call, /federation/watch, /federation/import or /federation/revoke' },
+          { error: 'unknown route; use /federation/call, /federation/watch, /federation/import, /federation/revoke or /federation/info' },
           { status: 404 },
         )
     }
@@ -211,5 +270,3 @@ export const bindFederationServer = Effect.fn('federation bind')(function* (opti
   const serve = (config: FederationServeOptions) => server.serve(makeFederationApp(config))
   return { url, serve }
 })
-
-export type FederationServer = Effect.Success<ReturnType<typeof bindFederationServer>>

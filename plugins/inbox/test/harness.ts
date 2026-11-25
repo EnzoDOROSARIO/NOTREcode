@@ -22,7 +22,7 @@ export const claude: Invocation = { participant: { id: 'claude', kind: 'agent' }
 export const aliceRef: ParticipantRef = { id: 'alice', kind: 'human', installation: null }
 export const bobRef: ParticipantRef = { id: 'bob', kind: 'human', installation: null }
 
-export const text = (value: string): MessagePart => ({ _tag: 'Text', text: value })
+const text = (value: string): MessagePart => ({ _tag: 'Text', text: value })
 
 export const createThread = (kernel: KernelShape, input: { readonly title: string; readonly project?: string } = { title: 'Fix login' }) =>
   kernel.invoke(threadsCreate, input).pipe(withInvocation(alice))
@@ -47,7 +47,7 @@ export const notify = (
 ) => kernel.invoke(notificationsSend, input).pipe(withInvocation(as))
 
 /** Opens a subscription that lives until the test scope closes; returns its first event and a way to take the next ones. */
-export const open = <A>(stream: Stream.Stream<A, unknown>, as: Invocation) =>
+const open = <A>(stream: Stream.Stream<A, unknown>, as: Invocation) =>
   Effect.gen(function* () {
     const events = yield* Queue.unbounded<A, unknown>()
     yield* stream.pipe(

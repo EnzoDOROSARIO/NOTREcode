@@ -5,6 +5,7 @@ import { toolsList } from '@maocode/mcp/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import {
   Lockfile,
+  onboardingSkip,
   onboardingStatus,
   operations,
   packsExport,
@@ -14,7 +15,9 @@ import {
   pluginsDisable,
   pluginsEnable,
   pluginsInfo,
+  pluginsAllowNetwork,
   pluginsInstall,
+  pluginsIsolation,
   pluginsList,
   pluginsRemove,
   pluginsSync,
@@ -130,6 +133,39 @@ describe('plugin manager', () => {
             })
             yield* kernel.invoke(pluginsConfigure, { id: 'greeter', config: null })
             assert.strictEqual(yield* greet('ada'), 'hello ada', 'null restores the defaults')
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'a plugin whose defaults are not a valid config needs one before it can be enabled',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const source = path.join(dirs.sources, 'greeter')
+        yield* writeGreeter({ directory: source, requiresGreeting: true })
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(pluginsInstall, { source, enable: false })
+            const refused = yield* Effect.flip(kernel.invoke(pluginsEnable, { id: 'greeter' }))
+            assert.strictEqual(refused._tag, 'PluginConfigInvalid')
+            if (refused._tag !== 'PluginConfigInvalid') return
+            assert.include(refused.message, 'greeter needs a config before it can be enabled')
+            assert.deepStrictEqual(
+              refused.issues.map(issue => issue.path),
+              ['greeting'],
+            )
+            assert.include(refused.hint, 'mao plugins configure greeter')
+            assert.notInclude(yield* registered, 'greet.say', 'a refused enable changes nothing')
+
+            yield* kernel.invoke(pluginsConfigure, { id: 'greeter', config: { greeting: 'hey' } })
+            yield* kernel.invoke(pluginsEnable, { id: 'greeter' })
+            assert.strictEqual(yield* greet('ada'), 'hey ada', 'configured first, it enables and serves')
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),
@@ -312,7 +348,7 @@ describe('plugin manager', () => {
   )
 
   it.live(
-    'onboarding.status: the harness steps and per-plugin steps, each with its check and fix',
+    "onboarding.status: the harness steps around the plugins' own, each with its check and fix; skip and offer again",
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -323,20 +359,87 @@ describe('plugin manager', () => {
             const kernel = yield* Kernel
             const before = yield* kernel.invoke(onboardingStatus, {})
             assert.deepStrictEqual(
-              before.steps.map(step => [step.plugin, step.id, step.status]),
+              before.steps.map(step => [step.plugin, step.id, step.status, step.unattended]),
               [
-                ['harness', 'trust', 'done'],
-                ['harness', 'model-account', 'todo'],
-                ['harness', 'first-thread', 'todo'],
+                ['harness', 'trust', 'done', 'run'],
+                // config.get and models.recommend come with the CLI's capabilities: not loaded in a bare runtime.
+                ['harness', 'default-model', 'unavailable', 'run'],
+                ['harness', 'subscription-agent', 'unavailable', 'run'],
+                ['harness', 'approvals', 'unavailable', 'run'],
+                ['harness', 'network-sandbox', 'done', 'leave'],
+                ['harness', 'model-account', 'todo', 'leave'],
+                ['harness', 'first-thread', 'todo', 'run'],
               ],
             )
-            assert.isFalse(before.complete, 'no model account yet')
-            const account = before.steps[1]
+            assert.isTrue(before.complete, 'only optional steps are left, and unavailable ones cannot block')
+            const account = before.steps.find(step => step.id === 'model-account')
             assert.strictEqual(account?.action?.operation, 'plugins.configure')
+            assert.strictEqual(account?.action?.prompts[0]?.default, 'anthropic')
             assert.strictEqual(account?.command?.startsWith('mao plugins configure models'), true)
+
+            assert.deepStrictEqual(yield* kernel.invoke(onboardingSkip, { plugin: 'harness', id: 'first-thread' }), {
+              plugin: 'harness',
+              id: 'first-thread',
+              skipped: true,
+            })
+            const skipped = yield* kernel.invoke(onboardingStatus, { plugin: 'harness' })
+            assert.strictEqual(skipped.steps.find(step => step.id === 'first-thread')?.status, 'skipped')
+            assert.deepStrictEqual((yield* readJson(`${dirs.home}/onboarding.json`)).skipped, ['harness/first-thread'])
+            yield* kernel.invoke(onboardingSkip, { plugin: 'harness', id: 'first-thread', skipped: false })
+            assert.strictEqual(
+              (yield* kernel.invoke(onboardingStatus, { plugin: 'harness' })).steps.find(step => step.id === 'first-thread')?.status,
+              'todo',
+              'offered again',
+            )
+            assert.strictEqual(yield* failureTag(kernel.invoke(onboardingSkip, { plugin: 'harness', id: 'nope' })), 'PluginOperationFailed')
+
             yield* kernel.invokeEncoded('threads.create', { title: 'hello' })
             const after = yield* kernel.invoke(onboardingStatus, { plugin: 'harness' })
             assert.strictEqual(after.steps.find(step => step.id === 'first-thread')?.status, 'done')
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'network sandbox step: without a sandbox an installed plugin lacking net is refused; grant it net or allow unenforced',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
+        const source = path.join(dirs.sources, 'greeter')
+        yield* writeGreeter({ directory: source })
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(pluginsInstall, { source })
+            assert.deepInclude(yield* kernel.invoke(pluginsIsolation, {}), { refused: [], ok: true, choices: [] })
+            // This machine "loses" its sandbox: the configured wrapper does not exist.
+            const configFile = path.join(dirs.home, 'config.json')
+            const config = yield* readJson(configFile)
+            yield* fs.writeFileString(
+              configFile,
+              JSON.stringify({ ...config, plugins: { ...config.plugins, isolationNetwork: { denyWrapper: ['/nonexistent/sandbox'] } } }),
+            )
+            const refused = yield* kernel.invoke(pluginsIsolation, {})
+            assert.deepInclude(refused, { sandbox: 'unavailable', refused: ['greeter'], ok: false, choices: ['greeter', 'allowUnenforced'] })
+            const step = (yield* kernel.invoke(onboardingStatus, { plugin: 'harness' })).steps.find(each => each.id === 'network-sandbox')
+            assert.strictEqual(step?.status, 'todo')
+            assert.deepStrictEqual(step?.action?.prompts[0]?.choices, ['greeter', 'allowUnenforced'], 'choices read from plugins.isolation')
+            assert.strictEqual(step?.action?.prompts[0]?.default, 'greeter')
+
+            const granted = yield* kernel.invoke(pluginsAllowNetwork, { target: 'greeter' })
+            assert.include(granted.files.map(file => file.change).join('\n'), 'grant net')
+            assert.deepInclude(yield* kernel.invoke(pluginsIsolation, {}), { refused: [], ok: true })
+            assert.strictEqual(yield* greet('ada'), 'hello ada')
+
+            const unenforced = yield* kernel.invoke(pluginsAllowNetwork, { target: 'allowUnenforced' })
+            assert.deepInclude(unenforced, { restartRequired: true })
+            assert.deepStrictEqual((yield* readJson(configFile)).plugins.isolationNetwork, { denyWrapper: ['/nonexistent/sandbox'], allowUnenforced: true })
+            assert.deepInclude(yield* kernel.invoke(pluginsIsolation, {}), { allowUnenforced: true, ok: true })
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),

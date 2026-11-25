@@ -25,6 +25,7 @@ interface Fixture {
   readonly trusted?: boolean
   readonly env?: Readonly<Record<string, string>>
   readonly secrets?: ReadonlyArray<string>
+  readonly installed?: Schema.Json
 }
 
 /** A fresh installation home and project on disk, the file store over them, and the service over that store. */
@@ -47,7 +48,7 @@ const setup = (fixture: Fixture = {}) =>
       projectActive: () => Effect.succeed(fixture.trusted ?? true),
       env: name => fixture.env?.[name],
       secretExists: alias => Effect.succeed((fixture.secrets ?? []).includes(alias)),
-      installedPlugins: Effect.succeed(null),
+      installedPlugins: Effect.succeed(fixture.installed ?? null),
     })
     const readJson = (file: string) => Effect.flatMap(fs.readFileString(file), text => Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text))
     return {
@@ -241,6 +242,25 @@ describe('diff and search', () => {
 })
 
 describe('export and import', () => {
+  live('a default export names only what differs and non-built-in plugins; full: true lists everything', () =>
+    Effect.gen(function* () {
+      const installed = [
+        { id: 'runs', kind: 'builtin', status: 'enabled' },
+        { id: 'greeter', kind: 'hot', status: 'enabled' },
+        { id: 'acme-tools', kind: 'installed', status: 'enabled' },
+      ]
+      const source = yield* setup({ installation: { plugins: { builtin: { tracing: { enabled: true } } } }, installed })
+      const lean = yield* source.service.export({})
+      assert.deepStrictEqual(lean.document.plugins?.builtin, [{ id: 'tracing', enabled: true, enabledByDefault: false }])
+      assert.deepStrictEqual(lean.document.plugins?.installed, installed.slice(1))
+      const full = yield* source.service.export({ full: true })
+      assert.strictEqual(full.document.plugins?.builtin.length, registry.builtins.length)
+      assert.deepStrictEqual(full.document.plugins?.installed, installed)
+      assert.isBelow(lean.bytes, full.bytes)
+      assert.isNotNull(lean.share, 'the lean export fits config.shareMaxBytes')
+    }),
+  )
+
   live('round trip: secrets travel as references, the preview writes nothing, apply needs confirm, the result matches', () =>
     Effect.gen(function* () {
       const source = yield* setup({
@@ -269,6 +289,11 @@ describe('export and import', () => {
       assert.deepInclude(
         exported.document.plugins?.builtin.find(entry => entry.id === 'tracing'),
         { enabled: true, enabledByDefault: false },
+      )
+      assert.deepStrictEqual(
+        exported.document.plugins?.builtin.map(entry => entry.id),
+        ['tracing'],
+        'only switches that differ from their default',
       )
       assert.isTrue(exported.share?.startsWith(ConfigShare.prefix))
 

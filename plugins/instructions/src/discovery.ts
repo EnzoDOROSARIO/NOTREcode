@@ -31,13 +31,13 @@ export interface DiscoveryOptions {
   readonly home: string | undefined
 }
 
-export interface DiscoveredEntry {
+interface DiscoveredEntry {
   readonly entry: InstructionEntry
   /** Present exactly when the entry loaded. */
   readonly content?: string
 }
 
-export interface Discovery {
+interface Discovery {
   readonly workspaceRoot: string
   readonly entries: ReadonlyArray<DiscoveredEntry>
   readonly diagnostics: ReadonlyArray<string>
@@ -128,16 +128,16 @@ export const makeDiscovery = (options: DiscoveryOptions) =>
       if (!path.isAbsolute(input.cwd))
         return yield* new InstructionsError({
           message: `cwd must be an absolute path, got ${input.cwd}`,
-          recovery: 'pass the absolute directory the work happens in',
+          hint: 'pass the absolute directory the work happens in',
         })
       const cwd = path.resolve(input.cwd)
       if (!(yield* isDirectory(cwd)))
-        return yield* new InstructionsError({ message: `cwd ${cwd} is not a directory`, recovery: 'pass an existing directory as cwd' })
+        return yield* new InstructionsError({ message: `cwd ${cwd} is not a directory`, hint: 'pass an existing directory as cwd' })
       const workspaceRoot = input.workspaceRoot === undefined ? yield* findWorkspaceRoot(cwd) : path.resolve(cwd, input.workspaceRoot)
       if (!isWithin(workspaceRoot, cwd))
         return yield* new InstructionsError({
           message: `cwd ${cwd} is outside the workspace root ${workspaceRoot}`,
-          recovery: 'pass a workspaceRoot that contains cwd, or omit it to detect the root from .jj/.git',
+          hint: 'pass a workspaceRoot that contains cwd, or omit it to detect the root from .jj/.git',
         })
       const touched = (input.paths ?? []).map(file => path.resolve(cwd, file))
 

@@ -1,0 +1,85 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { runConformance } from '@maocode/conformance'
+import { Kernel } from '@maocode/kernel'
+import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
+import { packsPreview, pluginsConfigure, pluginsInstall } from '@maocode/plugin-manager/contracts'
+import { builtinPlugins, local } from '@maocode/runtime'
+import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
+import hello from '../guide/hello-plugin/src/plugin.ts'
+
+/**
+ * A home inside this package, as an installation would be: the installed copy imports `effect` and `@maocode/*` from
+ * the nearest node_modules, which is the docs package's.
+ */
+const scratchHome = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  yield* fs.makeDirectory(root, { recursive: true })
+  yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+  return root
+})
+
+// A runtime boot plus one isolated `node --permission` child per generation (install, configure): seconds.
+const boots = 45_000
+
+describe('the guide’s hello plugin, installed', () => {
+  it.live(
+    'installs from its directory, runs isolated, takes its configuration and shows up as a tool with its render spec',
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const source = path.join(yield* path.fromFileUrl(new URL('../guide/hello-plugin/', import.meta.url)))
+        const home = yield* scratchHome
+        yield* Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const installed = yield* kernel.invoke(pluginsInstall, { source })
+          assert.strictEqual(installed.lock.version, '1.0.0')
+          assert.deepStrictEqual(yield* kernel.invokeEncoded('hello.greet', { name: 'Ada' }), { text: 'Hello Ada' })
+          yield* kernel.invoke(pluginsConfigure, { id: 'hello', config: { greeting: 'Hi' } })
+          assert.deepStrictEqual(yield* kernel.invokeEncoded('hello.greet', { name: 'Ada' }), { text: 'Hi Ada' })
+          const listed = JSON.stringify(yield* kernel.invokeEncoded('tools.list', { operations: ['hello.greet', 'hello.forget'] }))
+          assert.include(listed, '"render":{"_tag":"Text","lines":["{text}"]}')
+          assert.include(listed, '"destructive":true')
+          const preview = yield* kernel.invoke(packsPreview, {
+            pack: {
+              format: 'maocode.pack',
+              schema: 2,
+              name: 'hello-pack',
+              description: 'Hello, preconfigured.',
+              plugins: [{ id: 'hello', source, config: { greeting: 'Yo' } }],
+            },
+          })
+          assert.include(JSON.stringify(preview), 'hello')
+        }).pipe(
+          Effect.provide(
+            local({ project: null, pluginLoad: 'once', builtins: [...builtinPlugins, pluginManagerBuiltin] }).pipe(
+              Layer.provideMerge(Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home } })))),
+            ),
+          ),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'passes isolated-grants: an untrusted child with the empty grant its manifest asks for serves every operation',
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const directory = yield* path.fromFileUrl(new URL('../guide/hello-plugin/', import.meta.url))
+        const report = yield* runConformance(hello, {
+          isolation: {
+            directory,
+            entry: 'src/plugin.ts',
+            grant: { read: [], write: [], childProcess: false, net: false, secrets: [], operations: [] },
+            smoke: [{ operation: 'hello.greet', input: { name: 'Ada' } }],
+          },
+        })
+        const isolated = report.checks.find(result => result.check === 'isolated-grants')
+        assert.strictEqual(isolated?.status, 'pass', JSON.stringify(isolated?.findings))
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+})

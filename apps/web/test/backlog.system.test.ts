@@ -1,0 +1,104 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import { click, fill, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844 },
+]
+
+const phone = (viewport: Viewport) => viewport.width < 640
+
+/** Each pass starts an agent on its item: one scripted answer per pass, held in review by the backlog's gate. */
+const script = JSON.stringify([{ text: ['Fixed the login form.'] }, { text: ['Fixed the login form.'] }])
+
+const cardIn = (column: string, title: string) => `#backlog-column-${column} button:has-text("${title}")`
+
+describe('web: backlog board', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'the Board shows once Settings turns the plugin on, adds an item, moves it with the keyboard, comments, starts an agent that lands in review, and accepts the review when the card moves to done',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(script)
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `backlog-${viewport.name}-${name}.png`)
+            const title = `Fix login (${viewport.name})`
+            if (!phone(viewport)) {
+              // The plugin is off on a fresh installation: no Board button until Settings › Plugins turns it on (user
+              // feedback 2026-11-25 item 7: a launcher that only says "turn the plugin on" was a dead end).
+              yield* seeAttached(page, '#open-settings')
+              assert.strictEqual(yield* Effect.promise(() => page.locator('#open-board').count()), 0, 'no Board while the backlog is off')
+              yield* click(page, 'button', 'Settings')
+              yield* click(page, 'tab', 'Plugins')
+              yield* fill(page, '#plugin-search', 'backlog')
+              yield* Effect.promise(() => page.locator('#plugin-toggle-backlog').click())
+              yield* seeAttached(page, '#plugin-list li[data-plugin="backlog"][data-status="enabled"]')
+              yield* Effect.promise(() => page.keyboard.press('Escape'))
+            }
+            if (phone(viewport)) yield* click(page, 'button', 'Threads')
+            yield* click(page, 'button', 'Board')
+            yield* seeAttached(page, '#backlog')
+            yield* seeAttached(page, '#backlog-column-todo')
+            yield* fill(page, '#backlog-new', title)
+            yield* press(page, '#backlog-new', 'Enter')
+            yield* seeAttached(page, cardIn('todo', title))
+
+            // Keyboard: → moves the focused card one column.
+            yield* Effect.promise(() => page.locator(cardIn('todo', title)).focus())
+            yield* Effect.promise(() => page.keyboard.press('ArrowRight'))
+            yield* seeAttached(page, cardIn('doing', title))
+            yield* Effect.promise(() => page.locator('#backlog-column-doing').scrollIntoViewIfNeeded())
+            yield* shoot('01-board')
+
+            yield* Effect.promise(() => page.locator(cardIn('doing', title)).click())
+            yield* seeAttached(page, '#backlog-sheet')
+            yield* fill(page, '#backlog-comment', 'Repro on Safari only')
+            yield* press(page, '#backlog-comment', 'Enter')
+            yield* seeText(page, '#backlog-sheet', 'Repro on Safari only')
+            yield* shoot('02-item')
+
+            // Back to todo through the sheet's status select, then start an agent: the run ends in a review gate.
+            yield* Effect.promise(() => page.selectOption('#backlog-status', 'todo'))
+            yield* seeAttached(page, cardIn('todo', title))
+            yield* seeAttached(page, '#backlog-start')
+            yield* Effect.promise(() => page.locator('#backlog-start').click())
+            yield* seeAttached(page, cardIn('review', title))
+            yield* seeText(page, '#backlog-attention', 'review')
+            yield* shoot('03-in-review')
+
+            if (!phone(viewport)) {
+              // Drag: a person drags the reviewed card to done (the sheet closes first; it covers the last columns).
+              // The review is still pending, so the board asks first; Escape cancels and nothing moves.
+              yield* Effect.promise(() => page.locator('#backlog-sheet-close').click())
+              yield* Effect.promise(() => page.locator(cardIn('review', title)).dragTo(page.locator('#backlog-column-done')))
+              yield* seeText(page, '#backlog-confirm', 'accept the review and move to done?')
+              yield* press(page, '#backlog-accept-confirm', 'Escape')
+              yield* Effect.promise(() => page.locator('#backlog-confirm[hidden]').waitFor({ state: 'attached', timeout: 0 }))
+              yield* seeAttached(page, cardIn('review', title))
+              yield* Effect.promise(() => page.locator(cardIn('review', title)).dragTo(page.locator('#backlog-column-done')))
+            }
+            // Phone: the sheet's status select asks the same question.
+            if (phone(viewport)) yield* Effect.promise(() => page.selectOption('#backlog-status', 'done'))
+            yield* seeText(page, '#backlog-confirm', 'accept the review and move to done?')
+            yield* shoot('04-confirm')
+            yield* Effect.promise(() => page.locator('#backlog-accept-confirm').click())
+            yield* seeAttached(page, cardIn('done', title))
+            yield* shoot('05-done')
+            if (phone(viewport)) {
+              yield* press(page, '#backlog-sheet-close', 'Escape')
+              yield* Effect.promise(() => page.locator('#backlog-sheet').waitFor({ state: 'detached', timeout: 0 }))
+            }
+            yield* press(page, '#backlog-close', 'Escape')
+            // Escape closes the open sheet, then the board.
+            yield* Effect.promise(() => page.locator('#backlog').waitFor({ state: 'detached', timeout: 0 }))
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Boots the dev server (Vite + runtime) and Chromium, then two viewports; the desktop pass runs one agent turn.
+      90_000,
+    )
+  })
+})

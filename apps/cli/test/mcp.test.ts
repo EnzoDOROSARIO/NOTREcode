@@ -20,7 +20,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
         const catalog = parse<{ tools: ReadonlyArray<{ operation: string; readOnly: boolean }>; resources: ReadonlyArray<{ uri: string }> }>(listed.stdout)
         const operations = catalog.tools.map(tool => tool.operation)
         assert.includeMembers(operations, ['threads.list', 'threads.create', 'messages.send', 'tools.list'])
-        assert.notInclude(operations, 'runs.approve')
+        assert.notInclude(operations, 'runs.recover')
         assert.includeMembers(
           catalog.resources.map(resource => resource.uri),
           ['maocode://threads', 'maocode://events'],
@@ -65,7 +65,9 @@ describe('exposed tools and MCP servers on the CLI', () => {
         assert.include(duplicate.failure?.message ?? '', 'replace')
         const refreshed = yield* run(['mcp', 'refresh', 'offline'])
         assert.isTrue(refreshed.success, refreshed.output)
-        const removed = yield* run(['mcp', 'remove', 'offline'])
+        const unconfirmed = yield* run(['mcp', 'remove', 'offline'])
+        assert.include(unconfirmed.failure?.hint ?? '', '--yes')
+        const removed = yield* run(['mcp', 'remove', 'offline', '--yes'])
         assert.include(removed.stdout, 'removed offline')
         assert.include((yield* run(['mcp', 'list'])).stdout, 'no MCP servers')
       }),

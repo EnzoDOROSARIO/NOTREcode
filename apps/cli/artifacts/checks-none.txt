@@ -1,0 +1,3 @@
+$ mao checks list
+after turn: off
+no checks declared; add them with mao config set project-checks.checks '[]'

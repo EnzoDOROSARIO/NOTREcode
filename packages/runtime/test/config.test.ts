@@ -183,4 +183,13 @@ describe('exposure groups', () => {
     const admin = exposureOf(['@default', '@admin'])
     assert.includeMembers(admin, ['plugins.install', 'plugins.remove', 'plugins.revert', 'packs.install'])
   })
+
+  it('@ui adds what a full client needs; @tools is resolved by the server, never an operation id', () => {
+    const ui = exposureOf(['@default', '@ui', '@tools'])
+    assert.includeMembers(ui, ['agent.run', 'agent.steer', 'agent.interrupt', 'agent.events', 'agents.list', 'models.list', 'tools.list', 'threads.search'])
+    assert.notInclude(ui, '@ui')
+    assert.notInclude(ui, '@tools')
+    assert.notInclude(exposureOf(['@default']), 'agent.run')
+    assert.deepStrictEqual(exposureOf(['@ui', 'agents.list']), exposureOf(['@ui']))
+  })
 })

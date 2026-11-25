@@ -1,5 +1,5 @@
 import { definePlugin, Kernel } from '@maocode/kernel'
-import { activity, runKind } from '@maocode/runs'
+import { activity, runKind } from '@maocode/runs/authoring'
 import { Clock, Effect, Schema } from 'effect'
 import { watchtowerReport, watchtowerScan, watchtowerSources } from './contracts.ts'
 import { WeeklyOptions } from './options.ts'

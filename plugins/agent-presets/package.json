@@ -1,0 +1,20 @@
+{
+  "name": "@maocode/agent-presets",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts"
+  },
+  "dependencies": {
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/docklayout": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
+    "effect": "catalog:"
+  }
+}

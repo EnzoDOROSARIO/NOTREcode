@@ -61,7 +61,9 @@ describe('MCP client', () => {
           const updated = yield* Queue.take(events).pipe(Effect.repeat({ until: event => event.type === 'notifications/resources/updated' }))
           assert.strictEqual(updated.subject, 'fake://counter')
 
-          const removed = yield* kernel.invoke(mcpServersRemove, { name: 'fake' })
+          yield* Effect.flip(kernel.invokeEncoded('mcp.servers.remove', { name: 'fake' }))
+          assert.isTrue(hasOperation('mcp.fake.echo')(yield* kernel.operations), 'a remove without confirm: true changes nothing')
+          const removed = yield* kernel.invoke(mcpServersRemove, { name: 'fake', confirm: true })
           assert.isTrue(removed.removed)
           assert.isFalse(hasOperation('mcp.fake.echo')(yield* kernel.operations))
           assert.deepStrictEqual(yield* kernel.invoke(mcpServersList, {}), [])

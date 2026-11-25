@@ -6,6 +6,7 @@ import { Socket } from 'effect/socket'
 import type { CommandResult } from './contracts.ts'
 import { type CoordinatorMessage, CoordinatorMessageJson, type FileEntry, type WorkerMessage, WorkerMessageJson } from './protocol.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
+import { defaultWorkerCacheLimits, pruneWorkerCache } from './worker-cache.ts'
 
 export class WorkerError extends Schema.TaggedError<WorkerError>()('WorkerError', {
   message: Schema.String,
@@ -25,12 +26,16 @@ export interface WorkerOptions {
   readonly slots?: number | undefined
   /** Tools this worker advertises; the planner only assigns shards to a worker advertising the required tool. */
   readonly tools?: ReadonlyArray<string> | undefined
+  /** Tags `fleet.run { labels }` matches (`gpu`, `region=eu`); a provisioned machine carries its spec's labels. */
+  readonly labels?: ReadonlyArray<string> | undefined
   /** Node executable for test files; defaults to this process's. */
   readonly execPath?: string | undefined
   /** Runs once the coordinator accepted the worker: a caller's ready signal (`mao worker join` prints it). */
   readonly onJoined?: Effect.Effect<void> | undefined
   /** Observes each frame the coordinator sends, for progress lines and tests; never changes the work. */
   readonly onMessage?: ((message: CoordinatorMessage) => Effect.Effect<void>) | undefined
+  /** Bounds the blob cache and snapshot directories, applied at start (defaults: 2 GiB, 20 snapshots). */
+  readonly cache?: { readonly maxBytes?: number | undefined; readonly maxRuns?: number | undefined } | undefined
 }
 
 const encodeOutbound = Schema.encodeSync(WorkerMessageJson)
@@ -52,6 +57,11 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     return back === '' || (!back.startsWith('..') && !path.isAbsolute(back)) ? joined : undefined
   }
   yield* fs.makeDirectory(blobDirectory, { recursive: true }).pipe(Effect.mapError(toWorkerError))
+  yield* pruneWorkerCache({
+    blobDirectory,
+    runDirectory,
+    limits: { maxBytes: options.cache?.maxBytes ?? defaultWorkerCacheLimits.maxBytes, maxRuns: options.cache?.maxRuns ?? defaultWorkerCacheLimits.maxRuns },
+  }).pipe(Effect.mapError(toWorkerError))
   const cached = new Set(yield* fs.readDirectory(blobDirectory).pipe(Effect.mapError(toWorkerError)))
   const manifests = new Map<string, ReadonlyArray<FileEntry>>()
 
@@ -85,6 +95,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       slots: options.slots ?? 1,
       tools: [...(options.tools ?? ['node'])],
       platform: (yield* Host).platform,
+      ...(options.labels === undefined || options.labels.length === 0 ? {} : { labels: [...options.labels] }),
     },
     cachedBlobs: [...cached],
   })

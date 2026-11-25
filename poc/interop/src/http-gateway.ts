@@ -42,7 +42,7 @@ const invokeOverHttp = (kernel: KernelShape, operationId: string) =>
  * Language-neutral entry point: `GET /manifest` returns every contract as JSON Schema, `POST /operations/:id` invokes a unary
  * operation with its canonical JSON input. Callers never import operation code; the manifest is the whole interface.
  */
-export const gatewayApp = (kernel: KernelShape) =>
+const gatewayApp = (kernel: KernelShape) =>
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     const path = new URL(request.url, 'http://gateway').pathname

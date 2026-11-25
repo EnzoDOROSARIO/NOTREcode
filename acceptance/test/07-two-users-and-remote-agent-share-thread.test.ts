@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { messagesList, messagesSend, messagesWatch, presenceGet, threadsCreate, threadsGet } from '@maocode/threads/contracts'
-import { Deferred, Effect, Fiber, Stream } from 'effect'
+import { messagesList, messagesSend, messagesWatch, threadsCreate, threadsGet } from '@maocode/threads/contracts'
+import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
 import { buildCli, client, installation, platform, serve } from './support/installation.ts'
 
 describe('criterion 7: two users and a remote agent in the same thread', () => {
@@ -46,7 +46,15 @@ describe('criterion 7: two users and a remote agent in the same thread', () => {
           ),
         )
         yield* Deferred.await(watching)
-        assert.strictEqual((yield* bob.invoke(presenceGet, { thread: thread.id })).state, 'attended', 'a human is watching')
+        // presence.list (presence built-in) merges alice's open messages.watch from the threads plugin.
+        const presence = yield* Effect.flatMap(
+          bob.invokeById('presence.list', { thread: thread.id }),
+          Schema.decodeUnknownEffect(
+            Schema.Struct({ state: Schema.String, watchers: Schema.Array(Schema.Struct({ participant: Schema.String, source: Schema.String })) }),
+          ),
+        )
+        assert.strictEqual(presence.state, 'attended', 'a human is watching')
+        assert.deepInclude(presence.watchers, { participant: 'alice', source: 'subscription' })
 
         const text = (value: string) => [{ _tag: 'Text' as const, text: value }] as const
         yield* alice.invoke(messagesSend, { thread: thread.id, parts: text('the login form 500s on submit') }, { correlationId: 'alice-1' })

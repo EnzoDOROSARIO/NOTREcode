@@ -1,0 +1,3 @@
+$ mao agents list
+default	(no model)	inherit	3/12 tools	The default coding agent.	(default)
+

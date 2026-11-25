@@ -5,7 +5,12 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts",
+    "./health": "./src/health-contracts.ts",
+    "./traces": "./src/traces-contracts.ts",
+    "./traces-schemas": "./src/traces-schemas.ts",
+    "./tracing": "./src/tracing-entry.ts"
   },
   "dependencies": {
     "@maocode/kernel": "workspace:*",
@@ -14,6 +19,8 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@effect/sql-sqlite-node": "catalog:"
+    "@effect/sql-sqlite-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@maocode/runs": "workspace:*"
   }
 }

@@ -1,5 +1,5 @@
-// The one node:* import in the repo. Every Node HTTP server (transport, runtime mounts, federation) binds through
-// `makeNodeHttpServer`, so code elsewhere stays on effect/http.
+// The transport's node:http server factory (the host package holds the other node:* import, node:os). Every Node HTTP
+// server (transport, runtime mounts, federation) binds through `makeNodeHttpServer`, so code elsewhere stays on effect/http.
 // oxlint-disable-next-line no-restricted-imports -- NodeHttpServer.make/layer/layerConfig all take a node:http server factory; @effect/platform-node 4.1.5 exports no factory-free variant
 import { createServer } from 'node:http'
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'

@@ -1,0 +1,12 @@
+{
+  "id": "lua-tags",
+  "description": "Normalizes tags, in Lua.",
+  "version": "1.0.0",
+  "kind": "lua",
+  "entry": "tags.lua",
+  "capabilities": {
+    "operations": ["tags.normalize", "tags.owner"],
+    "permissions": ["operations"],
+    "access": { "operations": ["demo.name"] }
+  }
+}

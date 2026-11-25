@@ -44,7 +44,7 @@ describe('thread view messages', () => {
     const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Also check the tests', busy: true, runId: 'run-1' }
     const next = send(model, { _tag: 'Submitted' })
     assert.strictEqual(next.commands?.[0]?.name, 'SteerTurn')
-    assert.deepStrictEqual(next.commands?.[0]?.args, { runId: 'run-1', text: 'Also check the tests', mode: 'next-step' })
+    assert.deepStrictEqual(next.commands?.[0]?.args, { runId: 'run-1', text: 'Also check the tests', mode: 'next-step', correlationId: '' })
     assert.strictEqual(next.model.busy, true)
   })
 
@@ -52,7 +52,7 @@ describe('thread view messages', () => {
     const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Stop, use pnpm', busy: true, runId: 'run-1' }
     const next = send(model, { _tag: 'SubmittedNow' })
     assert.strictEqual(next.commands?.[0]?.name, 'SteerTurn')
-    assert.deepStrictEqual(next.commands?.[0]?.args, { runId: 'run-1', text: 'Stop, use pnpm', mode: 'now' })
+    assert.deepStrictEqual(next.commands?.[0]?.args, { runId: 'run-1', text: 'Stop, use pnpm', mode: 'now', correlationId: '' })
     const idle = send({ ...model, busy: false, runId: '' }, { _tag: 'SubmittedNow' })
     assert.deepStrictEqual(idle.commands ?? [], [])
   })
@@ -80,13 +80,79 @@ describe('thread view messages', () => {
     }
     const next = send(model, { _tag: 'Submitted' })
     assert.strictEqual(next.commands?.[0]?.name, 'SendMessage')
-    assert.deepStrictEqual(next.commands?.[0]?.args, { threadId: 't1', text: 'Say hi', agentId: 'reviewer', model: 'scripted/alt' })
+    assert.deepStrictEqual(next.commands?.[0]?.args, {
+      threadId: 't1',
+      text: 'Say hi',
+      agentId: 'reviewer',
+      model: 'scripted/alt',
+      files: [],
+      correlationId: '',
+    })
   })
 
   it('a first message creates the thread, tells the shell, then runs the turn', () => {
     const model = { ...threadViewInitial('', ''), draft: 'New topic' }
     const next = send(model, { _tag: 'Submitted' })
     assert.strictEqual(next.commands?.[0]?.name, 'CreateThread')
-    assert.deepStrictEqual(next.commands?.[0]?.args, { text: 'New topic' })
+    assert.deepStrictEqual(next.commands?.[0]?.args, { text: 'New topic', title: 'New topic', correlationId: '' })
+  })
+
+  it('a send a WebMCP page action asked for carries its correlation id to every kernel call', () => {
+    const correlationId = 'webmcp:page.composer.send:1'
+    const created = send({ ...threadViewInitial('', ''), draft: 'From an agent' }, { _tag: 'Submitted', correlationId })
+    assert.deepInclude(created.commands?.[0]?.args, { correlationId })
+    const sent = send(created.model, { _tag: 'CreatedThread', threadId: 't9', title: 'From an agent', text: 'From an agent', correlationId })
+    assert.deepInclude(sent.commands?.[0]?.args, { threadId: 't9', correlationId })
+    const steered = send({ ...threadViewInitial('t1', 'Fix login'), busy: true, runId: 'run-1', draft: 'Also' }, { _tag: 'Submitted', correlationId })
+    assert.deepInclude(steered.commands?.[0]?.args, { runId: 'run-1', correlationId })
+  })
+})
+
+const dot = { name: 'dot.png', mediaType: 'image/png', size: 70, dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }
+
+describe('thread view attachments', () => {
+  it('pending files are sent with the message, even without text, and leave the tray', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), pending: [dot] }
+    const next = send(model, { _tag: 'Submitted' })
+    assert.strictEqual(next.commands?.[0]?.name, 'SendMessage')
+    assert.deepInclude(next.commands?.[0]?.args, { text: '', files: [dot] })
+    assert.deepStrictEqual(next.model.pending, [])
+    assert.deepStrictEqual(send({ ...model, pending: [] }, { _tag: 'Submitted' }).commands ?? [], [], 'nothing to send')
+  })
+
+  it('a first message of only files names the thread after the first file and sends them once it exists', () => {
+    const model = { ...threadViewInitial('', ''), pending: [dot] }
+    const created = send(model, { _tag: 'Submitted' })
+    assert.deepStrictEqual(created.commands?.[0]?.args, { text: '', title: 'dot.png', correlationId: '' })
+    const sent = send(created.model, { _tag: 'CreatedThread', threadId: 't9', title: 'dot.png', text: '', correlationId: '' })
+    assert.deepInclude(sent.commands?.[0]?.args, { threadId: 't9', text: '', files: [dot] })
+    assert.deepStrictEqual(sent.model.pending, [])
+  })
+
+  it('an arriving image attachment requests its thumbnail once', () => {
+    const withImage: ThreadMessage = {
+      ...message(1),
+      parts: [{ _tag: 'AttachmentRef', uri: `artifact:sha256:${'a'.repeat(64)}`, mediaType: 'image/png', name: 'dot.png', size: 70 }],
+    }
+    const model = threadViewInitial('t1', 'Fix login')
+    const first = ThreadView.update(model, received({ _tag: 'Delta', message: withImage, cursor: 1 }), undefined)
+    assert.deepStrictEqual(
+      first.commands?.map(command => command.name),
+      ['LoadThumb'],
+    )
+    const again = ThreadView.update(first.model, received({ _tag: 'Snapshot', thread: 't1', messages: [withImage], cursor: 1 }), undefined)
+    assert.deepStrictEqual(again.commands ?? [], [], 'a thumbnail in flight is not requested twice')
+    const loaded = send(again.model, {
+      _tag: 'LoadedThumb',
+      uri: withImage.parts[0]?._tag === 'AttachmentRef' ? withImage.parts[0].uri : '',
+      dataUrl: dot.dataUrl,
+    })
+    assert.strictEqual(Object.values(loaded.model.thumbs)[0], dot.dataUrl)
+  })
+
+  it('removing a pending file drops only that one', () => {
+    const other = { ...dot, name: 'b.txt', mediaType: 'text/plain' }
+    const next = send({ ...threadViewInitial('t1', 'x'), pending: [dot, other] }, { _tag: 'RemovedFile', index: 0 })
+    assert.deepStrictEqual(next.model.pending, [other])
   })
 })

@@ -1,7 +1,8 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Account } from '@maocode/models'
 import { Runtime, server, withLocalParticipant } from '@maocode/runtime'
-import { ConfigProvider, Console, Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
+import { Config, ConfigProvider, Console, Context, Effect, FileSystem, Layer, Option, Path, Schema, Stdio } from 'effect'
 import { Command, Flag } from 'effect/cli'
 import { createServer } from 'vite'
 import { demoToolsPlugin } from './server/demo-tool.ts'
@@ -16,13 +17,10 @@ export const webExpose: ReadonlyArray<string> = [
   '@default',
   // The local dev UI is the owner's: it manages plugins.
   '@admin',
-  'agent.run',
-  'agent.steer',
-  'agent.interrupt',
-  'agent.events',
-  'agents.list',
-  'models.list',
-  'threads.search',
+  // The composer, the picker and the palette: agent turns, agents and models, thread search, the tool list.
+  '@ui',
+  // Every exposed operation is a palette action, so the server serves each one `tools.list` offers.
+  '@tools',
   // Settings > General: the registry, provenance, writes, export and import.
   'config.schema',
   'config.get',
@@ -41,20 +39,72 @@ export class WebHomeRefused extends Schema.TaggedError<WebHomeRefused>()('WebHom
   hint: Schema.String,
 }) {}
 
+/** A comma-separated environment list, empty when unset. */
+const listOf = (name: string) =>
+  Effect.map(Config.option(Config.String(name)), listed =>
+    Option.match(listed, {
+      onNone: () => [],
+      onSome: value =>
+        value
+          .split(',')
+          .map(item => item.trim())
+          .filter(item => item !== ''),
+    }),
+  )
+
+/**
+ * In-process plugins to load besides the demo tools, as comma-separated module paths whose default export is the
+ * plugin (`MAOCODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts`): how a plugin author sees their UI in the app.
+ */
+const devPlugins = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const files = yield* listOf('MAOCODE_WEB_PLUGINS')
+  return yield* Effect.forEach(files, file =>
+    path.toFileUrl(path.resolve(file)).pipe(
+      Effect.orDie,
+      Effect.flatMap(url => Effect.promise(() => import(url.href))),
+      Effect.map(module => module.default),
+    ),
+  )
+})
+
+/**
+ * Whether `listen` opens the app in the default browser: yes when a person started the server in a terminal, never from
+ * a script or test (stdout is a pipe there). `MAOCODE_OPEN=0` keeps it closed, `MAOCODE_OPEN=1` opens it anyway.
+ */
+export const opensBrowser = Effect.gen(function* () {
+  const wanted = yield* Config.option(Config.String('MAOCODE_OPEN'))
+  if (Option.isSome(wanted)) return wanted.value !== '0' && wanted.value !== 'false'
+  const ci = yield* Config.option(Config.String('CI'))
+  return (yield* (yield* Stdio.Stdio).stdoutIsTerminal) && Option.isNone(ci)
+})
+
 /** The installation's local identity: boot recovery and any in-process call stamp this participant. */
 const devParticipant = { id: 'web-dev', kind: 'human' } as const
 
-const devConfig = (options: { readonly serverPort: number; readonly reviewMode: string | undefined }) => ({
-  participant: { ...devParticipant },
-  plugins: options.reviewMode === undefined ? { load: 'watch' } : { load: 'watch', builtin: { reviews: { config: { mode: options.reviewMode } } } },
-  server: {
-    host: '127.0.0.1',
-    port: options.serverPort,
-    tokens: [{ token: 'secret:WEB_DEV_TOKEN', participant: { ...devParticipant } }],
-    expose: [...webExpose],
-  },
-  approvals: { mode: 'ask' },
-})
+const devConfig = (options: {
+  readonly serverPort: number
+  readonly reviewMode: string | undefined
+  readonly enable: ReadonlyArray<string>
+  readonly modelsAccounts: ReadonlyArray<Account> | undefined
+  readonly defaultModel: string | undefined
+}) => {
+  const builtin: Record<string, unknown> = Object.fromEntries(options.enable.map(id => [id, { enabled: true }]))
+  if (options.reviewMode !== undefined) builtin.reviews = { config: { mode: options.reviewMode } }
+  if (options.modelsAccounts !== undefined) builtin.models = { config: { accounts: options.modelsAccounts } }
+  if (options.defaultModel !== undefined) builtin['agent-loop'] = { config: { defaultModel: options.defaultModel } }
+  return {
+    participant: { ...devParticipant },
+    plugins: { load: 'watch', builtin },
+    server: {
+      host: '127.0.0.1',
+      port: options.serverPort,
+      tokens: [{ token: 'secret:WEB_DEV_TOKEN', participant: { ...devParticipant } }],
+      expose: [...webExpose],
+    },
+    approvals: { mode: 'ask' },
+  }
+}
 
 export interface DevOptions {
   /** The Vite port. 0 picks a free one. */
@@ -69,6 +119,14 @@ export interface DevOptions {
   readonly token: string | undefined
   /** Holds every agent turn in review (`reviews.mode`): `human`, `agent` or `agent-then-human`. Omitted: off. */
   readonly reviewMode?: string | undefined
+  /** `models.accounts`: who pays for a model call (for example an OpenAI-compatible `opencode-go` key account). */
+  readonly modelsAccounts?: ReadonlyArray<Account> | undefined
+  /** `agent-loop.defaultModel`: the model a new thread starts with (`opencode-go/deepseek-v4.1-flash`). */
+  readonly defaultModel?: string | undefined
+  /** Load the read-only file tools so a real model can inspect the project. */
+  readonly coreTools: boolean
+  /** `MAOCODE_PROFILE`: the profile this session composes with (a home or trusted-project profile name). */
+  readonly profile?: string | undefined
 }
 
 /**
@@ -95,17 +153,30 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
       file: configFile,
       hint: 'Pass a dev --home (for example apps/web/.runtime/home), or remove that config.json if it is disposable.',
     })
-  yield* fs.writeFileString(configFile, `${JSON.stringify(devConfig({ serverPort: options.serverPort, reviewMode: options.reviewMode }), null, 2)}\n`)
-  // `loadConfig` and `layerEnvSecrets` read the Effect ConfigProvider: these two values take precedence over the environment.
-  const devEnvironment = ConfigProvider.layerAdd(ConfigProvider.fromEnvRecord({ MAOCODE_HOME: home, MAOCODE_SECRET_WEB_DEV_TOKEN: token }), { asPrimary: true })
+  // `MAOCODE_WEB_ENABLE=members,…` turns built-ins that are off by default on for this session.
+  const enable = yield* listOf('MAOCODE_WEB_ENABLE')
+  yield* fs.writeFileString(
+    configFile,
+    `${JSON.stringify(devConfig({ serverPort: options.serverPort, reviewMode: options.reviewMode, enable, modelsAccounts: options.modelsAccounts, defaultModel: options.defaultModel }), null, 2)}\n`,
+  )
+  // `loadConfig` and `layerEnvSecrets` read the Effect ConfigProvider: these values take precedence over the environment.
+  const devEnvironment = ConfigProvider.layerAdd(
+    ConfigProvider.fromEnvRecord({
+      MAOCODE_HOME: home,
+      MAOCODE_SECRET_WEB_DEV_TOKEN: token,
+      ...(options.profile === undefined ? {} : { MAOCODE_PROFILE: options.profile }),
+    }),
+    { asPrimary: true },
+  )
   const scriptedTurns = yield* loadScriptedTurns
+  const extraPlugins = yield* devPlugins
 
   // Built on the dev session's scope: the kernel, its storage and the transport live until the session ends.
   const runtimeContext = yield* Layer.build(
     server({
       project,
-      builtins: webBuiltins({ scriptedTurns }),
-      plugins: [demoToolsPlugin],
+      builtins: webBuiltins({ scriptedTurns, project, coreTools: options.coreTools }),
+      plugins: [demoToolsPlugin, ...extraPlugins],
     }).pipe(Layer.provide(devEnvironment)),
   )
   const runtime = Context.get(runtimeContext, Runtime)
@@ -119,6 +190,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
     scripted: scriptedTurns !== undefined,
   })
 
+  const open = yield* opensBrowser
   const shared = webViteConfig({ root })
   const startVite = Effect.acquireRelease(
     Effect.promise(() =>
@@ -140,6 +212,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
           host: '127.0.0.1',
           port: options.port,
           strictPort: options.port !== 0,
+          open,
           warmup: { clientFiles: ['./src/web/entry.ts'] },
         },
       }).then(created => created.listen()),
@@ -162,9 +235,16 @@ const dev = Command.make(
     project: Flag.String('project').pipe(Flag.optional),
     token: Flag.String('token').pipe(Flag.optional),
     'review-mode': Flag.String('review-mode').pipe(Flag.optional),
+    'models-accounts': Flag.String('models-accounts').pipe(Flag.optional),
+    'default-model': Flag.String('default-model').pipe(Flag.optional),
+    profile: Flag.String('profile').pipe(Flag.optional),
+    'core-tools': Flag.Boolean('core-tools').pipe(Flag.withDefault(false)),
   },
   flags =>
     Effect.gen(function* () {
+      const accountsText = Option.getOrUndefined(flags['models-accounts'])
+      const modelsAccounts =
+        accountsText === undefined ? undefined : yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Account)))(accountsText)
       const started = yield* startDev({
         port: flags.port,
         serverPort: flags['server-port'],
@@ -172,6 +252,10 @@ const dev = Command.make(
         project: Option.getOrUndefined(flags.project),
         token: Option.getOrUndefined(flags.token),
         reviewMode: Option.getOrUndefined(flags['review-mode']),
+        modelsAccounts,
+        defaultModel: Option.getOrUndefined(flags['default-model']),
+        profile: Option.getOrUndefined(flags.profile),
+        coreTools: flags['core-tools'],
       })
       yield* Console.log(`READY ${JSON.stringify({ url: started.url, wsUrl: started.wsUrl, home: started.home })}`)
       return yield* Effect.never

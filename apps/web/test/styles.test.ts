@@ -2,13 +2,30 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { createServer } from 'vite'
-import { yumcssExtractVite } from 'yumcss/vite'
 import { buildWeb } from '../src/build.ts'
-import { webViteConfig } from '../src/vite-config.ts'
-import { css } from '../src/web/design/css.ts'
+import { cssExtractor, webViteConfig } from '../src/vite-config.ts'
 
 /** Raw color literals: views name semantic tokens (`fg`, `bg-raised`, `accent`…) and only the preset holds values. */
 const rawColor = /#[0-9a-f]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color)\(/i
+
+/** The sheet without its `@media (hover: hover) { … }` blocks (balanced braces, nested media included). */
+const outsideHoverMedia = (sheet: string): string => {
+  const marker = '@media (hover: hover)'
+  let rest = sheet
+  let kept = ''
+  for (let start = rest.indexOf(marker); start !== -1; start = rest.indexOf(marker)) {
+    kept += rest.slice(0, start)
+    let depth = 0
+    let index = rest.indexOf('{', start)
+    for (; index < rest.length; index += 1) {
+      if (rest[index] === '{') depth += 1
+      if (rest[index] === '}') depth -= 1
+      if (depth === 0) break
+    }
+    rest = rest.slice(index + 1)
+  }
+  return kept + rest
+}
 
 describe('web styles', () => {
   it.layer(NodeServices.layer)(it => {
@@ -22,16 +39,22 @@ describe('web styles', () => {
           const sheet = stylesheets[0]?.text ?? ''
           // Atomic: one declaration per class rule, the preset's semantic tokens as variables, light and dark.
           assert.match(sheet, /\.[\w\\ ]+\{display:flex\}/)
-          assert.match(sheet, /@media \(prefers-color-scheme: dark\)\{:root \{--/)
+          // Dark follows the OS until the page picks a scheme (`data-scheme`), then the attribute decides (themes too).
+          assert.match(sheet, /@media \(prefers-color-scheme: dark\)\{:root:not\(\[data-scheme\]\) \{--/)
+          assert.match(sheet, /:root\[data-scheme="dark"\] \{--/)
+          assert.match(sheet, /:root\[data-theme="warm"\]\[data-scheme="dark"\] \{--/)
           assert.match(sheet, /@media \(max-width: 767px\)/)
           assert.notMatch(sheet, /\.(?:thread-row|tool-head|composer|sidebar)\b/, 'no hand-written component classes')
+          // Hover tints only where a pointer hovers (plans/17 WB6): a tap fires `:hover` on a phone and the tint stuck.
+          assert.include(sheet, '@media (hover: hover)')
+          assert.deepStrictEqual(outsideHoverMedia(sheet).match(/[^{}]*:hover[^{}]*\{/gu) ?? [], [], 'a :hover rule outside @media (hover: hover)')
           // Every call was replaced by its class string at build time: the css() runtime and the preset never ship.
           const script = files
             .filter(file => file.kind === 'chunk')
             .map(file => file.text)
             .join('\n')
           assert.notInclude(script, 'requires an explicit CSS unit')
-          assert.notInclude(script, 'stone-25')
+          assert.notInclude(script, 'gray-25')
         }),
       // A real Vite production build of the whole UI; ~2 s on an M-series laptop, so the 2 s default is too tight.
       30_000,
@@ -62,6 +85,10 @@ describe('web styles', () => {
             '--mao-weight-semibold',
             '--mao-leading-base',
             '--mao-elevation-raised',
+            '--mao-color-accent-subtle',
+            '--mao-duration-fast',
+            '--mao-ease-out',
+            '--mao-tracking-normal',
           ]
           for (const name of documented) assert.include(sheet, `${name}:`, `${name} is documented in apps/web/README.md`)
           // Every custom property the sheet declares is part of the contract: a hashed name would leak past the docs.
@@ -100,28 +127,28 @@ describe('web styles', () => {
       }),
     )
 
-    // Guards patches/yumcss@0.0.0.patch: unpatched, a screenshot or SQLite write pushed a stylesheet update into the page.
+    // Guards patches/yumcss@0.0.0.patch (upstream-issues rows 2 and 3), with the shell's extractor (scan rooted at the
+    // repository): unpatched, a screenshot or SQLite write pushed a stylesheet update into the page, and any change made
+    // HMR reload the preset by a URL relative to the scan root (`/apps/web/src/web/design/css.ts`) that Vite, rooted at
+    // apps/web, could not load, so the page showed the error overlay.
     it.effect(
-      'only a change to a scanned source pushes a stylesheet update',
+      'only a change to a scanned source pushes a stylesheet update, and any change reloads the preset without failing',
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
           const root = path.resolve(import.meta.dirname, '..')
-          const extractor = yumcssExtractVite(css)
+          const extractor = cssExtractor()
           const server = yield* Effect.acquireRelease(
-            Effect.promise(() =>
-              createServer({
-                ...webViteConfig({ root }),
-                plugins: [extractor],
-                server: { middlewareMode: true, hmr: false, watch: null },
-              }),
-            ),
+            Effect.promise(() => createServer({ ...webViteConfig({ root }), plugins: [extractor], server: { middlewareMode: true, hmr: false, watch: null } })),
             server => Effect.promise(() => server.close()),
           )
           yield* Effect.promise(() => server.transformRequest('yumcss:css'))
+          // A view importing `css` registers the preset as a composition, which HMR reloads on a change.
+          yield* Effect.promise(() => server.transformRequest('/src/web/views/goal-chip.ts'))
           const pushed = (file: string) =>
-            Effect.promise(() => extractor.handleHotUpdate({ file: path.join(root, file), modules: [], server })).pipe(
+            Effect.tryPromise(() => extractor.handleHotUpdate({ file: path.join(root, file), modules: [], server })).pipe(
               Effect.map(modules => (modules ?? []).map(module => module.id)),
+              Effect.catch(error => Effect.succeed([`failed: ${String(error)}`])),
             )
           assert.deepStrictEqual(yield* pushed('artifacts/desktop-01-empty.png'), [])
           assert.deepStrictEqual(yield* pushed('.runtime/home/maocode.db'), [])

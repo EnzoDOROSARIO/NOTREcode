@@ -1,0 +1,15 @@
+$ mao workspaces project <folder>; mao workspaces create <thread> --base main; mao workspaces integrate <thread>
+$ mao workspaces project <folder>
+multi	folder
+api	jj
+web	jj
+
+$ mao workspaces create <thread> --base main
+<workspace>
+workspace thread-<thread> from main (2 repositories: api, web); `mao workspaces remove <thread> --yes` undoes it.
+
+$ mao workspaces integrate <thread>
+integrated 4 revision(s) of thread <thread> across 2 repositories: main → <change>
+api	jj	integrated
+web	jj	integrated
+note: `jj new main` starts on it; `mao workspaces remove <thread>` drops the workspace.

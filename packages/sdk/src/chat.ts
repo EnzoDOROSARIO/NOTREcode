@@ -1,4 +1,4 @@
-import { type AgentEvent, agentEvents, agentRun } from '@maocode/agent-loop/contracts'
+import { type AgentEvent, agentEvents, agentRun, isAgentProgress } from '@maocode/agent-loop/contracts'
 import type { RunState } from '@maocode/runs/contracts'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Duration, Effect, Fiber, Ref, Stream } from 'effect'
@@ -78,6 +78,7 @@ export const chatEffect = (connection: Connection, target: string | 'new', text:
 const follow = (connection: Connection, threadId: string, after: number, emit: (event: ChatEvent) => void) =>
   Effect.gen(function* () {
     const events = yield* connection.stream(agentEvents, { threadId }).pipe(
+      Stream.filter(isAgentProgress),
       Stream.takeUntil(event => event._tag === 'TurnFinished'),
       Stream.runForEach(event => Effect.sync(() => emit(event))),
       Effect.forkChild({ startImmediately: true }),

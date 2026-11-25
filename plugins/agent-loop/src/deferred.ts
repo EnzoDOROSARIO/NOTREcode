@@ -1,9 +1,10 @@
-import { Kernel } from '@maocode/kernel'
+import { type AnyOperation, Kernel } from '@maocode/kernel'
 import { toolsList, toolsSearch } from '@maocode/mcp/contracts'
 import type { ToolSpec } from '@maocode/models/contracts'
 import type { Message } from '@maocode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { toolsFor } from './default-tools.ts'
+import { AgentPresets } from './presets.ts'
 import { registered } from './registry.ts'
 import type { ResolvedAgent } from './settings.ts'
 import { type Toolset, toolNameOf, toolsetFor } from './tools.ts'
@@ -30,7 +31,10 @@ const catalogOf = (agent: ResolvedAgent, always: ReadonlyArray<string>) =>
     const exposed = patterns.includes(exposedMark)
     const listed = yield* kernel.invoke(toolsList, exposed ? { include, exclude } : { scope: 'all', exclude })
     const skip = new Set([...always, toolsSearch.id])
-    return listed.tools.map(tool => tool.operation).filter(id => !skip.has(id) && (exposed || include.some(pattern => matches(pattern, id))))
+    return AgentPresets.filterTools(
+      agent,
+      listed.tools.map(tool => tool.operation).filter(id => !skip.has(id) && (exposed || include.some(pattern => matches(pattern, id)))),
+    )
   })
 
 const SearchOutput = Schema.Struct({ tools: Schema.Array(Schema.Struct({ operation: Schema.String })) })
@@ -62,6 +66,8 @@ export interface ResolvedToolset {
   readonly loaded: ReadonlyArray<string>
   readonly catalogSize: number
   readonly catalogTokens: number
+  /** The catalog's operation ids: callable by name before a search loads them. */
+  readonly catalogIds: ReadonlyArray<string>
 }
 
 const toolRefsOf = (ids: ReadonlyArray<string>) => ids.map(operationId => ({ operationId, toolName: toolNameOf(operationId) }))
@@ -71,9 +77,16 @@ const toolRefsOf = (ids: ReadonlyArray<string>) => ids.map(operationId => ({ ope
  * full when eager; when deferred the model gets `tools_search` instead, plus the full schema of every catalog tool a
  * search in this thread found (Anthropic's tool-search semantics: a search result loads its matches).
  */
-const resolveToolset = (agent: ResolvedAgent, messages: ReadonlyArray<Message>) =>
+const resolveToolset = (
+  agent: ResolvedAgent,
+  messages: ReadonlyArray<Message>,
+  /** Which loaded operations the call may offer (plan mode keeps queries, an edit format drops one edit tool). */
+  keep: (operation: AnyOperation) => boolean = () => true,
+  /** Operation ids this thread always loads on top of the agent's own (an active goal's tools). */
+  extra: ReadonlyArray<string> = [],
+) =>
   Effect.gen(function* () {
-    const always = yield* toolsFor(agent)
+    const always = AgentPresets.filterTools(agent, [...new Set([...(yield* toolsFor(agent)), ...extra])])
     const catalog = yield* catalogOf(agent, always)
     const searchable = yield* registered(toolsSearch.id)
     const ids = [...new Set([...always, ...(catalog.length > 0 && searchable ? [toolsSearch.id] : []), ...catalog])]
@@ -84,7 +97,11 @@ const resolveToolset = (agent: ResolvedAgent, messages: ReadonlyArray<Message>) 
         const spec = specOf.get(toolNameOf(id))
         return spec === undefined ? [] : [spec]
       })
-    const available = (operationIds: ReadonlyArray<string>) => operationIds.filter(id => specOf.has(toolNameOf(id)))
+    const available = (operationIds: ReadonlyArray<string>) =>
+      operationIds.filter(id => {
+        const operation = all.operationOf.get(toolNameOf(id))
+        return specOf.has(toolNameOf(id)) && operation !== undefined && keep(operation)
+      })
     const alwaysIds = available(always)
     const catalogIds = available(catalog)
     const catalogTokens = estimateSpecTokens(specsFor(catalogIds))
@@ -105,6 +122,7 @@ const resolveToolset = (agent: ResolvedAgent, messages: ReadonlyArray<Message>) 
       loaded,
       catalogSize: catalogIds.length,
       catalogTokens,
+      catalogIds,
     }
     return resolved
   })

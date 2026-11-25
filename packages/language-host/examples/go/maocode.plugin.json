@@ -1,0 +1,9 @@
+{
+  "id": "hash-tools",
+  "description": "Hashes text, in Go over stdio. Build first: go build -o hash-tools .",
+  "version": "1.0.0",
+  "kind": "stdio",
+  "entry": "hash-tools",
+  "command": ["./hash-tools"],
+  "capabilities": { "operations": ["hash.sha256"] }
+}

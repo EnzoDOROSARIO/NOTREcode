@@ -1,14 +1,19 @@
 import { agentInterrupt, agentSteer, agentsList, contextCompact } from '@maocode/agent-loop/contracts'
+import { agentMode, agentPlanApprove } from '@maocode/agent-loop/modes'
 import { checkpointsList, checkpointsRewind } from '@maocode/checkpoints/contracts'
 import { type Kernel } from '@maocode/kernel'
 import { modelsList } from '@maocode/models/contracts'
-import { runsGet } from '@maocode/runs'
+import { runsGet } from '@maocode/runs/contracts'
 import { type Runtime, runtimeInfo, type Secrets, TriggersRuntime } from '@maocode/runtime'
-import { messagesList, threadsCreate, threadsGet, threadsList } from '@maocode/threads/contracts'
+import { messagesList, threadsCreate, threadsFork, threadsGet, threadsList } from '@maocode/threads/contracts'
+import { threadsHandoff } from '@maocode/handoff/contracts'
 import { shellRun } from '@maocode/tools-core/contracts'
 import { Cause, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Stdio, Stream, Terminal } from 'effect'
 import { commandTable, replCommands } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
+import { generatedFor } from '../exposed/load.ts'
+import { exposedManifest } from '../exposed/manifest.ts'
+import { exposedPlan } from '../exposed/plan.ts'
 import { type EditorKey, type EditorState, lineEditor } from '../line-editor.ts'
 import { expandMentions } from '../mentions.ts'
 import { Output } from '../output.ts'
@@ -109,6 +114,8 @@ export const runRepl = (options: ReplOptions) =>
         const stdio = yield* Stdio.Stdio
         const shared: SharedRuntimeShape = { services: { kernel, runtime, project }, context: yield* Effect.context<Kernel | Runtime | Secrets>() }
         const session = yield* Ref.make<Session>({ threadId: null, agent: options.agent, model: options.model, runId: null })
+        // A plugin reloaded while the REPL is open changes the generated commands; `/help` and `mao --help` see it.
+        yield* Effect.forkScoped(exposedManifest.follow(kernel))
         // Triggers fire while the REPL is open (`plugins.builtin.triggers.config.supervise`); one supervisor per process.
         if (TriggersRuntime.supervise(runtime.config) && (yield* kernel.operations).some(operation => operation.id === 'triggers.run'))
           yield* Effect.forkScoped(
@@ -295,7 +302,7 @@ export const runRepl = (options: ReplOptions) =>
             const expanded = yield* expandMentions({ text, project })
             if (expanded.attached.length > 0) yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
             if (expanded.skipped.length > 0) yield* out.status(`[too large to attach: ${expanded.skipped.join(', ')}; the agent can read them]`)
-            return yield* drive({ _tag: 'message', parts: expanded.parts }, threadId)
+            return yield* drive({ _tag: 'message', parts: expanded.parts, attachments: expanded.attachments }, threadId)
           })
 
         const answer = (kind: 'approve' | 'reject', reason: string | undefined) =>
@@ -311,7 +318,13 @@ export const runRepl = (options: ReplOptions) =>
         const tableCommand = (words: ReadonlyArray<string>): Effect.Effect<void, never, CliRequirements> =>
           Effect.gen(function* () {
             const [first] = words
-            const entry = commandTable.find(candidate => candidate.path.split(' ')[0] === first && candidate.hidden !== true)
+            const generated = yield* generatedFor.current.pipe(Effect.provideService(SharedRuntime, shared))
+            const entries = [...commandTable, ...exposedPlan.entries(generated.commands)].filter(candidate => candidate.hidden !== true)
+            // The longest path the words start with (`/runs list` is not `/runs watch`), else any command of the group.
+            const matched = entries
+              .filter(candidate => candidate.path.split(' ').every((word, index) => words[index] === word))
+              .toSorted((left, right) => right.path.length - left.path.length)[0]
+            const entry = matched ?? entries.find(candidate => candidate.path.split(' ')[0] === first)
             if (entry === undefined) return yield* out.status(`unknown command /${words.join(' ')}; /help lists what you can run.`)
             if (entry.repl === false) return yield* out.status(`/${entry.path} cannot run inside the REPL; run \`mao ${entry.path}\` in another shell.`)
             const { runMain } = yield* Effect.promise(() => import('../cli.ts'))
@@ -324,7 +337,8 @@ export const runRepl = (options: ReplOptions) =>
           yield* out.line(`${'@path'.padEnd(28)}Attach a file's content to your message.`)
           yield* out.line('')
           yield* out.line('Every command runs as /<command> too:')
-          for (const entry of commandTable)
+          const generated = yield* generatedFor.current.pipe(Effect.provideService(SharedRuntime, shared))
+          for (const entry of [...commandTable, ...exposedPlan.entries(generated.commands)])
             if (entry.repl !== false && entry.hidden !== true && entry.path.length > 0) yield* out.line(`  /${entry.path.padEnd(26)}${entry.summary}`)
         })
 
@@ -463,6 +477,61 @@ export const runRepl = (options: ReplOptions) =>
                 if (forked !== null) yield* Ref.update(session, state => ({ ...state, threadId: forked.threadId, runId: null }))
                 return false
               }
+              case 'fork': {
+                if (current.threadId === null) {
+                  yield* out.status('no thread yet; send a message first.')
+                  return false
+                }
+                const atSeq = argument.length === 0 ? undefined : Number(argument)
+                if (atSeq !== undefined && !(Number.isSafeInteger(atSeq) && atSeq >= 0)) {
+                  yield* out.status('usage: /fork [seq] (a message seq from /tree or /threads messages; omitted: every message)')
+                  return false
+                }
+                const forked = yield* kernel
+                  .invoke(threadsFork, atSeq === undefined ? { threadId: current.threadId } : { threadId: current.threadId, atSeq })
+                  .pipe(Effect.mapError(cliErrors.renderError))
+                yield* Ref.update(session, state => ({ ...state, threadId: forked.id, runId: null }))
+                yield* out.status(
+                  `[forked at seq ${forked.forkedFrom?.seq ?? 0}: now in ${forked.id} · /tree shows the branches · /switch ${current.threadId} goes back]`,
+                )
+                return false
+              }
+              case 'tree':
+              case 'diff':
+                if (current.threadId === null) {
+                  yield* out.status('no thread yet; send a message first.')
+                  return false
+                }
+                yield* tableCommand(['threads', name, current.threadId, ...rest])
+                return false
+              case 'handoff': {
+                const [agent, mode = 'summarize', ...noteWords] = rest
+                if (current.threadId === null || agent === undefined || (mode !== 'summarize' && mode !== 'continue')) {
+                  yield* out.status(
+                    current.threadId === null
+                      ? 'no thread yet; send a message first.'
+                      : 'usage: /handoff <agent> [summarize|continue] [note] (/agent lists the agents: native ones, claude-code, codex…)',
+                  )
+                  return false
+                }
+                const note = noteWords.join(' ')
+                const handed = yield* kernel
+                  .invoke(threadsHandoff, {
+                    threadId: current.threadId,
+                    to: current.model === undefined ? { agent } : { agent, model: current.model },
+                    mode,
+                    run: false,
+                    ...(note.length === 0 ? {} : { note }),
+                  })
+                  .pipe(Effect.mapError(cliErrors.renderError))
+                yield* Ref.update(session, state => ({ ...state, threadId: handed.handoff.threadId, runId: null, agent }))
+                yield* out.status(
+                  mode === 'summarize'
+                    ? `[handoff: ${agent} continues in ${handed.handoff.threadId} from a brief of ${handed.handoff.throughSeq} message(s) · /switch ${current.threadId} goes back]`
+                    : `[handoff: ${agent} continues this thread with its history · /handoff <agent> continue switches again]`,
+                )
+                return yield* drive({ _tag: 'message', parts: [] }, handed.handoff.threadId)
+              }
               case 'compact':
                 if (current.threadId === null) yield* out.status('no thread yet; send a message first.')
                 else {
@@ -476,6 +545,50 @@ export const runRepl = (options: ReplOptions) =>
                     .pipe(Effect.mapError(cliErrors.renderError))
                   yield* out.status(compacted.compacted ? `[compacted: ${compacted.tokensBefore} → ${compacted.tokensAfter} tokens]` : '[nothing to compact]')
                 }
+                return false
+              case 'plan': {
+                if (argument === 'approve') {
+                  if (current.threadId === null) {
+                    yield* out.status('no thread yet: /plan, then describe the task, and approve the plan it answers with.')
+                    return false
+                  }
+                  const approved = yield* kernel
+                    .invoke(agentPlanApprove, {
+                      threadId: current.threadId,
+                      run: false,
+                      ...(current.agent === undefined ? {} : { agent: current.agent }),
+                    })
+                    .pipe(Effect.mapError(cliErrors.renderError))
+                  yield* out.status(`[plan approved: build mode, the plan is your instruction (seq ${approved.messageSeq})]`)
+                  return yield* drive({ _tag: 'message', parts: [] }, current.threadId)
+                }
+                if (argument !== '' && argument !== 'off') {
+                  yield* out.status('usage: /plan (read-only planning), /plan approve (build it), /plan off (back to build)')
+                  return false
+                }
+                const threadId =
+                  current.threadId ??
+                  (yield* kernel.invoke(threadsCreate, { title: 'Plan', project }).pipe(
+                    Effect.mapError(cliErrors.renderError),
+                    Effect.map(thread => thread.id),
+                  ))
+                if (current.threadId === null) yield* Ref.update(session, state => ({ ...state, threadId }))
+                const switched = yield* kernel
+                  .invoke(agentMode, { threadId, mode: argument === 'off' ? 'build' : 'plan' })
+                  .pipe(Effect.mapError(cliErrors.renderError))
+                yield* out.status(
+                  switched.mode === 'plan'
+                    ? '[plan mode: the agent only reads and answers with a plan · /plan approve builds it · /plan off]'
+                    : '[build mode: every tool again]',
+                )
+                return false
+              }
+              case 'context':
+                if (current.threadId === null) {
+                  yield* out.status('no thread yet; send a message first.')
+                  return false
+                }
+                yield* tableCommand(['context', current.threadId])
                 return false
               case 'status': {
                 const info = yield* kernel.invoke(runtimeInfo, {}).pipe(Effect.mapError(cliErrors.renderError))

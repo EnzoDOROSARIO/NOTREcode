@@ -1,0 +1,15 @@
+{
+  "name": "@maocode/handoff-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/agent-runtimes": "workspace:*",
+    "@maocode/handoff": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/tools-core": "workspace:*"
+  }
+}

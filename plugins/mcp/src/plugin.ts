@@ -1,12 +1,16 @@
 import { type AnyOperation, contribute, type Contribution, contributeEach, Kernel, type Plugin, Verdict } from '@maocode/kernel'
-import { ApprovalModes, RuntimeConfig, type Secrets } from '@maocode/runtime'
+import { ApprovalMode, ApprovalModes } from '@maocode/runtime-contracts/approvals'
+import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
+import type { Secrets } from '@maocode/runtime-contracts/secrets'
 import { migrate } from '@maocode/storage-sqlite'
 import { type Duration, Effect, Option, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { recordApprovalIssuer } from './approval-issuer.ts'
 import { defaultExposures, listTools } from './catalog.ts'
+import { harnessExposures } from './harness-exposures.ts'
 import { searchCatalog } from './search.ts'
+import { ToolSurfaces } from './surface.ts'
 import type { ConnectionPool, Lease } from './client.ts'
 import {
   eventsPublish,
@@ -22,9 +26,14 @@ import {
   McpStorageFailure,
   operations as staticOperations,
   ServerConfig,
+  toolsCall,
+  toolsDescribe,
   toolsExposed,
   toolsList,
   toolsSearch,
+  toolsSurface,
+  type SurfaceChannel,
+  type ToolSurface,
 } from './contracts.ts'
 import { type EventHub, makeEventHub } from './events.ts'
 import { versionOf } from './version.ts'
@@ -41,6 +50,8 @@ export interface McpPluginOptions {
    * approval mode is `full-access`; `guards` leaves it to the other guards alone.
    */
   readonly callerWrites?: 'ask' | 'guards'
+  /** How each channel lists tools (`tools.surface`): every tool, or a core plus search/describe/call past a size. Default `auto`. */
+  readonly surfaces?: Partial<Record<SurfaceChannel, ToolSurface>>
 }
 
 const ApprovalModeOutput = Schema.Struct({ mode: Schema.String })
@@ -48,35 +59,34 @@ const decodeMode = Schema.decodeUnknownEffect(ApprovalModeOutput)
 
 /**
  * The approval mode for the caller's scope: `approvals.getMode` when an approvals plugin is loaded (thread, project,
- * then installation), else the installation's `approvals.mode`, else `ask`.
+ * then installation), else the effective `approvals.mode` through `config.resolve`, else `ask`.
  */
-const effectiveMode = (fallback: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const registered = yield* Effect.option(kernel.operation('approvals.getMode'))
-    if (registered._tag === 'None') return fallback
-    const output = yield* kernel.invokeEncoded('approvals.getMode', {})
-    return (yield* decodeMode(output)).mode
-  }).pipe(Effect.orElseSucceed(() => 'ask'))
+const effectiveMode = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  const registered = yield* Effect.option(kernel.operation('approvals.getMode'))
+  if (registered._tag === 'None') return Option.getOrElse(yield* resolveSetting({ key: 'approvals.mode', schema: ApprovalMode }), (): string => 'ask')
+  const output = yield* kernel.invokeEncoded('approvals.getMode', {})
+  return (yield* decodeMode(output)).mode
+}).pipe(Effect.orElseSucceed(() => 'ask'))
 
 /** Asks before every mutation an MCP caller runs, unless the effective approval mode is full access. */
-const callerWritesAsk = (fallback: string) =>
-  contributeEach({
-    select: operation => operation.kind === 'mutation',
-    build: operation => ({
-      phase: 'admit',
-      name: `caller-writes:${operation.id}`,
-      match: { participant: 'mcp' },
-      guard: () =>
-        Effect.map(effectiveMode(fallback), mode =>
-          ApprovalModes.isFullAccess(mode)
-            ? Verdict.allow
-            : Verdict.ask(
-                `${operation.id} changes state and MCP callers ask first (approval mode ${mode}). Approve it, or set full access with \`mao config set approvals.mode full-access\`.`,
-              ),
-        ),
-    }),
-  })
+const callerWritesAsk = contributeEach({
+  // `tools.call` runs another tool, whose own admission asks when that tool changes state.
+  select: operation => operation.kind === 'mutation' && operation.id !== toolsCall.id,
+  build: operation => ({
+    phase: 'admit',
+    name: `caller-writes:${operation.id}`,
+    match: { participant: 'mcp' },
+    guard: () =>
+      Effect.map(effectiveMode, mode =>
+        ApprovalModes.isFullAccess(mode)
+          ? Verdict.allow
+          : Verdict.ask(
+              `${operation.id} changes state and MCP callers ask first (approval mode ${mode}). Approve it, or set full access with \`mao config set approvals.mode full-access\`.`,
+            ),
+      ),
+  }),
+})
 
 const migrations = [
   {
@@ -191,7 +201,6 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
     },
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      const installationMode = Option.match(yield* Effect.serviceOption(RuntimeConfig), { onNone: () => 'ask', onSome: config => config.approvals.mode })
       yield* migrate({ plugin: 'mcp', migrations })
       yield* recordApprovalIssuer
       const store = makeStore(sql)
@@ -206,9 +215,16 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       const statusOf = (name: string) => leases.find(lease => lease.status.name === name)?.status
       const statuses = Effect.sync(() => leases.map(lease => lease.status))
       const contributions: ReadonlyArray<Contribution> = [
-        contribute(toolsExposed).impl({ name: 'defaults', run: () => Effect.succeed(options.defaultExposures === false ? [] : defaultExposures) }),
+        // `defaultExposures: false` offers only what plugins mark themselves: neither the defaults nor the harness catalog.
+        contribute(toolsExposed).impl({
+          name: 'defaults',
+          run: () => Effect.succeed(options.defaultExposures === false ? [] : [...defaultExposures, ...harnessExposures]),
+        }),
         contribute(toolsList).impl({ name: 'registry', run: listTools }),
         contribute(toolsSearch).impl({ name: 'bm25', run: searchCatalog }),
+        contribute(toolsDescribe).impl({ name: 'registry', run: input => ToolSurfaces.describe(input.operations) }),
+        contribute(toolsCall).impl({ name: 'registry', run: ToolSurfaces.call }),
+        contribute(toolsSurface).impl({ name: 'registry', run: input => ToolSurfaces.of(input, options.surfaces ?? {}) }),
         contribute(mcpServersList).impl({ name: 'pool', run: () => statuses }),
         contribute(mcpServersConfig).impl({
           name: 'store',
@@ -274,7 +290,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
         contribute(eventsPublish).impl({ name: 'hub', run: events.publish }),
         ...bindings.map(binding => binding.contribution),
       ]
-      return options.callerWrites === 'guards' ? contributions : [...contributions, callerWritesAsk(installationMode)]
+      return options.callerWrites === 'guards' ? contributions : [...contributions, callerWritesAsk]
     }),
   }
 }

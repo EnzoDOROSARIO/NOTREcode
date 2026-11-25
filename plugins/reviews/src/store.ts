@@ -117,8 +117,6 @@ export const makeReviewStore = Effect.gen(function* () {
   return { save, find, list, withUndelivered, update }
 })
 
-export type ReviewStore = Effect.Success<typeof makeReviewStore>
-
 const EnvelopeJson = Schema.fromJsonString(Envelope)
 const decodeEnvelope = Schema.decodeUnknownEffect(EnvelopeJson)
 const encodeEnvelope = Schema.encodeEffect(EnvelopeJson)
@@ -169,5 +167,3 @@ export const makeEnvelopeStore = Effect.gen(function* () {
 
   return { save, find, list, update }
 })
-
-export type EnvelopeStore = Effect.Success<typeof makeEnvelopeStore>

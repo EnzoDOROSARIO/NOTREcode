@@ -1,0 +1,61 @@
+# @maocode/members
+
+Multiplayer permissions as a plugin: organizations, projects, members, roles, invitations and private or shared threads, enforced by `admit` guards and stream wrappers on the thread, message, agent and run operations. Closes VT3/VT4 (M10/M11) in [plans/14-gap-audit.md](../../plans/14-gap-audit.md).
+
+## What it does
+
+1. **Zero config changes nothing.** With no organization every call is allowed, as before. The tables are created on the first guarded call, not at boot, and the runtime built-in is off by default (`mao plugins enable members`). The first `orgs.create` turns membership on.
+2. **Everyone is a participant id.** A member is the participant id the kernel sees for a caller: the configured local participant, a `server.tokens` participant, a paired relay device's did, a federation peer's did or an agent. `source` records which; `members.candidates` lists the identities this installation knows (configured participant, tokens, `devices.list`, `shares.list` grantees).
+3. **Installation owners** (`owners`, plus the configured `participant` and the kernel's `local` default) are allowed everything, also before any organization exists. Only they, or an owner of an existing organization, create organizations.
+4. **Roles** are `owner`, `admin`, `member`, `viewer` and custom roles. A custom role is a set of operation patterns (`messages.list`, `runs.*`, `*`) set with `orgs.roles.set`. A viewer reads; a member reads, sends, steers and approves, and shares or unshares only threads it created; owners and admins do everything, including membership changes. Only an owner grants or takes `owner`; the sole owner cannot be removed or demoted.
+5. **Projects** belong to one organization (`orgs.projects.add`); a thread follows the organization of its `project`, else the default (oldest) organization. A membership may be scoped to a project; it overrides the organization role there.
+6. **Threads are shared by default** (`defaultVisibility: 'private'` flips it). `threads.unshare` makes one private: only its creator, owners, admins and explicit grants keep access. `threads.share --with <participant> --rights read --rights queue` grants rights to one participant, also a non-member guest. Rights: `read`, `queue` (send), `steer` (run, steer, stop agents and runs), `approve` (approve or reject), `manage` (rename, archive, share).
+7. **Agents act with the person's rights.** A caller with `onBehalfOf` is decided as the root of that chain, so an agent never has more rights than the person it runs for.
+8. **Invitations** (`members.invite`) are single-use codes stored as SHA-256 hashes, shown once, with an expiry (default 7 days); `members.accept` makes the caller a member as the participant it calls as.
+
+## Enforcement
+
+| Where                                                                                                                                      | How                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Every operation in `defaultOperationRights` (`threads.get`, `messages.send`, `agent.run`, `agent.steer`, `runs.approve`, …, 40 operations) | `admit` guard (`members/admit-<id>`): finds the thread from `thread`, `threadId` or `runId` (via `runs.get`) and decides the right needed |
+| `messages.watch`, `runs.watch { runId }`, `agent.events { threadId }`                                                                      | `around` (`members/watch-<id>`): the stream fails with `OperationDenied` as soon as a change takes the right away                         |
+| `runs.watch`, `agent.events`, `runs.list` without a thread                                                                                 | elements and rows the caller cannot read are left out                                                                                     |
+| `threads.list`, `threads.search`                                                                                                           | `finalize` filters the page                                                                                                               |
+| `threads.watch`                                                                                                                            | `around` filters the snapshot and upserts, and emits `Removed` for a thread the caller loses                                              |
+
+Changes publish `members.changes` on the event bus: every process sharing the bus re-reads at once; others re-read after `cacheMillis` (default 1000). A guard that cannot read its state refuses (fail closed) with a recovery hint.
+
+## Channels
+
+One `exposeTools` declaration gives every operation as an agent tool, an MCP tool, a generated `mao` command and a palette action: `mao orgs create|list|get|remove`, `mao orgs projects add|remove`, `mao orgs roles list|set|remove`, `mao members list|add|update|remove|invite|invitations|uninvite|accept|me|candidates`, `mao threads access|share|unshare`. Recorded session: [apps/cli/artifacts/members-session.txt](../../apps/cli/artifacts/members-session.txt). Remote clients get the reads and member writes in `@default` (refused by role in the plugin) and `orgs.create`/`orgs.remove` in `@admin`.
+
+The web settings section is a `settings.sections` slot item contributed with `contributeUi` from `@maocode/docklayout/contracts`: a sandboxed frame (`ui/settings.html`) that calls the kernel through the page bridge (`mao.invoke`). See Open items for what the shell still lacks.
+
+## Config (`plugins.builtin.members.config`)
+
+| Key                 | Default  | Meaning                                                              |
+| ------------------- | -------- | -------------------------------------------------------------------- |
+| `owners`            | `[]`     | Extra installation owners (the configured participant always is one) |
+| `defaultVisibility` | `shared` | What a thread is before anyone shares or unshares it                 |
+| `cacheMillis`       | `1000`   | How long a process trusts its membership snapshot without a change   |
+| `invitationTtlMs`   | 7 days   | Invitation lifetime when `members.invite` names none                 |
+
+## Decisions
+
+1. **Build, not port.** No reference harness has per-thread rights over a plugin kernel; the policy is ~150 lines of pure functions (`src/policy.ts`) with unit tests.
+2. **Off by default, open until the first organization.** A single-user installation pays nothing; enabling the plugin alone changes no decision.
+3. **Rights per thread, roles per operation pattern.** Built-in roles are fixed; a custom role is data. The operation → right table is a plugin option (`operationRights`), not hard-coded in the guards.
+4. **Fail closed** when the membership store or a thread lookup fails; allow-through only when the named thread or run does not exist, so the operation's own not-found error answers.
+5. **The sole owner is protected by the write itself.** Demoting or deleting the last organization-wide owner is refused inside one conditional SQL statement (`store.ts`), so two processes on one home cannot both pass; the plugin turns a refused write into `last-owner`.
+6. **Federation is decided like any caller.** A peer's request reaches the kernel as the peer's did, so the same guards apply; `mao://<owner>/thread/<id>` resource ids are decided on the local thread, and `capabilities.grant` needs `manage` on the thread (a member hands out capabilities only on threads it created).
+7. **Guard lookups run as an in-process sentinel participant** recognized by object identity, so `threads.get` inside a guard does not recurse and cannot be forged by a token.
+
+## Open items
+
+1. The web shell does not draw the `settings.sections` slot yet, and the runtime's layout built-in gets no `uiRoots`, so `ui.module` cannot serve a built-in plugin's `ui/` folder: the frame is proven by `test/ui.test.ts`, not in the running app (plans/17).
+2. Cross-process revocation of a live subscription needs the `sqlite` event-bus backend (the runtime default on a file home, proven by `test/cross-process.test.ts`); with an in-process bus another process sees changes only through `cacheMillis`.
+
+## Progress
+
+1. 2026-11-25 (second round): atomic sole-owner write across processes, federation peers and `capabilities.grant` under membership, viewer token refused over a real `mao serve`; 25 tests.
+2. 2026-11-25: contracts, policy, store, guards, stream revocation, exposures, settings frame, runtime built-in, exposure groups, CLI recording; 20 tests (`pnpm exec vitest run plugins/members`, `apps/cli/test/members.test.ts`).

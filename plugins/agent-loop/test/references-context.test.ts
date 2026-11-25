@@ -1,0 +1,47 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { Kernel } from '@maocode/kernel'
+import { referencesAttach, referencesPlugin, referencesSave } from '@maocode/references'
+import { threadsCreate } from '@maocode/threads/contracts'
+import { Effect, FileSystem, Path } from 'effect'
+import { agentContext } from '../src/index.ts'
+import { scratch, session } from './harness.ts'
+
+/**
+ * A plugin that adds to `instructions.resolve` sees the thread the prompt is for: the agent loop asks for the
+ * instructions in the thread's scope (as it does for the workspace root), even when the caller (a person reading
+ * `agent.context`, or the run's starter) carries no thread scope. plans/22-dsh-ports.md, references.
+ */
+describe('instructions in the thread’s scope', () => {
+  it.live('puts the references attached to a thread into that thread’s system prompt only', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const path = yield* Path.Path
+      const fs = yield* FileSystem.FileSystem
+      const docs = path.join(dirs.workspace, '..', 'docs')
+      yield* fs.makeDirectory(docs)
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          plugins: [referencesPlugin({ clonesDirectory: path.join(dirs.home, 'references'), home: dirs.home })],
+          agentLoop: { defaultModel: 'scripted/default' },
+          turns: [],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const withDocs = yield* kernel.invoke(threadsCreate, { title: 'with docs' })
+          const without = yield* kernel.invoke(threadsCreate, { title: 'without' })
+          yield* kernel.invoke(referencesSave, { name: 'docs', source: docs, description: 'upstream docs' })
+          yield* kernel.invoke(referencesAttach, { name: 'docs', threadId: withDocs.id })
+
+          const context = yield* kernel.invoke(agentContext, { threadId: withDocs.id })
+          assert.include(context.system, `- docs: ${docs} — upstream docs`)
+          assert.include(context.instructions, `maocode:references/${withDocs.id}`)
+          const other = yield* kernel.invoke(agentContext, { threadId: without.id })
+          assert.notInclude(other.system, 'Attached references')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})

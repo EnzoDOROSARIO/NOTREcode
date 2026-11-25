@@ -16,7 +16,7 @@ export interface PublishedDiagnostic {
 }
 
 /** A workspace symbol as the server reported it. */
-export interface RawSymbol {
+interface RawSymbol {
   readonly name: string
   readonly kind: number
   readonly uri: string

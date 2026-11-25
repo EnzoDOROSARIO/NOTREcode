@@ -71,10 +71,14 @@ export interface SignalQuery {
   readonly thresholds: Thresholds
 }
 
-/** SQL for the self-improve plugin. Every failure is the contract's `ImproveStorageFailure`. */
-export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly maxEvents: number }) => {
+/**
+ * SQL for the self-improve plugin. Every failure is the contract's `ImproveStorageFailure`. `tablesReady` runs the
+ * migrations once, on the first statement: the plugin is on by default, so a boot that records nothing never touches its
+ * tables.
+ */
+export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly maxEvents: number; readonly tablesReady: Effect.Effect<void, unknown> }) => {
   const sql = options.sql
-  const fail = <A, E>(effect: Effect.Effect<A, E>) => Effect.mapError(effect, storageFailure)
+  const fail = <A, E>(effect: Effect.Effect<A, E>) => Effect.mapError(Effect.andThen(options.tablesReady, effect), storageFailure)
 
   const filters = (query: { readonly kind?: string | undefined; readonly since?: number | undefined }) =>
     sql.and([...(query.kind === undefined ? [] : [sql`kind = ${query.kind}`]), ...(query.since === undefined ? [] : [sql`at >= ${query.since}`])])

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@maocode/kernel'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { fsWrite, workspaceRoot } from '@maocode/tools-core/contracts'
 import { threadsCreate, threadsList } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -14,7 +14,7 @@ describe('workspace records', () => {
       const kernel = yield* workspaceKernel()
       const store = makeStore(yield* SqlClient.SqlClient)
       const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-      const recorded = { thread: 't1', project: '/project', name: 'thread-t1', path: directory, base: 'main', createdAt: 1 }
+      const recorded = { thread: 't1', project: '/project', name: 'thread-t1', path: directory, base: 'main', vcs: 'jj' as const, createdAt: 1, repos: [] }
       yield* store.insert(recorded)
       assert.deepStrictEqual(yield* kernel.invoke(workspacesGet, { thread: 't1' }), recorded)
       assert.deepStrictEqual(
@@ -28,18 +28,22 @@ describe('workspace records', () => {
     }).pipe(Effect.provide(services)),
   )
 
-  it.live("workspace.root serves the calling thread's workspace and falls back to the installation root", () =>
+  it.live("workspace.root serves the calling thread's workspace, even a missing one, and falls back to the installation root without one", () =>
     Effect.gen(function* () {
       const kernel = yield* workspaceKernel()
       const store = makeStore(yield* SqlClient.SqlClient)
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const directory = yield* fs.makeTempDirectoryScoped()
-      yield* store.insert({ thread: 't1', project: '/project', name: 'thread-t1', path: directory, base: 'main', createdAt: 1 })
-      // A record whose folder is gone must not become a root.
-      yield* store.insert({ thread: 't2', project: '/project', name: 'thread-t2', path: path.join(directory, 'gone'), base: 'main', createdAt: 2 })
+      yield* store.insert({ thread: 't1', project: '/project', name: 'thread-t1', path: directory, base: 'main', vcs: 'jj' as const, createdAt: 1, repos: [] })
+      // A record whose folder is gone stays the root: falling back would let the thread's tools edit the project checkout.
+      const gone = path.join(directory, 'gone')
+      yield* store.insert({ thread: 't2', project: '/project', name: 'thread-t2', path: gone, base: 'main', vcs: 'jj' as const, createdAt: 2, repos: [] })
       assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t1'))), { root: directory })
-      assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t2'))), { root: installationRoot })
+      assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t2'))), { root: gone })
+      const refused = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'x.txt', content: 'x' }).pipe(withInvocation(asThread('t2'))))
+      assert.strictEqual(refused._tag, 'FsFailure')
+      if (refused._tag === 'FsFailure') assert.include(refused.hint, 'workspaces.remove')
       assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t3'))), { root: installationRoot })
       assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}), { root: installationRoot })
     }).pipe(Effect.provide(services)),
@@ -50,7 +54,7 @@ describe('workspace records', () => {
       const kernel = yield* workspaceKernel()
       const store = makeStore(yield* SqlClient.SqlClient)
       const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-      yield* store.insert({ thread: 't1', project: '/project', name: 'thread-t1', path: directory, base: 'main', createdAt: 1 })
+      yield* store.insert({ thread: 't1', project: '/project', name: 'thread-t1', path: directory, base: 'main', vcs: 'jj' as const, createdAt: 1, repos: [] })
       const exists = yield* Effect.flip(kernel.invoke(workspacesCreate, { thread: 't1', project: '/missing' }))
       assert.strictEqual(exists._tag, 'WorkspaceExists')
       const missing = yield* Effect.flip(kernel.invoke(workspacesCreate, { thread: 't2', project: '/missing' }))
@@ -64,9 +68,18 @@ describe('workspace records', () => {
       const store = makeStore(yield* SqlClient.SqlClient)
       const path = yield* Path.Path
       const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-      const recorded = { thread: 't1', project: '/project', name: 'thread-t1', path: path.join(directory, 'gone'), base: 'main', createdAt: 1 }
+      const recorded = {
+        thread: 't1',
+        project: '/project',
+        name: 'thread-t1',
+        path: path.join(directory, 'gone'),
+        base: 'main',
+        vcs: 'jj' as const,
+        createdAt: 1,
+        repos: [],
+      }
       yield* store.insert(recorded)
-      assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 't1', confirm: false })))._tag, 'WorkspaceRemoveNotConfirmed')
+      assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded(workspacesRemove.id, { thread: 't1', confirm: false })))._tag, 'InvalidInput')
       assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 't1', confirm: true })))._tag, 'WorkspaceMissingDirectory')
       assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 't2', confirm: true })))._tag, 'WorkspaceNotFound')
       // A refused removal changes nothing.
@@ -101,7 +114,7 @@ describe('auto workspace', () => {
       const failure = yield* Effect.flip(kernel.invoke(threadsCreate, { title: 'auto' }))
       assert.strictEqual(failure._tag, 'ThreadsStorageFailure')
       if (failure._tag === 'ThreadsStorageFailure') {
-        assert.include(failure.message, 'JJ workspace could not be')
+        assert.include(failure.message, 'workspace could not be')
         assert.include(failure.hint, 'threads.unarchive')
       }
       const listed = yield* kernel.invoke(threadsList, { includeArchived: true })

@@ -1,0 +1,15 @@
+{
+  "antislop(no-conditional-empty-object-spread)": 522,
+  "antislop(no-known-value-widening)": 145,
+  "antislop(no-runtime-typeof)": 21,
+  "antislop(no-unknown-parameters)": 174,
+  "antislop(no-unknown-returns)": 30,
+  "antislop(no-unsafe-dictionary-type)": 28,
+  "antislop(require-safety-comment-for-type-assertion)": 20,
+  "effect-antislop(no-domain-effect-run)": 14,
+  "maocode(effect-span-name-format)": 1,
+  "maocode(no-cause-dropping-catch)": 2,
+  "maocode(no-deeply-nested-ternary)": 22,
+  "maocode(no-direct-json-parse)": 14,
+  "maocode(no-raw-error-in-effect)": 10
+}

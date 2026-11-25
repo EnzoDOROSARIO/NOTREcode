@@ -1,0 +1,3 @@
+$ mao workspaces path <id>
+
+[exit 4] WorkspaceNotFound (thread <id>)

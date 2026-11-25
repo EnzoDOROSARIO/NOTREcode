@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import { configFields, configFromForm } from '../src/web/views/plugin-manager.ts'
+import { configFields, configFromForm } from '../src/web/views/plugin-manager-body.ts'
 
 const schema = {
   type: 'object',

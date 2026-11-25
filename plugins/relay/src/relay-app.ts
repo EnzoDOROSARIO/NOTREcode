@@ -43,6 +43,7 @@ export interface RelayAppOptions {
  */
 export const makeRelayApp = (options: RelayAppOptions = {}) => {
   const hub: RelayHub = makeRelayHub(options.limits ?? defaultRelayLimits)
+  const opened = { host: 0, client: 0 }
   const app = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     const path = request.url.split('?')[0] ?? ''
@@ -55,6 +56,7 @@ export const makeRelayApp = (options: RelayAppOptions = {}) => {
     const peer = yield* peerOf(socket)
     const connection = route.role === 'host' ? Option.some(yield* hub.connectHost(route.rendezvous, peer)) : yield* hub.connectClient(route.rendezvous, peer)
     if (Option.isNone(connection)) return HttpServerResponse.empty()
+    opened[route.role] += 1
     const pull = yield* Socket.readerString(socket)
     yield* pull.pipe(
       Effect.flatMap(frames =>
@@ -77,5 +79,7 @@ export const makeRelayApp = (options: RelayAppOptions = {}) => {
     Effect.provide(relayCryptoLayer),
     Effect.withSpan('relay connection serve'),
   )
-  return { app, hub }
+  /** WebSockets the relay accepted since it started, per role: a client one per device session or peer channel. */
+  const connections = Effect.sync(() => ({ host: opened.host, client: opened.client }))
+  return { app, hub, connections }
 }

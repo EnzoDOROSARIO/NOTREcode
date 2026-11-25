@@ -96,7 +96,7 @@ describe('contract boundaries', () => {
         const kernel = yield* kernelWith(home)
         assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('processes.start', { name: 'x' })))._tag, 'InvalidInput')
         assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('processes.stop', { name: '' })))._tag, 'InvalidInput')
-        assert.strictEqual((yield* Effect.flip(kernel.invoke(processesShutdown, { confirm: false })))._tag, 'SupervisorStopNotConfirmed')
+        assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded(processesShutdown.id, { confirm: false })))._tag, 'InvalidInput')
         // A start with a cwd that does not exist fails from the plugin, so no supervisor was spawned for it.
         const missing = yield* Effect.flip(kernel.invoke(processesStart, { name: 'bad', command: 'true', cwd: path.join(home, 'nope') }))
         assert.strictEqual(missing._tag, 'ProcessStartFailed')

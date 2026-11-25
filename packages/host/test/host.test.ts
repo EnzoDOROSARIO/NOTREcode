@@ -34,9 +34,29 @@ describe('Host', () => {
     }),
   )
 
+  it.effect('measures this process memory', () =>
+    Effect.gen(function* () {
+      const memory = yield* nodeHost.memory
+      assert.isAbove(memory.rss, 0)
+      assert.isAbove(memory.heapUsed, 0)
+    }),
+  )
+
   it.effect('sees this process alive', () =>
     Effect.gen(function* () {
       assert.isTrue(yield* nodeHost.isAlive(nodeHost.pid))
+    }),
+  )
+
+  it.effect('lists every interface address, loopback included', () =>
+    Effect.gen(function* () {
+      const addresses = yield* nodeHost.networkAddresses
+      assert.isAbove(addresses.length, 0)
+      assert.isTrue(
+        addresses.some(address => address.internal && (address.address === '127.0.0.1' || address.address === '::1')),
+        'loopback is internal',
+      )
+      for (const address of addresses) assert.include(['IPv4', 'IPv6'], address.family)
     }),
   )
 

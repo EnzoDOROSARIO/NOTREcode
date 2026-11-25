@@ -1,0 +1,4 @@
+$ mao artifacts list
+ID                   TYPE       SIZE  NAME     KEPT
+sha256:497790947d46  image/png  70    dot.png  pinned
+1 file(s), 70 bytes in total

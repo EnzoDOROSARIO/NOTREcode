@@ -114,7 +114,14 @@ export const sessionsSources = defineOperation({
   description:
     'The session archive sources (Claude Code, Codex, opencode, pi and maocode threads): whether each is enabled, the directories it reads, and how many sessions are indexed. Reads nothing outside the index.',
   input: Schema.Struct({}),
-  output: Schema.Struct({ sources: Schema.Array(SourceStatus), enabledExternal: Count }),
+  output: Schema.Struct({
+    sources: Schema.Array(SourceStatus),
+    enabledExternal: Count,
+    /** Sessions of other tools in the index. */
+    indexedExternal: Count,
+    /** Sessions of other tools imported as threads (sessions.import, sessions.importRecent). */
+    importedExternal: Count,
+  }),
   error: SessionsStorageFailure,
 })
 
@@ -132,7 +139,7 @@ export const sessionsIndex = defineOperation({
   id: 'sessions.index',
   kind: 'mutation',
   description:
-    'Brings the session search index up to date with the enabled sources: only files whose modification time or size changed are read again; `rebuild: true` drops the index and reads everything (the raw files are the source of truth). Interactive searches run ahead of it. Reads local files only; runs when the user asked.',
+    'Brings the session search index up to date with the enabled sources: only files whose modification time or size changed are read again; `rebuild: true` drops the index and reads everything (the raw files are the source of truth). Interactive searches run ahead of it. Reads local files only. Runs only when the user asked.',
   input: Schema.Struct({ source: Schema.optionalKey(SessionSource), rebuild: Schema.optionalKey(Schema.Boolean) }),
   output: IndexReport,
   error: SessionsStorageFailure,
@@ -186,4 +193,17 @@ export const sessionsImport = defineOperation({
   error: Schema.Union([SessionNotFound, SessionImportUnsupported, SessionsStorageFailure, ThreadNotFound, ThreadArchived, ThreadsStorageFailure]),
 })
 
-export const operations = [sessionsSources, sessionsEnable, sessionsIndex, sessionsSearch, sessionsShow, sessionsImport] as const
+export const sessionsImportRecent = defineOperation({
+  id: 'sessions.importRecent',
+  kind: 'mutation',
+  description:
+    'Indexes the enabled sources, then imports the `limit` (default 3) most recently updated sessions of other tools that were never imported as new maocode threads, newest first, through sessions.import. Runs only when the user asked.',
+  input: Schema.Struct({
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
+    source: Schema.optionalKey(SessionSource),
+  }),
+  output: Schema.Struct({ imported: Schema.Array(Schema.Struct({ session: Schema.String, thread: Thread })) }),
+  error: Schema.Union([SessionNotFound, SessionImportUnsupported, SessionsStorageFailure, ThreadNotFound, ThreadArchived, ThreadsStorageFailure]),
+})
+
+export const operations = [sessionsSources, sessionsEnable, sessionsIndex, sessionsSearch, sessionsShow, sessionsImport, sessionsImportRecent] as const

@@ -1,24 +1,13 @@
 import { NodeServices } from '@effect/platform-node'
-import { AgentLoopSettings, agentLoopPlugin } from '@maocode/agent-loop'
+import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@maocode/agent-loop'
 import { instructionsPlugin } from '@maocode/instructions'
-import { CurrentInvocation, definePlugin, Kernel, type Plugin, withInvocation } from '@maocode/kernel'
+import { CurrentInvocation, Kernel, type Plugin, withInvocation } from '@maocode/kernel'
 import { memoryPlugin } from '@maocode/memory'
-import {
-  anthropicProvider,
-  deepseekProvider,
-  ModelsConfig,
-  modelsPlugin,
-  ModelsSettings,
-  openAiCompatibleProvider,
-  openAiProvider,
-  openRouterProvider,
-  scriptedModels,
-  type ScriptedStep,
-} from '@maocode/models'
+import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
+import { ModelsSettings, modelsPlugins, scriptedModels, type ScriptedStep } from '@maocode/models'
 import { builtin, builtinPlugins, type BuiltinPlugin, localInvocation, Runtime, runtimeLayer, type RuntimeServices } from '@maocode/runtime'
 import { ConfigProvider, Context, Effect, type FileSystem, Layer, ManagedRuntime, type Path, Schema, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'
-import type { HttpClient } from 'effect/http/HttpClient'
 import type { ChildProcessSpawner } from 'effect/process'
 import { makeClient, type MaocodeClient } from './client.ts'
 import type { Connection } from './connection.ts'
@@ -56,28 +45,6 @@ export interface LocalOptions {
 
 const NoConfig = Schema.Struct({})
 
-/** Provides a plugin's setup with services the runtime does not own; they live and die with the plugin's generation. */
-const withSetupServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.Layer<A>): Plugin<Rest> =>
-  definePlugin({
-    id: plugin.id,
-    version: plugin.version,
-    operations: plugin.operations ?? [],
-    setup: Effect.flatMap(Layer.build(services), context => Effect.provide(plugin.setup, context)),
-  })
-
-const knownProviders = new Set(['anthropic', 'openai', 'deepseek', 'openrouter'])
-
-const providerPlugins = (settings: ModelsSettings): ReadonlyArray<Plugin<never>> =>
-  [
-    anthropicProvider(),
-    openAiProvider(),
-    deepseekProvider(),
-    openRouterProvider(),
-    ...(settings.accounts ?? [])
-      .filter(account => !knownProviders.has(account.provider))
-      .map(account => openAiCompatibleProvider({ id: account.provider, baseUrl: account.baseUrl ?? 'http://127.0.0.1:11434/v1', catalog: [] })),
-  ].map(provider => withSetupServices<never, HttpClient>(provider, FetchHttpClient.layer))
-
 /** The SDK's capability entries; ids match `mao`'s, so one `config.json` configures both. */
 const capabilityBuiltins = (options: LocalOptions): ReadonlyArray<BuiltinPlugin> => {
   const enabled = new Set<LocalCapability>(options.capabilities ?? localCapabilities)
@@ -88,17 +55,15 @@ const capabilityBuiltins = (options: LocalOptions): ReadonlyArray<BuiltinPlugin>
       description: 'Language-model access and provider plugins; accounts come from plugins.builtin.models.config.accounts.',
       enabledByDefault: enabled.has('models'),
       config: ModelsSettings,
-      plugins: config => [
-        withSetupServices(modelsPlugin(), Layer.succeed(ModelsConfig, config)),
-        ...providerPlugins(config),
-        ...(scripted === undefined ? [] : [scriptedModels({ turns: scripted })]),
-      ],
+      plugins: config => [...modelsPlugins(config, FetchHttpClient.layer), ...(scripted === undefined ? [] : [scriptedModels({ turns: scripted })])],
     }),
     builtin({
       id: 'agent-loop',
       description: 'The native agent loop (agent.run and the agent.turn run kind).',
+      manifest: { requires: { plugins: ['runs', 'threads', 'models'] } },
       enabledByDefault: enabled.has('agent-loop'),
       config: AgentLoopSettings,
+      threadSettings: ThreadSettings.fields,
       plugins: config => [
         agentLoopPlugin(config.defaultModel === undefined && scripted !== undefined ? { ...config, defaultModel: 'scripted/default' } : config),
       ],
@@ -129,7 +94,7 @@ const configLayer = (options: LocalOptions) => {
 const localRuntimeLayer = (options: LocalOptions = {}) =>
   runtimeLayer(options.profile ?? 'local', {
     ...(options.project === undefined ? {} : { project: options.project }),
-    builtins: [...builtinPlugins, ...capabilityBuiltins(options), ...(options.builtins ?? [])],
+    builtins: [...builtinPlugins, pluginManagerBuiltin, ...capabilityBuiltins(options), ...(options.builtins ?? [])],
     pluginLoad: options.pluginLoad ?? 'off',
     ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
     ...(options.server === undefined ? {} : { server: options.server }),

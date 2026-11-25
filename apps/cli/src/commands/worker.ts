@@ -11,6 +11,7 @@ export interface WorkerJoinOptions {
   readonly slots: number
   readonly home: string | undefined
   readonly tools: ReadonlyArray<string> | undefined
+  readonly labels?: ReadonlyArray<string> | undefined
 }
 
 const defaultId = () => `worker-${crypto.randomUUID().slice(0, 8)}`
@@ -31,6 +32,7 @@ export const join = (options: WorkerJoinOptions) =>
         slots: options.slots,
         home: options.home,
         tools: options.tools,
+        labels: options.labels,
       },
       {
         onJoined: out.status(`joined ${options.url} as ${workerId}`),

@@ -1,0 +1,15 @@
+---
+readme: plugins/discovery/README.md
+recordings: apps/cli/artifacts/discovery-session.txt
+---
+
+Opt-in public discovery: signed, expiring, revocable entries for agents, skills, packs and compute offers that other installations search over federation. Off by default.
+
+## Use cases
+
+1. **Publish a useful agent**: other installations find it by search and verify your signature.
+2. **Find a skill someone already wrote**: `discovery.peerSearch` asks your peers before you write it yourself.
+
+## Key settings
+
+1. `discovery.ttlSeconds`: how long a published entry stays valid before it must be renewed.

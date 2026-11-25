@@ -3,6 +3,16 @@ import { Effect, Schema, type Stream } from 'effect'
 /** The signals maocode sends or listens to. */
 export type HostSignal = 'SIGINT' | 'SIGTERM' | 'SIGKILL' | 'SIGHUP'
 
+/**
+ * One address a local interface holds: what a server bound to a wildcard address is reachable at. `internal` marks
+ * loopback and other host-only interfaces.
+ */
+export interface HostAddress {
+  readonly address: string
+  readonly family: 'IPv4' | 'IPv6'
+  readonly internal: boolean
+}
+
 export class HostSignalFailed extends Schema.TaggedError<HostSignalFailed>()('HostSignalFailed', {
   pid: Schema.Number,
   signal: Schema.String,
@@ -30,6 +40,13 @@ export interface HostShape {
   readonly arch: string
   /** The Node version (`24.1.0`), absent off Node. */
   readonly nodeVersion: string | undefined
+  /** This process's memory in bytes (resident set, used heap, memory outside the heap); zeros off Node. */
+  readonly memory: Effect.Effect<{ readonly rss: number; readonly heapUsed: number; readonly external: number }>
+  /**
+   * Every address a local network interface holds, in interface order. A server bound to `0.0.0.0` or `::` is reachable
+   * at each of them; a page a browser opens from one of them is served by this machine. Empty off Node.
+   */
+  readonly networkAddresses: Effect.Effect<ReadonlyArray<HostAddress>>
   /** `true` when the pid exists and this user may signal it. */
   readonly isAlive: (pid: number) => Effect.Effect<boolean>
   /** `true` while any member of the process group `pid` exists. */

@@ -1,6 +1,6 @@
 import { Host, type HostShape } from '@maocode/host'
 import { contribute, CurrentInvocation, definePlugin, Kernel } from '@maocode/kernel'
-import { RunScope } from '@maocode/runs'
+import { RunScope } from '@maocode/runs/scope'
 import { RuntimeConfig } from '@maocode/runtime'
 import { shellRun, workspaceRoot } from '@maocode/tools-core/contracts'
 import { Effect, Option } from 'effect'

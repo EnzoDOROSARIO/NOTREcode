@@ -1,0 +1,227 @@
+import { exposeTools } from '@maocode/mcp/contracts'
+import {
+  membersAccept,
+  membersAdd,
+  membersCandidates,
+  membersInvitations,
+  membersInvite,
+  membersList,
+  membersMe,
+  membersRemove,
+  membersUninvite,
+  membersUpdate,
+  orgsCreate,
+  orgsGet,
+  orgsList,
+  orgsProjectsAdd,
+  orgsProjectsRemove,
+  orgsRemove,
+  orgsRolesList,
+  orgsRolesRemove,
+  orgsRolesSet,
+  threadsAccess,
+  threadsShare,
+  threadsUnshare,
+} from './contracts.ts'
+
+const orgs = { list: orgsList.id, rows: 'orgs' }
+const access = [
+  '{thread}: {visibility} in {org|default:no organization}',
+  'your rights: {rights|join:, }',
+  { each: 'grants', lines: ['  {participant}: {rights|join:, } (by {grantedBy})'] },
+]
+const membership = '{participant} is {role} in {org}[[ (project {project})]]'
+
+/** One declaration: agent tools, MCP tools, generated `mao orgs …` / `mao members …` / `mao threads share` commands and palette actions. */
+export const exposures = exposeTools({
+  name: 'members',
+  entries: [
+    {
+      _tag: 'Tool',
+      operation: orgsCreate.id,
+      cli: { positional: ['id'], capabilities: [] },
+      render: { _tag: 'Text', lines: ['organization {id} created; you are its owner{isDefault|yes: (the default organization)}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: orgsList.id,
+      cli: { capabilities: [] },
+      render: {
+        _tag: 'Table',
+        rows: 'orgs',
+        columns: [
+          { label: 'org', value: '{id}' },
+          { label: 'name', value: '{name}' },
+          { label: 'default', value: '{isDefault|yes:yes}{isDefault|no:}' },
+          { label: 'created', value: '{createdAt|time}' },
+        ],
+        empty: 'no organizations: membership is off and everyone may do everything; turn it on with `mao orgs create <id>`',
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: orgsGet.id,
+      cli: { positional: ['org'], capabilities: [] },
+      complete: { org: orgs },
+      render: {
+        _tag: 'Text',
+        lines: [
+          '{org.id} ({org.name})',
+          { each: 'members', lines: ['  {participant}\t{role}[[\tproject {project}]]\t{source}'] },
+          'projects: {projects|join:, }',
+          'roles: {roles|count}',
+        ],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: orgsRemove.id,
+      destructive: true,
+      cli: { positional: ['org'], capabilities: [] },
+      complete: { org: orgs },
+      render: { _tag: 'Text', lines: ['removed {org}; membership is {enforced|yes:still on}{enforced|no:off}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: orgsProjectsAdd.id,
+      cli: { positional: ['org', 'project'], capabilities: [] },
+      complete: { org: orgs },
+      render: { _tag: 'Text', lines: ['project {project} is in {org}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: orgsProjectsRemove.id,
+      destructive: true,
+      cli: { positional: ['org', 'project'], capabilities: [] },
+      complete: { org: orgs },
+      render: { _tag: 'Text', lines: ['project {project} {removed|yes:left}{removed|no:was not in} {org}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: orgsRolesList.id,
+      cli: { positional: ['org'], capabilities: [] },
+      complete: { org: orgs },
+      render: {
+        _tag: 'Table',
+        columns: [
+          { label: 'role', value: '{name}' },
+          { label: 'built-in', value: '{builtin|yes:yes}{builtin|no:}' },
+          { label: 'operations', value: '{operations|join:, }' },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: orgsRolesSet.id,
+      cli: { positional: ['org', 'name'], capabilities: [] },
+      complete: { org: orgs },
+      render: { _tag: 'Text', lines: ['role {name}: {operations|join:, }'] },
+    },
+    { _tag: 'Tool', operation: orgsRolesRemove.id, destructive: true, cli: { positional: ['org', 'name'], capabilities: [] }, complete: { org: orgs } },
+    {
+      _tag: 'Tool',
+      operation: membersList.id,
+      cli: { positional: ['org'], capabilities: [] },
+      complete: { org: orgs },
+      render: {
+        _tag: 'Table',
+        columns: [
+          { label: 'participant', value: '{participant}' },
+          { label: 'role', value: '{role}' },
+          { label: 'project', value: '{project|default:-}' },
+          { label: 'source', value: '{source}' },
+          { label: 'name', value: '{name|default:-}' },
+        ],
+        empty: 'no members',
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: membersAdd.id,
+      cli: { positional: ['org', 'participant'], capabilities: [] },
+      complete: { org: orgs },
+      render: { _tag: 'Text', lines: [membership] },
+    },
+    {
+      _tag: 'Tool',
+      operation: membersUpdate.id,
+      cli: { positional: ['org', 'participant'], capabilities: [] },
+      complete: { org: orgs },
+      render: { _tag: 'Text', lines: [membership] },
+    },
+    {
+      _tag: 'Tool',
+      operation: membersRemove.id,
+      destructive: true,
+      cli: { positional: ['org', 'participant'], capabilities: [] },
+      complete: { org: orgs },
+      render: { _tag: 'Text', lines: ['{participant} {removed|yes:removed from}{removed|no:was not in} {org}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: membersInvite.id,
+      cli: { positional: ['org'], capabilities: [] },
+      complete: { org: orgs },
+      render: {
+        _tag: 'Text',
+        lines: [
+          'invitation to {invitation.org} as {invitation.role}, valid until {invitation.expiresAt|time}:',
+          '{code}',
+          { status: 'The code is shown once. The invitee runs: mao members accept <code>' },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: membersInvitations.id,
+      cli: { positional: ['org'], capabilities: [] },
+      complete: { org: orgs },
+      render: {
+        _tag: 'Table',
+        columns: [
+          { label: 'id', value: '{id}' },
+          { label: 'role', value: '{role}' },
+          { label: 'expires', value: '{expiresAt|time}' },
+          { label: 'accepted by', value: '{acceptedBy|default:-}' },
+          { label: 'revoked', value: '{revokedAt|default:-}' },
+        ],
+        empty: 'no invitations',
+      },
+    },
+    { _tag: 'Tool', operation: membersUninvite.id, destructive: true, cli: { positional: ['id'], capabilities: [] } },
+    { _tag: 'Tool', operation: membersAccept.id, cli: { positional: ['code'], capabilities: [] }, render: { _tag: 'Text', lines: [membership] } },
+    {
+      _tag: 'Tool',
+      operation: membersMe.id,
+      cli: { capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          'you are {participant}[[ (acting for {subject})]]',
+          'membership is {enforced|yes:on}{enforced|no:off: no organization exists}',
+          '{installationOwner|yes:you own this installation}',
+          { each: 'memberships', lines: ['  {role} in {org}[[ (project {project})]]'] },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: membersCandidates.id,
+      cli: { capabilities: [] },
+      complete: { org: orgs },
+      render: {
+        _tag: 'Table',
+        columns: [
+          { label: 'participant', value: '{participant}' },
+          { label: 'source', value: '{source}' },
+          { label: 'name', value: '{name|default:-}' },
+          { label: 'member', value: '{member|yes:yes}{member|no:}' },
+        ],
+        empty: 'no known identities',
+      },
+    },
+    { _tag: 'Tool', operation: threadsAccess.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: access } },
+    { _tag: 'Tool', operation: threadsShare.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: access } },
+    { _tag: 'Tool', operation: threadsUnshare.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: access } },
+  ],
+})

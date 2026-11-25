@@ -11,15 +11,16 @@ import {
   CheckpointNotFound,
   CheckpointNothingToRewind,
   CheckpointRepoFailed,
-  CheckpointRewindNotConfirmed,
   CheckpointStorageFailure,
   CheckpointTreeTruncated,
   CheckpointWorkspaceUnavailable,
   type ConversationRewind,
   type FileChange,
   type FileRewind,
+  RepoRewind,
   type RewindResult,
 } from './contracts.ts'
+import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 import type { CheckpointStore } from './store.ts'
 
@@ -38,7 +39,6 @@ export type CheckpointDiffError =
 export type CheckpointRewindError =
   | CheckpointDiffError
   | CheckpointNotFound
-  | CheckpointRewindNotConfirmed
   | CheckpointNothingToRewind
   | CheckpointTreeTruncated
   | CheckpointForkUnavailable
@@ -47,6 +47,7 @@ export type CheckpointRewindError =
 export interface RewinderDeps {
   readonly store: CheckpointStore
   readonly jj: Jj
+  readonly git: Git
   readonly blobs: BlobDeps
   /** Operation id that forks a thread; `threads` contributes `threads.fork`. Resolved at runtime, so a plugin set without it fails with a hint. */
   readonly forkOperationId: string
@@ -56,7 +57,6 @@ export interface RewindInput {
   readonly checkpointId: string
   readonly files: boolean
   readonly conversation: boolean
-  readonly confirm: boolean
 }
 
 const pageLimit = 500
@@ -118,31 +118,55 @@ export const makeRewinder = (deps: RewinderDeps) => {
     Effect.gen(function* () {
       const checkpoint = yield* deps.store.get(checkpointId)
       const current: ReadonlyArray<FileChange> =
-        checkpoint.kind === 'blobs'
+        checkpoint.kind === 'repos'
           ? yield* Effect.gen(function* () {
-              const root = checkpoint.workspacePath
-              if (root === null) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
-              const exists = yield* fileExists(deps.blobs, root)
-              if (!exists) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
-              const tree = yield* captureTree(deps.blobs, root)
-              const recorded = yield* deps.store.files(checkpointId)
-              return changedFiles(
-                recorded,
-                tree.files.map(file => ({ path: file.path, hash: file.hash })),
-              )
-            })
-          : yield* Effect.gen(function* () {
               const path = checkpoint.workspacePath
-              const commit = checkpoint.jjCommitId
-              if (path === null || commit === null)
-                return yield* new CheckpointStorageFailure({
-                  message: `checkpoint ${checkpointId} is a JJ checkpoint without a workspace path or commit id`,
-                  hint: 'Take a new checkpoint; this row was written by an older or broken version.',
-                })
+              if (path === null) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
               const exists = yield* fileExists(deps.blobs, path)
               if (!exists) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
-              return yield* deps.jj.diff(path, commit)
+              const prefixed = checkpoint.repos.length > 1
+              const changes = yield* Effect.forEach(
+                checkpoint.repos,
+                repo =>
+                  Effect.gen(function* () {
+                    const commit = repo.commitId
+                    if (commit === null)
+                      return yield* new CheckpointStorageFailure({
+                        message: `checkpoint ${checkpointId} records repository ${repo.name} without a commit id`,
+                        hint: 'Take a new checkpoint; this row was written by an older or broken version.',
+                      })
+                    const changed = repo.vcs === 'git' ? yield* deps.git.diff(repo.workspacePath, commit) : yield* deps.jj.diff(repo.workspacePath, commit)
+                    return changed.map(change => ({ ...change, path: prefixed ? `${repo.name}/${change.path}` : change.path }))
+                  }),
+                { concurrency: 1 },
+              )
+              return changes.flat().sort((left, right) => left.path.localeCompare(right.path))
             })
+          : checkpoint.kind === 'blobs'
+            ? yield* Effect.gen(function* () {
+                const root = checkpoint.workspacePath
+                if (root === null) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
+                const exists = yield* fileExists(deps.blobs, root)
+                if (!exists) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
+                const tree = yield* captureTree(deps.blobs, root)
+                const recorded = yield* deps.store.files(checkpointId)
+                return changedFiles(
+                  recorded,
+                  tree.files.map(file => ({ path: file.path, hash: file.hash })),
+                )
+              })
+            : yield* Effect.gen(function* () {
+                const path = checkpoint.workspacePath
+                const commit = checkpoint.jjCommitId
+                if (path === null || commit === null)
+                  return yield* new CheckpointStorageFailure({
+                    message: `checkpoint ${checkpointId} is a JJ checkpoint without a workspace path or commit id`,
+                    hint: 'Take a new checkpoint; this row was written by an older or broken version.',
+                  })
+                const exists = yield* fileExists(deps.blobs, path)
+                if (!exists) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
+                return yield* deps.jj.diff(path, commit)
+              })
       const page = yield* messagesAfter(checkpoint.threadId, checkpoint.messageSeq)
       return {
         checkpointId,
@@ -161,11 +185,6 @@ export const makeRewinder = (deps: RewinderDeps) => {
   const rewind = (input: RewindInput): Effect.Effect<RewindResult, CheckpointRewindError, Kernel> =>
     Effect.gen(function* () {
       const checkpoint = yield* deps.store.get(input.checkpointId)
-      if (input.confirm !== true)
-        return yield* new CheckpointRewindNotConfirmed({
-          checkpointId: input.checkpointId,
-          hint: 'Pass `confirm: true` once you accept that a rewind discards the files and messages written after the checkpoint.',
-        })
       if (!input.files && !input.conversation)
         return yield* new CheckpointNothingToRewind({
           checkpointId: input.checkpointId,
@@ -183,6 +202,65 @@ export const makeRewinder = (deps: RewinderDeps) => {
       if (path === null) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
       const exists = yield* fileExists(deps.blobs, path)
       if (!exists) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
+
+      if (checkpoint.kind === 'repos') {
+        if (checkpoint.repos.length === 0)
+          return yield* new CheckpointStorageFailure({
+            message: `checkpoint ${checkpoint.id} records no repository state`,
+            hint: 'Take a new checkpoint; this row was written by an older or broken version.',
+          })
+        const rewound = yield* Effect.forEach(
+          checkpoint.repos,
+          repo =>
+            Effect.gen(function* () {
+              const commit = repo.commitId
+              if (commit === null)
+                return yield* new CheckpointStorageFailure({
+                  message: `checkpoint ${checkpoint.id} records repository ${repo.name} without a commit id`,
+                  hint: 'Take a new checkpoint; this row was written by an older or broken version.',
+                })
+              const stuck = (after: ReadonlyArray<FileChange>) =>
+                new CheckpointRepoFailed({
+                  command: `restore ${repo.name} to ${commit}`,
+                  exitCode: 0,
+                  stderr: after.map(entry => `${entry.change} ${entry.path}`).join('\n'),
+                  hint: 'The repository left differences after the restore (a conflicted parent, or a concurrent edit in this worktree). Inspect it with `jj st` / `git status` and retry once it is quiet.',
+                })
+              if (repo.vcs === 'git') {
+                const before = yield* deps.git.diff(repo.workspacePath, commit)
+                yield* deps.git.restore(repo.workspacePath, commit)
+                const after = yield* deps.git.diff(repo.workspacePath, commit)
+                if (after.length > 0) return yield* stuck(after)
+                return {
+                  name: repo.name,
+                  restored: before.filter(entry => entry.change !== 'added').length,
+                  removed: before.filter(entry => entry.change === 'added').length,
+                  conflicted: yield* deps.git.conflicted(repo.workspacePath),
+                } satisfies typeof RepoRewind.Type
+              }
+              const before = yield* deps.jj.diff(repo.workspacePath, commit)
+              yield* deps.jj.restore(repo.workspacePath, commit)
+              const after = yield* deps.jj.diff(repo.workspacePath, commit)
+              if (after.length > 0) return yield* stuck(after)
+              return {
+                name: repo.name,
+                restored: before.filter(entry => entry.change !== 'added').length,
+                removed: before.filter(entry => entry.change === 'added').length,
+                conflicted: yield* deps.jj.conflicted(repo.workspacePath),
+              } satisfies typeof RepoRewind.Type
+            }),
+          { concurrency: 1 },
+        )
+        return {
+          threadId: checkpoint.threadId,
+          kind: 'repos',
+          workspacePath: path,
+          restored: rewound.reduce((total, repo) => total + repo.restored, 0),
+          removed: rewound.reduce((total, repo) => total + repo.removed, 0),
+          conflicted: rewound.some(repo => repo.conflicted),
+          repos: rewound,
+        }
+      }
 
       if (checkpoint.kind === 'jj') {
         const commit = checkpoint.jjCommitId
@@ -208,6 +286,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
           restored: before.filter(entry => entry.change !== 'added').length,
           removed: before.filter(entry => entry.change === 'added').length,
           conflicted: yield* deps.jj.conflicted(path),
+          repos: [],
         }
       }
 
@@ -225,6 +304,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
         restored: restored.restored,
         removed: restored.removed,
         conflicted: false,
+        repos: [],
       }
     })
 

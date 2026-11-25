@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Context, Effect, Queue, Schema, Stream } from 'effect'
+import { Cause, Context, Effect, Queue, Schema, Stream } from 'effect'
 import {
   contribute,
   DecisionLog,
@@ -8,6 +8,7 @@ import {
   makeDecisionRing,
   makeKernel,
   type ObserveEvent,
+  type ObserverFailure,
   type Plugin,
   Verdict,
   WireError,
@@ -201,4 +202,28 @@ describe('wire error hints (P-12)', () => {
     const encoded = Schema.encodeSync(WireError)(decoded)
     assert.strictEqual(encoded._tag === 'ResolutionError' ? encoded.kind : undefined, 'ForceBelowFloor')
   })
+})
+
+describe('observer failures', () => {
+  it.live('a detached observer that dies goes to onObserverFailure; the call succeeds and the other observers still run', () =>
+    Effect.gen(function* () {
+      const events = yield* recorder
+      const failures = yield* Queue.unbounded<ObserverFailure>()
+      const kernel = yield* makeKernel(
+        [
+          coreThreads,
+          plugin('broken', Effect.succeed([contribute(threadsList).observe({ name: 'die', tap: () => Effect.die(new Error('observer bug')) })])),
+          plugin('watcher', Effect.succeed([contribute(threadsList).observe({ name: 'tap', tap: events.tap })])),
+        ],
+        { onObserverFailure: failure => Queue.offer(failures, failure).pipe(Effect.asVoid) },
+      )
+      const result = yield* kernel.invoke(threadsList, { project: 'p1' })
+      assert.isArray(result)
+      const failure = yield* Queue.take(failures)
+      assert.deepInclude(failure, { operationId: 'threads.list', contribution: 'broken/die', pluginId: 'broken' })
+      assert.include(String(Cause.squash(failure.cause)), 'observer bug')
+      // Registered after the broken one: before the fix its defect ended the detached loop, so this never saw Succeeded.
+      assert.deepStrictEqual(yield* events.take(2), ['Started', 'Succeeded'])
+    }),
+  )
 })

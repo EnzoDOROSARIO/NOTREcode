@@ -33,5 +33,3 @@ export const makeLanes = Effect.gen(function* () {
     indexing: Effect.map(SubscriptionRef.get(bulk), count => count > 0),
   }
 })
-
-export type Lanes = Effect.Success<typeof makeLanes>

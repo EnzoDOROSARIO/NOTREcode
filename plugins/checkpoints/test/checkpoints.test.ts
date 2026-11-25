@@ -105,8 +105,8 @@ describe.concurrent('per-turn checkpoints and rewind (blob fallback)', () => {
           assert.strictEqual(earlierDiff.conversation.newMessages, 1)
           assert.strictEqual(earlierDiff.conversation.latestSeq, 3)
 
-          const notConfirmed = yield* Effect.flip(rewind(kernel, { checkpointId: turnCheckpoint.id, files: true, confirm: false }))
-          assert.strictEqual(notConfirmed._tag, 'CheckpointRewindNotConfirmed')
+          const notConfirmed = yield* Effect.flip(kernel.invokeEncoded(checkpointsRewind.id, { checkpointId: turnCheckpoint.id, files: true, confirm: false }))
+          assert.strictEqual(notConfirmed._tag, 'InvalidInput')
           assert.strictEqual(yield* scratch.read('notes.txt'), 'D\n', 'nothing is touched without confirm')
 
           const nothing = yield* Effect.flip(rewind(kernel, { checkpointId: turnCheckpoint.id, confirm: true }))

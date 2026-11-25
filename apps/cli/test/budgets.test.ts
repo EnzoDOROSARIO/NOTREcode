@@ -86,4 +86,30 @@ describe('mao budgets', () => {
     // Each of the ~14 commands boots a runtime (config, SQLite, scripted model) on a temp home.
     30_000,
   )
+
+  live(
+    'a turn a budget pauses says where to look and how to continue (dogfooding: it printed only "paused")',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const scriptFile = dirs.file('turns.json')
+        yield* dirs.writeFile(scriptFile, script)
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env: { MAOCODE_SCRIPTED_MODEL: scriptFile } })
+        assert.isTrue((yield* mao(['budgets', 'set', 'calls', '--scope', 'thread', '--metric', 'calls', '--window', 'total', '--limit', '1'])).success)
+        const chat = yield* mao(['chat', 'new', 'count the files'])
+        assert.isTrue(chat.success, chat.output)
+        assert.match(chat.stderr, /run [\w-]+: paused\n/u)
+        assert.match(chat.stderr, /`mao budgets status` shows a budget that paused it; `mao runs resume [\w-]+` continues it/u)
+        const runId = /run ([\w-]+): paused/u.exec(chat.stderr)?.[1] ?? ''
+
+        // Dogfooding F11: removing the budget left its run paused, and `mao budgets resume` then failed BudgetNotFound.
+        const removed = yield* mao(['budgets', 'remove', 'calls', '--confirm'])
+        assert.isTrue(removed.success, removed.output)
+        assert.match(removed.stdout, new RegExp(`^removed\tcalls\nresumed\t${runId} \\w+`, 'u'))
+        const run = yield* mao(['runs', 'show', runId, '--json'])
+        assert.notInclude(run.stdout, '"state": "paused"')
+      }),
+    // Three in-process boots of the full CLI profile plus one scripted turn and its resume.
+    10_000,
+  )
 })

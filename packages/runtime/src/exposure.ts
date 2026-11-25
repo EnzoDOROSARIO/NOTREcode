@@ -7,6 +7,8 @@ import { defaultExposure } from './config.ts'
 export const clientOperations: ReadonlyArray<string> = [
   'runtime.info',
   'operations.explain',
+  // JSON Schema contracts with fingerprints: what a client or plugin in another language checks compatibility against.
+  'operations.contracts',
   'trust.status',
   // Effective settings for a thread (references and variable names only, never a secret value).
   'config.resolve',
@@ -20,7 +22,12 @@ export const clientOperations: ReadonlyArray<string> = [
   'messages.send',
   'messages.list',
   'messages.watch',
-  'presence.get',
+  'presence.list',
+  'presence.watch',
+  'presence.leave',
+  // Attachment thumbnails and the artifact list: metadata, read handles and bytes on request.
+  'artifacts.get',
+  'artifacts.list',
   'runs.start',
   'runs.resume',
   'runs.retry',
@@ -32,6 +39,19 @@ export const clientOperations: ReadonlyArray<string> = [
   'runs.list',
   'runs.watch',
   'runs.kinds',
+  // The run inspector: timeline and child tree, skipping a failed activity, undoing a run (confirm required).
+  'runs.timeline',
+  'runs.children',
+  'runs.skip',
+  'runs.compensate',
+  // Run records and deterministic replay (read-only).
+  'runs.record',
+  'runs.diffRecords',
+  'runs.replay',
+  // A "what if" branch of a run and deleting settled runs (confirm required).
+  'runs.fork',
+  'runs.prune',
+  'runs.storage',
   'plugins.history',
   'plugins.outcomes',
   // The plugin manager's reads: what the Plugins page and the first-run screen show.
@@ -41,11 +61,23 @@ export const clientOperations: ReadonlyArray<string> = [
   'packs.preview',
   'packs.export',
   'onboarding.status',
+  // The first-run checklist's reads, and skipping a step (only the user's own setup state).
+  'onboarding.skip',
+  'accounts.detect',
+  'models.recommend',
+  'plugins.isolation',
+  'sessions.sources',
   // Skills the Plugins page shows with each pack.
   'skills.list',
   'skills.get',
   'usage.report',
   'decisions.recent',
+  // The Traces page and the run inspector (tracing plugin), and background failures (health).
+  'traces.list',
+  'traces.get',
+  'runs.inspect',
+  'health.list',
+  'health.dismiss',
   // Settings › Budgets and the thread header's indicator; writes refuse a caller that is not a person.
   'budgets.list',
   'budgets.get',
@@ -66,6 +98,12 @@ export const clientOperations: ReadonlyArray<string> = [
   'triggers.history',
   'triggers.enable',
   'triggers.disable',
+  // The thread header's goal chip: read and follow the thread's goal, pause or resume it (resume refuses non-persons).
+  'goals.get',
+  'goals.list',
+  'goals.watch',
+  'goals.pause',
+  'goals.resume',
   // Review gates and approval envelopes: the review card decides, comments and reads; decisions are human-only by guard.
   'reviews.list',
   'reviews.get',
@@ -77,8 +115,67 @@ export const clientOperations: ReadonlyArray<string> = [
   'envelopes.get',
   'envelopes.list',
   'envelopes.revoke',
+  // The board: reads, moves, comments, claims and starting an item; removal and tracker internals stay local.
+  'backlog.list',
+  'backlog.get',
+  'backlog.watch',
+  'backlog.create',
+  'backlog.update',
+  'backlog.move',
+  'backlog.comment',
+  'backlog.claim',
+  'backlog.release',
+  'backlog.start',
+  'backlog.reconcile',
+  'backlog.sync',
+  'backlog.sources',
+  // Agent messages and task collaboration: the panels read them; a person sends, publishes, claims, contributes, verifies.
+  'agents.send',
+  'agents.read',
+  'agents.mail',
+  'agents.mail.watch',
+  'tasks.publish',
+  'tasks.list',
+  'tasks.get',
+  'tasks.claim',
+  'tasks.contribute',
+  'tasks.verify',
+  'tasks.receipts',
+  // Public discovery (discovery built-in, off by default): signed opt-in entries and peer search; peers call discovery.peerSearch.
+  'discovery.publish',
+  'discovery.list',
+  'discovery.search',
+  'discovery.revoke',
+  // Shared drafts (drafts built-in, off by default): the co-editing view opens, follows and edits one draft; removal and
+  // compaction stay with the caller that asked.
+  'drafts.list',
+  'drafts.get',
+  'drafts.watch',
+  'drafts.create',
+  'drafts.update',
   // A paired phone sees itself and can revoke itself; listing or revoking other devices stays @admin.
   'devices.self',
+  // Membership (members built-in): reads for members, writes refused in the plugin unless the caller's role allows them.
+  'orgs.list',
+  'orgs.get',
+  'orgs.projects.add',
+  'orgs.projects.remove',
+  'orgs.roles.list',
+  'orgs.roles.set',
+  'orgs.roles.remove',
+  'members.list',
+  'members.me',
+  'members.add',
+  'members.update',
+  'members.remove',
+  'members.invite',
+  'members.invitations',
+  'members.uninvite',
+  'members.accept',
+  'members.candidates',
+  'threads.access',
+  'threads.share',
+  'threads.unshare',
 ]
 
 /**
@@ -88,6 +185,11 @@ export const clientOperations: ReadonlyArray<string> = [
 export const adminOperations: ReadonlyArray<string> = [
   'plugins.revert',
   'plugins.install',
+  'plugins.create',
+  // A backup holds the whole installation; a restore replaces it.
+  'installation.backup',
+  'installation.restorePreview',
+  'installation.restore',
   'plugins.update',
   'plugins.sync',
   'plugins.remove',
@@ -97,16 +199,76 @@ export const adminOperations: ReadonlyArray<string> = [
   'packs.install',
   'packs.remove',
   'packs.update',
+  // First-run actions that change what runs: adopting CLI logins, network for isolated plugins, trusting the project,
+  // settings (approvals, the default model) and reading other tools' session archives.
+  'accounts.adopt',
+  'plugins.allowNetwork',
+  'trust.grant',
+  'config.set',
+  'sessions.enable',
+  'sessions.importRecent',
   // Who may reach this installation: pairing a device grants access, revoking ends it.
   'devices.pair',
   'devices.list',
   'devices.revoke',
   'relay.status',
+  // Creating an organization turns membership on for everyone; removing one deletes its memberships.
+  'orgs.create',
+  'orgs.remove',
 ]
 
 export const adminExposure = '@admin'
 
-/** `server.expose` with `@default` expanded, in list order, deduplicated. Entry points that bind the transport use this. */
-export const exposureOf = (expose: ReadonlyArray<string>) => [
-  ...new Set(expose.flatMap(id => (id === defaultExposure ? clientOperations : id === adminExposure ? adminOperations : [id]))),
+/**
+ * What a full interactive client (the web app, the TUI) needs beyond `@default`: running and steering agent turns,
+ * following their events, choosing an agent or model, searching threads and listing the exposed tools.
+ */
+export const uiOperations: ReadonlyArray<string> = [
+  'agent.run',
+  'agent.steer',
+  'agent.interrupt',
+  'agent.events',
+  // The thread header's context meter and the composer's plan mode.
+  'agent.context',
+  'agent.mode',
+  'agent.plan.approve',
+  'agents.list',
+  'models.list',
+  'tools.list',
+  'tools.search',
+  'threads.search',
+  // The thread header's branch tree, the branch compare view and its handoff action.
+  'threads.tree',
+  'threads.diff',
+  'threads.fork',
+  'threads.handoff',
+  'handoff.list',
+  // Layout: this device's panel arrangement, named presets, and the UI plugins contribute (panel kinds, slot items, their files).
+  'docklayout.get',
+  'docklayout.set',
+  'docklayout.presets.list',
+  'docklayout.presets.get',
+  'docklayout.presets.save',
+  'ui.contributions',
+  'ui.module',
+  // WebMCP: whether this page's origin registers tools (plugins/webmcp).
+  'webmcp.page',
 ]
+
+export const uiExposure = '@ui'
+
+/**
+ * Every operation `tools.list` offers in the current generation (agent tool, MCP tool, `mao` command), so a palette can
+ * run each one. Resolved per generation by the server, not here; operations in `adminOperations` still need `@admin`.
+ */
+export const toolsExposure = '@tools'
+
+const groups = new Map<string, ReadonlyArray<string>>([
+  [defaultExposure, clientOperations],
+  [adminExposure, adminOperations],
+  [uiExposure, uiOperations],
+  [toolsExposure, []],
+])
+
+/** `server.expose` with its groups expanded, in list order, deduplicated. Entry points that bind the transport use this. */
+export const exposureOf = (expose: ReadonlyArray<string>) => [...new Set(expose.flatMap(id => groups.get(id) ?? [id]))]

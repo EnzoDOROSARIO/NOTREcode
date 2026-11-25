@@ -1,0 +1,44 @@
+import { defineOperation } from '@maocode/kernel'
+import { ModelId } from '@maocode/models/contracts'
+import { Schema } from 'effect'
+import { AgentLoopFailure, AgentMode, AgentModelMissing, AgentNotFound, NothingToRun, ThreadErrors } from './contracts.ts'
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+export const agentMode = defineOperation({
+  id: 'agent.mode',
+  kind: 'mutation',
+  description:
+    "Switches a thread between `build` (every tool) and `plan` (read-only: queries only, the agent answers with a plan). Writes the thread's `agent-loop.mode` setting; the next turn applies it. Without `mode` it reports the current one. Runs only when the user asked.",
+  input: Schema.Struct({ threadId: Schema.String, mode: Schema.optionalKey(AgentMode) }),
+  output: Schema.Struct({ threadId: Schema.String, mode: AgentMode, previous: AgentMode }),
+  error: Schema.Union([AgentLoopFailure, ...ThreadErrors]),
+})
+
+export class PlanNotFound extends Schema.TaggedError<PlanNotFound>()('PlanNotFound', { thread: Schema.String, hint: Schema.String }) {}
+
+export class TurnActive extends Schema.TaggedError<TurnActive>()('TurnActive', { thread: Schema.String, runId: Schema.String, hint: Schema.String }) {}
+
+export const agentPlanApprove = defineOperation({
+  id: 'agent.plan.approve',
+  kind: 'mutation',
+  description:
+    "Approves the agent's latest plan on a thread: switches the thread back to `build` mode, posts the plan as the user's instruction and (unless `run: false`) starts a turn that implements it. Runs only when the user asked.",
+  input: Schema.Struct({
+    threadId: Schema.String,
+    /** Default true: start the turn that implements the plan. */
+    run: Schema.optionalKey(Schema.Boolean),
+    agent: Schema.optionalKey(Schema.String),
+    model: Schema.optionalKey(ModelId),
+  }),
+  output: Schema.Struct({
+    threadId: Schema.String,
+    mode: AgentMode,
+    /** Seq of the agent message that held the plan. */
+    planSeq: Count,
+    /** Seq of the instruction message posted with the plan. */
+    messageSeq: Count,
+    runId: Schema.NullOr(Schema.String),
+  }),
+  error: Schema.Union([PlanNotFound, TurnActive, AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
+})

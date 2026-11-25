@@ -1,0 +1,59 @@
+import { Effect } from 'effect'
+import { commandGroups, commandTable } from '../command-table.ts'
+import type { Generated } from './commands.ts'
+import { exposedManifest } from './manifest.ts'
+import { exposedPlan } from './plan.ts'
+
+const handWrittenPaths = new Set([...commandTable.map(entry => entry.path), ...Object.keys(commandGroups), 'op'])
+const handWrittenRoots = new Set([...handWrittenPaths].map(path => path.split(' ')[0] ?? ''))
+const leadingSettings = new Set(['--json', '--quiet', '-q', '--no-color'])
+
+/** The command words: after the leading settings, up to the first flag. */
+const commandWords = (args: ReadonlyArray<string>) => {
+  const start = args.findIndex(arg => !leadingSettings.has(arg))
+  const rest = start === -1 ? [] : args.slice(start)
+  const end = rest.findIndex(arg => arg.startsWith('-'))
+  return { words: end === -1 ? rest : rest.slice(0, end), flagged: end !== -1 }
+}
+
+/** A path the hand-written tree does not know may be a generated command; a prompt (it has spaces) never is. */
+const unknownPath = ([first, second]: ReadonlyArray<string>) => {
+  if (first === undefined || /\s/u.test(first)) return false
+  if (!handWrittenRoots.has(first)) return true
+  return second !== undefined && !handWrittenPaths.has(`${first} ${second}`)
+}
+
+/**
+ * Whether this invocation needs the generated table to be current: help lists it, completing a command name lists it,
+ * and a path the hand-written tree does not know may be a generated command. A hand-written command (or completing its
+ * arguments), `-p` and a prompt use the cached manifest as is (it only adds commands they never reach), so they never
+ * pay for a boot.
+ */
+export const needsCurrent = (args: ReadonlyArray<string>) => {
+  if (args[0] === '__complete') {
+    const before = commandWords((args[1] === '--' ? args.slice(2) : args.slice(1)).slice(0, -1))
+    return (!before.flagged && before.words.length <= 1) || unknownPath(before.words)
+  }
+  if (args.includes('--help') || args.includes('-h')) return true
+  return unknownPath(commandWords(args).words)
+}
+
+/**
+ * The generated commands for this invocation, from the per-project manifest. When it must be current and is stale (or
+ * missing), the full runtime boots once to rebuild it (`tools.list`), then the command runs as usual.
+ */
+const load = (current: boolean) =>
+  Effect.gen(function* () {
+    const operations = yield* exposedManifest.load({
+      mode: current ? 'fresh' : 'cached',
+      boot: refresh =>
+        Effect.flatMap(
+          Effect.promise(() => import('../runtime.ts')),
+          module => module.withCliRuntime(({ kernel }) => refresh(kernel)),
+        ),
+    })
+    return { commands: exposedPlan.commands({ operations }) } satisfies Generated
+  })
+
+/** For one argv (`runCli`); `current` for a caller that lists every command (`mao guide commands`, the REPL's `/help`). */
+export const generatedFor = { args: (args: ReadonlyArray<string>) => load(needsCurrent(args)), current: load(true) }

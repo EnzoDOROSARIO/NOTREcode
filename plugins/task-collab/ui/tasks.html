@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tasks</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font:
+          14px/1.4 system-ui,
+          sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 12px;
+      }
+      ol {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 8px;
+      }
+      li {
+        border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+        border-radius: 6px;
+        padding: 8px;
+        overflow-wrap: anywhere;
+      }
+      button {
+        min-height: 44px;
+        width: 100%;
+        text-align: start;
+        font: inherit;
+        background: none;
+        color: inherit;
+        border: 0;
+        padding: 0;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 8px;
+        font-size: 12px;
+        opacity: 0.8;
+      }
+      .state {
+        font-weight: 600;
+      }
+      ul {
+        margin: 8px 0 0;
+        padding-inline-start: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <ol id="tasks" aria-live="polite"></ol>
+    <script>
+      const pending = new Map()
+      let seq = 0
+      const invoke = (operation, input) =>
+        new Promise((resolve, reject) => {
+          const id = String(++seq)
+          pending.set(id, { resolve, reject })
+          parent.postMessage({ type: 'mao.invoke', id, operation, input }, '*')
+        })
+      const list = document.getElementById('tasks')
+      const text = (tag, content, className) => Object.assign(document.createElement(tag), { textContent: content, ...(className ? { className } : {}) })
+      const details = (item, task) =>
+        invoke('tasks.get', { task: task.id }).then(detail => {
+          item.querySelector('ul')?.remove()
+          const rows = document.createElement('ul')
+          for (const row of detail.contributions)
+            rows.append(text('li', `${row.participant.id}: ${row.summary} (${row.receipt.verified ? 'signed' : 'signature invalid'})`))
+          for (const row of detail.verifications) rows.append(text('li', `verification ${row.attempt}: ${row.passed ? 'passed' : 'failed'}`))
+          item.append(rows)
+        })
+      const render = tasks => {
+        list.replaceChildren(
+          ...(tasks.length === 0
+            ? [text('li', 'No tasks published.')]
+            : tasks.map(task => {
+                const item = document.createElement('li')
+                const button = document.createElement('button')
+                button.type = 'button'
+                const head = document.createElement('header')
+                head.append(
+                  text('span', task.state, 'state'),
+                  text('span', `b:${task.id}`),
+                  text('span', `${task.activeContributors}/${task.maxContributors} contributors · ${task.contributions} contributions`),
+                  ...(task.lastVerification === null ? [] : [text('span', `verification ${task.lastVerification}`)]),
+                )
+                button.append(head, text('div', task.title))
+                button.addEventListener('click', () => details(item, task))
+                item.append(button)
+                return item
+              })),
+        )
+      }
+      const load = () => invoke('tasks.list', {}).then(render, error => render([]) ?? list.append(text('li', error.message)))
+      addEventListener('message', event => {
+        const data = event.data
+        if (data?.type === 'mao.init') load()
+        if (data?.type !== 'mao.result') return
+        const waiter = pending.get(data.id)
+        pending.delete(data.id)
+        if (waiter === undefined) return
+        if (data.ok) waiter.resolve(data.output)
+        else waiter.reject(data.error)
+      })
+    </script>
+  </body>
+</html>

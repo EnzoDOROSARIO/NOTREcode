@@ -1,0 +1,1052 @@
+import type { Exposure } from './contracts.ts'
+
+/**
+ * Every built-in operation, classified: offered as a tool (an agent tool, an MCP tool, a generated `mao` command and a
+ * web palette action from this one entry) or kept internal with the reason. Plugins that already mark their own
+ * operations with `exposeTools` (backlog, budgets, delegation, plugin-manager, relay, reviews, envelopes, self-improve,
+ * skills, triggers) are not repeated here except to add a `render`; entries merge by operation, later fields winning.
+ *
+ * `pnpm run audit` reads these entries: an operation that is neither a `Tool` nor an `Internal` here or in its plugin is
+ * reported as unclassified. A `render` replaces a hand-written CLI renderer; `apps/cli/test/render-parity.test.ts`
+ * holds the text the hand-written command printed.
+ */
+/** A thread id argument that falls back to the thread of the agent turn the command runs in. */
+const threadArgument = (field: string) => ({ field, env: 'MAO_THREAD_ID' })
+
+const runArgument = { field: 'runId', env: 'MAO_RUN_ID' }
+
+const processLine = '{name}\t{status}\t{pid|default:-}\t{updatedAt|time}\t{command}[[\t{note}]]'
+
+const mcpServerLine = '{name}\t{state}\t{operations|count} tools\t{target}\t{error}'
+
+const backlogItemLine = 'b:{id}\t{status}\t{priority|unless:none|default:-}\t{claim.holder.id|default:-}\t{title}'
+
+/** One tree node, indented by depth, with how it left its parent (`fork@3`, `delegation`, `handoff@12`). */
+const treeLine =
+  '{depth|map:0=,1=└ ,2=  └ ,3=    └ ,4=      └ ,*=        └ }{thread.id}  {thread.title}[[  ({parent.kind}[[@{parent.seq}]])]]  {messages} msg{thread.archivedAt|present:  archived}'
+
+/** One message after the fork point: who wrote it, then its first text line (tool calls and results have none). */
+const diffMessage = {
+  each: 'parts',
+  where: { field: '_tag', equals: 'Text' },
+  take: 1,
+  lines: ['  [{seq}] {author.id}: {text|firstLine|head:100}'],
+  empty: '  [{seq}] {author.id}: (tool activity)',
+}
+
+export const harnessExposures: ReadonlyArray<Exposure> = [
+  // Threads, runs, inbox and the runtime: what a person does from any client.
+  {
+    _tag: 'Tool',
+    operation: 'threads.list',
+    cli: { capabilities: [], flags: { includeArchived: 'all' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'threads', lines: ['{id}\t{updatedAt|time}\t{title}'], empty: 'no threads yet; create one with `mao threads new "<title>"`.' },
+        { status: '[[more threads: mao threads list --cursor {next}]]' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'threads.search',
+    cli: { capabilities: [], positional: ['query'] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: 'hits', lines: ['{thread.id}\t{thread.title}\t{matches} match(es)\t{snippet}'], empty: 'no thread matched.' }],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'threads.rename',
+    cli: { capabilities: [], positional: [threadArgument('thread'), 'title'] },
+    render: { _tag: 'Text', lines: ['{id}\t{title}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'threads.archive',
+    cli: { capabilities: [], positional: [threadArgument('thread')] },
+    render: { _tag: 'Text', lines: ['archived {id}[[ since {archivedAt|time}]]\t{title}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'threads.unarchive',
+    cli: { capabilities: [], positional: [threadArgument('thread')] },
+    render: { _tag: 'Text', lines: ['unarchived {id}\t{title}'] },
+  },
+  // The export document is the artifact: pretty JSON in every mode (`mao threads export <id> > thread.json`).
+  { _tag: 'Tool', operation: 'threads.export', cli: { capabilities: [], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] } },
+  { _tag: 'Tool', operation: 'threads.import' },
+  {
+    _tag: 'Tool',
+    operation: 'threads.fork',
+    cli: { capabilities: [], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] },
+    render: { _tag: 'Text', lines: ['{id}', '{title}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'threads.tree',
+    cli: { capabilities: [], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: 'nodes', lines: [treeLine] }, { status: '{truncated|yes:more threads belong to this tree; raise --limit.}' }],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'threads.diff',
+    cli: { capabilities: [], flags: { threadId: 'thread', otherThreadId: 'other' }, positional: [threadArgument('threadId'), 'otherThreadId'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{relation}\t{common} common message(s) through seq {commonSeq}',
+        ...(['left', 'right'] as const).flatMap(side => [
+          `── {${side}.thread.id}  {${side}.thread.title}  +{${side}.after}`,
+          { each: `${side}.messages`, lines: [diffMessage], empty: '  (nothing after the fork point)' },
+        ]),
+      ],
+    },
+  },
+  { _tag: 'Internal', operation: 'threads.link', reason: 'lineage seam: delegation and handoff record a thread’s parent; threads.tree is the exposed read' },
+  {
+    _tag: 'Internal',
+    operation: 'presence.get',
+    reason: 'process-local subset the inbox reads; presence.list (presence plugin) is the public answer and merges it',
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.kinds',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: ['{kind}\t{description}'],
+          empty: 'no run kind registered; a plugin contributes one with `runKind` (for example the agent loop).',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.list',
+    cli: { capabilities: [], flags: { states: 'state', threadId: 'thread' } },
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'run', value: '{runId}' },
+        { label: 'state', value: '{state}[[: {reason}]]' },
+        { label: 'kind', value: '{kind}' },
+        { label: 'thread', value: '{threadId|default:-}' },
+        { label: 'updated', value: '{updatedAt|time}' },
+        { label: 'approval', value: '{pendingApproval.reason|default:}' },
+      ],
+      empty: 'no runs match.',
+    },
+  },
+  // The run detail is long and nested: pretty JSON is its rendering.
+  { _tag: 'Tool', operation: 'runs.get', cli: { capabilities: [], path: ['runs', 'show'], aliases: [['runs', 'get']], positional: [runArgument] } },
+  { _tag: 'Tool', operation: 'runs.start' },
+  {
+    _tag: 'Tool',
+    operation: 'runs.approve',
+    cli: { positional: [runArgument] },
+    render: { _tag: 'Text', lines: ['{recorded|yes:approved}{recorded|no:already answered}\t{run.state}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.reject',
+    cli: { positional: [runArgument] },
+    render: { _tag: 'Text', lines: ['{recorded|yes:rejected}{recorded|no:already answered}\t{run.state}'] },
+  },
+  { _tag: 'Tool', operation: 'runs.cancel', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['cancelled\t{run.state}'] } },
+  {
+    _tag: 'Tool',
+    operation: 'runs.pause',
+    cli: { positional: [runArgument] },
+    render: { _tag: 'Text', lines: ['{recorded|yes:pausing}{recorded|no:nothing to pause}\t{run.state}'] },
+  },
+  { _tag: 'Tool', operation: 'runs.resume', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['resumed\t{state}'] } },
+  { _tag: 'Tool', operation: 'runs.retry', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['retrying\t{state}'] } },
+  { _tag: 'Tool', operation: 'runs.signal' },
+  // The workflow inspector's data: `mao runs timeline <run>`, an MCP tool, the palette; the web view draws the same entries.
+  {
+    _tag: 'Tool',
+    operation: 'runs.timeline',
+    cli: { capabilities: [], positional: [runArgument] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'run {run.runId} · {run.kind} · {run.state}[[: {run.reason}]] · {duration}[[ · saga {run.compensation.state}]][[ · parent {run.parentRunId}]]',
+        {
+          each: 'entries',
+          lines: [
+            '{offset|padStart:8}  {kind|pad:12} {name|head:40}\t{status}[[\t{duration}]][[\t×{attempts|unless:1}]][[\t{detail|firstLine|head:80}]][[\t→ {childRunId}]]',
+          ],
+          empty: 'nothing journaled yet.',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.children',
+    cli: { capabilities: [], positional: [runArgument] },
+    render: { _tag: 'Text', lines: [{ each: '', lines: ['{depth}\t{runId}\t{kind}\t{state}[[: {reason}]]'], empty: 'no child runs.' }] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.compensate',
+    destructive: true,
+    cli: { positional: [runArgument] },
+    render: { _tag: 'Text', lines: ['{runId}\t{state}\tsaga {compensation.state|default:none}[[: {compensation.error}]]'] },
+  },
+  { _tag: 'Tool', operation: 'runs.skip', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['{runId}\t{state}[[: {reason}]]'] } },
+  // Reproducible run records and deterministic replay: `mao runs record|replay|diff-records`, MCP tools, palette actions.
+  {
+    _tag: 'Tool',
+    operation: 'runs.record',
+    cli: { capabilities: [], positional: [runArgument] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'run {runId} · {kind} · input {inputHash} · pin {pin.identity}{recorded|no: · records off}',
+        { each: 'plugins', lines: ['plugin  {id}@{version}\t#{hash}'] },
+        {
+          each: 'entries',
+          lines: [
+            'step    {name}\t{data.model|default:-}\tsystem {data.system.hash|default:-}\ttools {data.tools.fingerprint|default:-}[[\tws {data.workspace.changeId|head:12}]]',
+          ],
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.replay',
+    // Not `capabilities: []`: the replay runs the run kind's body, so the plugin that registers it must load.
+    cli: { positional: [runArgument] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{outcome}\t{runId} · {kind} · {state} · {replayed|count} of {journaled} steps',
+        '{message}',
+        '[[drift   {planDrift.pinned} → {planDrift.current}]]',
+        { each: 'planDrift.changed', lines: ['        {.}'] },
+        '[[diverged at step {divergence.position} ({divergence.kind}): asked {divergence.activity|default:-}, journal {divergence.expected|default:-}]]',
+        { each: 'divergence.fields', lines: ['  {path}\t{explanation}'] },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.diffRecords',
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{a} vs {b}: {identical|yes:identical}{identical|no:different}',
+        { each: 'differences', lines: ['  {path}\t{explanation}'], empty: '  nothing differs.' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.fork',
+    // The branch runs the kind's body live, so the plugin that registers it must load (full profile).
+    cli: { positional: [runArgument] },
+    render: {
+      _tag: 'Text',
+      lines: ['forked {from} through step {through} → {run.runId} · {run.state}[[: {run.reason}]]', '[[thread {threadId}]]'],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.prune',
+    destructive: true,
+    cli: { capabilities: [] },
+    render: { _tag: 'Text', lines: [{ each: 'pruned', lines: ['pruned  {.}'], empty: 'nothing to prune.' }] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.storage',
+    cli: { capabilities: [] },
+    render: { _tag: 'Text', lines: ['runs {runs} ({settled} settled, prunable) · held artifacts {heldArtifacts} ({heldBytes} bytes)'] },
+  },
+  { _tag: 'Tool', operation: 'inbox.markRead' },
+  { _tag: 'Tool', operation: 'inbox.markAllRead' },
+  { _tag: 'Tool', operation: 'operations.explain' },
+  { _tag: 'Tool', operation: 'operations.contracts' },
+  { _tag: 'Tool', operation: 'config.resolve' },
+  {
+    _tag: 'Tool',
+    operation: 'trust.status',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{status}\t{source}\t{project}',
+        'fingerprint {fingerprint}',
+        '[[config  {loads.config.path} ({loads.config.keys|join|default:no keys})]]',
+        { each: 'loads.files', lines: ['file    .maocode/{.}'] },
+        { each: 'loads.plugins', lines: ['plugin  {.}'] },
+        { each: 'loads.hooks', lines: ['hooks   {.} (each still needs mao hooks approve)'] },
+        { each: 'loads.directories', lines: ['plugins {directory}{exists|no: (missing)}'] },
+        { status: '{hint}' },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'trust.grant' },
+  {
+    _tag: 'Tool',
+    operation: 'trust.revoke',
+    destructive: true,
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{status}\t{source}\t{project}',
+        {
+          when: '{status|map:trusted=yes,*=}',
+          lines: [{ status: 'still trusted through {source}; that setting is not a grant `mao trust revoke` can remove.' }],
+        },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'plugins.history' },
+  { _tag: 'Tool', operation: 'plugins.outcomes' },
+  { _tag: 'Tool', operation: 'plugins.revert' },
+  { _tag: 'Tool', operation: 'usage.report' },
+  { _tag: 'Tool', operation: 'decisions.recent' },
+  // The local trace store (tracing plugin): list, one span tree, and a run joined with its spans, verdicts and usage.
+  {
+    _tag: 'Tool',
+    operation: 'traces.list',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Table',
+      rows: 'traces',
+      columns: [
+        { label: 'STARTED', value: '{startedAt|time}' },
+        { label: 'MS', value: '{durationMs|fixed:1}' },
+        { label: 'SPANS', value: '{spans}' },
+        { label: 'ERR', value: '{errors|unless:0}' },
+        { label: 'ROOT', value: '{name}' },
+        { label: 'RUN', value: '{runId|default:-}' },
+        { label: 'TRACE', value: '{traceId}' },
+      ],
+      empty: 'no stored traces; turn tracing on with `mao plugins enable tracing`, then run something.',
+      after: [{ status: '[[{@count|unless:0} trace(s); open one with `mao traces get <trace>`]]' }],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'traces.get',
+    cli: { capabilities: [], positional: ['traceId'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'trace {traceId} · {name} · {durationMs|fixed:1} ms · {spans} span(s)[[ · {errors|unless:0} failed]][[ · run {runId}]][[ · plan {planIdentity}]]',
+        { each: 'tree', lines: ['{offsetMs|fixed:1|padStart:9} {durationMs|fixed:1|padStart:9} ms  {indent}{name}{status|map:error= ✗,*=}'] },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.inspect',
+    cli: { capabilities: [], positional: [runArgument] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'run {run.runId} · {run.kind} · {run.state}[[: {run.reason}]][[ · {duration}]][[ · thread {run.threadId}]][[ · plan {run.planIdentity}]]',
+        '',
+        'timeline',
+        {
+          each: 'timeline',
+          empty: '  (no journal entries)',
+          lines: ['  {offset|padStart:8}  {kind|pad:12} {name}  {status}[[ · {duration}]][[ · {attempts|unless:1} attempts]][[  {detail}]]'],
+        },
+        '',
+        'spans',
+        {
+          each: 'traces',
+          empty: '  (no stored traces: enable the tracing plugin before the run)',
+          lines: [{ each: 'tree', lines: ['  {offsetMs|fixed:1|padStart:9} {durationMs|fixed:1|padStart:9} ms  {indent}{name}{status|map:error= ✗,*=}'] }],
+        },
+        '',
+        'decisions',
+        {
+          each: 'decisions',
+          empty: '  (no guard verdicts recorded)',
+          lines: ['  {at|time}  {verdict._tag|pad:6} {contribution} on {operationId}[[: {verdict.reason}]][[ (approved by {approvedBy})]]'],
+        },
+        '',
+        'usage',
+        {
+          each: 'usage',
+          empty: '  (no usage recorded in the run thread)',
+          lines: ['  {key|default:-}  {calls} call(s)  in {inputTokens} out {outputTokens}  {costMicros|dollars}'],
+        },
+        { each: 'missing', lines: [{ status: 'not joined: {.}' }] },
+      ],
+    },
+  },
+  // Background failures that would otherwise only be logged (gap P-3).
+  {
+    _tag: 'Tool',
+    operation: 'health.list',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'entries',
+          empty: 'healthy: no background failure recorded.',
+          lines: [
+            '{state|map:failing=FAILING,*=recovered} {source} ×{count} since {firstAt|time} (last {lastAt|time})',
+            '  {problem}',
+            '  fix: {hint}',
+            '[[  last error: {lastError|firstLine}]]',
+            '  dismiss: mao health dismiss --key "{key}"',
+          ],
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'health.dismiss',
+    cli: { capabilities: [] },
+    render: { _tag: 'Text', lines: ['{removed|yes:dismissed}{removed|no:no such entry}'] },
+  },
+  { _tag: 'Tool', operation: 'notifications.send' },
+
+  // Agents, models and accounts.
+  {
+    _tag: 'Tool',
+    operation: 'agents.list',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: ['{id}\t{model|default:(no model)}\t{approvalMode}\t{tools|count:available}/{tools|count} tools\t{description}{isDefault|yes:\t(default)}'],
+          empty: 'no agents configured; the default agent is always available.',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'agents.get',
+    cli: { capabilities: ['agent-loop'], path: ['agents', 'show'], aliases: [['agents', 'get']] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{id}\t{description}{isDefault|yes:\t(default)}',
+        'model     {model|default:(no model)}',
+        'approvals {approvalMode} · max {maxSteps} steps',
+        'system    {systemPrompt}',
+        { each: 'tools', lines: ['tool      {operationId} ({toolName}){available|no: — not loaded}'] },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'agent.tools' },
+  { _tag: 'Tool', operation: 'agent.context' },
+  { _tag: 'Tool', operation: 'agent.steer' },
+  { _tag: 'Tool', operation: 'agent.interrupt' },
+  { _tag: 'Tool', operation: 'context.compact' },
+  { _tag: 'Tool', operation: 'approvals.getMode' },
+  { _tag: 'Tool', operation: 'approvals.setMode' },
+  {
+    _tag: 'Tool',
+    operation: 'models.list',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: [
+            '{available|yes:ready}{available|no:no account}\t{id}\t{provider}\t{price|missing:price unknown}[[{price.inputPerMillion|dollars}/M in · {price.outputPerMillion|dollars}/M out[[ · cached {price.cachedInputPerMillion|dollars}]]]]',
+          ],
+          empty:
+            '[[no model from provider {@input.provider}; `mao models list` shows every provider.]]{@input.provider|missing:no models; configure plugins.builtin.models.config.accounts, or set MAOCODE_SCRIPTED_MODEL for a scripted model.}',
+        },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'models.recommend' },
+  {
+    _tag: 'Tool',
+    operation: 'accounts.list',
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'ACCOUNT', value: '{account.id}' },
+        { label: 'KIND', value: '{account.kind}' },
+        { label: 'HOST', value: '{account.host}' },
+        { label: 'ON', value: '{account.enabled|yes:on}{account.enabled|no:off}' },
+        { label: 'AUTH', value: '{auth.state|default:unchecked}' },
+        { label: 'LEFT', value: '{quota.remainingPercent|default:-}' },
+      ],
+      empty: 'no accounts; `mao setup` adopts the CLI logins it finds, or add one with `mao accounts add --kind <kind>`.',
+      after: [{ status: '[[{@count|unless:0} account(s); `mao accounts status <id>` checks a login, `mao models list` shows which models they serve]]' }],
+    },
+  },
+  { _tag: 'Tool', operation: 'accounts.add' },
+  { _tag: 'Tool', operation: 'accounts.login' },
+  { _tag: 'Tool', operation: 'accounts.status' },
+  { _tag: 'Tool', operation: 'accounts.quota' },
+  { _tag: 'Tool', operation: 'accounts.enable' },
+  { _tag: 'Tool', operation: 'accounts.disable' },
+  { _tag: 'Tool', operation: 'accounts.remove', destructive: true },
+  { _tag: 'Tool', operation: 'accounts.refresh' },
+  { _tag: 'Tool', operation: 'accounts.detect' },
+  { _tag: 'Tool', operation: 'accounts.adopt' },
+
+  // Memory, prompts, instructions.
+  { _tag: 'Tool', operation: 'memory.note' },
+  {
+    _tag: 'Tool',
+    operation: 'memory.search',
+    cli: { positional: ['query'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: [
+            '{score|fixed:3}\tn:{note.id} [{note.kind}, {note.scope}] {note.text}',
+            '\t{note.createdAt|time} · {note.project|default:(no project)}[[ · {note.tags|join}]]',
+          ],
+          empty: 'no notes matched.',
+        },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'memory.list' },
+  { _tag: 'Tool', operation: 'memory.forget', destructive: true },
+  { _tag: 'Tool', operation: 'prompts.list' },
+  { _tag: 'Tool', operation: 'prompts.save' },
+  { _tag: 'Tool', operation: 'prompts.remove', destructive: true },
+  { _tag: 'Tool', operation: 'instructions.list' },
+  { _tag: 'Tool', operation: 'instructions.resolve' },
+
+  // Settings.
+  { _tag: 'Tool', operation: 'config.get' },
+  { _tag: 'Tool', operation: 'config.set' },
+  { _tag: 'Tool', operation: 'config.unset' },
+  { _tag: 'Tool', operation: 'config.diff' },
+  { _tag: 'Tool', operation: 'config.search' },
+  { _tag: 'Tool', operation: 'config.schema' },
+  { _tag: 'Tool', operation: 'config.export' },
+  { _tag: 'Tool', operation: 'config.import' },
+  { _tag: 'Tool', operation: 'config.location' },
+
+  // Workspaces, checkpoints, processes, code.
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.list',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: ['{thread}\t{base}\t{path}'],
+          empty: 'no thread workspaces yet; `mao chat new "<text>" --workspace` creates one with its thread.',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.project',
+    cli: { capabilities: ['tools', 'workspace'], positional: ['project'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{kind}\t{source}\t{root}',
+        { each: 'repos', lines: ['{name}\t{vcs}\t{role}\t{project}[[\tbase {base}]]'], empty: 'no repository found.' },
+        { each: 'skipped', lines: [{ status: 'skipped {.} (not a repository)' }] },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'workspaces.create' },
+  // The directory alone, so `cd "$(mao workspaces path <thread>)"` works.
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.get',
+    cli: { capabilities: ['tools', 'workspace'], path: ['workspaces', 'path'], aliases: [['workspaces', 'get']], positional: [threadArgument('thread')] },
+    render: { _tag: 'Text', lines: ['{path}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.status',
+    cli: { capabilities: ['tools', 'workspace'], positional: [threadArgument('thread')] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{workspace.path} · base {workspace.base}',
+        '{status|chomp}',
+        { when: '{revisions|count|unless:0}', lines: ['revisions above {workspace.base}:'] },
+        { when: '{repos}', lines: [{ each: 'repos', lines: ['## {name}\t{vcs}\t{path}'] }] },
+        {
+          each: 'revisions',
+          lines: ['{changeId}\t{description|firstLine|default:(no description)}{conflicted|yes:\tconflicted}{empty|yes:\tempty}'],
+          empty: 'no revisions above the base.',
+        },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'workspaces.diff' },
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.snapshot',
+    cli: { capabilities: ['tools', 'workspace'], flags: { message: { name: 'message', aliases: ['m'] } }, positional: [threadArgument('thread')] },
+    render: { _tag: 'Text', lines: ['{changeId}\t{description}'] },
+  },
+  { _tag: 'Tool', operation: 'workspaces.integrate' },
+  { _tag: 'Tool', operation: 'workspaces.remove', destructive: true },
+  { _tag: 'Tool', operation: 'workspaces.recipe' },
+  { _tag: 'Tool', operation: 'checkpoints.create' },
+  {
+    _tag: 'Tool',
+    operation: 'checkpoints.list',
+    cli: { capabilities: ['tools', 'workspace', 'checkpoints'], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: [
+            '{id}\t{createdAt|time}\tseq {messageSeq}\t[[{kind|map:jj=1,*=|guard}jj {jjChangeId|head:12}]][[{kind|map:jj=,*=1|guard}{fileCount} files]][[{kind|map:jj=,*=1|guard}{truncated|yes: (truncated)}]][[\t{label}]]',
+          ],
+          empty: 'no checkpoints yet; one is taken at the start of every agent turn.',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'checkpoints.diff',
+    cli: { capabilities: ['tools', 'workspace', 'checkpoints'], flags: { checkpointId: 'checkpoint' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'files', lines: ['{change|pad:9}{path}'], empty: 'no file changed since this checkpoint.' },
+        { status: '{truncated|yes:more files changed than one page shows.}' },
+        '{conversation.newMessages}{conversation.truncated|yes:+} message(s) after seq {messageSeq}',
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'checkpoints.rewind', destructive: true },
+  {
+    _tag: 'Tool',
+    operation: 'processes.list',
+    cli: { capabilities: ['tools', 'processes'], aliases: [['ps']] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: '', lines: [processLine], empty: 'no processes yet; `mao processes start <name> "<command>"` starts one.' }],
+    },
+  },
+  { _tag: 'Tool', operation: 'processes.logs' },
+  { _tag: 'Tool', operation: 'processes.start' },
+  {
+    _tag: 'Tool',
+    operation: 'processes.stop',
+    cli: { capabilities: ['tools', 'processes'], positional: ['name'] },
+    render: { _tag: 'Text', lines: [processLine] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'processes.restart',
+    cli: { capabilities: ['tools', 'processes'], positional: ['name'] },
+    render: { _tag: 'Text', lines: [processLine] },
+  },
+  { _tag: 'Tool', operation: 'processes.shutdown', destructive: true },
+  {
+    _tag: 'Tool',
+    operation: 'code.diagnostics',
+    cli: { capabilities: ['tools', 'code-intel'], flags: { paths: 'file' }, positional: ['paths'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'diagnostics', lines: ['{file}:{line}:{col}\t{severity}\t{message}'] },
+        '[[{diagnostics|count|map:0=1,*=|guard}{checked|count|unless:0|guard}no diagnostics in {checked|count} file(s).]]',
+        { status: '{truncated|yes:more diagnostics than the cap; fix these first.}' },
+        { each: 'unchecked', lines: [{ status: 'unchecked {file}: {reason}' }] },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'code.symbols' },
+
+  // Session archive.
+  {
+    _tag: 'Tool',
+    operation: 'sessions.sources',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'sources',
+          lines: [
+            '{source}\t{enabled|yes:enabled}{enabled|no:disabled}\t{sessions} sessions\t{lastIndexedAt|time|default:never indexed}',
+            { each: 'roots', lines: ['\t{.}'] },
+            { status: '  {hint}' },
+          ],
+        },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'sessions.enable' },
+  { _tag: 'Tool', operation: 'sessions.importRecent' },
+  {
+    _tag: 'Tool',
+    operation: 'sessions.index',
+    render: {
+      _tag: 'Text',
+      lines: [
+        'scanned {scanned} · indexed {indexed} · unchanged {unchanged} · removed {removed} · unsupported {unsupported} · failed {failed|count}',
+        { each: 'failed', lines: [{ status: 'failed {path}: {reason}' }] },
+        { status: '{unsupported|yes:compressed Codex rollouts (.jsonl.zst) are not read; decompress them to index them.}' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'sessions.search',
+    cli: { positional: ['query'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'hits',
+          lines: ['{session.id}\t{session.updatedAt|time}\t{session.title}', '\t{snippet}'],
+          empty: 'no sessions matched. `mao sessions sources` shows what is indexed.',
+        },
+        { status: '{indexing|yes:an index pass is still running; results may grow.}' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'sessions.show',
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{session.title}',
+        '{session.id} · {session.messages} messages · {session.cwd|default:(no directory)} · {session.path|default:maocode thread}',
+        { each: 'messages', lines: ['\n[{seq}] {role}[[ · {at|time}]]\n{text}'] },
+        { status: '[[more: `mao sessions show {session.id} --offset {next}`]]' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'sessions.import',
+    render: {
+      _tag: 'Text',
+      lines: ['imported {@input.id} as thread {id}: {title}', { status: 'continue it with `mao repl --resume {id}`' }],
+    },
+  },
+
+  // Skills (the skills plugin marks them; this adds the rendering).
+  {
+    _tag: 'Tool',
+    operation: 'skills.list',
+    cli: { positional: ['query'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: ['{name}  ({origin}[[, pack {pack}]])  {description}'],
+          empty: 'no skills; install some with a pack (mao packs install <folder>) or add .agents/skills/<name>/SKILL.md',
+        },
+      ],
+    },
+  },
+
+  // The board (the backlog plugin marks its operations; these add the renderings and completions).
+  {
+    _tag: 'Tool',
+    operation: 'backlog.list',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'columns',
+          lines: [
+            '{name} ({id})',
+            {
+              each: 'items',
+              where: { field: 'status', equals: '{id}' },
+              lines: [
+                '  b:{id}\t{priority|unless:none|default:-}\t{claim.holder.id|default:-}\t[[!{attention|unless:none}]]{attention|unless:none|missing:-}\t{title}',
+              ],
+              empty: '  -',
+            },
+          ],
+        },
+        { status: '{items|count} item(s); `mao backlog get <id>` shows one, `mao backlog move <id> --status <column>` moves it.' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'backlog.get',
+    complete: { id: { list: 'backlog.list', rows: 'items' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'b:{item.id}  {item.title}',
+        '{item.status} · {item.priority|unless:none|default:no priority} · {item.claim.holder.id|default:unclaimed}[[ · ! {item.attention|unless:none}[[: {item.attentionNote}]]]][[ · tags {item.tags|join}]]',
+        'spent {spent.costMicros|dollars} · {spent.calls} calls · {spent.tokens} tokens[[ · last: {activity|last|pick:kind} {activity|last|pick:at|time}]]',
+        '[[children {children|join}]]',
+        '[[\n{item.body}]]',
+        { each: 'comments', lines: ['', '{author.id} · {at|time}', '{body}'] },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'backlog.move',
+    complete: { id: { list: 'backlog.list', rows: 'items' }, status: { list: 'backlog.list', rows: 'columns' } },
+    render: { _tag: 'Text', lines: ['b:{id} → {status}[[ (revision {revision})]]'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'backlog.sync',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: [
+            '{source}\timported {imported|count} · updated {updated|count} · pushed {pushed|count} · flagged {flagged|count}[[ · error: {error}]]',
+            { each: 'flagged', lines: ['  b:{id}\t{reason}'] },
+          ],
+          empty: 'no tracker configured; add one under plugins.builtin.backlog.config.sources.',
+        },
+      ],
+    },
+  },
+  // Dogfooding (plans/21-dogfood.md): these printed the whole item as JSON, and `start` named no next step.
+  { _tag: 'Tool', operation: 'backlog.create', render: { _tag: 'Text', lines: [backlogItemLine] } },
+  ...['backlog.update', 'backlog.claim', 'backlog.release'].map((operation): Exposure => ({
+    _tag: 'Tool',
+    operation,
+    complete: { id: { list: 'backlog.list', rows: 'items' } },
+    render: { _tag: 'Text', lines: [backlogItemLine] },
+  })),
+  {
+    _tag: 'Tool',
+    operation: 'backlog.comment',
+    complete: { id: { list: 'backlog.list', rows: 'items' } },
+    render: { _tag: 'Text', lines: ['commented on b:{item} as {author.id}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'backlog.start',
+    complete: { id: { list: 'backlog.list', rows: 'items' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'b:{item.id} {item.status}: run {runId} on thread {threadId}',
+        '[[workspace {workspace}]]',
+        { status: 'next: `mao runs show {runId}` (a parked run: `mao runs approve {runId}`), then `mao review list` (review gate: {reviewMode})' },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'backlog.remove', complete: { id: { list: 'backlog.list', rows: 'items' } } },
+
+  // MCP servers and events: `mao mcp list|refresh` are the names people know; `mao mcp servers …` stays an alias.
+  {
+    _tag: 'Tool',
+    operation: 'mcp.servers.list',
+    cli: { capabilities: [], path: ['mcp', 'list'], aliases: [['mcp', 'servers', 'list']] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: '', lines: [mcpServerLine], empty: 'no MCP servers; `mao mcp add <name> -- <command…>` or `--url <url>` adds one.' }],
+    },
+  },
+  { _tag: 'Tool', operation: 'mcp.servers.add' },
+  {
+    _tag: 'Tool',
+    operation: 'mcp.servers.remove',
+    destructive: true,
+    cli: { capabilities: [], path: ['mcp', 'remove'], aliases: [['mcp', 'servers', 'remove']], positional: ['name'] },
+    render: { _tag: 'Text', lines: ['removed {name}; `mao mcp add` adds it again'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'mcp.servers.refresh',
+    cli: { capabilities: [], path: ['mcp', 'refresh'], aliases: [['mcp', 'servers', 'refresh']], positional: ['name'] },
+    render: { _tag: 'Text', lines: [{ each: '', lines: [mcpServerLine] }] },
+  },
+  { _tag: 'Tool', operation: 'mcp.servers.config' },
+  { _tag: 'Tool', operation: 'events.publish' },
+
+  // Federation, fleet and tests.
+  { _tag: 'Tool', operation: 'installation.info' },
+  { _tag: 'Tool', operation: 'capabilities.list' },
+  { _tag: 'Tool', operation: 'capabilities.grant' },
+  { _tag: 'Tool', operation: 'capabilities.accept' },
+  { _tag: 'Tool', operation: 'capabilities.revoke', destructive: true },
+  { _tag: 'Tool', operation: 'hosting.export', destructive: true },
+  { _tag: 'Tool', operation: 'hosting.import' },
+  { _tag: 'Tool', operation: 'fleet.workers' },
+  { _tag: 'Tool', operation: 'fleet.enroll' },
+  { _tag: 'Tool', operation: 'fleet.run' },
+  { _tag: 'Tool', operation: 'tests.plan' },
+  { _tag: 'Tool', operation: 'tests.run' },
+
+  // Review reads besides the decisions the reviews plugin marks.
+  { _tag: 'Tool', operation: 'reviews.changes' },
+  { _tag: 'Tool', operation: 'reviews.mode' },
+
+  // Watchtower.
+  { _tag: 'Tool', operation: 'watchtower.sources' },
+  {
+    _tag: 'Tool',
+    operation: 'watchtower.scan',
+    cli: { capabilities: ['watchtower', 'models'], flags: { sources: 'source' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'scan {scanId}',
+        {
+          each: 'sources',
+          lines: [
+            '{sourceId}\t{head|head:12|default:no git head}\t{commits|count} new commit(s)\t+{featuresAdded|count}/-{featuresRemoved|count} features\t{signalCount} signals',
+            { each: 'featuresAdded', lines: ['  + {.}'] },
+            { each: 'featuresRemoved', lines: ['  - {.}'] },
+          ],
+        },
+        { each: 'sources', lines: [{ each: 'warnings', lines: [{ status: '{sourceId}: {.}' }] }] },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'watchtower.featuremap' },
+  {
+    _tag: 'Tool',
+    operation: 'watchtower.report',
+    cli: { capabilities: ['watchtower'], flags: { writeTo: 'write' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { when: '{written|missing:1}', lines: ['{markdown|chomp}'] },
+        '{written}',
+        { status: 'report {reportId} recorded; `mao watchtower diff` compares the next scans against it.' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'watchtower.diff',
+    cli: { capabilities: ['watchtower'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{sinceReportId|missing:no report recorded yet: everything scanned counts as new.}[[since report {sinceReportId}]]',
+        {
+          each: 'sources',
+          lines: [
+            '{sourceId}\t{commits|count} commit(s)\t+{featuresAdded|count}/-{featuresRemoved|count} features',
+            { each: 'commits', take: 5, lines: ['  {hash|head:12} {subject}'] },
+          ],
+        },
+        { each: 'statusChanges', lines: ['{featureId}\t{projectId}\t{before} → {after}'] },
+      ],
+    },
+  },
+
+  // Internal: subscriptions (tools are unary calls; views and `mao … tail`/`watch` follow them).
+  { _tag: 'Internal', operation: 'threads.watch', reason: 'subscription: the thread list and `mao threads tail` follow it; tools are unary calls' },
+  { _tag: 'Internal', operation: 'messages.watch', reason: 'subscription: the thread view and `mao threads tail` follow it; tools are unary calls' },
+  { _tag: 'Internal', operation: 'runs.watch', reason: 'subscription: `mao runs watch` and the run views follow it; tools are unary calls' },
+  { _tag: 'Internal', operation: 'inbox.watch', reason: 'subscription: the inbox views follow it; inbox.list is the exposed read' },
+  { _tag: 'Internal', operation: 'backlog.watch', reason: 'subscription: the board follows it; backlog.list is the exposed read' },
+  {
+    _tag: 'Internal',
+    operation: 'events.watch',
+    reason: 'subscription: automations and MCP resource subscribers follow it; events.recent is the exposed read',
+  },
+  { _tag: 'Internal', operation: 'agent.events', reason: 'subscription: turn progress the REPL, TUI and web views draw; runs.get is the exposed read' },
+  {
+    _tag: 'Internal',
+    operation: 'agent.stopCheck',
+    reason: 'seam: the agent loop asks it before a turn stops; Stop hooks and policies answer it with a finalize',
+  },
+  { _tag: 'Internal', operation: 'processes.follow', reason: 'subscription: `mao processes logs --follow` streams it; processes.logs is the exposed read' },
+  { _tag: 'Internal', operation: 'config.changes', reason: 'subscription: live views and live-applying plugins follow it; config.diff is the exposed read' },
+  { _tag: 'Internal', operation: 'triggers.run', reason: 'subscription: the trigger supervisor `mao serve` holds; triggers.history is the exposed read' },
+  { _tag: 'Internal', operation: 'triggers.source', reason: 'subscription internal to the triggers plugin: one source’s events from its cursor' },
+  { _tag: 'Internal', operation: 'relay.serve', reason: 'stream the server profile holds for the relay connection; relay.status is the exposed read' },
+  { _tag: 'Internal', operation: 'models.invoke', reason: 'stream that spends money per call: people reach models through chat, agents through agent.run' },
+
+  // Internal: seams and steps other operations drive.
+  { _tag: 'Internal', operation: 'tools.exposed', reason: 'the raw exposure marks; tools.list resolves them against the registry and is the exposed read' },
+  {
+    _tag: 'Internal',
+    operation: 'agent.run',
+    reason: 'starts a model turn on pending messages: chat, -p, the REPL and the web composer call it after messages.send',
+  },
+  {
+    _tag: 'Internal',
+    operation: 'agent.external.account',
+    reason: 'agent runtimes report the account of a wrapped official CLI; accounts.status is the exposed read',
+  },
+  {
+    _tag: 'Internal',
+    operation: 'agent.external.rateLimits',
+    reason: 'agent runtimes report rate limits of a wrapped official CLI; accounts.quota is the exposed read',
+  },
+  { _tag: 'Internal', operation: 'agent.external.accountFailed', reason: 'agent runtimes report a refused account; accounts.status is the exposed read' },
+  { _tag: 'Internal', operation: 'accounts.markRefused', reason: 'model routing seam: a provider adapter marks an account refused' },
+  { _tag: 'Internal', operation: 'accounts.observeRateLimits', reason: 'model routing seam: provider adapters feed observed rate limits' },
+  { _tag: 'Internal', operation: 'accounts.rank', reason: 'model routing seam: ranks accounts for one call' },
+  { _tag: 'Internal', operation: 'accounts.select', reason: 'model routing seam: picks the account a call runs as' },
+  { _tag: 'Internal', operation: 'models.account', reason: 'model routing seam: which account pays for one call (references only)' },
+  { _tag: 'Internal', operation: 'usage.record', reason: 'model adapters record each call; usage.report is the exposed read' },
+  { _tag: 'Internal', operation: 'health.report', reason: 'plugins report their own background failures; health.list is the exposed read' },
+  { _tag: 'Internal', operation: 'memory.digest', reason: 'prompt assembly for the agent loop; memory.search and memory.list are the exposed reads' },
+  { _tag: 'Internal', operation: 'config.write', reason: 'the `mao config edit` editor flow; config.set, config.unset and config.import change settings' },
+  { _tag: 'Internal', operation: 'backlog.tracker.fetch', reason: 'tracker adapter seam a tracker plugin implements; backlog.sync drives it' },
+  { _tag: 'Internal', operation: 'backlog.tracker.push', reason: 'tracker adapter seam a tracker plugin implements; backlog.sync drives it' },
+  { _tag: 'Internal', operation: 'delegation.report', reason: 'the trigger agent.delegate creates calls it to wake the coordinator' },
+  { _tag: 'Internal', operation: 'identities.ensure', reason: 'key management step capabilities.grant and capabilities.accept run' },
+  { _tag: 'Internal', operation: 'resources.announce', reason: 'federation peer protocol: the owner pushes host records' },
+  { _tag: 'Internal', operation: 'resources.resolve', reason: 'federation peer routing lookup the remote thread client runs' },
+  { _tag: 'Internal', operation: 'revocations.accept', reason: 'federation peer protocol: the owner pushes revocations to the host' },
+  { _tag: 'Internal', operation: 'notifications.deliver', reason: 'internal to the inbox plugin: delivery channels observe it' },
+  { _tag: 'Internal', operation: 'notifications.terminal', reason: 'tool and process output carries terminal notifications into it' },
+  { _tag: 'Internal', operation: 'reviews.open', reason: 'called by a run body when its agent stops' },
+  { _tag: 'Internal', operation: 'reviews.decision', reason: 'the held run reads its stored decision after the event' },
+  { _tag: 'Internal', operation: 'envelopes.invoke', reason: 'runs an asking call admitted by an active envelope; envelopes.create is the exposed write' },
+  { _tag: 'Internal', operation: 'runs.recover', reason: 'boot step: the runtime resumes stranded runs at start' },
+  { _tag: 'Internal', operation: 'runs.drive', reason: 'the durable run engine drives a run step by step' },
+  { _tag: 'Internal', operation: 'runs.forkInput', reason: 'registry: runs.fork asks the run kind for the forked input; callers use runs.fork' },
+  { _tag: 'Internal', operation: 'runs.body', reason: 'the seam each run kind implements' },
+  { _tag: 'Internal', operation: 'triggers.admit', reason: 'guard seam: budgets refuse a trigger fire here' },
+  { _tag: 'Internal', operation: 'triggers.check', reason: 'internal to the triggers plugin: decodes a source config' },
+  { _tag: 'Internal', operation: 'triggers.webhook', reason: 'one HTTP delivery to a webhook trigger, verified by its signature' },
+
+  // Internal: agent tools scoped to a thread workspace (a person uses their own editor and shell).
+  { _tag: 'Internal', operation: 'workspace.root', reason: 'agent tool: the thread workspace every file and shell tool resolves against' },
+  { _tag: 'Internal', operation: 'fs.read', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },
+  { _tag: 'Internal', operation: 'fs.write', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },
+  { _tag: 'Internal', operation: 'fs.edit', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },
+  { _tag: 'Internal', operation: 'fs.applyPatch', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },
+  { _tag: 'Internal', operation: 'fs.glob', reason: 'agent tool scoped to a thread workspace; a person uses their shell' },
+  { _tag: 'Internal', operation: 'fs.grep', reason: 'agent tool scoped to a thread workspace; a person uses their shell' },
+  {
+    _tag: 'Internal',
+    operation: 'shell.run',
+    reason: 'agent tool scoped to a thread workspace; a person uses their shell (`mao processes start` for long-running ones)',
+  },
+  { _tag: 'Internal', operation: 'shell.output', reason: 'agent tool: reads a background job shell.run started' },
+  { _tag: 'Internal', operation: 'shell.kill', reason: 'agent tool: stops a background job shell.run started' },
+  { _tag: 'Internal', operation: 'code.run', reason: 'codemode agent tool: runs agent-written TypeScript in a sandbox' },
+  { _tag: 'Internal', operation: 'code.api', reason: 'codemode agent tool: the typed API code.run scripts call' },
+]

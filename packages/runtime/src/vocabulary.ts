@@ -10,3 +10,9 @@ export { coreScopeModel, participantKinds, scopeLevels, type CoreParticipantKind
  * call inside a scope a human approved once. Any other plugin's grant is ignored, so it cannot approve its own calls.
  */
 export const approvalIssuers: ReadonlyArray<string> = ['agent-loop', 'codemode', 'mcp', 'envelopes']
+
+/**
+ * Plugins whose setup may rearrange other plugins' contributions (`arrangeContributions`): the compositions plugin applies
+ * the active composition (`operations.configure`, `compositions.*`). Any other plugin's arrangement is ignored.
+ */
+export const contributionArrangers: ReadonlyArray<string> = ['compositions']

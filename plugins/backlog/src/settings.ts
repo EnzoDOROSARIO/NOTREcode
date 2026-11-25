@@ -1,0 +1,55 @@
+import { Schema } from 'effect'
+import { Column, type ColumnCategory, TrackerSource } from './contracts.ts'
+
+export const defaultColumns: ReadonlyArray<Column> = [
+  { id: 'inbox', name: 'Inbox', category: 'backlog' },
+  { id: 'todo', name: 'Todo', category: 'todo' },
+  { id: 'doing', name: 'Doing', category: 'doing' },
+  { id: 'review', name: 'Review', category: 'review' },
+  { id: 'done', name: 'Done', category: 'done' },
+  { id: 'dropped', name: 'Dropped', category: 'dropped' },
+]
+
+/** The lifecycle moves items into these categories, so a board must have one column of each. */
+const requiredCategories: ReadonlyArray<ColumnCategory> = ['todo', 'doing', 'review', 'done']
+
+const columnsCoherent = (columns: ReadonlyArray<Column>): true | string => {
+  const ids = new Set(columns.map(column => column.id))
+  if (ids.size !== columns.length) return 'column ids must be unique'
+  const missing = requiredCategories.filter(category => !columns.some(column => column.category === category))
+  return missing.length === 0 ? true : `add a column for each of these categories: ${missing.join(', ')}`
+}
+
+/** `plugins.builtin.backlog.config`. Every field has a default; nothing needs configuring before the first item. */
+export const BacklogSettings = Schema.Struct({
+  /** Board columns, left to right. Default inbox, todo, doing, review, done, dropped. */
+  columns: Schema.optionalKey(Schema.Array(Column).check(Schema.makeFilter(columnsCoherent))),
+  /** How long a claim lasts without renewal. Default 120. */
+  leaseMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 }))),
+  /** The review gate an item run gets when no other rule gates it. Default `human`; `off` lets item runs complete ungated. */
+  reviewMode: Schema.optionalKey(Schema.Literals(['off', 'human', 'agent', 'agent-then-human'])),
+  /**
+   * When accepting an item's review makes it done. `accepted` (default): the accept moves it. `integrated`: the accept
+   * moves it only once the attempt's JJ workspace is integrated onto its base (`workspaces.integrate`, or the integration
+   * `reviews.accept` already ran); otherwise the item stays in review, flagged, with what to fix.
+   */
+  doneWhen: Schema.optionalKey(Schema.Literals(['accepted', 'integrated'])),
+  /** Prompt for a started item when the project has no WORKFLOW.md; `{{ref}}`, `{{title}}`, `{{body}}`, `{{tags}}`, `{{comments}}`. */
+  promptTemplate: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20_000))),
+  /** `b:<id>` in a thread message links the item to the thread; `moveToDoing` also moves a todo item to doing. Default both on. */
+  refs: Schema.optionalKey(Schema.Struct({ link: Schema.optionalKey(Schema.Boolean), moveToDoing: Schema.optionalKey(Schema.Boolean) })),
+  /** Issue trackers synced with the board (`backlog.sync`). */
+  sources: Schema.optionalKey(Schema.Array(TrackerSource)),
+  /** Reconcile (runs, claims and trackers) every N minutes. Off by default: polling a tracker spends API quota. */
+  pollMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1440 }))),
+})
+export type BacklogSettings = typeof BacklogSettings.Type
+
+export const defaultPrompt = [
+  'Work on backlog item b:{{ref}}: {{title}}',
+  '',
+  '{{body}}',
+  '',
+  '{{comments}}',
+  'When you are done, summarize what changed; the work goes to review before the item is done.',
+].join('\n')

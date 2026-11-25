@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { node } from '@maocode/storage-sqlite/node'
-import { Context, Effect, Layer, Path, Schema } from 'effect'
+import { Config, Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { spawnLongRunning } from './support/processes.ts'
 import { buildCli, freePort, installation, mao, maoOk, platform } from './support/installation.ts'
@@ -25,6 +25,30 @@ const messageRowsIn = (databasePath: string) =>
     return yield* sql<{ readonly seq: number }>`SELECT seq FROM messages ORDER BY seq`
   }).pipe(Effect.scoped, Effect.orDie)
 
+const Offers = Schema.Struct({ offers: Schema.Array(Schema.Struct({ kind: Schema.String, resource: Schema.String })), accepted: Schema.Number })
+const RemoteRun = Schema.Struct({ runId: Schema.String, state: Schema.String, reply: Schema.NullOr(Schema.String) })
+const RemoteCommand = Schema.Struct({ exitCode: Schema.NullOr(Schema.Number), stdout: Schema.String, ranOn: Schema.String })
+const plantedKey = `sk-ant-api03-${'P'.repeat(24)}accept`
+
+/** Recorded CLI output (golden rule 9) next to the CLI's other samples; written only with `MAOCODE_SCREENSHOTS=1`. */
+const recordOutput = (options: {
+  readonly name: string
+  readonly command: string
+  readonly text: string
+  readonly replace: ReadonlyArray<readonly [string, string]>
+}) =>
+  Effect.gen(function* () {
+    const enabled = yield* Config.option(Config.String('MAOCODE_SCREENSHOTS')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+    if (Option.getOrUndefined(enabled) !== '1') return
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const directory = path.resolve(import.meta.dirname, '..', '..', 'apps', 'cli', 'artifacts')
+    const normalized = options.replace
+      .reduce((text, [from, to]) => (from === '' ? text : text.replaceAll(from, to)), options.text)
+      .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
+    yield* fs.writeFileString(path.join(directory, `${options.name}.txt`), `$ ${options.command}\n${normalized}`)
+  })
+
 const tokenA = 'installation-a-token'
 const tokenB = 'installation-b-token'
 const secretA = { MAOCODE_SECRET_A: tokenA }
@@ -34,11 +58,23 @@ const configOf = (port: number, alias: 'A' | 'B', participant: { readonly id: st
   server: { host: '127.0.0.1', port, tokens: [{ token: `secret:${alias}`, participant }] },
   federation: { enabled: true, publicUrl: `http://127.0.0.1:${port}` },
   participant,
+  // A hosts a fleet coordinator too, so it can share one of its workers.
+  ...(alias === 'A' ? { fleet: { enabled: true, listen: { host: '127.0.0.1', port: 0 } } } : {}),
 })
 
-describe('criterion 10: two installations share one thread without merging databases', () => {
+/** The `mao worker join <url> --token <t>` line `mao fleet enroll` prints. */
+const joinOf = (stdout: string) => {
+  const line = stdout
+    .trim()
+    .split('\n')
+    .find(candidate => candidate.startsWith('mao worker join '))
+  const [, , , url, , token] = (line ?? '').split(' ')
+  return { url: url ?? '', token: token ?? '' }
+}
+
+describe('criterion 10: two installations share one thread, one agent and one worker without merging databases', () => {
   it.live(
-    'two `mao serve` installations: `mao share`/`mao accept` hand bob a thread, he posts and watches it over signed HTTP, only A stores it, revocation cuts him off',
+    'two `mao serve` installations: `mao share`/`mao accept` hand bob a thread; `mao agents share` and `mao workers share` hand him an agent and a worker he finds with `mao peers discover`; he runs both on A; only A stores the thread; redaction and revocation hold',
     () =>
       Effect.gen(function* () {
         const path = yield* Path.Path
@@ -52,7 +88,11 @@ describe('criterion 10: two installations share one thread without merging datab
         yield* b.writeConfig(configOf(portB, 'B', { id: 'local', kind: 'human' }))
 
         // Each installation is its own `mao serve` process: own SQLite file, own key, own port.
-        const servedA = yield* spawnLongRunning('node', [cli, 'serve'], { cwd: a.project, env: { ...a.env, ...secretA } })
+        // A's agent answers from a scripted model (the real models path) with a planted key, to prove the reply is redacted.
+        const script = path.join(a.root, 'turns.json')
+        const reply = { text: [`Reviewed the schema. Deploy with ${plantedKey}.`] }
+        yield* a.writeText(script, JSON.stringify([reply, reply]))
+        const servedA = yield* spawnLongRunning('node', [cli, 'serve'], { cwd: a.project, env: { ...a.env, ...secretA, MAOCODE_SCRIPTED_MODEL: script } })
         const servedB = yield* spawnLongRunning('node', [cli, 'serve'], { cwd: b.project, env: { ...b.env, ...secretB } })
         const urlA = yield* servedA.waitFor(/^http:\/\//)
         yield* servedB.waitFor(/^http:\/\//)
@@ -129,7 +169,95 @@ describe('criterion 10: two installations share one thread without merging datab
         )
         assert.deepStrictEqual(yield* messageRowsIn(databaseOf(b.home)), [])
 
+        // One agent and one worker: A shares its default agent and a fleet worker with bob; bob discovers both by url.
+        const enrolled = yield* maoOk(cli, a, ['fleet', 'enroll', '--url', urlA], secretA)
+        const join = joinOf(enrolled.stdout)
+        const worker = yield* spawnLongRunning(
+          'node',
+          [cli, 'worker', 'join', join.url, '--token', join.token, '--id', 'a-worker', '--slots', '1', '--home', path.join(a.root, 'a-worker')],
+          { cwd: a.root, env: a.env },
+        )
+        yield* worker.waitFor(/^joined /)
+        const agentShare = yield* maoOk(cli, a, ['agents', 'share', 'default', '--with', bob.did, '--scope', 'invoke'], {
+          ...secretA,
+          MAOCODE_SCRIPTED_MODEL: script,
+        })
+        const workerShare = yield* maoOk(cli, a, ['workers', 'share', 'a-worker', '--with', bob.did, '--scope', 'invoke'], secretA)
+        const agentResource = `mao://${identityA.slice('did:key:'.length)}/agent/default`
+        const workerResource = `mao://${identityA.slice('did:key:'.length)}/worker/a-worker`
+        assert.include(agentShare.stdout, agentResource)
+        assert.include(workerShare.stdout, workerResource)
+
+        const discovered = yield* maoOk(cli, b, ['peers', 'discover', urlA, '--accept', '--json'], secretB)
+        const offers = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Offers))(discovered.stdout.trim())
+        assert.deepStrictEqual(offers.offers.map(offer => offer.kind).sort(), ['agent', 'thread', 'worker'], 'one thread, one agent, one worker')
+        assert.strictEqual(offers.accepted, 3)
+        const discoveredText = yield* maoOk(cli, b, ['peers', 'discover', urlA], secretB)
+
+        // Bob runs A's agent from B: the loop, the model and the run stay on A; the reply comes back redacted.
+        const ranAgent = yield* maoOk(cli, b, ['agents', 'remote', 'run', agentResource, '--text', 'review the schema change', '--json'], secretB)
+        const agentRun = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(RemoteRun))(ranAgent.stdout.trim())
+        assert.strictEqual(agentRun.state, 'completed')
+        assert.include(agentRun.reply ?? '', 'Reviewed the schema.')
+        assert.notInclude(ranAgent.stdout, plantedKey, 'the planted key never left A')
+        assert.include(agentRun.reply ?? '', '[redacted:anthropic-key]')
+        const ranAgentText = yield* maoOk(cli, b, ['agents', 'remote', 'run', agentResource, '--text', 'once more'], secretB)
+        assert.notInclude(ranAgentText.stdout, plantedKey)
+
+        // Bob dispatches fleet work to A's worker from B: the files travel with the call, A's coordinator runs them there.
+        const ranWorker = yield* maoOk(
+          cli,
+          b,
+          [
+            'op',
+            'run',
+            'workers.remote.run',
+            JSON.stringify({
+              worker: workerResource,
+              command: `${process.execPath} ok.mjs`,
+              files: [{ path: 'ok.mjs', text: "console.log('ran on the shared worker')" }],
+            }),
+          ],
+          secretB,
+        )
+        const workerRun = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(RemoteCommand))(ranWorker.stdout.trim())
+        assert.deepStrictEqual([workerRun.exitCode, workerRun.ranOn, workerRun.stdout.trim()], [0, 'a-worker', 'ran on the shared worker'])
+
+        assert.deepStrictEqual(yield* messageRowsIn(databaseOf(b.home)), [], 'the agent threads live on A; B still stores no message')
+
+        const shares = yield* maoOk(cli, a, ['shares', 'list'], secretA)
+        const audit = yield* maoOk(cli, a, ['shares', 'audit', '--json'], secretA)
+        assert.include(audit.stdout, '"agents.remote.run"')
+        assert.include(audit.stdout, '"workers.remote.run"')
+        const replace: ReadonlyArray<readonly [string, string]> = [
+          [identityA.slice('did:key:'.length), '<A key>'],
+          [bob.did.slice('did:key:'.length), '<bob key>'],
+          [urlA, '<A url>'],
+          [thread, '<thread>'],
+          [process.execPath, 'node'],
+        ]
+        yield* recordOutput({
+          name: 'federation-agents-share',
+          command: 'mao agents share default --with <bob did> --scope invoke',
+          text: `${agentShare.stdout}${agentShare.stderr}`,
+          replace,
+        })
+        yield* recordOutput({
+          name: 'federation-peers-discover',
+          command: 'mao peers discover <A url>',
+          text: `${discoveredText.stdout}${discoveredText.stderr}`,
+          replace,
+        })
+        yield* recordOutput({
+          name: 'federation-agents-remote-run',
+          command: "mao agents remote run <agent> --text 'once more'",
+          text: `${ranAgentText.stdout}${ranAgentText.stderr}`,
+          replace,
+        })
+        yield* recordOutput({ name: 'federation-shares-list', command: 'mao shares list', text: `${shares.stdout}${shares.stderr}`, replace })
+
         // Revocation: A revokes bob's capability; the host refuses his next call.
+        const rowsBeforeRevoke = (yield* messageRowsIn(databaseOf(a.home))).length
         const parsed = yield* Schema.decodeUnknownEffect(
           Schema.fromJsonString(Schema.Struct({ capability: Schema.Struct({ capability: Schema.Struct({ id: Schema.String }) }) })),
         )(invitation)
@@ -142,9 +270,9 @@ describe('criterion 10: two installations share one thread without merging datab
         )
         assert.notStrictEqual(denied.exitCode, 0, 'the revoked capability is refused')
         assert.include(`${denied.stdout}\n${denied.stderr}`, 'capability')
-        assert.strictEqual((yield* messageRowsIn(databaseOf(a.home))).length, 2, 'the refused call wrote nothing')
+        assert.strictEqual((yield* messageRowsIn(databaseOf(a.home))).length, rowsBeforeRevoke, 'the refused call wrote nothing')
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // Two server processes, a key per installation, and ten short CLI calls on two homes.
-    30_000,
+    // Two server processes, a fleet worker process, a key per installation, and about twenty short CLI calls on two homes.
+    60_000,
   )
 })

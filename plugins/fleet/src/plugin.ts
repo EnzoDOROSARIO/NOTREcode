@@ -1,29 +1,38 @@
-import { contribute, definePlugin, invoke, Kernel } from '@maocode/kernel'
+import { contribute, definePlugin, invoke, Kernel, whenLoaded } from '@maocode/kernel'
+import { type Exposure, exposeTools } from '@maocode/mcp/contracts'
+import { activity, type RunScope, runKind } from '@maocode/runs/authoring'
+import { runsGet, runsStart } from '@maocode/runs/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
-import { Effect, FileSystem, Layer, Option, Path } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import type { Digest } from 'effect/crypto'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
   type CommandPlacement,
   type CommandResult,
   type CostModel,
+  fleetAcquire,
+  fleetAwaitWorker,
+  fleetDrain,
   fleetEnroll,
   FleetFailure,
   fleetRun,
   type FleetRunInput,
   fleetWorkers,
   NoSuchWorker,
+  Placement,
   PlacementFailed,
-  type TestsInput,
+  TestResult,
+  TestsInput,
+  TestsRunOutput,
   testsPlan,
   testsRun,
 } from './contracts.ts'
 import { defaultCostModel } from './contracts.ts'
-import { type Coordinator, type LeaseExpired, makeCoordinator, type WorkerUnavailable } from './coordinator.ts'
+import { type Coordinator, hasLabels, type LeaseExpired, makeCoordinator, type WorkerInfo, type WorkerUnavailable } from './coordinator.ts'
 import { PlacementPlanner } from './planner.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
-import { runSharded } from './run-sharded.ts'
+import { runSharded, type ShardStep } from './run-sharded.ts'
 import { type Snapshot, SnapshotFailed, takeSnapshot } from './snapshot.ts'
 
 type PlatformServices = FileSystem.FileSystem | Path.Path | Digest.Digest | ChildProcessSpawner.ChildProcessSpawner
@@ -52,6 +61,12 @@ export interface HostedFleetOptions extends Omit<FleetOptions, 'coordinator'> {
   readonly maxPayloadBytes?: number | undefined
 }
 
+/** The run kind `tests.run` becomes when the runs plugin is loaded: plan and every shard are journaled activities. */
+const testsRunKind = 'tests.run'
+
+const encodeTestsInput = Schema.encodeUnknownEffect(Schema.toCodecJson(TestsInput))
+const decodeTestsRunOutput = Schema.decodeUnknownEffect(Schema.toCodecJson(TestsRunOutput))
+
 const workerFailure = (error: LeaseExpired | WorkerUnavailable | SnapshotFailed) =>
   new FleetFailure({
     message:
@@ -66,6 +81,62 @@ const workerFailure = (error: LeaseExpired | WorkerUnavailable | SnapshotFailed)
         : 'Check `fleet.workers`; the worker may have left. Enroll a new one with `fleet.enroll`, or pass `placement: "local"` to run here.',
   })
 
+const summaryOf = (worker: WorkerInfo) => ({
+  id: worker.id,
+  cpus: worker.capabilities.cpus,
+  slots: worker.capabilities.slots,
+  tools: worker.capabilities.tools,
+  platform: worker.capabilities.platform,
+  cachedBlobs: worker.cachedBlobs.size,
+  labels: worker.capabilities.labels ?? [],
+  outstanding: worker.outstanding,
+  draining: worker.draining,
+})
+
+/**
+ * Every channel: agent tool, MCP tool, `mao` command and palette action, each with a text rendering. The await/drain/
+ * acquire seams stay internal: they exist for plugins (compute) that manage worker lifetimes.
+ */
+const fleetExposures: ReadonlyArray<Exposure> = [
+  {
+    _tag: 'Tool',
+    operation: fleetWorkers.id,
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'worker', value: '{id}' },
+        { label: 'slots', value: '{slots}' },
+        { label: 'tools', value: '{tools|join:,}' },
+        { label: 'labels', value: '{labels|join:,|default:-}' },
+        { label: 'busy', value: '{outstanding}{draining|yes: draining}' },
+      ],
+      empty: 'no workers connected; `mao fleet enroll` prints the join command for another machine',
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: fleetEnroll.id,
+    render: { _tag: 'Text', lines: ['mao worker join {url} --token {token}', { status: 'valid for {expiresInMs} ms' }] },
+  },
+  {
+    _tag: 'Tool',
+    operation: fleetRun.id,
+    render: {
+      _tag: 'Text',
+      lines: [
+        { status: '{placement.chosen} ({placement.reason}): {placement.summary}' },
+        '{result.stdout|chomp}',
+        { status: 'exit {result.exitCode|default:signal} on {result.ranOn} in {result.durationMs|fixed:0} ms' },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: testsPlan.id },
+  { _tag: 'Tool', operation: testsRun.id },
+  { _tag: 'Internal', operation: fleetAwaitWorker.id, reason: 'seam for plugins that start workers (compute waits for its machine to join)' },
+  { _tag: 'Internal', operation: fleetDrain.id, reason: 'seam for plugins that stop workers; compute.release is the user-facing path' },
+  { _tag: 'Internal', operation: fleetAcquire.id, reason: 'on-demand seam fleet.run calls; compute.provision is the user-facing path' },
+]
+
 /** A relative command working directory; `undefined` when it could escape the workspace. */
 const normalizeCwd = (cwd: string) => {
   if (cwd.startsWith('/')) return undefined
@@ -75,9 +146,10 @@ const normalizeCwd = (cwd: string) => {
 }
 
 /** The operations this plugin provides; a runtime exposes these ids when it hosts the coordinator. */
-export const fleetOperations = [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun] as const
+export const fleetOperations = [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun, fleetAwaitWorker, fleetDrain, fleetAcquire] as const
 
-export const fleetOperationIds: ReadonlyArray<string> = fleetOperations.map(operation => operation.id)
+/** What a runtime serves to clients: the await/drain/acquire seams stay in-process (they start, stop and pay for workers). */
+export const fleetOperationIds: ReadonlyArray<string> = [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun].map(operation => operation.id)
 
 /**
  * Remote work: workers dial out and enroll with a short-lived token, advertise capabilities, receive content-addressed
@@ -160,10 +232,11 @@ export const fleetPlugin = (options: FleetOptions) =>
           Effect.provide(services),
         )
 
-      const run = Effect.fn('fleet tests-run')(function* (input: TestsInput) {
+      const replacements = Effect.map(eligibleWorkers, workers => workers.map(worker => worker.id))
+
+      /** Runs a planned test list; `step` journals each shard when a durable run drives it. */
+      const execute = Effect.fn('fleet tests-execute')(function* <E = never, R = never>(input: TestsInput, placement: Placement, step?: ShardStep<E, R>) {
         const startedAt = performance.now()
-        const kernel = yield* Kernel
-        const placement = yield* kernel.invoke(testsPlan, input)
         yield* Effect.annotateCurrentSpan({ files: input.files.length, chosen: placement.chosen, reason: placement.reason })
         const root = yield* rootOf(input)
         // The plan may have been a separate invocation (its snapshot then left the cache): sync the current content.
@@ -172,8 +245,23 @@ export const fleetPlugin = (options: FleetOptions) =>
         const runLocallyFor = runLocally(root, input)
         const outcome =
           placement.chosen === 'remote' && placement.remote !== undefined && snapshot !== undefined
-            ? yield* runSharded({ coordinator, snapshot, shards: placement.remote.shards, runLocally: runLocallyFor })
-            : { results: yield* runLocallyFor(input.files.map(file => file.path)), syncs: [], rescheduled: 0, ranLocallyAfterLoss: 0 }
+            ? yield* runSharded({
+                coordinator,
+                snapshot,
+                shards: placement.remote.shards,
+                runLocally: runLocallyFor,
+                replacements,
+                ...(step === undefined ? {} : { step }),
+              })
+            : {
+                results:
+                  step === undefined
+                    ? yield* runLocallyFor(input.files.map(file => file.path))
+                    : yield* step(0, runLocallyFor(input.files.map(file => file.path))),
+                syncs: [],
+                rescheduled: 0,
+                ranLocallyAfterLoss: 0,
+              }
         return {
           placement,
           results: [...outcome.results].sort((left, right) => left.path.localeCompare(right.path)),
@@ -184,7 +272,39 @@ export const fleetPlugin = (options: FleetOptions) =>
         }
       })
 
+      /** The durable body: a resumed run reuses the journaled placement and every shard that already committed. */
+      const durableBody = (input: TestsInput) =>
+        Effect.gen(function* () {
+          const placement = yield* activity('plan', invoke(testsPlan, input), { output: Placement })
+          const step: ShardStep<unknown, RunScope> = (index, shard) => activity(`shard:${index}`, shard, { output: Schema.Array(TestResult) })
+          return yield* execute(input, placement, step)
+        })
+
+      /** With the runs plugin, a sharded run survives a coordinator restart (runs.recover resumes it); without it, runs in memory. */
+      const run = Effect.fn('fleet tests-run')(function* (input: TestsInput) {
+        const kernel = yield* Kernel
+        if (Option.isNone(yield* Effect.option(kernel.operation(runsStart.id)))) return yield* execute(input, yield* kernel.invoke(testsPlan, input))
+        const failed = (message: string, runId?: string) =>
+          new PlacementFailed({
+            message,
+            hint:
+              runId === undefined
+                ? 'Check that the runs plugin is enabled and its database writable (mao plugins list), then retry.'
+                : `\`mao runs timeline ${runId}\` shows the failing step; \`mao runs retry ${runId}\` resumes it without rerunning finished shards.`,
+          })
+        const encoded = yield* Effect.orDie(encodeTestsInput(input))
+        const summary = yield* kernel
+          .invoke(runsStart, { kind: testsRunKind, input: encoded })
+          .pipe(Effect.mapError(error => failed(`the durable tests.run could not start: ${error.message}`)))
+        if (summary.state !== 'completed') return yield* failed(`run ${summary.runId} is ${summary.state}: ${summary.reason ?? 'not finished'}`, summary.runId)
+        const detail = yield* kernel.invoke(runsGet, { runId: summary.runId }).pipe(Effect.mapError(error => failed(error.message, summary.runId)))
+        return yield* decodeTestsRunOutput(detail.output).pipe(
+          Effect.mapError(error => failed(`run ${summary.runId} returned ${error.message}`, summary.runId)),
+        )
+      })
+
       const runCommand = Effect.fn('fleet run')(function* (input: FleetRunInput) {
+        const kernel = yield* Kernel
         const mode = input.placement ?? 'auto'
         const cwd = normalizeCwd(input.cwd ?? '.')
         if (cwd === undefined)
@@ -193,8 +313,10 @@ export const fleetPlugin = (options: FleetOptions) =>
             hint: 'Pass a path like `packages/app`, or omit `cwd` to run at the workspace root.',
           })
         const timeoutMs = input.timeoutMs ?? commandTimeoutMs
+        const labels = input.labels ?? []
         const live = yield* coordinator.liveWorkers
-        const picked = Option.getOrUndefined(yield* coordinator.pickWorker({ tool: requiredTool }))
+        const picked = Option.getOrUndefined(yield* coordinator.pickWorker({ tool: requiredTool, labels }))
+        const wanted = labels.length === 0 ? requiredTool : `${requiredTool} and labels ${labels.join(', ')}`
 
         const placement = yield* Effect.gen(function* () {
           if (mode === 'local') return { chosen: 'local', reason: 'forced', summary: 'caller asked for local placement' } satisfies CommandPlacement
@@ -206,6 +328,11 @@ export const fleetPlugin = (options: FleetOptions) =>
                 live: live.map(candidate => candidate.id),
                 hint: 'List connected workers with fleet.workers, then pass a connected id or omit workerId to auto-pick one.',
               })
+            if (!hasLabels(worker.capabilities.labels, labels))
+              return yield* new PlacementFailed({
+                message: `worker ${worker.id} does not advertise labels ${labels.join(', ')}`,
+                hint: 'Omit workerId to pick a worker carrying the labels, or drop the labels you do not need.',
+              })
             return {
               chosen: 'remote',
               reason: 'chosen-worker',
@@ -214,11 +341,21 @@ export const fleetPlugin = (options: FleetOptions) =>
             } satisfies CommandPlacement
           }
           if (picked === undefined) {
-            if (mode === 'remote')
+            // Labels are a requirement, never satisfied by running here: ask the on-demand seam, then fail with its reason.
+            if (mode === 'remote' || labels.length > 0) {
+              const acquired = yield* kernel.invoke(fleetAcquire, { labels, tool: requiredTool, reason: input.command })
+              if (acquired.workerId !== null)
+                return {
+                  chosen: 'remote',
+                  reason: 'provisioned-worker',
+                  summary: `no connected worker advertised ${wanted}; ${acquired.summary}`,
+                  workerId: acquired.workerId,
+                } satisfies CommandPlacement
               return yield* new PlacementFailed({
-                message: `no connected worker advertises ${requiredTool}`,
-                hint: 'Enroll one with fleet.enroll, then run `mao worker join <url> --token <token>` on the other machine.',
+                message: `no connected worker advertises ${wanted}; ${acquired.summary}`,
+                hint: 'Join a worker with those labels (`mao worker join <url> --token <token> --labels …`), turn on on-demand provisioning (fleet.compute.onDemand.enabled), or drop the labels.',
               })
+            }
             return {
               chosen: 'local',
               reason: 'no-eligible-workers',
@@ -270,7 +407,7 @@ export const fleetPlugin = (options: FleetOptions) =>
           name: 'coordinator',
           strength: 'default',
           run: input =>
-            Effect.map(coordinator.issueEnrollmentToken(input.ttlMs ?? tokenTtlMs), token => ({
+            Effect.map(coordinator.issueEnrollmentToken(input.ttlMs ?? tokenTtlMs, { workerId: input.workerId }), token => ({
               url: coordinator.url,
               token,
               expiresInMs: input.ttlMs ?? tokenTtlMs,
@@ -279,21 +416,54 @@ export const fleetPlugin = (options: FleetOptions) =>
         contribute(fleetWorkers).impl({
           name: 'coordinator',
           strength: 'default',
-          run: () =>
-            Effect.map(coordinator.liveWorkers, workers =>
-              workers.map(worker => ({
-                id: worker.id,
-                cpus: worker.capabilities.cpus,
-                slots: worker.capabilities.slots,
-                tools: worker.capabilities.tools,
-                platform: worker.capabilities.platform,
-                cachedBlobs: worker.cachedBlobs.size,
-              })),
+          run: () => Effect.map(coordinator.liveWorkers, workers => workers.map(summaryOf)),
+        }),
+        contribute(fleetAwaitWorker).impl({
+          name: 'coordinator',
+          strength: 'default',
+          run: input =>
+            coordinator.awaitWorker(input.workerId).pipe(
+              Effect.timeoutOrElse({
+                duration: input.timeoutMs,
+                orElse: () =>
+                  Effect.fail(
+                    new FleetFailure({
+                      message: `worker ${input.workerId} did not join within ${input.timeoutMs} ms`,
+                      hint: 'Read the worker log on the machine (its home directory holds worker.log for provisioned machines), check it can reach the coordinator URL, then retry.',
+                    }),
+                  ),
+              }),
+              Effect.map(summaryOf),
             ),
+        }),
+        contribute(fleetDrain).impl({
+          name: 'coordinator',
+          strength: 'default',
+          run: input => Effect.map(coordinator.drain(input.workerId, input.timeoutMs), outstanding => ({ workerId: input.workerId, outstanding })),
+        }),
+        contribute(fleetAcquire).impl({
+          name: 'none',
+          strength: 'default',
+          run: () =>
+            Effect.succeed({
+              workerId: null,
+              summary: 'nothing provisions workers on demand here (load the compute plugin and set fleet.compute.onDemand.enabled)',
+            }),
         }),
         contribute(testsPlan).impl({ name: 'cost-model', strength: 'default', run: plan }),
         contribute(testsRun).impl({ name: 'placement', strength: 'default', run }),
         contribute(fleetRun).impl({ name: 'placement', strength: 'default', run: runCommand }),
+        // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded; the run kind only with the runs plugin.
+        ...[
+          exposeTools({ name: 'fleet', entries: fleetExposures }),
+          ...runKind({
+            kind: testsRunKind,
+            description: 'A tests.run whose plan and shards are journaled, so a coordinator restart resumes it without rerunning finished shards.',
+            input: TestsInput,
+            output: TestsRunOutput,
+            run: durableBody,
+          }),
+        ].map(whenLoaded),
       ]
     }),
   })

@@ -1,4 +1,4 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, type Invocation, Kernel, withInvocation } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, withInvocation, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsSignal, runsWatch } from '@maocode/runs'
 import { type MessagePart, messagesSend, threadsCreate } from '@maocode/threads/contracts'
@@ -26,6 +26,7 @@ import {
   ReviewsFailure,
   reviewsGet,
   reviewsList,
+  reviewsMode,
   reviewsOpen,
   reviewsReject,
   reviewsRequestChanges,
@@ -33,6 +34,7 @@ import {
   reviewsSubmit,
   type ReviewSummary,
 } from './contracts.ts'
+import { reviewExposures } from './exposures.ts'
 import { anchorExists } from './diff.ts'
 import { resolveMode, type ReviewsSettings } from './settings.ts'
 import { makeReviewStore } from './store.ts'
@@ -213,11 +215,22 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
               conflicts: 0,
               note: `integration failed (${result.failure._tag}); run \`mao workspaces integrate ${review.threadId}\` after fixing it.`,
             }
+          const perRepo = result.success.repos
           return {
             baseAdvanced: result.success.baseAdvanced,
             upToDate: result.success.upToDate,
             conflicts: result.success.conflicts.length,
             note: result.success.note,
+            ...(perRepo.length === 0
+              ? {}
+              : {
+                  repos: perRepo.map(repo => ({
+                    name: repo.name,
+                    baseAdvanced: repo.baseAdvanced,
+                    upToDate: repo.upToDate,
+                    conflicts: repo.conflicts.length,
+                  })),
+                }),
           }
         })
 
@@ -325,12 +338,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           const existing = yield* store.find(id)
           if (Option.isSome(existing)) return { _tag: 'Gated', reviewId: id, event: reviewEvent(id) } satisfies GateOutcome
           if (yield* isReviewerThread(input.threadId)) return { _tag: 'Off' } satisfies GateOutcome
-          const mode = resolveMode(options, {
-            threadMode: Option.getOrUndefined(yield* threadMode(input.threadId)),
-            agent: input.agent,
-            startedBy: input.startedBy,
-            project: input.project,
-          })
+          const { mode } = yield* kernel.invoke(reviewsMode, input)
           if (mode === 'off') return { _tag: 'Off' } satisfies GateOutcome
           const messages = yield* RunChanges.messages(input.threadId, input.runId)
           const changes = yield* kernel.invoke(reviewsChanges, { threadId: input.threadId, runId: input.runId })
@@ -551,6 +559,19 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
 
       return [
         contribute(reviewsOpen).impl({ name: 'gate', run: open }),
+        contribute(reviewsMode).impl({
+          name: 'rules',
+          strength: 'default',
+          run: input =>
+            Effect.map(threadMode(input.threadId), thread => ({
+              mode: resolveMode(options, {
+                threadMode: Option.getOrUndefined(thread),
+                agent: input.agent,
+                startedBy: input.startedBy,
+                project: input.project,
+              }),
+            })),
+        }),
         contribute(reviewsDecision).impl({ name: 'store', run: input => Effect.map(load(input.reviewId), review => ({ status: review.status })) }),
         contribute(reviewsChanges).impl({
           name: 'default',
@@ -592,17 +613,9 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         ...[
           exposeTools({
             name: 'reviews',
-            entries: [
-              { _tag: 'Tool', operation: reviewsList.id },
-              { _tag: 'Tool', operation: reviewsGet.id },
-              { _tag: 'Tool', operation: reviewsAccept.id },
-              { _tag: 'Tool', operation: reviewsRequestChanges.id },
-              { _tag: 'Tool', operation: reviewsReject.id },
-              { _tag: 'Tool', operation: reviewsComment.id },
-              { _tag: 'Tool', operation: reviewsSubmit.id },
-            ],
+            entries: reviewExposures,
           }),
-        ].map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })),
+        ].map(whenLoaded),
       ]
     }),
   })

@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { inboxCounts, inboxList, notificationsSend } from '@maocode/inbox/contracts'
+import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
 import { Kernel } from '@maocode/kernel'
 import { runsStart } from '@maocode/runs'
 import { threadsCreate } from '@maocode/threads/contracts'
@@ -33,11 +34,25 @@ describe('built-in plugins', () => {
             'mcp',
             'usage',
             'decisions',
-            'plugin-manager',
+            'health',
             'triggers',
             'delegation',
+            'goals',
+            'handoff',
             'reviews',
+            'agent-mail',
             'skills',
+            'web-tools',
+            'artifacts',
+            'backup',
+            'presence',
+            'docklayout',
+            'webmcp',
+            'web',
+            'compositions',
+            'agent-plan',
+            'self-improve',
+            'agent-presets',
           ])
           assert.isAbove(ids.indexOf('inbox'), ids.indexOf('threads'))
           assert.isAbove(ids.indexOf('inbox'), ids.indexOf('runs'))
@@ -54,6 +69,28 @@ describe('built-in plugins', () => {
           // Desktop notifications stay off: nothing but the inbox's own default observes the delivery point.
           const plan = yield* kernel.invoke(operationsExplain, { operation: 'notifications.deliver' })
           assert.notInclude(JSON.stringify(plan), 'desktop-notifications')
+        }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live("serves a built-in plugin's ui/ folder through ui.module (members' sandboxed settings page)", () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { members: { enabled: true } } } })
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'off' },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const served = yield* kernel.invoke(uiModule, { plugin: 'members', path: 'ui/settings.html' })
+          assert.strictEqual(served.contentType, 'text/html')
+          assert.include(served.source, '<')
+          const entries = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
+          assert.include(
+            entries.map(entry => entry.id),
+            'members.settings',
+          )
         }),
       })
     }).pipe(Effect.provide(platform)),

@@ -108,7 +108,7 @@ describe.concurrent('jj thread workspaces', () => {
         assert.isNotNull(integrated.note)
         assert.strictEqual(yield* jj.changeId('main', { cwd: root }), mainChangeId)
 
-        assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 't1', confirm: false })))._tag, 'WorkspaceRemoveNotConfirmed')
+        assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded(workspacesRemove.id, { thread: 't1', confirm: false })))._tag, 'InvalidInput')
         const blocked = yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 't1', confirm: true }))
         assert.strictEqual(blocked._tag, 'WorkspaceHasChanges')
         if (blocked._tag === 'WorkspaceHasChanges') assert.isTrue(blocked.changed.some(line => line.includes('thread edit')))

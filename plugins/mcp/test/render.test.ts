@@ -1,0 +1,128 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Schema } from 'effect'
+import { ToolExposure } from '../src/contracts.ts'
+import { harnessExposures } from '../src/harness-exposures.ts'
+import { type RenderSpec, renderOutput } from '../src/render.ts'
+
+const text = (spec: RenderSpec, output: unknown, input?: unknown) =>
+  (renderOutput({ spec, output, input })?.lines ?? []).map(line => `${line.status ? '! ' : ''}${line.text}`)
+
+describe('render specs', () => {
+  it('fills placeholders from the row, then the enclosing rows, with formats', () => {
+    const spec: RenderSpec = {
+      _tag: 'Text',
+      lines: [{ each: 'items', lines: ['{@index}/{@count} {name} {price|dollars} {at|time} {tags|join:+} {score|fixed:2} {owner}'] }],
+    }
+    assert.deepStrictEqual(text(spec, { owner: 'me', items: [{ name: 'a', price: 1_500_000, at: 0, tags: ['x', 'y'], score: 0.5 }] }), [
+      '1/1 a $1.50 1970-01-01T00:00:00.000Z x+y 0.50 me',
+    ])
+  })
+
+  it('an optional group prints only when every placeholder in it has a value; nested groups are independent', () => {
+    const spec: RenderSpec = { _tag: 'Text', lines: ['{name}[[ ({pack}[[, {extra}]])]]!'] }
+    assert.deepStrictEqual(text(spec, { name: 'n', pack: null }), ['n!'])
+    assert.deepStrictEqual(text(spec, { name: 'n', pack: 'p' }), ['n (p)!'])
+    assert.deepStrictEqual(text(spec, { name: 'n', pack: 'p', extra: 'e' }), ['n (p, e)!'])
+  })
+
+  it('a line that renders to nothing is dropped, a literal empty line stays, status lines are marked', () => {
+    const spec: RenderSpec = { _tag: 'Text', lines: ['{missing}', '', { status: '{flag|yes:careful}' }, { status: '{off|yes:never}' }] }
+    assert.deepStrictEqual(text(spec, { flag: true, off: false }), ['', '! careful'])
+  })
+
+  it('an empty list prints its `empty` line, which may read the input', () => {
+    const spec: RenderSpec = {
+      _tag: 'Text',
+      lines: [{ each: '', lines: ['{id}'], empty: '[[none from {@input.provider}]]{@input.provider|missing:none at all}' }],
+    }
+    assert.deepStrictEqual(text(spec, [], { provider: 'x' }), ['none from x'])
+    assert.deepStrictEqual(text(spec, [], {}), ['none at all'])
+    assert.deepStrictEqual(text(spec, [{ id: 'a' }, { id: 'b' }]), ['a', 'b'])
+  })
+
+  it('formats: pad, padStart, head, firstLine, chomp, map with a default, and guard (a condition that prints nothing)', () => {
+    const spec: RenderSpec = {
+      _tag: 'Text',
+      lines: [
+        '[{change|pad:9}][{line|padStart:4}][{hash|head:4}][{body|firstLine}][{log|chomp}]',
+        '{kind|map:add=+,delete=-,*= }{fires|map:1=,*=s}',
+        '[[{gone|guard}never]][[{here|guard}shown]][[{off|guard}not for false]]',
+      ],
+    }
+    assert.deepStrictEqual(
+      text(spec, { change: 'added', line: 7, hash: 'abcdef', body: 'one\ntwo', log: 'x\n', kind: 'context', fires: 2, here: 'yes', off: false }),
+      ['[added    ][   7][abcd][one][x]', ' s', 'shown'],
+    )
+    assert.deepStrictEqual(text({ _tag: 'Text', lines: ['{kind|map:add=+,delete=-,*= }{fires|map:1=,*=s}.'] }, { kind: 'add', fires: 1 }), ['+.'])
+  })
+
+  it('when blocks, sorted and cut lists, object entries, and blocks nested four deep', () => {
+    const spec: RenderSpec = {
+      _tag: 'Text',
+      lines: [
+        { when: '{commands|count|unless:0}', lines: ['commands:', { each: 'commands', sort: 'name', take: 2, lines: ['  {name}'] }] },
+        { each: 'ports', lines: ['port {key}={value}'] },
+        {
+          each: 'files',
+          lines: ['{path}', { each: 'hunks', lines: ['  {header}', { each: 'lines', lines: ['    {text}', { each: 'notes', lines: ['      {.}'] }] }] }],
+        },
+      ],
+    }
+    const output = {
+      commands: [{ name: 'c' }, { name: 'a' }, { name: 'b' }],
+      ports: { web: 3000, api: 3001 },
+      files: [{ path: 'a.ts', hunks: [{ header: '@@ -1 +1 @@', lines: [{ text: '+x', notes: ['deep'] }] }] }],
+    }
+    assert.deepStrictEqual(text(spec, output), ['commands:', '  a', '  b', 'port web=3000', 'port api=3001', 'a.ts', '  @@ -1 +1 @@', '    +x', '      deep'])
+    assert.deepStrictEqual(text(spec, { commands: [], ports: {}, files: [] }), [])
+  })
+
+  it('a table pads its columns under the labels and keeps the cells for a page', () => {
+    const spec: RenderSpec = {
+      _tag: 'Table',
+      columns: [
+        { label: 'run', value: '{runId}' },
+        { label: 'state', value: '{state}' },
+      ],
+      empty: 'no runs',
+      after: ['{@count} run(s)'],
+    }
+    const rendered = renderOutput({ spec, output: [{ runId: 'r-1', state: 'completed' }] })
+    assert.deepStrictEqual(
+      rendered?.lines.map(line => line.text),
+      ['run  state', 'r-1  completed', '1 run(s)'],
+    )
+    assert.deepStrictEqual(rendered?.table, { columns: ['run', 'state'], rows: [['r-1', 'completed']] })
+    assert.deepStrictEqual(text(spec, []), ['no runs', '0 run(s)'])
+  })
+
+  it('a formatter spec is the caller’s to run', () => {
+    assert.isUndefined(renderOutput({ spec: { _tag: 'Formatter', operation: 'fmt.run' }, output: {} }))
+  })
+
+  it('backlog create and start read as one item line and the next step, not the whole item as JSON (dogfooding)', () => {
+    const specOf = (operation: string) => {
+      const entry = harnessExposures.find(each => each._tag === 'Tool' && each.operation === operation)
+      return entry?._tag === 'Tool' ? entry.render : undefined
+    }
+    const created = specOf('backlog.create')
+    const started = specOf('backlog.start')
+    if (created === undefined || started === undefined) return assert.fail('backlog.create and backlog.start declare a render spec')
+    const item = { id: 'k3f9', title: 'Record T6', status: 'inbox', priority: 'medium', claim: null }
+    assert.deepStrictEqual(text(created, item), ['b:k3f9\tinbox\tmedium\t-\tRecord T6'])
+    assert.deepStrictEqual(text(started, { item: { ...item, status: 'doing' }, runId: 'r1', threadId: 't1', workspace: null, reviewMode: 'human' }), [
+      'b:k3f9 doing: run r1 on thread t1',
+      '! next: `mao runs show r1` (a parked run: `mao runs approve r1`), then `mao review list` (review gate: human)',
+    ])
+  })
+
+  it('every built-in exposure entry decodes, and an operation is never both a tool and internal', () => {
+    for (const entry of harnessExposures) if (entry._tag === 'Tool') Schema.decodeUnknownSync(ToolExposure)(entry)
+    const tools = new Set(harnessExposures.flatMap(entry => (entry._tag === 'Tool' ? [entry.operation] : [])))
+    const internal = harnessExposures.flatMap(entry => (entry._tag === 'Internal' ? [entry.operation] : []))
+    assert.deepStrictEqual(
+      internal.filter(id => tools.has(id)),
+      [],
+    )
+  })
+})

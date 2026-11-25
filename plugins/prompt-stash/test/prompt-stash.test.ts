@@ -71,11 +71,13 @@ describe('prompt library', () => {
       assert.strictEqual(stale.kind, 'conflict')
       assert.deepStrictEqual(stale.prompts, saved.prompts, 'a conflict changes nothing')
 
-      const staleRemove = yield* kernel.invoke(promptsRemove, { id: prompt.id, expectedRevision: validUuid(1) })
+      const staleRemove = yield* kernel.invoke(promptsRemove, { id: prompt.id, expectedRevision: validUuid(1), confirm: true })
       assert.strictEqual(staleRemove.kind, 'conflict')
       assert.strictEqual((yield* kernel.invoke(promptsList, {})).prompts.length, 1)
 
-      const removed = yield* kernel.invoke(promptsRemove, { id: prompt.id, expectedRevision: prompt.revision })
+      const unconfirmed = yield* Effect.flip(kernel.invokeEncoded(promptsRemove.id, { id: prompt.id, expectedRevision: prompt.revision }))
+      assert.strictEqual(unconfirmed._tag, 'InvalidInput', 'removing needs the explicit confirm: true opt-in')
+      const removed = yield* kernel.invoke(promptsRemove, { id: prompt.id, expectedRevision: prompt.revision, confirm: true })
       assert.strictEqual(removed.kind, 'applied')
       assert.deepStrictEqual(removed.prompts, [])
       assert.deepStrictEqual(yield* kernel.invoke(promptsList, {}), { revision: removed.revision, prompts: [] })

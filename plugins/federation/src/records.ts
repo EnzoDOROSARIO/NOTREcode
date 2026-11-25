@@ -1,13 +1,5 @@
 import { Effect } from 'effect'
-import {
-  type FederatedOperationId,
-  type FederationStorageFailure,
-  type HostRecord,
-  InvalidRecord,
-  type SignedCapability,
-  type SignedHostRecord,
-  UnknownResource,
-} from './contracts.ts'
+import { type FederationStorageFailure, type HostRecord, InvalidRecord, type SignedCapability, type SignedHostRecord, UnknownResource } from './contracts.ts'
 import type { KeyIdentities } from './identity.ts'
 import { ResourceIds } from './resources.ts'
 import type { FederationStore } from './store.ts'
@@ -20,7 +12,7 @@ export class Records {
     readonly signed: SignedCapability
     readonly resource: string
     readonly grantee: string
-    readonly operation: FederatedOperationId
+    readonly operation: string
     readonly now: number
   }): Effect.Effect<string | undefined> =>
     Effect.gen(function* () {

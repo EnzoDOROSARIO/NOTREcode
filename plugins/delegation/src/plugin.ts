@@ -1,9 +1,9 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, withInvocation, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsGet, runsList } from '@maocode/runs'
 import { type Migration, migrate } from '@maocode/storage-sqlite'
-import { type Message, messagesList, messagesSend, threadsCreate, threadsGet } from '@maocode/threads/contracts'
-import { triggersCreate, triggersDisable } from '@maocode/triggers/contracts'
+import { type Message, messagesList, messagesSend, threadsCreate, threadsGet, threadsLink } from '@maocode/threads/contracts'
+import { triggersCreate, triggersDisable, triggersUpdate } from '@maocode/triggers/contracts'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentChildren, agentDelegate, type Child, type ChildStatus, DelegationFailure, DelegationRefused, delegationReport, operations } from './contracts.ts'
@@ -62,6 +62,20 @@ const failure = (what: string) => (error: { readonly _tag: string; readonly mess
     message: `${what} failed: ${error._tag}${error.message === undefined ? '' : `: ${error.message}`}`,
     hint: 'Check the plugin that provides it (threads, runs, agent-loop, triggers), then delegate again.',
   })
+
+const InnerFailure = Schema.Struct({ _tag: Schema.String, message: Schema.optionalKey(Schema.String), hint: Schema.optionalKey(Schema.String) })
+const decodeInner = Schema.decodeUnknownOption(InnerFailure)
+
+/**
+ * A by-id call fails with `OperationFailed` wrapping the operation's own error: name that one, with its message and
+ * hint, so the coordinator (and the person reading its thread) sees why the child did not start.
+ */
+const describeFailure = (what: string, error: { readonly _tag: string; readonly error?: unknown; readonly hint?: unknown }, fallbackHint: string) => {
+  const inner = decodeInner(error.error)
+  const detail = inner._tag === 'Some' ? `${inner.value._tag}${inner.value.message === undefined ? '' : `: ${inner.value.message}`}` : error._tag
+  const hint = inner._tag === 'Some' && inner.value.hint !== undefined ? inner.value.hint : typeof error.hint === 'string' ? error.hint : fallbackHint
+  return new DelegationFailure({ message: `${what} failed: ${detail}`, hint })
+}
 
 const textOf = (message: Message) =>
   message.parts
@@ -140,6 +154,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const turn = yield* callerTurn
           const at = yield* Clock.currentTimeMillis
           const children: Array<Child> = []
+          const pending: Array<{ readonly child: Child; readonly model: string | undefined }> = []
           // One child after the other: a failure stops before more threads and turns are created, and titles keep task order.
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ordered, fail-fast creation
           for (const [index, task] of input.tasks.entries()) {
@@ -163,39 +178,77 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 ),
               )
             }
-            yield* kernel.invoke(messagesSend, { thread: child.id, parts: [{ _tag: 'Text', text: task.task }] }).pipe(Effect.mapError(failure('messages.send')))
             const agent = task.agent ?? Option.getOrUndefined(Option.map(turn, value => value.agent))
+            // An agent's own messages are never input to it: a task the coordinator posts to a child running the same
+            // agent (the default one, typically) would leave the child with nothing to run. That task is posted by the
+            // delegation instead, on the coordinator's behalf.
+            const sameAgent = invocation.participant.kind === 'agent' && (agent === undefined || `agent:${agent}` === invocation.participant.id)
+            const post = kernel
+              .invoke(messagesSend, { thread: child.id, parts: [{ _tag: 'Text', text: task.task }] })
+              .pipe(Effect.mapError(failure('messages.send')))
+            yield* sameAgent
+              ? post.pipe(
+                  withInvocation({ ...invocation, participant: { id: `delegation:${parentId}`, kind: 'automation', onBehalfOf: invocation.participant } }),
+                )
+              : post
             const model = task.model ?? Option.getOrUndefined(Option.map(turn, value => value.model))
-            const started = yield* kernel
-              .invokeEncoded('agent.run', { threadId: child.id, ...(agent === undefined ? {} : { agent }), ...(model === undefined ? {} : { model }) })
-              .pipe(
-                Effect.flatMap(decodeAgentRun),
-                Effect.mapError(
-                  error =>
-                    new DelegationFailure({
-                      message: `agent.run failed: ${error._tag}`,
-                      hint: 'Check agents.list and the agent-loop plugin, then delegate again.',
-                    }),
-                ),
-              )
+            // The run id is chosen here, so the wake trigger can watch it before the child starts (agent.run takes it).
+            const runId = crypto.randomUUID()
             yield* sql`INSERT INTO delegations (child_thread, parent_thread, run_id, agent, title, task, depth, created_at)
-              VALUES (${child.id}, ${parentId}, ${started.runId}, ${agent ?? null}, ${title}, ${task.task}, ${depth}, ${at})`.pipe(
+              VALUES (${child.id}, ${parentId}, ${runId}, ${agent ?? null}, ${title}, ${task.task}, ${depth}, ${at})`.pipe(
               Effect.mapError(storage('record delegation')),
             )
-            children.push({ threadId: child.id, runId: started.runId, agent: agent ?? null, title, depth })
+            pending.push({ child: { threadId: child.id, runId, agent: agent ?? null, title, depth }, model })
           }
-          const runIds = children.map(child => child.runId)
+          const runIds = pending.map(entry => entry.child.runId)
           const each = input.wake === 'each'
-          const trigger = yield* kernel
-            .invoke(triggersCreate, {
-              name: `subagents of ${parentId} report back (${each ? 'each' : 'all'})`.slice(0, 120),
-              source: { type: 'run', config: { runIds, all: !each } },
-              action: { _tag: 'Invoke', operation: delegationReport.id, input: { parentThreadId: parentId, runIds: each ? ['{{event.data.runId}}'] : runIds } },
-              // One report per child (each) or per batch (all), whatever the rate of other triggers.
-              rateLimit: { max: Math.max(1, runIds.length), perSeconds: 60 },
-            })
-            .pipe(Effect.mapError(failure('triggers.create')))
+          const triggerSpec = (watched: ReadonlyArray<string>) => ({
+            name: `subagents of ${parentId} report back (${each ? 'each' : 'all'})`.slice(0, 120),
+            source: { type: 'run' as const, config: { runIds: watched, all: !each } },
+            action: {
+              _tag: 'Invoke' as const,
+              operation: delegationReport.id,
+              input: { parentThreadId: parentId, runIds: each ? ['{{event.data.runId}}'] : watched },
+            },
+            // One report per child (each) or per batch (all), whatever the rate of other triggers.
+            rateLimit: { max: Math.max(1, watched.length), perSeconds: 60 },
+          })
+          // The trigger exists (and its rows name it) before any child starts: a child that finishes at once still wakes
+          // the coordinator, and its report can disable the trigger once every sibling reported.
+          const trigger = yield* kernel.invoke(triggersCreate, triggerSpec(runIds)).pipe(Effect.mapError(failure('triggers.create')))
           yield* sql`UPDATE delegations SET trigger_id = ${trigger.id} WHERE ${sql.in('run_id', runIds)}`.pipe(Effect.mapError(storage('record delegation')))
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ordered, fail-fast starts
+          for (const entry of pending) {
+            const child = entry.child
+            const started = yield* kernel
+              .invokeEncoded('agent.run', {
+                threadId: child.threadId,
+                runId: child.runId,
+                ...(child.agent === null ? {} : { agent: child.agent }),
+                ...(entry.model === undefined ? {} : { model: entry.model }),
+              })
+              .pipe(
+                Effect.flatMap(decodeAgentRun),
+                Effect.mapError(error => describeFailure('agent.run', error, 'Check agents.list and the agent-loop plugin, then delegate again.')),
+                // Nothing will report for runs that never started: the trigger stops watching them.
+                Effect.tapError(() => Effect.ignore(kernel.invoke(triggersDisable, { id: trigger.id }))),
+              )
+            // An agent.run implementation that does not honor runId: record the id it chose and watch that one instead.
+            if (started.runId !== child.runId) {
+              yield* sql`UPDATE delegations SET run_id = ${started.runId} WHERE run_id = ${child.runId}`.pipe(Effect.mapError(storage('record delegation')))
+              children.push({ ...child, runId: started.runId })
+            } else children.push(child)
+          }
+          if (children.some((child, index) => child.runId !== runIds[index]))
+            yield* kernel
+              .invoke(triggersUpdate, { id: trigger.id, ...triggerSpec(children.map(child => child.runId)) })
+              .pipe(Effect.mapError(failure('triggers.update')))
+          // Each child hangs under its coordinator in `threads.tree`. Linked after the trigger exists, so the children's runs
+          // and the trigger creation are not spread further apart; a threads plugin without lineage links skips it.
+          if (Option.isSome(yield* Effect.option(kernel.operation(threadsLink.id))))
+            yield* Effect.forEach(children, child => kernel.invoke(threadsLink, { threadId: child.threadId, parentId, kind: 'delegation' }), {
+              discard: true,
+            }).pipe(Effect.mapError(failure('threads.link')))
           return {
             children,
             triggerId: trigger.id,
@@ -318,7 +371,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               { _tag: 'Tool', operation: agentChildren.id },
             ],
           }),
-        ].map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })),
+        ].map(whenLoaded),
       ]
     }),
   })

@@ -44,10 +44,11 @@ export const devicesPair = defineOperation({
   id: 'devices.pair',
   kind: 'mutation',
   description:
-    'Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default ["@default"]; "@admin" only when listed here). Needs relay.url and relay.appUrl.',
+    'Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default ["@default"]; "@admin" only when listed here). Needs relay.url and relay.appUrl. With `peer: true` the link is for another installation (`relay.pair` there): it reaches this installation\'s federation app over the relay and gets no operations through the transport unless `expose` lists some; relay.appUrl is not needed.',
   input: Schema.Struct({
     expose: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1))),
     ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 86_400 }))),
+    peer: Schema.optionalKey(Schema.Boolean),
   }),
   output: Pairing,
   error: RelayFailure,
@@ -76,6 +77,8 @@ export const RelayStatus = Schema.Struct({
   relay: Schema.NullOr(Schema.String),
   rendezvous: Schema.String,
   installation: Schema.String,
+  /** The `relays://…/<did>` URL paired installations reach this one at: set it as `federation.publicUrl` behind NAT. */
+  peerUrl: Schema.NullOr(Schema.String),
   /** `null` when this process does not keep the relay connection (only `mao serve` does). */
   connection: Schema.NullOr(Schema.Literals(['connecting', 'connected', 'reconnecting'])),
   sessions: Schema.Int,
@@ -104,6 +107,25 @@ export const relayStatus = defineOperation({
   error: RelayFailure,
 })
 
+export const RelayPeer = Schema.Struct({
+  /** The did of the installation this one paired with: the device it now is there is this installation's own did. */
+  installation: Schema.String,
+  /** The `relays://…/<did>` URL its federation app answers on; what its host records and invitations carry. */
+  url: Schema.String,
+  deviceId: Schema.String,
+})
+export type RelayPeer = typeof RelayPeer.Type
+
+export const relayPair = defineOperation({
+  id: 'relay.pair',
+  kind: 'mutation',
+  description:
+    'Pair this installation with another one through its relay, from a link `devices.pair { peer: true }` minted there. Runs only when the user asked. This installation proves its own did:key (no new key), so the other installation lists it as a device and can revoke it; federation calls to that installation then travel end-to-end encrypted through the relay, with no public URL on either side.',
+  input: Schema.Struct({ link: Schema.NonEmptyString, name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(80))) }),
+  output: RelayPeer,
+  error: RelayFailure,
+})
+
 export const RelayEvent = Schema.Union([
   Schema.TaggedStruct('Connecting', { relay: Schema.String }),
   Schema.TaggedStruct('Connected', { relay: Schema.String, rendezvous: Schema.String }),
@@ -124,4 +146,4 @@ export const relayServe = defineOperation({
   error: RelayFailure,
 })
 
-export const operations = [devicesPair, devicesList, devicesRevoke, devicesSelf, relayStatus, relayServe] as const
+export const operations = [devicesPair, devicesList, devicesRevoke, devicesSelf, relayStatus, relayServe, relayPair] as const

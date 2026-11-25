@@ -134,6 +134,19 @@ const renderWireError = (error: WireError): CliFailure => {
   }
 }
 
+/**
+ * A command that names its operation (generated ones, `mao <group> <verb>`) says what failed without repeating the
+ * operation id: `ThreadNotFound (thread nope)`, as the hand-written commands it replaced did. `ops run` keeps the id.
+ */
+const renderCommandError = (error: WireError): CliFailure =>
+  error._tag === 'OperationFailed'
+    ? failure(
+        messageOf(error.error),
+        hintOf(error.error) ?? error.hint ?? 'Fix the input or the environment the operation needs, then retry.',
+        codeOfTag(detailOf(error.error)?._tag),
+      )
+    : renderWireError(error)
+
 /** Narrow an unknown thrown value for main's last-resort renderer. */
 const isCliFailure = Schema.is(CliFailure)
 
@@ -159,4 +172,4 @@ const exitCodeOf = (error: CliFailure): number => errorCodes[error.code]
 const envelope = (error: CliFailure) => ({ schemaVersion: 1, ok: false, error: { code: error.code, message: error.message, hint: error.hint } })
 
 /** One export for the boundary: build, detect, render and classify command failures. */
-export const cliErrors = { envelope, exitCodeOf, failure, isCliFailure, renderError, renderWireError }
+export const cliErrors = { envelope, exitCodeOf, failure, isCliFailure, renderCommandError, renderError, renderWireError }

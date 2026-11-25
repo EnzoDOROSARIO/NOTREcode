@@ -19,7 +19,17 @@ It is a thin boundary. Commands parse argv with `effect/cli`, boot a runtime pro
 | `mao <group> <command>`                    | One-shot commands, below. `mao guide commands [group] [--json]` prints them all with what they call.                         |
 
 Global flags, accepted before or after any command: `--json`, `-q/--quiet`, `--no-color` (also `NO_COLOR`,
-`TERM=dumb`), `--help`, `--version`.
+`TERM=dumb`), `--safe` (the recovery boot, below), `--help`, `--version`. `mao --profile <name> <command>` (before the command only, so a command's own
+`--profile` keeps its meaning) runs that one command with a user profile, like `MAOCODE_PROFILE=<name>`;
+`mao profiles list|show|create|use|diff|export|import|remove` manage them ([config README](../../plugins/config/README.md#named-user-profiles-profiles),
+recorded in [artifacts/profiles-session.txt](artifacts/profiles-session.txt)).
+
+**Safe mode.** `mao --safe <command>` (or `MAOCODE_SAFE=1`) is the recovery boot: no user profile, no project config,
+no plugin files — only the runtime's core built-ins and the command's own compiled capabilities. `--safe` is a global
+flag, so it also works after the command (`mao serve --safe`). It prints `safe mode: core plugins only, no profile or
+project plugins …` on stderr with how to leave it (drop `--safe` or unset `MAOCODE_SAFE`). Use it when a profile setting
+or a plugin file stops the boot, fix the file, then boot normally. Recorded:
+[artifacts/safe-mode.txt](artifacts/safe-mode.txt).
 
 ## Commands
 
@@ -41,7 +51,7 @@ Global flags, accepted before or after any command: `--json`, `-q/--quiet`, `--n
 | `mao threads steer <id> <text\|-> [--now]` / `interrupt [<id>] [--reason]`                                                                                               | `runs.list` → `agent.steer` / `agent.interrupt`                                   | `{runId, messageSeq, messageId, mode, delivered}` / `{runId, state}`                             |
 | `mao threads digest [<id>]`                                                                                                                                              | `threads.get` + `messages.list` + `runs.list`                                     | `ThreadDigest` (Markdown without `--json`)                                                       |
 | `mao identity`                                                                                                                                                           | `runtime.info` (+ `installation.info`)                                            | `{participant, federation, project, trust}`                                                      |
-| `mao chat <threadId\|new> "<text>" [--agent --model --yes --workspace]`                                                                                                  | the turn operations                                                               | the settled `RunSummary`                                                                         |
+| `mao chat <threadId\|new> "<text>" [--agent --model --yes --workspace --attach <file>…]`                                                                                 | the turn operations                                                               | the settled `RunSummary`                                                                         |
 | `mao runs list [--state --kind --thread --limit]` / `show [<id>]` / `watch [<id>] [--after]`                                                                             | `runs.list` / `runs.get` / `runs.watch`                                           | `RunSummary[]` / `RunDetail` / JSONL                                                             |
 | `mao runs approve [<id>]` / `reject [<id>] [--reason]` / `cancel [<id>]`                                                                                                 | `runs.approve/reject/cancel`                                                      | `{recorded, run}`                                                                                |
 | `mao runs pause [<id>]` / `resume [<id>] [--re-pin]` / `retry [<id>] [--re-pin]` / `kinds`                                                                               | `runs.pause/resume/retry/kinds`                                                   | `{recorded, run}` / `RunSummary` / `RunKindInfo[]`                                               |
@@ -55,7 +65,7 @@ Global flags, accepted before or after any command: `--json`, `-q/--quiet`, `--n
 | `mao workspaces list` / `integrate [<thread>]` / `recipe [<thread>]`                                                                                                     | `workspaces.list` / `.integrate` / `.recipe`                                      | as the operation                                                                                 |
 | `mao workspaces create [<thread>] [--base]` / `status` / `snapshot -m` / `path` / `remove [--yes --force]`                                                               | `workspaces.create/status/snapshot/get/remove`                                    | as the operation                                                                                 |
 | `mao watchtower scan [--source <id>…] [--offline]` / `report [--write <path>]` / `diff`                                                                                  | `watchtower.scan/report/diff`                                                     | `ScanResult` / `Report` / `WatchDiff`                                                            |
-| `mao trust` [`--yes`] / `trust status` / `trust revoke`                                                                                                                  | `trust.status` + `trust.grant` / `trust.revoke`                                   | `TrustReport`                                                                                    |
+| `mao trust` [`--yes`] / `trust status` / `trust revoke [--yes]`                                                                                                          | `trust.status` + `trust.grant` / `trust.revoke`                                   | `TrustReport`                                                                                    |
 | `mao checkpoints list [<thread>]` / `diff <id>` / `rewind <id> [--files] [--conversation] [--yes]`                                                                       | `checkpoints.list/diff/rewind`                                                    | `Checkpoint[]` / diff / `RewindResult`                                                           |
 | `mao ps`, `mao processes list\|start <name> <cmd…>\|logs <name> [-f]\|stop\|restart`                                                                                     | `processes.*` (`-f`: `processes.follow`)                                          | `Process[]` / `Process` / logs (JSONL with -f)                                                   |
 | `mao inbox [--all]` / `inbox read <id…> \| --all`                                                                                                                        | `inbox.list` / `inbox.markRead/markAllRead`                                       | `{items}` / `{marked}`                                                                           |
@@ -73,6 +83,7 @@ Global flags, accepted before or after any command: `--json`, `-q/--quiet`, `--n
 | `mao config diff [--plugin a,b]` / `search <words…> [--modified]` / `schema [--plugin --key]`                                                                            | `config.diff` / `config.search` / `config.schema`                                 | `{groups, count}` / `{hits, total}` / `{plugins}`                                                |
 | `mao config export [--plugin --key --out --share --no-plugins]` / `import <file\|mao1.…\|-> [--apply --yes --replace]` / `edit [--scope]`                                | `config.export` / `config.import` / `config.location` + `config.write`            | `ConfigExport` / `ImportResult` / `WriteResult`                                                  |
 | `mao serve [--port]`                                                                                                                                                     | the runtime's server profile                                                      | (long-running)                                                                                   |
+| `mao page tools [--devtools <url\|port>] [--launch <url>] [--page <match>]` / `mao page call <tool> [--input <json>]`                                                    | `page.tools` / `page.call` (WebMCP over the Chrome DevTools protocol)             | `{devtools, page, tools}` / `{devtools, page, tool, text, structuredContent?}`                   |
 | `mao fleet enroll\|workers [--url]`, `mao tests run <files…>`                                                                                                            | `fleet.*`, `tests.*` over the transport                                           | as the operation                                                                                 |
 | `mao worker join <url> --token <t>`                                                                                                                                      | `@maocode/fleet` worker daemon                                                    | (daemon)                                                                                         |
 | `mao federation id`, `mao share <thread> --with <did>`, `mao accept <json>`                                                                                              | `installation.info`, `capabilities.*`                                             | as the operation                                                                                 |
@@ -83,7 +94,7 @@ Global flags, accepted before or after any command: `--json`, `-q/--quiet`, `--n
 
 `mao op …` still works (`op` is an alias of `ops`). `[<id>]` arguments default to `$MAO_THREAD_ID` / `$MAO_RUN_ID`.
 
-**Plugins.** `mao plugins …`, `mao packs …` and `mao setup` boot every capability with plugin files loaded once, so the list shows what a working session serves and an enable, disable or configure is applied (and checked) as one generation before the command returns; each prints the files it wrote and the generation's `+added -removed ~changed` plugins. `remove` and `packs install` ask first (`--yes` answers; a pipe or `--json` fails with that hint). `mao setup` on a terminal is the guided wizard (each pending step's hint, then its action, asking for the values it needs); otherwise it prints the steps with their command and operation (`--json`: `onboarding.status`). Recorded output: `artifacts/plugins-*.txt`, `artifacts/packs-*.txt`, `artifacts/setup.txt` (refreshed by `test/plugins.test.ts` with `MAOCODE_SCREENSHOTS=1`). Details: [plugins/plugin-manager](../../plugins/plugin-manager/README.md).
+**Plugins.** `mao plugins …`, `mao packs …` and `mao setup` boot every capability with plugin files loaded once, so the list shows what a working session serves and an enable, disable or configure is applied (and checked) as one generation before the command returns; each prints the files it wrote and the generation's `+added -removed ~changed` plugins. `remove` and `packs install` ask first (`--yes` answers; a pipe or `--json` fails with that hint). `mao setup` is the first run: it adopts the CLI logins already on the machine (`ai-accounts`), picks the cheapest available model (else the `offline/default` fallback, which answers how to add an account), records the approval mode, checks project trust and the network sandbox, offers the session archive and a first thread. On a terminal it is the guided wizard (each pending step: run it, skip it, or later; it resumes where it stopped); `--yes` runs every pending step whose `unattended` is `run` with its defaults and lists the ones left for the user; `--skip`/`--unskip <plugin>/<id>` record a choice; otherwise it prints the steps with their command and operation (`--json`: `onboarding.status`, or `{ outcomes, report }` with `--yes`). It boots the `sessions` and `ai-accounts` capabilities on top of the full profile. Recorded output: `artifacts/setup-first-run.txt`, `artifacts/setup-yes.txt` (`test/setup.test.ts`, a temp `HOME` with fake CLI profiles). `mao setup --web [--port <n>]` serves the docs site's profile builder on 127.0.0.1 with a one-time token and applies the reviewed choice through `config.import` / `profiles.import` (Check → Preset → Review → Apply → Done; a plan that drifted since its review is refused): [docs/README.md](../../docs/README.md#setting-maocode-up-from-outside-it), `artifacts/setup-web.txt`, `docs/test/setup-web.system.test.ts`. Recorded output: `artifacts/plugins-*.txt`, `artifacts/packs-*.txt`, `artifacts/setup.txt` (refreshed by `test/plugins.test.ts` with `MAOCODE_SCREENSHOTS=1`). Details: [plugins/plugin-manager](../../plugins/plugin-manager/README.md).
 
 ## The command table
 
@@ -101,6 +112,153 @@ argument completes to. Four consumers read it, so they cannot disagree:
 `test/contract.test.ts` checks the invariants: every table entry's operations are registered contracts (plugin-host's
 `plugins.*` included), every parsed command is in the table (groups in `commandGroups`) and every table entry is
 parsed, and every visible command's `--help` shows its JSON shape.
+
+## Generated commands: exposure is the command table
+
+Every operation a plugin marks exposed (`exposeTools`, the list `tools.list` returns, the same one agents and MCP
+clients get) is a `mao <group> <verb>` command, with no CLI edit: `reviews.requestChanges` → `mao reviews
+request-changes`, `mcp.servers.list` → `mao mcp servers list`. A third-party plugin installed with `mao plugins install`
+shows up in `mao --help` under **GENERATED (exposed operations)**, in its group's help, in completion and in
+`mao guide commands`.
+
+| From the input JSON Schema                   | On the command line                                                                                                                                                      |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| string, integer, number, boolean             | `--<kebab-name> <value>` (`--max-calls 5`, `--archived` / `--no-archived`)                                                                                               |
+| string enum, union of string constants       | a choice flag; completion lists the values                                                                                                                               |
+| array of scalars                             | a repeatable flag (`--tags a --tags b`)                                                                                                                                  |
+| object (one level)                           | dotted flags (`--scope.operations x --scope.max-calls 5`)                                                                                                                |
+| anything else (unions of objects, open `{}`) | `--<name> '<json>'`                                                                                                                                                      |
+| the whole input                              | `--input '<json>'` or `--input -` (stdin); flags set on top of it win                                                                                                    |
+| a required `id`, `thread` or `<x>Id` string  | also the first argument (`mao notes get n2`); completes from `<group>.list` / `<x>s.list`                                                                                |
+| the exposure's `cli` block                   | the path, unlisted aliases, flag names and aliases, ordered/variadic/env arguments                                                                                       |
+| `confirm: true` (the destructive opt-in)     | no flag: `--yes`, or a y/n on a terminal; a pipe or `--json` fails with the `--yes` hint                                                                                 |
+| a boolean `wait` on a mutation               | `true` unless `--no-wait`: work forked into a one-shot `mao` dies when it exits; with `--remote` it stays unset and a returned `runId` prints `mao runs watch <id>`      |
+| every generated command                      | `--remote` (or `--remote-url <url>` after `mao serve --port 0`): the call runs on the installation's `mao serve` over `POST /invoke/<id>` with its `server.tokens` token |
+
+Help text is the operation's description, `Calls <id> (read-only | changes state | destructive …)` and the `--json`
+shape; flag help is the property's description and bounds. Output is the encoded result with `--json`; otherwise the
+exposure's `render` spec (text lines, status lines on stderr, a padded table, or a formatter operation:
+[plugins/mcp README](../../plugins/mcp/README.md#exposure-entries-render-cli-complete)), else pretty JSON (a string
+result as text). An exposure's `cli` block spells the command the way people know it (below) and its `complete` names
+the list whose rows complete a flag (`mao backlog move <id> --status <column>`). A generated group with a `list` verb
+runs it when called bare (`mao backlog`); failures are the usual envelope and exit codes (`missing_required` 2 names the
+flag, the kernel's `invalid_value` for Schema failures, `not_found` 4). A field named like a global flag (`json`,
+`input`, `yes`, …) is spelled `--<name>-value`.
+
+**Naming: the exposure's `cli` block.** The id-derived spelling is a fallback; an entry names the command people know
+([plugins/mcp README](../../plugins/mcp/README.md#exposure-entries-render-cli-complete)):
+
+| `cli` field    | Example                                                                    | Effect                                                                                                                                                                                                                            |
+| -------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`         | `reviews.get` → `['review', 'show']`; `['ps']`                             | the command's path; one word is a top-level command                                                                                                                                                                               |
+| `aliases`      | `[['reviews', 'get']]`, processes.list `[['ps']]`                          | the same command at other paths, unlisted in help and completion (an alias a hand-written path holds is dropped)                                                                                                                  |
+| `flags`        | `{ includeArchived: 'all', message: { name: 'message', aliases: ['m'] } }` | a field's flag name and its other spellings                                                                                                                                                                                       |
+| `positional`   | `[{ field: 'thread', env: 'MAO_THREAD_ID' }, 'title']`, `['paths']`        | ordered arguments; `env` fills an omitted one; an array field takes every remaining one (`<file…>`); `integer`/`number`/`boolean` fields are converted per the input schema (a non-number is `invalid_value` naming the argument) |
+| `capabilities` | `[]`, `['tools', 'workspace']`                                             | what the one-shot command boots (`[]`: the core profile), so it costs what the hand-written one did                                                                                                                               |
+
+A missing argument says how to spell it: `mao code diagnostics needs <file…>` / `Run \`mao code diagnostics <file…>\``.
+A failed call prints the operation's own error (`ThreadNotFound (thread nope)`), not `<id> failed: …`as`ops run` does.
+
+**Hand-written commands override explicitly, and only where they add UX beyond one call.** A command that only called
+one operation and rendered it is deleted once an exposure entry reproduces it: `models list`, `agents list`,
+`runs kinds`, `skills list`, `memory search`, `workspaces list`, `sessions sources|index|search|show|import` (first wave),
+then (2026-11-24) `threads list|rename|archive|unarchive|search|export|fork`, `runs show|approve|reject|cancel|pause|resume|retry`,
+`triggers list|show|history|sources|enable|disable|fire`, `agents show`, `checkpoints list|diff`, `ps`,
+`processes list|stop|restart`, `review show|accept|changes|reject`, `envelopes show|revoke`, `mcp list|refresh`,
+`code diagnostics`, `watchtower scan|report|diff`, `trust status`, `workspaces path|status|snapshot` (45 commands),
+then `trust revoke`, `mcp remove` and `runs list` (third wave).
+[test/render-parity.test.ts](test/render-parity.test.ts) runs each against the text the hand-written command printed,
+recorded in [artifacts/render-parity/](artifacts/render-parity/) before it was deleted (`MAOCODE_RENDER_BASELINE=1`, or a
+comma list of case names), failures included: the second wave is byte-identical in 56 of 56 cases (11 record a failure);
+`trust revoke` and `mcp remove` print the same in 5 of 5 cases once confirmed, and now ask first (destructive: `--yes`,
+a y/n on a terminal, refused in a pipe or with `--json`; `trust-revoke-unconfirmed`, `mcp-remove-unconfirmed`); `runs
+list` deliberately switched to the `runs.list` Table every channel draws (run, state, kind, thread, updated, approval;
+`runs-list*.txt` recorded after the switch, no parity); of the first wave,
+`models list`, `agents list` and `runs kinds` list more (the generated command boots every capability; the
+`*.hand-written.txt` files keep the old lists). Their old paths still work: `mao reviews get`, `mao runs get`,
+`mao triggers get`, `mao agents get`, `mao envelopes get`, `mao workspaces get`, `mao mcp servers list|refresh|remove` are
+aliases. With `--json`, stdout is the same bare output; status hints a hand-written command also printed with `--json`
+(`watchtower scan` warnings) are human output now, so `--json` omits them.
+
+Measured (Apple M4, Node 24.11.1, the bundled CLI, hyperfine, other test suites running): `mao threads list` 143.8 ± 9.2 ms
+hand-written vs 146.1 ± 7.7 ms generated with `capabilities: []` (without it, the full profile: 204.2 ± 27.0 ms);
+`mao --help` 92.0 ± 4.3 vs 95.8 ± 6.9 ms, `mao ops` 117.0 ± 5.5 vs 127.7 ± 20.1 ms, `mao __complete -- runs ''`
+132.4 ± 69.1 vs 116.3 ± 16.5 ms (manifest current in both).
+
+What stays hand-written, and why:
+
+| Command                                                                                                  | Why it is not generated                                                                                     |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| bare `mao`, `-p`, `repl`, `tui`, `chat`                                                                  | a turn: streams, approvals, Ctrl-C, the REPL's line editor                                                  |
+| `serve`, `mcp serve`, `worker join`                                                                      | long-running processes                                                                                      |
+| `setup`, `plugins add                                                                                    | install                                                                                                     | update                                                                                       | sync                                                     | remove                 | enable | disable     | configure | onboarding`, `packs *`                                                      | prompts (grants, confirmation), the generation diff and onboarding after the call                                                 |
+| `lkg *`, `guide`, `completions`, `__complete`, `ops *`, `tool`                                           | local actions, or any operation by id                                                                       |
+| `wake`                                                                                                   | `<thread> on <source> [target]` shorthand                                                                   |
+| `threads tail`, `runs watch`, `triggers run`, `processes logs`                                           | streams that resume from a cursor or follow (`-f`)                                                          |
+| `threads show`, `threads digest`, `threads steer                                                         | interrupt`, `identity`, `status`, `inbox read`, `tests run`, `share`                                        | several operations per command                                                               |
+| `threads new`, `workspaces create                                                                        | recipe`, `processes start`                                                                                  | fill the project (or `$MAO_THREAD_ID`) from the invocation; `processes start` joins `<cmd…>` |
+| `threads import`, `threads send`, `config set                                                            | import                                                                                                      | edit`                                                                                        | read a file or stdin (`-`), decode it, or open `$EDITOR` |
+| `trust`, `checkpoints rewind`, `workspaces remove`, `devices revoke                                      | self`                                                                                                       | their own confirmation wording                                                               |
+| `triggers remove`                                                                                        | confirms with `--confirm`, not `--yes`                                                                      |
+| `review list`, `envelopes list`, `inbox`, `sessions enable`                                              | a flag maps to another value (`pending` unless `--all`, `active: !--all`, `status: all`, `enabled: !--off`) |
+| `review comment`, `envelopes create`, `mcp add`, `memory note`, `pair`                                   | parse their arguments (`file:line`, `--op` into a scope, `-- <command…>` or `--url`, comma lists)           |
+| `decisions`, `usage`                                                                                     | defaults the operation does not have (`--limit 20`), `--since 7d` parsing                                   |
+| `fleet *`, `federation id`, `accept`, `devices list`, `relay status`, `threads remote list`, `budgets *` | a precondition with its own recovery hint (the feature is off)                                              |
+| `config get                                                                                              | unset                                                                                                       | diff                                                                                         | search                                                   | schema`, `plugins list | info   | permissions | history   | revert`, `skills show`, `tools`, `threads messages`, `workspaces integrate` | conditional or computed text (column widths, per-part message text, value layers, filtered rows) a render spec cannot express yet |
+
+A hand-written command at the generated path wins (its table entry must name the operation: `test/generated.test.ts`
+checks it); one at another path lists the operation in its `replaces` field (`wake` replaces `wake.me`, `tools` replaces
+`tools.list`). A hand-written group gets the remaining generated verbs as subcommands (`mao triggers create`), so
+does a hand-written leaf without arguments (`mao tools search`); a leaf with a positional argument (`wake <thread>`)
+cannot also take verbs, so such operations stay reachable with `mao tool <id>`. `mao ops exposed [--json]` lists the
+generated commands and which hand-written command overrides each other exposed operation.
+
+**Clash policy.** Two exposures may ask for the same spelling (two plugins' `cli.path`, an alias equal to another
+command's path). One function decides, when the generated table is built from the cached manifest
+([src/exposed/plan.ts](src/exposed/plan.ts) `planAll`), so `--help`, completion, the REPL and `mao ops exposed` agree:
+
+1. Hand-written commands (and `replaces`) win, as above: the operation is overridden, not dropped.
+2. A primary path beats an alias: an alias that another command's path or a hand-written command holds is dropped, and
+   two aliases on one path are both dropped; the command keeps its own path.
+3. Two primaries on one path: neither gets it; both stay reachable with `mao tool <id>`.
+4. A third-party plugin (installed or hot, per `plugins.list`, recorded in the manifest as each operation's `origin`:
+   the plugin whose implementation wins, unless any built-in plugin implements the operation, so a plugin file that
+   replaces `threads.list` keeps `mao threads list`; `acceptance/test/03`) generates commands, aliases included, only
+   under its own group, the first segment of its operation id, and that
+   group may not be a built-in name: every built-in group (hand-written or generated) and `chat`, `serve`, `setup`,
+   `lkg`, `tui`, `repl`, `tool`, `ops`, `guide`, `completions`, `help`, `version`, `status`, `wake`, `pair`. Its refused
+   alias never costs a built-in command its alias. Built-in plugins may name any path (`mao ps`).
+5. Every drop is reported with its reason and fallback (`mao tool <id>`, or the command's own path for an alias):
+   `dropped` in `mao ops exposed [--json]`, and a `!` diagnostic line in `mao plugins info <id>` for that plugin's
+   operations (also in its `--json` `diagnostics`).
+
+Without the plugin manager (no `plugins.list`) every operation counts as built in. Tests: `test/generated.test.ts`
+"clash policy" (each rule fails with the policy removed) and the installed `notes` plugin, whose `ps` alias is dropped
+and reported while `processes.list` keeps it.
+
+**Lazy: a cached manifest per generation.** Building the table needs `tools.list`, which needs the plugins. So the
+exposed operations (id, kind, description, flags, input schema) are cached in
+`$MAOCODE_HOME/cache/cli-commands/<project hash>.json`, keyed by a stat signature (path, mtime, size) of what decides
+exposure: `config.json`, `trust.json`, `plugins.lock.json`, the plugin directories of the home and the project, the
+project's `.maocode/config.json` and the CLI build itself. Each `mao` reads it (about 1 ms, `bench/generated-table.ts`).
+Help, completion and a path the hand-written tree does not know need it current: when the signature differs, the full
+runtime boots once, calls `tools.list` and rewrites it (about 0.4 s on this machine), then the command runs. Hand-written
+commands, `-p` and prompts use it as it is and never boot for it. `mao serve` and the REPL rewrite it on every kernel
+generation (`kernel.generations`), so a hot reload shows in the next `--help`. After editing a plugin's contract in a
+checkout without touching those files, `mao ops exposed --refresh` rewrites it.
+
+**Isolated plugins publish their schemas.** An installed plugin runs isolated, and the host used to register its
+operations as plain `Schema.Json`, so `tools.list`, MCP and these flags saw an empty input schema. The child now sends
+the JSON Schema of each operation's input and output with its `ready` frame (`OperationMeta.inputSchema` /
+`outputSchema`), and the host attaches it to its `Schema.Json` contract (validation stays in the child).
+
+Recorded output: `artifacts/generated-command.txt`, `artifacts/generated-help.txt`,
+`artifacts/generated-destructive.txt` (refreshed by `test/generated.test.ts` with `MAOCODE_SCREENSHOTS=1`),
+`artifacts/backlog-{list,get,move,sync}.txt` (`test/backlog.test.ts`).
+
+`mao tui` opens the full-screen terminal UI ([apps/tui](../tui/README.md)) on this command's booted kernel, or on a
+`mao serve` with `--url` (token from `$MAOCODE_TOKEN` or `--token-env`). `cli.defaultInterface: tui` in config.json makes
+bare `mao` on a terminal open it instead of the REPL (a prompt, `--agent`, `--model` or `--resume` keep the REPL).
 
 ## JSON contract and exit codes
 
@@ -172,7 +330,7 @@ Claude-shaped where the fields mean the same thing:
 parked. **`--json-schema '<schema>'`** (inline JSON or a file path) appends an instruction to the message, then decodes
 the final answer (the last step's text, a ` ```json ` fence stripped) with
 `SchemaRepresentation.fromJsonSchemaDocument`; the value is `structured_output`, a mismatch exits 1 with the raw text
-still in `result`. **`@path`** mentions attach the file's content as an extra text part (files up to 256 KiB).
+still in `result`. **`@path`** mentions attach the file's content as an extra text part (text files up to 256 KiB); an image or PDF (`.png`, `.jpg`, `.gif`, `.webp`, `.pdf`, up to 20 MiB) is read here, sent as a base64 `attachments` entry of `messages.send` and kept by the artifacts plugin, so vision models see it. `mao chat --attach <file>` (repeatable) sends any file that way; a missing or oversized one fails before anything is posted (`test/attachments.test.ts`, recorded in `artifacts/chat-attach*.txt`, `artifacts/print-mention-image.txt`, `artifacts/artifacts-list.txt`).
 
 **Ctrl-C** interrupts the main fiber. The turn's finalizer calls `agent.interrupt` and waits (bounded, 10 s) for the run
 to reach a terminal state; the driver of the run (`runs.approve` drives a resumed run in this process) is forked
@@ -185,22 +343,24 @@ Bare `mao` on a terminal (or `mao repl`). Type a message to run a turn; text str
 prints a card (`⏸ approval needed: … /approve to run it, /reject [reason] to refuse`) and the run waits — answer it here
 or from any shell.
 
-| Input                                  | Does                                                                                                                   |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `/new [title]`                         | a new thread now (with a title) or with the next message                                                               |
-| `/threads`, `/switch <id>`             | `threads.list` for this project; open another thread and show its last messages                                        |
-| `/model [id]`, `/agent [id]`           | `models.list` / `agents.list`, or use one for the next turns                                                           |
-| `/approve`, `/reject [reason]`         | answer the current run's approval and follow the resumed run in the foreground                                         |
-| `/interrupt`                           | `agent.interrupt` on the current run (Ctrl-C during a turn does the same)                                              |
-| `/steer [--now] <text>`, `/now <text>` | `agent.steer` on the current run: at its next step, or now (the step in flight stops and the next starts with it)      |
-| typing during a turn                   | Enter steers the running turn (`next-step`); `/now <text>` steers it now. Prints `[steer queued\|delivered\|applied]`  |
-| `/compact`                             | `context.compact { force: true }`                                                                                      |
-| `/rewind [checkpointId]`               | the thread's checkpoints; with an id, `checkpoints.rewind` of files + conversation, and the session moves to the fork  |
-| `/status`, `/help`                     | session state and `runtime.info`; every command                                                                        |
-| `/exit`, `/quit`, Ctrl-D               | leave; a parked run is named with the `mao runs approve` line                                                          |
-| `/<command …>`                         | any table command not marked `repl: false` (`/runs list`, `/ops describe threads.list`), run in the REPL's own runtime |
-| `!<cmd>`                               | `shell.run` in the project as the human participant (humans are exempt from approval asks)                             |
-| `@path` in a message                   | attaches the file's content                                                                                            |
+| Input                                  | Does                                                                                                                                  |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `/new [title]`                         | a new thread now (with a title) or with the next message                                                                              |
+| `/threads`, `/switch <id>`             | `threads.list` for this project; open another thread and show its last messages                                                       |
+| `/model [id]`, `/agent [id]`           | `models.list` / `agents.list`, or use one for the next turns                                                                          |
+| `/approve`, `/reject [reason]`         | answer the current run's approval and follow the resumed run in the foreground                                                        |
+| `/interrupt`                           | `agent.interrupt` on the current run (Ctrl-C during a turn does the same)                                                             |
+| `/steer [--now] <text>`, `/now <text>` | `agent.steer` on the current run: at its next step, or now (the step in flight stops and the next starts with it)                     |
+| typing during a turn                   | Enter steers the running turn (`next-step`); `/now <text>` steers it now. Prints `[steer queued\|delivered\|applied]`                 |
+| `/compact`                             | `context.compact { force: true }`                                                                                                     |
+| `/plan [off\|approve]`                 | `agent.mode` (plan mode: queries only, the agent answers with a plan); `approve` runs `agent.plan.approve` and follows the build turn |
+| `/context`                             | `mao context <thread>` for the current thread: tokens per section, window, cache hit rate, compaction preview                         |
+| `/rewind [checkpointId]`               | the thread's checkpoints; with an id, `checkpoints.rewind` of files + conversation, and the session moves to the fork                 |
+| `/status`, `/help`                     | session state and `runtime.info`; every command                                                                                       |
+| `/exit`, `/quit`, Ctrl-D               | leave; a parked run is named with the `mao runs approve` line                                                                         |
+| `/<command …>`                         | any table command not marked `repl: false` (`/runs list`, `/ops describe threads.list`), run in the REPL's own runtime                |
+| `!<cmd>`                               | `shell.run` in the project as the human participant (humans are exempt from approval asks)                                            |
+| `@path` in a message                   | attaches the file's content (images and PDFs as attachments)                                                                          |
 
 Table commands run through `runMain` with a `SharedRuntime` reference set, so `withCliRuntime` reuses the REPL's kernel:
 a second boot in the same process would run `runs.recover` and could resume the REPL's own in-flight run.
@@ -266,6 +426,11 @@ never read and its plugin directories never count. When plugin files exist, the 
 `plugins.load` (default `watch`): an edited plugin becomes a new generation without a restart. `mao runs approve|cancel`
 boot every capability, so answering an agent turn from another shell resumes it on the plugins it pinned.
 
+**Safe mode** (`mao --safe`, `MAOCODE_SAFE=1`) skips all of that: the runtime loads with no profile and no project
+document (`ConfigLayers.load({ safe: true })`), one-shot plugin discovery answers `off` without reading a plugin file, and
+`mao serve` starts no plugin host. It still serves the command's compiled capabilities, so `mao --safe threads list`,
+`mao --safe config set …` and `mao --safe serve` work while a broken profile or plugin file is fixed.
+
 Each command is a dynamic `import()` from `src/cli.ts`, and `profile.ts` (the only module that imports provider modules)
 is itself imported at run time by `withCliRuntime`. The rolldown bundle keeps those as separate chunks, so the laziness
 survives bundling, not just source execution.
@@ -315,7 +480,7 @@ are wired; any other account provider with a `baseUrl` gets an OpenAI-compatible
 
 ## Scripted model (tests and demos)
 
-`MAOCODE_SCRIPTED_MODEL=/path/to/turns.json` registers `scriptedModels` — a real provider (same decoding, usage, cost and
+A turn may carry `match`, a regular expression tested against the conversation's first user message: turns with one are taken per conversation in file order, so a coordinator and its subagents each replay their own turns whatever order their calls interleave in (`test/scripted.test.ts`). `MAOCODE_SCRIPTED_MODEL=/path/to/turns.json` registers `scriptedModels` — a real provider (same decoding, usage, cost and
 spans as the HTTP ones) that replays a script instead of calling an API. When the script is set and no default model is
 configured, the default agent uses `scripted/default`.
 
@@ -339,10 +504,52 @@ so a broken script never affects `mao ops`.
 1. `dist/mao.mjs` — a minified, tree-shaken rolldown ESM bundle for Node with code-split chunks (dynamic imports stay
    lazy). Its entry is a few hundred bytes that imports `start` lazily, so a build whose modules fail to load still
    reaches the [last-known-good fallback](#last-known-good-build); capability code lives in `dist/chunks/`.
-2. `dist/mao-bun` and `dist/mao-bun-bytecode` — when `bun` is on `PATH`, `bun build --compile --minify` and
-   `bun build --compile --minify --bytecode --format=esm` from the same entry. The build does not fail when bun is
-   unavailable (`nix run nixpkgs#bun -- node apps/cli/build.ts`); it prints that it skipped them. `--format=esm` is
-   required: the bytecode variant defaults to CJS, which rejects the entry's top-level await.
+2. `dist/mao-bun-bytecode` — **the default install artifact**: when `bun` is on `PATH`,
+   `bun build --compile --minify --bytecode --format=esm` of `dist/mao.mjs` (one self-contained ~80 MiB executable, no
+   Node needed). It compiles rolldown's output, not the sources: Bun 1.4.2 drops the namespace of an `export * from` an external
+   module (`ws`, re-exported by `@effect/platform-node-shared/NodeWS`, which only the server path loads), so the binary's `mao serve` died with a `ReferenceError` while every other command ran
+   ([plans/upstream-issues.md](../../plans/upstream-issues.md) row 4); `test/bundle-serve.system.test.ts` starts `mao
+   serve` from both artifacts. `--plain-binary` also builds `dist/mao-bun` (no bytecode, slower start; kept for comparison). The build
+   does not fail when bun is unavailable (`nix run nixpkgs#bun -- node apps/cli/build.ts`); it prints that it skipped
+   it. `--format=esm` is required: the bytecode variant defaults to CJS, which rejects the entry's top-level await.
+
+**Install** (the binary is the default; the bundle stays for Node-only machines and the LKG gate):
+
+```sh
+node apps/cli/build.ts                                         # dist/mao.mjs + dist/mao-bun-bytecode
+install -m 755 apps/cli/dist/mao-bun-bytecode ~/.local/bin/mao  # the default: Bun bytecode binary
+mao lkg promote --from apps/cli/dist && mao lkg install-shim    # pin it as last known good (optional)
+```
+
+Later updates: `mao upgrade` (see [Upgrading](#upgrading)).
+
+**Startup, Node bundle vs Bun bytecode binary** (`hyperfine -N --warmup 5 --runs 30`, Apple M4, Node 24.11.1, Bun from
+nixpkgs, a home with one thread, load average 17–20 from other agents, so read the minimums; 2026-11-24):
+
+| Command        | Node bundle mean / min | Bun bytecode mean / min |
+| -------------- | ---------------------- | ----------------------- |
+| `--version`    | 124 / 78 ms            | 72 / 51 ms              |
+| `ops --json`   | 144 / 106 ms           | 64 / 58 ms              |
+| `threads list` | 188 / 156 ms           | 104 / 93 ms             |
+
+An earlier run at load 17 (same build minus the slim below) gave `--version` 81 / 67 vs 47 / 39 ms and `ops --json`
+122 / 92 vs 76 / 61 ms. The binary is 1.7–1.9× faster on every command; the 50 ms warm budget still needs an idle
+machine to confirm ([plans/17-verification-debt.md](../../plans/17-verification-debt.md) T1).
+
+**What a command loads** (bytes of `dist/chunks` a Node process imports, traced with a `module.registerHooks` load
+hook; deterministic, unlike the timings): `--version` 7 chunks / 562 KiB (effect core, `effect/cli`, the command table),
+`ops --json` 40 / 1.0 MiB, `threads list` 79 / 2.5 MiB. Slimmed: the backup built-in's archive code now loads on its
+first call instead of at every boot (`threads list` 2 587 838 → 2 578 307 bytes, same tree A/B).
+
+XState and `FetchHttpClient` are out of the shared chunks. The agent loop and the watchtower import their run-body helpers
+from `@maocode/runs/authoring`, not from the package index that also exports the engine, so the runs engine and its
+state machine load only with the runs built-in. `start` no longer provides a fetch client: `invokeServer` (`--remote`)
+provides its own, and the profile imports `effect/http/FetchHttpClient` when a provider plugin sets up. Static import
+closure of the `profile` chunk, which every kernel command loads (same tree A/B, `--no-binaries`, 2026-11-25):
+1 368 549 → 1 224 861 bytes (−143 688), 32 → 31 chunks, with no `xstate` or `FetchHttpClient` chunk.
+`hyperfine -N --warmup 5 --runs 40 'node dist/mao.mjs op run threads.list'`, Apple M4, load average 23–25: 252 / 192 ms
+→ 238 / 190 ms (mean / min), inside the noise on this machine; the bytes are the claim. `test/cli.system.test.ts` fails
+if either module comes back into the profile's static closure.
 
 The CLI detects a Bun runtime (`process.versions.bun`) and passes the `bun:sqlite` driver from
 `@maocode/storage-sqlite/bun`, because Bun's `node:sqlite` refuses the option the Node driver always passes. The Node
@@ -385,15 +592,16 @@ bin/mao-lkg          the launcher
 apps/cli/build.ts --out-dir`), then runs it as separate processes on homes of its own; the first failure refuses it
 (exit 5, `not_applied`, the log path in the hint) and `current` does not move:
 
-| Check        | Passes when                                                                                                                                                                                                                            |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `boots`      | `--version` exits 0 and prints a version                                                                                                                                                                                               |
-| `ops`        | `ops --json` lists the registry, `threads.create` included                                                                                                                                                                             |
-| `storage`    | `status --json` and `threads list --json` succeed on a copy of the live data: `config.json` minus `dataDir`/`sqlite`, and a `VACUUM INTO` snapshot taken over a read-only connection, so the live database is never opened for writing |
-| `migrations` | the build's migrations (applied to a fresh home by `plugins list`) cover every `_migrations` row of the live data for the plugins it has                                                                                               |
-| `tests`      | only with `gateTests` / `--test`: `pnpm exec vitest run <files>` in the checkout                                                                                                                                                       |
+| Check        | Passes when                                                                                                                                                                                                                                                          |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `boots`      | `--version` exits 0 and prints a version                                                                                                                                                                                                                             |
+| `ops`        | `ops --json` lists the registry, `threads.create` included                                                                                                                                                                                                           |
+| `storage`    | `status --json` and `threads list --json` succeed on a copy of the live data: `config.json` minus `dataDir`/`sqlite`, and a `VACUUM INTO` snapshot taken over a read-only connection, so the live database is never opened for writing                               |
+| `serve`      | `serve --port 0` on a home of its own (a random token for the probe) prints its URL within 60 s; the gate then stops it. The server path loads code no short command does: a Bun binary once crashed on `serve` alone ([plans/20-build.md](../../plans/20-build.md)) |
+| `migrations` | the build's migrations (applied to a fresh home by `plugins list`) cover every `_migrations` row of the live data for the plugins it has                                                                                                                             |
+| `tests`      | only with `gateTests` / `--test`: `pnpm exec vitest run <files>` in the checkout                                                                                                                                                                                     |
 
-`boots`, `ops` and `storage` run for the Node bundle and again for the Bun bytecode binary when the build has one (the
+`boots`, `ops`, `storage` and `serve` run for the Node bundle and again for the Bun bytecode binary when the build has one (the
 non-bytecode binary is dropped: the launcher never runs it and nothing checked it). The candidate runs with
 `MAOCODE_LKG_ROOT` cleared and its own home, so it can never fall back on the live LKG and pass by accident. Promoting a
 build identical to the current one is a no-op; every promotion keeps the newest `keep` versions (the current one always
@@ -456,6 +664,42 @@ yet). A rollback is checked against the data only, not re-gated: the build passe
 `migrations` check relies on `plugins list` applying every plugin's
 migrations to a fresh home; a plugin that migrates lazily on first use is compared only once it has.
 
+## Upgrading
+
+`mao upgrade [--check] [--from <dist>] [--source <checkout>] [--no-binaries] [--run [--yes]]` (`src/commands/upgrade.ts`, CLI-local: it
+acts on the running binary, not on installation state, so it is not an operation; plans/09-decisions.md):
+
+1. **Install kind** from where the code runs (`src/lkg/install-kind.ts`, pure): a path under `/nix/store/` is `nix`,
+   a module under `/$bunfs/` (or no script and no checkout) is `bun-binary`, a script under `node_modules` outside a
+   checkout is `npm` (pnpm when the path says so), a checkout above the module (sources or its `apps/cli/dist`) is
+   `source`. Each kind prints its update command (`nix flake update maocode` / `nix profile upgrade`, `npm|pnpm add
+   --global @maocode/cli@latest`, rebuild and copy the binary, `jj git fetch && jj rebase` + `pnpm install`).
+2. **Candidate.** In a checkout it builds `apps/cli/build.ts` into the LKG staging directory (a check builds the bundle
+   only); `--from` takes a dist you already have, for any kind.
+3. **Preview.** The candidate runs `--version` and `plugins list --json` on an empty home; its migrations are compared
+   with the installation's `_migrations`: `pending` ones apply when their plugin first runs, `unknown` ones mean the
+   build is older than the data.
+4. **Downgrade refused**: an older `major.minor.patch` than the running CLI, or any unknown migration (forward-only).
+   The hint points at `mao lkg rollback <id> --force` for an intentional step back.
+5. **Promote** through `mao lkg promote --from <candidate>`: the same health gate (boots, ops, storage on a snapshot,
+   migrations), so `mao-lkg` keeps a working build whatever the upgrade does. `--check` stops after the preview.
+6. **Run the install's update** with `--run` (`src/lkg/run-update.ts`): it prints the kind's one runnable command
+   (`npm install --global …`, `pnpm add --global …`, `nix profile upgrade --regex '.*maocode.*'`, or for a Bun binary
+   with `--source <checkout>` a rebuild that copies `mao-bun-bytecode` over it) and executes it only with `--yes`. A
+   checkout has none: fetching rewrites your history, so that stays with you.
+
+Recorded: [artifacts/upgrade.txt](artifacts/upgrade.txt) (check with a pending migration, promote, refusal of a build
+older than the data). `mao` does not replace a nix, npm or binary install itself: it prints the command (plans/13-cli.md
+open question 6).
+
+## Backup and plugin scaffolds
+
+`mao backup create | preview | restore` and `mao plugins create` are generated from the runtime's `installation.*`
+and the plugin manager's `plugins.create` exposures (agent tools and MCP tools too): see
+[packages/runtime](../../packages/runtime/README.md) design decision 19 and
+[plugins/plugin-manager](../../plugins/plugin-manager/README.md#creating-a-plugin). Recorded:
+[artifacts/backup.txt](artifacts/backup.txt), [artifacts/plugins-create.txt](artifacts/plugins-create.txt).
+
 ## Startup measurements
 
 Apple M4 (10 cores), 24 GB, macOS 27.0.1, Node v24.11.1, rolldown 1.3.3, effect 4.1.5, hyperfine (nixpkgs), `-N
@@ -509,8 +753,23 @@ command (`agents`, `models`, `usage`, `decisions`) is another dynamic `import()`
 `__complete agents show …` boots the agent-loop capability (agent ids come from its settings); thread/run completions keep
 the core profile.
 
+Generated commands (sources, Apple M4, hyperfine `-N --warmup 3 --runs 15`, loaded machine: σ 10–20 %, so the A/B
+deltas are inside the noise). Before = a copy of `src/` with the five changed files taken from the parent revision and no
+`exposed/`, run alternately with the new tree on one home whose manifest is current:
+
+| Command (sources)          | Before mean | After mean | Δ      |
+| -------------------------- | ----------: | ---------: | ------ |
+| `--help`                   |    579.8 ms |   570.9 ms | −1.5 % |
+| `ops`                      |    607.7 ms |   677.1 ms | +11 %  |
+| `__complete -- threads ''` |    716.2 ms |   682.5 ms | −4.7 % |
+| `__complete -- ''`         |    531.4 ms |   570.5 ms | +7.4 % |
+
+In process (`node apps/cli/bench/generated-table.ts 50`, 10 generated commands): reading the manifest 0.98 ms median
+(with the staleness check 0.95 ms), building the tree 1.1–2.0 ms with or without the generated commands. A stale or
+missing manifest before `--help` costs one runtime boot: 809 ms mean against 448 ms current (5 runs).
+
 What keeps it lazy: `src/cli.ts` imports only `effect/cli`, the command table (plain data), `errors.ts`, `output.ts`
-and `settings.ts`; every handler is a dynamic `import()` of its command module; `ops`/`describe`/`guide`/`completions`
+and `settings.ts`, plus `exposed/` (the manifest reader and the schema-to-flags mapping, no runtime); every handler is a dynamic `import()` of its command module; `ops`/`describe`/`guide`/`completions`
 never boot a runtime; `__complete` is dispatched before parsing; the headless, REPL, turn and line-editor modules are
 only imported by `-p`, the REPL and `chat`. The bundle keeps them as separate chunks.
 
@@ -564,8 +823,14 @@ environment, `Stdio.layerTest` for stdin, a scripted line-mode `Terminal` for th
 18. `test/lkg.system.test.ts` (one rolldown build, real processes, every command run outside the checkout; `artifacts/lkg.txt`): a working bundle passes `boots`/`ops`/`storage`/`migrations` on a home holding a thread; a deliberately broken bundle is refused (exit 5) even with `autoFallback` on, `current` does not move and the log stays; a second build moves `current`, `rollback` goes back and forward by id prefix; `install-shim`, then the promoted build directories are deleted and `mao-lkg` runs from a PATH of only Node and `/bin`, seeing the same thread; a bundle with a broken `start` chunk re-runs `ops --json` on the LKG with `autoFallback` on and only prints the `mao-lkg ops --json` hint with it off; a migration newer than the LKG makes the launcher warn, `rollback` refuse without `--force` and the gate refuse a build that does not know it. Mutation check: dropping the data comparison in the gate fails it.
 19. `test/sessions.test.ts`: on a fixture home, `sessions sources` lists every source disabled but maocode, `enable` four, `index` reads four sessions and reports one compressed rollout unsupported, a second `index` reads nothing, `search` ranks the session holding both words first, `show` redacts a key, `import` creates a thread, `--json` is the bare output; samples in `artifacts/sessions-*.txt`.
 20. `test/repl.test.ts` (steering): `/steer --now` on a parked turn prints `[steer sent now]`, then `[steer delivered (now)]` before `[steer applied (now)]` once `/approve` resumes it (`artifacts/repl-steer.txt`); typed-line parsing (`ReplInput.steerLine`).
+21. `test/generated.test.ts`: the schema-to-flags mapping (scalars, enums, `$ref`, nullable, repeated arrays, dotted objects, JSON fallback, the confirm opt-in), the plan (one command per exposed operation, overrides by path and `replaces`, reserved flag names, positional ids and their list operation, integer/number arguments converted and a non-number refused), the merged parse tree, which invocations need a current manifest; then a third-party `notes` plugin installed (isolated) into a temp home: a hand-written command writes no manifest, `--help` lists `notes`, `notes add --help` shows the flags from its Schema, a call with repeated, choice and dotted flags (`--json` deep-equal), `--input -` merged with flags, a positional id, a missing flag (2, `missing_required` naming `--text`), `notes remove` refused without `--yes` and called with it (`confirm: true`), completion of verbs, choices and ids from `notes.list`, `ops exposed` (every other exposed operation overridden by a command that names it), and `notes` gone from `--help` after `plugins disable`. Without the plugin-host change the help showed only `--input` (the isolated plugin's schema was empty).
+22. `test/agent-modes.test.ts`: REPL `/plan`, a planning turn offered queries only, `/context`, `/plan approve` posting the plan and running the build turn (`artifacts/repl-plan.txt`); `mao context <thread>` (generated from the `agent.context` exposure render spec, `artifacts/context.txt`), `mao mode <thread> plan` (`artifacts/mode.txt`) and `mao usage --by thread` with the cache hit %.
+23. `test/lifecycle.test.ts` (`artifacts/backup.txt`): `mao backup create` on a home with a thread, `backup preview --home <fresh>` writes nothing, `backup restore` refused without `--yes`, then restored, and `mao threads list` on the fresh home shows the thread.
+24. `test/plugins-create.system.test.ts` (spawns vitest; `artifacts/plugins-create.txt`): `mao plugins create notes-demo --activate` scaffolds, its test passes, it is installed, and `mao ops run notes-demo.hello` answers in the next process.
+25. `test/upgrade.test.ts`: install-kind detection for a checkout, its bundle, npm (also run inside a checkout), pnpm, a Bun binary and nix; version order; `--run` names one runnable command per kind, spawns nothing without `--yes` and runs it with `--yes` (exit code and output kept). `test/upgrade.system.test.ts` (one rolldown build; `artifacts/upgrade.txt`): `--check` lists a migration the data misses as pending and promotes nothing, `mao upgrade --from <dist>` promotes through the LKG gate, a migration from a newer build makes `--check` say it would refuse and `mao upgrade` refuse (exit 5) with the `mao lkg rollback` hint.
+26. `test/page-cli.system.test.ts` (real processes; `artifacts/page-cli.txt`): the dev web app on ephemeral ports and Chromium with native WebMCP and `--remote-debugging-port`; `mao page tools --devtools` lists the page actions and exposed operation tools the open page registered; `mao page call page.state` reads the connected app; `mao page call page.layout.open '{"kind":"settings"}'` adds the Settings panel in the real shell; `mao page call page.layout.reset` without `confirm` is refused (the page's own text, exit 1); `mao page tools --launch <dev-url>` and `mao page call page.state --launch` drive the Chromium the CLI opened itself. The pages the app serves are allowed by default (loopback), and `plugins/webmcp/test/webmcp.test.ts` covers the served-origin rule and the page channel's exposure.
 
-Recorded output (golden rule 9) lives in [`artifacts/`](artifacts): `threads-digest.txt`, `threads-messages.txt`, `identity.txt`, `watchtower-scan.txt`, `lkg.txt` (`test/lkg.system.test.ts`), with ids, paths and times replaced by placeholders. Refresh them with `MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/cli/test/w2-threads.test.ts apps/cli/test/identity.test.ts apps/cli/test/watchtower.test.ts`; a normal run never rewrites them. Sample:
+Recorded output (golden rule 9) lives in [`artifacts/`](artifacts): `threads-digest.txt`, `threads-messages.txt`, `identity.txt`, `watchtower-scan.txt`, `lkg.txt` (`test/lkg.system.test.ts`), `page-cli.txt` (`test/page-cli.system.test.ts`), with ids, paths and times replaced by placeholders. Refresh them with `MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/cli/test/w2-threads.test.ts apps/cli/test/identity.test.ts apps/cli/test/watchtower.test.ts`; a normal run never rewrites them. Sample:
 
 ```text
 $ mao threads digest <thread>
@@ -655,12 +920,19 @@ $ mao threads digest <thread>
     (`src/thread-digest.ts`). Turns open at each non-agent message; files are the `path`/`file_path`/`filePath`/`paths`
     fields of tool inputs; attention lines are fixed heuristics (parked, paused, failed run; calls without a result;
     failed calls or a call repeated 3× in the last turn; an unanswered message), each naming the command that acts on it.
-19. **`threads tail` polls storage as well as watching.** `messages.watch` publishes in-process only, so a tail in one
-    process never saw what another `mao` (or `mao serve`) posted. The tail merges the watch with a `messages.list` read
-    after the last printed seq every `--poll-ms` (default 1000) and prints each seq once.
+19. **`threads tail` polls storage as well as watching.** On a file home `messages.watch` already carries what another
+    `mao` (or `mao serve`) posts (the `sqlite` event backend; `test/events-cross-process.system.test.ts`); the tail
+    still merges a `messages.list` read after the last printed seq every `--poll-ms` (default 1000), so an installation
+    that sets `events.backend: in-process` loses nothing, and prints each seq once.
 20. **`threads steer`/`interrupt` act on the thread's active `agent.turn`** (`runs.list` with the active states) and
     refuse with exit 4 when none runs, instead of letting `agent.steer` start a new turn in a one-shot process that
     would exit under it.
+21. **Exposure is the command table** (gap P-9/P-13, golden rule 3). Generated commands are `effect/cli` commands built
+    from `tools.list` at startup (adopt the parser, build the mapping); hand-written commands override explicitly (same
+    path naming the operation, or `replaces`). Built-in hand-written commands that only call one operation were kept:
+    each renders a table or hints the generated JSON output lacks, so replacing them would be a UX regression. The
+    manifest cache is keyed by file stats, not by a generation id, because a one-shot command must decide staleness
+    without booting a kernel.
 
 ## Open
 
@@ -711,8 +983,8 @@ $ mao threads digest <thread>
     The pure derivation in `src/thread-digest.ts` is ready to move into the threads plugin as a `threads.digest` query
     whose attention heuristics plugins can extend; token/context use, jj revisions and goal/todos (dshx's digest) need
     `usage.report` by thread and `workspaces.status` composed in.
-20. **`messages.watch` is in-process only** (threads plugin `PubSub`); `threads tail` covers it with a poll. A storage
-    change feed in the threads plugin (like `runs.watch`'s journal poll) would serve the web UI and peers too.
+20. **`messages.watch` crosses processes only through the event bus**: a `:memory:` home or `events.backend:
+    in-process` keeps it local, and `threads tail` covers that with its poll.
 21. **`mao identity` shows the installation's federation key, not a per-participant one**: `identities.ensure` creates a
     key, so a read command does not call it.
 

@@ -12,6 +12,7 @@ export {
   type Phase,
   type Strength,
 } from './contribution.ts'
+export { whenLoaded } from './when-loaded.ts'
 export {
   ApprovalRequired,
   GenerationRejected,
@@ -63,3 +64,5 @@ export { definePlugin, type Plugin } from './plugin.ts'
 export { isStreamingOperation, isUnaryOperation } from './operation-kind.ts'
 export { CurrentApproval, makeApprovalIssuer, withApproval, type ApprovalGrant, type ApprovalIssuerShape, type ApprovedCall } from './approval.ts'
 export { claimApprovalIssuer } from './approval-claim.ts'
+export { arrangeContributions, type ArrangementSpec, type ContributionRef, type Rearrangement } from './arrangement.ts'
+export type { ObserverFailure, ObserverFailureHandler } from './plan.ts'

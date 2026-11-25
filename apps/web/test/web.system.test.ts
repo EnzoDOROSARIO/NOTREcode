@@ -27,8 +27,11 @@ const viewports: ReadonlyArray<Viewport> = [
 const phone = (viewport: Viewport) => viewport.width < 768
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
-/** On a phone the sidebar is a drawer: open it before reaching for what it holds. */
-const openSidebar = (page: Page, viewport: Viewport) => (phone(viewport) ? click(page, 'button', 'Threads') : Effect.void)
+/** On a phone one area shows at a time: the thread list is the switcher's Threads panel. */
+const openSidebar = (page: Page, viewport: Viewport) =>
+  phone(viewport) ? Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Threads' }).click()) : Effect.void
+/** On a phone the app's controls (Settings, theme) are a menu drawer; a wide screen has them at the rail's foot. */
+const openMenu = (page: Page, viewport: Viewport) => (phone(viewport) ? click(page, 'button', 'Menu') : Effect.void)
 
 describe('maocode web app', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -42,8 +45,10 @@ describe('maocode web app', () => {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `${viewport.name}-${name}.png`)
 
-            // No thread selected: the page is the composer alone.
+            // No thread selected: the composer, with the first-run checklist above it until setup is done. The checklist
+            // arrives with its own read after the page connects, so the shot waits for it instead of racing it.
             yield* seeAttached(page, '#thread-view[data-empty="true"]')
+            yield* seeAttached(page, 'section#onboarding')
             yield* shoot('01-empty')
 
             // The first message creates the thread (`threads.create`), then sends and runs it; Enter sends.
@@ -71,6 +76,9 @@ describe('maocode web app', () => {
             yield* fill(page, '#message-draft', 'Use the other model')
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'This answer came from the picked model.')
+            // The answer can arrive before the turn ends; a message sent while it is still running would be a steer.
+            yield* seeAttached(page, '#run-state[data-state="completed"]')
+            yield* Effect.promise(() => page.locator('#interrupt').waitFor({ state: 'detached', timeout: 0 }))
 
             // A running turn's composer steers instead of starting a new run; Stop stays beside it.
             yield* fill(page, '#message-draft', 'Write a note')
@@ -125,7 +133,7 @@ describe('maocode web app', () => {
             yield* seeAttached(page, '#thread-view[data-empty="true"]')
 
             // Plugins and usage live behind Settings; usage names the thread and the picked model, not ids.
-            yield* openSidebar(page, viewport)
+            yield* openMenu(page, viewport)
             if (phone(viewport)) yield* shoot('05-drawer')
             yield* click(page, 'button', 'Settings')
             yield* click(page, 'tab', 'Plugins')

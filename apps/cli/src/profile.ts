@@ -2,31 +2,21 @@ import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@maocode/age
 import { definePlugin, type Plugin } from '@maocode/kernel'
 import { instructionsPlugin } from '@maocode/instructions'
 import { memoryPlugin } from '@maocode/memory'
-import {
-  anthropicProvider,
-  deepseekProvider,
-  ModelsConfig,
-  modelsPlugin,
-  ModelsSettings,
-  openAiCompatibleProvider,
-  openAiProvider,
-  openRouterProvider,
-  scriptedModels,
-  type ScriptedStep,
-} from '@maocode/models'
+import { ModelsSettings, modelsPlugins, offlineModels, scriptedModels, type ScriptedStep } from '@maocode/models'
 import { CodeIntelSettings } from '@maocode/code-intel/contracts'
 import { CodemodeSettings, ToolMode } from '@maocode/codemode/contracts'
 import { withConfigBuiltin } from '@maocode/config/builtin'
+import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
 import { builtin, builtinPlugins, local, resolveSetting, RuntimeConfig, server, type BuiltinPlugin, type RuntimeServices } from '@maocode/runtime'
 import { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { ApprovalMode, approvalOperations, shellMutations } from '@maocode/tools-core/contracts'
 import { workspaceJjPlugin } from '@maocode/workspace-jj'
 import { SessionsSettings } from '@maocode/sessions/contracts'
+import { AiAccountsOptions } from '@maocode/ai-accounts/options'
 import { WatchtowerOptions, WeeklyOptions } from '@maocode/watchtower/options'
 import { watchtowerOperations } from '@maocode/watchtower/contracts'
 import { Effect, type FileSystem, Layer, Option, type Path, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
-import { FetchHttpClient } from 'effect/http'
 import type { HttpClient } from 'effect/http/HttpClient'
 import type { ChildProcessSpawner } from 'effect/process'
 import { contextEnvPlugin } from './context-env.ts'
@@ -45,6 +35,7 @@ export const capabilities = [
   'config',
   'watchtower',
   'sessions',
+  'ai-accounts',
 ] as const
 export type Capability = (typeof capabilities)[number]
 
@@ -94,28 +85,8 @@ const configApprovals = definePlugin({
   }),
 })
 
-const knownProviders = new Set<string>(['anthropic', 'openai', 'deepseek', 'openrouter'])
-
-/** Provider plugins for the configured accounts; an unknown provider gets a chat-completions client when it names a base URL. */
-const providerPlugins = (settings: ModelsSettings): ReadonlyArray<Plugin<never>> => {
-  const accounts = settings.accounts ?? []
-  const custom = accounts.filter(account => !knownProviders.has(account.provider))
-  const providers = [
-    anthropicProvider(),
-    openAiProvider(),
-    deepseekProvider(),
-    openRouterProvider(),
-    ...custom.map(account =>
-      openAiCompatibleProvider({
-        id: account.provider,
-        baseUrl: account.baseUrl ?? 'http://127.0.0.1:11434/v1',
-        catalog: [],
-      }),
-    ),
-  ]
-  // Every provider talks HTTP; the client layer lives and dies with the plugin's generation.
-  return providers.map(provider => withSetupServices<never, HttpClient>(provider, FetchHttpClient.layer))
-}
+/** The fetch client, imported only when a provider plugin sets up: a command that never builds one never loads it. */
+const fetchClient = Layer.unwrap(Effect.promise(() => import('effect/http/FetchHttpClient')).pipe(Effect.map(module => module.layer)))
 
 interface EntryOptions {
   readonly enabled: boolean
@@ -134,9 +105,10 @@ const modelsEntry = (options: EntryOptions): BuiltinPlugin =>
     config: ModelsSettings,
     plugins: config => [
       // The runtime decoded this config with ModelsSettings before calling us, so it is already validated.
-      withSetupServices(modelsPlugin(), Layer.succeed(ModelsConfig, config)),
-      ...providerPlugins(config),
+      ...modelsPlugins(config, fetchClient),
       ...(options.scriptedTurns === undefined ? [] : [scriptedModels({ turns: options.scriptedTurns })]),
+      // The fallback a fresh installation answers with until an account exists: free, no network, says how to add one.
+      offlineModels(),
     ],
   })
 
@@ -183,6 +155,7 @@ const workspaceEntry = (options: EntryOptions): BuiltinPlugin =>
   builtin({
     id: 'workspace',
     description: 'One JJ workspace per thread; file and shell tools resolve inside it.',
+    manifest: { requires: { plugins: ['threads', 'tools'] } },
     enabledByDefault: options.enabled,
     config: WorkspaceConfig,
     threadSettings: ['autoWorkspace'],
@@ -211,6 +184,8 @@ const workspaceEntry = (options: EntryOptions): BuiltinPlugin =>
 const CheckpointsConfig = Schema.Struct({
   /** `false` keeps manual `checkpoints.create` and skips the automatic checkpoint at every turn start. */
   eachTurn: Schema.optionalKey(Schema.Boolean),
+  /** Checkpoints kept per thread (default 100); older ones go with the blobs only they used. */
+  retention: Schema.optionalKey(Schema.Struct({ maxPerThread: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))) })),
 })
 
 /** After runs, threads (runtime) and workspace-jj (above): its turn seam wraps `runs.start`, its rewind reads the JJ workspace. */
@@ -218,6 +193,7 @@ const checkpointsEntry = (options: EntryOptions): BuiltinPlugin =>
   builtin({
     id: 'checkpoints',
     description: 'A checkpoint at every agent turn start; rewind files and conversation together.',
+    manifest: { requires: { plugins: ['runs', 'threads'] } },
     enabledByDefault: options.enabled,
     config: CheckpointsConfig,
     load: async config => {
@@ -262,6 +238,7 @@ const codeIntelEntry = (options: EntryOptions): BuiltinPlugin =>
   builtin({
     id: 'code-intel',
     description: 'Format-on-write and language-server diagnostics on file edits; code.diagnostics and code.symbols.',
+    manifest: { requires: { plugins: ['tools'] } },
     enabledByDefault: options.enabled,
     config: CodeIntelSettings,
     load: async config => {
@@ -274,6 +251,7 @@ const agentLoopEntry = (options: EntryOptions): BuiltinPlugin =>
   builtin({
     id: 'agent-loop',
     description: 'The native agent loop (agent.run and the agent.turn run kind).',
+    manifest: { requires: { plugins: ['runs', 'threads', 'models'] } },
     enabledByDefault: options.enabled,
     config: AgentLoopSettings,
     threadSettings: ThreadSettings.fields,
@@ -293,6 +271,7 @@ const codemodeEntry = (options: EntryOptions): BuiltinPlugin =>
   builtin({
     id: 'codemode',
     description: 'Code mode: agents write one TypeScript program against the typed API of their tools (code.run, code.api).',
+    manifest: { requires: { plugins: ['models'] } },
     enabledByDefault: false,
     config: CodemodeSettings,
     threadSettings: ['toolMode'],
@@ -334,12 +313,87 @@ const sessionsEntry = (options: EntryOptions): BuiltinPlugin =>
           },
           command: 'mao sessions enable claude && mao sessions index',
           optional: true,
+          // Reading another tool's session files is the user's call, never an unattended default.
+          unattended: 'leave',
+        },
+        {
+          id: 'import-recent',
+          title: 'Import your most recent sessions',
+          hint: 'Index the enabled sources and import the three most recent sessions as maocode threads, to pick up where you left off.',
+          check: { operation: 'sessions.sources', path: 'importedExternal' },
+          action: { operation: 'sessions.importRecent', input: { limit: 3 }, label: 'Import 3 sessions' },
+          command: 'mao sessions index && mao sessions import <id>',
+          optional: true,
+          unattended: 'leave',
         },
       ],
     },
     load: async config => {
       const { sessionsPlugin } = await import('@maocode/sessions')
       return [withSetupServices<SqlClient.SqlClient, PlatformServices>(sessionsPlugin(config), options.platform)]
+    },
+  })
+
+/**
+ * Several accounts per provider through the official CLIs. Imported only when enabled (`mao setup` and the commands
+ * that route turns turn it on); its onboarding step adopts the CLI logins already on this machine.
+ */
+const aiAccountsEntry = (options: EntryOptions): BuiltinPlugin =>
+  builtin({
+    id: 'ai-accounts',
+    description: 'AI accounts: Claude Code, Codex, OpenCode and Copilot logins (one CLI profile each) and API keys, routed per turn (accounts.*).',
+    enabledByDefault: options.enabled,
+    config: AiAccountsOptions,
+    manifest: {
+      name: 'AI accounts',
+      capabilities: { operations: ['accounts.*'], permissions: ['fs', 'process'] },
+      onboarding: [
+        {
+          id: 'adopt-logins',
+          title: 'Use the CLI logins already on this machine',
+          hint: 'Claude Code, Codex, OpenCode or Copilot CLI profiles were found: adopt them as accounts. maocode runs the official CLI on its own profile and never reads its tokens.',
+          check: { operation: 'accounts.detect', path: 'settled', anyOf: [true] },
+          action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins' },
+          command: 'mao accounts adopt',
+          optional: true,
+        },
+        {
+          // Dogfooding F7: an adopted subscription runs turns only as its CLI's agent, and no runtime was loaded.
+          id: 'agent-runtimes',
+          title: 'Turn on the runtime of your signed-in subscription',
+          hint: 'A signed-in Claude Code or Codex login runs turns only through its official CLI, as the `claude-code` or `codex` agent: turn on their runtimes.',
+          // Done when no signed-in subscription waits for a runtime (`runtimesMissing` empty) or models are not loaded.
+          check: { operation: 'models.recommend', path: 'runtimesMissing', anyOf: [[], null] },
+          action: { operation: 'plugins.enable', input: { id: 'agent-runtimes' }, label: 'Turn on the runtimes' },
+          command: 'mao plugins enable agent-runtimes',
+          optional: true,
+        },
+      ],
+    },
+    load: async config => {
+      const { aiAccountsPlugin } = await import('@maocode/ai-accounts')
+      return [withSetupServices<SqlClient.SqlClient, PlatformServices>(aiAccountsPlugin(config), options.platform)]
+    },
+  })
+
+/**
+ * Claude Code and Codex as agents (`claude-code`, `codex`), on the accounts ai-accounts selects. Off by default: a turn
+ * through them spends the user's subscription, and a project may load its own runtime for the same agent id from a
+ * plugin file. Setup turns it on once a signed-in subscription needs it (ai-accounts' `agent-runtimes` step).
+ */
+const agentRuntimesEntry = (options: EntryOptions): BuiltinPlugin =>
+  builtin({
+    id: 'agent-runtimes',
+    description: 'Claude Code and Codex as agents (claude-code, codex): turns run through the official CLIs, on the accounts ai-accounts selects.',
+    enabledByDefault: false,
+    config: NoConfig,
+    manifest: { name: 'Agent runtimes', requires: { plugins: ['agent-loop'] }, capabilities: { permissions: ['process'] } },
+    load: async () => {
+      const { claudeCodeRuntime, codexRuntime } = await import('@maocode/agent-runtimes')
+      return [
+        withSetupServices<never, PlatformServices>(claudeCodeRuntime(), options.platform),
+        withSetupServices<never, PlatformServices>(codexRuntime(), options.platform),
+      ]
     },
   })
 
@@ -353,6 +407,7 @@ const watchtowerEntry = (options: EntryOptions): BuiltinPlugin =>
   builtin({
     id: 'watchtower',
     description: 'Watches related harnesses and keeps the feature map and COMPARISON.md current (watchtower.* and the watchtower.weekly run kind).',
+    manifest: { requires: { plugins: ['runs'] } },
     enabledByDefault: options.enabled,
     config: WatchtowerConfig,
     load: async config => {
@@ -368,7 +423,11 @@ const watchtowerEntry = (options: EntryOptions): BuiltinPlugin =>
           return yield* watchtowerPlugin({ home: runtimeConfig.home, ...settings }).setup
         }),
       })
-      return [withSetupServices<RuntimeConfig | SqlClient.SqlClient, PlatformServices>(plugin, options.platform), watchtowerWeeklyPlugin(weekly ?? {})]
+      // `docsUrls` are read with the fetch client; the CLI entry provides none, so the entry brings it.
+      return [
+        withSetupServices<RuntimeConfig | SqlClient.SqlClient, PlatformServices | HttpClient>(plugin, Layer.merge(options.platform, fetchClient)),
+        watchtowerWeeklyPlugin(weekly ?? {}),
+      ]
     },
   })
 
@@ -397,6 +456,7 @@ export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinP
   return withConfigBuiltin(
     [
       ...builtinPlugins,
+      pluginManagerBuiltin,
       modelsEntry({ ...entry, enabled: options.enabled.has('models') }),
       toolsEntry({ ...entry, enabled: options.enabled.has('tools') }),
       instructionsEntry({ ...entry, enabled: options.enabled.has('instructions') }),
@@ -409,6 +469,8 @@ export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinP
       codemodeEntry({ ...entry, enabled: false }),
       watchtowerEntry({ ...entry, enabled: options.enabled.has('watchtower') }),
       sessionsEntry({ ...entry, enabled: options.enabled.has('sessions') }),
+      aiAccountsEntry({ ...entry, enabled: options.enabled.has('ai-accounts') }),
+      agentRuntimesEntry({ ...entry, enabled: false }),
     ],
     { enabledByDefault: options.enabled.has('config') },
   )

@@ -1,0 +1,135 @@
+$ mao runs show <id>
+{
+  "runId": "<id>",
+  "kind": "agent.turn",
+  "threadId": "<id>",
+  "state": "completed",
+  "reason": null,
+  "pendingApproval": null,
+  "pendingWait": null,
+  "createdAt": <ms>,
+  "updatedAt": <ms>,
+  "input": {
+    "threadId": "<id>",
+    "agent": "default",
+    "model": "scripted/default",
+    "user": {
+      "id": "local",
+      "kind": "human"
+    },
+    "project": "<root>/project",
+    "requestedModel": null
+  },
+  "output": {
+    "steps": 3,
+    "stopReason": "stop",
+    "seenThrough": 5
+  },
+  "pin": {
+    "identity": "78301ec47d226170",
+    "plugins": [
+      "agent-loop@0.2.0",
+      "agent-mail@0.1.0",
+      "agent-plan@0.1.0",
+      "agent-presets@0.1.0",
+      "ai-accounts@0.1.0",
+      "approvals@1.0.0",
+      "artifacts@0.1.0",
+      "backup@0.1.0",
+      "checkpoints@0.1.0",
+      "cli-context-env@0.1.0",
+      "code-intel@0.1.0",
+      "compositions@0.1.0",
+      "config@0.1.0",
+      "decisions@1.0.0",
+      "delegation@0.1.0",
+      "docklayout@0.1.0",
+      "envelopes@0.1.0",
+      "goals@0.1.0",
+      "handoff@0.1.0",
+      "health@1.0.0",
+      "inbox@0.1.0",
+      "instructions@1.0.0",
+      "mcp@1.0.0+811c9dc5",
+      "memory@0.1.0",
+      "models-anthropic@1.0.0",
+      "models-deepseek@1.0.0",
+      "models-offline@1.0.0",
+      "models-openai@1.0.0",
+      "models-opencode-go@1.0.0",
+      "models-openrouter@1.0.0",
+      "models-scripted@1.0.0",
+      "models@1.0.0",
+      "plugin-host@1.0.0",
+      "plugin-manager@0.1.0",
+      "presence@0.1.0",
+      "processes@0.1.0",
+      "reviews@0.1.0",
+      "runs@0.2.0",
+      "runtime@0.1.0",
+      "self-improve@0.1.0",
+      "sessions@0.1.0",
+      "skills@0.1.0",
+      "threads@0.3.0",
+      "tools-core@1.0.0",
+      "triggers@0.1.0",
+      "usage@1.0.0",
+      "watchtower-weekly@0.1.0",
+      "watchtower@0.1.0",
+      "web-tools@0.1.0",
+      "webmcp@0.1.0",
+      "workspace-jj@0.1.0"
+    ]
+  },
+  "activities": [
+
+    {
+      "name": "approval:step:2:tool:0",
+      "committedAt": <ms>
+    },    {
+      "name": "step:1:model",
+      "committedAt": <ms>
+    },
+    {
+      "name": "step:1:results",
+      "committedAt": <ms>
+    },
+    {
+      "name": "step:1:tool:0",
+      "committedAt": <ms>
+    },
+    {
+      "name": "step:2:model",
+      "committedAt": <ms>
+    },
+    {
+      "name": "step:2:results",
+      "committedAt": <ms>
+    },
+    {
+      "name": "step:2:tool:0:approved",
+      "committedAt": <ms>
+    },
+    {
+      "name": "step:2:tool:0",
+      "committedAt": <ms>
+    },
+    {
+      "name": "step:3:close",
+      "committedAt": <ms>
+    },
+    {
+      "name": "step:3:model",
+      "committedAt": <ms>
+    },
+    {
+      "name": "step:3:pending",
+      "committedAt": <ms>
+    },
+    {
+      "name": "step:3:review",
+      "committedAt": <ms>
+    }
+  ]
+}
+

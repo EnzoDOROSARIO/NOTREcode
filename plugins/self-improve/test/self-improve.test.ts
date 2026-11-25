@@ -11,7 +11,7 @@ import { TestClock } from 'effect/testing'
 import { improveApply, improveDismiss, improveProposals, improveRecord, improveReview, improveSignals, operations } from '../src/contracts.ts'
 import { makeSelfImprovePlugin, selfImprovePlugin } from '../src/index.ts'
 import { Friction } from '../src/signals.ts'
-import { database, demoFlaky, demoPlugin, inThread } from './harness.ts'
+import { database, demoClaim, demoFlaky, demoLookup, demoPlugin, inThread } from './harness.ts'
 
 const failIn = (kernel: KernelShape, thread: string) => Effect.ignore(kernel.invoke(demoFlaky, { fail: true }).pipe(withInvocation(inThread(thread))))
 
@@ -32,6 +32,33 @@ describe('collectors', () => {
       const sample = result.signals[0]?.samples[0] ?? ''
       assert.include(sample, 'DemoFailure: disk <path> is full')
       assert.include(sample, 'hint: free space and retry')
+    }).pipe(Effect.provide(database)),
+  )
+
+  // Dogfooding F16: `workspaces.get WorkspaceNotFound` (a probe) topped the signals, sampled as the tag three times.
+  it.effect('leaves queries alone by default (probes, and the direct path), and describes a message-less error by its fields', () =>
+    Effect.gen(function* () {
+      const probe = (kernel: KernelShape) =>
+        Effect.forEach(['t1', 't2', 't3'], thread => Effect.ignore(kernel.invoke(demoLookup, { thread }).pipe(withInvocation(inThread(thread)))), {
+          discard: true,
+        })
+      const quiet = yield* makeKernel([demoPlugin, selfImprovePlugin])
+      yield* probe(quiet)
+      yield* Effect.ignore(quiet.invoke(demoClaim, { thread: 'abc' }).pipe(withInvocation(inThread('abc'))))
+      const recorded = yield* quiet.invoke(improveSignals, {})
+      assert.deepStrictEqual(
+        recorded.signals.map(signal => [signal.key, signal.samples]),
+        [['failure:demo.claim:DemoNotFound', ['DemoNotFound: thread=abc — thread=abc']]],
+      )
+
+      assert.isTrue((yield* quiet.explain(demoLookup)).direct, 'an unwrapped query keeps the kernel fast path')
+
+      const counting = yield* makeKernel([demoPlugin, makeSelfImprovePlugin({ collectors: { queries: true } })])
+      yield* probe(counting)
+      assert.include(
+        (yield* counting.invoke(improveSignals, {})).signals.map(signal => signal.key),
+        'failure:demo.lookup:DemoNotFound',
+      )
     }).pipe(Effect.provide(database)),
   )
 
@@ -130,12 +157,28 @@ describe('collectors', () => {
 })
 
 describe('review', () => {
+  // Dogfooding F16: at 3 threads or 10 hits, one person's session never proposed anything.
+  it.effect('proposes once the same failure comes back three times in one thread (defaults: 2 threads or 3 hits)', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([demoPlugin, selfImprovePlugin])
+      yield* Effect.forEach([1, 2, 3], () => failIn(kernel, 'solo'), { discard: true })
+      const reviewed = yield* kernel.invoke(improveReview, {})
+      assert.deepStrictEqual(
+        reviewed.proposals.map(item => [item.key, item.hits, item.threads]),
+        [[failKey, 3, 1]],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
   it.effect('turns recurring signals into one rule proposal per key, re-proposing a dismissed key only on new evidence', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([demoPlugin, selfImprovePlugin, modelsPlugin({ usage: false }), scriptedModels({ turns: [] })])
       yield* failIn(kernel, 'once')
       const quiet = yield* kernel.invoke(improveReview, {})
       assert.deepStrictEqual(quiet.proposals, [], 'one failure in one thread is an incident, not a recurring signal')
+      assert.deepStrictEqual(quiet.warnings, [
+        'no signal is recurring yet: 1 key(s) were seen in fewer than 2 threads and fewer than 3 times. `improve.signals` lists them; plugins.builtin.self-improve.config.recurring lowers the bar.',
+      ])
 
       yield* Effect.forEach(['t1', 't2'], thread => failIn(kernel, thread), { discard: true })
       const first = yield* kernel.invoke(improveReview, {})

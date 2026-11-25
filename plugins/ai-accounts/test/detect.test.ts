@@ -1,0 +1,114 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path } from 'effect'
+import { accountsAdd, accountsAdopt, accountsDetect, accountsList, accountsLogin, accountsRemove } from '../src/contracts.ts'
+import { accountsKernel, sentinel, withEnv } from './harness.ts'
+
+/** A temp HOME holding the profile directories the official CLIs create, with a token file no output may echo. */
+const fakeHome = (layout: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-home-' })
+    for (const directory of layout) {
+      yield* fs.makeDirectory(path.join(home, directory), { recursive: true })
+      yield* fs.writeFileString(path.join(home, directory, '.credentials.json'), JSON.stringify({ token: sentinel }))
+    }
+    return home
+  }).pipe(Effect.provide(NodeServices.layer))
+
+describe('accounts.detect and accounts.adopt', () => {
+  it.effect('finds the default CLI profiles in HOME, adopts them once, and runs the CLI on its own profile', () =>
+    Effect.gen(function* () {
+      const home = yield* fakeHome(['.claude', '.codex', '.local/share/opencode'])
+      yield* Effect.gen(function* () {
+        const { kernel } = yield* accountsKernel()
+        const detected = yield* kernel.invoke(accountsDetect, {})
+        assert.deepStrictEqual(
+          detected.logins.map(login => [login.kind, login.profileDir, login.adoptable, login.account]),
+          [
+            ['claude', `${home}/.claude`, true, null],
+            ['codex', `${home}/.codex`, true, null],
+            ['opencode', `${home}/.local/share/opencode`, true, null],
+          ],
+        )
+        assert.deepInclude(detected, { pending: 3, settled: false })
+
+        const result = yield* kernel.invoke(accountsAdopt, { kinds: ['claude', 'codex', 'opencode'] })
+        assert.deepStrictEqual(
+          result.adopted.map(account => [account.id, account.kind, account.profileDir, account.labels]),
+          [
+            ['claude-default', 'claude', `${home}/.claude`, ['adopted']],
+            ['codex-default', 'codex', `${home}/.codex`, ['adopted']],
+            ['opencode-default', 'opencode', `${home}/.local/share/opencode`, ['adopted']],
+          ],
+        )
+        const after = yield* kernel.invoke(accountsDetect, {})
+        assert.deepInclude(after, { pending: 0, settled: true })
+        assert.deepStrictEqual(
+          after.logins.map(login => login.account),
+          ['claude-default', 'codex-default', 'opencode-default'],
+        )
+        // Adopting again adds nothing: every login already has its account.
+        assert.deepStrictEqual((yield* kernel.invoke(accountsAdopt, {})).adopted, [])
+        assert.lengthOf(yield* kernel.invoke(accountsList, {}), 3)
+
+        // The default profile keeps the CLI's own home: no CLAUDE_CONFIG_DIR (the keychain entry is keyed by it) or
+        // XDG override, but an inherited API key is still removed so it cannot bill instead of the login.
+        const claude = yield* kernel.invoke(accountsLogin, { account: 'claude-default' })
+        assert.notProperty(claude.environment, 'CLAUDE_CONFIG_DIR')
+        assert.notInclude(claude.shell, 'CLAUDE_CONFIG_DIR')
+        assert.include(claude.shell, '-u ANTHROPIC_API_KEY')
+        const opencode = yield* kernel.invoke(accountsLogin, { account: 'opencode-default' })
+        assert.deepStrictEqual(opencode.environment, {})
+        // A private profile still moves the home.
+        const owned = yield* kernel.invoke(accountsAdd, { kind: 'claude' })
+        assert.strictEqual((yield* kernel.invoke(accountsLogin, { account: owned.id })).environment['CLAUDE_CONFIG_DIR'], owned.profileDir)
+
+        // Removing an adopted account never deletes the CLI's profile.
+        assert.isFalse((yield* kernel.invoke(accountsRemove, { account: 'claude-default', confirm: true, deleteProfile: true })).profileDeleted)
+        const fs = yield* FileSystem.FileSystem
+        assert.isTrue(yield* fs.exists(`${home}/.claude`))
+        assert.notInclude(JSON.stringify([detected, result, after, claude, opencode]), sentinel, 'no token file is ever read')
+      }).pipe(withEnv({ HOME: home }), Effect.provide(NodeServices.layer))
+    }),
+  )
+
+  it.effect('honors the variables that move a profile; the gh copilot extension is reported, not adopted', () =>
+    Effect.gen(function* () {
+      const home = yield* fakeHome(['work-claude', '.local/share/gh/extensions/gh-copilot'])
+      yield* Effect.gen(function* () {
+        const { kernel } = yield* accountsKernel()
+        const detected = yield* kernel.invoke(accountsDetect, {})
+        assert.deepStrictEqual(
+          detected.logins.map(login => [login.kind, login.profileDir, login.adoptable]),
+          [
+            ['claude', `${home}/work-claude`, true],
+            ['copilot', `${home}/.local/share/gh/extensions/gh-copilot`, false],
+          ],
+        )
+        assert.include(detected.logins[1]?.hint, 'install `copilot`')
+        const result = yield* kernel.invoke(accountsAdopt, {})
+        assert.deepStrictEqual(
+          result.adopted.map(account => account.id),
+          ['claude-default'],
+        )
+        assert.deepStrictEqual(
+          result.skipped.map(entry => entry.profileDir),
+          [`${home}/.local/share/gh/extensions/gh-copilot`],
+        )
+        assert.isTrue((yield* kernel.invoke(accountsDetect, {})).settled, 'an unadoptable login never keeps setup pending')
+      }).pipe(withEnv({ HOME: home, CLAUDE_CONFIG_DIR: `${home}/work-claude` }), Effect.provide(NodeServices.layer))
+    }),
+  )
+
+  it.effect('an empty HOME detects nothing and is settled', () =>
+    Effect.gen(function* () {
+      const home = yield* fakeHome([])
+      yield* Effect.gen(function* () {
+        const { kernel } = yield* accountsKernel()
+        assert.deepStrictEqual(yield* kernel.invoke(accountsDetect, {}), { logins: [], pending: 0, settled: true })
+      }).pipe(withEnv({ HOME: home }), Effect.provide(NodeServices.layer))
+    }),
+  )
+})

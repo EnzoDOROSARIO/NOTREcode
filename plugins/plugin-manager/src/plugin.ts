@@ -5,6 +5,7 @@ import { Effect, type FileSystem, Layer, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
+  onboardingSkip,
   onboardingStatus,
   operations,
   packsExport,
@@ -17,7 +18,11 @@ import {
   pluginsDisable,
   pluginsEnable,
   pluginsInfo,
+  pluginsAllowNetwork,
+  pluginsConformance,
+  pluginsCreate,
   pluginsInstall,
+  pluginsIsolation,
   pluginsList,
   pluginsPermissions,
   pluginsRemove,
@@ -27,6 +32,9 @@ import {
   PluginOperationFailed,
 } from './contracts.ts'
 import { makeManager, managerId } from './manager.ts'
+import { scaffold } from './create.ts'
+import { Grants } from './grants.ts'
+import { Sources } from './sources.ts'
 
 const isManagerError = Schema.is(PluginManagerError)
 
@@ -43,14 +51,56 @@ const normalize = (error: { readonly message: string; readonly hint?: unknown })
 const exposures = exposeTools({
   name: managerId,
   entries: [
-    ...[pluginsList, pluginsInfo, pluginsPermissions, packsList, packsPreview, packsExport, onboardingStatus].map(operation => ({
+    ...[pluginsList, pluginsInfo, pluginsPermissions, pluginsIsolation, packsList, packsPreview, packsExport, onboardingStatus].map(operation => ({
       _tag: 'Tool' as const,
       operation: operation.id,
     })),
-    ...[pluginsInstall, pluginsUpdate, pluginsSync, pluginsEnable, pluginsDisable, pluginsConfigure, packsUpdate].map(operation => ({
+    {
       _tag: 'Tool' as const,
-      operation: operation.id,
-    })),
+      operation: pluginsCreate.id,
+      cli: { positional: ['id'] },
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          'created {id} in {directory} ({operation})',
+          { when: '{tests|present:x}', lines: ['tests {tests.passed|map:true=passed,*=failed} (exit {tests.exitCode})'] },
+          { when: '{tests.passed|no:x}', lines: ['{tests.output}'] },
+          { when: '{activated|present:x}', lines: ['activated {activated.id} {activated.version} · generation {activated.generation.generation}'] },
+          '{next}',
+        ],
+      },
+    },
+    ...[pluginsInstall, pluginsUpdate, pluginsSync, pluginsEnable, pluginsDisable, pluginsConfigure, packsUpdate, onboardingSkip, pluginsAllowNetwork].map(
+      operation => ({
+        _tag: 'Tool' as const,
+        operation: operation.id,
+      }),
+    ),
+    {
+      _tag: 'Tool' as const,
+      operation: pluginsConformance.id,
+      cli: { positional: ['plugin'] },
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          '{plugin} ({kind}): {passed|map:true=conforms,*=fails}',
+          {
+            each: 'reports',
+            lines: [
+              '{plugin}@{version} ({operations|count} operations)',
+              {
+                each: 'checks',
+                lines: [
+                  '  {status|map:pass=ok,fail=FAIL,*=skip|pad:4} {check}[[ — {note}]]',
+                  { each: 'findings', lines: ['       {severity|map:error=✗,*=!} [[{operation}: ]]{message} → {fix}'] },
+                ],
+              },
+            ],
+          },
+          { status: '{method}' },
+        ],
+      },
+    },
     { _tag: 'Tool' as const, operation: pluginsRemove.id, destructive: true },
     { _tag: 'Tool' as const, operation: packsInstall.id, destructive: true },
     { _tag: 'Tool' as const, operation: packsRemove.id, destructive: true },
@@ -94,6 +144,34 @@ export const pluginManagerPlugin = definePlugin({
       contribute(packsUpdate).impl({ name: 'manager', run: input => run(manager.packsUpdate(input)) }),
       contribute(packsExport).impl({ name: 'manager', run: input => run(manager.packsExport(input)) }),
       contribute(onboardingStatus).impl({ name: 'manager', run: input => run(manager.onboarding(input)) }),
+      contribute(onboardingSkip).impl({ name: 'manager', run: input => run(manager.skipStep(input)) }),
+      contribute(pluginsIsolation).impl({ name: 'manager', run: () => run(manager.isolation) }),
+      contribute(pluginsAllowNetwork).impl({ name: 'manager', run: input => run(manager.allowNetwork(input)) }),
+      contribute(pluginsConformance).impl({ name: 'manager', run: input => run(manager.conformance(input)) }),
+      contribute(pluginsCreate).impl({
+        name: 'manager',
+        run: input =>
+          run(
+            Effect.gen(function* () {
+              const directory =
+                input.directory ??
+                (control.project === null ? path.join(control.home, 'plugin-src', input.id) : path.join(control.project, '.maocode', 'plugins', input.id))
+              const created = yield* scaffold({ input, directory, testTimeout: '120 seconds' })
+              // Isolated with what the manifest declares unless the caller explicitly passes `trusted`.
+              const grant = input.grant ?? Grants.requestedOf(yield* Sources.readManifest(created.directory))
+              const install = ['mao plugins install', created.directory, ...grant.map(token => `--grant ${token}`)].join(' ')
+              const testsPassed = created.tests?.passed === true || input.test === false
+              const activated = input.activate === true && testsPassed ? yield* manager.install({ source: created.directory, grant }) : null
+              const next =
+                activated !== null
+                  ? `Live: try \`mao ops run ${created.operation} '{"name":"Ada"}'\`; after editing, \`mao plugins update ${input.id}\`.`
+                  : created.tests !== null && !created.tests.passed
+                    ? `Tests failed: fix the files under ${created.directory}, re-run them (\`${created.tests.command.join(' ')}\`), then activate with \`${install}\`.`
+                    : `Edit the files, then activate with \`${install}\` (or call plugins.create again with activate: true for a new plugin).`
+              return { ...created, id: input.id, activated, next }
+            }),
+          ),
+      }),
     ]
     // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
     return active.builtin.includes('mcp') ? [...contributions, exposures] : contributions

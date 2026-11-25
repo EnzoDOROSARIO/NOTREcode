@@ -5,16 +5,17 @@ import { PluginSourceName } from './config.ts'
 
 /**
  * Project trust (plan 08 floor 4, plan 11 G9): a repository's `.maocode/` — its config, its plugin directory and the
- * plugin directories the config declares — may only load after a human trusts that directory. A grant is pinned to a
+ * plugin directories the config declares — may only load after a human trusts that directory. A project whose `.claude/` or
+ * `.codex/` declares hooks needs trust too (each hook still needs its own approval). A grant is pinned to a
  * fingerprint of those files, so a trusted project that changes asks again.
  */
 
-export const trustLevels = ['trusted', 'untrusted', 'changed'] as const
+const trustLevels = ['trusted', 'untrusted', 'changed'] as const
 export const TrustLevel = Schema.Literals(trustLevels)
 export type TrustLevel = typeof TrustLevel.Type
 
 /** Why a project is trusted: a stored human grant, `trust.default: "trusted"`, `MAOCODE_TRUST_ALL=1`, or nothing to load. */
-export const trustSources = ['store', 'default', 'environment', 'nothing-to-load', 'none'] as const
+const trustSources = ['store', 'default', 'environment', 'nothing-to-load', 'none'] as const
 export const TrustSource = Schema.Literals(trustSources)
 export type TrustSource = typeof TrustSource.Type
 
@@ -32,6 +33,8 @@ export const TrustLoads = Schema.Struct({
   files: Schema.Array(Schema.String),
   plugins: Schema.Array(Schema.String),
   directories: Schema.Array(TrustLoadDirectory),
+  /** Claude Code / Codex files in the project that declare hooks (`.claude/settings*.json`, `.codex/hooks.json`). */
+  hooks: Schema.Array(Schema.String),
 })
 export type TrustLoads = typeof TrustLoads.Type
 
@@ -100,7 +103,11 @@ export const TrustGrantInput = Schema.Struct({
   confirm: Schema.Boolean,
 })
 
-export const TrustRevokeInput = Schema.Struct({ project: Schema.optionalKey(Schema.String) })
+export const TrustRevokeInput = Schema.Struct({
+  project: Schema.optionalKey(Schema.String),
+  /** Must be true: revoking unloads the project's plugins and hooks from the running runtime. */
+  confirm: Schema.Literal(true),
+})
 
 export const trustStatus = defineOperation({
   id: 'trust.status',
@@ -116,7 +123,7 @@ export const trustGrant = defineOperation({
   id: 'trust.grant',
   kind: 'mutation',
   description:
-    'Trusts a project directory so its .maocode/ config, plugins and hooks load, pinned to a content fingerprint. Runs only when the user asked: needs an explicit `confirm: true` and only a human participant may grant. Takes effect in this runtime without a restart (project config keys other than plugin sources apply at the next boot).',
+    'Trusts a project directory so its .maocode/ config, plugins and hooks load, pinned to a content fingerprint. Runs only when the user asked: needs an explicit `confirm: true` and only a human participant may grant. Takes effect in this runtime without a restart: its plugins, profiles and config keys are re-applied on the new generation.',
   input: TrustGrantInput,
   output: TrustReport,
   error: TrustError,
@@ -126,7 +133,7 @@ export const trustRevoke = defineOperation({
   id: 'trust.revoke',
   kind: 'mutation',
   description:
-    'Forgets a project directory’s trust grant, so its .maocode/ no longer loads; the running runtime drops its project plugins. Runs only when the user asked. Trust granted by `trust.default: "trusted"` or MAOCODE_TRUST_ALL keeps applying.',
+    'Forgets a project directory’s trust grant, so its .maocode/ no longer loads; the running runtime drops its project plugins. Runs only when the user asked: needs an explicit `confirm: true`; `trust.grant` reverses it. Trust granted by `trust.default: "trusted"` or MAOCODE_TRUST_ALL keeps applying.',
   input: TrustRevokeInput,
   output: TrustReport,
   error: TrustError,
@@ -148,6 +155,12 @@ const JsonObject = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unk
 const ProjectHints = Schema.Struct({
   plugins: Schema.optionalKey(Schema.Struct({ directories: Schema.optionalKey(Schema.Array(Schema.String)) })),
 })
+
+/** A file whose `hooks` key holds at least one event: it can run commands once its hooks are approved. */
+const HooksDeclared = Schema.Struct({ hooks: Schema.Record(Schema.String, Schema.Unknown) })
+
+/** The Claude Code and Codex files external hooks read from a project. */
+const hookFiles = ['.claude/settings.json', '.claude/settings.local.json', '.codex/hooks.json'] as const
 
 const isPluginDirectoryEntry = (name: string) => name.endsWith('.plugin.ts') && !name.startsWith('.')
 
@@ -286,6 +299,20 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
           ),
         { concurrency: 'unbounded' },
       )
+      const hookTexts = yield* Effect.forEach(
+        hookFiles,
+        relative =>
+          Effect.gen(function* () {
+            const absolute = path.join(project, relative)
+            if (!(yield* fs.exists(absolute))) return []
+            const text = yield* fs.readFileString(absolute)
+            const declared = yield* Effect.option(Schema.decodeUnknownEffect(Schema.fromJsonString(HooksDeclared))(text))
+            return Option.exists(declared, value => Object.keys(value.hooks).length > 0) ? [{ relative, absolute, text }] : []
+          }),
+        { concurrency: 'unbounded' },
+      )
+      const hookSources = hookTexts.flat()
+      const hookHashes = yield* Effect.forEach(hookSources, entry => Effect.map(hash(entry.text), value => `hooks:${entry.relative}:${value}`))
       const external = listed.flat()
       const externalHashed = yield* Effect.forEach(external, entry => Effect.map(hash(entry.text), value => ({ key: entry.key, hash: value })), {
         concurrency: 'unbounded',
@@ -295,6 +322,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
         'maocode-trust-v1',
         ...hashedFiles.map(entry => `file:${entry.relative}:${entry.hash}`),
         ...externalHashed.map(entry => `${entry.key}:${entry.hash}`),
+        ...hookHashes,
       ]
       const loads: TrustLoads = {
         config,
@@ -306,6 +334,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
           ]),
         ].sort(),
         directories,
+        hooks: hookSources.map(entry => entry.absolute),
       }
       return { fingerprint: yield* hash(parts.join('\n')), loads }
     })
@@ -353,7 +382,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const projects = yield* readStore({ fs, file: storeFile })
       const stored = Option.fromNullishOr(projects[project])
       const trustedFingerprint = Option.match(stored, { onNone: () => null, onSome: grant => grant.fingerprint })
-      const empty = inspected.loads.files.length === 0 && inspected.loads.plugins.length === 0
+      const empty = inspected.loads.files.length === 0 && inspected.loads.plugins.length === 0 && inspected.loads.hooks.length === 0
       const status: TrustLevel = trustAll
         ? 'trusted'
         : current.default === 'trusted'

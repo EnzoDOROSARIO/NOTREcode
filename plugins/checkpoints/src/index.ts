@@ -9,7 +9,6 @@ export {
   CheckpointNotFound,
   CheckpointNothingToRewind,
   CheckpointRepoFailed,
-  CheckpointRewindNotConfirmed,
   CheckpointStorageFailure,
   CheckpointTreeTruncated,
   CheckpointWorkspaceUnavailable,

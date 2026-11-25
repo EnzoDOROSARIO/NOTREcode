@@ -1,0 +1,216 @@
+import { assert, describe, it } from '@effect/vitest'
+import { type InvokeError, withInvocation } from '@maocode/kernel'
+import { messagesList, messagesWatch, threadsGet, threadsList, threadsRename, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
+import { Effect, Exit } from 'effect'
+import { SqlClient } from 'effect/sql'
+import {
+  membersAccept,
+  type MembersFailure,
+  membersAdd,
+  membersInvite,
+  membersMe,
+  membersRemove,
+  membersUpdate,
+  orgsCreate,
+  orgsList,
+  orgsRolesSet,
+  threadsAccess,
+  threadsShare,
+  threadsUnshare,
+} from '../src/contracts.ts'
+import { alice, bob, carol, createThread, database, dave, membersKernel, open, root, send } from './harness.ts'
+
+/** `root` creates `acme`; alice is a member, bob a viewer. */
+const acme = Effect.gen(function* () {
+  const kernel = yield* membersKernel()
+  yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(root))
+  yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'alice', role: 'member' }).pipe(withInvocation(root))
+  yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'bob', role: 'viewer' }).pipe(withInvocation(root))
+  return kernel
+})
+
+/** A membership refusal's reason, or the kernel error's tag. */
+const why = (error: MembersFailure | InvokeError) => (error._tag === 'MembersFailure' ? error.reason : error._tag)
+
+const reasonOf = <A, E>(exit: Exit.Exit<A, E>) => {
+  if (Exit.isSuccess(exit)) return assert.fail('expected a refusal')
+  return JSON.stringify(exit.cause)
+}
+
+describe('members', () => {
+  it.effect('with no organization nothing changes: anyone reads and sends, and no table exists until someone asks', () =>
+    Effect.gen(function* () {
+      const kernel = yield* membersKernel()
+      const sql = yield* SqlClient.SqlClient
+      const thread = yield* createThread(kernel, alice)
+      yield* send(kernel, thread.id, bob, 'from a stranger')
+      assert.strictEqual((yield* kernel.invoke(messagesList, { thread: thread.id }).pipe(withInvocation(carol))).messages.length, 1)
+      const tables = yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE name LIKE 'members_%'`
+      assert.isAbove(tables.length, 0, 'the first guarded call created the tables, not the boot')
+      const me = yield* kernel.invoke(membersMe, {}).pipe(withInvocation(bob))
+      assert.deepInclude(me, { enforced: false, installationOwner: false })
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('boot creates no membership table', () =>
+    Effect.gen(function* () {
+      yield* membersKernel()
+      const sql = yield* SqlClient.SqlClient
+      assert.lengthOf(yield* sql`SELECT name FROM sqlite_master WHERE name LIKE 'members_%'`, 0)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a viewer can read a shared thread but not send to it', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const thread = yield* createThread(kernel, alice)
+      yield* send(kernel, thread.id, alice, 'plan')
+      assert.strictEqual((yield* kernel.invoke(messagesList, { thread: thread.id }).pipe(withInvocation(bob))).messages.length, 1, 'the viewer reads')
+      const refused = yield* Effect.exit(send(kernel, thread.id, bob, 'can I?'))
+      assert.include(reasonOf(refused), 'role viewer in acme does not allow messages.send')
+      const renamed = yield* Effect.exit(kernel.invoke(threadsRename, { thread: thread.id, title: 'mine now' }).pipe(withInvocation(bob)))
+      assert.isTrue(Exit.isFailure(renamed), 'a viewer does not manage the thread')
+      const rights = yield* kernel.invoke(threadsAccess, { thread: thread.id }).pipe(withInvocation(bob))
+      assert.deepStrictEqual(rights.rights, ['read'])
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a member works in shared threads but makes private only the threads it created', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'dave', role: 'member' }).pipe(withInvocation(root))
+      const thread = yield* createThread(kernel, alice)
+      yield* send(kernel, thread.id, dave, 'on it')
+      assert.include(
+        reasonOf(yield* Effect.exit(kernel.invoke(threadsUnshare, { thread: thread.id }).pipe(withInvocation(dave)))),
+        'role member in acme does not allow threads.unshare',
+      )
+      const own = yield* createThread(kernel, dave, 'Mine')
+      assert.strictEqual((yield* kernel.invoke(threadsUnshare, { thread: own.id }).pipe(withInvocation(dave))).visibility, 'private')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('an agent acting for a viewer has the viewer’s rights, never more', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const thread = yield* createThread(kernel, alice)
+      const agentForBob = { participant: { id: 'agent:default', kind: 'agent' as const, onBehalfOf: bob.participant }, scope: {}, correlationId: 'turn' }
+      const refused = yield* Effect.exit(send(kernel, thread.id, agentForBob, 'sneaky'))
+      assert.include(reasonOf(refused), 'role viewer')
+      const agentForAlice = { ...agentForBob, participant: { ...agentForBob.participant, onBehalfOf: alice.participant } }
+      yield* send(kernel, thread.id, agentForAlice, 'on it')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a non-member gets nothing: refused watch, empty lists, no upserts of threads it cannot read', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const thread = yield* createThread(kernel, alice)
+      yield* send(kernel, thread.id, alice, 'secret plan')
+
+      const watch = yield* open(kernel.stream(messagesWatch, { thread: thread.id }), carol)
+      assert.include(reasonOf(yield* Effect.exit(watch.take)), 'carol is not a member of organization acme')
+      assert.lengthOf((yield* kernel.invoke(threadsList, {}).pipe(withInvocation(carol))).threads, 0)
+      assert.lengthOf((yield* kernel.invoke(threadsSearch, { query: 'secret' }).pipe(withInvocation(carol))).hits, 0)
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(carol)))))
+
+      const list = yield* open(kernel.stream(threadsWatch, {}), carol)
+      assert.deepStrictEqual(yield* list.take, { _tag: 'Snapshot', threads: [] })
+      // Activity on a thread carol cannot read must not reach her list; the next event she sees is the one she was granted.
+      yield* send(kernel, thread.id, alice, 'more secrets')
+      const granted = yield* createThread(kernel, alice, 'For carol')
+      yield* kernel.invoke(threadsShare, { thread: granted.id, with: 'carol', rights: ['read'] }).pipe(withInvocation(alice))
+      yield* kernel.invoke(threadsRename, { thread: granted.id, title: 'For carol, shared' }).pipe(withInvocation(alice))
+      const next = yield* list.take
+      assert.isTrue(next._tag === 'Upserted' && next.thread.id === granted.id, JSON.stringify(next))
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('removing a member cuts their live subscription at once', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const thread = yield* createThread(kernel, alice)
+      const watch = yield* open(kernel.stream(messagesWatch, { thread: thread.id }), bob)
+      assert.strictEqual((yield* watch.take)._tag, 'Snapshot')
+      yield* kernel.invoke(membersRemove, { org: 'acme', participant: 'bob', confirm: true }).pipe(withInvocation(root))
+      assert.include(reasonOf(yield* Effect.exit(watch.take)), 'bob is not a member of organization acme')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('making a thread private removes it from other members’ live lists and refuses their reads', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const thread = yield* createThread(kernel, alice)
+      const list = yield* open(kernel.stream(threadsWatch, {}), bob)
+      const first = yield* list.take
+      assert.isTrue(first._tag === 'Snapshot' && first.threads.length === 1)
+      const access = yield* kernel.invoke(threadsUnshare, { thread: thread.id }).pipe(withInvocation(alice))
+      assert.strictEqual(access.visibility, 'private')
+      assert.deepStrictEqual(yield* list.take, { _tag: 'Removed', thread: thread.id })
+      assert.include(reasonOf(yield* Effect.exit(kernel.invoke(messagesList, { thread: thread.id }).pipe(withInvocation(bob)))), 'is private')
+      // An explicit grant reopens it to bob alone, with exactly the rights given.
+      yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'bob', rights: ['read', 'queue'] }).pipe(withInvocation(alice))
+      yield* send(kernel, thread.id, bob, 'thanks')
+      const refused = yield* Effect.exit(kernel.invoke(threadsUnshare, { thread: thread.id }).pipe(withInvocation(bob)))
+      assert.isTrue(Exit.isFailure(refused), 'a grant of read and queue does not include manage')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('the sole owner cannot be removed or demoted; with a second owner they can', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const removeRoot = kernel.invoke(membersRemove, { org: 'acme', participant: 'root', confirm: true })
+      const sole = yield* Effect.flip(removeRoot.pipe(withInvocation(root)))
+      assert.strictEqual(why(sole), 'last-owner')
+      assert.include(JSON.stringify(sole), 'mao members update acme <participant> --role owner')
+      const demoted = yield* Effect.flip(kernel.invoke(membersUpdate, { org: 'acme', participant: 'root', role: 'admin' }).pipe(withInvocation(root)))
+      assert.strictEqual(why(demoted), 'last-owner')
+      const byMember = yield* Effect.flip(removeRoot.pipe(withInvocation(alice)))
+      assert.strictEqual(why(byMember), 'forbidden')
+      yield* kernel.invoke(membersUpdate, { org: 'acme', participant: 'alice', role: 'owner' }).pipe(withInvocation(root))
+      assert.isTrue((yield* removeRoot.pipe(withInvocation(alice))).removed)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a custom role is a set of operation patterns', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      yield* kernel.invoke(orgsRolesSet, { org: 'acme', name: 'reader', operations: ['messages.list', 'threads.get'] }).pipe(withInvocation(root))
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'carol', role: 'reader' }).pipe(withInvocation(root))
+      const thread = yield* createThread(kernel, alice)
+      yield* kernel.invoke(messagesList, { thread: thread.id }).pipe(withInvocation(carol))
+      assert.include(
+        reasonOf(yield* Effect.exit(open(kernel.stream(messagesWatch, { thread: thread.id }), carol).pipe(Effect.flatMap(watch => watch.take)))),
+        'role reader',
+      )
+      const unknown = yield* Effect.flip(kernel.invoke(membersAdd, { org: 'acme', participant: 'dave', role: 'ghost' }).pipe(withInvocation(root)))
+      assert.strictEqual(why(unknown), 'invalid')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('an invitation code makes the caller a member once', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const invited = yield* kernel.invoke(membersInvite, { org: 'acme', role: 'member' }).pipe(withInvocation(root))
+      const joined = yield* kernel.invoke(membersAccept, { code: invited.code }).pipe(withInvocation(dave))
+      assert.deepInclude(joined, { org: 'acme', participant: 'dave', role: 'member', source: 'token' })
+      const thread = yield* createThread(kernel, dave)
+      yield* send(kernel, thread.id, dave)
+      const again = yield* Effect.flip(kernel.invoke(membersAccept, { code: invited.code }).pipe(withInvocation(carol)))
+      assert.strictEqual(why(again), 'expired')
+      const byViewer = yield* Effect.flip(kernel.invoke(membersInvite, { org: 'acme', role: 'owner' }).pipe(withInvocation(bob)))
+      assert.strictEqual(why(byViewer), 'forbidden')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('only an installation owner or an organization owner creates organizations', () =>
+    Effect.gen(function* () {
+      const kernel = yield* membersKernel()
+      const refused = yield* Effect.flip(kernel.invoke(orgsCreate, { id: 'mine' }).pipe(withInvocation(bob)))
+      assert.strictEqual(why(refused), 'forbidden')
+      assert.deepStrictEqual((yield* kernel.invoke(orgsList, {}).pipe(withInvocation(root))).enforced, false)
+      yield* kernel.invoke(orgsCreate, { id: 'acme' }).pipe(withInvocation(root))
+      assert.deepStrictEqual((yield* kernel.invoke(orgsList, {}).pipe(withInvocation(bob))).orgs, [], 'bob is in no organization')
+    }).pipe(Effect.provide(database)),
+  )
+})

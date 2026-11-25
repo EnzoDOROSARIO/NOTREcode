@@ -25,10 +25,11 @@ import {
   type Selection,
   type Skipped,
 } from './contracts.ts'
+import { type CliKind, type DefaultProfiles, Logins } from './detect.ts'
 import { type Driver, drivers, type ProfileEnvironment, ShellCommands, TurnWindows } from './drivers.ts'
 import type { AccountState, Store, StoredAccount } from './store.ts'
 
-export interface CliOverride {
+interface CliOverride {
   readonly binary: string
   /** Arguments placed before the driver's own (a wrapper script, a fixture). */
   readonly args?: ReadonlyArray<string> | undefined
@@ -46,6 +47,8 @@ export interface AccountsSettings {
   readonly cliTimeout: Duration.Input
   readonly loginTimeout: Duration.Input
   readonly cli: Partial<Record<Exclude<AccountKind, 'api'>, CliOverride>>
+  /** Each CLI's default profile on this machine: an account there runs the CLI without moving its home. */
+  readonly defaultProfiles: DefaultProfiles
 }
 
 const kindLabels = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', copilot: 'Copilot', api: 'API key' } satisfies Record<AccountKind, string>
@@ -92,8 +95,13 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   const driverOf = (account: Account) => (account.kind === 'api' ? null : drivers[account.kind])
 
-  const environmentOf = (account: Account): ProfileEnvironment =>
-    account.kind === 'api' || account.profileDir === null ? {} : drivers[account.kind].environment(account.profileDir)
+  const environmentOf = (account: Account): ProfileEnvironment => {
+    if (account.kind === 'api' || account.profileDir === null) return {}
+    const environment = drivers[account.kind].environment(account.profileDir)
+    return account.host === localHost && account.profileDir === deps.settings.defaultProfiles[account.kind]
+      ? Logins.defaultEnvironment(environment)
+      : environment
+  }
 
   const require = (id: string) =>
     Effect.flatMap(deps.store.get(id), found =>
@@ -204,6 +212,39 @@ export const makeAccounts = (deps: AccountsDeps) => {
     }
     yield* deps.store.insert({ account, profileOwned })
     return account
+  })
+
+  const detect = Effect.fn('accounts detect')(function* () {
+    const accounts = yield* deps.store.list({ host: localHost })
+    return yield* Logins.detect({ fs: deps.fs, path: deps.path, defaults: deps.settings.defaultProfiles, accounts: accounts.map(stored => stored.account) })
+  })
+
+  /** One account per detected login nobody uses yet, on the CLI's own profile (never owned, so never deleted). */
+  const adopt = Effect.fn('accounts adopt')(function* (input: { readonly kinds?: ReadonlyArray<CliKind> | undefined }) {
+    const wanted = new Set(input.kinds ?? Logins.kinds)
+    const found = yield* detect()
+    const adopted: Array<Account> = []
+    const skipped: Array<{ readonly profileDir: string; readonly reason: string }> = []
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each add reads the ids the previous one took
+    for (const login of found.logins) {
+      if (!wanted.has(login.kind)) continue
+      if (!login.adoptable || login.account !== null) {
+        skipped.push({ profileDir: login.profileDir, reason: login.hint })
+        continue
+      }
+      const preferred = `${login.kind}-default`
+      const free = Option.isNone(yield* deps.store.get(preferred))
+      adopted.push(
+        yield* add({
+          ...(free ? { id: preferred } : {}),
+          kind: login.kind,
+          displayName: `${kindLabels[login.kind]} (existing login)`,
+          profileDir: login.profileDir,
+          labels: ['adopted'],
+        }),
+      )
+    }
+    return { adopted, skipped }
   })
 
   const status = Effect.fn('accounts status')(function* (id: string) {
@@ -635,7 +676,5 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return selection
   })
 
-  return { list, add, status, quota, setEnabled, remove, markRefused, observeRateLimits, refresh, login, select, environmentOf }
+  return { list, detect, adopt, add, status, quota, setEnabled, remove, markRefused, observeRateLimits, refresh, login, select, environmentOf }
 }
-
-export type Accounts = ReturnType<typeof makeAccounts>

@@ -1,13 +1,15 @@
 {
   "name": "maocode",
   "private": true,
-  "type": "module",
   "license": "MIT",
+  "type": "module",
   "scripts": {
     "check": "pnpm run typecheck && pnpm run lint && pnpm run fmt:check && pnpm run test",
     "typecheck": "tsrs --noEmit --fast -p tsconfig.json",
     "typecheck:tsc": "tsc --noEmit -p tsconfig.json",
-    "lint": "oxlint",
+    "lint": "node tooling/lint-ratchet/main.ts && node --run lint:cycles && node --run lint:unused",
+    "lint:cycles": "node tooling/workspace-cycles/main.ts",
+    "lint:unused": "node tooling/knip/main.ts",
     "fmt": "oxfmt packages plugins apps evals verification poc tooling plans README.md AGENTS.md --config .oxfmtrc.json",
     "fmt:check": "oxfmt --check packages plugins apps evals verification poc tooling plans README.md AGENTS.md --config .oxfmtrc.json",
     "test": "vitest run --project unit --project system",
@@ -17,24 +19,33 @@
     "eval": "node evals/src/main.ts",
     "sdk:gen": "node packages/sdk/src/bin/sdk-gen.ts",
     "audit": "node tooling/audit/main.ts",
+    "agent:workspace": "node tooling/agent-workspace/main.ts",
     "audit:self-test": "node tooling/audit/self-test.ts",
     "lint:repo-rules": "node tooling/antislop/maocode/check-fixtures.ts",
-    "verify:periodic": "node verification/src/main.ts"
+    "verify:periodic": "node verification/src/main.ts",
+    "verify:scratch": "node verification/src/scratch/main.ts",
+    "docs:build": "node docs/src/main.ts build",
+    "docs:check": "node docs/src/main.ts check",
+    "docs:serve": "node docs/src/serve.ts",
+    "docs:dev": "pnpm --filter @maocode/docs run dev"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@playwright/test": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",
+    "knip": "6.48.0",
     "oxc-parser": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
+    "rolldown": "catalog:",
     "tsrs": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
-  "packageManager": "pnpm@12.23.0",
   "engines": {
     "node": ">=24.11.0"
-  }
+  },
+  "packageManager": "pnpm@12.23.0"
 }

@@ -1,4 +1,4 @@
-import { KeyIdentities } from '@maocode/federation/identity'
+import { KeyIdentities, type KeyIdentity } from '@maocode/federation/identity'
 import { Cause, Effect, Exit, Fiber, Layer, Queue, Schema } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
@@ -31,7 +31,7 @@ const transportUrlOf = (credentials: DeviceCredentials) =>
 const handshakeFailed = (message: string) => channelError('handshake', message)
 
 /** One open relay socket with the handshake done: read the next record, send sealed ones. */
-const openChannel = Effect.fn('relay channel open')(function* (options: {
+export const openChannel = Effect.fn('relay channel open')(function* (options: {
   readonly socketUrl: string
   readonly rendezvous: string
   readonly installation: string
@@ -81,11 +81,16 @@ const openChannel = Effect.fn('relay channel open')(function* (options: {
  * Pairs this device from a link: a fresh device key, the pair-mode handshake (the link's one-time secret is mixed into
  * the keys, the installation's did is pinned), then the installation registers the device and returns its token.
  */
-export const pairDevice = Effect.fn('relay device pair')(function* (options: { readonly link: PairingLink; readonly name: string }) {
+export const pairDevice = Effect.fn('relay device pair')(function* (options: {
+  readonly link: PairingLink
+  readonly name: string
+  /** The key the device proves; default a fresh one. An installation pairing as a peer passes its own installation key. */
+  readonly device?: KeyIdentity | undefined
+}) {
   const secret = Bytes.fromBase64Url(options.link.secret)
   if (secret === undefined) return yield* handshakeFailed('the pairing link secret is malformed; open the link again')
   const identities = yield* KeyIdentities
-  const device = yield* identities.generate
+  const device = options.device ?? (yield* identities.generate)
   const channel = yield* openChannel({
     socketUrl: `${options.link.relay.replace(/\/+$/, '')}/v1/rendezvous/${options.link.rendezvous}?role=client`,
     rendezvous: options.link.rendezvous,

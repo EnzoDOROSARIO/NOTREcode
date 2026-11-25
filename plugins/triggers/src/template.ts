@@ -2,7 +2,7 @@ import type { Schema } from 'effect'
 import type { Condition } from './contracts.ts'
 
 export type Json = typeof Schema.Json.Type
-export type JsonObject = { readonly [key: string]: Json }
+type JsonObject = { readonly [key: string]: Json }
 
 /** `Array.isArray` does not narrow readonly arrays out of `Json`; this does. */
 const isJsonObject = (value: Json | undefined): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)

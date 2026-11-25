@@ -4,6 +4,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { workspaceOperations } from './contracts.ts'
+import { makeGit } from './git.ts'
 import { makeJj } from './jj.ts'
 import { makeRecipeStore, makeStore, migrations } from './store.ts'
 import { type AutoWorkspace, workspaceContributions } from './workspaces.ts'
@@ -18,8 +19,17 @@ export interface WorkspaceJjOptions {
   readonly autoWorkspace?: AutoWorkspace
   /** Parent directory for `thread-<id>` workspace folders. Default `<project>/../<project name>-threads`. */
   readonly workspacesDirectory?: string
-  /** Extra environment for the `jj` child process, for example `JJ_USER` / `JJ_EMAIL`. Merged over the host's. */
+  /**
+   * Extra environment for the `jj` and `git` child processes, for example `JJ_USER` / `JJ_EMAIL` or `GIT_AUTHOR_NAME`.
+   * Merged over the host's.
+   */
   readonly environment?: Readonly<Record<string, string | undefined>>
+  /** The `git` executable and its environment/timeout; defaults to `git` on `PATH` with the `environment` above. */
+  readonly git?: {
+    readonly command?: string
+    readonly environment?: Readonly<Record<string, string | undefined>>
+    readonly timeoutMs?: number
+  }
   /** The `jj` executable; `jj` on `PATH` by default. */
   readonly command?: string
   /** A `jj` command still running after this long is killed. Default 60 s. */
@@ -57,10 +67,16 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
         environment: options.environment ?? {},
         timeoutMs: options.timeoutMs ?? 60_000,
       })
+      const git = yield* makeGit({
+        command: options.git?.command ?? 'git',
+        environment: Object.assign({}, options.environment, options.git?.environment),
+        timeoutMs: options.git?.timeoutMs ?? options.timeoutMs ?? 60_000,
+      })
       return workspaceContributions({
         store: makeStore(sql),
         recipes: makeRecipeStore(sql),
         jj,
+        git,
         spawner,
         fs,
         path,

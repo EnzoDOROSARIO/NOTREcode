@@ -14,7 +14,7 @@ export interface ParsedSession {
   readonly messages: ReadonlyArray<ParsedMessage>
 }
 
-export interface ParsedMessage {
+interface ParsedMessage {
   readonly role: SessionRole
   readonly text: string
   readonly at: number | undefined
@@ -182,7 +182,7 @@ const parsePi = (raw: string, fallbackId: string): ParsedSession | undefined => 
 }
 
 /** opencode's JSON storage: one session file, its message files (`role`, `time.created`) and each message's part files. */
-export interface OpencodeFiles {
+interface OpencodeFiles {
   readonly session: string
   readonly messages: ReadonlyArray<{ readonly message: string; readonly parts: ReadonlyArray<string> }>
 }

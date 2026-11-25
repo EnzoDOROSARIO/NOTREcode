@@ -1,0 +1,141 @@
+# @maocode/agent-presets
+
+Agent presets as data (VISION §3.3): a named role (prompt, model, tool policy, stricter approvals, a step cap) that a
+thread chooses, or that the installation uses by default. The agent loop asks `agentPresets.resolve` when a turn starts
+and applies the answer; a thread without a preset runs exactly as before. Built, not ported: opencode's agents
+(`.opencode/agent/*.md`) and Claude Code's subagents (`.claude/agents/*.md`) are the same idea as prompt files, but
+neither has a tool policy that can only narrow, nor a rule that an agent cannot loosen its own role.
+
+## A preset
+
+```json
+{
+  "id": "reviewer",
+  "name": "Reviewer",
+  "description": "Reads the change and reports problems ranked by impact; never edits.",
+  "instructions": "You are reviewing, not building. …",
+  "model": "anthropic/claude-sonnet-4-5",
+  "tools": { "allow": ["fs.read", "fs.grep", "code.*"], "deny": ["fs.write"] },
+  "approvals": "ask",
+  "budget": { "maxSteps": 30 },
+  "tags": ["review", "read-only"]
+}
+```
+
+| Field          | What the agent loop does with it                                                                                                                                                                                                                                           |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `instructions` | Appended to the agent's system prompt after a blank line (`<agent prompt>\n\n<instructions>`), before the instruction files and memory. It is part of the frozen prompt prefix, so it is cached like the rest.                                                             |
+| `model`        | A route id. Used when neither the caller (`agent.run { model }`) nor the thread (`agent-loop.defaultModel --thread`) names one; before the agent's own model.                                                                                                              |
+| `tools`        | `inherit` (default), or `{ allow?, deny? }` over operation ids and `prefix.*`. It filters the agent's always-loaded tools **and** its deferred catalog, so a denied tool is neither offered nor callable by name, and `tools_search` never finds it. It never adds a tool. |
+| `approvals`    | `inherit` (default) or `ask` (ask before every mutation). There is no looser value: `inherit` under an agent configured with `approvalMode: 'ask'` still asks.                                                                                                             |
+| `budget`       | `{ maxSteps }`: the lower of this and the agent's own `maxSteps` applies.                                                                                                                                                                                                  |
+| `tags`         | Free labels; `agentPresets.list { tag }` filters by one.                                                                                                                                                                                                                   |
+
+Two presets are built in: `reviewer` (read-only tools, `approvals: ask`) and `planner` (read-only tools, 30 steps), the
+roles the review gates and plan mode name (plans/09). Any layer below can replace them whole.
+
+## Where presets come from (resolution order)
+
+Strongest first; the first layer that defines an id wins **whole** (no field merge: half a role from each layer is a role
+nobody wrote), and `list`/`show` report the layers it shadows:
+
+1. **Home**: `<home>/agents/<id>.json` (`MAOCODE_HOME`, `~/.maocode` by default).
+2. **Project**: `<project>/.maocode/agents/<id>.json`, only while the project is trusted (`mao trust grant`). An untrusted
+   project's directory is listed under `skipped` with how to load it.
+3. **Config**: `plugins.builtin.agent-presets.config.presets` (installation, profile or trusted project config).
+4. **Built-in**: `reviewer`, `planner`.
+
+Why this order: it is the order user profiles already use (`packages/runtime/src/user-profiles.ts`): a person's home
+comes before what a repository suggests, so a cloned repository cannot redefine a role the person relies on, and a
+project's files load only under the same trust rule as the rest of its `.maocode/`. Files beat config because a file is
+what `create`/`update` write and what a person edits by hand; config is for presets shipped with a profile or pack. A
+file whose `id` does not match its name, or that does not decode, is skipped with the reason.
+
+Which preset a thread runs with is the setting `agent-presets.preset`, read through `config.resolve`, in three states:
+
+1. **Inherit** (no thread value; `set inherit <thread>` returns to it): the project, profile or installation value
+   (`set <id>` without a thread), else none. `resolve` says `default` or `none`.
+2. **A preset** (`set <id> <thread>`): that preset. `resolve` says `thread`.
+3. **None** (`set none <thread>`): no preset at all, even under a default: no role prompt, no tool filter. `resolve` says
+   `opted-out`. On a thread that had no choice and no default, this changes nothing.
+
+For the default itself, `none` and `inherit` both remove it. Reusing the config layers means `mao config get agent-presets.preset --thread <id>` shows where the choice came
+from, and exporting config carries the default.
+
+## Operations (every channel)
+
+| Id                     | Kind     | CLI                                               | What                                                                                                                     |
+| ---------------------- | -------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `agentPresets.list`    | query    | `mao presets list [--tag t]`                      | Every preset with its source and shadows, files skipped and why, the default.                                            |
+| `agentPresets.show`    | query    | `mao presets show <id>`                           | One preset as it resolves.                                                                                               |
+| `agentPresets.resolve` | query    | `mao presets resolve [thread]`                    | What the next turn of a thread applies (contract in `@maocode/agent-loop/seams`).                                        |
+| `agentPresets.create`  | mutation | `mao presets create --preset … [--where project]` | Writes a new file (home by default); fails when that place already has the id.                                           |
+| `agentPresets.update`  | mutation | `mao presets update <id> --instructions …`        | Rewrites a home/project file in place; a config or built-in preset is copied to the home with the change (shadowing it). |
+| `agentPresets.remove`  | mutation | `mao presets remove <id> --confirm`               | Deletes the home/project file; the next layer shows again. Config and built-in presets have no file to remove.           |
+| `agentPresets.set`     | mutation | `mao presets set <id\|inherit\|none> [thread]`    | Chooses the thread's state (above), or the default without a thread. Applies from the next turn.                         |
+
+The same declarations (`src/exposures.ts`) make them agent tools, MCP tools and web palette actions. The web thread header
+has a preset picker (`thread.header.actions` slot, `ui/preset-picker.js`, Foldkit module): it lists the presets, shows
+the thread's current one and calls `set`; `picker: false` removes it.
+
+## What an agent may do
+
+1. **No loosening without a person.** `agentPresets.set` called by an agent (participant kind `agent`) is admitted only
+   when the new preset is not looser than the thread's current one: same `approvals`, an `allow` list inside the current
+   one, every current `deny` kept, no higher step cap. Anything else (including clearing the preset, or choosing one with
+   other approvals) returns `ApprovalRequired` with the reason, so in a turn the call parks until a person approves it; the
+   kernel's decision log records the ask, and the check logs `agent preset switch checked` with from, to and why.
+2. **No editing roles.** `create`, `update` and `remove` from an agent always ask a person: a changed preset changes what
+   every thread using it may do.
+3. **No loosening by construction.** A preset filters tools and only tightens approvals and steps, so even a person's
+   preset cannot give an agent more than its configuration does.
+4. **Fail closed.** A thread bound to a preset that no longer resolves fails `agent.run` with a hint (choose another or
+   clear it) instead of running without the preset's limits.
+5. **Running turns keep their preset.** `agent.run` resolves the preset once and stores it in the turn's run input, so a
+   `set` during a turn (or a resume after a restart) never changes it mid-turn; the next turn, including an automatic
+   follow-up turn or a steer after the turn ended, reads the new one, and takes the new preset's model when the preset
+   changed; a model the caller named (`agent.run { model }`, recorded as `requestedModel` in the run input) stays.
+
+## Use
+
+```ts
+import { agentPresetsBuiltin } from '@maocode/agent-presets/builtin'
+import { builtin } from '@maocode/runtime'
+
+const entry = agentPresetsBuiltin(builtin) // on by default in builtinPlugins
+```
+
+Config (all optional): `{ preset?: '<id>', presets?: AgentPreset[], picker?: boolean }`.
+
+## Tests
+
+`pnpm exec vitest run plugins/agent-presets` (the local runtime with the scripted model, tools-core, the agent loop and
+config; about 4 s per case alone, so the cases run sequentially with a 30 s budget):
+
+1. A preset's instructions reach the system prompt as exactly `<prompt without preset>\n\n<instructions>`; a thread with
+   no preset sends the same system prompt and tools as a runtime without the plugin.
+2. A policy `allow: ['fs.*'], deny: ['fs.write', 'fs.edit', 'fs.applyPatch']` offers exactly `fs_glob, fs_grep, fs_read`
+   (no catalog, no `tools_search`), in the request and in `agent.context`; `deny: ['shell.*']` keeps the file tools and
+   drops `shell_*`.
+3. Under an agent with `approvalMode: 'ask'`, a preset with `approvals: inherit` still parks a write for approval; an agent
+   switching presets gets `ApprovalRequired` for other approvals, a dropped deny, clearing, the default and writes, and
+   succeeds for a narrower preset.
+4. `set` while a turn waits in a tool call: the rest of that turn keeps the old role, the next turn has the new one.
+5. Resolution order home > trusted project > config > built-in, with shadows, skipped files and an untrusted project.
+6. A thread set to `none` under an installation default sends the same system prompt and tools as an untouched thread,
+   while a thread that inherits gets the role and the filter; `none` without a default changes nothing; `inherit` follows
+   the default again.
+7. A steer after a turn ended starts a turn with the newly chosen preset's model (`scripted/fast` → `scripted/deep`); a
+   turn started with `model` keeps it.
+8. create, list by tag, update by shadowing a built-in, remove back to the built-in, the installation default, and a
+   dangling thread preset failing the turn.
+9. `PresetPolicy.loosening` cases; every `agentPresets.*` operation is in `tools.list` (agent, MCP, CLI and palette).
+
+Recorded: [`artifacts/presets-cli.txt`](artifacts/presets-cli.txt) (`mao presets list|show|set|resolve` on a scratch home).
+
+## Progress
+
+1. Done: contracts, files/config/built-in catalog, seam in agent-loop, guards, exposures, picker, tests.
+2. Done (lead feedback): the opt-out state (`none` on a thread), the new preset's model on later turns, the CLI command
+   cache invalidated (`apps/cli/src/exposed/manifest.ts` format 5).
+3. Open: the web picker has no screenshot yet (Default / No preset / each preset, in `thread.header.actions`).

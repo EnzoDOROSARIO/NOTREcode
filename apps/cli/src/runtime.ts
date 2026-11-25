@@ -1,4 +1,5 @@
 import { Kernel, type KernelShape, type Plugin } from '@maocode/kernel'
+import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
 import { type DecisionRing, type UsageStore } from '@maocode/observability'
 import {
   Runtime,
@@ -15,9 +16,8 @@ import {
   type RuntimeServices,
   type RuntimeShape,
 } from '@maocode/runtime'
-import { Context, Effect, FileSystem, type Stdio, type Layer, type Terminal } from 'effect'
+import { Context, Config, Effect, FileSystem, Option, type Stdio, type Layer, type Terminal } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
-import type { HttpClient } from 'effect/http'
 import type { SqlClient } from 'effect/sql'
 import { cliErrors } from './errors.ts'
 import { Output } from './output.ts'
@@ -29,10 +29,10 @@ import { loadScriptedTurns } from './scripted.ts'
  * What a command handler may use. The kernel, the runtime shape and secrets come from the profile layer; the platform
  * services, the terminal and the output sinks are provided once by the entry point.
  */
-export type CliEnvironment = PlatformServices | Stdio.Stdio | Terminal.Terminal | Output | Kernel | Runtime | Secrets | HttpClient.HttpClient
+export type CliEnvironment = PlatformServices | Stdio.Stdio | Terminal.Terminal | Output | Kernel | Runtime | Secrets
 
 /** What the caller must provide: everything a command may use that the profile does not build itself. */
-export type CliRequirements = PlatformServices | Stdio.Stdio | Terminal.Terminal | Output | HttpClient.HttpClient
+export type CliRequirements = PlatformServices | Stdio.Stdio | Terminal.Terminal | Output
 
 /** What every profile layer provides (the runtime's output plus the kernel and the boot services). */
 type ProfileLayer = Layer.Layer<
@@ -78,8 +78,15 @@ export interface CoreRuntimeOptions {
  * Trust is asked first, like the runtime does at boot: an untrusted project's `.maocode/config.json` is never read (a
  * broken one cannot fail the command) and its plugin directories never count.
  */
-const oneShotPluginLoad = (project: string) =>
+/**
+ * `once` when a plugin source holds a plugin file, or when `withPluginHost` (full-profile commands, which start, wake and
+ * drive runs): a run pins every plugin of the generation that started it, the plugin host's own included, so a command
+ * booted without it could not wake a run `mao serve` (which always loads it) started, nor the reverse (`PlanDrift`).
+ */
+const oneShotPluginLoad = (project: string, options: { readonly withPluginHost: boolean }) =>
   Effect.gen(function* () {
+    // `mao --safe` / `MAOCODE_SAFE=1`: no plugin files at all, so a broken one cannot stop the recovery command.
+    if (Option.getOrElse(yield* Config.option(Config.String('MAOCODE_SAFE')), () => '') !== '') return 'off' as const
     const fs = yield* FileSystem.FileSystem
     const paths = yield* runtimePaths({ project })
     const installation = yield* loadInstallation({ home: paths.home })
@@ -100,7 +107,7 @@ const oneShotPluginLoad = (project: string) =>
         ),
       { concurrency: 'unbounded' },
     )
-    return holdsPlugins.some(Boolean) ? ('once' as const) : ('off' as const)
+    return options.withPluginHost || holdsPlugins.some(Boolean) ? ('once' as const) : ('off' as const)
   }).pipe(Effect.mapError(cliErrors.renderError))
 
 /** Runs `use` inside `layer`, under the configured participant, and renders an expected failure as `CliFailure`. */
@@ -141,7 +148,7 @@ export const withCoreRuntime = <A, E>(
     const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
     const layer: ProfileLayer = local({
       project,
-      builtins: [...builtinPlugins, ...capabilityPlaceholders],
+      builtins: [...builtinPlugins, pluginManagerBuiltin, ...capabilityPlaceholders],
       pluginLoad: options.pluginLoad ?? 'off',
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
     })
@@ -179,7 +186,7 @@ const everyCapability: ReadonlyArray<Capability> = [
  * The capability entries under their ids, loading nothing: a core command never needs them, but a config file that
  * configures one (`mao config set models.attemptsPerModel 2`) must not make it fail as an unknown built-in.
  */
-const capabilityPlaceholders: ReadonlyArray<BuiltinPlugin> = everyCapability.map(id => ({
+const capabilityPlaceholders: ReadonlyArray<BuiltinPlugin> = [...everyCapability, 'sessions', 'ai-accounts', 'agent-runtimes'].map(id => ({
   id,
   description: `${id} (loaded by the full CLI profile)`,
   enabledByDefault: false,
@@ -200,10 +207,12 @@ export const withCliRuntime = <A, E>(
     const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
     // Imported here, not at the module top: a core-only command never evaluates the capability plugins.
     const { cliRuntimeLayer } = yield* Effect.promise(() => import('./profile.ts'))
-    const pluginLoad = options.pluginLoad ?? (yield* oneShotPluginLoad(project))
+    const pluginLoad = options.pluginLoad ?? (yield* oneShotPluginLoad(project, { withPluginHost: options.capabilities === undefined }))
     // Plugin files may extend any capability's operations (agent.run, models.invoke, ...): a command that loads them boots
     // every capability, so a plugin is never rejected because this command did not need its target.
-    const capabilityList = pluginLoad === 'off' ? options.capabilities : undefined
+    // The command's own list still applies on top: `sessions` and `ai-accounts` are opt-in even then.
+    const capabilityList =
+      pluginLoad === 'off' ? options.capabilities : options.capabilities === undefined ? undefined : [...everyCapability, ...options.capabilities]
     const enabled = new Set<Capability>(capabilityList ?? everyCapability)
     // Only a command that can call a model loads the script; the file itself is read from MAOCODE_SCRIPTED_MODEL.
     const scriptedTurns = enabled.has('models') ? yield* loadScriptedTurns : undefined

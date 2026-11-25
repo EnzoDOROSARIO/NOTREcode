@@ -1,0 +1,24 @@
+┌─ threads 4 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│  Fix the flaky watch…││                                                      │
+│  Port the inbox to t…││                                                      │
+│  Budget alerts for n…││                                                      │
+│ ┌─ agent · model ──────────────────────────────────────────────────────────┐ │
+│ │ ›                                                                        │ │
+│ │ › agent default                 default · anthropic/claude-sonnet        │ │
+│ │   model anthropic/claude-sonnet anthropic                                │ │
+│ │   model openai/gpt-5            openai · no account                      │ │
+│ │   Use the defaults              configured agent and model               │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  ctrl+k palette · ctrl+o model · ctrl+n new · tab focus

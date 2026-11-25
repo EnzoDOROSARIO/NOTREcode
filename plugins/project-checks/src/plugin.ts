@@ -1,0 +1,346 @@
+import { agentStopCheck } from '@maocode/agent-loop/seams'
+import { contributeUi } from '@maocode/docklayout/contracts'
+import { serveUiFolder } from '@maocode/docklayout/serve-ui'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded, withInvocation } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { migrate } from '@maocode/storage-sqlite'
+import { messagesList } from '@maocode/threads/contracts'
+import { Clock, Effect, Option, Path, Schema } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
+import { SqlClient } from 'effect/sql'
+import {
+  type AfterTurn,
+  type CheckDefinition,
+  type CheckRun,
+  CheckRunNotFound,
+  checksDone,
+  checksGet,
+  checksList,
+  checksRun,
+  checksRuns,
+  CheckWorkspaceUnavailable,
+  type DoneVerdict,
+  NoChecksDeclared,
+  operations,
+  ProjectChecksOptions,
+} from './contracts.ts'
+import { ChecksModel } from './model.ts'
+import { defaultTimeoutMs, runCheck } from './runner.ts'
+import { makeRunStore, migrations } from './store.ts'
+
+const resultLine =
+  '  {status|map:passed=✓,failed=✗,timed-out=⏱,error=!} {label}[[ (exit {exitCode|unless:0})]] {durationMs}ms[[ · tests {tests.tests.passed}/{tests.tests.total} passed]]'
+
+const exposures = exposeTools({
+  name: 'project-checks',
+  entries: [
+    {
+      _tag: 'Tool',
+      operation: checksList.id,
+      cli: { flags: { threadId: 'thread' } },
+      render: {
+        _tag: 'Text',
+        lines: [
+          'after turn: {afterTurn}',
+          {
+            each: 'checks',
+            lines: [
+              '{id}\t{command} {args|join: |firstLine|head:60}\t{required|map:true=required,false=optional}[[\tlast {last.status} {last.startedAt|time}]]',
+            ],
+            empty: 'no checks declared; add them with mao config set project-checks.checks \'[{"id":"test","command":"pnpm","args":["test"]}]\'',
+          },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: checksRun.id,
+      cli: { flags: { threadId: 'thread' } },
+      render: { _tag: 'Text', lines: ['{status} · {summary} · receipt {id|head:8}', { each: 'results', lines: [resultLine] }] },
+    },
+    {
+      _tag: 'Tool',
+      operation: checksRuns.id,
+      cli: { flags: { threadId: 'thread' } },
+      render: {
+        _tag: 'Text',
+        lines: [{ each: '', lines: ['{id|head:8}\t{startedAt|time}\t{status}\t{trigger}\t{summary}'], empty: 'no receipts yet; run `mao checks run`.' }],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: checksGet.id,
+      cli: { positional: ['runId'], flags: { threadId: 'thread' } },
+      render: {
+        _tag: 'Text',
+        lines: [
+          '{status} · {summary} · {trigger} by {by} · {startedAt|time}[[ · revision {revision|head:12}]]',
+          { each: 'results', lines: [resultLine, { each: 'tests.failures', lines: ['    ✗ {file} > {name}: {message|firstLine|head:120}'] }] },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: checksDone.id,
+      cli: { flags: { threadId: 'thread' } },
+      render: { _tag: 'Text', lines: ['{done|map:true=done,false=not done} ({freshness}): {reason}'] },
+    },
+  ],
+})
+
+const uiRoot = Effect.gen(function* () {
+  const path = yield* Path.Path
+  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
+})
+
+const Revision = Schema.Struct({ commitId: Schema.String })
+const decodeRevision = Schema.decodeUnknownOption(Revision)
+const Root = Schema.Struct({ root: Schema.String })
+const decodeRoot = Schema.decodeUnknownEffect(Root)
+const ReceiptRef = Schema.Struct({ id: Schema.String })
+const decodeReceiptRef = Schema.decodeUnknownOption(ReceiptRef)
+const ThreadField = Schema.Struct({ threadId: Schema.optionalKey(Schema.String), thread: Schema.optionalKey(Schema.String) })
+const decodeThreadField = Schema.decodeUnknownOption(ThreadField)
+
+/**
+ * Declared project checks with receipts over SQLite. Setup needs the entry point's `SqlClient`, `Path` and
+ * `ChildProcessSpawner`; it uses `workspace.root` (tools-core) for where checks run and `workspaces.revision`
+ * (workspace-jj) when loaded, to say whether a receipt is still current.
+ */
+export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
+  definePlugin({
+    id: 'project-checks',
+    version: '0.1.0',
+    operations,
+    setup: Effect.gen(function* () {
+      const settings = yield* Schema.decodeUnknownEffect(ProjectChecksOptions)(options)
+      const sql = yield* SqlClient.SqlClient
+      const path = yield* Path.Path
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      yield* migrate({ plugin: 'project-checks', migrations })
+      const store = makeRunStore(sql, settings.historyLimit ?? 200)
+      const declared: ReadonlyArray<CheckDefinition> = settings.checks ?? []
+      const afterTurn: AfterTurn = settings.afterTurn ?? 'off'
+      const outputTail = settings.outputTail ?? 4_000
+
+      const threadOf = (input: { readonly threadId?: string | undefined }) =>
+        Effect.map(CurrentInvocation, invocation => input.threadId ?? invocation.scope.thread ?? null)
+
+      /** Calls another plugin's operation as the caller, inside `threadId`'s scope (`workspace.root` resolves by it). */
+      const inThread = (threadId: string | null) =>
+        Effect.map(CurrentInvocation, invocation => (threadId === null ? invocation : { ...invocation, scope: { ...invocation.scope, thread: threadId } }))
+
+      const rootOf = (threadId: string | null) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const as = yield* inThread(threadId)
+          return yield* kernel.invokeEncoded('workspace.root', {}).pipe(
+            withInvocation(as),
+            Effect.flatMap(decodeRoot),
+            Effect.map(output => output.root),
+          )
+        }).pipe(
+          Effect.mapError(
+            () =>
+              new CheckWorkspaceUnavailable({
+                message: `no workspace to run checks in${threadId === null ? '' : ` for thread ${threadId}`}`,
+                hint: 'Enable the file and shell tools (tools-core) or a workspace plugin, which say where a thread works.',
+              }),
+          ),
+        )
+
+      const revisionOf = (threadId: string | null) =>
+        Effect.gen(function* () {
+          if (threadId === null) return null
+          const kernel = yield* Kernel
+          const output = yield* kernel.invokeEncoded('workspaces.revision', { thread: threadId })
+          return Option.getOrNull(Option.map(decodeRevision(output), revision => revision.commitId))
+        }).pipe(Effect.orElseSucceed(() => null))
+
+      const noChecks = () =>
+        new NoChecksDeclared({
+          message: 'this project declares no checks',
+          hint: 'Declare them, e.g. `mao config set project-checks.checks \'[{"id":"test","command":"pnpm","args":["test"]}]\'` (a trusted project can declare its own in .maocode/config.json).',
+        })
+
+      const run = (input: { readonly threadId?: string | undefined; readonly checks?: ReadonlyArray<string> | undefined }, trigger: CheckRun['trigger']) =>
+        Effect.gen(function* () {
+          if (declared.length === 0) return yield* noChecks()
+          const unknown = (input.checks ?? []).filter(id => !declared.some(check => check.id === id))
+          if (unknown.length > 0)
+            return yield* new NoChecksDeclared({
+              message: `no declared check named ${unknown.join(', ')}`,
+              hint: `Declared: ${declared.map(check => check.id).join(', ')}. List them with \`mao checks list\`.`,
+            })
+          const selected = input.checks === undefined ? declared : declared.filter(check => input.checks?.includes(check.id))
+          const threadId = yield* threadOf(input)
+          const root = yield* rootOf(threadId)
+          const revision = yield* revisionOf(threadId)
+          const invocation = yield* CurrentInvocation
+          const startedAt = yield* Clock.currentTimeMillis
+          const results = yield* Effect.forEach(selected, check => {
+            const cwd = path.resolve(root, check.cwd ?? '.')
+            const inside = path.relative(root, cwd)
+            if (inside.startsWith('..') || path.isAbsolute(inside)) return Effect.succeed(ChecksModel.refusedCwd({ check, startedAt }))
+            return runCheck({ check, cwd, outputTail }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
+          })
+          const receipt: CheckRun = {
+            id: crypto.randomUUID(),
+            threadId,
+            root,
+            revision,
+            trigger,
+            by: invocation.participant.id,
+            startedAt,
+            durationMs: Math.max(0, (yield* Clock.currentTimeMillis) - startedAt),
+            status: ChecksModel.passed(results) ? 'passed' : 'failed',
+            summary: ChecksModel.summary(results),
+            results,
+          }
+          yield* store.save(receipt)
+          return receipt
+        }).pipe(Effect.withSpan('checks run', { attributes: { trigger, checks: input.checks?.length ?? declared.length } }))
+
+      const latest = (threadId: string | null) => Effect.map(store.list(threadId, 1), runs => Option.fromUndefinedOr(runs[0]))
+
+      const done = (input: { readonly threadId?: string | undefined }) =>
+        Effect.gen(function* () {
+          const threadId = yield* threadOf(input)
+          const newest = yield* latest(threadId)
+          const current = Option.isSome(newest) ? yield* revisionOf(threadId) : null
+          return ChecksModel.done({ declared, run: Option.getOrNull(newest), currentRevision: current, threadId })
+        })
+
+      const byCall = (threadId: string | null, callId: string) =>
+        Effect.gen(function* () {
+          if (threadId === null) return Option.none<string>()
+          const kernel = yield* Kernel
+          const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 200 })
+          for (const message of page.messages)
+            for (const part of message.parts)
+              if (part._tag === 'ToolResult' && part.callId === callId) return Option.map(decodeReceiptRef(part.output), ref => ref.id)
+          return Option.none<string>()
+        }).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+
+      const get = (input: typeof checksGet.input.Type) =>
+        Effect.gen(function* () {
+          const threadId = yield* threadOf(input)
+          const id = input.runId ?? (input.callId === undefined ? undefined : Option.getOrUndefined(yield* byCall(threadId, input.callId)))
+          const found = id === undefined ? Option.none<CheckRun>() : yield* store.get(id)
+          if (Option.isSome(found)) return found.value
+          return yield* new CheckRunNotFound({
+            message: input.runId === undefined ? 'no check receipt for that call' : `no check receipt ${input.runId}`,
+            hint: 'List receipts with `mao checks runs --thread <id>`; a pruned receipt is gone (historyLimit).',
+          })
+        })
+
+      const list = (input: typeof checksList.input.Type) =>
+        Effect.gen(function* () {
+          const threadId = yield* threadOf(input)
+          const newest = Option.getOrNull(yield* latest(threadId))
+          return {
+            afterTurn,
+            checks: declared.map(check => {
+              const last = newest?.results.find(result => result.checkId === check.id)
+              return {
+                id: check.id,
+                label: check.label ?? check.id,
+                command: check.command,
+                args: [...(check.args ?? [])],
+                cwd: check.cwd ?? '.',
+                timeoutMs: check.timeoutMs ?? defaultTimeoutMs,
+                required: check.required ?? true,
+                last:
+                  newest === null || last === undefined
+                    ? null
+                    : { runId: newest.id, status: last.status, startedAt: last.startedAt, durationMs: last.durationMs },
+              }
+            }),
+          }
+        })
+
+      /** Before an agent's turn stops: run the checks, and in `verify` keep the turn going once when a required one failed. */
+      const afterTurnCheck =
+        afterTurn === 'off' || declared.length === 0
+          ? []
+          : [
+              contribute(agentStopCheck).finalize({
+                name: 'project-checks-after-turn',
+                map: (output, input) =>
+                  Effect.gen(function* () {
+                    if (output.continue) return output
+                    const receipt = yield* run({ threadId: input.threadId }, 'after-turn')
+                    if (afterTurn === 'verify' && receipt.status === 'failed' && !input.stopHookActive)
+                      return { continue: true, reason: ChecksModel.verificationPrompt(receipt) }
+                    return output
+                  }).pipe(
+                    Effect.catchCause(cause =>
+                      Effect.as(Effect.logWarning('project checks could not run after the turn; run `mao checks run` to see why', cause), output),
+                    ),
+                  ),
+              }),
+            ]
+
+      const required = new Set(settings.requireFor ?? [])
+      const requireGuard =
+        required.size === 0
+          ? []
+          : [
+              contributeEach({
+                select: operation => required.has(operation.id),
+                build: operation => ({
+                  phase: 'admit',
+                  name: `require-checks:${operation.id}`,
+                  guard: input =>
+                    Effect.gen(function* () {
+                      const invocation = yield* CurrentInvocation
+                      // A person decides for themselves; the gate holds agents and automations to the receipt.
+                      if (invocation.participant.kind === 'human') return Verdict.allow
+                      const field = Option.getOrUndefined(decodeThreadField(input))
+                      const threadId = field?.threadId ?? field?.thread ?? invocation.scope.thread
+                      if (threadId === undefined) return Verdict.allow
+                      const verdict: DoneVerdict = yield* done({ threadId })
+                      return verdict.done ? Verdict.allow : Verdict.deny(`${operation.id} needs passing project checks: ${verdict.reason}`)
+                    }).pipe(
+                      Effect.orElseSucceed(() =>
+                        Verdict.deny(`${operation.id} needs passing project checks, and they could not be read; run \`mao checks done\``),
+                      ),
+                    ),
+                }),
+              }),
+            ]
+
+      const ui = [
+        yield* serveUiFolder({ plugin: 'project-checks', root: yield* uiRoot }),
+        contributeUi({
+          plugin: 'project-checks',
+          entries: [
+            {
+              _tag: 'SlotItem',
+              plugin: 'project-checks',
+              slot: `timeline.card:${checksRun.id}`,
+              id: 'project-checks.results-card',
+              title: 'Check results',
+              source: { _tag: 'Module', path: 'ui/results-card.js' },
+            },
+          ],
+        }),
+      ]
+
+      return [
+        contribute(checksRun).impl({ name: 'process', strength: 'default', run: input => run(input, 'manual') }),
+        contribute(checksList).impl({ name: 'config', strength: 'default', run: list }),
+        contribute(checksRuns).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input => Effect.flatMap(threadOf(input), threadId => store.list(threadId, input.limit ?? 20)),
+        }),
+        contribute(checksGet).impl({ name: 'sqlite', strength: 'default', run: get }),
+        contribute(checksDone).impl({ name: 'sqlite', strength: 'default', run: done }),
+        ...afterTurnCheck.map(whenLoaded),
+        ...requireGuard,
+        whenLoaded(exposures),
+        ...ui,
+      ]
+    }),
+  })

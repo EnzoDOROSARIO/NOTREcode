@@ -1,0 +1,136 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+/**
+ * Presence: who is watching a thread now. A client that shows a thread sends `presence.watch` every `heartbeatMillis`;
+ * each heartbeat renews one lease row that expires after `ttlMillis`. Nothing runs on a timer: an expired lease is
+ * dropped by the next read or heartbeat. Agent runs active in the thread are listed from `runs.list`, without a write.
+ *
+ * `presence.get` (threads plugin) is a different, per-process signal: the open `messages.watch` subscriptions, which
+ * the inbox uses to stay quiet. This plugin's leases are shared by every process on one database and every peer.
+ */
+
+const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+const ThreadRef = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({
+  description: 'The thread id. Omit inside a thread (an agent turn) to use the current one.',
+})
+
+/** What a watcher is: a person, a paired device, an agent turn, another installation, or a service (bot, webhook, …). */
+export const WatcherKind = Schema.Literals(['human', 'device', 'agent', 'peer', 'service'])
+export type WatcherKind = typeof WatcherKind.Type
+
+/** How it watches: the client that sends the heartbeat. */
+export const WatchVia = Schema.Literals(['web', 'cli', 'tui', 'mcp', 'agent', 'peer', 'other'])
+export type WatchVia = typeof WatchVia.Type
+
+const Session = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(100))
+const DisplayName = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(80))
+
+export const Watcher = Schema.Struct({
+  /** The participant id the kernel saw for the heartbeat (never taken from the input), or `run:<id>` for a run. */
+  participant: Schema.String,
+  kind: WatcherKind,
+  via: WatchVia,
+  /** One participant watching from two tabs or devices has two sessions; `watching` counts the participant once. */
+  session: Schema.String,
+  name: Schema.NullOr(Schema.String),
+  /** The agent run holding the thread, for `agent` watchers. */
+  runId: Schema.NullOr(Schema.String),
+  /** `lease`: a heartbeat; `subscription`: an open `messages.watch` in this process (threads plugin); `run`: an active run. */
+  source: Schema.Literals(['lease', 'subscription', 'run']),
+  since: Millis,
+  seenAt: Millis,
+  /** Milliseconds since the last heartbeat (since the run's last update for `run`). */
+  ageMillis: Millis,
+  /** Not seen for `staleAfterMillis`: listed until its lease expires, shown dimmed. */
+  stale: Schema.Boolean,
+})
+export type Watcher = typeof Watcher.Type
+
+export const PresenceView = Schema.Struct({
+  thread: Schema.String,
+  /** `attended` when at least one person (not stale) watches; agents and services alone leave it `unattended`. */
+  state: Schema.Literals(['attended', 'unattended']),
+  /** Distinct participants watching, stale ones included. */
+  watching: Count,
+  watchers: Schema.Array(Watcher),
+  /** The interval a client should heartbeat at, and how long one heartbeat counts. */
+  heartbeatMillis: Millis,
+  ttlMillis: Millis,
+})
+export type PresenceView = typeof PresenceView.Type
+
+export class PresenceDenied extends Schema.TaggedError<PresenceDenied>()('PresenceDenied', {
+  thread: Schema.String,
+  reason: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class PresenceInputInvalid extends Schema.TaggedError<PresenceInputInvalid>()('PresenceInputInvalid', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class PresenceStorageFailure extends Schema.TaggedError<PresenceStorageFailure>()('PresenceStorageFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const PresenceError = Schema.Union([PresenceDenied, PresenceInputInvalid, PresenceStorageFailure])
+
+export const presenceWatch = defineOperation({
+  id: 'presence.watch',
+  kind: 'mutation',
+  description:
+    'Heartbeat: mark the caller as watching a thread for `ttlMillis`, then return who watches it now. A client showing the thread sends it every `heartbeatMillis` of the answer. The caller is the authenticated participant, never a field. `session` tells two tabs or devices apart, `runId` names the agent run holding the thread. Readers of the thread only. Runs only when the user asked (opening the thread counts).',
+  input: Schema.Struct({
+    thread: Schema.optionalKey(ThreadRef),
+    via: Schema.optionalKey(WatchVia),
+    session: Schema.optionalKey(Session),
+    name: Schema.optionalKey(DisplayName),
+    runId: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))),
+  }),
+  output: Schema.Struct({
+    ...PresenceView.fields,
+    /** True when this heartbeat started a lease (first one, or after the previous one expired). */
+    joined: Schema.Boolean,
+    /** The caller's own lease, so a client can leave it out or mark it. */
+    self: Schema.Struct({ participant: Schema.String, session: Schema.String }),
+  }),
+  error: PresenceError,
+})
+
+export const presenceList = defineOperation({
+  id: 'presence.list',
+  kind: 'query',
+  description:
+    "Who is watching a thread now, and whether it is attended (a person watches) or unattended: heartbeat leases from every process and peer, this process's open thread views (`messages.watch`) and active agent runs, each with how, since when, the age of its last heartbeat and whether it is stale. Expired leases are left out (and deleted). Readers of the thread only. Read-only for the caller.",
+  input: Schema.Struct({ thread: Schema.optionalKey(ThreadRef) }),
+  output: PresenceView,
+  error: PresenceError,
+})
+
+export const presenceLeave = defineOperation({
+  id: 'presence.leave',
+  kind: 'mutation',
+  description:
+    "Stop watching a thread now instead of waiting for the lease to expire: removes the caller's lease for `session` (default session when omitted). Runs only when the user asked or closed the thread. Readers of the thread only.",
+  input: Schema.Struct({ thread: Schema.optionalKey(ThreadRef), session: Schema.optionalKey(Session) }),
+  output: Schema.Struct({ thread: Schema.String, left: Schema.Boolean }),
+  error: PresenceError,
+})
+
+export const presenceChanged = defineOperation({
+  id: 'presence.changed',
+  kind: 'subscription',
+  description:
+    'Follow who watches a thread: the current view first, then a new view each time a watcher joins, leaves or expires (a renewed heartbeat sends nothing). Ends with PresenceDenied when the caller loses read access. Readers of the thread only.',
+  input: Schema.Struct({ thread: ThreadRef }),
+  output: PresenceView,
+  error: PresenceError,
+  onGenerationChange: 'restart',
+})
+
+export const operations = [presenceWatch, presenceList, presenceLeave, presenceChanged]

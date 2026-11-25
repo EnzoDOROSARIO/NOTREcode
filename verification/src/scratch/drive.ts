@@ -1,0 +1,130 @@
+import { Host } from '@maocode/host'
+import { chromium } from '@playwright/test'
+import { Effect, FileSystem, Path, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Scratch, ScratchFailure, type ScratchState } from './instance.ts'
+
+/** What a recorded `mao` call printed; the transcript keeps it verbatim after `$ mao …`. */
+export interface Recording {
+  readonly args: ReadonlyArray<string>
+  readonly exitCode: number
+  readonly output: string
+}
+
+/** Scratch paths and ports differ per run; the recorded transcript names them by role so two runs diff cleanly. */
+export const scrub = (state: Pick<ScratchState, 'dir' | 'url' | 'wsUrl'>, text: string) =>
+  text
+    .replaceAll(state.dir, '<scratch>')
+    .replaceAll(state.url, '<web-url>')
+    .replaceAll(state.wsUrl, '<ws-url>')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gu, '<id>')
+    .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/gu, '<time>')
+    .replace(/boot \d+ ms/gu, 'boot <n> ms')
+
+/**
+ * Runs the real `mao` (`apps/cli/src/main.ts`) on the scratch home, from the empty scratch project, in the sealed
+ * environment, and appends `$ mao …`, its output and its exit code to `<evidence>/cli.txt`.
+ */
+export const mao = Effect.fn('scratch mao')(function* (options: { readonly state: ScratchState; readonly args: ReadonlyArray<string> }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const host = yield* Host
+  const layout = yield* Scratch.layout
+  const env = yield* Scratch.sealedEnvironment(options.state)
+  const recording = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const handle = yield* spawner.spawn(
+        ChildProcess.make(host.execPath, [layout.cli, ...options.args], { cwd: options.state.project, env, extendEnv: false, stdin: 'ignore' }),
+      )
+      const [exitCode, stdout, stderr] = yield* Effect.all(
+        [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
+        { concurrency: 'unbounded' },
+      )
+      return { args: options.args, exitCode: Number(exitCode), output: [stdout.trimEnd(), stderr.trimEnd()].filter(part => part !== '').join('\n') }
+    }),
+  ).pipe(
+    Effect.mapError(
+      error => new ScratchFailure({ message: `mao ${options.args.join(' ')} could not run: ${error.message}`, hint: 'Run `pnpm install`; then retry.' }),
+    ),
+  )
+  const quoted = options.args.map(arg => (/^[\w./:@=-]+$/u.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`)).join(' ')
+  const entry = `$ mao ${quoted}\n${scrub(options.state, recording.output)}\n[exit ${recording.exitCode}]\n\n`
+  yield* fs
+    .writeFileString(path.join(options.state.evidence, 'cli.txt'), entry, { flag: 'a' })
+    .pipe(
+      Effect.mapError(
+        error => new ScratchFailure({ message: `could not record to ${options.state.evidence}: ${error.message}`, hint: 'Check the --evidence directory.' }),
+      ),
+    )
+  return recording
+})
+
+export const viewports = {
+  desktop: { width: 1280, height: 800, touch: false },
+  phone: { width: 390, height: 844, touch: true },
+} as const
+export type ViewportName = keyof typeof viewports
+
+/**
+ * Opens the scratch app in Playwright's Chromium at each viewport, waits for the live connection (and `expect` text when
+ * given), and saves a full-page screenshot as `<evidence>/<name>-<viewport>.png`. One browser for all viewports, closed
+ * with the scope.
+ */
+export const shoot = Effect.fn('scratch shot')(function* (options: {
+  readonly state: ScratchState
+  readonly name: string
+  readonly at: string
+  readonly expect: string | undefined
+  readonly viewports: ReadonlyArray<ViewportName>
+  /** Text to tap first on a phone viewport: there the thread list is the `Threads` switcher item, not a sidebar. */
+  readonly phoneTap: string | undefined
+}) {
+  const path = yield* Path.Path
+  const browser = yield* Effect.acquireRelease(
+    Effect.tryPromise({
+      try: () => chromium.launch(),
+      catch: error =>
+        new ScratchFailure({
+          message: `Chromium did not start: ${error instanceof Error ? error.message : String(error)}`,
+          hint: 'Run `pnpm exec playwright install chromium`, then retry.',
+        }),
+    }),
+    opened => Effect.promise(() => opened.close()),
+  )
+  const files: Array<string> = []
+  for (const name of options.viewports) {
+    const viewport = viewports[name]
+    const file = path.join(options.state.evidence, `${options.name}-${name}.png`)
+    yield* Effect.tryPromise({
+      try: async () => {
+        const page = await browser.newPage({
+          viewport: { width: viewport.width, height: viewport.height },
+          reducedMotion: 'reduce',
+          hasTouch: viewport.touch,
+          isMobile: viewport.touch,
+        })
+        try {
+          await page.goto(`${options.state.url}${options.at}`)
+          await page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 60_000 })
+          if (options.phoneTap !== undefined && viewport.touch) await page.getByText(options.phoneTap, { exact: true }).first().click()
+          if (options.expect !== undefined) await page.getByText(options.expect).first().waitFor({ state: 'visible', timeout: 30_000 })
+          await page.screenshot({ path: file, fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' })
+        } catch (error) {
+          // What the page showed when the wait gave up: the first thing to look at.
+          await page.screenshot({ path: file.replace(/\.png$/u, '-failed.png'), fullPage: true }).catch(() => undefined)
+          throw error
+        } finally {
+          await page.close()
+        }
+      },
+      catch: error =>
+        new ScratchFailure({
+          message: `${name} screenshot of ${options.at} failed: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`,
+          hint: `Look at ${file.replace(/\.png$/u, '-failed.png')}; read ${options.state.log} for server errors.`,
+        }),
+    })
+    files.push(file)
+  }
+  return files
+}, Effect.scoped)

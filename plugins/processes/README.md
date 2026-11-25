@@ -20,8 +20,7 @@ reattaches to the same supervisor instead of starting a second one.
 A record carries `status` (`running`, `exited`, `failed`, `stopped`, `orphaned`), `pid`, `exitCode`, `restarts`,
 `restart: { policy, maxRestarts }`, `startedAt`/`updatedAt`, and the absolute `log` path. Every error is a
 `Schema.TaggedError` with a recovery `hint`: `ProcessNotFound`, `ProcessStartFailed`, `ProcessSignalFailed`,
-`ProcessStorageFailure`, `ProcessRequestInvalid`, `ProcessControlFailure`, `SupervisorUnavailable`,
-`SupervisorStopNotConfirmed`.
+`ProcessStorageFailure`, `ProcessRequestInvalid`, `ProcessControlFailure`, `SupervisorUnavailable`. A destructive call without `confirm: true` is rejected by the kernel as `InvalidInput` (the field is `Schema.Literal(true)`).
 
 `restart.policy` is `never` (default), `on-failure` (restart a nonzero exit) or `always`; `maxRestarts` defaults to 3
 and the supervisor backs off 1 s between attempts. The decision is the pure `decideRestart` function, unit-tested.
@@ -126,7 +125,10 @@ program.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 1. **The supervisor entry is TypeScript.** It is spawned as `node <src/supervisor/daemon.ts>` and relies on Node's
    type stripping and the workspace's `node_modules`. A published or bundled installation must pass
-   `processesPlugin({ command })` pointing at a built entry; the plugin does not build one itself.
+   `processesPlugin({ command })` pointing at a built entry; the plugin does not build one itself. Without one, a call
+   fails at once with `this build has no supervisor entry` and how to run it from a source checkout (it used to wait
+   15 s and point at a `supervisor.log` nobody wrote; dogfooding F17). A supervisor that exits before logging is
+   reported with the command to run it by hand instead of the log.
 2. **No owner handoff ticket.** The plugin reattaches through the registration without proving who owns the
    installation; a second maocode process with the same `MAOCODE_HOME` shares the supervisor deliberately. Giving one
    caller exclusive ownership (opencode's handoff ticket) is not implemented.

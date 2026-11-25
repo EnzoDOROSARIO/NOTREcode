@@ -1,7 +1,6 @@
 import { NodeServices } from '@effect/platform-node'
 import { Host, silenceWarnings } from '@maocode/host'
 import { Cause, Config, Console, Effect, Exit, Fiber, Layer, Option, Stdio, Stream } from 'effect'
-import { FetchHttpClient } from 'effect/http'
 import { runMain } from './cli.ts'
 import { errorCodes } from './errors.ts'
 import { stdioOutput } from './output.ts'
@@ -64,5 +63,5 @@ const main = (onBootFailure: (error: unknown) => void) =>
 /** Runs the CLI on the process's own stdio. `main.ts` loads this module lazily, so a load failure is a boot failure too. */
 export const start = (options: { readonly onBootFailure: (error: unknown) => void }) => {
   const platform = NodeServices.layer
-  Effect.runFork(main(options.onBootFailure).pipe(Effect.provide(Layer.mergeAll(platform, FetchHttpClient.layer, stdioOutput.pipe(Layer.provide(platform))))))
+  Effect.runFork(main(options.onBootFailure).pipe(Effect.provide(Layer.mergeAll(platform, stdioOutput.pipe(Layer.provide(platform))))))
 }

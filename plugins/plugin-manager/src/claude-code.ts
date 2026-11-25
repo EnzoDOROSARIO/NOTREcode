@@ -102,6 +102,9 @@ const unmappedKeyReasons: Readonly<Record<string, { readonly reason: string; rea
 }
 
 /** Hook events with no trigger source, and why. */
+/** Events the external-hooks plugin runs (`@maocode/external-hooks`), for hooks a trigger cannot replace. */
+const externalHookEvents = new Set(['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'SessionStart'])
+
 const hookReasons: Readonly<Record<string, string>> = {
   PreToolUse:
     'runs before a tool call and may block or rewrite it: in maocode that is an admit or prepare contribution in a plugin, not a trigger (triggers react after the fact)',
@@ -115,7 +118,7 @@ const hookReasons: Readonly<Record<string, string>> = {
   SubagentStop: 'no trigger source tells subagent turns apart from other agent turns',
 }
 
-export interface ClaudePluginRead {
+interface ClaudePluginRead {
   readonly document: PackDocument
   readonly unmapped: ReadonlyArray<Unmapped>
   readonly warnings: ReadonlyArray<string>
@@ -324,8 +327,14 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
       }
     }
 
-    // hooks/hooks.json → triggers, where a trigger source sees the same event.
+    // hooks/hooks.json → triggers, where a trigger source sees the same event; the hooks a trigger cannot replace (before a
+    // tool call, a prompt, a session start, every tool) run unmodified through the external-hooks plugin, once a person approves each.
     const triggers: Array<TriggerSpec> = []
+    const externalHooks: Record<string, Array<{ readonly matcher?: string; readonly hooks: ReadonlyArray<Schema.Json> }>> = {}
+    const toExternal = (event: string, matcher: string, command: string, timeout: unknown) => {
+      const handler = { type: 'command', command: expandRoot(command), ...(typeof timeout === 'number' ? { timeout } : {}) }
+      externalHooks[event] = [...(externalHooks[event] ?? []), { ...(matcher === '' ? {} : { matcher }), hooks: [handler] }]
+    }
     const hookSources: Array<{ readonly part: string; readonly value: Schema.Json }> = []
     if (isRecord(manifest.hooks)) hookSources.push({ part: '.claude-plugin/plugin.json hooks', value: manifest.hooks })
     else hookSources.push(...(yield* readJsonFiles(locations(manifest.hooks, path.join('hooks', 'hooks.json')))))
@@ -371,11 +380,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
           if (event === 'PostToolUse') {
             const tools = handler.matcher.split('|').map(each => each.trim())
             if (handler.matcher === '' || handler.matcher === '*' || tools.some(tool => /[^\w]/.test(tool))) {
-              unmapped.push({
-                part,
-                reason: 'the operation source watches named operations; this matcher is every tool or a pattern',
-                hint: 'Create one trigger per operation: mao triggers create with source { type: "operation", config: { operation } }.',
-              })
+              toExternal(event, handler.matcher, command, timeout)
               return
             }
             for (const tool of tools) {
@@ -395,6 +400,10 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
                 enabled: false,
               })
             }
+            return
+          }
+          if (externalHookEvents.has(event)) {
+            toExternal(event, handler.matcher, command, timeout)
             return
           }
           unmapped.push({
@@ -423,7 +432,15 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
 
     const readmeFile = path.join(root, 'README.md')
     const readme = (yield* fs.exists(readmeFile)) ? (yield* fs.readFileString(readmeFile)).slice(0, 64 * 1024) : undefined
-    const plugins: Array<PackPlugin> = prompts.length > 0 ? [{ id: 'prompt-stash' }] : []
+    const externalCount = Object.values(externalHooks).reduce((count, groups) => count + groups.length, 0)
+    if (externalCount > 0)
+      warnings.push(
+        `${externalCount} hook${externalCount === 1 ? '' : 's'} run unmodified through the external-hooks plugin, each once a person approves it: mao hooks list, then mao hooks approve <id>.`,
+      )
+    const plugins: Array<PackPlugin> = [
+      ...(prompts.length > 0 ? [{ id: 'prompt-stash' }] : []),
+      ...(externalCount > 0 ? [{ id: 'external-hooks', config: { hooks: externalHooks } }] : []),
+    ]
     const document: PackDocument = {
       format: packFormat,
       schema: packSchema,

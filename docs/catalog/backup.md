@@ -1,0 +1,11 @@
+---
+readme: packages/runtime/README.md
+recordings: apps/cli/artifacts/backup.txt
+---
+
+Back up the whole installation (database, config, plugins, lockfile, trust, optionally artifacts) to one archive, preview a restore, and restore it.
+
+## Use cases
+
+1. **Move to a new laptop**: `mao backup create` on the old one, `mao backup restore` on the new one.
+2. **Before a risky upgrade**: take a backup; `mao backup preview` shows what a restore would change before anything is overwritten.

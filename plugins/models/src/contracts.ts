@@ -23,7 +23,24 @@ export const ToolResultContent = Schema.TaggedStruct('ToolResult', {
   isError: Schema.Boolean,
 })
 
-export const UserMessage = Schema.Struct({ role: Schema.Literal('user'), content: Schema.String })
+/** File bytes for the model, base64 without a `data:` prefix. Images (and PDFs) reach vision models; others get a description. */
+export const FileAttachment = Schema.TaggedStruct('File', { mediaType: Schema.String, data: Schema.String, name: Schema.optionalKey(Schema.String) })
+/** A stored file by URI (`artifact:sha256:…`), resolved before the call by the plugin that owns the scheme; a provider describes an unresolved one. */
+export const RefAttachment = Schema.TaggedStruct('Ref', {
+  uri: Schema.String,
+  mediaType: Schema.String,
+  name: Schema.optionalKey(Schema.String),
+  size: Schema.optionalKey(Schema.Int),
+})
+export const UserAttachment = Schema.Union([FileAttachment, RefAttachment])
+export type UserAttachment = typeof UserAttachment.Type
+
+/** `content` is the text; `attachments` (optional) follow it in the same user turn. */
+export const UserMessage = Schema.Struct({
+  role: Schema.Literal('user'),
+  content: Schema.String,
+  attachments: Schema.optionalKey(Schema.Array(UserAttachment)),
+})
 export const AssistantMessage = Schema.Struct({
   role: Schema.Literal('assistant'),
   content: Schema.Array(Schema.Union([TextContent, ReasoningContent, ToolCallContent])),
@@ -54,6 +71,20 @@ export const Account = Schema.Struct({
 })
 export type Account = typeof Account.Type
 
+/**
+ * The caller's promise that `system` and `tools` are a byte-stable prefix and that `messages` only grow by appending
+ * (an agent loop). Providers with explicit cache breakpoints (Anthropic `cache_control`) mark the end of the system
+ * prompt and the last message; providers that cache by prefix on their own (OpenAI, DeepSeek) get `key` as a routing
+ * hint (`prompt_cache_key`) where they accept one. Omitted: no breakpoints, the provider's automatic caching only.
+ */
+export const PromptCache = Schema.Struct({
+  /** Anthropic breakpoint lifetime. `1h` costs 2× base input per write instead of 1.25×; worth it only for long pauses. */
+  ttl: Schema.optionalKey(Schema.Literals(['5m', '1h'])),
+  /** Stable per conversation (a thread id): requests with one key are routed to the same cache. */
+  key: Schema.optionalKey(Schema.String),
+})
+export type PromptCache = typeof PromptCache.Type
+
 export const ModelRequest = Schema.Struct({
   model: ModelId,
   /** Pins the account that pays (an id `models.account` knows). Omitted: `models.account` picks one for the provider. */
@@ -63,6 +94,7 @@ export const ModelRequest = Schema.Struct({
   tools: Schema.optionalKey(Schema.Array(ToolSpec)),
   reasoningEffort: Schema.optionalKey(ReasoningEffort),
   maxOutputTokens: Schema.optionalKey(PositiveCount),
+  cache: Schema.optionalKey(PromptCache),
 })
 export type ModelRequest = typeof ModelRequest.Type
 
@@ -118,13 +150,14 @@ export type ModelErrorReason = typeof ModelErrorReason.Type
 const retryableReasons: ReadonlySet<ModelErrorReason> = new Set(['rate-limited', 'overloaded', 'server', 'network'])
 
 /** Never carries credentials: messages are built from the provider's error description with every resolved secret scrubbed. */
-// audit-justified error-hint: `message` is the recovery path (what to change or do next), scrubbed of secrets
 export class ModelError extends Schema.TaggedError<ModelError>()('ModelError', {
   model: Schema.String,
   provider: Schema.String,
   reason: ModelErrorReason,
-  /** What to change or do next. */
+  /** What failed, scrubbed of secrets. */
   message: Schema.String,
+  /** What to change or do next. */
+  hint: Schema.String,
   status: Schema.optionalKey(Schema.Int),
 }) {
   get retryable(): boolean {
@@ -148,6 +181,8 @@ export const ModelInfo = Schema.Struct({
   available: Schema.Boolean,
   /** `null` when neither the provider nor `models.prices` knows it; calls then cost 0 in usage reports. */
   price: Schema.NullOr(Price),
+  /** True when the model reads image attachments; others get a text description of each image instead. */
+  vision: Schema.optionalKey(Schema.Boolean),
 })
 export type ModelInfo = typeof ModelInfo.Type
 
@@ -171,6 +206,38 @@ export const modelsAccount = defineOperation({
   input: Schema.Struct({ provider: Schema.String, model: Schema.String, account: Schema.optionalKey(Schema.String) }),
   output: Schema.NullOr(Account),
   matchKey: input => input.provider,
+})
+
+/** The providers that answer without an account or a network: never recommended while a real model is available. */
+export const fallbackProviders = ['scripted', 'offline'] as const
+
+export const ModelRecommendation = Schema.Struct({
+  /** The cheapest available model, else the scripted or offline fallback. */
+  recommended: Schema.String,
+  /** `recommended` first, then the other available models cheapest first, then the fallbacks: what a picker offers. */
+  choices: Schema.Array(Schema.String),
+  /** True when no real model is available and `recommended` is a fallback that replies without a provider. */
+  fallback: Schema.Boolean,
+  /** Why this one, with the next step when it is a fallback. */
+  reason: Schema.String,
+  /**
+   * Agents that run turns on a signed-in subscription through its official CLI (`codex`, `claude-code`), filled by an
+   * account plugin when one is usable and is not the default agent yet. A subscription costs nothing per call, so it is
+   * the cheapest usable route: make it `agent-loop.defaultAgent`. Absent without an account plugin.
+   */
+  agents: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Agents a signed-in subscription could run turns as once their runtime loads (`agent-runtimes`). */
+  runtimesMissing: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+export type ModelRecommendation = typeof ModelRecommendation.Type
+
+export const modelsRecommend = defineOperation({
+  id: 'models.recommend',
+  kind: 'query',
+  description:
+    'A cheap default model from what is available (an account is configured for it): the lowest input plus output price, priced models first; with none available, the scripted or offline fallback. Reads models.list only.',
+  input: Schema.Struct({}),
+  output: ModelRecommendation,
 })
 
 export const modelsInvoke = defineOperation({

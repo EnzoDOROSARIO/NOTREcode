@@ -19,6 +19,8 @@ import {
 } from '@maocode/plugin-manager/contracts'
 import { Effect, Schema } from 'effect'
 import { confirm } from '../confirm.ts'
+import { exposedManifest } from '../exposed/manifest.ts'
+import { exposedPlan } from '../exposed/plan.ts'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
@@ -121,7 +123,14 @@ const info = (options: { readonly id: string }) =>
   managed(({ kernel }) =>
     Effect.gen(function* () {
       const out = yield* Output
-      const detail = yield* kernel.invoke(pluginsInfo, { id: options.id })
+      const info = yield* kernel.invoke(pluginsInfo, { id: options.id })
+      // The CLI's clash policy, for this plugin's operations: which get no `mao` command (or alias), and why.
+      const operations = yield* exposedManifest.write(kernel).pipe(Effect.orElseSucceed(() => []))
+      const dropped = exposedPlan
+        .dropped({ operations })
+        .filter(each => info.exposes.includes(each.operation))
+        .map(each => `mao ${each.path} (${each.operation}${each.alias ? ', alias' : ''}) dropped: ${each.reason}; run it with ${each.fallback}`)
+      const detail = dropped.length === 0 ? info : { ...info, diagnostics: [...info.diagnostics, ...dropped] }
       yield* render(
         detail,
         Effect.gen(function* () {

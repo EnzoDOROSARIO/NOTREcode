@@ -28,7 +28,44 @@ const input = (overrides: Partial<TimelineInput>): TimelineInput => ({
   ...overrides,
 })
 
+const stamped = (seq: number, runId: string, step: number, text: string) =>
+  message(seq, agent, [
+    { _tag: 'Text', text },
+    { _tag: 'Extension', kind: 'agent.step', data: { runId, step, promptThrough: seq } },
+  ])
+
 describe('timeline', () => {
+  it('ends each finished agent turn with a footer row, not the one still running', () => {
+    const messages = [
+      message(1, me, [{ _tag: 'Text', text: 'One' }]),
+      stamped(2, 'r1', 1, 'First step'),
+      stamped(3, 'r1', 2, 'Second step'),
+      message(4, me, [{ _tag: 'Text', text: 'Two' }]),
+      stamped(5, 'r2', 1, 'Working'),
+    ]
+    const tags = (busy: boolean) =>
+      timelineItems(input({ messages, busy, live: { runId: busy ? 'r2' : '', step: 2, text: '', calls: [] } })).map(item =>
+        item._tag === 'TurnEnd' ? `end:${item.runId}` : item._tag,
+      )
+    assert.deepStrictEqual(tags(true), ['User', 'Prose', 'Prose', 'end:r1', 'User', 'Prose'])
+    assert.deepStrictEqual(tags(false), ['User', 'Prose', 'Prose', 'end:r1', 'User', 'Prose', 'end:r2'])
+  })
+
+  it('a human message inside a run (a steer, a request for changes) leaves that run one footer, after its last step', () => {
+    const messages = [
+      message(1, me, [{ _tag: 'Text', text: 'One' }]),
+      stamped(2, 'r1', 1, 'Before the steer'),
+      message(3, me, [{ _tag: 'Text', text: 'One more thing' }]),
+      stamped(4, 'r1', 2, 'After the steer'),
+    ]
+    const tags = (busy: boolean) =>
+      timelineItems(input({ messages, busy, live: { runId: busy ? 'r1' : '', step: 3, text: '', calls: [] } })).map(item =>
+        item._tag === 'TurnEnd' ? `end:${item.runId}` : item._tag,
+      )
+    assert.deepStrictEqual(tags(false), ['User', 'Prose', 'User', 'Prose', 'end:r1'], 'one footer, so one turn-footer slot')
+    assert.deepStrictEqual(tags(true), ['User', 'Prose', 'User', 'Prose'], 'no footer while the run goes on')
+  })
+
   it('draws the streamed step until its posted message arrives, then only the message', () => {
     const live = { runId: 'r1', step: 1, text: 'Hello', calls: [] }
     const asked = message(1, me, [{ _tag: 'Text', text: 'Say hi' }])
@@ -62,7 +99,7 @@ describe('timeline', () => {
       }),
     )
     assert.deepStrictEqual(
-      items.map(item => [item._tag, item._tag === 'Tool' ? item.status : item._tag === 'Notice' ? '' : (item.author ?? '')]),
+      items.map(item => [item._tag, item._tag === 'Tool' ? item.status : item._tag === 'Notice' || item._tag === 'TurnEnd' ? '' : (item.author ?? '')]),
       [
         ['User', 'alice'],
         ['Tool', 'done'],

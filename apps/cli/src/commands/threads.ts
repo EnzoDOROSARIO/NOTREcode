@@ -1,18 +1,5 @@
 import { capabilitiesList } from '@maocode/federation/contracts'
-import {
-  messagesList,
-  ThreadExport,
-  threadsArchive,
-  threadsCreate,
-  threadsExport,
-  threadsFork,
-  threadsGet,
-  threadsImport,
-  threadsList,
-  threadsRename,
-  threadsSearch,
-  threadsUnarchive,
-} from '@maocode/threads/contracts'
+import { messagesList, ThreadExport, threadsCreate, threadsGet, threadsImport } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Schema } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
@@ -29,30 +16,6 @@ export interface ThreadsListOptions {
 
 /** Thread commands need no capability: the core profile, plus plugin files when the installation has any. */
 const core = { capabilities: [] } as const
-
-const list = (options: ThreadsListOptions) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const page = yield* kernel
-          .invoke(threadsList, {
-            ...(options.limit === undefined ? {} : { limit: options.limit }),
-            ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
-            ...(options.all ? { includeArchived: true } : {}),
-          })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          page,
-          Effect.gen(function* () {
-            if (page.threads.length === 0) return yield* out.line('no threads yet; create one with `mao threads new "<title>"`.')
-            for (const thread of page.threads) yield* out.line(`${thread.id}\t${formats.isoTime(thread.updatedAt)}\t${thread.title}`)
-            if (page.next !== null) yield* out.status(`more threads: mao threads list --cursor ${page.next}`)
-          }),
-        )
-      }),
-    core,
-  )
 
 const create = (title: string) =>
   withCliRuntime(
@@ -121,36 +84,6 @@ const remoteList = () =>
     core,
   )
 
-const search = (options: { readonly query: string; readonly limit: number | undefined }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const found = yield* kernel
-          .invoke(threadsSearch, { query: options.query, ...(options.limit === undefined ? {} : { limit: options.limit }) })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          found,
-          found.hits.length === 0
-            ? out.line('no thread matched.')
-            : Effect.forEach(found.hits, hit => out.line(`${hit.thread.id}\t${hit.thread.title}\t${hit.matches} match(es)\t${hit.snippet}`), { discard: true }),
-        )
-      }),
-    core,
-  )
-
-/** The export document is JSON in every mode: it is the artifact (`mao threads export <id> > thread.json`). */
-const exportThread = (thread: string) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const document = yield* kernel.invokeEncoded(threadsExport.id, { threadId: thread }).pipe(Effect.mapError(cliErrors.renderWireError))
-        yield* out.line(yield* formats.prettyJson(document))
-      }),
-    core,
-  )
-
 /** Reads an export document from a file or stdin (`-`) and lets the contract decode it; the import is always a new thread. */
 const importThread = (source: string) =>
   withCliRuntime(
@@ -189,59 +122,5 @@ const importThread = (source: string) =>
     core,
   )
 
-const fork = (options: { readonly thread: string; readonly atSeq: number | undefined }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const forked = yield* kernel
-          .invoke(threadsFork, { threadId: options.thread, ...(options.atSeq === undefined ? {} : { atSeq: options.atSeq }) })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          forked,
-          Effect.gen(function* () {
-            yield* out.line(forked.id)
-            yield* out.line(forked.title)
-          }),
-        )
-      }),
-    core,
-  )
-
-const rename = (options: { readonly thread: string; readonly title: string }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const renamed = yield* kernel.invoke(threadsRename, { thread: options.thread, title: options.title }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(renamed, out.line(`${renamed.id}\t${renamed.title}`))
-      }),
-    core,
-  )
-
-/** Archiving hides a thread and makes it read-only; nothing is deleted, so `unarchive` is the whole reversal. */
-const archive = (thread: string) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const archived = yield* kernel.invoke(threadsArchive, { thread }).pipe(Effect.mapError(cliErrors.renderError))
-        const since = archived.archivedAt === null ? '' : ` since ${formats.isoTime(archived.archivedAt)}`
-        yield* render(archived, out.line(`archived ${archived.id}${since}\t${archived.title}`))
-      }),
-    core,
-  )
-
-const unarchive = (thread: string) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const restored = yield* kernel.invoke(threadsUnarchive, { thread }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(restored, out.line(`unarchived ${restored.id}\t${restored.title}`))
-      }),
-    core,
-  )
-
 /** The thread commands, grouped so the module has one export. */
-export const threads = { list, create, show, search, export: exportThread, import: importThread, fork, remoteList, rename, archive, unarchive }
+export const threads = { create, show, import: importThread, remoteList }

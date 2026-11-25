@@ -4,12 +4,14 @@ import { Command, type Update } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { classes, inlineError, phoneTargets, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { ButtonStyles } from '../ui/button.ts'
+import { scopedId } from '../id-scope.ts'
 
 const Wake = Schema.Struct({ id: Schema.String, summary: Schema.String })
 
@@ -91,9 +93,9 @@ const update = (model: Model, message: Message) =>
     Failed: ({ message: error }) => ({ model: { ...model, busy: false, error } }),
   })
 
-const IconStyle = Recipes.Button.style({ variant: 'icon', tone: 'neutral' })
-const OptionStyle = Recipes.Button.style({ variant: 'ghost', tone: 'neutral', size: 'sm' })
-const CancelStyle = Recipes.Button.style({ variant: 'ghost', tone: 'neutral', size: 'sm' })
+const IconStyle = ButtonStyles.icon
+const OptionStyle = ButtonStyles.ghostSm
+const CancelStyle = ButtonStyles.ghostSm
 
 const styles = {
   anchor: css.class({ position: 'relative', display: 'inline-flex' }),
@@ -163,14 +165,14 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
         style: OptionStyle,
         disabled: model.busy,
         onClick: Message.Chose({ choice }),
-        attributes: { button: [h.Id(id), h.Class(styles.option), h.Role('menuitem')] },
+        attributes: { button: [h.Id(scopedId(id)), h.Class(styles.option), h.Role('menuitem')] },
       },
       h,
     )
   const prTarget = model.pr.trim()
   const panel = h.div(
     [
-      h.Id('wake-menu'),
+      h.Id(scopedId('wake-menu')),
       h.Class(classes(styles.panel, phoneTargets)),
       h.Role('menu'),
       h.AriaLabel('Wake me when…'),
@@ -186,7 +188,7 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
         [
           h.input([
             h.Type('text'),
-            h.Id('wake-pr'),
+            h.Id(scopedId('wake-pr')),
             h.Class(styles.field),
             h.AriaLabel('Pull request, owner/repo#number'),
             h.Placeholder('owner/repo#12'),
@@ -199,7 +201,7 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
               style: OptionStyle,
               disabled: model.busy || !/^[\w.-]+\/[\w.-]+#\d+$/.test(prTarget),
               onClick: Message.Chose({ choice: { on: 'pr', target: prTarget, event: 'merged' } }),
-              attributes: { button: [h.Id('wake-pr-merged')] },
+              attributes: { button: [h.Id(scopedId('wake-pr-merged'))] },
             },
             h,
           ),
@@ -209,7 +211,7 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
         ? []
         : [
             h.ul(
-              [h.Id('wake-list'), h.Class(styles.wakes), h.AriaLabel('Scheduled wakes')],
+              [h.Id(scopedId('wake-list')), h.Class(styles.wakes), h.AriaLabel('Scheduled wakes')],
               model.wakes.map(wake =>
                 h.li(
                   [h.Class(styles.wake), h.DataAttribute('trigger', wake.id)],
@@ -231,7 +233,7 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
               ),
             ),
           ]),
-      ...(model.error === '' ? [] : [h.p([h.Id('wake-error'), h.Class(inlineError), h.Role('alert')], [model.error])]),
+      ...(model.error === '' ? [] : [h.p([h.Id(scopedId('wake-error')), h.Class(inlineError), h.Role('alert')], [model.error])]),
     ],
   )
   return h.div(
@@ -245,11 +247,11 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
           onClick: Message.Toggled({ threadId: inputs.threadId }),
           attributes: {
             button: [
-              h.Id('wake-button'),
+              h.Id(scopedId('wake-button')),
               h.Class(styles.button),
               h.AriaExpanded(model.open),
               h.AriaHasPopup('menu'),
-              h.AriaControls('wake-menu'),
+              h.AriaControls(scopedId('wake-menu')),
               h.DataAttribute('count', String(model.wakes.length)),
             ],
           },

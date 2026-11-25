@@ -1,6 +1,6 @@
 import { agentInterrupt, agentSteer, turnRunKind } from '@maocode/agent-loop/contracts'
 import type { KernelShape } from '@maocode/kernel'
-import { runsList } from '@maocode/runs'
+import { runsList } from '@maocode/runs/contracts'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsGet } from '@maocode/threads/contracts'
 import { Duration, Effect, Ref, Stream } from 'effect'
 import { cliErrors } from '../errors.ts'

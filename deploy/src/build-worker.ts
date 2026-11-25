@@ -46,7 +46,7 @@ const sizes = Effect.fn('worker sizes')(function* (file: string) {
  * Bundles the worker for workerd the way a deploy should: one ESM file, `cloudflare:` and `node:` left to the runtime.
  * `file` writes the bundle elsewhere (a test that must not race `dist/worker.js`); only the default path keeps a manifest.
  */
-export const buildWorker = Effect.fn('worker build')(function* (options: { readonly minify: boolean; readonly file?: string | undefined }) {
+const buildWorker = Effect.fn('worker build')(function* (options: { readonly minify: boolean; readonly file?: string | undefined }) {
   const fs = yield* FileSystem.FileSystem
   const defaults = yield* paths
   const file = options.file ?? defaults.bundle

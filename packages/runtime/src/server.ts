@@ -1,9 +1,10 @@
 import { Kernel, type KernelShape } from '@maocode/kernel'
 import { Authenticate, type Authenticated, makeNodeHttpServer, makeTransportApp, type RunningServer, Unauthenticated } from '@maocode/transport'
-import { Effect, Exit, Layer, Path, Redacted, Ref, Scope, Semaphore } from 'effect'
+import { Effect, Exit, Layer, Path, Redacted, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, type HttpServerResponse } from 'effect/http'
 import { invalidConfig, type MaocodeConfig } from './config.ts'
-import { exposureOf } from './exposure.ts'
+import { adminOperations, exposureOf, toolsExposure } from './exposure.ts'
+import { withLocalParticipant } from './participant.ts'
 import { Secrets } from './secrets.ts'
 
 /** A peer-facing HTTP app (federation) mounted beside the transport on the same server. */
@@ -69,8 +70,16 @@ const tokenTable = (config: MaocodeConfig) =>
 interface Live {
   tokens: ReadonlyMap<string, Authenticated>
   expose: ReadonlySet<string>
+  /** `server.expose` lists `@tools`: what `tools.list` offers is served too (admin operations still need `@admin`). */
+  tools: boolean
+  /** The operations `tools.list` answered in the current generation. */
+  exposedTools: ReadonlySet<string>
   routes: ReadonlyArray<MountedRoute>
 }
+
+const ToolIds = Schema.Struct({ tools: Schema.Array(Schema.Struct({ operation: Schema.String })) })
+
+const admin = new Set(adminOperations)
 
 /**
  * Binds the transport for the server profile; lives as long as the runtime's scope. One `HttpServer` carries the
@@ -79,17 +88,20 @@ interface Live {
 export const startServer = Effect.fn('runtime server start')(function* (options: StartServerOptions) {
   const runtimeScope = yield* Scope.Scope
   const services = yield* Effect.context<Path.Path | Secrets>()
-  const live: Live = { tokens: new Map(), expose: new Set(), routes: [] }
+  const live: Live = { tokens: new Map(), expose: new Set(), tools: false, exposedTools: new Set(), routes: [] }
   const authenticate = Layer.succeed(Authenticate, {
     authenticate: (token: string) => {
       const found = live.tokens.get(token)
       return found ? Effect.succeed(found) : Effect.fail(new Unauthenticated({ reason: 'unknown token; check the token the client connects with' }))
     },
   })
-  const transportApp = yield* makeTransportApp({ expose: operation => live.expose.has(operation.id), health: true }).pipe(
-    Effect.provideService(Kernel, options.kernel),
-    Effect.provide(authenticate),
-  )
+  const served = (id: string) => live.expose.has(id) || (live.tools && live.exposedTools.has(id) && !admin.has(id))
+  const transportApp = yield* makeTransportApp({
+    expose: operation => served(operation.id),
+    health: true,
+    maxFrameBytes: options.config.server.maxFrameBytes,
+    maxInFlight: options.config.server.maxInFlight,
+  }).pipe(Effect.provideService(Kernel, options.kernel), Effect.provide(authenticate))
   const app: MountedApp = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     const path = request.url.split('?')[0] ?? ''
@@ -131,12 +143,31 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       return {
         tokens,
         expose: new Set(exposureOf([...settings.config.server.expose, ...(settings.extraExpose ?? [])])),
+        tools: settings.config.server.expose.includes(toolsExposure),
         routes: [...(settings.mounts ?? []), ...mcp],
       }
     })
 
+  // `tools.list` per generation: a plugin that exposes an operation (or a reload that drops one) changes what `@tools` serves.
+  const refreshTools = options.kernel.invokeEncoded('tools.list', {}).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(ToolIds)),
+    Effect.map(list => new Set(list.tools.map(tool => tool.operation))),
+    withLocalParticipant({ participant: options.config.participant, project: null }),
+    Effect.tap(ids =>
+      Effect.sync(() => {
+        live.exposedTools = ids
+      }),
+    ),
+    Effect.catchCause(cause => Effect.logDebug('the server could not list the exposed tools; @tools serves none until the next generation', cause)),
+  )
+
   const first = yield* prepare(options)
   Object.assign(live, first)
+  if (first.tools) yield* refreshTools
+  yield* Effect.forkIn(
+    Stream.runForEach(options.kernel.generations, () => (live.tools ? refreshTools : Effect.void)),
+    runtimeScope,
+  )
   const current = yield* Ref.make(yield* bind(options.config))
   yield* Effect.addFinalizer(() => Effect.flatMap(Ref.get(current), each => Scope.close(each.scope, Exit.void)))
   const lock = yield* Semaphore.make(1)

@@ -1,0 +1,3 @@
+$ mao threads search zzzunmatched
+no thread matched.
+

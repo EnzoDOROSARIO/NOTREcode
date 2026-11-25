@@ -1,22 +1,39 @@
 import { contribute, type Contribution, type Kernel } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
-import { RunBodyFailed, runsBody, runsKinds } from './contracts.ts'
+import { type JournaledStep, RunBodyFailed, runsBody, runsForkInput, runsKinds } from './contracts.ts'
 import { describe, isRunControl } from './run-control.ts'
 import { CurrentRunScope, RunScope } from './run-scope.ts'
 
 /**
  * Registers a run kind: `runs.start { kind }` runs `run` as a durable body. Put the result in a plugin's setup. The body
- * may use `activity` and `awaitApproval`; any other failure fails the run with its message, and `runs.retry` replays it.
+ * may use `activity`, `awaitApproval`, `awaitTimer`, `awaitEvent` and `runChild`; any other failure fails the run with its message, and `runs.retry` replays it.
  */
 export const runKind = <I, O, E>(definition: {
   readonly kind: string
   readonly description: string
   readonly input: Schema.Codec<I, unknown>
   readonly output: Schema.Codec<O, unknown>
+  /**
+   * The states that start the saga on their own when a committed activity declared `compensate` (default both).
+   * `['cancelled']` keeps a failed run retryable; `[]` leaves every saga to an explicit `runs.compensate`.
+   */
+  readonly compensateOn?: ReadonlyArray<'failed' | 'cancelled'>
   readonly run: (input: I) => Effect.Effect<O, E, RunScope | Kernel>
+  /**
+   * `runs.fork`: the input of a "what if" branch that keeps `kept` (the first steps of `journal`) and runs the rest
+   * live. Without it a fork reuses the input and thread. An agent turn forks its thread here, so the branch never
+   * posts into the original one.
+   */
+  readonly fork?: (context: {
+    readonly input: I
+    readonly threadId: string | null
+    readonly kept: ReadonlyArray<JournaledStep>
+    readonly journal: ReadonlyArray<JournaledStep>
+  }) => Effect.Effect<{ readonly input: I; readonly threadId: string | null }, unknown, Kernel>
 }): ReadonlyArray<Contribution> => {
   const decodeInput = Schema.decodeUnknownEffect(Schema.toCodecJson(definition.input))
   const encodeOutput = Schema.encodeUnknownEffect(Schema.toCodecJson(definition.output))
+  const encodeInput = Schema.encodeUnknownEffect(Schema.toCodecJson(definition.input))
   const toJson = Schema.decodeUnknownEffect(Schema.Json)
   return [
     contribute(runsBody).impl({
@@ -39,9 +56,33 @@ export const runKind = <I, O, E>(definition: {
           )
         }).pipe(Effect.catchDefect(defect => Effect.fail(new RunBodyFailed({ message: `defect: ${describe(defect)}` })))),
     }),
+    ...(definition.fork === undefined
+      ? []
+      : [
+          contribute(runsForkInput).impl({
+            name: definition.kind,
+            match: { keys: [definition.kind] },
+            run: request =>
+              Effect.gen(function* () {
+                const input = yield* decodeInput(request.input)
+                const forked = yield* (
+                  definition.fork?.({ input, threadId: request.threadId, kept: request.kept, journal: request.journal }) ??
+                  Effect.succeed({ input, threadId: request.threadId })
+                )
+                const encoded = yield* Effect.flatMap(encodeInput(forked.input), toJson)
+                return { input: encoded, threadId: forked.threadId }
+              }).pipe(Effect.mapError(error => new RunBodyFailed({ message: `${definition.kind} could not fork: ${describe(error)}` }))),
+          }),
+        ]),
     contribute(runsKinds).finalize({
       name: definition.kind,
-      map: kinds => Effect.succeed([...kinds, { kind: definition.kind, description: definition.description }]),
+      map: kinds =>
+        Effect.succeed([
+          ...kinds,
+          definition.compensateOn === undefined
+            ? { kind: definition.kind, description: definition.description }
+            : { kind: definition.kind, description: definition.description, compensateOn: [...definition.compensateOn] },
+        ]),
     }),
   ]
 }

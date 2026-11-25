@@ -4,7 +4,7 @@ import { decisionsRecent } from '@maocode/observability'
 import { runsKinds, runsStart } from '@maocode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Ref } from 'effect'
-import { clientOperations, local, operationsExplain, type ProfileOptions, Runtime, runtimeInfo } from '../src/index.ts'
+import { clientOperations, local, operationsContracts, operationsExplain, type ProfileOptions, Runtime, runtimeInfo } from '../src/index.ts'
 import { environment, fixtureStep, platform, scratch, shoutPlugin } from './harness.ts'
 
 /** One process lifetime on `home`, as an entry point runs it: `use` runs inside the runtime layer, closed when it ends. */
@@ -53,7 +53,33 @@ describe('local profile', () => {
           assert.deepStrictEqual(info.plugins, {
             load: 'off',
             sources: [],
-            builtin: ['threads', 'runs', 'inbox', 'mcp', 'usage', 'decisions', 'plugin-manager', 'triggers', 'delegation', 'reviews', 'skills'],
+            builtin: [
+              'threads',
+              'runs',
+              'inbox',
+              'mcp',
+              'usage',
+              'decisions',
+              'health',
+              'triggers',
+              'delegation',
+              'goals',
+              'handoff',
+              'reviews',
+              'agent-mail',
+              'skills',
+              'web-tools',
+              'artifacts',
+              'backup',
+              'presence',
+              'docklayout',
+              'webmcp',
+              'web',
+              'compositions',
+              'agent-plan',
+              'self-improve',
+              'agent-presets',
+            ],
           })
           assert.isNumber(info.bootMillis)
 
@@ -211,5 +237,37 @@ export default definePlugin({ id: 'hello', version: '1.0.0', operations: [hello]
         }),
       })
     }).pipe(Effect.provide(platform)),
+  )
+
+  it.live(
+    'operations.contracts serves the JSON Schema contracts of live operations, fingerprinted, to encoded clients',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off', plugins: [shoutPlugin(noHold)] },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const all = yield* kernel.invoke(operationsContracts, {})
+            const ids = all.operations.map(contract => contract.id)
+            assert.includeMembers(ids, ['fixture.step', 'threads.list', 'operations.contracts'])
+            assert.deepStrictEqual(
+              ids,
+              [...ids].sort((left, right) => left.localeCompare(right)),
+            )
+            const encoded = yield* kernel.invokeEncoded('operations.contracts', { ids: ['fixture.step'] })
+            const step = all.operations.find(contract => contract.id === 'fixture.step')
+            assert.deepStrictEqual(encoded, { manifestVersion: 1, encoding: 'effect-canonical-json', operations: [step] })
+            assert.match(step?.fingerprint ?? '', /^[0-9a-f]{16}$/u)
+            assert.strictEqual(step?.input.$schema, 'https://json-schema.org/draft/2020-12/schema')
+            const unknown = yield* Effect.flip(kernel.invokeEncoded('operations.contracts', { ids: ['nope.nothing'] }))
+            assert.strictEqual(unknown._tag, 'ResolutionError')
+            assert.include(clientOperations, 'operations.contracts')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the full local runtime and exports the JSON Schema of every live operation: ~0.4 s idle, over 2 s at load 30.
+    10_000,
   )
 })

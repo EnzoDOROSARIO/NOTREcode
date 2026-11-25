@@ -1,0 +1,123 @@
+import type { ToolDescriptor } from '@maocode/mcp/contracts'
+import type { Thread } from '@maocode/threads/contracts'
+import { fuzzyRank, rankByLabel } from './fuzzy.ts'
+import type { Model } from './model.ts'
+
+/** What a palette row does: a TUI action, opening a thread, or invoking an exposed operation. */
+export type PaletteAction =
+  | { readonly _tag: 'NewThread' }
+  | { readonly _tag: 'Picker' }
+  | { readonly _tag: 'ToggleSidebar' }
+  | { readonly _tag: 'Search' }
+  | { readonly _tag: 'Inbox' }
+  | { readonly _tag: 'Approve' }
+  | { readonly _tag: 'Reject' }
+  | { readonly _tag: 'Interrupt' }
+  | { readonly _tag: 'SteerNow' }
+  | { readonly _tag: 'Branches'; readonly tool: ToolDescriptor; readonly thread: string }
+  | { readonly _tag: 'Help' }
+  | { readonly _tag: 'Quit' }
+  | { readonly _tag: 'OpenThread'; readonly id: string }
+  | { readonly _tag: 'Operation'; readonly tool: ToolDescriptor }
+
+export interface Row<Action> {
+  readonly key: string
+  readonly label: string
+  /** The key binding or the operation's first sentence, drawn dimmed on the right. */
+  readonly detail: string
+  readonly action: Action
+}
+
+const firstSentence = (text: string) => (/^.*?[.!?](\s|$)/u.exec(text)?.[0] ?? text).trim()
+
+/**
+ * The palette: actions that apply now (approve only with a parked approval, interrupt only with a running turn), then
+ * every operation the connection exposes (`tools.list`), then threads when there is a query. Fuzzy-ranked by query.
+ */
+const paletteRows = (model: Model, query: string): ReadonlyArray<Row<PaletteAction>> => {
+  const actions: Array<Row<PaletteAction>> = [
+    { key: 'new', label: 'New thread', detail: 'ctrl+n', action: { _tag: 'NewThread' } },
+    { key: 'picker', label: 'Choose agent or model', detail: 'ctrl+o', action: { _tag: 'Picker' } },
+    { key: 'search', label: 'Search threads', detail: 'ctrl+f', action: { _tag: 'Search' } },
+    { key: 'sidebar', label: 'Toggle sidebar', detail: 'ctrl+b', action: { _tag: 'ToggleSidebar' } },
+  ]
+  if (!model.unavailable.includes('inbox')) actions.push({ key: 'inbox', label: 'Open inbox', detail: 'ctrl+t', action: { _tag: 'Inbox' } })
+  if (model.pending !== null) {
+    actions.push({ key: 'approve', label: 'Approve pending call', detail: 'a', action: { _tag: 'Approve' } })
+    actions.push({ key: 'reject', label: 'Reject pending call', detail: 'r', action: { _tag: 'Reject' } })
+  }
+  if (model.run !== null) {
+    actions.push({ key: 'interrupt', label: 'Interrupt run', detail: 'ctrl+c', action: { _tag: 'Interrupt' } })
+    if (model.composer.text.trim() !== '') actions.push({ key: 'steer-now', label: 'Steer now', detail: 'meta+enter', action: { _tag: 'SteerNow' } })
+  }
+  const tree = model.tools?.find(tool => tool.operation === 'threads.tree')
+  if (tree !== undefined && model.selected !== null)
+    actions.push({
+      key: 'branches',
+      label: 'Branches of this thread',
+      detail: 'threads.tree',
+      action: { _tag: 'Branches', tool: tree, thread: model.selected },
+    })
+  actions.push({ key: 'help', label: 'Keys', detail: 'f1', action: { _tag: 'Help' } })
+  actions.push({ key: 'quit', label: 'Quit', detail: 'ctrl+q', action: { _tag: 'Quit' } })
+
+  const operations: ReadonlyArray<Row<PaletteAction>> = (model.tools ?? []).map(tool => ({
+    key: `op:${tool.operation}`,
+    label: tool.operation,
+    detail: firstSentence(tool.description),
+    action: { _tag: 'Operation', tool },
+  }))
+  const threads: ReadonlyArray<Row<PaletteAction>> =
+    query.trim() === ''
+      ? []
+      : model.threads.map((thread: Thread) => ({
+          key: `thread:${thread.id}`,
+          label: thread.title,
+          detail: 'thread',
+          action: { _tag: 'OpenThread', id: thread.id },
+        }))
+  return rankByLabel(
+    [...actions, ...operations, ...threads],
+    query,
+    row => row.label,
+    row => `${row.label} ${row.detail}`,
+  )
+}
+
+export type PickerAction = { readonly _tag: 'Agent'; readonly id: string } | { readonly _tag: 'Model'; readonly id: string } | { readonly _tag: 'Defaults' }
+
+/** The picker: the configured agents, then the models (callable ones first), then a row that clears both choices. */
+const pickerRows = (model: Model, query: string): ReadonlyArray<Row<PickerAction>> => {
+  const agents: ReadonlyArray<Row<PickerAction>> = model.agents.map(agent => ({
+    key: `agent:${agent.id}`,
+    label: `agent ${agent.id}`,
+    detail: `${agent.isDefault ? 'default · ' : ''}${agent.model ?? 'default model'}`,
+    action: { _tag: 'Agent', id: agent.id },
+  }))
+  const models: ReadonlyArray<Row<PickerAction>> = [...model.models]
+    .sort((left, right) => Number(right.available) - Number(left.available))
+    .map(info => ({
+      key: `model:${info.id}`,
+      label: `model ${info.id}`,
+      detail: info.available ? info.provider : `${info.provider} · no account`,
+      action: { _tag: 'Model', id: info.id },
+    }))
+  const reset: Row<PickerAction> = { key: 'defaults', label: 'Use the defaults', detail: 'configured agent and model', action: { _tag: 'Defaults' } }
+  return fuzzyRank([...agents, ...models, reset], query, row => `${row.label} ${row.detail}`)
+}
+
+/** The sidebar list: every thread, or, while searching, fuzzy title matches followed by full-text hits not already listed. */
+const sidebarThreads = (model: Model): ReadonlyArray<Thread> => {
+  const query = model.sidebar.query.text
+  if (!model.sidebar.searching || query.trim() === '') return model.threads
+  const byTitle = fuzzyRank(model.threads, query, thread => thread.title)
+  const listed = new Set(byTitle.map(thread => thread.id))
+  return [...byTitle, ...model.sidebar.hits.map(hit => hit.thread).filter(thread => !listed.has(thread.id))]
+}
+
+/** The rows of the palette, the picker and the sidebar. */
+export class Lists {
+  static readonly palette = paletteRows
+  static readonly picker = pickerRows
+  static readonly sidebarThreads = sidebarThreads
+}

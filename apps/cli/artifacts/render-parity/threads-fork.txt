@@ -1,0 +1,4 @@
+$ mao threads fork <id>
+<id>
+renamed parity thread (fork)
+

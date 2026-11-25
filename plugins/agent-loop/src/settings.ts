@@ -1,5 +1,7 @@
 import { Effect } from 'effect'
-import { type AgentApprovalMode, type AgentLoopSettings, AgentModelMissing, AgentNotFound, type CompactionSettings, type DeferredMode } from './contracts.ts'
+import { type AgentApprovalMode, type AgentMode, AgentModelMissing, AgentNotFound } from './contracts.ts'
+import type { PresetToolPolicy } from './seams.ts'
+import type { AgentLoopSettings, CompactionSettings, DeferredMode, EditFormat } from './settings-contracts.ts'
 
 export const defaultAgentId = 'default'
 
@@ -29,13 +31,16 @@ export const optionalDefaultTools = [
   'agent.delegate',
   'agent.children',
   'wake.me',
+  // Messages between agents (`@maocode/agent-mail`): send one, answer one (`replyTo`), read your mailbox.
+  'agents.send',
+  'agents.read',
 ] as const
 
 /**
  * The default agent's catalog: what plugins expose and every MCP server's tools, deferred behind `tools_search` once it
  * is large. Managing MCP servers spawns processes, and `tools.list` returns every schema at once, so both stay out.
  */
-export const defaultDeferredTools = ['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list']
+export const defaultDeferredTools = ['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list', '!tools.call', '!tools.surface']
 
 export interface ResolvedDeferral {
   readonly mode: DeferredMode
@@ -69,7 +74,31 @@ export interface ResolvedAgent {
   /** The agent was configured without `tools`, so the default allowlist (plus what a plugin loaded) applies. */
   readonly usesDefaultTools: boolean
   readonly deferral: ResolvedDeferral
+  /** The agent's own edit format; `undefined` follows `editFormats` by model. */
+  readonly editFormat: EditFormat | undefined
+  /** The thread's preset (`agentPresets.resolve`): its id and the tool policy that narrows the agent's tools. */
+  readonly preset?: { readonly id: string; readonly tools: PresetToolPolicy }
 }
+
+export interface ResolvedPromptCache {
+  readonly enabled: boolean
+  readonly ttl: '5m' | '1h' | undefined
+}
+
+/** The edit tool each format drops: a patch model never sees `fs.edit`, an edit model never sees `fs.applyPatch`. */
+const droppedByFormat: Record<EditFormat, ReadonlyArray<string>> = { patch: ['fs.edit'], edit: ['fs.applyPatch'], both: [] }
+
+/** opencode and Codex give GPT models `apply_patch` only: it is the format they are trained on. */
+export const defaultEditFormats: Readonly<Record<string, EditFormat>> = { 'openai/*': 'patch' }
+
+const globMatches = (pattern: string, value: string) =>
+  new RegExp(
+    `^${pattern
+      .split('*')
+      .map(piece => piece.replaceAll(/[.+?^${}()|[\]\\]/g, '\\$&'))
+      .join('.*')}$`,
+    'u',
+  ).test(value)
 
 export interface ResolvedCompaction {
   readonly enabled: boolean
@@ -89,7 +118,7 @@ const compactionOf = (compactionSettings: CompactionSettings = {}): ResolvedComp
     enabled: compactionSettings.enabled ?? true,
     threshold: compactionSettings.threshold ?? 0.8,
     keepRecentTurns: compactionSettings.keepRecentTurns ?? 2,
-    pruneMinChars: compactionSettings.pruneMinChars ?? 2_000,
+    pruneMinChars: compactionSettings.pruneMinChars ?? 8_192,
     model: compactionSettings.model,
     windowOf: model => compactionSettings.contextWindows?.[model] ?? contextWindow,
   }
@@ -117,6 +146,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
       maxTools: definition.deferThreshold?.tools ?? 8,
       maxTokens: definition.deferThreshold?.tokens ?? 2_000,
     },
+    editFormat: definition.editFormat,
   }))
   const byId = new Map(agents.map(agent => [agent.id, agent]))
   const compaction = compactionOf(settings.compaction)
@@ -150,7 +180,16 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     interruptible: (operation: { readonly id: string; readonly kind: string }) => operation.kind === 'query' || interruptibleTools.has(operation.id),
   }
 
-  return { agents, agent, modelFor, compaction, compactionOf, memory, steering }
+  const mode: AgentMode = settings.mode ?? 'build'
+  const editFormats = Object.entries(settings.editFormats ?? defaultEditFormats)
+  const editFormatFor = (agent: ResolvedAgent, model: string): EditFormat =>
+    agent.editFormat ?? editFormats.find(([pattern]) => globMatches(pattern, model))?.[1] ?? 'both'
+  /** Operation ids the model's edit format leaves out of the agent's tools. */
+  const droppedTools = (agent: ResolvedAgent, model: string) => droppedByFormat[editFormatFor(agent, model)]
+  const promptCache: ResolvedPromptCache = { enabled: settings.promptCache?.enabled ?? true, ttl: settings.promptCache?.ttl }
+
+  const maxStopContinues = settings.maxStopContinues ?? 3
+  return { agents, agent, modelFor, compaction, compactionOf, memory, steering, mode, editFormatFor, droppedTools, promptCache, maxStopContinues }
 }
 
 export type Settings = ReturnType<typeof resolveSettings>

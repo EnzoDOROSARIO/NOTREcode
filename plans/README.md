@@ -1,6 +1,6 @@
 # maocode plans
 
-Working source of truth for architecture exploration. Product intent, requirements, accepted directions, constraints and acceptance scenarios — **not** an implementation design. No package layout is committed until the architecture is reviewed.
+Working source of truth for architecture exploration. Product intent, requirements, accepted directions, constraints and acceptance scenarios — **not** an implementation design. The package layout is the one in the repository (`packages/`, `plugins/`, `apps/`, `deploy/`, `acceptance/`), reviewed in [16-stack-review.md](16-stack-review.md) and [18-kernel-scope.md](18-kernel-scope.md).
 
 ## Status legend
 
@@ -29,6 +29,25 @@ An assistant recommendation is not a decision until the user accepts it. Do not 
 9. [08-security.md](08-security.md) — deferred; the floor the design must keep possible.
 10. [09-decisions.md](09-decisions.md) — decision register, rejected and superseded positions, open questions.
 11. [10-acceptance-validation.md](10-acceptance-validation.md) — acceptance scenarios and validation spikes.
+12. [11-feature-gap.md](11-feature-gap.md) — ranked gaps against orca, opencode, Codex, Claude Code and pi (all `CANDIDATE`).
+13. [12-build.md](12-build.md) — build order, milestones and the "Resume here" state.
+14. [13-cli.md](13-cli.md) — CLI design survey and command surface.
+15. [14-gap-audit.md](14-gap-audit.md) — requirements vs code, principle gaps, waves and the VISION intent-check recommendations.
+16. [15-inspiration.md](15-inspiration.md) — ideas from other projects: adopt / adapt / reject.
+17. [16-stack-review.md](16-stack-review.md) — dependency and stack review, verdicts and exit criteria.
+18. [17-verification-debt.md](17-verification-debt.md) — every claim no test proves, with its test, periodic check or manual command.
+19. [18-kernel-scope.md](18-kernel-scope.md) — what the kernel may and may not know, and the prioritized scope changes.
+20. [19-docs-site.md](19-docs-site.md) — `CANDIDATE`: migrate the docs site to Astro Starlight (search, versions, preview deploys), keeping the generated reference as the source of truth.
+21. [20-build.md](20-build.md) — build step: sources vs rolldown bundles vs per-package builds and turbo, measured; what ships bundled.
+22. [21-dogfood.md](21-dogfood.md) — dogfooding (X-1): the daily flow run on maocode itself, every friction ranked, fixed or assigned.
+23. [22-dsh-ports.md](22-dsh-ports.md) — native ports of the DSH plugins: every dshfiles package ranked by value × cost (ported, port next, covered, compat, drop).
+24. [24-user-preferences.md](24-user-preferences.md) — the user's own software preferences (DSH web profile, Zed/Ghostty configuration, agent instructions), each with its evidence and verdict: default, alex profile, web-shell/TUI handoff, VISION or skip.
+25. [25-dshfiles-dx-review.md](25-dshfiles-dx-review.md) — dshfiles' developer experience (lint ratchet, skills index, scripts, CI, hooks, test harness) against maocode's: adopt / adapt / reject per item, what landed.
+26. [26-tool-context.md](26-tool-context.md) — what each channel (agent loop, MCP, WebMCP, code mode) puts in a model's context, measured; the progressive surface (core + tools.search/describe/call) that keeps every tool reachable.
+27. [27-unused-code-gate.md](27-unused-code-gate.md) — the knip unused-code gate (X-12): the cleanup not yet applied.
+28. [28-goals-queue-todos.md](28-goals-queue-todos.md) — goals, the composer queue and todos follow dshfiles/t3code: queued messages with an intent, a plan card, goal rounds.
+29. [upstream-issues.md](upstream-issues.md) — upstream bugs, how maocode copes with each, and the draft issue to file.
+30. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
 
 ## Sources
 

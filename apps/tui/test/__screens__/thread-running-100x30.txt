@@ -1,0 +1,30 @@
+┌─ threads 4 ──────────┐┌─ Fix the flaky watcher test ────────────────────────────────── ↑ 6 ──────┐
+│/ search              ││  ▾ shell.run command=pnpm exec vitest run watcher --run                ✓ │
+│● Fix the flaky watch…││    input                                                                 │
+│  Port the inbox to t…││    {                                                                     │
+│  Budget alerts for n…││      "command": "pnpm exec vitest run watcher --run"                     │
+│  Why is startup slow…││    }                                                                     │
+│                      ││    output                                                                │
+│                      ││    {                                                                     │
+│                      ││      "exitCode": 1,                                                      │
+│                      ││      "stdout": "1 failed | 12 passed"                                    │
+│                      ││    }                                                                     │
+│                      ││  The watcher races its first event with the ready line. Fix:             │
+│                      ││                                                                          │
+│                      ││   ts                                                                     │
+│                      ││   yield* Deferred.await(ready) // wait for the child's ready line        │
+│                      ││   const event = yield* Queue.take(events)                                │
+│                      ││                                                                          │
+│                      ││  1. wait on the signal, not a sleep                                      │
+│                      ││  2. keep the 2 s default timeout                                         │
+│                      ││                                                                          │
+│                      ││ you · steer next-step · queued                                           │
+│                      ││  Also keep the 2 s timeout.                                              │
+│                      ││                                                                          │
+│                      ││ agent                                                                    │
+│                      ││  Applying the fix to watcher.test.ts▍                                    │
+│                      │└──────────────────────────────────────────────────────────────────────────┘
+│                      │┌─ steer · enter next step · meta+enter now ───────────────────────────────┐
+│                      ││ and run the suite three times                                            │
+└──────────────────────┘└──────────────────────────────────────────────────────────────────────────┘
+ local  ▶ step 3  default  budget 42%  ✉ 3 !1  ctrl+k palette · ctrl+o model · ctrl+n new · tab foc…

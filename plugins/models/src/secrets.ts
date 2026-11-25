@@ -1,41 +1,40 @@
-import { Config, Context, Effect, Layer, Redacted, Schema } from 'effect'
+import { SecretNotFound, Secrets, type SecretsShape } from '@maocode/runtime-contracts/secrets'
+import { Config, Effect, Layer, Redacted } from 'effect'
+
+/** The credential contract lives in the runtime; one `Secrets` layer serves models, transport tokens and the tools. */
+export { Secrets, type SecretsShape }
+
+/**
+ * The models package used to own this error. It is the runtime's `SecretNotFound` now: callers keep their imports.
+ */
+export { SecretNotFound as SecretMissing }
 
 const prefix = 'secret:'
-
-// audit-justified error-hint: `message` says what to set so the reference resolves
-export class SecretMissing extends Schema.TaggedError<SecretMissing>()('SecretMissing', {
-  reference: Schema.String,
-  /** What to set so the reference resolves. Never contains a secret value. */
-  message: Schema.String,
-}) {}
-
-export interface SecretsShape {
-  /** Resolves a `secret:ALIAS` reference. Values stay `Redacted` so logs, spans and errors print `<redacted>`. */
-  readonly resolve: (reference: string) => Effect.Effect<Redacted.Redacted<string>, SecretMissing>
-}
-
-/** Credential lookup. The entry point provides one implementation; plugins only ever hold references. */
-export class Secrets extends Context.Service<Secrets, SecretsShape>()('maocode/Secrets') {}
 
 const aliasOf = (reference: string): string | undefined =>
   reference.startsWith(prefix) && reference.length > prefix.length ? reference.slice(prefix.length) : undefined
 
 /**
  * `secret:ALIAS` reads the `ALIAS` variable from the current `ConfigProvider` (the process environment by default), so the
- * same code reads `.env` files or a test provider when the entry point installs one.
+ * same code reads `.env` files or a test provider when the entry point installs one. A runtime installation resolves
+ * `MAOCODE_SECRET_<ALIAS>` instead; use that layer in a running installation, this one in a test or a script.
  */
 export const envSecrets: Layer.Layer<Secrets> = Layer.succeed(Secrets, {
   resolve: reference => {
     const alias = aliasOf(reference)
     if (alias === undefined)
       // The value may be a key pasted where a reference belongs: never echo it.
-      return Effect.fail(new SecretMissing({ reference: '<not a reference>', message: 'expected a secret reference; write it as secret:ENV_VAR_NAME' }))
+      return Effect.fail(
+        new SecretNotFound({ ref: '<not a reference>', variable: '', message: 'expected a secret reference; write it as secret:ENV_VAR_NAME' }),
+      )
     return Config.Redacted(alias).pipe(
       Effect.filterOrFail(
         value => Redacted.value(value).length > 0,
-        () => new SecretMissing({ reference, message: `${alias} is empty; set it in the environment` }),
+        () => new SecretNotFound({ ref: reference, variable: alias, message: `${alias} is empty; set it in the environment` }),
       ),
-      Effect.catchTag('ConfigError', () => Effect.fail(new SecretMissing({ reference, message: `${alias} is not set; export ${alias}=… before starting` }))),
+      Effect.catchTag('ConfigError', () =>
+        Effect.fail(new SecretNotFound({ ref: reference, variable: alias, message: `${alias} is not set; export ${alias}=… before starting` })),
+      ),
     )
   },
 })

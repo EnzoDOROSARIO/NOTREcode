@@ -61,11 +61,11 @@ const nextHeaderStart = (buffer: Uint8Array, from: number): number => {
   return -1
 }
 
-export const Position = Schema.Struct({ line: Schema.Int, character: Schema.Int })
-export type Position = typeof Position.Type
+const Position = Schema.Struct({ line: Schema.Int, character: Schema.Int })
+type Position = typeof Position.Type
 
-export const Range = Schema.Struct({ start: Position, end: Position })
-export type Range = typeof Range.Type
+const Range = Schema.Struct({ start: Position, end: Position })
+type Range = typeof Range.Type
 
 export const RpcMessage = Schema.Struct({
   id: Schema.optionalKey(Schema.Union([Schema.Int, Schema.String])),
@@ -109,7 +109,7 @@ export const DocumentDiagnosticReport = Schema.Struct({
 })
 export type DocumentDiagnosticReport = typeof DocumentDiagnosticReport.Type
 
-export const severityNames = ['error', 'warning', 'info', 'hint'] as const
+const severityNames = ['error', 'warning', 'info', 'hint'] as const
 export type SeverityName = (typeof severityNames)[number]
 
 /** LSP `DiagnosticSeverity` is 1..4; a missing severity means error, as in the reference client. */

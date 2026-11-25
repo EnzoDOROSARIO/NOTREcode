@@ -12,11 +12,16 @@ const apiTool = toolNameOf(codeApi.id)
 /** Marks a system prompt that already carries the API, so a fallback re-entering `models.invoke` does not add it twice. */
 const marker = '# Code mode'
 
-export const codemodePrompt = (declarations: string) =>
+/** Said when the agent defers tools: the declarations are its core, `api.tools.search` finds the rest. */
+const deferredNote =
+  'Tools not declared here are found with `api.tools.search({ query })`; call a match as `api.<namespace>.<name>(input)` by its id (`backlog.list` → `api.backlog.list`), and read its input schema first with `api.tools.describe({ operations: [id] })`.'
+
+export const codemodePrompt = (declarations: string, options: { readonly deferred?: boolean } = {}) =>
   [
     marker,
     '',
     `Work through \`${runTool}\`: write the body of an async TypeScript function that calls \`api.<namespace>.<name>(input)\` as declared below. One program can make many calls: loop, branch, run independent calls with \`Promise.all\`, and filter or aggregate in code so only what you need comes back. \`return\` the result (JSON); \`console.log\` output comes back too, bounded. A failed call throws \`OperationError\` (\`tag\`, \`operationId\`, \`data\` with the hint); catch it to carry on. The program runs in a sandbox: no imports, timers, files, network or processes except through \`api\`. Every call keeps your permissions; a call that needs approval pauses the program until the user answers, and calls that already completed are not repeated when it resumes.`,
+    ...(options.deferred === true ? ['', deferredNote] : []),
     '',
     '```ts',
     declarations.trimEnd(),
@@ -74,7 +79,9 @@ export const toolModeContribution = (settings: {
       const names = new Set(others.map(tool => tool.name))
       const operations = (yield* kernel.operations).filter(operation => names.has(toolNameOf(operation.id)))
       const api = declarations((yield* kernel.generation).id, operations)
-      const system = [request.system, codemodePrompt(api.text)].filter(part => part !== undefined && part.length > 0).join('\n\n---\n\n')
+      const system = [request.system, codemodePrompt(api.text, { deferred: names.has(toolNameOf('tools.search')) })]
+        .filter(part => part !== undefined && part.length > 0)
+        .join('\n\n---\n\n')
       const offered: ReadonlyArray<ToolSpec> = mode === 'codemode' ? [run] : [...others, run]
       return { ...request, system, tools: offered }
     })

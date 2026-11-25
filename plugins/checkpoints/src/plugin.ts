@@ -8,9 +8,10 @@ import { SqlClient } from 'effect/sql'
 import { type BlobLimits, defaultLimits, defaultIgnores } from './blobs.ts'
 import { type Recorder, makeRecorder } from './capture.ts'
 import { checkpointsCreate, checkpointsDiff, checkpointsList, checkpointsRewind, checkpointOperations } from './contracts.ts'
+import { makeGit } from './git.ts'
 import { makeJj } from './jj.ts'
 import { type Rewinder, makeRewinder } from './rewind.ts'
-import { makeStore, migrations } from './store.ts'
+import { defaultMaxPerThread, makeStore, migrations } from './store.ts'
 
 export interface CheckpointsOptions {
   /**
@@ -27,8 +28,16 @@ export interface CheckpointsOptions {
     readonly maxTotalBytes?: number
     readonly ignore?: ReadonlyArray<string>
   }
+  /** Checkpoints kept per thread (default 100): a new one past the cap drops the oldest and the blobs only it used. */
+  readonly retention?: { readonly maxPerThread?: number | undefined }
   /** The `jj` executable and environment; defaults to `jj` on `PATH` with the host environment. */
   readonly jj?: {
+    readonly command?: string
+    readonly environment?: Readonly<Record<string, string | undefined>>
+    readonly timeoutMs?: number
+  }
+  /** The `git` executable and environment, for a workspace that spans repositories or is a plain git worktree. */
+  readonly git?: {
     readonly command?: string
     readonly environment?: Readonly<Record<string, string | undefined>>
     readonly timeoutMs?: number
@@ -60,12 +69,17 @@ const buildServices = (options: CheckpointsOptions) =>
       environment: options.jj?.environment ?? {},
       timeoutMs: options.jj?.timeoutMs ?? 60_000,
     })
-    const store = makeStore(sql)
+    const git = yield* makeGit({
+      command: options.git?.command ?? 'git',
+      environment: options.git?.environment ?? {},
+      timeoutMs: options.git?.timeoutMs ?? 60_000,
+    })
+    const store = makeStore(sql, { maxPerThread: options.retention?.maxPerThread ?? defaultMaxPerThread })
     const blobs = { fs, path, digest, limits: limitsOf(options.blobs) }
     return {
       store,
-      recorder: makeRecorder({ store, jj, blobs }),
-      rewinder: makeRewinder({ store, jj, blobs, forkOperationId: options.forkOperationId ?? 'threads.fork' }),
+      recorder: makeRecorder({ store, jj, git, blobs }),
+      rewinder: makeRewinder({ store, jj, git, blobs, forkOperationId: options.forkOperationId ?? 'threads.fork' }),
     }
   })
 
@@ -89,7 +103,6 @@ const operationsOf = (services: { readonly recorder: Recorder; readonly rewinder
         checkpointId: input.checkpointId,
         files: input.files ?? false,
         conversation: input.conversation ?? false,
-        confirm: input.confirm,
       }),
   }),
 ]

@@ -1,11 +1,15 @@
+import { denyNetworkWrapper, Host } from '@maocode/host'
+import type { ConformanceReport } from '@maocode/conformance/report'
 import { type GenerationInfo, Kernel, type KernelShape } from '@maocode/kernel'
 import { type BuiltinPlugin, isBuiltinEnabled, type OnboardingStep, PluginControl, type PluginControlShape, type PluginManifest } from '@maocode/runtime'
 import { Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue } from 'effect'
 import {
   type ConfigIssue,
   type ConfigScope,
+  type ConformanceResult,
   type FileChange,
   type GenerationChange,
+  type IsolationStatus,
   type LockEntry,
   type Lockfile,
   type OnboardingStepStatus,
@@ -13,6 +17,7 @@ import {
   PluginConfigInvalid,
   type PluginDetail,
   PluginNotFound,
+  PluginOperationFailed,
   type PluginPermissions,
   PluginPermissionsMissing,
   PluginRequirementsMissing,
@@ -65,6 +70,8 @@ const issuesOf = (issue: SchemaIssue.Issue): ReadonlyArray<ConfigIssue> =>
   }))
 
 const changeOf = (info: GenerationInfo): GenerationChange => ({ generation: info.id, ...info.changes })
+
+const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json))
 
 const matchesOperation = (pattern: string, id: string) => (pattern.endsWith('.*') ? id.startsWith(pattern.slice(0, -1)) : pattern === id)
 
@@ -227,8 +234,19 @@ export const makeManager = (options: ManagerOptions) =>
 
     const stepsOf = (known: Known): ReadonlyArray<OnboardingStep> => known.manifest.onboarding ?? []
 
+    const onboardingFile = path.join(control.home, 'onboarding.json')
+    const OnboardingState = Schema.Struct({ skipped: Schema.Array(Schema.String) })
+    const skippedSteps = Effect.map(Store.readJsonObject(onboardingFile), read =>
+      Option.match(Option.flatMap(read, Schema.decodeUnknownOption(OnboardingState)), {
+        onNone: () => new Set<string>(),
+        onSome: state => new Set(state.skipped),
+      }),
+    )
+
     const evaluate = (collected: Collected, plugin: string, steps: ReadonlyArray<OnboardingStep>) =>
-      Effect.forEach(steps, step => Onboarding.evaluateStep(plugin, step, collected.registered), { concurrency: 'unbounded' })
+      Effect.flatMap(skippedSteps, skipped =>
+        Effect.forEach(steps, step => Onboarding.evaluateStep(plugin, step, collected.registered, skipped), { concurrency: 'unbounded' }),
+      )
 
     const configSchemaOf = (known: Known) =>
       Effect.gen(function* () {
@@ -278,7 +296,7 @@ export const makeManager = (options: ManagerOptions) =>
             known.builtin === undefined
               ? known.manifest.config !== undefined
               : known.builtin.configSchema !== undefined && !isEmptyStruct(known.builtin.configSchema),
-          onboarding: steps.filter(step => step.status !== 'done' && !step.optional).length,
+          onboarding: steps.filter(step => step.status === 'todo' && !step.optional).length,
           diagnostics,
         }
         return { summary, steps }
@@ -521,7 +539,16 @@ export const makeManager = (options: ManagerOptions) =>
               `${manifest.id} fetched from ${Sources.describeSource(parsed)} has ${integrity}, but plugins.lock.json says ${request.pin.integrity}`,
               'The source changed under the same commit or version (a force-push, a republished package or an edited directory): review it, then `mao plugins update` to accept the new content.',
             )
-          const entry: LockEntry = { source: parsed, resolved: fetched.resolved, integrity, version: manifest.version ?? '0.0.0', entry: manifest.entry }
+          const foreign = manifest.kind === undefined || manifest.kind === 'typescript' ? undefined : manifest.kind
+          const entry: LockEntry = {
+            source: parsed,
+            resolved: fetched.resolved,
+            integrity,
+            version: manifest.version ?? '0.0.0',
+            entry: manifest.entry,
+            ...(foreign === undefined ? {} : { kind: foreign }),
+            ...(foreign === 'stdio' ? { command: manifest.command ?? [manifest.entry] } : {}),
+          }
           const target = path.join(pluginsDirectory, manifest.id, Store.contentDirectory(integrity))
           if (!(yield* fs.exists(target))) {
             const partial = `${target}.partial`
@@ -551,6 +578,49 @@ export const makeManager = (options: ManagerOptions) =>
           ? Store.shimText({ id, entry, source })
           : Store.shimText({ id, entry, source, isolation: Grants.isolationGrantOf({ granted, dataDirectory: dataDirectory(id) }) })
         yield* fs.writeFileString(shimFile(id), text)
+      })
+
+    /** `plugins.conformance`: the suite's code loads only when someone asks for a run. */
+    const conformance = (input: { readonly plugin: string }) =>
+      Effect.gen(function* () {
+        const collected = yield* collect
+        const known = yield* find(collected, input.plugin)
+        const suite = yield* Effect.promise(() => import('./conformance.ts'))
+        const result = (reports: ReadonlyArray<ConformanceReport>, method: string): ConformanceResult => ({
+          plugin: known.id,
+          kind: known.kind,
+          passed: reports.every(report => report.checks.every(check => check.status !== 'fail')),
+          reports,
+          method,
+        })
+        if (known.builtin !== undefined) {
+          const reports = yield* suite.builtinConformance({ catalog: control.catalog, entry: known.builtin, config: effectiveConfig(collected, known) })
+          return result(reports, 'Loaded in a scratch runtime on a temporary home, beside the plugins of its entry and the entries it requires.')
+        }
+        const byPlugin = yield* exposedBy(collected.kernel)
+        const served = new Set(known.members.flatMap(member => byPlugin.get(member) ?? []))
+        if (served.size === 0)
+          return yield* new PluginOperationFailed({
+            message: `${known.id} serves no operation in this generation, so there is nothing to check`,
+            hint: `Enable it first (mao plugins enable ${known.id}); mao plugins info ${known.id} shows why it is not serving.`,
+          })
+        const operations = (yield* collected.kernel.operations).filter(operation => served.has(operation.id))
+        const version = collected.generation.plugins.find(plugin => plugin.id === known.id)?.version ?? known.lock?.version ?? '0.0.0'
+        const isolation =
+          known.lock === undefined
+            ? undefined
+            : {
+                directory: contentRoot(known.id, known.lock),
+                entry: known.lock.entry,
+                grant: Grants.isolationGrantOf({ granted: Grants.requestedOf(known.manifest), dataDirectory: dataDirectory(known.id) }),
+              }
+        const reports = yield* suite.servedConformance({ id: known.id, version, operations, kernel: collected.kernel, isolation })
+        return result(
+          reports,
+          isolation === undefined
+            ? 'Checked from the operations it serves now; setup and hot reload are not re-run in this process.'
+            : 'Checked from the operations it serves now and loaded once more isolated with exactly the permissions its manifest requests; setup and hot reload are not re-run in this process.',
+        )
       })
 
     /** Fails with what to grant when `granted` does not cover what the manifest requests. */
@@ -764,13 +834,85 @@ export const makeManager = (options: ManagerOptions) =>
       Effect.gen(function* () {
         const collected = yield* collect
         const groups: Array<{ readonly plugin: string; readonly steps: ReadonlyArray<OnboardingStep> }> = [
-          { plugin: 'harness', steps: harnessSteps },
+          { plugin: 'harness', steps: harnessSteps.lead },
           ...collected.known.filter(each => statusOf(collected, each) === 'enabled').map(each => ({ plugin: each.id, steps: stepsOf(each) })),
+          { plugin: 'harness', steps: harnessSteps.tail },
         ]
         if (input.plugin !== undefined && input.plugin !== 'harness') yield* find(collected, input.plugin)
         const selected = input.plugin === undefined ? groups : groups.filter(group => group.plugin === input.plugin)
         const steps: ReadonlyArray<OnboardingStepStatus> = (yield* Effect.forEach(selected, group => evaluate(collected, group.plugin, group.steps))).flat()
-        return { complete: steps.every(step => step.optional || step.status === 'done'), steps }
+        return { complete: steps.every(step => step.optional || step.status !== 'todo'), steps }
+      })
+
+    const skipStep = (input: { readonly plugin: string; readonly id: string; readonly skipped?: boolean | undefined }) =>
+      Effect.gen(function* () {
+        const known = (yield* onboarding({})).steps.some(step => step.plugin === input.plugin && step.id === input.id)
+        if (!known)
+          return yield* Store.failed(
+            `there is no setup step ${input.plugin}/${input.id}`,
+            'List the steps with `mao setup --json` (or onboarding.status) and pass a plugin and id from it.',
+          )
+        const skipped = input.skipped ?? true
+        const key = Onboarding.stepKey(input.plugin, input.id)
+        const current = yield* skippedSteps
+        const next = skipped ? new Set([...current, key]) : new Set([...current].filter(each => each !== key))
+        yield* Store.writeJson(onboardingFile, { skipped: [...next].toSorted() })
+        return { plugin: input.plugin, id: input.id, skipped }
+      })
+
+    /** Is the network-deny wrapper there, and which isolated plugins without `net` does its absence refuse? */
+    const isolation = Effect.gen(function* () {
+      const collected = yield* collect
+      const network = collected.config.plugins.isolationNetwork
+      const host = yield* Host
+      const wrapper = network.denyWrapper === null ? yield* denyNetworkWrapper(host.platform) : Option.some(network.denyWrapper)
+      const program = Option.getOrElse(wrapper, (): ReadonlyArray<string> => [])[0]
+      const present = program !== undefined && (!path.isAbsolute(program) || (yield* fs.exists(program).pipe(Effect.orElseSucceed(() => false))))
+      const lacking = collected.known.filter(known => {
+        if (known.kind !== 'installed' || !known.configured) return false
+        const granted = Grants.merge(known.lock?.grant)
+        return !Grants.isTrusted(granted) && !granted.includes('net')
+      })
+      const refused = present || network.allowUnenforced ? [] : lacking.map(known => known.id)
+      const ok = refused.length === 0
+      return {
+        sandbox: present ? 'available' : 'unavailable',
+        detail: present ? wrapper.pipe(Option.getOrElse((): ReadonlyArray<string> => [])).join(' ') : `no network sandbox was found for ${host.platform}`,
+        allowUnenforced: network.allowUnenforced,
+        refused,
+        ok,
+        choices: ok ? [] : [...refused, 'allowUnenforced'],
+        hint: present
+          ? 'Plugins not granted net run without the network.'
+          : network.allowUnenforced
+            ? 'No sandbox: plugins not granted net still have the network (plugins.isolationNetwork.allowUnenforced is set).'
+            : refused.length === 0
+              ? 'No sandbox, but no installed plugin needs one yet; a plugin installed without net will be refused until you grant it or set allowUnenforced.'
+              : `No sandbox: ${refused.join(', ')} ${refused.length === 1 ? 'is' : 'are'} refused. Grant net (mao plugins enable <id> --grant net) or set plugins.isolationNetwork.allowUnenforced.`,
+      } satisfies IsolationStatus
+    })
+
+    const allowNetwork = (input: { readonly target: string }) =>
+      Effect.gen(function* () {
+        if (input.target === 'allowUnenforced') {
+          const file = control.files.installation
+          const result = yield* transact({
+            edits: [
+              {
+                file,
+                change: 'plugins.isolationNetwork.allowUnenforced = true',
+                update: config => {
+                  const plugins = isJsonObject(config['plugins']) ? config['plugins'] : {}
+                  const network = isJsonObject(plugins['isolationNetwork']) ? plugins['isolationNetwork'] : {}
+                  return { ...config, plugins: { ...plugins, isolationNetwork: { ...network, allowUnenforced: true } } }
+                },
+              },
+            ],
+          })
+          return { target: input.target, files: result.files, restartRequired: true }
+        }
+        const result = yield* setEnabled({ id: input.target, enabled: true, grant: ['net'] })
+        return { target: input.target, files: result.files, restartRequired: false }
       })
 
     /** Each plugin's trust tier and its requested, granted and missing permissions. */
@@ -843,6 +985,10 @@ export const makeManager = (options: ManagerOptions) =>
       configure,
       ...packs,
       onboarding,
+      skipStep,
+      isolation,
+      allowNetwork,
+      conformance,
     }
   })
 
@@ -851,5 +997,3 @@ const sameTokens = (left: ReadonlyArray<string> | undefined, right: ReadonlyArra
 
 const isEmptyStruct = (schema: Schema.Top) =>
   schema.ast._tag === 'Objects' && schema.ast.propertySignatures.length === 0 && schema.ast.indexSignatures.length === 0
-
-export type Manager = Effect.Success<ReturnType<typeof makeManager>>

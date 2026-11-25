@@ -1,0 +1,217 @@
+import type { ToolDescriptor } from '@maocode/mcp/contracts'
+import { Effect, Option, Schema } from 'effect'
+import { correlationPrefix, type PageAction, pageToolPrefix } from './contracts.ts'
+
+/**
+ * The page half of WebMCP, loaded only when the plugin is on and the browser offers `document.modelContext`: it
+ * registers one tool per exposed operation and per page action, and keeps that set in step with the server's
+ * generations. Every call goes through the page's own kernel connection, so the server applies the same exposure,
+ * guards, approvals and members checks as for a click; only the correlation id (`webmcp:<tool>:<n>`) tells them apart.
+ */
+
+/** A tool as `ModelContext.registerTool` takes it (WebMCP draft of 2026-11-24, §4.2.1). */
+export interface ModelContextTool {
+  readonly name: string
+  readonly title?: string
+  readonly description: string
+  readonly inputSchema?: object
+  readonly annotations?: {
+    readonly readOnlyHint?: boolean
+    readonly untrustedContentHint?: boolean
+    readonly consequentialHint?: boolean
+  }
+  readonly execute: (input: unknown, options?: { readonly signal?: AbortSignal }) => Promise<ToolAnswer>
+}
+
+/** The part of `ModelContext` the bridge uses: registration, and unregistration through the options' `signal`. */
+export interface ModelContext {
+  readonly registerTool: (tool: ModelContextTool, options?: { readonly signal?: AbortSignal }) => unknown
+}
+
+const hasRegisterTool = (value: unknown): value is ModelContext =>
+  typeof value === 'object' && value !== null && 'registerTool' in value && typeof value.registerTool === 'function'
+
+/**
+ * `document.modelContext` (the draft since 2026-05), else `navigator.modelContext` (Chrome 149, the first origin-trial
+ * release, before the getter moved); `undefined` when the browser has neither.
+ */
+const findModelContext = (): ModelContext | undefined => {
+  const fromDocument = typeof document !== 'undefined' && 'modelContext' in document ? document.modelContext : undefined
+  const fromNavigator = typeof navigator !== 'undefined' && 'modelContext' in navigator ? navigator.modelContext : undefined
+  return [fromDocument, fromNavigator].find(hasRegisterTool)
+}
+
+/** MCP's `CallToolResult`, which WebMCP agents (Chrome, MCP-B) read: text for the model, the object for code. */
+export interface ToolAnswer {
+  readonly content: ReadonlyArray<{ readonly type: 'text'; readonly text: string }>
+  readonly structuredContent?: Readonly<Record<string, unknown>>
+  readonly isError?: boolean
+}
+
+const JsonObject = Schema.Record(Schema.String, Schema.Json)
+const isJsonObject = Schema.is(JsonObject)
+const toJson = Schema.decodeUnknownOption(Schema.Json)
+
+const answer = (value: unknown): ToolAnswer => ({
+  content: [{ type: 'text', text: JSON.stringify(value ?? null, null, 2) }],
+  ...(isJsonObject(value) ? { structuredContent: value } : {}),
+})
+
+const refusal = (text: string): ToolAnswer => ({ content: [{ type: 'text', text }], isError: true })
+
+/** A decode refusal is a Schema error with newlines and indentation: an agent (and a terminal) reads one line. */
+const oneLine = (text: string): string => text.replace(/\s+/gu, ' ').trim()
+
+const Described = Schema.Struct({
+  _tag: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
+  hint: Schema.optionalKey(Schema.String),
+  reason: Schema.optionalKey(Schema.String),
+})
+const described = Schema.decodeUnknownOption(Described)
+
+/** A failed call as one line for the agent: the error's tag, message and recovery hint as the server sent them. */
+const describeFailure = (error: unknown): string =>
+  Option.match(described(error), {
+    onNone: () => String(error),
+    onSome: fields => [fields._tag, fields.message ?? fields.reason, fields.hint].filter(part => part !== undefined && part !== '').join(': '),
+  })
+
+/** WebMCP names are 1–128 of `[A-Za-z0-9_.-]`; operation ids already are, anything else is refused rather than renamed. */
+const validName = (name: string) => /^[A-Za-z0-9_.-]{1,128}$/u.test(name)
+
+export interface KernelCall {
+  /** The operation by id with JSON input, as the palette calls it: the server decodes, checks exposure and guards. */
+  readonly invoke: (options: { readonly operation: string; readonly input: Schema.Json; readonly correlationId: string }) => Effect.Effect<unknown, unknown>
+}
+
+let calls = 0
+const nextCorrelation = (tool: string) => `${correlationPrefix}${tool}:${++calls}`
+
+const MetaCall = Schema.Struct({ operation: Schema.String, input: Schema.optionalKey(Schema.Json) })
+const decodeMetaCall = Schema.decodeUnknownOption(MetaCall)
+
+/**
+ * The call a tool sends to the kernel. `tools.call` (the way to an operation the progressive surface did not register)
+ * sends the named operation itself, so the server checks its exposure, guards and approvals as for a registered tool.
+ */
+const kernelCallOf = (operation: string, input: Schema.Json): { readonly operation: string; readonly input: Schema.Json } | string => {
+  if (operation !== 'tools.call') return { operation, input }
+  return Option.match(decodeMetaCall(input), {
+    onNone: () => 'tools.call needs { operation, input }',
+    onSome: call => (call.operation === 'tools.call' ? 'tools.call cannot call itself' : { operation: call.operation, input: call.input ?? {} }),
+  })
+}
+
+/** One exposed operation as a WebMCP tool. Its outputs can carry text other participants and models wrote: untrusted. */
+const operationTool = (options: { readonly tool: ToolDescriptor; readonly kernel: KernelCall }): ModelContextTool => {
+  const tool = options.tool
+  const destructive = tool.destructive
+  return {
+    name: tool.operation,
+    ...(tool.title === undefined ? {} : { title: tool.title }),
+    description: destructive
+      ? `${tool.description} Destructive: it runs only with its confirmation field set to true; call it only when the user asked for exactly this.`
+      : tool.description,
+    ...(isJsonObject(tool.inputSchema) ? { inputSchema: tool.inputSchema } : {}),
+    annotations: { readOnlyHint: tool.readOnly, untrustedContentHint: true, consequentialHint: !tool.readOnly || destructive },
+    execute: input =>
+      Effect.runPromise(
+        Option.match(toJson(input), {
+          onNone: () => Effect.succeed(refusal('the input is not JSON')),
+          onSome: json => {
+            const call = kernelCallOf(tool.operation, json)
+            return typeof call === 'string'
+              ? Effect.succeed(refusal(call))
+              : options.kernel.invoke({ ...call, correlationId: nextCorrelation(call.operation) }).pipe(
+                  Effect.map(answer),
+                  Effect.catch(error => Effect.succeed(refusal(describeFailure(error)))),
+                )
+          },
+        }),
+      ),
+  }
+}
+
+export interface PageCall<Message> {
+  /** Sends the Messages as if the user had acted, and settles once the page has applied them. */
+  readonly dispatch: (messages: ReadonlyArray<Message>) => Effect.Effect<void>
+  /** What the page shows now: `page.state`, and the answer of every page action. */
+  readonly state: () => unknown
+}
+
+/** One page action as the WebMCP tool `page.<name>`; its answer is the page state after the action. */
+const pageTool = <Message>(options: { readonly action: PageAction<Message>; readonly page: PageCall<Message> }): ModelContextTool => {
+  const action = options.action
+  return {
+    name: `${pageToolPrefix}${action.name}`,
+    title: action.title,
+    description: action.description,
+    inputSchema: Option.getOrElse(toJsonObject(Schema.toJsonSchemaDocument(action.input).schema), () => ({ type: 'object' })),
+    annotations: { readOnlyHint: action.readOnly ?? false, consequentialHint: action.destructive ?? false },
+    execute: input =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const messages = action.messages(input)
+          if (typeof messages === 'string') return refusal(`${pageToolPrefix}${action.name}: ${oneLine(messages)}`)
+          yield* options.page.dispatch(messages)
+          return answer(options.page.state())
+        }),
+      ),
+  }
+}
+
+const toJsonObject = Schema.decodeUnknownOption(JsonObject)
+
+/** `page.state`: what the page shows, read-only. */
+const stateTool = (state: () => unknown): ModelContextTool => ({
+  name: `${pageToolPrefix}state`,
+  title: 'What the page shows',
+  description:
+    'The web UI as the user sees it now: connection, the panels of the layout (groups, tabs, the focused one), the thread the chrome acts on, and which overlays are open. Read-only; every page.* action answers with it too.',
+  inputSchema: { type: 'object', properties: {} },
+  annotations: { readOnlyHint: true },
+  execute: () => Promise.resolve(answer(state())),
+})
+
+/**
+ * The registered set, kept in step with what the page should offer: a tool whose definition changed is registered
+ * again, one that disappeared is unregistered, the rest stay. Each registration has its own `AbortController`, the
+ * draft's way to unregister.
+ */
+const makeRegistry = (modelContext: ModelContext) => {
+  const registered = new Map<string, { readonly controller: AbortController; readonly fingerprint: string }>()
+  const fingerprintOf = (tool: ModelContextTool) => JSON.stringify([tool.title, tool.description, tool.inputSchema, tool.annotations])
+  const sync = (tools: ReadonlyArray<ModelContextTool>) =>
+    Effect.gen(function* () {
+      const wanted = new Map(tools.filter(tool => validName(tool.name)).map(tool => [tool.name, tool]))
+      for (const [name, entry] of registered) {
+        const next = wanted.get(name)
+        if (next !== undefined && fingerprintOf(next) === entry.fingerprint) continue
+        entry.controller.abort()
+        registered.delete(name)
+      }
+      const fresh = [...wanted.values()].filter(tool => !registered.has(tool.name))
+      yield* Effect.forEach(
+        fresh,
+        tool => {
+          const controller = new AbortController()
+          registered.set(tool.name, { controller, fingerprint: fingerprintOf(tool) })
+          // A refused registration (a name another script took) leaves that tool out instead of failing the rest.
+          return Effect.tryPromise(() => Promise.resolve(modelContext.registerTool(tool, { signal: controller.signal }))).pipe(
+            Effect.catch(() => Effect.sync(() => registered.delete(tool.name))),
+          )
+        },
+        { concurrency: 16, discard: true },
+      )
+      return [...registered.keys()]
+    })
+  const clear = Effect.sync(() => {
+    for (const entry of registered.values()) entry.controller.abort()
+    registered.clear()
+  })
+  return { sync, clear }
+}
+
+/** The bridge's entry points, for the shell glue (`apps/web/src/web/page-agent.ts`) and its tests. */
+export const WebMcpBridge = { findModelContext, describeFailure, operationTool, pageTool, stateTool, makeRegistry }

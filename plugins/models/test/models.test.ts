@@ -2,8 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { usageReport } from '@maocode/observability'
 import { Effect, Stream, Tracer } from 'effect'
 import type { ModelsSettings } from '../src/config.ts'
-import { modelsAccount, modelsInvoke, modelsList } from '../src/contracts.ts'
-import { scriptedModels } from '../src/scripted.ts'
+import { modelsAccount, modelsInvoke, modelsList, modelsRecommend } from '../src/contracts.ts'
+import { offlineModels, offlineReply, scriptedModels } from '../src/scripted.ts'
 import { anthropicProvider } from '../src/anthropic.ts'
 import { deepseekProvider } from '../src/deepseek.ts'
 import { ask, collect, modelsKernel, recordingTracer, textOf } from './harness.ts'
@@ -277,6 +277,44 @@ describe('models.list', () => {
       const onlyDeepseek = yield* kernel.invoke(modelsList, { provider: 'deepseek' })
       assert.isTrue(onlyDeepseek.every(model => model.provider === 'deepseek'))
       assert.isAbove(onlyDeepseek.length, 0)
+    }),
+  )
+})
+
+describe('models.recommend', () => {
+  it.effect('picks the cheapest available real model; fallbacks come last', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([scriptedModels({ turns: [] }), offlineModels(), anthropicProvider(), deepseekProvider()], {
+        accounts: [
+          { id: 'a', provider: 'anthropic', apiKey: 'secret:ANTHROPIC' },
+          { id: 'd', provider: 'deepseek', apiKey: 'secret:DEEPSEEK' },
+        ],
+      })
+      const listed = yield* kernel.invoke(modelsList, {})
+      const cheapest = listed
+        .filter(model => model.available && model.price !== null && model.provider !== 'scripted' && model.provider !== 'offline')
+        .toSorted(
+          (left, right) =>
+            (left.price?.inputPerMillion ?? 0) +
+            (left.price?.outputPerMillion ?? 0) -
+            (right.price?.inputPerMillion ?? 0) -
+            (right.price?.outputPerMillion ?? 0),
+        )[0]
+      const pick = yield* kernel.invoke(modelsRecommend, {})
+      assert.isFalse(pick.fallback)
+      assert.strictEqual(pick.recommended, cheapest?.id)
+      assert.strictEqual(pick.choices[0], pick.recommended)
+      assert.deepStrictEqual(pick.choices.slice(-2), ['scripted/default', 'offline/default'])
+    }),
+  )
+
+  it.effect('with no account it falls back to offline/default, which answers how to add one, every time', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([offlineModels(), anthropicProvider()])
+      const pick = yield* kernel.invoke(modelsRecommend, {})
+      assert.deepInclude(pick, { recommended: 'offline/default', fallback: true, choices: ['offline/default'] })
+      assert.include(pick.reason, 'mao setup')
+      for (const _ of [1, 2]) assert.strictEqual(textOf(yield* collect(kernel, ask('offline/default', 'hi'))), offlineReply)
     }),
   )
 })

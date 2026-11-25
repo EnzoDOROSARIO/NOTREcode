@@ -1,15 +1,31 @@
 import { Effect, Queue, Stream } from 'effect'
-import { type HostShape, type HostSignal, HostSignalFailed } from './contracts.ts'
+// The host is the one place that reads what the machine is: no Effect service lists its network interfaces.
+// oxlint-disable-next-line no-restricted-imports -- listNetworkAddresses has no Effect equivalent; Bun and Node both expose node:os
+import { networkInterfaces } from 'node:os'
+import { type HostAddress, type HostShape, type HostSignal, HostSignalFailed } from './contracts.ts'
 
 /**
  * The Node adapter, and the single place in maocode source that touches `globalThis.process`: Effect has no service
- * that lists the environment, signals a foreign pid, listens to signals or sets the exit code. It is read through
+ * that lists the environment, signals a foreign pid, measures memory, listens to signals or sets the exit code. It is read through
  * `globalThis` rather than a `node:*` import, so Bun runs it too, and every read tolerates a runtime without
  * `process` (workerd, the browser), where it reports an empty environment and no live pids.
  */
 const current = (): NodeJS.Process | undefined => globalThis.process
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+/** Every interface address Node reports, keeping the interface order; tolerates a runtime without `node:os` (throws there). */
+const addresses = (): ReadonlyArray<HostAddress> => {
+  try {
+    return Object.values(networkInterfaces()).flatMap(entries =>
+      (entries ?? []).flatMap(entry =>
+        entry.family === 'IPv4' || entry.family === 'IPv6' ? [{ address: entry.address, family: entry.family, internal: entry.internal } as const] : [],
+      ),
+    )
+  } catch {
+    return []
+  }
+}
 
 const probe = (pid: number): boolean => {
   try {
@@ -41,6 +57,11 @@ export const nodeHost: HostShape = {
   get nodeVersion() {
     return current()?.versions.node
   },
+  memory: Effect.sync(() => {
+    const usage = current()?.memoryUsage()
+    return { rss: usage?.rss ?? 0, heapUsed: usage?.heapUsed ?? 0, external: usage?.external ?? 0 }
+  }),
+  networkAddresses: Effect.sync(addresses),
   isAlive: pid => Effect.sync(() => probe(pid)),
   // A negative pid addresses the group, which is what reaches the grandchildren of `pnpm dev`.
   isGroupAlive: pid => Effect.sync(() => probe(-pid)),

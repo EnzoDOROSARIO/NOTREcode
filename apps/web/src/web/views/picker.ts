@@ -129,8 +129,8 @@ const styles = {
     font: 'inherit',
     fontSize: 'md',
     outline: 'none',
-    _focus: { borderColor: 'fg-subtle' },
-    phone: { height: '40px' },
+    _focus: { borderColor: 'accent' },
+    phone: { height: '44px' },
   }),
   list: css.class({ minHeight: 0, overflowY: 'auto', paddingTop: 0.25 }),
   row: css.class({

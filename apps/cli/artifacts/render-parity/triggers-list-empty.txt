@@ -1,0 +1,3 @@
+$ mao triggers list
+no triggers yet; `mao wake <thread> on timer 30m` creates one.
+

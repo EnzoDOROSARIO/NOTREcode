@@ -1,10 +1,10 @@
 import { NodeServices } from '@effect/platform-node'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { DecisionLog, makeKernel, Verdict } from '@maocode/kernel'
-import { Effect, FileSystem, Layer, Path } from 'effect'
+import { contribute, DecisionLog, defineOperation, definePlugin, type KernelShape, makeKernel, Verdict, withInvocation } from '@maocode/kernel'
+import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import { DecisionRing, decisionRing, decisionsPlugin, decisionsRecent, sqlDecisionRing } from '../src/index.ts'
+import { DecisionRing, decisionRing, decisionsRecent, makeDecisionsPlugin, sqlDecisionRing } from '../src/index.ts'
 
 const deny = (index: number) => ({ operationId: 'op', contribution: `p/guard-${index}`, verdict: Verdict.deny(`no ${index}`), correlationId: `c${index}` })
 
@@ -52,7 +52,7 @@ describe('sqlDecisionRing', () => {
       }).pipe(Effect.provide(sqlDecisionRing({ capacity: 3 }).pipe(Layer.provide(sqlite()))))
       // The second one never saw them in memory; decisions.recent answers from the table, newest `capacity` rows only.
       const entries = yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([decisionsPlugin])
+        const kernel = yield* makeKernel([makeDecisionsPlugin()])
         return (yield* kernel.invoke(decisionsRecent, {})).entries
       }).pipe(Effect.provide(sqlDecisionRing({ capacity: 3 }).pipe(Layer.provide(sqlite()))))
       assert.deepStrictEqual(
@@ -64,5 +64,74 @@ describe('sqlDecisionRing', () => {
         ],
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+const ping = defineOperation({
+  id: 'fixture.ping',
+  kind: 'mutation',
+  description: 'Answers pong. Runs only when the user asked.',
+  input: Schema.Struct({}),
+  output: Schema.String,
+})
+
+/** One guarded operation: `fixture/allow` admits every call. */
+const guarded = definePlugin({
+  id: 'fixture',
+  version: '1.0.0',
+  operations: [ping],
+  setup: Effect.succeed([
+    contribute(ping).impl({ name: 'pong', run: () => Effect.succeed('pong') }),
+    contribute(ping).admit({ name: 'allow', guard: () => Effect.succeed(Verdict.allow) }),
+  ]),
+})
+
+const pings = (kernel: KernelShape, count: number) =>
+  Effect.forEach(
+    Array.from({ length: count }, (_, index) => index),
+    index => kernel.invoke(ping, {}).pipe(withInvocation({ participant: { id: 'local', kind: 'human' }, scope: {}, correlationId: `call-${index}` })),
+    { discard: true },
+  )
+
+describe('allowed verdicts (B3)', () => {
+  it.effect('are not recorded by default: decisions.recent explains refusals', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([guarded, makeDecisionsPlugin()])
+      yield* pings(kernel, 3)
+      assert.deepStrictEqual((yield* kernel.invoke(decisionsRecent, {})).entries, [])
+    }).pipe(Effect.provide(decisionRing())),
+  )
+
+  it.effect('are recorded next to denials when the decisions plugin asks for them', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([guarded, makeDecisionsPlugin({ allowed: { sampleRate: 1 } })])
+      yield* pings(kernel, 2)
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(decisionsRecent, {})).entries.map(entry => [entry.operationId, entry.contribution, entry.verdict._tag, entry.correlationId]),
+        [
+          ['fixture.ping', 'fixture/allow', 'Allow', 'call-0'],
+          ['fixture.ping', 'fixture/allow', 'Allow', 'call-1'],
+        ],
+      )
+    }).pipe(Effect.provide(decisionRing())),
+  )
+
+  it.effect('are sampled per call, deterministically, and stop when the plugin unloads', () =>
+    Effect.gen(function* () {
+      const ring = yield* DecisionRing
+      const sample = Effect.scoped(
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel([guarded, makeDecisionsPlugin({ allowed: { sampleRate: 0.5 } })])
+          yield* pings(kernel, 40)
+          return (yield* kernel.invoke(decisionsRecent, { limit: 100 })).entries.map(entry => entry.correlationId)
+        }),
+      )
+      const kept = yield* sample
+      assert.isAbove(kept.length, 0)
+      assert.isBelow(kept.length, 40)
+      // The same calls are kept again: a call is sampled by its identity, not by chance.
+      assert.deepStrictEqual((yield* sample).slice(-kept.length), kept)
+      assert.isFalse(ring.recordsAllowed())
+    }).pipe(Effect.provide(decisionRing({ capacity: 100 }))),
   )
 })

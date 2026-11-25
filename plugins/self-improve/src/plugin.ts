@@ -1,17 +1,17 @@
 import {
   type ApprovalRequired,
   contribute,
-  type Contribution,
   contributeEach,
   CurrentInvocation,
   definePlugin,
   invoke,
   Kernel,
   type OperationDenied,
+  whenLoaded,
 } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { ModelId, modelsInvoke } from '@maocode/models/contracts'
-import { type RunSummary, runsReject, runsRetry } from '@maocode/runs'
+import { modelsInvoke } from '@maocode/models/contracts'
+import { type RunSummary, runsReject, runsRetry } from '@maocode/runs/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { type Message, messagesSend } from '@maocode/threads/contracts'
 import { fsApplyPatch } from '@maocode/tools-core/contracts'
@@ -34,50 +34,10 @@ import {
   type SignalKind,
 } from './contracts.ts'
 import { Friction } from './signals.ts'
+import { defaultThresholds, SelfImproveOptions } from './settings.ts'
 import { makeStore, migrations, type Store } from './store.ts'
 
-const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0))
-
-/**
- * `plugins.builtin.self-improve.config`. Every collector is on and free (one SQLite row per friction event, nothing on
- * a successful fast call beyond a clock read); the model review is the one part that spends money, so it is off until
- * `review.enabled` is set.
- */
-export const SelfImproveOptions = Schema.Struct({
-  collectors: Schema.optionalKey(
-    Schema.Struct({
-      /** Failed query/mutation calls, keyed by operation and error tag. Default on. */
-      failures: Schema.optionalKey(Schema.Boolean),
-      /** Query/mutation calls slower than `slowMs`. Default on. */
-      slow: Schema.optionalKey(Schema.Boolean),
-      /** Rejected approvals (`runs.reject`) and retried runs (`runs.retry`). Default on. */
-      runs: Schema.optionalKey(Schema.Boolean),
-      /** A human message right after an agent's that reads as pushback (lexical, first 400 characters). Default on. */
-      corrections: Schema.optionalKey(Schema.Boolean),
-    }),
-  ),
-  /**
-   * Error tags that are control flow, not friction. Default `['RunSuspended']` (a durable run parking on an approval).
-   */
-  ignoreErrors: Schema.optionalKey(Schema.Array(Schema.String)),
-  /** Default 30 000 ms. */
-  slowMs: Schema.optionalKey(PositiveInt),
-  /** Events kept; the oldest are dropped beyond it. Default 5 000. */
-  maxEvents: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 1_000_000 }))),
-  /** When a signal counts as recurring. Defaults: 3 threads or 10 hits. */
-  recurring: Schema.optionalKey(Schema.Struct({ threads: Schema.optionalKey(PositiveInt), hits: Schema.optionalKey(PositiveInt) })),
-  review: Schema.optionalKey(
-    Schema.Struct({
-      enabled: Schema.Boolean,
-      /** A cheap model; default `deepseek/deepseek-chat`. */
-      model: Schema.optionalKey(ModelId),
-      maxOutputTokens: Schema.optionalKey(PositiveInt),
-      /** Signals sent to the model per review. Default 10. */
-      maxSignals: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
-    }),
-  ),
-})
-export type SelfImproveOptions = typeof SelfImproveOptions.Type
+export { SelfImproveOptions } from './settings.ts'
 
 export const defaultReviewModel = 'deepseek/deepseek-chat'
 
@@ -89,24 +49,70 @@ const maxTrackedThreads = 1_000
 const errorTagOf = (error: unknown): string =>
   typeof error === 'object' && error !== null && '_tag' in error && typeof error._tag === 'string' ? error._tag : 'Defect'
 
+/**
+ * A tagged error without a `message` (`WorkspaceNotFound { thread }`) is described by its scalar fields, so its sample
+ * says which thread instead of repeating the tag three times.
+ */
 const errorTextOf = (error: unknown): string => {
   if (typeof error !== 'object' || error === null) return String(error)
   const message = 'message' in error && typeof error.message === 'string' ? error.message : ''
   const hint = 'hint' in error && typeof error.hint === 'string' ? ` (hint: ${error.hint})` : ''
-  return message === '' ? String(error) : `${message}${hint}`
+  if (message !== '') return `${message}${hint}`
+  const fields = Object.entries(error)
+    .filter(([key, value]) => key !== '_tag' && key !== 'hint' && (typeof value === 'string' || typeof value === 'number'))
+    .map(([key, value]) => `${key}=${String(value)}`)
+  return `${fields.join(' ')}${hint}`.trim()
 }
 
-/**
- * Bound to an operation another plugin defines, without making that plugin mandatory: `contributeEach` skips it when the
- * operation is not loaded, where a plain contribution would reject the generation.
- */
-const whenLoaded = (contribution: Contribution) =>
-  contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })
+const excerptOfFailure = (error: unknown): string => {
+  const tag = errorTagOf(error)
+  const text = errorTextOf(error)
+  return text === '' ? tag : `${tag}: ${Friction.errorSignature(text)} — ${text}`
+}
 
+const proposalLines = [
+  {
+    each: 'proposals',
+    lines: ['{id}  {status}  {target}  {title}  ({hits} hits, {threads} thread(s))'],
+    empty: 'no proposals',
+  },
+]
+
+/** Rendered once as data: `mao improve …`, the TUI and the palette print the same text (dogfooding F19: they printed JSON). */
 const exposures = exposeTools({
   name: 'self-improve',
   entries: [
-    ...[improveSignals, improveProposals, improveRecord, improveReview, improveDismiss].map(operation => ({ _tag: 'Tool' as const, operation: operation.id })),
+    {
+      _tag: 'Tool' as const,
+      operation: improveSignals.id,
+      render: {
+        _tag: 'Table' as const,
+        rows: 'signals',
+        columns: [
+          { label: 'HITS', value: '{hits}' },
+          { label: 'THREADS', value: '{threads}' },
+          { label: 'RECURRING', value: '{recurring|yes:yes|no:-}' },
+          { label: 'KEY', value: '{key}' },
+        ],
+        empty: 'no friction recorded yet: failed and slow calls, rejected approvals, retries and corrections show up here.',
+        after: [{ status: '[[{@count|unless:0} signal(s) from {events} event(s); `mao improve review` turns the recurring ones into proposals]]' }],
+      },
+    },
+    {
+      _tag: 'Tool' as const,
+      operation: improveReview.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          ...proposalLines,
+          { each: 'warnings', lines: [{ status: 'warning: {.}' }] },
+          { status: '[[{proposals|count|unless:0} open proposal(s): `mao improve apply <id> --yes` or `mao improve dismiss <id> --reason …`]]' },
+        ],
+      },
+    },
+    { _tag: 'Tool' as const, operation: improveProposals.id, render: { _tag: 'Text' as const, lines: proposalLines } },
+    { _tag: 'Tool' as const, operation: improveRecord.id },
+    { _tag: 'Tool' as const, operation: improveDismiss.id },
     { _tag: 'Tool' as const, operation: improveApply.id, destructive: true },
   ],
 })
@@ -124,9 +130,9 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
     setup: Effect.gen(function* () {
       const options = yield* decodeOptions(input)
       const sql = yield* SqlClient.SqlClient
-      yield* migrate({ plugin: 'self-improve', migrations })
-      const store = makeStore({ sql, maxEvents: options.maxEvents ?? 5_000 })
-      const thresholds = { threads: options.recurring?.threads ?? 3, hits: options.recurring?.hits ?? 10 }
+      const tablesReady = yield* Effect.cached(Effect.provideService(migrate({ plugin: 'self-improve', migrations }), SqlClient.SqlClient, sql))
+      const store = makeStore({ sql, maxEvents: options.maxEvents ?? 5_000, tablesReady })
+      const thresholds = { threads: options.recurring?.threads ?? defaultThresholds.threads, hits: options.recurring?.hits ?? defaultThresholds.hits }
       const slowMs = options.slowMs ?? 30_000
       const collectors = options.collectors ?? {}
       const review = options.review?.enabled === true ? options.review : undefined
@@ -161,7 +167,8 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
         Effect.catchCause(Effect.asVoid(effect), cause => Effect.logWarning('self-improve: could not record a friction event', { cause: Cause.pretty(cause) }))
 
       const timedEach = contributeEach({
-        select: operation => (operation.kind === 'query' || operation.kind === 'mutation') && !operation.id.startsWith('improve.'),
+        select: operation =>
+          (operation.kind === 'mutation' || (operation.kind === 'query' && collectors.queries === true)) && !operation.id.startsWith('improve.'),
         build: ({ id: operationId }) => ({
           phase: 'around',
           name: 'friction-timing',
@@ -180,7 +187,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
                     record({
                       kind: 'failure',
                       key: `failure:${operationId}:${errorTagOf(error)}`,
-                      excerpt: `${errorTagOf(error)}: ${Friction.errorSignature(errorTextOf(error))} — ${errorTextOf(error)}`,
+                      excerpt: excerptOfFailure(error),
                       operationId,
                       durationMs,
                     }),
@@ -351,6 +358,13 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
           }
           const stored = [...proposals.values()]
           yield* Effect.forEach(stored, store.putProposal, { discard: true })
+          if (signals.length === 0) {
+            const below = yield* store.signals({ since: reviewInput.since, recurringOnly: false, limit: 200, thresholds })
+            if (below.signals.length > 0)
+              warnings.push(
+                `no signal is recurring yet: ${below.signals.length} key(s) were seen in fewer than ${thresholds.threads} threads and fewer than ${thresholds.hits} times. \`improve.signals\` lists them; plugins.builtin.self-improve.config.recurring lowers the bar.`,
+              )
+          }
           return { proposals: stored, model: usedModel, warnings }
         }).pipe(Effect.withSpan('self-improve review'))
 

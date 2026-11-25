@@ -54,17 +54,12 @@ export class MemoryNoteNotFound extends Schema.TaggedError<MemoryNoteNotFound>()
   hint: Schema.String,
 }) {}
 
-export class MemoryConfirmRequired extends Schema.TaggedError<MemoryConfirmRequired>()('MemoryConfirmRequired', {
-  id: Schema.String,
-  hint: Schema.String,
-}) {}
-
 export class MemoryStorageFailure extends Schema.TaggedError<MemoryStorageFailure>()('MemoryStorageFailure', {
   message: Schema.String,
   hint: Schema.String,
 }) {}
 
-const forgetError = Schema.Union([MemoryNoteNotFound, MemoryConfirmRequired, MemoryStorageFailure])
+const forgetError = Schema.Union([MemoryNoteNotFound, MemoryStorageFailure])
 
 const Limit = (maximum: number) => Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum })))
 
@@ -115,8 +110,8 @@ export const memoryForget = defineOperation({
   id: 'memory.forget',
   kind: 'mutation',
   description:
-    'Delete one note permanently. `confirm` must be `true`; without it the call fails with `MemoryConfirmRequired` and changes nothing. Runs only when the user asked to forget it.',
-  input: Schema.Struct({ id: Schema.String, confirm: Schema.Boolean }),
+    'Delete one note permanently. `confirm: true` is required; without it the call is rejected as invalid input and changes nothing. Runs only when the user asked to forget it.',
+  input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ id: Schema.String, forgotten: Schema.Boolean }),
   error: forgetError,
 })

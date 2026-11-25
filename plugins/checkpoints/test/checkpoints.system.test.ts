@@ -7,9 +7,9 @@ import { toolsCorePlugin } from '@maocode/tools-core'
 import { workspaceJjPlugin } from '@maocode/workspace-jj'
 import { workspacesGet } from '@maocode/workspace-jj/contracts'
 import { Effect, FileSystem, Path } from 'effect'
-import { checkpointsDiff, checkpointsList, checkpointsRewind } from '../src/contracts.ts'
+import { checkpointsCreate, checkpointsDiff, checkpointsList, checkpointsRewind } from '../src/contracts.ts'
 import { checkpointsPlugin, type CheckpointsOptions } from '../src/index.ts'
-import { createThread, initRepo, jjEnvironment, messagesOf, runTurn, send, servicesAt, textsOf, turnPlugin } from './harness.ts'
+import { createThread, initGitRepoAt, initRepo, initRepoAt, jjEnvironment, messagesOf, runTurn, send, servicesAt, textsOf, turnPlugin } from './harness.ts'
 
 interface Repo {
   readonly root: string
@@ -84,8 +84,8 @@ describe.concurrent('per-turn checkpoints and rewind (JJ workspace)', () => {
           const diff = yield* kernel.invoke(checkpointsDiff, { checkpointId: second.id })
           assert.deepStrictEqual(diff.files, [{ path: 'work.txt', change: 'modified' }])
 
-          const refused = yield* Effect.flip(kernel.invoke(checkpointsRewind, { checkpointId: second.id, files: true, confirm: false }))
-          assert.strictEqual(refused._tag, 'CheckpointRewindNotConfirmed')
+          const refused = yield* Effect.flip(kernel.invokeEncoded(checkpointsRewind.id, { checkpointId: second.id, files: true, confirm: false }))
+          assert.strictEqual(refused._tag, 'InvalidInput')
           assert.strictEqual(yield* read(), 'turn two\n')
 
           // Both halves in one transition: files back to the turn-2 start, conversation forked at the same seq.
@@ -122,6 +122,119 @@ describe.concurrent('per-turn checkpoints and rewind (JJ workspace)', () => {
           const run = yield* runTurn(repo.kernel, { threadId: thread.id, path: 'work.txt', content: 'still written\n' })
           assert.strictEqual(run.state, 'completed')
           assert.deepStrictEqual(yield* list(repo.kernel, thread.id), [])
+        }),
+      ),
+    90_000,
+  )
+})
+
+describe.concurrent('per-turn checkpoints and rewind (multi-repo workspace)', () => {
+  /**
+   * A project folder of two JJ repositories, with `workspace-jj` provisioning one thread workspace that branches both and
+   * the checkpoints plugin recording one commit id per repository.
+   */
+  const withFolder = <A, E>(
+    options: CheckpointsOptions,
+    use: (repo: {
+      readonly project: string
+      readonly kernel: KernelShape
+      readonly fs: FileSystem.FileSystem
+      readonly path: Path.Path
+    }) => Effect.Effect<A, E>,
+  ) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectory({ prefix: 'maocode-checkpoints-multi-' })
+      const project = path.join(root, 'workspace')
+      yield* fs.makeDirectory(project, { recursive: true })
+      yield* initRepoAt(path.join(project, 'api'))
+      yield* initRepoAt(path.join(project, 'web'))
+      yield* initGitRepoAt(path.join(project, 'cli'))
+      return { project, fs, path }
+    }).pipe(
+      Effect.provide(NodeServices.layer),
+      Effect.flatMap(({ project, fs, path }) =>
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel([
+            runsPlugin(),
+            threadsPlugin,
+            workspaceJjPlugin({ environment: jjEnvironment, autoWorkspace: { projectRoot: project } }),
+            toolsCorePlugin(),
+            turnPlugin,
+            checkpointsPlugin(options),
+          ])
+          return yield* use({ project, kernel, fs, path })
+        }).pipe(Effect.provide(servicesAt(project))),
+      ),
+    )
+
+  it.live(
+    'a workspace that spans repositories records one commit per repository, diffs both, and rewinds both in one action',
+    () =>
+      withFolder({}, ({ kernel, fs, path }) =>
+        Effect.gen(function* () {
+          const thread = yield* createThread(kernel, 'multi checkpoints')
+          yield* send(kernel, thread.id, 'write in both repositories')
+          const workspace = yield* kernel.invoke(workspacesGet, { thread: thread.id })
+          assert.strictEqual(workspace.vcs, 'multi')
+
+          const checkpoint = yield* kernel.invoke(checkpointsCreate, { threadId: thread.id, label: 'before edits' })
+          assert.strictEqual(checkpoint.kind, 'repos')
+          assert.strictEqual(checkpoint.fileCount, 0)
+          assert.deepStrictEqual(
+            checkpoint.repos.map(repo => [repo.name, repo.vcs]),
+            [
+              ['api', 'jj'],
+              ['cli', 'git'],
+              ['web', 'jj'],
+            ],
+          )
+          for (const repo of checkpoint.repos) {
+            assert.isString(repo.commitId)
+            assert.isString(repo.changeId)
+            // Git has no operation log; the JJ members do.
+            assert.strictEqual(repo.vcs === 'git', repo.operationId === null)
+          }
+
+          yield* fs.writeFileString(path.join(workspace.path, 'api', 'a.txt'), 'api work\n')
+          yield* fs.writeFileString(path.join(workspace.path, 'web', 'w.txt'), 'web work\n')
+          yield* fs.writeFileString(path.join(workspace.path, 'cli', 'c.txt'), 'cli work\n')
+          yield* fs.writeFileString(path.join(workspace.path, 'api', 'README.md'), 'api edited\n')
+          yield* fs.writeFileString(path.join(workspace.path, 'web', 'README.md'), 'web edited\n')
+          yield* fs.writeFileString(path.join(workspace.path, 'cli', 'README.md'), 'cli edited\n')
+
+          const diff = yield* kernel.invoke(checkpointsDiff, { checkpointId: checkpoint.id })
+          assert.deepStrictEqual(diff.files, [
+            { path: 'api/a.txt', change: 'added' },
+            { path: 'api/README.md', change: 'modified' },
+            { path: 'cli/c.txt', change: 'added' },
+            { path: 'cli/README.md', change: 'modified' },
+            { path: 'web/README.md', change: 'modified' },
+            { path: 'web/w.txt', change: 'added' },
+          ])
+
+          const rewound = yield* kernel.invoke(checkpointsRewind, { checkpointId: checkpoint.id, files: true, confirm: true })
+          assert.isDefined(rewound.files)
+          if (rewound.files === null) return yield* Effect.die('missing file rewind')
+          assert.strictEqual(rewound.files.kind, 'repos')
+          assert.strictEqual(rewound.files.restored, 3)
+          assert.strictEqual(rewound.files.removed, 3)
+          assert.isFalse(rewound.files.conflicted)
+          assert.deepStrictEqual(
+            rewound.files.repos.map(repo => [repo.name, repo.restored, repo.removed]),
+            [
+              ['api', 1, 1],
+              ['cli', 1, 1],
+              ['web', 1, 1],
+            ],
+          )
+          assert.isFalse(yield* fs.exists(path.join(workspace.path, 'cli', 'c.txt')))
+          assert.strictEqual(yield* fs.readFileString(path.join(workspace.path, 'cli', 'README.md')), 'base\n')
+          assert.isFalse(yield* fs.exists(path.join(workspace.path, 'api', 'a.txt')))
+          assert.isFalse(yield* fs.exists(path.join(workspace.path, 'web', 'w.txt')))
+          assert.strictEqual(yield* fs.readFileString(path.join(workspace.path, 'api', 'README.md')), 'base\n')
+          assert.strictEqual(yield* fs.readFileString(path.join(workspace.path, 'web', 'README.md')), 'base\n')
         }),
       ),
     90_000,

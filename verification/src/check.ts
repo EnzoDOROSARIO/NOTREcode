@@ -29,8 +29,11 @@ export interface CheckResult {
   readonly evidence?: string
 }
 
-/** How expensive a run is: `none` is free, `tokens` spends a model or a subscription, `machine` spawns long work. */
-export type Cost = 'none' | 'tokens' | 'machine'
+/**
+ * How expensive a run is: `none` is free, `tokens` spends a model or a subscription, `money` bills a cloud account,
+ * `machine` spawns long work.
+ */
+export type Cost = 'none' | 'tokens' | 'money' | 'machine'
 
 /** The environment a check runs in: where the repository is, what the runner was started with. */
 export interface CheckContext {
@@ -40,7 +43,7 @@ export interface CheckContext {
 }
 
 /** Tests and checks open scopes (temp directories, child processes); the runner provides one scope per check. */
-export type CheckServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
+type CheckServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
 
 /** A check: one unproven claim, its requirement, and the program that proves or disproves it. */
 export interface Check {
@@ -50,6 +53,8 @@ export interface Check {
   readonly requires: Requirement
   /** The row of `plans/17-verification-debt.md` this check closes. */
   readonly ledger: string
+  /** Minutes of wall time (a browser, a cold dev server): `--skip-slow` leaves it out of any selection. */
+  readonly slow?: true
   readonly run: (context: CheckContext) => Effect.Effect<CheckResult, CheckFailure, CheckServices>
 }
 

@@ -31,14 +31,14 @@ export const work = async (ms, name) => {
 `
 
 /** The test files import a library the snapshot has to carry, so a sync is more than the test files themselves. */
-export const testSource = (test: FixtureTest) =>
+const testSource = (test: FixtureTest) =>
   `import { work } from '../src/lib.mjs'\nconsole.log('${test.fails ? 'not ok' : 'ok'} ${test.name} ' + (await work(${test.ms}, '${test.name}')))\nprocess.exit(${test.fails ? 1 : 0})\n`
 
 /** Provided once per test, as an entry point would. */
 export const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom, NodeSocket.layerWebSocketConstructor)
 
 /** Where `workspace.root` points when a test does not pass `workspace` to a fleet operation. */
-export const installationRoot = '/fleet-installation'
+const installationRoot = '/fleet-installation'
 
 const textEncoder = new TextEncoder()
 

@@ -37,7 +37,7 @@ export const codemodePlugin = (settings: CodemodeSettings = {}, options: Codemod
         strength: 'default',
         run: input =>
           Effect.map(allowedOperations(input.operations), allowed => {
-            const generated = declarationsFor(allowed.operations)
+            const generated = declarationsFor(allowed.declared)
             return { declarations: generated.text, operations: generated.operations, skipped: [...allowed.skipped, ...generated.skipped] }
           }),
       })

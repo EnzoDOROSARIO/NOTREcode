@@ -7,10 +7,27 @@ const mutates = 'Mutates the workspace or creates a thread: runs only when the u
 
 /**
  * `jj`: the checkpoint records JJ metadata only (operation, change and commit id); JJ keeps the file contents.
- * `blobs`: content-addressed file snapshots in SQLite, for a project without a JJ workspace.
+ * `repos`: the thread workspace spans several repositories (or one git repository): each member's commit id is recorded
+ * per repository, and a rewind restores all of them in one action.
+ * `blobs`: content-addressed file snapshots in SQLite, for a project without a workspace.
  */
-export const CheckpointKind = Schema.Literals(['jj', 'blobs'])
+export const CheckpointKind = Schema.Literals(['jj', 'repos', 'blobs'])
 export type CheckpointKind = typeof CheckpointKind.Type
+
+/** One repository's state in a checkpoint: what a file rewind restores, per member repository. */
+export const CheckpointRepo = Schema.Struct({
+  name: Schema.String,
+  project: Schema.String,
+  workspacePath: Schema.String,
+  vcs: Schema.Literals(['jj', 'git']),
+  /** `jj op log` id; null for git, which has no operation log. */
+  operationId: Schema.NullOr(Schema.String),
+  /** The working-copy change id (jj) or the commit hash (git), for naming the revision. */
+  changeId: Schema.NullOr(Schema.String),
+  /** The immutable commit id `checkpoints.rewind` restores from. */
+  commitId: Schema.NullOr(Schema.String),
+})
+export type CheckpointRepo = typeof CheckpointRepo.Type
 
 /** One per-turn safety net: what the thread and its workspace looked like when a turn started. */
 export const Checkpoint = Schema.Struct({
@@ -29,7 +46,9 @@ export const Checkpoint = Schema.Struct({
   jjChangeId: Schema.NullOr(Schema.String),
   /** The immutable working-copy commit id at capture time: what `checkpoints.rewind` restores file content from. */
   jjCommitId: Schema.NullOr(Schema.String),
-  /** Files covered by the checkpoint: 0 for a JJ checkpoint (its content lives in the repository). */
+  /** The member repositories of a workspace that spans several (or one git repository); empty for a single JJ workspace. */
+  repos: Schema.Array(CheckpointRepo),
+  /** Files covered by the checkpoint: 0 for a JJ or repos checkpoint (its content lives in the repository). */
   fileCount: Count,
   /** Bytes covered by the checkpoint: 0 for a JJ checkpoint. */
   byteCount: Count,
@@ -47,12 +66,6 @@ export const FileChange = Schema.Struct({
 export type FileChange = typeof FileChange.Type
 
 export class CheckpointNotFound extends Schema.TaggedError<CheckpointNotFound>()('CheckpointNotFound', {
-  checkpointId: Schema.String,
-  hint: Schema.String,
-}) {}
-
-/** A rewind deletes what the turn wrote: it is never assumed, `confirm: true` is required. */
-export class CheckpointRewindNotConfirmed extends Schema.TaggedError<CheckpointRewindNotConfirmed>()('CheckpointRewindNotConfirmed', {
   checkpointId: Schema.String,
   hint: Schema.String,
 }) {}
@@ -119,7 +132,6 @@ const CaptureError = Schema.Union([
 
 const RewindError = Schema.Union([
   CheckpointNotFound,
-  CheckpointRewindNotConfirmed,
   CheckpointNothingToRewind,
   CheckpointTreeTruncated,
   CheckpointWorkspaceUnavailable,
@@ -148,7 +160,7 @@ const ThreadId = Schema.String.annotate({ description: 'The thread the checkpoin
 export const checkpointsCreate = defineOperation({
   id: 'checkpoints.create',
   kind: 'mutation',
-  description: `Records a manual checkpoint of a thread: the last message seq and the workspace it runs in (JJ metadata when the thread has a JJ workspace, a bounded content-addressed file snapshot otherwise). Turns record one at their start; this is the explicit save point. Reads the project tree: runs only when the user asked. ${mutates}`,
+  description: `Records a manual checkpoint of a thread: the last message seq and the workspace it runs in (JJ metadata when the thread has a JJ workspace, one commit id per repository when it spans several, a bounded content-addressed file snapshot otherwise). Turns record one at their start; this is the explicit save point. Reads the project tree: runs only when the user asked. ${mutates}`,
   input: Schema.Struct({ threadId: ThreadId, label: Schema.optionalKey(Schema.String) }),
   output: Checkpoint,
   error: CaptureError,
@@ -184,10 +196,19 @@ export type CheckpointDiffResult = typeof CheckpointDiffResult.Type
 export const checkpointsDiff = defineOperation({
   id: 'checkpoints.diff',
   kind: 'query',
-  description: 'What changed since a checkpoint: the changed files and the messages posted after it. Read-only.',
+  description:
+    'What changed since a checkpoint: the changed files, per member repository in a multi-repo workspace, and the messages posted after it. Read-only.',
   input: Schema.Struct({ checkpointId: CheckpointId }),
   output: CheckpointDiffResult,
   error: DiffError,
+})
+
+/** One repository's file rewind inside a multi-repo workspace. */
+export const RepoRewind = Schema.Struct({
+  name: Schema.String,
+  restored: Count,
+  removed: Count,
+  conflicted: Schema.Boolean,
 })
 
 export const FileRewind = Schema.Struct({
@@ -198,8 +219,10 @@ export const FileRewind = Schema.Struct({
   restored: Count,
   /** Files that appeared after the checkpoint and were removed. */
   removed: Count,
-  /** JJ reports the working copy conflicted after the restore; resolve it with `jj st`. */
+  /** JJ (or git) reports the working copy conflicted after the restore; resolve it with `jj st` / `git status`. */
   conflicted: Schema.Boolean,
+  /** Per member repository of a `repos` checkpoint; empty otherwise. */
+  repos: Schema.Array(RepoRewind),
 })
 
 export type FileRewind = typeof FileRewind.Type
@@ -224,12 +247,12 @@ export type RewindResult = typeof RewindResult.Type
 export const checkpointsRewind = defineOperation({
   id: 'checkpoints.rewind',
   kind: 'mutation',
-  description: `Returns a thread to a checkpoint. \`files\` restores the workspace (JJ: the working copy to the recorded commit; fallback: writes the recorded blobs back and removes files added later); \`conversation\` forks the thread at the checkpoint's message seq (needs \`threads.fork\`), the source thread keeps its history. Requires \`confirm: true\`; nothing is deleted without it. ${mutates}`,
+  description: `Returns a thread to a checkpoint. \`files\` restores the workspace (JJ: the working copy to the recorded commit; several repositories: every member in one call; fallback: writes the recorded blobs back and removes files added later); \`conversation\` forks the thread at the checkpoint's message seq (needs \`threads.fork\`), the source thread keeps its history. Requires \`confirm: true\`; nothing is deleted without it. ${mutates}`,
   input: Schema.Struct({
     checkpointId: CheckpointId,
     files: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Restore the workspace. Default false.' }),
     conversation: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Fork the thread at the checkpoint. Default false.' }),
-    confirm: Schema.Boolean.annotate({ description: 'Must be true: a rewind discards the files and messages written after the checkpoint.' }),
+    confirm: Schema.Literal(true).annotate({ description: 'Must be true: a rewind discards the files and messages written after the checkpoint.' }),
     /** Title of the forked thread; defaults to `Rewind: <source title>`. */
     newThreadTitle: Schema.optionalKey(Schema.String),
   }),

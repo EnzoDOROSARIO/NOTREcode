@@ -59,6 +59,7 @@ Read [PRINCIPLES.md](PRINCIPLES.md): the five axioms, their corollaries and the 
 4. Every user-facing warning or error gives a recovery path: what to change or do next. Never a dead-end message.
 5. Every UI works on a phone: 390 px width, 44 px touch targets, keyboard-only use.
 6. Credentials are stored as references (`secret:ALIAS`), resolved server-side, never sent to a client or a remote worker by default.
+7. Repeated panel instances keep their own presentation state: two panels of the same view have independent filters, sort, layout and scroll. A new panel kind ships with a test that opens two instances and changes one without touching the other.
 
 ## Effect
 
@@ -72,13 +73,15 @@ Read [PRINCIPLES.md](PRINCIPLES.md): the five axioms, their corollaries and the 
 
 1. Node comes from fnm, pinned by `.node-version` (Node 24 runs `.ts` directly: erasable syntax only, relative imports end in `.ts`).
 2. pnpm 12: exact versions everywhere (`saveExact`); a version two manifests share goes in the `catalog:` of `pnpm-workspace.yaml`. pnpm 12 has no `-s`: use `pnpm run <script>`.
-3. Checks: `pnpm run typecheck` (tsrs), `pnpm run lint` (oxlint + antislop), `pnpm run fmt` / `fmt:check` (oxfmt), `pnpm exec vitest run <path>`. Focused checks first; run the full set once before a final summary.
-4. Tests use `@effect/vitest` against real implementations. No mocks.
-5. **Tests are fast and deterministic.** `pnpm run test:unit` (in-process) is the inner loop; `pnpm run test:system` covers real processes, browsers and workerd. Default timeout is 2 s; a longer one is set per test with the reason. No fixed sleeps: wait on signals (Deferred, Queue, events, a child's ready line) and make timers (leases, probation, polls) configurable or drive them with `TestClock`. No wall-clock or performance assertions: speed claims live in `bench/` scripts. Spawn a process only when the claim is cross-process, and share it across tests.
+3. Checks: `pnpm run typecheck` (tsrs), `pnpm run lint` (oxlint + antislop through the warning ratchet, then workspace cycles, unused workspace dependencies and the unused-code gate: `node --run lint:unused` runs knip against `knip.jsonc` and fails when a workspace's files, exports, types or dependencies exceed their cap in `tooling/knip/caps.json`), `pnpm run fmt` / `fmt:check` (oxfmt), `pnpm exec vitest run <path>`. Focused checks first (`pnpm exec vitest related <changed files> --run` picks the tests that import them); run the full set once before a final summary.
+4. **Lint warnings only go down.** Any oxlint error fails, and so does a warning rule above its cap in `tooling/lint-ratchet/caps.json` (a rule with no cap has cap 0). Fix the new findings the ratchet lists; never raise a cap to pass. After removing findings, lower the caps with `node tooling/lint-ratchet/main.ts --write`.
+5. A script you call repeatedly runs faster as `node --run <script>` than `pnpm run <script>` (2026-11-25, this machine: `lint:cycles` 1.3 s against 13–61 s). Cause: pnpm 12 defaults `verifyDepsBeforeRun` to `install`, so after any dependency edit one `pnpm run` reinstalls the whole workspace while every concurrent one waits on it; the measured fix is in [plans/25](plans/25-dshfiles-dx-review.md#appendix-why-pnpm-run-waits-2026-11-25-isolated). `node --run` forwards arguments only after `--` and silently drops a bare one: `node --run audit -- plugins/x`, never `node --run audit plugins/x`.
+6. Tests use `@effect/vitest` against real implementations. No mocks.
+7. **Tests are fast and deterministic.** `pnpm run test:unit` (in-process) is the inner loop; `pnpm run test:system` covers real processes, browsers and workerd. Default timeout is 2 s; a longer one is set per test with the reason. No fixed sleeps: wait on signals (Deferred, Queue, events, a child's ready line) and make timers (leases, probation, polls) configurable or drive them with `TestClock`. No wall-clock or performance assertions: speed claims live in `bench/` scripts. Spawn a process only when the claim is cross-process, and share it across tests.
 
 ## Performance: measure first
 
-Claims about speed or memory need numbers from a command you ran, on named hardware. The budgets are in [plans/03-harness.md](plans/03-harness.md#performance-budgets). Benchmarks live next to the code (`bench/`); keep before/after numbers in the change description.
+Claims about speed or memory need numbers from a command you ran, on named hardware. The budgets are in [plans/03-harness.md](plans/03-harness.md#performance-budgets). Benchmarks live next to the code (`bench/`); keep before/after numbers in the change description. Size and time budgets enforced by tests (web entry chunk, SDK bundle, CLI startup) are raised only when the growth is unavoidable: measure first, try lazy loading and trimming, then raise the budget with the measured numbers and the reason in the same change, next to the budget.
 
 ## Plans
 
@@ -86,7 +89,22 @@ Claims about speed or memory need numbers from a command you ran, on named hardw
 2. Long runs keep a progress table with a "Resume here" line in the relevant plan; commit after each milestone.
 3. `poc/` holds proofs of concept. Each has a README with what it proves, measured numbers and limitations. A PoC is evidence, not product code: port what survives into `packages/`.
 
+## Skills
+
+Load the matching project skill from `.agents/skills/` before the work it covers (`tooling/agents-md` fails when this list and the directory disagree):
+
+1. `adopt-from-reference` — borrowing from dshfiles, t3code, opencode or any reference repository: log adopt / adapt / reject with a reason, prove each adopted item.
+2. `migrate-dsh-plugin` — porting one DSH or dshfiles plugin onto operations and contributions.
+3. `principles-audit` — auditing a plugin, package or feature against PRINCIPLES.md before it lands.
+4. `self-improve` — a retro over the friction the self-improve plugin recorded.
+5. `unslop`, `emil-design-eng`, `break-ui`, `mobile-native`, `learn-taste` — web UI work, after [apps/web/DESIGN.md](apps/web/DESIGN.md).
+6. `animate`, `review-animations`, `remove-animations`, `animation-performance` — adding, reviewing or removing motion in the web UI.
+7. `verify-maocode` — proving a change on the running app: one scripted scratch instance (no tokens), CLI and browser evidence, the feature map of existing evidence.
+
+Shared skills in `~/.agents/skills/` cover the harness-neutral work: `focused-validation`, `bug-investigation`, `antislop`, `verification-skill`, `complete-plan`, `jj-recover`.
+
 ## Delegation and recovery
 
 1. Delegate independent, bounded parts to subagents when that improves coverage or speed. Give each a disjoint directory. Integrate and verify their results yourself.
 2. After an interruption, inspect the workspace and transcript before resuming. Re-dispatch only work that actually stopped, with non-overlapping scope.
+3. Agents often share one working copy. Never kill processes by pattern (`pkill -f`, `killall`): stop only the PIDs you started, and bind dev servers to an ephemeral port (`--port 0`).

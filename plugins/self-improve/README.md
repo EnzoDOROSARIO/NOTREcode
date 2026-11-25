@@ -17,18 +17,24 @@ All six are marked exposed (`tools.exposed`, `improve.apply` as destructive) whe
 
 ## Collectors
 
-| Collector     | Signal key                                                                      | Mechanism                                                                                                  |
-| ------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `failures`    | `failure:<operation>:<error tag>`                                               | `contributeEach` `around` (band `outermost`) on every query/mutation except `improve.*`                    |
-| `slow`        | `slow:<operation>`                                                              | the same wrapper; a success slower than `slowMs` (default 30 s, kernel `Clock`, so `TestClock` drives it)  |
-| `runs`        | `approval-rejected:runs.reject:<run kind>`, `run-retried:runs.retry:<run kind>` | `around` on `runs.reject` / `runs.retry`, only when the runs plugin is loaded                              |
-| `corrections` | `correction:messages.send:<theme>`                                              | `around` on `messages.send`: a human message right after an agent's, lexical themes on its first 400 chars |
+| Collector     | Signal key                                                                      | Mechanism                                                                                                             |
+| ------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `failures`    | `failure:<operation>:<error tag>`                                               | `contributeEach` `around` (band `outermost`) on every mutation (queries with `collectors.queries`) except `improve.*` |
+| `slow`        | `slow:<operation>`                                                              | the same wrapper; a success slower than `slowMs` (default 30 s, kernel `Clock`, so `TestClock` drives it)             |
+| `runs`        | `approval-rejected:runs.reject:<run kind>`, `run-retried:runs.retry:<run kind>` | `around` on `runs.reject` / `runs.retry`, only when the runs plugin is loaded                                         |
+| `corrections` | `correction:messages.send:<theme>`                                              | `around` on `messages.send`: a human message right after an agent's, lexical themes on its first 400 chars            |
 
 Collectors are synchronous `around` taps, not `observe`: observers run detached and never see admit denials, so tests could not wait on them without polling. A recording failure is logged and never fails the call. Control-flow errors (`ignoreErrors`, default `RunSuspended`) are not friction. Operations another plugin owns are bound with `contributeEach` by id, so a missing runs/threads/MCP plugin skips the collector instead of rejecting the generation.
 
+## Built-in, on by default
+
+`packages/runtime` registers it as the built-in `self-improve` (`mao plugins enable|disable self-improve`, `plugins.builtin.self-improve.config`): recording is on, the model review stays off. The config Schema lives in `src/settings.ts`, which imports `effect` only, so the built-in table never evaluates the plugin; the plugin itself is imported in `load`, and its tables are migrated on the first event or `improve.*` call, not at boot. Dogfooding F4 ([plans/21-dogfood.md](../../plans/21-dogfood.md)).
+
+Measured with both it and `agent-plan` on by default (bundle, `hyperfine -N --runs 30`, instructions median because the machine ran at load 30–50, Apple M4): `mao --version` 1163 M → 1162 M instructions, `mao ops` 1806 M → 1818 M (other work landed between the two builds), and a runtime boot (`mao threads list`) 2505 M with both off against 2526 M with both on (+0.8 %).
+
 ## Configuration
 
-`SelfImproveOptions` (decoded in `setup`; a change needs a plugin reload): `collectors.{failures,slow,runs,corrections}` (all on), `slowMs` (30 000), `maxEvents` (5 000, oldest dropped), `recurring.{threads,hits}` (3, 10), `ignoreErrors` (`['RunSuspended']`), `review.{enabled,model,maxOutputTokens,maxSignals}` (off; `deepseek/deepseek-chat`, 1 200, 10).
+`SelfImproveOptions` (decoded in `setup`; a change needs a plugin reload): `collectors.{failures,slow,runs,corrections}` (all on), `collectors.queries` (off: a failing query is mostly a probe such as `workspaces.get WorkspaceNotFound`, and unwrapped queries keep the kernel's direct path), `slowMs` (30 000), `maxEvents` (5 000, oldest dropped), `recurring.{threads,hits}` (2, 3: at 3 and 10 one person's session never proposed anything), `ignoreErrors` (`['RunSuspended']`), `review.{enabled,model,maxOutputTokens,maxSignals}` (off; `deepseek/deepseek-chat`, 1 200, 10). A tagged error without a `message` is sampled by its fields (`WorkspaceNotFound: thread=…`), and `improve.review` with nothing recurring says so in `warnings`.
 
 ## Safety
 
@@ -38,7 +44,7 @@ Collectors are synchronous `around` taps, not `observe`: observers run detached 
 
 ## Cost
 
-Loaded, every unary call gains one `around` wrapper (two clock reads); nothing is written unless a call fails or is slow. Not loaded, nothing.
+Loaded, every mutation gains one `around` wrapper (two clock reads); queries stay on the direct path unless `collectors.queries`. Nothing is written unless a call fails or is slow. Not loaded, nothing.
 
 ## Provenance
 
@@ -48,7 +54,7 @@ The correction themes, credential patterns and error signature are adapted from 
 
 1. Admit denials (`OperationDenied`, `ApprovalRequired`) never reach `around`/`observe` contributions; only the `DecisionLog` sees them. Recorded as a kernel finding in [plans/14-gap-audit.md](../../plans/14-gap-audit.md).
 2. Streaming operations (`models.invoke`, `agent.events`) are not timed; a failed model call is visible through `usage.report`, not here.
-3. No web view yet; the palette reaches the operations through exposure.
+3. No web view yet; the palette reaches the operations through exposure. `improve.signals`, `improve.review` and `improve.proposals` have render specs, so `mao improve …` and the palette print text, not JSON.
 
 ## Tests
 

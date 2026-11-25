@@ -1,14 +1,18 @@
-import { PendingApproval, RunEvent, runsApprove, runsReject, runsWatch } from '@maocode/runs'
+import { PendingApproval, RunEvent, runsApprove, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { Command, Subscription, type Update } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { classes, inlineError, phoneTargets } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { makeKeptStreams } from '../kept-streams.ts'
+import { ButtonStyles } from '../ui/button.ts'
+import { Ui } from '../ui/parts.ts'
+import { scopedId } from '../id-scope.ts'
 
 const Model = Schema.Struct({
   runId: Schema.String,
@@ -66,6 +70,9 @@ const update = (model: Model, message: Message) =>
     Failed: ({ message: error }) => ({ model: { ...model, answering: false, error } }),
   })
 
+/** This tab's stream outlives the tab collection's Subscription restarts (`kept-streams.ts`, plans/17 WB5). */
+const liveStreams = makeKeptStreams<Message>({ grace: '5 seconds' })
+
 const subscriptions = () =>
   Subscription.make<Model, Message, KernelClient>()(entry => ({
     runs: entry(
@@ -75,16 +82,19 @@ const subscriptions = () =>
         dependenciesToStream: ({ runId }) =>
           runId === ''
             ? Stream.empty
-            : Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId })))).pipe(
-                Stream.map(event => Message.ReceivedRunEvent({ event })),
-                Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
+            : liveStreams.stream(
+                `run:${runId}`,
+                Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId })))).pipe(
+                  Stream.map(event => Message.ReceivedRunEvent({ event })),
+                  Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
+                ),
               ),
       },
     ),
   }))
 
-const ApproveStyle = Recipes.Button.style({ size: 'sm' })
-const RejectStyle = Recipes.Button.style({ variant: 'outline', tone: 'neutral', size: 'sm' })
+const ApproveStyle = ButtonStyles.primarySm
+const RejectStyle = ButtonStyles.secondarySm
 
 const styles = {
   runControl: css.class({ marginTop: 1.5, _empty: { display: 'none' } }),
@@ -98,13 +108,13 @@ const styles = {
     borderColor: 'border-strong',
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
-    boxShadow: 'raised',
   }),
   title: css.class({ margin: 0, fontWeight: 'medium' }),
   args: css.class({
     justifySelf: 'start',
     maxWidth: '100%',
-    $raw: { padding: '3px 8px' },
+    paddingBlock: 0.25,
+    paddingInline: 1,
     borderRadius: 'sm',
     backgroundColor: 'bg-code',
     fontFamily: 'mono',
@@ -122,30 +132,39 @@ interface Inputs {
 
 const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
   const pending = model.pendingApproval
-  const failure = model.state === 'failed' && model.reason !== '' ? [h.p([h.Id('run-reason'), h.Class(inlineError), h.Role('alert')], [model.reason])] : []
-  const error = model.error === '' ? [] : [h.p([h.Id('run-error'), h.Class(inlineError), h.Role('alert')], [model.error])]
-  if (pending === null) return h.div([h.Id('run-control'), h.Class(styles.runControl)], [...failure, ...error])
+  const failure =
+    model.state === 'failed' && model.reason !== '' ? [h.p([h.Id(scopedId('run-reason')), h.Class(inlineError), h.Role('alert')], [model.reason])] : []
+  const error = model.error === '' ? [] : [h.p([h.Id(scopedId('run-error')), h.Class(inlineError), h.Role('alert')], [model.error])]
+  if (pending === null) return h.div([h.Id(scopedId('run-control')), h.Class(styles.runControl)], [...failure, ...error])
   return h.div(
-    [h.Id('run-control'), h.Class(styles.runControl)],
+    [h.Id(scopedId('run-control')), h.Class(styles.runControl)],
     [
       h.div(
-        [h.Id('approval'), h.Class(styles.approval), h.Role('group'), h.AriaLabelledBy('approval-title')],
+        [h.Id(scopedId('approval')), h.Class(classes(styles.approval, Ui.cardTones.warning)), h.Role('group'), h.AriaLabelledBy(scopedId('approval-title'))],
         [
           h.p(
-            [h.Id('approval-title'), h.Class(styles.title)],
+            [h.Id(scopedId('approval-title')), h.Class(styles.title)],
             inputs.call === null ? ['Allow this tool call?'] : ['Allow ', h.strong([], [inputs.call.tool]), '?'],
           ),
-          ...(inputs.call === null || inputs.call.summary === '' ? [] : [h.code([h.Id('approval-args'), h.Class(styles.args)], [inputs.call.summary])]),
-          h.p([h.Id('approval-reason'), h.Class(styles.reason)], [pending.reason]),
+          ...(inputs.call === null || inputs.call.summary === ''
+            ? []
+            : [h.code([h.Id(scopedId('approval-args')), h.Class(styles.args)], [inputs.call.summary])]),
+          h.p([h.Id(scopedId('approval-reason')), h.Class(styles.reason)], [pending.reason]),
           h.div(
             [h.Class(classes(styles.actions, phoneTargets))],
             [
               Button.view(
-                { label: 'Reject', style: RejectStyle, busy: model.answering, onClick: Message.Reject(), attributes: { button: [h.Id('reject')] } },
+                { label: 'Reject', style: RejectStyle, busy: model.answering, onClick: Message.Reject(), attributes: { button: [h.Id(scopedId('reject'))] } },
                 h,
               ),
               Button.view(
-                { label: 'Approve', style: ApproveStyle, busy: model.answering, onClick: Message.Approve(), attributes: { button: [h.Id('approve')] } },
+                {
+                  label: 'Approve',
+                  style: ApproveStyle,
+                  busy: model.answering,
+                  onClick: Message.Approve(),
+                  attributes: { button: [h.Id(scopedId('approve'))] },
+                },
                 h,
               ),
             ],

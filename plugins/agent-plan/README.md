@@ -1,0 +1,45 @@
+# @maocode/agent-plan
+
+An agent's step-by-step plan per thread, readable at a glance: "Step 2 of 3 · Fix the rounding bug · 12s" pinned in the thread header, opening every step with a done / active / pending glyph and how long it took. Ported from [`@dshfiles/agent-plan`](https://github.com/astahmer/dshfiles/tree/main/plugins/%40dshfiles/agent-plan) 0.1.0 (MIT) with the [migrate-dsh-plugin](../../.agents/skills/migrate-dsh-plugin/SKILL.md) skill ([plans/22-dsh-ports.md](../../plans/22-dsh-ports.md) #3).
+
+DSH drew its native `todo_write` tool as a plan card. maocode had no plan tool, so the write itself is an operation here.
+
+## Operations
+
+| Operation     | Kind     | CLI (generated)                                    | What it does                                                                                                                            |
+| ------------- | -------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `todos.write` | mutation | `mao todos write [--thread <id>] --todos '<json>'` | Records the thread's whole plan (≤ 50 steps, `pending` / `in_progress` / `completed`); returns the plan view. Agent tool `todos_write`. |
+| `todos.get`   | query    | `mao todos get [--thread <id>]`                    | The current plan: label ("Step 2 of 3", "3 of 3 done", "No plan"), current step, each step's status, start, end and elapsed ms.         |
+
+The thread defaults to the caller's scope (an agent's own thread); otherwise `NoThread` says to pass `--thread`. Recorded output: [apps/cli/artifacts/todos-write.txt](../../apps/cli/artifacts/todos-write.txt), [todos-get.txt](../../apps/cli/artifacts/todos-get.txt).
+
+## UI: the pinned step
+
+A `SlotItem` in `thread.header.actions` (`contributeUi`), source `ui/pinned-step.js`: a Foldkit module built on the plugin UI API (`api.Command`, `api.hosted`), not an iframe. The slot passes `{ threadId }`; `init` returns a `todos.get` Command, opening the chip reloads it. The chip is a 44 px button with `aria-expanded`; the list is an ordered list with status labels for screen readers, at most 92 vw wide on a phone. It renders nothing while the thread has no plan or the plan is done and closed. Served by `serveUiFolder` through `ui.module`.
+
+## Configuration (`plugins.builtin.agent-plan.config`)
+
+The DSH settings `dshfiles-agent-plan` that still have a target:
+
+| Key            | Default | Meaning                                               |
+| -------------- | ------- | ----------------------------------------------------- |
+| `stepTiming`   | `true`  | Report how long each step took.                       |
+| `pinnedStep`   | `true`  | Contribute the pinned step to the thread header.      |
+| `historyLimit` | `200`   | Newest writes a plan's timing can reach back through. |
+
+On by default since 2026-11-25, like the todo tool of Claude Code and Codex (`mao plugins disable agent-plan` turns it off): it adds a tool every agent sees and a table. Boot cost with self-improve, both on against both off: +0.8 % instructions on a runtime boot, none on `mao --version` or `mao ops` ([self-improve README](../self-improve/README.md#built-in-on-by-default)).
+
+## Design decisions and deltas from upstream
+
+1. **Progress logic ported verbatim** (`src/progress.ts` from `src/plan-progress.ts`): step N of M, timing from the first write showing a step in progress and the first showing it done, a step that jumped to done timed from the write before, and the plan **lineage** (a plan rewritten across turns keeps its timing; a restarted or unrelated plan starts fresh). The untrusted-argument parser is gone: the operation's Schema decodes the list at the boundary.
+2. **Writes are rows** (`agent_plan_writes`), not folded session events: maocode has no `todo/write` event, and a read takes only the newest `historyLimit` writes.
+3. **Times come from the Effect `Clock`**, so tests drive them with `TestClock`; absent times are `null` (JSON) rather than `undefined`.
+4. **Not ported** (each needs a seam the web shell owns or a contract that does not exist yet): the per-call plan card in the transcript (needs `timeline.card:todos_write` to know which write a call made), the live activity strip, the failure card's Retry / Ask to fix (composer contract), and the compaction meter (`agent.context` already reports `window.compactAt`).
+
+## Tests
+
+`pnpm exec vitest run --project unit plugins/agent-plan` (7): the three ported progress tests; write/get with thread from scope, timing from `TestClock`, threads kept apart, restart, `stepTiming: false`; boundary refusals (empty step, 51 steps) through `invokeEncoded`; tool-schema shape; the module loaded through the real docklayout registry and `ui.module`: contributed to `thread.header.actions`, `init`'s Command reads `todos.get` and fills the State, opening reloads, a foreign message is refused, a lost connection becomes a `Failed` message with a recovery step. Mutation check: with the lineage dropped from `progress` (`timing ? [] : []`), the timing test fails.
+
+## Provenance
+
+`src/progress.ts` ports `src/plan-progress.ts`; `ui/pinned-step.js` reimplements `src/plan-pin.tsx` and `src/plan-steps.tsx` (React) as a Foldkit module; `src/contracts.ts` carries the plan shapes. MIT, `@dshfiles/agent-plan` 0.1.0, astahmer/dshfiles. Upstream registers no tools, so its compat import (`dsh-agent-plan`) is an empty plugin and cannot clash.

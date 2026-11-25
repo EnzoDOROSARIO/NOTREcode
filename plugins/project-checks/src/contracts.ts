@@ -1,0 +1,225 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+/**
+ * Declared project checks (typecheck, lint, test…) run on demand or after an agent turn, each run stored as a receipt:
+ * "done means checks passed" is a query reviews, backlog and goals can require. Ported from `@dshfiles/project-checks`
+ * 0.1.0 (trusted actions, completion receipts, verify-before-complete) and `@dshfiles/test-runs` 0.1.0 (the Vitest
+ * results card), MIT, astahmer/dshfiles; reimplemented on maocode operations.
+ */
+
+export const maxChecks = 32
+
+const CheckId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/))
+
+/** One declared check: an executable and its arguments, run without a shell in the thread's workspace. */
+export const CheckDefinition = Schema.Struct({
+  id: CheckId.annotate({ description: 'Short id, lower-case letters, digits and dashes: `typecheck`, `lint`, `test`.' }),
+  label: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(80))),
+  command: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2_048)).annotate({
+    description: 'The executable (on PATH or absolute). No shell: pass arguments in `args`.',
+  }),
+  args: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isMaxLength(2_048))).check(Schema.isMaxLength(64))),
+  /** A directory under the workspace root to run in; default the root. */
+  cwd: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1_024))),
+  /** Killed after this long and recorded `timed-out`. Default 120 000 ms. */
+  timeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 1_800_000 }))),
+  /** Counts for "done means checks passed". Default true. */
+  required: Schema.optionalKey(Schema.Boolean),
+})
+export type CheckDefinition = typeof CheckDefinition.Type
+
+/**
+ * `off`: checks run only when asked. `report`: the declared checks run when an agent turn is about to stop and the
+ * receipt is recorded. `verify`: same, and failing required checks keep the turn going once with what failed.
+ */
+export const AfterTurn = Schema.Literals(['off', 'report', 'verify'])
+export type AfterTurn = typeof AfterTurn.Type
+
+/** `plugins.builtin.project-checks.config`; a trusted project's `.maocode/config.json` declares its own checks. */
+export const ProjectChecksOptions = Schema.Struct({
+  checks: Schema.optionalKey(
+    Schema.Array(CheckDefinition)
+      .check(Schema.isMaxLength(maxChecks))
+      .check(
+        Schema.makeFilter(checks => (new Set(checks.map(check => check.id)).size === checks.length ? undefined : 'check ids must be unique'), {
+          description: 'unique check ids',
+        }),
+      )
+      .annotate({ description: "The project's checks: [{ id, command, args?, cwd?, timeoutMs?, required? }], run without a shell in the thread workspace." }),
+  ),
+  /** Default `off`: running checks after every turn spends machine time. */
+  afterTurn: Schema.optionalKey(
+    AfterTurn.annotate({ description: 'off (default), report (run when a turn stops) or verify (also keep a failing turn going once).' }),
+  ),
+  /** Bytes of each check's output kept (its tail) so an agent can read what failed. Default 4000, 0 keeps none. */
+  outputTail: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 65_536 })).annotate({
+      description: "Bytes of each check's output kept in the receipt. Default 4000.",
+    }),
+  ),
+  /** Receipts kept per thread; older ones are pruned. Default 200. */
+  historyLimit: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 })).annotate({ description: 'Receipts kept per thread. Default 200.' }),
+  ),
+  /**
+   * Operations that need a passing, current receipt for their thread (for example `backlog.done`, `reviews.accept`,
+   * `goals.complete`); an agent's call is refused with how to run the checks. Default none.
+   */
+  requireFor: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isPattern(/^[a-z][\w.-]*$/)))
+      .check(Schema.isMaxLength(32))
+      .annotate({ description: 'Operations an agent may call only with a passing, current receipt (backlog.done, reviews.accept…).' }),
+  ),
+})
+export type ProjectChecksOptions = typeof ProjectChecksOptions.Type
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+export const CheckStatus = Schema.Literals(['passed', 'failed', 'timed-out', 'error'])
+export type CheckStatus = typeof CheckStatus.Type
+
+/** One failing test as the reporter printed it. */
+export const TestFailure = Schema.Struct({
+  file: Schema.String,
+  name: Schema.String,
+  message: Schema.String,
+  location: Schema.NullOr(Schema.String),
+})
+export type TestFailure = typeof TestFailure.Type
+
+/** What a test reporter's summary said; null when the output was not a recognised report. */
+export const TestSummary = Schema.Struct({
+  reporter: Schema.Literal('vitest'),
+  files: Schema.Struct({ passed: Count, failed: Count, skipped: Count, total: Count }),
+  tests: Schema.Struct({ passed: Count, failed: Count, skipped: Count, total: Count }),
+  failures: Schema.Array(TestFailure),
+})
+export type TestSummary = typeof TestSummary.Type
+
+export const CheckResult = Schema.Struct({
+  checkId: Schema.String,
+  label: Schema.String,
+  status: CheckStatus,
+  required: Schema.Boolean,
+  exitCode: Schema.NullOr(Schema.Int),
+  startedAt: Count,
+  durationMs: Count,
+  /** The last `outputTail` bytes of stdout and stderr, interleaved by stream. */
+  output: Schema.String,
+  tests: Schema.NullOr(TestSummary),
+})
+export type CheckResult = typeof CheckResult.Type
+
+export const RunTrigger = Schema.Literals(['manual', 'after-turn'])
+
+/** A receipt: which checks ran, on which revision, and how each ended. */
+export const CheckRun = Schema.Struct({
+  id: Schema.String,
+  threadId: Schema.NullOr(Schema.String),
+  root: Schema.String,
+  /** The workspace's commit when the run started (`workspaces.revision`); null without a VCS plugin. */
+  revision: Schema.NullOr(Schema.String),
+  trigger: RunTrigger,
+  by: Schema.String,
+  startedAt: Count,
+  durationMs: Count,
+  /** `passed` only when every required check passed. */
+  status: Schema.Literals(['passed', 'failed']),
+  summary: Schema.String,
+  results: Schema.Array(CheckResult),
+})
+export type CheckRun = typeof CheckRun.Type
+
+export class NoChecksDeclared extends Schema.TaggedError<NoChecksDeclared>()('NoChecksDeclared', { message: Schema.String, hint: Schema.String }) {}
+
+export class CheckRunNotFound extends Schema.TaggedError<CheckRunNotFound>()('CheckRunNotFound', { message: Schema.String, hint: Schema.String }) {}
+
+export class ChecksStorageFailure extends Schema.TaggedError<ChecksStorageFailure>()('ChecksStorageFailure', { message: Schema.String, hint: Schema.String }) {}
+
+export class CheckWorkspaceUnavailable extends Schema.TaggedError<CheckWorkspaceUnavailable>()('CheckWorkspaceUnavailable', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const ChecksError = Schema.Union([NoChecksDeclared, CheckRunNotFound, ChecksStorageFailure, CheckWorkspaceUnavailable])
+
+const ThreadId = Schema.optionalKey(
+  Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({
+    description: 'Thread whose workspace the checks run in; defaults to the calling thread.',
+  }),
+)
+
+export const DeclaredCheck = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  command: Schema.String,
+  args: Schema.Array(Schema.String),
+  cwd: Schema.String,
+  timeoutMs: Count,
+  required: Schema.Boolean,
+  /** The newest receipt's result for this check in the thread, if any. */
+  last: Schema.NullOr(Schema.Struct({ runId: Schema.String, status: CheckStatus, startedAt: Count, durationMs: Count })),
+})
+
+export const checksList = defineOperation({
+  id: 'checks.list',
+  kind: 'query',
+  description:
+    "The project's declared checks (typecheck, lint, test…: command, arguments, timeout, whether done needs it) and each check's last result in the thread, plus when checks run on their own (`afterTurn`). Read-only.",
+  input: Schema.Struct({ threadId: ThreadId }),
+  output: Schema.Struct({ afterTurn: AfterTurn, checks: Schema.Array(DeclaredCheck) }),
+  error: ChecksError,
+})
+
+export const checksRun = defineOperation({
+  id: 'checks.run',
+  kind: 'mutation',
+  description:
+    "Runs the project's declared checks (all, or the ids in `checks`) in the thread's workspace, one after the other, and records a receipt: each check's status, exit code, duration, output tail and parsed test results. Use it before saying work is done. It changes no file itself, but the commands are the project's own. Runs only when the user asked or the task needs its checks verified.",
+  input: Schema.Struct({ threadId: ThreadId, checks: Schema.optionalKey(Schema.Array(CheckId).check(Schema.isMaxLength(maxChecks))) }),
+  output: CheckRun,
+  error: ChecksError,
+})
+
+export const checksRuns = defineOperation({
+  id: 'checks.runs',
+  kind: 'query',
+  description: "A thread's check receipts, newest first (status, revision, summary per run). Read-only.",
+  input: Schema.Struct({ threadId: ThreadId, limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))) }),
+  output: Schema.Array(CheckRun),
+  error: ChecksError,
+})
+
+export const checksGet = defineOperation({
+  id: 'checks.get',
+  kind: 'query',
+  description:
+    'One check receipt in full, by `runId`, or the receipt a `checks.run` tool call of a thread produced (`threadId` + `callId`, as the timeline card asks). Read-only.',
+  input: Schema.Struct({ runId: Schema.optionalKey(Schema.String), threadId: ThreadId, callId: Schema.optionalKey(Schema.String) }),
+  output: CheckRun,
+  error: ChecksError,
+})
+
+export const Freshness = Schema.Literals(['current', 'stale', 'unknown'])
+
+export const DoneVerdict = Schema.Struct({
+  /** True when the newest receipt passed every required check and the workspace has not moved since (or cannot tell). */
+  done: Schema.Boolean,
+  freshness: Freshness,
+  reason: Schema.String,
+  run: Schema.NullOr(CheckRun),
+})
+export type DoneVerdict = typeof DoneVerdict.Type
+
+export const checksDone = defineOperation({
+  id: 'checks.done',
+  kind: 'query',
+  description:
+    '"Done means checks passed": whether the thread\'s newest receipt passed every required check on the workspace\'s current revision, and if not, why and what to run. Reviews, backlog and goals require it through `requireFor`. Read-only.',
+  input: Schema.Struct({ threadId: ThreadId }),
+  output: DoneVerdict,
+  error: ChecksError,
+})
+
+export const operations = [checksList, checksRun, checksRuns, checksGet, checksDone] as const

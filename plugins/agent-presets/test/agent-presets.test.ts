@@ -1,0 +1,454 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { agentContext, agentRun, agentSteer } from '@maocode/agent-loop'
+import {
+  agentPresetsCreate,
+  agentPresetsList,
+  agentPresetsRemove,
+  agentPresetsResolve,
+  agentPresetsSet,
+  agentPresetsShow,
+  type AgentPreset,
+  operations,
+  PresetPolicy,
+} from '@maocode/agent-presets'
+import { toolsList } from '@maocode/mcp/contracts'
+import { Kernel, withInvocation } from '@maocode/kernel'
+import type { ModelRequest } from '@maocode/models'
+import { runsGet } from '@maocode/runs'
+import { messagesSend } from '@maocode/threads/contracts'
+import { Deferred, Effect, Exit, type Scope } from 'effect'
+import { gatePlugin, scratch, session, settled, startThread } from './harness.ts'
+
+const model = 'scripted/default'
+
+const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
+  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), timeout)
+
+const toolNames = (request: ModelRequest | undefined) => (request?.tools ?? []).map(tool => tool.name).sort()
+
+const roleText = 'You are the release checker. Read CHANGELOG.md first and answer in exactly three bullet points.'
+
+const preset = (id: string, fields: Partial<AgentPreset> = {}): AgentPreset => ({
+  id,
+  name: id,
+  description: `${id} preset`,
+  instructions: `Role ${id}.`,
+  ...fields,
+})
+
+const asAgent = (threadId: string) =>
+  withInvocation({
+    participant: { id: 'agent:default', kind: 'agent', onBehalfOf: { id: 'local', kind: 'human' } },
+    scope: { thread: threadId },
+    correlationId: `agent-${threadId}`,
+  })
+
+/** One scripted turn that answers right away, recording the request. */
+const answer = (requests: Array<ModelRequest>) => (request: ModelRequest) => {
+  requests.push(request)
+  return { text: ['done'] }
+}
+
+// Each case boots the full local runtime (SQLite home, models, tools, agent loop, config): about 4 s alone on an Apple
+// M4, so the cases run one after another with a 30 s budget, and the first, which boots three runtimes, with 60 s.
+const boot = 30_000
+
+describe('agent presets', () => {
+  live(
+    "a thread's preset appends its instructions to the system prompt, and a thread without one is unchanged",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const requests: Array<ModelRequest> = []
+        const plain: Array<ModelRequest> = []
+        const run = (record: Array<ModelRequest>, presets: false | { readonly presets: ReadonlyArray<AgentPreset> }, choose: boolean) =>
+          session(
+            {
+              home: dirs.home,
+              workspace: dirs.workspace,
+              agentLoop: { defaultModel: model },
+              presets,
+              turns: [answer(record)],
+            },
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* startThread('Check the release.')
+              if (choose) yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'release' })
+              const done = yield* kernel.invoke(agentRun, { threadId, wait: true })
+              assert.strictEqual(done.state, 'completed')
+            }),
+          )
+        // Without the presets plugin at all: today's prompt and tools.
+        yield* run(plain, false, false)
+        const withPlugin: Array<ModelRequest> = []
+        // With the plugin, but no preset chosen: byte-identical.
+        yield* run(withPlugin, { presets: [preset('release', { instructions: roleText })] }, false)
+        yield* run(requests, { presets: [preset('release', { instructions: roleText })] }, true)
+        const [without, unchosen, chosen] = [plain[0], withPlugin[0], requests[0]]
+        assert.isDefined(without)
+        assert.strictEqual(unchosen?.system, without?.system, 'no preset: the system prompt is unchanged')
+        assert.deepStrictEqual(
+          toolNames(unchosen).filter(name => !name.startsWith('agentPresets_')),
+          toolNames(without),
+        )
+        assert.strictEqual(chosen?.system, `${without?.system}\n\n${roleText}`)
+      }),
+    2 * boot,
+  )
+
+  live(
+    'a tool policy hides denied tools and keeps allowed ones, against the real registry',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const requests: Array<ModelRequest> = []
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model },
+            presets: {
+              presets: [
+                preset('reads', { tools: { allow: ['fs.*'], deny: ['fs.write', 'fs.edit', 'fs.applyPatch'] } }),
+                preset('no-shell', { tools: { deny: ['shell.*'] } }),
+              ],
+            },
+            turns: [answer(requests), answer(requests)],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('Look around.')
+            yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'reads' })
+            yield* kernel.invoke(agentRun, { threadId, wait: true })
+            // Only what the policy leaves: no write tools, no shell, no catalog (so no tools_search either).
+            assert.deepStrictEqual(toolNames(requests[0]), ['fs_glob', 'fs_grep', 'fs_read'])
+            const context = yield* kernel.invoke(agentContext, { threadId })
+            assert.deepStrictEqual(context.tools.map(tool => tool.name).sort(), ['fs_glob', 'fs_grep', 'fs_read'])
+
+            yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'no-shell' })
+            yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'again' }] })
+            yield* kernel.invoke(agentRun, { threadId, wait: true })
+            const offered = toolNames(requests[1])
+            for (const name of ['fs_read', 'fs_write', 'fs_edit']) assert.include(offered, name)
+            for (const name of ['shell_run', 'shell_output', 'shell_kill']) assert.notInclude(offered, name)
+          }),
+        )
+      }),
+    boot,
+  )
+
+  live(
+    'a preset can only make approvals stricter, and an agent cannot switch to a looser preset without a person',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            // The agent itself asks before every change; a preset with `approvals: inherit` must not undo that.
+            agentLoop: { defaultModel: model, agents: [{ id: 'default', approvalMode: 'ask' }] },
+            presets: {
+              presets: [
+                preset('loose', { approvals: 'inherit' }),
+                preset('strict', { approvals: 'ask', tools: { deny: ['shell.*'] } }),
+                preset('stricter', { approvals: 'ask', tools: { deny: ['shell.*', 'fs.write'] } }),
+              ],
+            },
+            turns: [{ toolCalls: [{ id: 'write-1', name: 'fs_write', params: { path: 'a.txt', content: 'x' } }] }],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('Write a.txt.')
+            yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'loose' })
+            const parked = yield* kernel.invoke(agentRun, { threadId, wait: true })
+            assert.strictEqual(parked.state, 'waitingApproval', 'the agent still asks under a preset with approvals: inherit')
+            assert.isFalse(yield* dirs.exists(`${dirs.workspace}/a.txt`))
+
+            const other = yield* startThread('Plan.')
+            // From no preset to one with other approvals: the agent must ask a person.
+            const toStrict = yield* Effect.exit(kernel.invoke(agentPresetsSet, { threadId: other, preset: 'strict' }).pipe(asAgent(other)))
+            assert.isTrue(Exit.isFailure(toStrict) && JSON.stringify(toStrict).includes('ApprovalRequired'), 'changing approvals asks')
+            yield* kernel.invoke(agentPresetsSet, { threadId: other, preset: 'strict' })
+            // Narrower (same approvals, one more deny): allowed for the agent.
+            const narrower = yield* kernel.invoke(agentPresetsSet, { threadId: other, preset: 'stricter' }).pipe(asAgent(other))
+            assert.strictEqual(narrower.preset, 'stricter')
+            // Back to a wider one, or to a looser approval mode: asks.
+            const wider = yield* Effect.exit(kernel.invoke(agentPresetsSet, { threadId: other, preset: 'strict' }).pipe(asAgent(other)))
+            assert.isTrue(Exit.isFailure(wider) && JSON.stringify(wider).includes('no longer denies fs.write'))
+            const cleared = yield* Effect.exit(kernel.invoke(agentPresetsSet, { threadId: other, preset: 'none' }).pipe(asAgent(other)))
+            assert.isTrue(Exit.isFailure(cleared) && JSON.stringify(cleared).includes('ApprovalRequired'))
+            const defaults = yield* Effect.exit(kernel.invoke(agentPresetsSet, { preset: 'stricter' }).pipe(asAgent(other)))
+            assert.isTrue(Exit.isFailure(defaults) && JSON.stringify(defaults).includes('ApprovalRequired'))
+            const edit = yield* Effect.exit(kernel.invoke(agentPresetsCreate, { preset: preset('mine') }).pipe(asAgent(other)))
+            assert.isTrue(Exit.isFailure(edit) && JSON.stringify(edit).includes('ApprovalRequired'), 'agents cannot write presets alone')
+            assert.strictEqual((yield* kernel.invoke(agentPresetsResolve, { threadId: other })).preset?.id, 'stricter')
+          }),
+        )
+      }),
+    boot,
+  )
+
+  live(
+    'set on a thread changes the next turn, not the running one',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const reached = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+        const requests: Array<ModelRequest> = []
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model, agents: [{ id: 'default', tools: ['fs.read', 'fixture.gate'] }] },
+            presets: { presets: [preset('first', { instructions: 'FIRST ROLE' }), preset('second', { instructions: 'SECOND ROLE' })] },
+            plugins: [gatePlugin({ reached, release })],
+            turns: [
+              request => {
+                requests.push(request)
+                return { toolCalls: [{ id: 'gate-1', name: 'fixture_gate', params: {} }] }
+              },
+              answer(requests),
+              answer(requests),
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('Wait at the gate.')
+            yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'first' })
+            const started = yield* kernel.invoke(agentRun, { threadId })
+            yield* Deferred.await(reached)
+            yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'second' })
+            yield* Deferred.succeed(release, undefined)
+            assert.strictEqual((yield* settled(started.runId)).state, 'completed')
+            // The preset is part of the turn's journaled input, so a resume after a restart keeps it too.
+            assert.include(JSON.stringify((yield* kernel.invoke(runsGet, { runId: started.runId })).input), 'FIRST ROLE')
+            assert.isTrue((requests[1]?.system ?? '').endsWith('FIRST ROLE'), 'the running turn keeps the preset it started with')
+            yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'next' }] })
+            // The thread may already have a follow-up turn for this message; either way it is a new turn.
+            const next = yield* kernel.invoke(agentRun, { threadId, wait: true })
+            if (next.state !== 'completed') yield* settled(next.runId)
+            assert.notStrictEqual(next.runId, started.runId)
+            assert.isTrue((requests[2]?.system ?? '').endsWith('SECOND ROLE'), 'the next turn runs the new preset')
+            assert.notInclude(requests[2]?.system ?? '', 'FIRST ROLE')
+          }),
+        )
+      }),
+    boot,
+  )
+
+  live(
+    'a thread set to none opts out of the installation default; none on a thread without a choice changes nothing',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const requests: Array<ModelRequest> = []
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model },
+            presets: { presets: [preset('scoped', { instructions: 'SCOPED ROLE', tools: { deny: ['fs.write'] } })] },
+            turns: [answer(requests), answer(requests), answer(requests), answer(requests)],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const run = (threadId: string) =>
+              Effect.andThen(
+                kernel.invoke(agentRun, { threadId, wait: true }),
+                Effect.sync(() => requests.at(-1)),
+              )
+            // No default yet: `none` on a thread with no choice runs exactly like an untouched thread.
+            const untouched = yield* run(yield* startThread('a'))
+            const noneFirst = yield* startThread('b')
+            yield* kernel.invoke(agentPresetsSet, { threadId: noneFirst, preset: 'none' })
+            const noneBefore = yield* run(noneFirst)
+            assert.strictEqual(noneBefore?.system, untouched?.system)
+            assert.deepStrictEqual(toolNames(noneBefore), toolNames(untouched))
+
+            yield* kernel.invoke(agentPresetsSet, { preset: 'scoped' })
+            const follows = yield* startThread('c')
+            const optedOut = yield* startThread('d')
+            yield* kernel.invoke(agentPresetsSet, { threadId: optedOut, preset: 'none' })
+            assert.deepStrictEqual(
+              [
+                (yield* kernel.invoke(agentPresetsResolve, { threadId: follows })).selectedBy,
+                (yield* kernel.invoke(agentPresetsResolve, { threadId: optedOut })).selectedBy,
+              ],
+              ['default', 'opted-out'],
+            )
+            const withDefault = yield* run(follows)
+            assert.isTrue((withDefault?.system ?? '').endsWith('SCOPED ROLE'))
+            assert.notInclude(toolNames(withDefault), 'fs_write')
+            const withoutDefault = yield* run(optedOut)
+            assert.strictEqual(withoutDefault?.system, untouched?.system, 'the opted-out thread has no role prompt')
+            assert.deepStrictEqual(toolNames(withoutDefault), toolNames(untouched), 'and no tool filter')
+            // `inherit` drops the thread's own choice: it follows the default again.
+            yield* kernel.invoke(agentPresetsSet, { threadId: optedOut, preset: 'inherit' })
+            assert.strictEqual((yield* kernel.invoke(agentPresetsResolve, { threadId: optedOut })).preset?.id, 'scoped')
+          }),
+        )
+      }),
+    boot,
+  )
+
+  live(
+    "a new turn takes the new preset's model; a model the caller named stays",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const requests: Array<ModelRequest> = []
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model },
+            presets: { presets: [preset('fast', { model: 'scripted/fast' }), preset('deep', { model: 'scripted/deep' })] },
+            turns: [answer(requests), answer(requests), answer(requests), answer(requests)],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('first')
+            yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'fast' })
+            const first = yield* kernel.invoke(agentRun, { threadId, wait: true })
+            yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'deep' })
+            // A steer after the turn ended starts a new turn: it runs the preset the thread has now, with its model.
+            const steered = yield* kernel.invoke(agentSteer, { runId: first.runId, text: 'second' })
+            assert.strictEqual(steered.delivered, 'new-run')
+            yield* settled(steered.runId)
+            assert.deepStrictEqual(
+              requests.map(request => request.model),
+              ['scripted/fast', 'scripted/deep'],
+            )
+
+            const pinned = yield* startThread('pinned')
+            yield* kernel.invoke(agentPresetsSet, { threadId: pinned, preset: 'fast' })
+            const named = yield* kernel.invoke(agentRun, { threadId: pinned, model: 'scripted/named', wait: true })
+            yield* kernel.invoke(agentPresetsSet, { threadId: pinned, preset: 'deep' })
+            const again = yield* kernel.invoke(agentSteer, { runId: named.runId, text: 'more' })
+            yield* settled(again.runId)
+            assert.deepStrictEqual(
+              requests.slice(2).map(request => request.model),
+              ['scripted/named', 'scripted/named'],
+            )
+          }),
+        )
+      }),
+    boot,
+  )
+
+  live(
+    'resolution order is home, then a trusted project, then config, then built-in',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const shared = (from: string) => preset('shared', { name: from, instructions: `from ${from}` })
+        yield* dirs.homePreset('shared', shared('home'))
+        yield* dirs.projectPreset('shared', shared('project'))
+        yield* dirs.projectPreset('reviewer', preset('reviewer', { name: 'project reviewer' }))
+        yield* dirs.projectPreset('only-project', preset('only-project'))
+        yield* dirs.homePreset('broken', '{ "id": "broken" }')
+        const listed = (projectTrusted: boolean) =>
+          session(
+            {
+              home: dirs.home,
+              workspace: dirs.workspace,
+              agentLoop: { defaultModel: model },
+              presets: { presets: [shared('config'), preset('only-config')] },
+              locations: { home: dirs.home, project: dirs.project, projectTrusted },
+              turns: [],
+            },
+            Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(agentPresetsList, {})),
+          )
+        const trusted = yield* listed(true)
+        const source = (list: typeof trusted, id: string) => list.presets.find(entry => entry.id === id)
+        assert.deepStrictEqual(
+          trusted.presets.map(entry => [entry.id, entry.source]),
+          [
+            ['only-config', 'config'],
+            ['only-project', 'project'],
+            ['planner', 'builtin'],
+            ['reviewer', 'project'],
+            ['shared', 'home'],
+          ],
+        )
+        assert.deepStrictEqual(source(trusted, 'shared')?.shadows, ['project', 'config'])
+        assert.deepStrictEqual(source(trusted, 'reviewer')?.shadows, ['builtin'])
+        assert.include(trusted.skipped.map(entry => entry.reason).join('\n'), 'invalid preset')
+
+        const untrusted = yield* listed(false)
+        assert.strictEqual(source(untrusted, 'shared')?.source, 'home')
+        assert.deepStrictEqual(source(untrusted, 'shared')?.shadows, ['config'])
+        assert.strictEqual(source(untrusted, 'reviewer')?.source, 'builtin', 'an untrusted project cannot replace a built-in')
+        assert.isUndefined(source(untrusted, 'only-project'))
+        assert.include(untrusted.skipped.map(entry => entry.reason).join('\n'), 'mao trust grant')
+        // Same inputs, same answer.
+        assert.deepStrictEqual(yield* listed(true), trusted)
+      }),
+    boot,
+  )
+
+  live(
+    'create, show, update by shadowing, remove and the installation default',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: model }, turns: [] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            // One declaration, every channel: the agent and MCP tool list (and from it `mao presets …` and the palette).
+            const exposed = (yield* kernel.invoke(toolsList, {})).tools.map(tool => tool.operation).filter(id => id.startsWith('agentPresets.'))
+            assert.deepStrictEqual(exposed.toSorted(), operations.map(operation => operation.id).toSorted())
+            const created = yield* kernel.invoke(agentPresetsCreate, { preset: preset('docs', { tags: ['writing'] }) })
+            assert.strictEqual(created.source, 'home')
+            assert.isTrue(yield* dirs.exists(`${dirs.home}/agents/docs.json`))
+            const again = yield* Effect.exit(kernel.invoke(agentPresetsCreate, { preset: preset('docs') }))
+            assert.isTrue(Exit.isFailure(again) && JSON.stringify(again).includes('already has a preset docs'))
+            assert.deepStrictEqual(
+              (yield* kernel.invoke(agentPresetsList, { tag: 'writing' })).presets.map(entry => entry.id),
+              ['docs'],
+            )
+
+            const shadow = yield* kernel.invokeEncoded('agentPresets.update', { id: 'reviewer', approvals: 'inherit' })
+            assert.include(JSON.stringify(shadow), '"source":"home"')
+            assert.deepStrictEqual((yield* kernel.invoke(agentPresetsShow, { id: 'reviewer' })).shadows, ['builtin'])
+            const removed = yield* kernel.invoke(agentPresetsRemove, { id: 'reviewer', confirm: true })
+            assert.strictEqual(removed.now, 'builtin', 'removing the home copy shows the built-in again')
+            const builtinRemove = yield* Effect.exit(kernel.invoke(agentPresetsRemove, { id: 'reviewer', confirm: true }))
+            assert.isTrue(Exit.isFailure(builtinRemove) && JSON.stringify(builtinRemove).includes('has no file to remove'))
+
+            const threadId = yield* startThread('hi')
+            assert.strictEqual((yield* kernel.invoke(agentPresetsResolve, { threadId })).selectedBy, 'none')
+            const installation = yield* kernel.invoke(agentPresetsSet, { preset: 'planner' })
+            assert.strictEqual(installation.scope, 'installation')
+            const resolved = yield* kernel.invoke(agentPresetsResolve, { threadId })
+            assert.deepStrictEqual([resolved.preset?.id, resolved.selectedBy, resolved.preset?.maxSteps], ['planner', 'default', 30])
+            yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'docs' })
+            assert.strictEqual((yield* kernel.invoke(agentPresetsResolve, { threadId })).selectedBy, 'thread')
+            yield* kernel.invoke(agentPresetsRemove, { id: 'docs', confirm: true })
+            const dangling = yield* Effect.exit(kernel.invoke(agentRun, { threadId, wait: true }))
+            assert.isTrue(Exit.isFailure(dangling) && JSON.stringify(dangling).includes('does not exist'), 'a missing preset fails closed')
+          }),
+        )
+      }),
+    boot,
+  )
+})
+
+describe('preset policy', () => {
+  const overlay = (fields: Partial<AgentPreset>) => PresetPolicy.overlayOf(preset('p', fields))
+
+  it('allows narrowing and flags every loosening', () => {
+    const base = overlay({ tools: { allow: ['fs.*'], deny: ['fs.write'] }, budget: { maxSteps: 10 } })
+    assert.isUndefined(PresetPolicy.loosening(base, overlay({ tools: { allow: ['fs.read'], deny: ['fs.write', 'fs.edit'] }, budget: { maxSteps: 5 } })))
+    assert.include(PresetPolicy.loosening(base, overlay({ tools: { allow: ['shell.run'], deny: ['fs.write'] }, budget: { maxSteps: 10 } })) ?? '', 'shell.run')
+    assert.include(PresetPolicy.loosening(base, overlay({ tools: { deny: ['fs.write'] }, budget: { maxSteps: 10 } })) ?? '', 'every tool')
+    assert.include(PresetPolicy.loosening(base, overlay({ tools: { allow: ['fs.*'] }, budget: { maxSteps: 10 } })) ?? '', 'fs.write')
+    assert.include(PresetPolicy.loosening(base, overlay({ tools: { allow: ['fs.*'], deny: ['fs.write'] }, budget: { maxSteps: 11 } })) ?? '', 'step cap')
+    assert.include(PresetPolicy.loosening(base, overlay({ approvals: 'ask', tools: { allow: ['fs.*'], deny: ['fs.write'] } })) ?? '', 'approvals')
+    assert.isUndefined(PresetPolicy.loosening(null, overlay({})))
+  })
+})

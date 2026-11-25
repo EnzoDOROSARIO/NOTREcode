@@ -1,0 +1,46 @@
+{
+  "name": "@maocode/web-tools",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts",
+    "./config": "./src/config.ts",
+    "./markdown": "./src/html-markdown.ts",
+    "./address-guard": "./src/address-guard.ts"
+  },
+  "dependencies": {
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "effect": "catalog:",
+    "parse5": "8.1.1"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:"
+  },
+  "maocode": {
+    "id": "web-tools",
+    "name": "Web search and fetch",
+    "description": "web.fetch (URL to readable markdown, SSRF-guarded, cached by ETag) and web.search over pluggable providers (Brave, Tavily, Exa, SearXNG, DuckDuckGo HTML).",
+    "capabilities": {
+      "operations": [
+        "web.*"
+      ],
+      "permissions": [
+        "net",
+        "secrets"
+      ],
+      "access": {
+        "net": true,
+        "secrets": [
+          "BRAVE",
+          "TAVILY",
+          "EXA"
+        ]
+      }
+    }
+  }
+}

@@ -30,11 +30,26 @@ describe.concurrent('W1 wiring', () => {
           'mcp',
           'usage',
           'decisions',
-          'plugin-manager',
+          'health',
           'triggers',
           'delegation',
+          'goals',
+          'handoff',
           'reviews',
+          'agent-mail',
           'skills',
+          'web-tools',
+          'artifacts',
+          'backup',
+          'presence',
+          'docklayout',
+          'webmcp',
+          'web',
+          'compositions',
+          'agent-plan',
+          'self-improve',
+          'agent-presets',
+          'plugin-manager',
           'models',
           'tools',
           'instructions',
@@ -46,6 +61,7 @@ describe.concurrent('W1 wiring', () => {
           'agent-loop',
           'watchtower',
           'sessions',
+          'ai-accounts',
           'config',
         ])
         const agent = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'run', 'agents.get', '{"id":"default"}'] })
@@ -121,7 +137,7 @@ describe.concurrent('W1 wiring', () => {
         assert.isTrue((yield* run(['trust', '--yes'])).success)
         assert.include((yield* run(['trust'])).stdout, 'already trusted')
 
-        const revoked = yield* run(['trust', 'revoke', '--json'])
+        const revoked = yield* run(['trust', 'revoke', '--yes', '--json'])
         assert.strictEqual(parse<{ status: string }>(revoked.stdout).status, 'untrusted')
         assert.isTrue((yield* run(['threads', 'list'])).success)
       }),

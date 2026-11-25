@@ -19,7 +19,7 @@ export interface Discovered {
 export type FileSource = Exclude<SessionSource, 'maocode'>
 
 /** A file larger than this is skipped with a reason instead of being read whole into memory. */
-export const maxSessionFileBytes = 64 * 1024 * 1024
+const maxSessionFileBytes = 64 * 1024 * 1024
 
 /**
  * The directories each source reads under a user home (or an AI-account profile home), as the tools lay them out:

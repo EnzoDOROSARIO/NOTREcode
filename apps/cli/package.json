@@ -14,14 +14,20 @@
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-bun": "catalog:",
     "@maocode/agent-loop": "workspace:*",
+    "@maocode/agent-runtimes": "workspace:*",
+    "@maocode/ai-accounts": "workspace:*",
     "@maocode/budgets": "workspace:*",
     "@maocode/checkpoints": "workspace:*",
     "@maocode/code-intel": "workspace:*",
     "@maocode/codemode": "workspace:*",
+    "@maocode/compute": "workspace:*",
+    "@maocode/compute-microvm": "workspace:*",
     "@maocode/config": "workspace:*",
     "@maocode/delegation": "workspace:*",
+    "@maocode/drafts": "workspace:*",
     "@maocode/federation": "workspace:*",
     "@maocode/fleet": "workspace:*",
+    "@maocode/handoff": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/instructions": "workspace:*",
@@ -38,6 +44,7 @@
     "@maocode/reviews": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/runtime": "workspace:*",
+    "@maocode/sdk": "workspace:*",
     "@maocode/sessions": "workspace:*",
     "@maocode/skills": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
@@ -45,9 +52,14 @@
     "@maocode/tools-core": "workspace:*",
     "@maocode/transport": "workspace:*",
     "@maocode/triggers": "workspace:*",
+    "@maocode/tui": "workspace:*",
     "@maocode/watchtower": "workspace:*",
+    "@maocode/webmcp": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:",
     "rolldown": "catalog:"
+  },
+  "devDependencies": {
+    "@playwright/test": "catalog:"
   }
 }

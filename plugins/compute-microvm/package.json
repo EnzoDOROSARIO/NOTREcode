@@ -1,0 +1,26 @@
+{
+  "name": "@maocode/compute-microvm",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./options": "./src/options.ts",
+    "./contracts": "./src/contracts.ts"
+  },
+  "dependencies": {
+    "@maocode/compute": "workspace:*",
+    "@maocode/fleet": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/observability": "workspace:*",
+    "effect": "catalog:",
+    "rolldown": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@maocode/storage-sqlite": "workspace:*"
+  }
+}

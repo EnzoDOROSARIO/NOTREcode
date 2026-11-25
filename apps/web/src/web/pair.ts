@@ -4,10 +4,11 @@ import { Socket } from 'effect/socket'
 import { Command, type Update } from 'foldkit'
 import type { HtmlBuilder } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { inlineError, settingsNote } from './design/common.ts'
 import { css } from './design/css.ts'
 import { describeError } from './errors.ts'
+import { ButtonStyles } from './ui/button.ts'
 
 /**
  * The page a phone opens from a pairing link (`mao pair`). The link's fields live in the URL fragment, so the server
@@ -145,7 +146,7 @@ const styles = {
   status: css.class({ margin: 0, fontSize: 'md', color: 'success-ink' }),
 }
 
-const PrimaryStyle = Recipes.Button.style({ variant: 'solid', tone: 'accent', size: 'md' })
+const PrimaryStyle = ButtonStyles.primary
 
 /** `did:key:z6Mk…` is long; the head and tail are what a person compares with `mao relay status`. */
 const shortDid = (did: string) => (did.length > 28 ? `${did.slice(0, 16)}…${did.slice(-8)}` : did)

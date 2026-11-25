@@ -1,8 +1,6 @@
 import type { Plugin } from '@maocode/kernel'
 import { Budget } from '@maocode/budgets/contracts'
-import { type DecisionRing, decisionsPlugin, tracingPlugin, usagePlugin, type UsageStore } from '@maocode/observability'
-import { runsPlugin } from '@maocode/runs'
-import { threadsPlugin } from '@maocode/threads'
+import { type DecisionRing, makeDecisionsPlugin, usagePlugin, type UsageStore } from '@maocode/observability'
 import { Effect, type FileSystem, type Path, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
@@ -19,8 +17,31 @@ import type { TrustStore } from './trust.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
 import { reviewsBuiltin } from './reviews-builtin.ts'
 import { relayBuiltin } from './relay-builtin.ts'
+import { backlogBuiltin } from './backlog-builtin.ts'
+import { collabBuiltins } from './collab-builtin.ts'
 import { ContentRuntime } from './content-builtins.ts'
+import { goalsBuiltin } from './goals-builtin.ts'
+import { handoffBuiltin } from './handoff-builtin.ts'
+import { webToolsBuiltin } from './web-tools-builtin.ts'
+import { artifactsBuiltin } from './artifacts-builtin.ts'
+import { backupBuiltin } from './backup-builtin.ts'
+import { prStewardBuiltin } from './pr-steward-builtin.ts'
+import { poolsBuiltin } from './pools-builtin.ts'
+import { discoveryBuiltin } from './discovery-builtin.ts'
+import { membersBuiltin } from './members-builtin.ts'
+import { PresenceOptions } from '@maocode/presence/settings'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
+import { compositionsBuiltin } from './compositions-builtin.ts'
+import { externalHooksBuiltin } from './external-hooks-builtin.ts'
+import { layoutBuiltin } from './layout-builtin.ts'
+import { webBuiltin } from './web-builtin.ts'
+import { draftsBuiltin } from './drafts-builtin.ts'
+import { webmcpBuiltin } from './webmcp-builtin.ts'
+import { dshCompatBuiltin } from './dsh-compat-builtin.ts'
+import { DshPortsRuntime } from './dsh-ports-builtins.ts'
+import { healthBuiltin, tracingBuiltin } from './observability-builtin.ts'
+import { selfImproveBuiltin } from './self-improve-builtin.ts'
+import { agentPresetsBuiltin } from '@maocode/agent-presets/builtin'
 
 /** What every generation's plugin setups may use. A built-in needing another root service adds it here and to the profile. */
 export type RuntimeServices =
@@ -99,13 +120,56 @@ const RunsConfig = Schema.Struct({
   leaseMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 3_600_000 }))),
   /** How often a driving process extends its lease. Keep it well under `leaseMillis`. Default 5000. */
   heartbeatMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3_600_000 }))),
+  /**
+   * Run records (`runs.record`, `runs.diffRecords`, the inputs `runs.replay` checks): the plugin set and each step's
+   * inputs. Default true: measured +0.5 ms per step (337 → 836 µs, `node plugins/runs/bench/records.ts 200`, Apple M4,
+   * load ≈ 68), against seconds per model call. False stores nothing and skips the hashing.
+   */
+  records: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Daily `runs.prune` of settled runs older than `olderThanDays` (default 30), keeping the `keepLatest` newest
+   * (default 0). Unset by default: no run is deleted unless asked, and no fiber runs.
+   */
+  retention: Schema.optionalKey(
+    Schema.Struct({
+      olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+      keepLatest: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+    }),
+  ),
+  /**
+   * Warn in the inbox (health, once per `warnEveryDays`, default 7) when the journal holds more than `maxRuns` runs
+   * (default 10 000) or `maxHeldMegabytes` of recorded prompts (default 512), measured every `checkEveryHours`
+   * (default 24). On by default; `enabled: false` turns it off.
+   */
+  storageWarning: Schema.optionalKey(
+    Schema.Struct({
+      enabled: Schema.optionalKey(Schema.Boolean),
+      maxRuns: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+      maxHeldMegabytes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+      checkEveryHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 * 30 }))),
+      warnEveryDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))),
+    }),
+  ),
 })
+
+const storageWarningOf = (warning: NonNullable<(typeof RunsConfig.Type)['storageWarning']>) =>
+  warning.enabled === false
+    ? (false as const)
+    : {
+        ...(warning.maxRuns === undefined ? {} : { maxRuns: warning.maxRuns }),
+        ...(warning.maxHeldMegabytes === undefined ? {} : { maxHeldBytes: warning.maxHeldMegabytes * 1024 * 1024 }),
+        ...(warning.checkEveryHours === undefined ? {} : { checkEvery: `${warning.checkEveryHours} hours` as const }),
+        ...(warning.warnEveryDays === undefined ? {} : { warnEvery: `${warning.warnEveryDays} days` as const }),
+      }
 
 const runsOptionsOf = (config: typeof RunsConfig.Type) => ({
   ...(config.pollIntervalMillis === undefined ? {} : { pollInterval: config.pollIntervalMillis }),
   ...(config.timerPollIntervalMillis === undefined ? {} : { timerPollInterval: config.timerPollIntervalMillis }),
   ...(config.leaseMillis === undefined ? {} : { lease: config.leaseMillis }),
   ...(config.heartbeatMillis === undefined ? {} : { heartbeat: config.heartbeatMillis }),
+  ...(config.records === undefined ? {} : { records: config.records }),
+  ...(config.retention === undefined ? {} : { retention: config.retention }),
+  ...(config.storageWarning === undefined ? {} : { storageWarning: storageWarningOf(config.storageWarning) }),
 })
 
 const BudgetsConfig = Schema.Struct({
@@ -117,6 +181,16 @@ const BudgetsConfig = Schema.Struct({
   maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 }))),
   /** How long cached spend totals, definitions and prices are trusted before they are read again. Default 5000. */
   cacheMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 }))),
+})
+
+const DecisionsConfig = Schema.Struct({
+  /** Also record `Allow` verdicts next to denials. Off by default: every guarded call would write a row. */
+  allowed: Schema.optionalKey(
+    Schema.Struct({
+      /** Share of calls whose admissions are kept, 0 to 1 (decided per call). Default 1. */
+      sampleRate: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+    }),
+  ),
 })
 
 const InboxConfig = Schema.Struct({
@@ -141,13 +215,21 @@ const InboxConfig = Schema.Struct({
  * entry here or pass `builtins: [...builtinPlugins, entry]` to a profile; no code path changes.
  */
 export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
-  builtin({ id: 'threads', description: 'Threads, messages and presence.', enabledByDefault: true, config: NoConfig, plugins: () => [threadsPlugin] }),
+  builtin({
+    id: 'threads',
+    description: 'Threads, messages and presence.',
+    enabledByDefault: true,
+    config: NoConfig,
+    // Imported lazily: presence's XState machine stays out of the CLI's shared chunk.
+    load: async () => [(await import('@maocode/threads')).threadsPlugin],
+  }),
   builtin({
     id: 'runs',
     description: 'Durable runs: journal, approvals, pins, recovery at boot.',
     enabledByDefault: true,
     config: RunsConfig,
-    plugins: config => [runsPlugin(runsOptionsOf(config))],
+    // Imported lazily: the run engine and its XState machine stay out of the CLI's shared chunk.
+    load: async config => [(await import('@maocode/runs')).runsPlugin(runsOptionsOf(config))],
   }),
   // After threads and runs: the inbox observes runs.* and messages.send, so both must be in the same generation.
   builtin({
@@ -188,6 +270,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
           ...(config.retainEvents === undefined ? {} : { retainEvents: config.retainEvents }),
           ...(config.defaultExposures === undefined ? {} : { defaultExposures: config.defaultExposures }),
           ...(config.callerWrites === undefined ? {} : { callerWrites: config.callerWrites }),
+          ...(config.surface === undefined ? {} : { surfaces: { mcp: config.surface } }),
         }),
       ]
     },
@@ -195,25 +278,15 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   builtin({ id: 'usage', description: 'usage.record and usage.report over SQLite.', enabledByDefault: true, config: NoConfig, plugins: () => [usagePlugin] }),
   builtin({
     id: 'decisions',
-    description: 'decisions.recent: the last guard refusals.',
+    description: 'decisions.recent: the last guard refusals, and sampled admissions when `allowed` is set.',
     enabledByDefault: true,
-    config: NoConfig,
-    plugins: () => [decisionsPlugin],
+    config: DecisionsConfig,
+    plugins: config => [makeDecisionsPlugin(config.allowed === undefined ? {} : { allowed: { sampleRate: config.allowed.sampleRate ?? 1 } })],
   }),
-  // Imported lazily: a boot never evaluates the installer, the git/npm fetchers or the packs until an operation is called.
-  builtin({
-    id: 'plugin-manager',
-    description: 'Install, update, remove, enable, disable and configure plugins and packs, with a lockfile and guided onboarding.',
-    enabledByDefault: true,
-    config: NoConfig,
-    manifest: {
-      name: 'Plugin manager',
-      capabilities: { operations: ['plugins.*', 'packs.*', 'onboarding.status'], permissions: ['fs', 'net', 'process'] },
-    },
-    load: async () => [(await import('@maocode/plugin-manager')).pluginManagerPlugin],
-  }),
-  // One span per operation call costs about 5x a direct call (observability bench); off until an exporter needs it.
-  builtin({ id: 'tracing', description: 'One span per operation call.', enabledByDefault: false, config: NoConfig, plugins: () => [tracingPlugin] }),
+  // `plugin-manager` boots runtimes itself, so hosts append `@maocode/plugin-manager/builtin` (like `@maocode/config`).
+  // One span per operation call costs about 5x a direct call (observability bench); off until someone wants traces.
+  tracingBuiltin(),
+  healthBuiltin(),
   builtin({
     id: 'budgets',
     description: 'Budgets: refuse calls before they overspend, alert at 80 %, pause runs at 100 % (cost, tokens, calls, wall time, subscription quota).',
@@ -226,16 +299,65 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
     load: async config => [(await import('@maocode/budgets')).budgetsPlugin(config)],
   }),
   ...TriggersRuntime.builtins(),
+  // After triggers: a goal's rounds are a trigger whose action is goals.continue.
+  goalsBuiltin(),
+  // After threads: wraps agent.run so a turn without an agent goes to the thread's handoff owner.
+  handoffBuiltin(),
   reviewsBuiltin(),
   relayBuiltin(),
+  // After threads, runs and reviews: the backlog observes messages.send and the review decisions.
+  backlogBuiltin(),
+  // After triggers, threads and the backlog: agent messages wake turns; tasks claim backlog items.
+  ...collabBuiltins(),
   ...ContentRuntime.builtins(),
+  webToolsBuiltin(),
+  // After threads: it stores messages.send attachments in a prepare step.
+  artifactsBuiltin(),
+  backupBuiltin(),
+  prStewardBuiltin(),
+  // Bounds calls made under a lease (models.invoke, fleet.run) through contributions that apply only when those load.
+  poolsBuiltin(),
+  // Off by default: an installation opts in per kind and names the peers it searches (nothing is published by default).
+  discoveryBuiltin(),
+  // Off by default: co-editing shared drafts migrates its own tables, so it loads once the installation asks for it.
+  draftsBuiltin(),
+  // After threads and runs: admit guards and stream wrappers on their operations, applied only when this entry is on.
+  membersBuiltin(),
+  // On by default: setup does no I/O and starts no fiber; the leases table appears with the first heartbeat (plugins/presence/README.md).
+  builtin({
+    id: 'presence',
+    description: 'Who is watching a thread: heartbeat leases, an "N watching" chip in the thread header, live join and leave.',
+    enabledByDefault: true,
+    config: PresenceOptions,
+    manifest: { name: 'Presence', capabilities: { operations: ['presence.watch', 'presence.list', 'presence.leave', 'presence.changed'] } },
+    load: async config => [(await import('@maocode/presence')).makePresencePlugin(config)],
+  }),
+  layoutBuiltin(),
+  // After the layout: the web UI's WebMCP tools (the page half loads only in a browser that has WebMCP).
+  webmcpBuiltin(),
+  webBuiltin(),
+  // Last: block uses and hooks attach to operations every other built-in defines.
+  compositionsBuiltin(),
+  externalHooksBuiltin(),
+  // Off by default: DSH/Cordis plugins loaded unmodified, each as an isolated stdio plugin through plugins.install.
+  dshCompatBuiltin(),
+  // DSH plugins ported natively (policies and references off by default, agent-plan on), after the operations they guard or extend.
+  ...DshPortsRuntime.builtins(),
+  // After runs and threads: its collectors wrap runs.reject, runs.retry and messages.send when those load.
+  selfImproveBuiltin(),
+  // Agent presets: the agent loop asks agentPresets.resolve at turn start; a thread without a preset runs unchanged.
+  agentPresetsBuiltin(builtin),
 ]
 
-/** The enabled built-ins' plugins, in list order. Unknown ids and invalid plugin configs fail with a recovery hint. */
+/**
+ * The enabled built-ins' plugins, in list order. Unknown ids and invalid plugin configs fail with a recovery hint; an id
+ * only the user profile names is skipped, since one profile serves entry points that ship different built-ins.
+ */
 export const resolveBuiltins = (options: { readonly builtins: ReadonlyArray<BuiltinPlugin>; readonly config: MaocodeConfig }) =>
   Effect.gen(function* () {
     const known = new Set(options.builtins.map(entry => entry.id))
-    const unknown = Object.keys(options.config.plugins.builtin).filter(id => !known.has(id))
+    const fromProfile = new Set(options.config.profile?.builtinIds ?? [])
+    const unknown = Object.keys(options.config.plugins.builtin).filter(id => !known.has(id) && !fromProfile.has(id))
     if (unknown.length > 0)
       return yield* invalidConfig({
         file: null,

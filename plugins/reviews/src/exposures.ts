@@ -1,0 +1,114 @@
+import type { Exposure } from '@maocode/mcp/contracts'
+import {
+  envelopesCreate,
+  envelopesGet,
+  envelopesList,
+  envelopesRevoke,
+  reviewsAccept,
+  reviewsComment,
+  reviewsGet,
+  reviewsList,
+  reviewsReject,
+  reviewsRequestChanges,
+  reviewsSubmit,
+} from './contracts.ts'
+
+/** A decision's result: the review, and what integrating did (its note, else whether the base moved). */
+const decided =
+  '{id}\t{status}[[{integration|guard}\t]]{integration.note}[[{integration|guard}{integration.note|missing:1|guard}{integration.baseAdvanced|yes:integrated}]]'
+
+/**
+ * Review gates as tools, and how `mao review …` shows them: the singular `review` group is the name people know, the
+ * operation ids (`mao reviews get`) stay aliases. `review list` (pending by default) and `review comment` (`file:line`)
+ * stay hand-written commands.
+ */
+export const reviewExposures: ReadonlyArray<Exposure> = [
+  { _tag: 'Tool', operation: reviewsList.id },
+  {
+    _tag: 'Tool',
+    operation: reviewsGet.id,
+    cli: { capabilities: [], path: ['review', 'show'], aliases: [['reviews', 'get']] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'review {id}  {status}  ({mode}, round {round})',
+        'run {runId}  thread {threadId}  agent {agent}',
+        '',
+        '{summary|default:(no summary)}',
+        '',
+        {
+          when: '{commands|count|unless:0}',
+          lines: ['commands:', { each: 'commands', lines: ['  {isTest|yes:test }{isTest|no:     }{exitCode|default:?}\t{command}'] }, ''],
+        },
+        'changes ({changes.source}{changes.truncated|yes:, truncated}): {changes.files|count} files',
+        {
+          each: 'changes.files',
+          lines: [
+            '{status}\t[[{oldPath} → ]]{path}\t+{additions} -{deletions}',
+            {
+              each: 'hunks',
+              lines: ['  {header}', { each: 'lines', lines: ['  {newLine|padStart:4} {oldLine|padStart:4} {kind|map:add=+,delete=-,*= }{text}'] }],
+            },
+          ],
+        },
+        {
+          when: '{comments|count|unless:0}',
+          lines: [
+            '',
+            'comments:',
+            { each: 'comments', lines: ['  {file}:{line}{side|map:old= (old),*=}\t{author}\t{delivered|yes:sent}{delivered|no:pending}\t{body}'] },
+          ],
+        },
+        { when: '{agentVerdict|present:1}', lines: ['', 'reviewer {agentVerdict.by}: {agentVerdict.decision} — {agentVerdict.summary}'] },
+        { when: '{decidedBy|present:1}', lines: ['', 'decided by {decidedBy}[[: {note}]]'] },
+        {
+          when: '{integration|present:1}',
+          lines: ['integration: {integration.baseAdvanced|yes:base advanced}{integration.baseAdvanced|no:base not moved}[[ — {integration.note}]]'],
+        },
+        {
+          when: '{status|map:pending=1,reviewing=1,*=}',
+          lines: ['', 'next: mao review accept {id} [--integrate] | mao review changes {id} --text … | mao review reject {id}'],
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: reviewsAccept.id,
+    cli: { path: ['review', 'accept'], aliases: [['reviews', 'accept']] },
+    render: { _tag: 'Text', lines: [decided] },
+  },
+  {
+    _tag: 'Tool',
+    operation: reviewsRequestChanges.id,
+    cli: { path: ['review', 'changes'], aliases: [['reviews', 'request-changes']] },
+    render: { _tag: 'Text', lines: [decided] },
+  },
+  {
+    _tag: 'Tool',
+    operation: reviewsReject.id,
+    cli: { path: ['review', 'reject'], aliases: [['reviews', 'reject']] },
+    render: { _tag: 'Text', lines: [decided] },
+  },
+  { _tag: 'Tool', operation: reviewsComment.id },
+  { _tag: 'Tool', operation: reviewsSubmit.id },
+]
+
+const envelopeLine =
+  '{id}\t[[{revokedAt|missing:1|guard}until {expiresAt|time}]]{revokedAt|present:revoked}\t{scope.operations|join:,}\t{scope.paths|join:,|default:any path}\t{uses|count}[[/{scope.maxCalls}]] uses\t[[{runId|missing:1|guard}thread {threadId}]][[run {runId}]]'
+
+/** Approval envelopes as tools; `envelopes create` (one `--op` per scope entry) and `list` (`--all`) stay hand-written. */
+export const envelopeExposures: ReadonlyArray<Exposure> = [
+  { _tag: 'Tool', operation: envelopesCreate.id },
+  {
+    _tag: 'Tool',
+    operation: envelopesGet.id,
+    cli: { capabilities: [], path: ['envelopes', 'show'], aliases: [['envelopes', 'get']] },
+    render: {
+      _tag: 'Text',
+      lines: [`${envelopeLine}\tapproved by {approvedBy}`, { each: 'uses', lines: ['  {at|time}\t{operationId}\trun {runId}'] }],
+    },
+  },
+  { _tag: 'Tool', operation: envelopesList.id },
+  { _tag: 'Tool', operation: envelopesRevoke.id, cli: { capabilities: [] }, render: { _tag: 'Text', lines: [envelopeLine] } },
+]

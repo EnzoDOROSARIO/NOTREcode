@@ -1,0 +1,24 @@
+┌─ threads 4 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││ ! ThreadNotFound → List threads with threads.list and│
+│  Fix the flaky watch…││ pass an existing id.                                 │
+│  Port the inbox to t…││                                                      │
+│  Budget alerts for n…││                                                      │
+│  Why is startup slow…││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  ctrl+k palette · ctrl+o model · ctrl+n new · tab focus

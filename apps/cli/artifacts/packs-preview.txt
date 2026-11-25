@@ -2,6 +2,7 @@ $ mao packs preview <repo>/plugins/plugin-manager/test/fixtures/claude-marketpla
 install Claude Code plugin review-kit@1.2.0 from <repo>/plugins/plugin-manager/test/fixtures/claude-marketplace/plugins/review-kit
   + files   copy <repo>/plugins/plugin-manager/test/fixtures/claude-marketplace/plugins/review-kit to <tmp>/home/packs/files/review-kit (MCP and hook commands run from it)
   ~ plugin  plugin prompt-stash (builtin), enabled  [plugins.enable]
+  ~ plugin  plugin external-hooks (builtin), enabled, config {"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/var/folders/_p/mx79mqqn6ss8755q205k8_34  [plugins.configure]
   + agent   agent reviewer, 5 tools  [plugins.configure]
   + agent   agent scribe (anthropic/claude-haiku-4-5)  [plugins.configure]
   + skill   skill changelog (2 files)  [skills.add]
@@ -12,7 +13,7 @@ install Claude Code plugin review-kit@1.2.0 from <repo>/plugins/plugin-manager/t
   + trigger trigger "review-kit Stop hook 1" on run → shell.run (disabled)  [triggers.create]
   + prompt  prompt "/git:summary — Summarize recent commits"  [prompts.save]
   + prompt  prompt "/review — Review the current diff"  [prompts.save]
-  not mapped (10):
+  not mapped (9):
   ? .claude-plugin/plugin.json userConfig: plugin settings prompted at install time have no pack equivalent
       Set the values the plugin reads by hand (environment variables or secret:ALIAS references).
   ? commands/review.md allowed-tools: a saved prompt carries no tool permissions
@@ -29,8 +30,7 @@ install Claude Code plugin review-kit@1.2.0 from <repo>/plugins/plugin-manager/t
       Put the whole value in a secret (MAOCODE_SECRET_AUTHORIZATION) and set Authorization to secret:AUTHORIZATION.
   ? .mcp.json events: the sse transport: maocode connects over stdio or streamable HTTP
       If the server also serves streamable HTTP, add it with mao mcp add <name> --url <url>.
-  ? hooks/hooks.json PreToolUse (Bash): runs before a tool call and may block or rewrite it: in maocode that is an admit or prepare contribution in a plugin, not a trigger (triggers react after the fact)
-      Port it as a maocode plugin contribution, or a trigger on the closest source (mao triggers sources lists them).
   ? hooks/hooks.json SessionStart: a "prompt" hook asks a model or runs inside Claude Code; triggers run commands and operations
       Recreate it as a trigger whose action wakes an agent (mao wake …).
   warning: 3 hooks became disabled triggers running shell.run without Claude Code's JSON input on stdin: review each (mao triggers show <id>), then enable it (mao triggers enable <id>).
+  warning: 1 hook run unmodified through the external-hooks plugin, each once a person approves it: mao hooks list, then mao hooks approve <id>.

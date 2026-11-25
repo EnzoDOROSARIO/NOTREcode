@@ -1,14 +1,16 @@
-import { makeKernel } from '@maocode/kernel'
+import { makeKernel, type Plugin } from '@maocode/kernel'
+import { NodeSocketServer } from '@effect/platform-node'
 import { Effect, FileSystem, Path } from 'effect'
 import { makePluginHost, type IsolationGrant, type IsolationOptions } from '../src/index.ts'
 import { basePlugin } from './fixtures.ts'
 
 /**
  * The plugin an isolated child runs: implements `demo.greet` through its `previous`, wraps `demo.explode`, and defines
- * its own operations that probe the sandbox (read a file, invoke an operation, resolve a secret, crash, hang, ping).
+ * its own operations that probe the sandbox (read a file, invoke an operation, resolve a secret, crash, hang, ping, pid).
  */
 const isolatedSource = (options: { readonly id: string; readonly fixtures: string }) => `
 import { contribute, defineOperation, definePlugin, invoke } from '@maocode/kernel'
+import { NodeSocket } from '@effect/platform-node'
 import { Context, Effect, FileSystem, Option, Redacted, Schema } from 'effect'
 import { born, explode, greet } from '${options.fixtures}'
 
@@ -21,13 +23,21 @@ const secret = defineOperation({ id: '${options.id}.secret', kind: 'query', inpu
 const crash = defineOperation({ id: '${options.id}.crash', kind: 'query', input: Schema.Struct({}), output: Schema.String })
 const hang = defineOperation({ id: '${options.id}.hang', kind: 'query', input: Schema.Struct({}), output: Schema.String })
 const ping = defineOperation({ id: '${options.id}.ping', kind: 'query', input: Schema.Struct({}), output: Schema.String })
+const pid = defineOperation({ id: '${options.id}.pid', kind: 'query', input: Schema.Struct({}), output: Schema.Number })
+const connect = defineOperation({ id: '${options.id}.connect', kind: 'query', input: Schema.Struct({ port: Schema.Int }), output: Schema.String })
+
+/** The errno a failed connect ended with (EPERM under the sandbox, ECONNREFUSED with nothing listening). */
+const codeOf = (error: unknown) => {
+  const cause = typeof error === 'object' && error !== null && 'reason' in error && typeof error.reason === 'object' && error.reason !== null && 'cause' in error.reason ? error.reason.cause : error
+  return typeof cause === 'object' && cause !== null && 'code' in cause ? String(cause.code) : String(cause)
+}
 
 const explain = (error: unknown) => 'denied: ' + (typeof error === 'object' && error !== null && 'hint' in error ? String(error.hint) : String(error))
 
 export default definePlugin({
   id: '${options.id}',
   version: '1.0.0',
-  operations: [read, call, secret, crash, hang, ping],
+  operations: [read, call, secret, crash, hang, ping, pid, connect],
   setup: Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const secrets = yield* Secrets
@@ -51,10 +61,28 @@ export default definePlugin({
       contribute(crash).impl({ name: 'crash', run: () => Effect.sync(() => globalThis.process.exit(3)) }),
       contribute(hang).impl({ name: 'hang', run: () => Effect.never }),
       contribute(ping).impl({ name: 'ping', run: () => Effect.succeed('pong') }),
+      contribute(pid).impl({ name: 'pid', run: () => Effect.sync(() => globalThis.process.pid) }),
+      contribute(connect).impl({
+        name: 'connect',
+        run: input =>
+          NodeSocket.makeNet({ host: '127.0.0.1', port: input.port, openTimeout: 1_000 }).pipe(
+            Effect.flatMap(socket => Effect.scoped(socket.reader)),
+            Effect.as('connected'),
+            Effect.catch(error => Effect.succeed('failed: ' + codeOf(error))),
+          ),
+      }),
     ]
   }),
 })
 `
+
+/** A loopback TCP server that accepts and closes each connection: what an isolated plugin tries to reach. */
+export const loopbackServer = Effect.gen(function* () {
+  const server = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 })
+  yield* Effect.forkScoped(server.run(() => Effect.void))
+  if (server.address._tag !== 'InetAddressV4') return yield* Effect.die(new Error('the loopback server has no TCP port'))
+  return server.address.port
+})
 
 export const emptyGrant: IsolationGrant = { read: [], write: [], childProcess: false, net: false, secrets: [], operations: [] }
 
@@ -62,7 +90,15 @@ export const emptyGrant: IsolationGrant = { read: [], write: [], childProcess: f
  * A plugin source holding one generated shim (`<id>.plugin.ts`, exporting `isolated`) and the plugin's content next to
  * it, inside this package so the child resolves `@maocode/kernel` and `effect` like an installed plugin does.
  */
-export const isolatedWorkspace = (options: { readonly id: string; readonly grant: IsolationGrant; readonly isolation?: IsolationOptions }) =>
+export const isolatedWorkspace = (options: {
+  readonly id: string
+  readonly grant: IsolationGrant
+  readonly isolation?: IsolationOptions
+  /** The isolated plugin's module; defaults to `isolatedSource`. */
+  readonly source?: (options: { readonly id: string; readonly fixtures: string }) => string
+  /** The plugins that never reload; defaults to `basePlugin`. */
+  readonly base?: ReadonlyArray<Plugin>
+}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -71,19 +107,20 @@ export const isolatedWorkspace = (options: { readonly id: string; readonly grant
     yield* fs.makeDirectory(path.join(source, 'content'), { recursive: true })
     yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
     const fixtures = (yield* path.toFileUrl(path.join(import.meta.dirname, 'fixtures.ts'))).href
-    yield* fs.writeFileString(path.join(source, 'content', 'plugin.ts'), isolatedSource({ id: options.id, fixtures }))
+    yield* fs.writeFileString(path.join(source, 'content', 'plugin.ts'), (options.source ?? isolatedSource)({ id: options.id, fixtures }))
     const writeShim = (grant: IsolationGrant) =>
       fs.writeFileString(
         path.join(source, `${options.id}.plugin.ts`),
         `export const isolated = ${JSON.stringify({ id: options.id, version: '1.0.0', root: './content', entry: 'plugin.ts', grant })}\n`,
       )
     yield* writeShim(options.grant)
-    const kernel = yield* makeKernel([basePlugin])
+    const base = options.base ?? [basePlugin]
+    const kernel = yield* makeKernel(base)
     const host = yield* makePluginHost({
       kernel,
       sources: [{ name: 'installed', directory: source }],
       historyDirectory: path.join(root, 'history'),
-      base: [basePlugin],
+      base,
       ...(options.isolation === undefined ? {} : { isolation: options.isolation }),
     })
     return { kernel, host, writeShim, owner: (hash: string) => `${options.id}@1.0.0+${hash.slice(0, 12)}` }

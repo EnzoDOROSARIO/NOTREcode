@@ -1,0 +1,3 @@
+$ mao trust revoke
+untrusted	none	/private<root>/project
+

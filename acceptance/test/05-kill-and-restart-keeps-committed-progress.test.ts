@@ -65,9 +65,11 @@ describe('criterion 5: kill and restart the harness without losing committed pro
         assert.strictEqual(yield* first.exitCode, -1, 'killed by a signal, no clean shutdown')
 
         const stranded = (yield* maoOk(cli, where, ['runs', 'list'])).stdout
-        assert.match(stranded, /\trunning\tagent\.turn\t/, `the killed turn was left running:\n${stranded}`)
-        const runId = stranded.split('\t')[0] ?? ''
-        const threadId = stranded.split('\t')[3] ?? ''
+        // The table's row: run, state, kind, thread, updated.
+        const row = /^(\S+) +running +agent\.turn +(\S+) /mu.exec(stranded)
+        assert.isNotNull(row, `the killed turn was left running:\n${stranded}`)
+        const runId = row?.[1] ?? ''
+        const threadId = row?.[2] ?? ''
 
         // A fresh process on the same home: boot recovery resumes the stranded turn before this command's own turn.
         yield* where.writeText(script, JSON.stringify([{ text: ['finished after the crash'] }, { text: ['and the next turn'] }]))

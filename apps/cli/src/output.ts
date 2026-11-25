@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Ref, Stdio, Stream } from 'effect'
+import { Context, Effect, Layer, PlatformError, Ref, Schema, Stdio, Stream } from 'effect'
 import { CliSettings } from './settings.ts'
 
 /** Where a command writes. A service so tests collect the text instead of the process streams. */
@@ -21,14 +21,23 @@ const makeOutput = (write: (text: string) => Effect.Effect<void>, diagnostic: (t
   diagnostic,
 })
 
-/** The real stdout sink. One sink for the process: `endOnDone` stays false, so a write never closes stdout. */
+const isBrokenPipe = (error: PlatformError.PlatformError) =>
+  error.reason._tag === 'Unknown' && Schema.is(Schema.Struct({ code: Schema.Literal('EPIPE') }))(error.reason.cause)
+
+/**
+ * The real stdout sink. One sink for the process: `endOnDone` stays false, so a write never closes stdout. A reader that
+ * went away (`mao backlog list | head -3`) ends the command like Ctrl-C does, quietly; any other write failure is a defect.
+ */
 export const stdioOutput: Layer.Layer<Output, never, Stdio.Stdio> = Layer.effect(
   Output,
   Effect.gen(function* () {
     const stdio = yield* Stdio.Stdio
     const stdout = stdio.stdout()
     const stderr = stdio.stderr()
-    const push = (sink: typeof stdout, text: string) => (text.length === 0 ? Effect.void : Stream.run(Stream.make(text), sink).pipe(Effect.orDie))
+    const push = (sink: typeof stdout, text: string) =>
+      text.length === 0
+        ? Effect.void
+        : Stream.run(Stream.make(text), sink).pipe(Effect.catch(error => (isBrokenPipe(error) ? Effect.interrupt : Effect.die(error))))
     return makeOutput(
       text => push(stdout, text),
       text => push(stderr, text),
@@ -36,7 +45,7 @@ export const stdioOutput: Layer.Layer<Output, never, Stdio.Stdio> = Layer.effect
   }),
 )
 
-export interface BufferedOutput {
+interface BufferedOutput {
   readonly layer: Layer.Layer<Output>
   /** stdout and stderr interleaved in write order: the command's whole transcript. */
   readonly text: Effect.Effect<string>

@@ -104,6 +104,7 @@ const status = () =>
           yield* out.line(`relay        ${result.relay ?? '(relay.url not set)'}`)
           yield* out.line(`rendezvous   ${result.rendezvous}`)
           yield* out.line(`installation ${result.installation}`)
+          if (result.peerUrl !== null) yield* out.line(`peer url     ${result.peerUrl}`)
           yield* out.line(`devices      ${result.devices} paired, ${result.pendingPairings} pairing link(s) open`)
           yield* out.line(`connection   ${result.connection ?? 'held by `mao serve`, not this command'}`)
         }),

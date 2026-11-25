@@ -21,9 +21,45 @@ export const withConfigBuiltin = (
 ): ReadonlyArray<BuiltinPlugin> => {
   const entry: BuiltinPlugin = builtin({
     id: 'config',
-    description: 'Settings registry: config.get/set/unset/diff/search/schema, export and import.',
+    description: 'Settings registry: config.get/set/unset/diff/search/schema, export and import, and named user profiles (profiles.*).',
     enabledByDefault: options.enabledByDefault ?? true,
     config: ConfigPluginSettings,
+    manifest: {
+      name: 'Settings and profiles',
+      capabilities: { operations: ['config.*', 'profiles.*'] },
+      onboarding: [
+        {
+          id: 'profile',
+          title: 'Pick a profile',
+          hint: 'minimal keeps the defaults; full turns on every first-party plugin that makes sense for one person; a project may carry its collaborators’ own.',
+          check: { operation: 'profiles.list', path: 'chosen', anyOf: [true] },
+          action: {
+            operation: 'profiles.use',
+            input: { name: '{{profile}}' },
+            label: 'Use profile',
+            prompts: [{ key: 'profile', label: 'Profile', default: 'minimal', choicesFrom: { operation: 'profiles.list', path: 'profiles' } }],
+          },
+          command: 'mao profiles use <name>',
+          optional: true,
+        },
+        {
+          id: 'own-profile',
+          title: 'Make your own profile',
+          hint: 'Save what you set up as a profile with your name, in the project so collaborators can add theirs next to it.',
+          check: { operation: 'profiles.list', path: 'active.source', anyOf: ['home', 'project'] },
+          action: {
+            operation: 'profiles.create',
+            input: { name: '{{name}}', fromCurrent: true },
+            label: 'Create profile',
+            prompts: [{ key: 'name', label: 'Profile name (lower-case, e.g. your first name)' }],
+          },
+          command: 'mao profiles create <name> --from-current && mao profiles use <name>',
+          optional: true,
+          // Naming it is the user's call.
+          unattended: 'leave',
+        },
+      ],
+    },
     load: async () => [(await import('./plugin.ts')).configPlugin({ builtins: list })],
   })
   const list = [...builtins, entry]

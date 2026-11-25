@@ -119,4 +119,78 @@ describe('mao config against a running mao serve', () => {
     // One CLI server process from source (~1 s to start), four one-shot commands and three watched reloads.
     30_000,
   )
+
+  it.live(
+    'a profile file edited by hand applies to the running server like config.json',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const home = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
+        yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
+        const profileFile = path.join(home, 'profiles', 'live.json')
+        const writeProfile = (builtins: Readonly<Record<string, { readonly enabled: boolean }>>) =>
+          fs.writeFileString(
+            profileFile,
+            JSON.stringify({ format: 'maocode.profile', version: 1, name: 'live', config: { plugins: { builtin: builtins } } }, null, 2),
+          )
+        yield* writeProfile({})
+        yield* fs.writeFileString(
+          path.join(home, 'config.json'),
+          JSON.stringify({
+            profile: { default: 'live' },
+            server: { tokens: [{ token: 'secret:T', participant: { id: 'alice', kind: 'human' } }] },
+          }),
+        )
+        const child = yield* spawner.spawn(
+          ChildProcess.make('node', [path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'serve', '--port', '0'], {
+            env: { MAOCODE_HOME: home, MAOCODE_PROJECT: home, MAOCODE_SECRET_T: 'token' },
+            extendEnv: true,
+            killSignal: 'SIGKILL',
+          }),
+        )
+        const wsUrl = yield* Deferred.make<string>()
+        yield* Effect.forkScoped(
+          child.stdout.pipe(
+            Stream.decodeText,
+            Stream.splitLines,
+            Stream.runForEach(line => (line.startsWith('ws://') ? Deferred.succeed(wsUrl, line) : Effect.void)),
+          ),
+        )
+        const client = yield* connect(yield* Deferred.await(wsUrl), { token: 'token' })
+        const generationNow = Effect.map(Stream.runHead(client.generations), Option.getOrThrow)
+        const transcript: Array<string> = ['# mao serve boots with ~/.maocode/profiles/live.json: no backlog.']
+        const before = yield* client.invoke(runtimeInfo, {})
+        const baseline = (yield* generationNow).id
+        transcript.push(`server: builtins=[${before.plugins.builtin.join(',')}] (generation ${baseline})`)
+        assert.notInclude(before.plugins.builtin, 'backlog')
+
+        // The edit below is a plain file write, never a `config.set` or `profiles.*` call through maocode.
+        yield* writeProfile({ backlog: { enabled: true } })
+        transcript.push("$ printf '…backlog.enabled=true…' > ~/.maocode/profiles/live.json  # an editor's save")
+        const applied = yield* client.generations.pipe(
+          Stream.filter(info => info.id > baseline),
+          Stream.runHead,
+          Effect.timeout('10 seconds'),
+          Effect.map(Option.getOrThrow),
+        )
+        const after = yield* client.invoke(runtimeInfo, {})
+        transcript.push(`server: builtins now include backlog (generation ${applied.id})`)
+        assert.include(after.plugins.builtin, 'backlog')
+
+        yield* recordOutput({
+          name: 'profile-live',
+          command: 'mao serve --port 0 (running) while a profile file is edited by hand',
+          text: transcript.join('\n'),
+          replace: [
+            [home, '<home>'],
+            [String(child.pid), '<pid>'],
+          ],
+        })
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor))),
+    // One CLI server process from source (~1 s), one watched profile edit at a real file-system event.
+    30_000,
+  )
 })

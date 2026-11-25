@@ -2,7 +2,15 @@ import { type ProfileOptions, runtimeLayer } from './profiles.ts'
 
 export { isBuiltinEnabled } from './builtin-enabled.ts'
 export { builtin, builtinPlugins, type BuiltinManifest, type BuiltinPlugin, type RuntimeServices } from './builtins.ts'
-export { approvalIssuers, coreScopeModel, participantKinds, scopeLevels, type CoreParticipantKind, type CoreScopeLevel } from './vocabulary.ts'
+export {
+  approvalIssuers,
+  contributionArrangers,
+  coreScopeModel,
+  participantKinds,
+  scopeLevels,
+  type CoreParticipantKind,
+  type CoreScopeLevel,
+} from './vocabulary.ts'
 export { OnboardingCheck, OnboardingPrompt, OnboardingStep, Permission, PluginAccess, PluginManifest } from './manifest.ts'
 export { type ActivePlugins, PluginApplyFailed, PluginControl, type PluginControlShape } from './plugin-control.ts'
 export {
@@ -21,14 +29,20 @@ export {
   MaocodeConfig,
   mergeConfig,
   PluginSourceName,
+  ActiveProfile,
+  ProfileConfig,
+  ProfileName,
+  ProfileSelectedBy,
   ProjectConfigFile,
+  UserProfileFile,
   RuntimeConfig,
   runtimePaths,
   SecretRef,
   ServerToken,
   TrustSettings,
 } from './config.ts'
-export { adminExposure, adminOperations, clientOperations, exposureOf } from './exposure.ts'
+export { type ProfileDocument, type ResolvedProfile, UserProfileProblem, UserProfiles } from './user-profiles.ts'
+export { adminExposure, adminOperations, clientOperations, exposureOf, toolsExposure, uiExposure, uiOperations } from './exposure.ts'
 export {
   ConfigStore,
   ConfigStoreFailure,
@@ -44,7 +58,7 @@ export { type ConfigApplied, LiveConfig, LiveConfigRules, type LiveConfigShape, 
 export { type RuntimeSetting, runtimeSettings, SettingApply } from './settings.ts'
 export type { MountedApp, MountedRoute, ServerControl } from './server.ts'
 export { localInvocation, withLocalParticipant, type LocalParticipantOptions } from './participant.ts'
-export { operationsExplain, PlanExplanationSchema, Profile, RuntimeInfo, runtimeInfo } from './runtime-plugin.ts'
+export { operationsContracts, operationsExplain, PlanExplanationSchema, Profile, RuntimeInfo, runtimeInfo } from './runtime-plugin.ts'
 export {
   makeProjectTrust,
   type TrustChange,
@@ -67,6 +81,8 @@ export {
   type TrustStoreShape,
 } from './trust.ts'
 export { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from './secrets.ts'
+export { BackupFailed, BackupManifest, installationBackup, installationRestore, installationRestorePreview, RestorePlan } from './backup-contracts.ts'
+export { ArchiveInvalid } from './backup-archive-error.ts'
 export { Runtime, runtimeLayer, type ProfileOptions, type RuntimeShape } from './profiles.ts'
 
 /**

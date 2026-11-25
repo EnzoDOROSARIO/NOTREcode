@@ -25,9 +25,27 @@ index a1bef2533dcc80c15a09ace8070ce9dc12c31580..a783bc3759f8f0cd6fb7d449e8a37338
  			workspace.invalidate(file);
  			carriedVarKeys.delete(file);
 diff --git a/dist/vite/css.js b/dist/vite/css.js
-index 6a27d3d09a1361912d587205999e174389518a02..aeb50bc626563beacb7d8c2082f1dac5eba4ba54 100644
+index 6a27d3d09a1361912d587205999e174389518a02..8313c66563ce2de394b2cbc8398681203d04d91f 100644
 --- a/dist/vite/css.js
 +++ b/dist/vite/css.js
+@@ -52,7 +52,7 @@ const ensureCompositionModuleGraph = async ({ server, compositionModules, root }
+ 	for (const compositionModule of compositionModules) {
+ 		const module = moduleForId(server, compositionModule);
+ 		if (module !== void 0 && module.importedModules.size > 0) continue;
+-		await server.ssrLoadModule(toViteModuleUrl(compositionModule, root), { fixStacktrace: true });
++		await server.ssrLoadModule(toViteModuleUrl(compositionModule, server.config.root), { fixStacktrace: true });
+ 	}
+ };
+ const toViteModuleUrl = (file, root) => {
+@@ -90,7 +90,7 @@ const loadLibraryArtifacts = async ({ libraries, root, preset, options, resolver
+ 	return artifacts;
+ };
+ const loadCssFactory = async ({ server, compositionModule, kind, root, currentPreset }) => {
+-	const namespace = await server.ssrLoadModule(toViteModuleUrl(compositionModule, root), { fixStacktrace: true });
++	const namespace = await server.ssrLoadModule(toViteModuleUrl(compositionModule, server.config.root), { fixStacktrace: true });
+ 	const candidates = Object.values(namespace).flatMap((value) => {
+ 		const metadata = readCssFactoryMetadata(value);
+ 		if (metadata === void 0 || kind !== void 0 && metadata.kind !== kind || !hasCssExtractorPreset(metadata)) return [];
 @@ -327,6 +327,7 @@ function yumcssExtractVite(input, options = {}) {
  					await reloadComposition(server, changedFile);
  				}

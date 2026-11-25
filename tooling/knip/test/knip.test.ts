@@ -1,0 +1,89 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, Result } from 'effect'
+import { KnipFindings } from '../findings.ts'
+import { KnipGate } from '../gate.ts'
+
+describe('knip findings', () => {
+  it('keys each finding by its deepest workspace and kind, the root package as `.`', () => {
+    const findings = KnipFindings.of({
+      workspaces: ['plugins/a', 'plugins/a/test', 'plugins/ab'],
+      report: {
+        issues: [
+          { file: 'plugins/a/test/harness.ts', exports: [{ name: 'helper', line: 4 }] },
+          { file: 'plugins/ab/src/x.ts', types: [{ name: 'Shape', line: 9 }] },
+          { file: 'plugins/a/src/dead.ts', files: [{ name: 'plugins/a/src/dead.ts' }] },
+          {
+            file: 'tooling/x.ts',
+            duplicates: [
+              [
+                { name: 'A', line: 2 },
+                { name: 'B', line: 3 },
+              ],
+            ],
+          },
+          { file: 'plugins/a/package.json', dependencies: [{ name: 'left-pad', line: 7 }] },
+        ],
+      },
+    })
+    assert.deepStrictEqual(
+      findings.map(finding => `${finding.code} | ${finding.filename}:${finding.labels[0]?.span.line} ${finding.message}`),
+      [
+        'plugins/a/test exports | plugins/a/test/harness.ts:4 unused exports helper',
+        'plugins/ab types | plugins/ab/src/x.ts:9 unused types Shape',
+        'plugins/a files | plugins/a/src/dead.ts:1 unused file',
+        '. duplicates | tooling/x.ts:2 duplicate exports A, B',
+        'plugins/a dependencies | plugins/a/package.json:7 unused dependencies left-pad',
+      ],
+    )
+  })
+})
+
+const repositoryRoot = new URL('../../..', import.meta.url).pathname
+
+const fixture = {
+  'package.json': JSON.stringify({ name: 'fixture', private: true, type: 'module' }),
+  'pnpm-workspace.yaml': 'packages:\n  - packages/*\n',
+  'packages/a/package.json': JSON.stringify({ name: '@fixture/a', private: true, type: 'module', exports: { '.': './src/index.ts' } }),
+  'packages/a/src/index.ts': "export { used } from './used.ts'\n",
+  'packages/a/src/used.ts': 'export const used = 1\n',
+}
+
+describe('knip gate', () => {
+  // Spawns knip twice per step on a fresh fixture repository; a cold knip start takes about a second on a loaded machine.
+  it.effect(
+    'a planted unused export fails the gate with its file and line, --write never raises a cap, removing it passes again',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-knip-' })
+        for (const [file, content] of Object.entries(fixture)) {
+          yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true })
+          yield* fs.writeFileString(path.join(root, file), content)
+        }
+        const capsPath = path.join(root, 'caps.json')
+        yield* fs.writeFileString(capsPath, '{}\n')
+        const check = (write: boolean) => Effect.result(KnipGate.check({ root, capsPath, knip: path.join(repositoryRoot, 'node_modules/.bin/knip'), write }))
+
+        const clean = yield* check(false)
+        assert.isTrue(Result.isSuccess(clean), 'the fixture starts without findings')
+
+        yield* fs.writeFileString(path.join(root, 'packages/a/src/used.ts'), 'export const used = 1\nexport const planted = 2\n')
+        const planted = yield* check(true)
+        assert.isTrue(Result.isFailure(planted))
+        if (Result.isFailure(planted)) {
+          assert.deepStrictEqual(planted.failure.findings, ['over cap: packages/a exports 1 > 0', '  packages/a/src/used.ts:2 unused exports planted'])
+        }
+        assert.strictEqual(yield* fs.readFileString(capsPath), '{}\n', '--write lowers caps only')
+
+        yield* fs.writeFileString(path.join(root, 'packages/a/src/used.ts'), 'export const used = 1\n')
+        yield* fs.writeFileString(capsPath, JSON.stringify({ 'packages/a exports': 3 }))
+        const removed = yield* check(true)
+        assert.isTrue(Result.isSuccess(removed))
+        if (Result.isSuccess(removed)) assert.strictEqual(removed.success.lowerable, 1)
+        assert.strictEqual(yield* fs.readFileString(capsPath), '{}\n', '--write drops a cap that reached zero')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+})

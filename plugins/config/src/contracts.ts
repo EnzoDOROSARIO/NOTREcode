@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { ConfigStoreFailure, PendingRestart, SettingApply } from '@maocode/runtime'
+import { ConfigStoreFailure, PendingRestart, SettingApply } from '@maocode/runtime/schemas'
 import { Schema } from 'effect'
 
 export { ConfigStoreFailure }
@@ -15,7 +15,7 @@ export const ConfigScope = Schema.Literals(configScopes)
 export type ConfigScope = typeof ConfigScope.Type
 
 /** Where an effective value came from, weakest first. */
-export const ValueSource = Schema.Literals(['default', 'installation', 'project', 'thread', 'env'])
+export const ValueSource = Schema.Literals(['default', 'installation', 'profile', 'project', 'thread', 'env'])
 export type ValueSource = typeof ValueSource.Type
 
 /**
@@ -243,11 +243,11 @@ export const ExportedSetting = Schema.Struct({ key: Schema.String, scope: Config
 export type ExportedSetting = typeof ExportedSetting.Type
 
 export const ExportedPlugins = Schema.Struct({
-  /** Every built-in with its switch: what the importing side needs to enable. */
+  /** Built-ins whose switch differs from its default (every built-in with `full: true`): what the importing side needs to change. */
   builtin: Schema.Array(Schema.Struct({ id: Schema.String, enabled: Schema.Boolean, enabledByDefault: Schema.Boolean })),
   /** Plugin directories the configuration loads hot plugins from. */
   directories: Schema.Array(Schema.String),
-  /** `plugins.list`'s output (installed plugins, lockfile entries, enabled state) when a plugin manager serves it. */
+  /** `plugins.list`'s rows when a plugin manager serves it: installed and hot plugins only (built-ins too with `full: true`). */
   installed: Schema.NullOr(Schema.Json),
 })
 export type ExportedPlugins = typeof ExportedPlugins.Type
@@ -290,6 +290,8 @@ export const configExport = defineOperation({
     scopes: Schema.optionalKey(Schema.Array(Schema.Literals(['installation', 'project']))),
     /** Default true: the built-in switches, plugin directories and the plugin manager's installed list. */
     includePlugins: Schema.optionalKey(Schema.Boolean),
+    /** Default false: only switches that differ from their default and non-built-in plugins, so share strings stay short. `true` lists every built-in and every `plugins.list` row. */
+    full: Schema.optionalKey(Schema.Boolean),
     project: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
   output: ExportResult,

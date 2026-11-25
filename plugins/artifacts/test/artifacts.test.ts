@@ -1,0 +1,284 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@maocode/kernel'
+import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { Effect, Exit, FileSystem } from 'effect'
+import { TestClock } from 'effect/testing'
+import { HttpServerResponse } from 'effect/http'
+import { artifactsGet, artifactsList, artifactsOpen, artifactsPrune, artifactsPut, artifactsRemove } from '../src/contracts.ts'
+import { sniffMediaType } from '../src/sniff.ts'
+import { runsPlugin, runsStorage } from '@maocode/runs'
+import { alice, artifactsKernel, httpStub, pngBase64, pngBytes, scratch } from './harness.ts'
+
+const failureOf = <A, E>(exit: Exit.Exit<A, E>) => {
+  if (Exit.isSuccess(exit)) return assert.fail('expected a failure')
+  const error = exit.cause.reasons.find(reason => reason._tag === 'Fail')
+  return error?._tag === 'Fail' ? error.error : assert.fail('expected a typed failure')
+}
+
+describe('artifacts store', () => {
+  it.live('stores by content digest: the same bytes twice are one artifact and one file', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const kernel = yield* artifactsKernel({ scratch: dir })
+      const first = yield* kernel.invoke(artifactsPut, { base64: pngBase64, name: 'dot.png' })
+      const again = yield* kernel.invoke(artifactsPut, { base64: `data:image/png;base64,${pngBase64}` })
+      assert.match(first.id, /^sha256:[0-9a-f]{64}$/)
+      assert.strictEqual(first.uri, `artifact:${first.id}`)
+      assert.strictEqual(again.id, first.id)
+      assert.deepInclude(first, { mediaType: 'image/png', name: 'dot.png', size: 70, pinned: false, createdBy: { id: 'alice', kind: 'human' } })
+      const hex = first.id.slice('sha256:'.length)
+      assert.isTrue(yield* fs.exists(dir.join('artifacts', 'sha256', hex.slice(0, 2), hex)))
+      const listed = yield* kernel.invoke(artifactsList, {})
+      assert.deepStrictEqual(
+        listed.artifacts.map(artifact => artifact.id),
+        [first.id],
+      )
+      assert.strictEqual(listed.totalBytes, 70)
+      const read = yield* kernel.invoke(artifactsGet, { id: first.id, include: 'base64' })
+      assert.strictEqual(read.base64, pngBase64)
+      const metadataOnly = yield* kernel.invoke(artifactsGet, { id: first.id })
+      assert.isNull(metadataOnly.base64, 'bytes travel only when asked')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('the SQLite blob store serves the same operations', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const kernel = yield* artifactsKernel({ scratch: dir, artifacts: { store: 'sqlite' } })
+      const stored = yield* kernel.invoke(artifactsPut, { text: '# notes\nhello', name: 'notes.md' })
+      assert.strictEqual(stored.mediaType, 'text/markdown')
+      const read = yield* kernel.invoke(artifactsGet, { id: stored.id, include: 'text', maxChars: 7 })
+      assert.deepInclude(read, { text: '# notes', truncated: true })
+      assert.isFalse(yield* fs.exists(dir.root), 'no file was written')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a read handle opens its artifact only, and a tampered token is refused', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const kernel = yield* artifactsKernel({ scratch: dir })
+      const image = yield* kernel.invoke(artifactsPut, { base64: pngBase64 })
+      const other = yield* kernel.invoke(artifactsPut, { text: 'other' })
+      const { handle } = yield* kernel.invoke(artifactsGet, { id: image.id })
+      assert.strictEqual(handle.path, `/artifacts/${encodeURIComponent(image.id)}?token=${encodeURIComponent(handle.token)}`)
+      const opened = yield* kernel.invoke(artifactsOpen, { id: image.id, token: handle.token })
+      assert.strictEqual(opened.bytes.length, 70)
+      const wrongArtifact = yield* Effect.exit(kernel.invoke(artifactsOpen, { id: other.id, token: handle.token }))
+      assert.strictEqual(failureOf(wrongArtifact)._tag, 'ArtifactHandleInvalid')
+      const tampered = `${Number(handle.token.split('.')[0]) + 1000}.${handle.token.split('.')[1]}`
+      assert.strictEqual(failureOf(yield* Effect.exit(kernel.invoke(artifactsOpen, { id: image.id, token: tampered })))._tag, 'ArtifactHandleInvalid')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('removal needs confirm and deletes the bytes', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const kernel = yield* artifactsKernel({ scratch: dir })
+      const stored = yield* kernel.invoke(artifactsPut, { base64: pngBase64, pinned: true })
+      const unconfirmed = yield* Effect.exit(kernel.invokeEncoded('artifacts.remove', { id: stored.id }))
+      assert.isTrue(Exit.isFailure(unconfirmed))
+      yield* kernel.invoke(artifactsRemove, { id: stored.id, confirm: true })
+      const hex = stored.id.slice('sha256:'.length)
+      assert.isFalse(yield* fs.exists(dir.join('artifacts', 'sha256', hex.slice(0, 2), hex)))
+      assert.strictEqual(failureOf(yield* Effect.exit(kernel.invoke(artifactsGet, { id: stored.id })))._tag, 'ArtifactNotFound')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('artifacts limits', () => {
+  it.live('a file over maxBytes is refused before anything is stored, with a hint', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const kernel = yield* artifactsKernel({ scratch: dir, artifacts: { maxBytes: 10 } })
+      const error = failureOf(yield* Effect.exit(kernel.invoke(artifactsPut, { text: '12345678901' })))
+      assert.strictEqual(error._tag, 'ArtifactRejected')
+      assert(error._tag === 'ArtifactRejected')
+      assert.strictEqual(error.reason, 'too-large')
+      assert.include(error.hint, 'maxBytes')
+      const tooLargeBase64 = failureOf(yield* Effect.exit(kernel.invoke(artifactsPut, { base64: pngBase64 })))
+      assert(tooLargeBase64._tag === 'ArtifactRejected')
+      assert.strictEqual(tooLargeBase64.reason, 'too-large')
+      assert.deepStrictEqual((yield* kernel.invoke(artifactsList, {})).artifacts, [])
+      yield* kernel.invoke(artifactsPut, { text: '1234567890' })
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('the store total is bounded: a put past maxTotalBytes fails until room is freed', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const kernel = yield* artifactsKernel({ scratch: dir, artifacts: { maxTotalBytes: 100 } })
+      const first = yield* kernel.invoke(artifactsPut, { base64: pngBase64 })
+      const full = failureOf(yield* Effect.exit(kernel.invoke(artifactsPut, { text: 'x'.repeat(40) })))
+      assert(full._tag === 'ArtifactRejected')
+      assert.strictEqual(full.reason, 'store-full')
+      assert.include(full.hint, 'artifacts.prune')
+      yield* kernel.invoke(artifactsRemove, { id: first.id, confirm: true })
+      yield* kernel.invoke(artifactsPut, { text: 'x'.repeat(40) })
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('exactly one source is required', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const kernel = yield* artifactsKernel({ scratch: dir })
+      const both = failureOf(yield* Effect.exit(kernel.invoke(artifactsPut, { text: 'a', base64: pngBase64 })))
+      assert(both._tag === 'ArtifactRejected')
+      assert.strictEqual(both.reason, 'invalid-source')
+      const none = failureOf(yield* Effect.exit(kernel.invoke(artifactsPut, { name: 'x' })))
+      assert(none._tag === 'ArtifactRejected')
+      assert.strictEqual(none.reason, 'invalid-source')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('artifacts retention', () => {
+  it.effect('prune deletes unpinned artifacts past their expiry and keeps pinned ones', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const kernel = yield* artifactsKernel({ scratch: dir, artifacts: { retentionDays: 1 } })
+      const screenshot = yield* kernel.invoke(artifactsPut, { base64: pngBase64, ttlSeconds: 60 })
+      const attachment = yield* kernel.invoke(artifactsPut, { text: 'keep me', pinned: true })
+      const retained = yield* kernel.invoke(artifactsPut, { text: 'one day' })
+      assert.strictEqual(retained.expiresAt, retained.createdAt + 86_400_000)
+      assert.isNull(attachment.expiresAt)
+      assert.deepStrictEqual(yield* kernel.invoke(artifactsPrune, { confirm: true }), { removed: 0, freedBytes: 0 })
+      yield* TestClock.adjust('61 seconds')
+      assert.deepStrictEqual(yield* kernel.invoke(artifactsPrune, { confirm: true }), { removed: 1, freedBytes: 70 })
+      const hex = screenshot.id.slice('sha256:'.length)
+      assert.isFalse(yield* fs.exists(dir.join('artifacts', 'sha256', hex.slice(0, 2), hex)))
+      yield* TestClock.adjust('1 day')
+      assert.deepStrictEqual(yield* kernel.invoke(artifactsPrune, { confirm: true }), { removed: 1, freedBytes: 7 })
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(artifactsList, {})).artifacts.map(artifact => artifact.id),
+        [attachment.id],
+      )
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a handle expires after handleTtlSeconds', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const kernel = yield* artifactsKernel({ scratch: dir, artifacts: { handleTtlSeconds: 10 } })
+      const stored = yield* kernel.invoke(artifactsPut, { text: 'secret plan' })
+      const { handle } = yield* kernel.invoke(artifactsGet, { id: stored.id })
+      yield* kernel.invoke(artifactsOpen, { id: stored.id, token: handle.token })
+      yield* TestClock.adjust('11 seconds')
+      assert.strictEqual(failureOf(yield* Effect.exit(kernel.invoke(artifactsOpen, { id: stored.id, token: handle.token })))._tag, 'ArtifactHandleInvalid')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('runs.storage counts the artifacts run records hold, once each, and none of the others', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const kernel = yield* artifactsKernel({ scratch: dir, providers: [runsPlugin({ storageWarning: false })] })
+      yield* kernel.invoke(artifactsPut, { text: 'prompt', holder: 'run:a' })
+      yield* kernel.invoke(artifactsPut, { text: 'prompt', holder: 'run:b' })
+      yield* kernel.invoke(artifactsPut, { text: 'other prompt', holder: 'run:b' })
+      yield* kernel.invoke(artifactsPut, { text: 'unrelated tool output' })
+      assert.deepStrictEqual(yield* kernel.invoke(runsStorage, {}), {
+        runs: 0,
+        settled: 0,
+        heldArtifacts: 2,
+        heldBytes: 'prompt'.length + 'other prompt'.length,
+      })
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('artifacts sources', () => {
+  it.live('reads a path relative to the project and fetches a URL, refusing private hosts unless allowed', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      yield* fs.writeFileString(dir.join('notes.txt'), 'from disk')
+      const server = yield* httpStub(request =>
+        Effect.succeed(
+          request.url.includes('big')
+            ? HttpServerResponse.text('y'.repeat(200), { contentType: 'text/plain' })
+            : HttpServerResponse.uint8Array(pngBytes(), { contentType: 'application/octet-stream' }),
+        ),
+      )
+      const strict = yield* artifactsKernel({ scratch: dir })
+      const fromDisk = yield* strict.invoke(artifactsPut, { path: 'notes.txt' })
+      assert.deepInclude(fromDisk, { name: 'notes.txt', mediaType: 'text/plain', size: 9 })
+      const blocked = failureOf(yield* Effect.exit(strict.invoke(artifactsPut, { url: `${server.baseUrl}/dot.png` })))
+      assert(blocked._tag === 'ArtifactRejected')
+      assert.strictEqual(blocked.reason, 'blocked-url')
+      assert.lengthOf(server.received, 0, 'nothing was requested')
+
+      const open = yield* artifactsKernel({ scratch: dir, artifacts: { allowPrivateUrls: true, maxBytes: 100 } })
+      const fetched = yield* open.invoke(artifactsPut, { url: `${server.baseUrl}/shots/dot.png` })
+      assert.deepInclude(fetched, { name: 'dot.png', mediaType: 'image/png', size: 70 })
+      const big = failureOf(yield* Effect.exit(open.invoke(artifactsPut, { url: `${server.baseUrl}/big.txt` })))
+      assert(big._tag === 'ArtifactRejected')
+      assert.strictEqual(big.reason, 'too-large')
+      const notHttp = failureOf(yield* Effect.exit(open.invoke(artifactsPut, { url: 'file:///etc/passwd' })))
+      assert(notHttp._tag === 'ArtifactRejected')
+      assert.strictEqual(notHttp.reason, 'invalid-source')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it('sniffs the bytes: a known signature wins, a declared image without one is not trusted', () => {
+    const png = pngBytes()
+    assert.strictEqual(sniffMediaType({ bytes: png, declared: 'text/plain' }), 'image/png')
+    assert.strictEqual(sniffMediaType({ bytes: new TextEncoder().encode('hello'), declared: 'image/png', name: 'fake.png' }), 'text/plain')
+    assert.strictEqual(sniffMediaType({ bytes: new TextEncoder().encode('{"a":1}'), name: 'data.json' }), 'application/json')
+    assert.strictEqual(sniffMediaType({ bytes: new Uint8Array([0, 1, 2, 3]) }), 'application/octet-stream')
+    assert.strictEqual(sniffMediaType({ bytes: new TextEncoder().encode('%PDF-1.7\n') }), 'application/pdf')
+  })
+})
+
+describe('message attachments', () => {
+  it.live('messages.send stores attachments as pinned artifacts and writes AttachmentRef parts', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const kernel = yield* artifactsKernel({ scratch: dir })
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Look at this' })
+      const message = yield* kernel.invoke(messagesSend, {
+        thread: thread.id,
+        parts: [{ _tag: 'Text', text: 'what is wrong here?' }],
+        attachments: [
+          { base64: `data:image/png;base64,${pngBase64}`, name: 'screen.png' },
+          { text: 'stack trace', name: 'trace.log' },
+        ],
+      })
+      const [text, image, log] = message.parts
+      assert.deepStrictEqual(text, { _tag: 'Text', text: 'what is wrong here?' })
+      assert(image?._tag === 'AttachmentRef' && log?._tag === 'AttachmentRef')
+      assert.deepInclude(image, { mediaType: 'image/png', name: 'screen.png', size: 70 })
+      assert.match(image.uri, /^artifact:sha256:/)
+      assert.deepInclude(log, { mediaType: 'text/plain', name: 'trace.log' })
+      const stored = yield* kernel.invoke(artifactsGet, { id: image.uri.slice('artifact:'.length) })
+      assert.deepInclude(stored.artifact, { pinned: true, thread: thread.id, expiresAt: null })
+      const listed = (yield* kernel.invoke(messagesList, { thread: thread.id })).messages[0]
+      assert.deepStrictEqual(listed?.parts, message.parts, 'the stored message holds references, never bytes')
+      const onlyImage = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [], attachments: [{ base64: pngBase64 }] })
+      assert.strictEqual(onlyImage.parts.length, 1)
+      const empty = yield* Effect.exit(kernel.invokeEncoded('messages.send', { thread: thread.id, parts: [] }))
+      assert.isTrue(Exit.isFailure(empty), 'a message needs a part or an attachment')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a rejected attachment fails the send with its hint; without the artifacts plugin the hint says to enable it', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const limited = yield* artifactsKernel({ scratch: dir, artifacts: { maxBytes: 4 } })
+      const thread = yield* limited.invoke(threadsCreate, { title: 'Too big' })
+      const tooBig = failureOf(yield* Effect.exit(limited.invoke(messagesSend, { thread: thread.id, parts: [], attachments: [{ text: 'hello world' }] })))
+      assert(tooBig._tag === 'MessageAttachmentFailed')
+      assert.include(tooBig.message, 'attachment 1')
+      assert.include(tooBig.hint, 'maxBytes')
+      assert.deepStrictEqual((yield* limited.invoke(messagesList, { thread: thread.id })).messages, [], 'nothing was posted')
+
+      const bare = yield* artifactsKernel({ scratch: dir, withArtifacts: false })
+      const unhandled = failureOf(yield* Effect.exit(bare.invoke(messagesSend, { thread: thread.id, parts: [], attachments: [{ text: 'x' }] })))
+      assert(unhandled._tag === 'MessageAttachmentFailed')
+      assert.include(unhandled.hint, 'mao plugins enable artifacts')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})

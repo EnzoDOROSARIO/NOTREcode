@@ -1,0 +1,33 @@
+$ mao triggers show <trg>
+{
+  "id": "<trg>",
+  "name": "wake <id> on timer 30m",
+  "source": {
+    "type": "timer",
+    "config": {
+      "after": "30m"
+    }
+  },
+  "where": [],
+  "action": {
+    "_tag": "Wake",
+    "threadId": "<id>",
+    "message": "Check the deploy."
+  },
+  "dedupKey": null,
+  "rateLimit": {
+    "max": 30,
+    "perSeconds": 3600
+  },
+  "once": true,
+  "enabled": true,
+  "origin": "api",
+  "file": null,
+  "createdBy": "local",
+  "createdAt": <ms>,
+  "updatedAt": <ms>,
+  "summary": "after 30 minutes",
+  "fires": 0,
+  "lastFiredAt": null
+}
+

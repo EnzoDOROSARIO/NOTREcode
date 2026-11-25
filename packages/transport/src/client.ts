@@ -1,4 +1,6 @@
 import {
+  type AnyOperation,
+  defineOperation,
   errorHints,
   type GenerationInfo,
   InvalidInput,
@@ -12,10 +14,21 @@ import {
 } from '@maocode/kernel'
 import { Cause, Deferred, Duration, Effect, Latch, Predicate, Queue, Schedule, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
 import { Socket } from 'effect/socket'
+import { contractFingerprint } from './contracts.ts'
 import { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
-import { type ClientFrame, decodeServerFrame, encodeClientFrame, type ServerFrame } from './protocol.ts'
+import {
+  type ClientFrame,
+  type ContractFingerprints,
+  decodeServerFrame,
+  encodeClientFrame,
+  flowControlVersion,
+  type ProtocolRange,
+  type ServerFrame,
+  supportedProtocol,
+} from './protocol.ts'
 
 export { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
+export { supportedProtocol, type ProtocolRange } from './protocol.ts'
 
 /** What a remote call can fail with besides the operation's own error. */
 export type ClientError = InvokeError | Disconnected | Unauthenticated | ProtocolError
@@ -26,19 +39,45 @@ export interface RequestOptions {
   readonly correlationId?: string
 }
 
+/** The server ended a stream because its consumer fell behind; the client resubscribes after `cursor`. */
+export interface StreamLag {
+  readonly cursor: string
+}
+
+export interface StreamOptions extends RequestOptions {
+  /** Runs when the consumer reaches a lag, just before the client resubscribes from the lag's cursor. */
+  readonly onLagged?: (lag: StreamLag) => Effect.Effect<void>
+}
+
+/** What the client holds unconsumed right now: open streams and the elements queued across them. */
+export interface Backlog {
+  readonly streams: number
+  readonly queued: number
+}
+
 export interface TransportClient {
   /** Who the server authenticated this token as. */
   readonly participant: Participant
   /** Waits while reconnecting. A call in flight when the connection drops fails with `Disconnected`: it may have run. */
   readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>, options?: RequestOptions) => Effect.Effect<O, E | ClientError>
   /**
+   * Calls an operation by id with already encoded JSON, for a caller that holds no contract module (a plugin's UI page).
+   * No client-side contract check or decoding: the server decodes the input, checks exposure and encodes the output,
+   * as for every call.
+   */
+  readonly invokeById: (operation: string, input: Schema.Json, options?: RequestOptions) => Effect.Effect<unknown, WireError | ClientError>
+  /**
    * Survives reconnects: the client resubscribes with the `cursor` of the last element it received, so an operation
    * that supports resume continues without gaps or duplicates. One that does not restarts from its input.
    */
-  readonly stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: NoInfer<I>, options?: RequestOptions) => Stream.Stream<O, E | ClientError>
+  readonly stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: NoInfer<I>, options?: StreamOptions) => Stream.Stream<O, E | ClientError>
   /** The server's current kernel generation, then every change. */
   readonly generations: Stream.Stream<GenerationInfo>
   readonly status: Stream.Stream<ConnectionStatus>
+  /** The protocol version negotiated with the server on the current (or last) connection. */
+  readonly protocol: Effect.Effect<number>
+  /** Elements received and not yet consumed: bounded by `streamWindow` per stream. */
+  readonly backlog: Effect.Effect<Backlog>
 }
 
 export interface ConnectOptions {
@@ -46,23 +85,47 @@ export interface ConnectOptions {
   /** Delay between reconnect attempts. Default: exponential from 100 ms, capped at 5 s, forever. */
   readonly reconnect?: Schedule.Schedule<unknown>
   readonly openTimeout?: Duration.Input
+  /** Protocol versions this client speaks. Default: every version this package implements (`supportedProtocol`). */
+  readonly protocol?: ProtocolRange
+  /**
+   * Elements one stream may hold unconsumed. On protocol 2 it is the credit the server gets; on protocol 1 a stream
+   * that overruns it is cancelled and resumed from its cursor (or fails when it has none). Default 64.
+   */
+  readonly streamWindow?: number
 }
+
+type RequestFrame = Extract<ClientFrame, { readonly operation: string }>
 
 interface Connection {
   readonly send: (frame: ClientFrame) => Effect.Effect<void, Disconnected>
+  /** Sends an `Invoke` or `Stream`, refusing it here when it is larger than the server accepts (protocol 2 limits). */
+  readonly request: (frame: RequestFrame) => Effect.Effect<void, Disconnected | InvalidInput>
   /** Unary calls sent on this connection; they fail when it drops. */
   readonly pending: Map<string, Deferred.Deferred<unknown, WireError | Disconnected>>
+  readonly version: number
+  /** The server's contract fingerprints for what it exposes to this token (protocol 2); `undefined` skips the check. */
+  contracts: ContractFingerprints | undefined
 }
 
+type Delivery = { readonly _tag: 'Element'; readonly output: unknown } | { readonly _tag: 'Lagged'; readonly cursor: string }
+
 interface Subscription {
-  readonly id: string
-  readonly operation: string
+  /** Renewed on every resume after a lag, so a late element of the cancelled request cannot pass for a new one. */
+  id: string
+  readonly operation: AnyOperation
   readonly input: unknown
   readonly correlationId: string | undefined
-  readonly queue: Queue.Queue<unknown, WireError | Unauthenticated | Disconnected | Cause.Done>
+  /** Holds at most `window` elements plus one lag marker. */
+  readonly queue: Queue.Queue<Delivery, WireError | Unauthenticated | Disconnected | ProtocolError | Cause.Done>
   cursor: string | undefined
   sentOn: Connection | undefined
   done: boolean
+  /** Elements in `queue`. */
+  queued: number
+  /** Elements consumed since the last `Credit`. */
+  consumed: number
+  /** Ended by a lag; resubscribes when the consumer reaches the marker. */
+  lagged: boolean
 }
 
 const defaultReconnect = Schedule.min([Schedule.exponential(Duration.millis(100)), Schedule.spaced(Duration.seconds(5))])
@@ -84,6 +147,39 @@ const operationError = <E>(operation: { readonly id: string; readonly error?: Sc
 
 const dropped = (message: string) => new Disconnected({ message })
 
+const defaultStreamWindow = 64
+
+const contractDrift = (options: { readonly operation: string; readonly local: string; readonly remote: string }) =>
+  new ProtocolError({
+    kind: 'contract',
+    message: `${options.operation}: this client's contract (fingerprint ${options.local}) differs from the server's (${options.remote}); the call was not sent`,
+    hint: `Run the same version of the plugin that defines ${options.operation} on both sides (compare with operations.contracts { ids: ["${options.operation}"] } on each), or upgrade the older side.`,
+  })
+
+const encodedOperations = new WeakSet<AnyOperation>()
+
+/**
+ * A JSON-in, JSON-out stand-in for an operation the client knows only by id; the server decodes with the real contract.
+ * Its own fingerprint describes `Json`, not the operation, so the contract drift check skips it.
+ */
+export const encodedOperation = <K extends UnaryKind | StreamKind>(id: string, kind: K) => {
+  const operation = defineOperation({ id, kind, input: Schema.Json, output: Schema.Json, error: Schema.Json })
+  encodedOperations.add(operation)
+  return operation
+}
+
+const utf8 = new TextEncoder()
+
+const frameTooLarge = (options: { readonly operation: string; readonly bytes: number; readonly limit: number }) =>
+  new InvalidInput({
+    operationId: options.operation,
+    by: 'client',
+    message: `the request frame would be ${options.bytes} bytes, over the server's ${options.limit}-byte limit; it was not sent`,
+    hint: 'Send a smaller input (pass large content as an artifact or a file reference), or raise server.maxFrameBytes on the server.',
+  })
+
+const versionMismatch = (message: string, hint: string) => new ProtocolError({ kind: 'version', message, hint })
+
 /**
  * A participant's connection to a transport server, multiplexing every call by id and reconnecting on its own. The
  * caller provides the `Socket.WebSocketConstructor` (`BrowserSocket.layerWebSocketConstructor` or
@@ -103,23 +199,22 @@ export const connect = Effect.fn('client connect')(function* (
   let current: Connection | undefined
   let terminal: Unauthenticated | ProtocolError | Disconnected | undefined
   let nextId = 0
+  let negotiated = 1
+  const range = options.protocol ?? supportedProtocol
+  const window = Math.max(1, options.streamWindow ?? defaultStreamWindow)
+  const grantEvery = Math.max(1, Math.floor(window / 2))
+
+  /** Refuses a call whose operation's contract differs from the server's, before anything is sent. */
+  const checkContract = (connection: Connection, operation: AnyOperation): Effect.Effect<void, ProtocolError> => {
+    const remote = connection.contracts?.[operation.id]
+    if (remote === undefined || encodedOperations.has(operation)) return Effect.void
+    return Effect.flatMap(contractFingerprint(operation), local =>
+      local === remote ? Effect.void : Effect.fail(contractDrift({ operation: operation.id, local, remote })),
+    )
+  }
 
   const setGeneration = (info: GenerationInfo) =>
     SubscriptionRef.update(generation, previous => (previous?.id === info.id && previous.identity === info.identity ? previous : info))
-
-  const subscribeOn = (connection: Connection, subscription: Subscription) =>
-    Effect.suspend(() => {
-      if (subscription.done || subscription.sentOn === connection) return Effect.void
-      subscription.sentOn = connection
-      return connection.send({
-        _tag: 'Stream',
-        id: subscription.id,
-        operation: subscription.operation,
-        input: subscription.input,
-        correlationId: subscription.correlationId,
-        cursor: subscription.cursor,
-      })
-    })
 
   const finish = (id: string, end: (queue: Subscription['queue']) => void) => {
     const subscription = subscriptions.get(id)
@@ -128,14 +223,83 @@ export const connect = Effect.fn('client connect')(function* (
     end(subscription.queue)
   }
 
+  // On protocol 2 the server may send `window - queued` elements; every consumed element earns one more credit.
+  const subscribeOn = (connection: Connection, subscription: Subscription): Effect.Effect<void, Disconnected> =>
+    Effect.suspend(() => {
+      if (subscription.done || subscription.lagged || subscription.sentOn === connection) return Effect.void
+      subscription.sentOn = connection
+      subscription.consumed = 0
+      return checkContract(connection, subscription.operation).pipe(
+        Effect.matchEffect({
+          onFailure: refused => Effect.sync(() => finish(subscription.id, queue => Queue.failCauseUnsafe(queue, Cause.fail(refused)))),
+          onSuccess: () =>
+            connection.request({
+              _tag: 'Stream',
+              id: subscription.id,
+              operation: subscription.operation.id,
+              input: subscription.input,
+              correlationId: subscription.correlationId,
+              cursor: subscription.cursor,
+              credit: connection.version >= flowControlVersion ? Math.max(0, window - subscription.queued) : undefined,
+            }),
+        }),
+        Effect.catchTag('InvalidInput', refused => Effect.sync(() => finish(subscription.id, queue => Queue.failCauseUnsafe(queue, Cause.fail(refused))))),
+      )
+    })
+
+  // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- a dropped connection already ended the request; the reconnect resubscribes
+  const quietly = (effect: Effect.Effect<void, Disconnected>) => Effect.catchTag(effect, 'Disconnected', () => Effect.void)
+
+  /** Stops delivery of a stream that fell behind; the consumer resumes it from `cursor` when it reaches the marker. */
+  const lag = (subscription: Subscription, cursor: string) => {
+    subscription.lagged = true
+    subscription.sentOn = undefined
+    subscription.cursor = cursor
+    Queue.offerUnsafe(subscription.queue, { _tag: 'Lagged', cursor })
+  }
+
+  /** More elements than the window: a version-1 server, or one that ignored its credit. Never hold them. */
+  const overrun = (connection: Connection, subscription: Subscription): Effect.Effect<void> => {
+    const cursor = subscription.cursor
+    if (cursor === undefined) {
+      finish(subscription.id, queue =>
+        Queue.failCauseUnsafe(
+          queue,
+          Cause.fail(
+            new ProtocolError({
+              kind: 'overflow',
+              message: `${subscription.operation.id}: the server sent more than ${window} unconsumed elements and the stream has no resume cursor`,
+              hint: 'Upgrade the server to transport protocol 2 (flow control), consume the stream faster, or raise streamWindow.',
+            }),
+          ),
+        ),
+      )
+    } else lag(subscription, cursor)
+    return quietly(connection.send({ _tag: 'Cancel', id: subscription.id }))
+  }
+
+  const consumed = (subscription: Subscription): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      subscription.queued -= 1
+      const connection = subscription.sentOn
+      if (connection === undefined || connection !== current || connection.version < flowControlVersion) return Effect.void
+      subscription.consumed += 1
+      if (subscription.consumed < grantEvery) return Effect.void
+      const n = subscription.consumed
+      subscription.consumed = 0
+      return quietly(connection.send({ _tag: 'Credit', id: subscription.id, n }))
+    })
+
   const route = (connection: Connection, frame: ServerFrame): Effect.Effect<void> => {
     switch (frame._tag) {
       case 'Generation':
+        if (frame.contracts !== undefined) connection.contracts = frame.contracts
         return setGeneration(frame.generation)
       case 'ProtocolError':
         return Effect.logWarning('the server could not decode a frame', frame.message)
       case 'Welcome':
       case 'Rejected':
+      case 'Incompatible':
         return Effect.logWarning('unexpected handshake frame on an open connection', frame._tag)
       case 'Result':
         return Effect.sync(() => {
@@ -143,11 +307,19 @@ export const connect = Effect.fn('client connect')(function* (
           if (reply) Deferred.doneUnsafe(reply, Effect.succeed(frame.output))
         })
       case 'Element':
+        return Effect.suspend(() => {
+          const subscription = subscriptions.get(frame.id)
+          if (!subscription || subscription.done || subscription.lagged) return Effect.void
+          if (subscription.queued >= window) return overrun(connection, subscription)
+          if (frame.cursor !== undefined) subscription.cursor = frame.cursor
+          subscription.queued += 1
+          Queue.offerUnsafe(subscription.queue, { _tag: 'Element', output: frame.output })
+          return Effect.void
+        })
+      case 'Lagged':
         return Effect.sync(() => {
           const subscription = subscriptions.get(frame.id)
-          if (!subscription || subscription.done) return
-          if (frame.cursor !== undefined) subscription.cursor = frame.cursor
-          Queue.offerUnsafe(subscription.queue, frame.output)
+          if (subscription && !subscription.done && !subscription.lagged) lag(subscription, frame.cursor)
         })
       case 'Complete':
         return Effect.sync(() => finish(frame.id, Queue.endUnsafe))
@@ -173,25 +345,47 @@ export const connect = Effect.fn('client connect')(function* (
     const socket = yield* Socket.fromWebSocket(acquireWebSocket, { disableReconnects: true, openTimeout: options.openTimeout })
     const pull = yield* Socket.readerString(socket).pipe(Effect.mapError(error => dropped(`could not reach ${url}: ${error.message}`)))
     const writer = yield* socket.writer
-    const connection: Connection = {
-      send: frame => writer.write(encodeClientFrame(frame)).pipe(Effect.mapError(error => dropped(error.message))),
-      pending: new Map(),
-    }
+    const write = (text: string) => writer.write(text).pipe(Effect.mapError(error => dropped(error.message)))
+    const send = (frame: ClientFrame) => write(encodeClientFrame(frame))
+    const pending: Connection['pending'] = new Map()
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
         yield* ready.close
         current = undefined
         const lost = dropped('the connection dropped while the call was in flight; retry if the operation is safe to repeat')
-        for (const reply of connection.pending.values()) Deferred.doneUnsafe(reply, Effect.fail(lost))
+        for (const reply of pending.values()) Deferred.doneUnsafe(reply, Effect.fail(lost))
         yield* SubscriptionRef.set(status, 'reconnecting')
       }),
     )
-    yield* connection.send({ _tag: 'Hello', token: options.token })
+    yield* send({ _tag: 'Hello', token: options.token, protocol: range })
     const readRaw = pull.pipe(Effect.mapError(error => dropped(error.message)))
     const [firstRaw, ...rest] = yield* readRaw
     const first = yield* decodeServerFrame(firstRaw).pipe(Effect.mapError(invalidValue('handshake')))
     if (first._tag === 'Rejected') return yield* new Unauthenticated({ reason: first.reason })
+    if (first._tag === 'Incompatible')
+      return yield* versionMismatch(
+        `no transport protocol version in common: the server speaks ${first.supported.min}–${first.supported.max}, this client ${range.min}–${range.max}`,
+        first.hint,
+      )
     if (first._tag !== 'Welcome') return yield* new ProtocolError({ message: `expected Welcome, got ${first._tag}` })
+    // A server from before negotiation sends no version: it speaks 1.
+    const version = first.protocol ?? 1
+    if (version < range.min || version > range.max)
+      return yield* versionMismatch(
+        `the server chose transport protocol ${version}, outside this client's ${range.min}–${range.max}`,
+        version < range.min
+          ? 'Upgrade the server (mao upgrade on that installation) to a version that speaks this protocol.'
+          : 'Upgrade the client (mao upgrade, or @maocode/sdk to the server version).',
+      )
+    negotiated = version
+    const limits = first.limits
+    const request = (frame: RequestFrame): Effect.Effect<void, Disconnected | InvalidInput> => {
+      const text = encodeClientFrame(frame)
+      if (limits === undefined || text.length <= limits.maxFrameBytes / 3) return write(text)
+      const bytes = utf8.encode(text).byteLength
+      return bytes <= limits.maxFrameBytes ? write(text) : Effect.fail(frameTooLarge({ operation: frame.operation, bytes, limit: limits.maxFrameBytes }))
+    }
+    const connection: Connection = { send, request, pending, version, contracts: first.contracts }
     yield* setGeneration(first.generation)
     yield* Effect.forEach(Array.from(subscriptions.values()), subscription => subscribeOn(connection, subscription), { discard: true })
     current = connection
@@ -253,9 +447,31 @@ export const connect = Effect.fn('client connect')(function* (
       const encoded = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(Effect.mapError(invalidInput(operation.id)))
       const id = `r${++nextId}`
       const connection = yield* awaitConnection
+      yield* checkContract(connection, operation)
       const reply = Deferred.makeUnsafe<unknown, WireError | Disconnected>()
       connection.pending.set(id, reply)
-      const output = yield* connection.send({ _tag: 'Invoke', id, operation: operation.id, input: encoded, correlationId: requestOptions?.correlationId }).pipe(
+      const output = yield* connection
+        .request({ _tag: 'Invoke', id, operation: operation.id, input: encoded, correlationId: requestOptions?.correlationId })
+        .pipe(
+          Effect.andThen(Deferred.await(reply)),
+          Effect.onInterrupt(() =>
+            connection.send({ _tag: 'Cancel', id }).pipe(
+              // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- a dropped connection already cancelled the call
+              Effect.catchTag('Disconnected', () => Effect.void),
+            ),
+          ),
+          Effect.ensuring(Effect.sync(() => connection.pending.delete(id))),
+        )
+      return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))(output).pipe(Effect.mapError(invalidValue(operation.id)))
+    }).pipe(Effect.catchTag('OperationFailed', failure => operationError(operation, failure)))
+
+  const invokeById: TransportClient['invokeById'] = (operation, input, requestOptions) =>
+    Effect.gen(function* () {
+      const id = `r${++nextId}`
+      const connection = yield* awaitConnection
+      const reply = Deferred.makeUnsafe<unknown, WireError | Disconnected>()
+      connection.pending.set(id, reply)
+      return yield* connection.request({ _tag: 'Invoke', id, operation, input, correlationId: requestOptions?.correlationId }).pipe(
         Effect.andThen(Deferred.await(reply)),
         Effect.onInterrupt(() =>
           connection.send({ _tag: 'Cancel', id }).pipe(
@@ -265,48 +481,74 @@ export const connect = Effect.fn('client connect')(function* (
         ),
         Effect.ensuring(Effect.sync(() => connection.pending.delete(id))),
       )
-      return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))(output).pipe(Effect.mapError(invalidValue(operation.id)))
-    }).pipe(Effect.catchTag('OperationFailed', failure => operationError(operation, failure)))
+    })
 
   const stream: TransportClient['stream'] = (operation, input, requestOptions) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const encoded = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(Effect.mapError(invalidInput(operation.id)))
-        const id = `s${++nextId}`
-        // audit-justified unbounded-queue: one socket reader feeds every stream; a bounded queue would stall all of them behind one slow consumer until the protocol has flow control
-        const queue = yield* Effect.acquireRelease(Queue.unbounded<unknown, WireError | Unauthenticated | Disconnected | Cause.Done>(), () =>
-          Effect.suspend(() => {
-            const subscription = subscriptions.get(id)
-            subscriptions.delete(id)
-            if (!subscription || subscription.done || !current || subscription.sentOn !== current) return Effect.void
-            return current.send({ _tag: 'Cancel', id }).pipe(
-              // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- a dropped connection has no stream left to cancel
-              Effect.catchTag('Disconnected', () => Effect.void),
-            )
-          }),
-        )
+        // Never full: the server sends at most the credit (`window - queued`), an overrun is cancelled, and one slot holds the lag marker.
+        const queue = yield* Queue.bounded<Delivery, WireError | Unauthenticated | Disconnected | ProtocolError | Cause.Done>(window + 1)
         const subscription: Subscription = {
-          id,
-          operation: operation.id,
+          id: `s${++nextId}`,
+          operation,
           input: encoded,
           correlationId: requestOptions?.correlationId,
           queue,
           cursor: undefined,
           sentOn: undefined,
           done: false,
+          queued: 0,
+          consumed: 0,
+          lagged: false,
         }
-        subscriptions.set(id, subscription)
+        subscriptions.set(subscription.id, subscription)
+        yield* Effect.addFinalizer(() =>
+          Effect.suspend(() => {
+            subscriptions.delete(subscription.id)
+            if (subscription.done || !current || subscription.sentOn !== current) return Effect.void
+            return quietly(current.send({ _tag: 'Cancel', id: subscription.id }))
+          }),
+        )
         yield* Effect.flatMap(awaitConnection, connection => subscribeOn(connection, subscription))
         const decodeOutput = Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))
-        return Stream.fromQueue(queue).pipe(Stream.mapEffect(output => decodeOutput(output).pipe(Effect.mapError(invalidValue(operation.id)))))
+        const resume = (lagged: StreamLag) =>
+          Effect.andThen(
+            requestOptions?.onLagged?.(lagged) ?? Effect.void,
+            Effect.suspend(() => {
+              subscriptions.delete(subscription.id)
+              subscription.id = `s${++nextId}`
+              subscriptions.set(subscription.id, subscription)
+              subscription.lagged = false
+              return current === undefined ? Effect.void : quietly(subscribeOn(current, subscription))
+            }),
+          )
+        const deliver = (delivery: Delivery) =>
+          delivery._tag === 'Lagged'
+            ? Effect.as(resume({ cursor: delivery.cursor }), [])
+            : Effect.andThen(
+                consumed(subscription),
+                decodeOutput(delivery.output).pipe(
+                  Effect.mapError(invalidValue(operation.id)),
+                  Effect.map(output => [output]),
+                ),
+              )
+        return Stream.fromQueue(queue).pipe(Stream.mapEffect(deliver), Stream.flattenIterable)
       }),
     ).pipe(Stream.catchTag('OperationFailed', failure => Stream.fromEffect(operationError(operation, failure))))
 
   return {
     participant: welcome.participant,
     invoke,
+    invokeById,
     stream,
     generations: SubscriptionRef.changes(generation).pipe(Stream.filter(Predicate.isNotUndefined)),
     status: SubscriptionRef.changes(status),
+    protocol: Effect.sync(() => negotiated),
+    backlog: Effect.sync(() => {
+      let queued = 0
+      for (const subscription of subscriptions.values()) queued += subscription.queued
+      return { streams: subscriptions.size, queued }
+    }),
   }
 })

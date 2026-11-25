@@ -1,0 +1,532 @@
+import type { Schema } from 'effect'
+import { type Cursor } from '../render/paint.ts'
+import { Canvas, type Rect, type Screen } from '../render/screen.ts'
+import type { Style } from '../render/style.ts'
+import { Text } from '../render/text.ts'
+import { Layout } from './layout.ts'
+import { Lists, type Row } from './lists.ts'
+import { type Line, markdownLines, type Span } from './markdown.ts'
+import type { Field, Model, Target } from './model.ts'
+import { Slash } from './slash.ts'
+import type { Theme } from './theme.ts'
+import type { Item } from './timeline.ts'
+import { Update } from './update.ts'
+
+/** A drawn region a mouse event can land on. Later entries are drawn on top. */
+export interface Hit {
+  readonly rect: Rect
+  readonly target: Target
+}
+
+export interface Frame {
+  readonly screen: Screen
+  readonly cursor: Cursor
+  /** What each drawn region, row and button stands for, so a click lands on what is drawn (`hitTest`). */
+  readonly hits: ReadonlyArray<Hit>
+}
+
+/** The topmost target under a cell, or null. */
+export const hitTest = (hits: ReadonlyArray<Hit>, x: number, y: number): Target | null => hits.findLast(hit => Layout.contains(hit.rect, x, y))?.target ?? null
+
+/** Draws spans left to right from `x`, clipped at `maxX`; returns the next column. */
+const drawSpans = (screen: Screen, x: number, y: number, spans: ReadonlyArray<Span>, maxX: number): number => {
+  let column = x
+  for (const span of spans) column = Canvas.put(screen, column, y, span.text, span.style, maxX)
+  return column
+}
+
+const json = (value: Schema.Json | undefined): string => {
+  if (value === undefined) return ''
+  try {
+    return JSON.stringify(value, null, 2) ?? ''
+  } catch {
+    return String(value)
+  }
+}
+
+/** A one-line summary of a tool input: its string fields as `key=value`, else compact JSON. */
+const summarize = (input: Schema.Json): string => {
+  if (input !== null && typeof input === 'object' && !Array.isArray(input)) {
+    const fields = Object.entries(input)
+      .filter(([, value]) => typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+      .map(([key, value]) => `${key}=${String(value).replace(/\s+/gu, ' ')}`)
+    if (fields.length > 0) return fields.join(' ')
+    if (Object.keys(input).length === 0) return ''
+  }
+  return JSON.stringify(input) ?? ''
+}
+
+const statusGlyph = (status: Extract<Item, { _tag: 'Tool' }>['status'], theme: Theme): Span => {
+  switch (status) {
+    case 'running':
+      return { text: '… running', style: theme.accent }
+    case 'approval':
+      return { text: '⏸ approval', style: theme.warn }
+    case 'done':
+      return { text: '✓', style: theme.ok }
+    case 'failed':
+      return { text: '✗ failed', style: theme.error }
+    case 'idle':
+      return { text: '·', style: theme.faint }
+  }
+}
+
+interface TimelineLine extends Line {
+  readonly item?: number
+  /** A line of the inline card; `buttons` marks its `[a] approve  [r] reject …` line. */
+  readonly card?: 'body' | 'buttons'
+}
+
+const capLines = (text: string, width: number, max: number, style: Style, theme: Theme): ReadonlyArray<TimelineLine> => {
+  const rows = text.split('\n').flatMap(row => Text.wrap(row, Math.max(1, width)))
+  const shown = rows.slice(0, max).map(row => ({ spans: [{ text: `    ${row}`, style }] }))
+  return rows.length > max ? [...shown, { spans: [{ text: `    … ${rows.length - max} more lines`, style: theme.faint }] }] : shown
+}
+
+/** One attached file as a chip: ` ▤ shot.png · image/png · 7 KB `. Images are not drawn in a terminal. */
+const fileChip = (file: { readonly name: string; readonly mediaType: string; readonly size: number | undefined }) => {
+  const size = file.size === undefined ? '' : file.size < 1024 ? ` · ${file.size} B` : ` · ${Math.round(file.size / 1024)} KB`
+  return ` ▤ ${file.name} · ${file.mediaType}${size} `
+}
+
+/** Every row the timeline would draw at `width`, each tagged with the item it belongs to. */
+const timelineLines = (model: Model, width: number, theme: Theme): ReadonlyArray<TimelineLine> => {
+  const items = Update.items(model)
+  const lines: Array<TimelineLine> = []
+  let previousSpeaker = ''
+  items.forEach((item, index) => {
+    const selected = model.focus === 'timeline' && model.timeline.selected === index
+    const mark = selected ? '›' : ' '
+    switch (item._tag) {
+      case 'User': {
+        if (lines.length > 0) lines.push({ spans: [] })
+        const steer = item.steer === undefined ? '' : ` · steer ${item.steer.mode} · ${item.steer.state}`
+        lines.push({
+          spans: [
+            { text: `${mark}${item.author ?? 'you'}`, style: theme.user },
+            { text: steer, style: theme.muted },
+          ],
+          item: index,
+        })
+        for (const file of item.files)
+          lines.push({
+            spans: [
+              { text: '  ', style: theme.text },
+              { text: fileChip(file), style: theme.codeLabel },
+            ],
+            item: index,
+          })
+        if (item.text !== '')
+          for (const row of Text.wrap(item.text, Math.max(1, width - 3))) lines.push({ spans: [{ text: `  ${row}`, style: theme.text }], item: index })
+        previousSpeaker = 'user'
+        return
+      }
+      case 'Prose': {
+        const speaker = item.author ?? 'agent'
+        if (speaker !== previousSpeaker) {
+          if (lines.length > 0) lines.push({ spans: [] })
+          lines.push({ spans: [{ text: `${mark}${speaker}`, style: theme.agent }], item: index })
+        }
+        previousSpeaker = speaker
+        const body = markdownLines(item.text + (item.live ? '▍' : ''), Math.max(1, width - 3), theme)
+        for (const line of body)
+          lines.push({ spans: [{ text: '  ', style: theme.text }, ...line.spans], ...(line.fill === undefined ? {} : { fill: line.fill }), item: index })
+        return
+      }
+      case 'Tool': {
+        const expanded = model.timeline.expanded.includes(item.callId)
+        const glyph = statusGlyph(item.status, theme)
+        const head = `${mark} ${expanded ? '▾' : '▸'} ${item.tool} `
+        const room = Math.max(0, width - Text.width(head) - Text.width(glyph.text) - 2)
+        lines.push({
+          spans: [
+            { text: head, style: theme.accent },
+            { text: Text.fit(summarize(item.input), room), style: theme.muted },
+            { text: ' ', style: theme.text },
+            glyph,
+          ],
+          item: index,
+        })
+        if (expanded) {
+          lines.push({ spans: [{ text: '    input', style: theme.faint }], item: index })
+          lines.push(...capLines(json(item.input), width - 4, 12, theme.text, theme).map(line => ({ ...line, item: index })))
+          if (item.result !== undefined) {
+            lines.push({
+              spans: [{ text: item.result.isError ? '    error' : '    output', style: item.result.isError ? theme.error : theme.faint }],
+              item: index,
+            })
+            const output = typeof item.result.output === 'string' ? item.result.output : json(item.result.output)
+            lines.push(...capLines(output, width - 4, 20, theme.text, theme).map(line => ({ ...line, item: index })))
+          }
+        }
+        return
+      }
+      case 'Notice':
+        lines.push({ spans: [{ text: `  ── ${item.text} ──`, style: theme.faint }], item: index })
+        return
+    }
+  })
+  return lines
+}
+
+/** The inline card under the timeline: a parked approval first, else a review waiting for a decision. */
+const cardLines = (model: Model, width: number, theme: Theme): ReadonlyArray<TimelineLine> => {
+  const focused = model.focus === 'card'
+  const title = (text: string): TimelineLine => ({
+    spans: [{ text: ` ${text}`, style: { ...theme.card, ...theme.warn, bg: theme.card.bg } }],
+    fill: theme.card,
+    card: 'body',
+  })
+  const body = (text: string): ReadonlyArray<TimelineLine> =>
+    Text.wrap(text, Math.max(1, width - 4)).map(row => ({ spans: [{ text: ` ${row}`, style: theme.card }], fill: theme.card, card: 'body' }))
+  const keys = (text: string): TimelineLine => ({
+    spans: [{ text: ` ${text}`, style: { ...theme.card, bold: focused } }],
+    fill: theme.card,
+    card: focused ? 'buttons' : 'body',
+  })
+  if (model.pending !== null)
+    return [
+      { spans: [] },
+      title('⏸ Approval needed'),
+      ...body(model.pending.reason),
+      keys(focused ? '[a] approve  [r] reject  [esc] later' : 'tab to answer · ctrl+k approve'),
+    ]
+  if (model.review !== null)
+    return [
+      { spans: [] },
+      title(`◆ Review: ${model.review.agent} · round ${model.review.round}`),
+      ...body(`${model.review.files} files · ${model.review.comments} comments`),
+      keys(focused ? '[a] accept  [c] request changes  [x] reject  [esc] later' : 'tab to decide'),
+    ]
+  return []
+}
+
+/** The `[k] label` buttons of a card line, as column ranges from the line's start. */
+const cardButtons = (text: string): ReadonlyArray<{ readonly key: string; readonly from: number; readonly width: number }> =>
+  [...text.matchAll(/\[(\w+)\] [^[]*?(?=\s{2}|$)/gu)].map(match => ({
+    key: match[1] ?? '',
+    from: Text.width(text.slice(0, match.index)),
+    width: Text.width(match[0]),
+  }))
+
+const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
+  hits.push({ rect, target: { _tag: 'Region', focus: 'timeline' } })
+  const focused = model.focus === 'timeline' || model.focus === 'card'
+  const thread = model.threads.find(entry => entry.id === model.selected)
+  const title = model.selected === null ? 'new thread' : (thread?.title ?? 'thread')
+  Canvas.box(screen, rect, focused ? theme.focusBorder : theme.border, Text.truncate(title, rect.width - 6))
+  const inner: Rect = { x: rect.x + 1, y: rect.y + 1, width: rect.width - 2, height: rect.height - 2 }
+  if (inner.width <= 0 || inner.height <= 0) return
+  const banner: Array<TimelineLine> =
+    model.error === '' ? [] : Text.wrap(`! ${model.error}`, inner.width - 1).map(row => ({ spans: [{ text: ` ${row}`, style: theme.error }] }))
+  const lines = [...timelineLines(model, inner.width, theme), ...cardLines(model, inner.width, theme)]
+  const room = inner.height - banner.length
+  let start = Math.max(0, lines.length - room - model.timeline.scroll)
+  const selected = model.timeline.selected
+  if (model.timeline.follow && selected !== null && model.focus === 'timeline') {
+    const first = lines.findIndex(line => line.item === selected)
+    if (first !== -1 && (first < start || first >= start + room)) start = Math.max(0, Math.min(first, lines.length - room))
+  }
+  banner.forEach((line, row) => drawSpans(screen, inner.x, inner.y + row, line.spans, inner.x + inner.width))
+  lines.slice(start, start + room).forEach((line, row) => {
+    const y = inner.y + banner.length + row
+    if (line.fill !== undefined) Canvas.fill(screen, { x: inner.x, y, width: inner.width, height: 1 }, line.fill)
+    drawSpans(screen, inner.x, y, line.spans, inner.x + inner.width)
+    const lineRect = { x: inner.x, y, width: inner.width, height: 1 }
+    if (line.item !== undefined) hits.push({ rect: lineRect, target: { _tag: 'Item', index: line.item } })
+    if (line.card !== undefined) hits.push({ rect: lineRect, target: { _tag: 'Region', focus: 'card' } })
+    if (line.card === 'buttons') {
+      const text = line.spans.map(span => span.text).join('')
+      for (const button of cardButtons(text))
+        hits.push({ rect: { x: inner.x + button.from, y, width: button.width, height: 1 }, target: { _tag: 'CardKey', key: button.key } })
+    }
+    if (model.focus === 'timeline' && selected !== null && line.item === selected && line === lines.find(entry => entry.item === selected))
+      Canvas.restyle(screen, { x: inner.x, y, width: inner.width, height: 1 }, style => ({ ...style, ...theme.selected }))
+  })
+  const below = lines.length - room - start
+  if (below > 0) Canvas.put(screen, rect.x + rect.width - 12, rect.y + rect.height - 1, ` ↓ ${below} `, theme.muted, rect.x + rect.width - 1)
+  if (start > 0 && rect.width > 30) Canvas.put(screen, rect.x + rect.width - 12, rect.y, ` ↑ ${start} `, theme.muted, rect.x + rect.width - 1)
+}
+
+const drawSidebar = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
+  hits.push({ rect, target: { _tag: 'Region', focus: 'sidebar' } })
+  const focused = model.focus === 'sidebar'
+  Canvas.box(screen, rect, focused ? theme.focusBorder : theme.border, `threads ${model.threads.length}`)
+  const x = rect.x + 1
+  const width = rect.width - 2
+  const searching = model.sidebar.searching
+  const query = model.sidebar.query.text
+  Canvas.put(screen, x, rect.y + 1, Text.fit(searching ? `/ ${query}` : '/ search', width), searching ? theme.text : theme.faint)
+  const threads = Lists.sidebarThreads(model)
+  const start = Update.sidebarStart(model)
+  const rows = rect.height - 3
+  if (threads.length === 0 && model.connection === 'ready')
+    Canvas.put(screen, x, rect.y + 2, Text.fit(searching ? ' no match' : ' no threads yet', width), theme.faint)
+  threads.slice(start, start + rows).forEach((thread, offset) => {
+    const index = start + offset
+    const current = thread.id === model.selected
+    const marker = index === model.sidebar.index && focused ? '›' : current ? '●' : ' '
+    const style = index === model.sidebar.index && focused ? theme.selected : current ? theme.accent : theme.text
+    Canvas.put(screen, x, rect.y + 2 + offset, Text.fit(`${marker} ${thread.title}`, width), style)
+    hits.push({ rect: { x, y: rect.y + 2 + offset, width, height: 1 }, target: { _tag: 'Thread', id: thread.id } })
+  })
+}
+
+/** The caret's screen position for a field drawn wrapped at `width` from `x, y`. */
+const caretOf = (field: Field, width: number): { readonly row: number; readonly column: number } => {
+  const before = Text.wrap(field.text.slice(0, field.caret), width)
+  const last = before.at(-1) ?? ''
+  const row = before.length - 1
+  const column = Text.width(last)
+  return column >= width ? { row: row + 1, column: 0 } : { row, column }
+}
+
+const composerTitle = (model: Model): string => {
+  if (model.selected === null) return 'new thread · enter sends'
+  if (model.run !== null && model.run.state !== 'waitingApproval') return 'steer · enter next step · meta+enter now'
+  return 'message · enter sends · ctrl+j newline'
+}
+
+const drawComposer = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>): Cursor => {
+  hits.push({ rect, target: { _tag: 'Region', focus: 'composer' } })
+  const focused = model.focus === 'composer' && model.overlay._tag === 'None'
+  Canvas.box(screen, rect, focused ? theme.focusBorder : theme.border, Text.truncate(composerTitle(model), rect.width - 6))
+  const width = Math.max(1, rect.width - 4)
+  const rows = Text.wrap(model.composer.text, width)
+  const visible = rect.height - 2
+  const caret = caretOf(model.composer, width)
+  const start = Math.max(0, Math.min(rows.length - visible, caret.row - visible + 1))
+  rows.slice(start, start + visible).forEach((row, offset) => Canvas.put(screen, rect.x + 2, rect.y + 1 + offset, row, theme.text, rect.x + rect.width - 2))
+  return focused ? { x: rect.x + 2 + caret.column, y: rect.y + 1 + caret.row - start } : null
+}
+
+interface RunLabel {
+  readonly text: string
+  readonly style: keyof Theme
+}
+
+const runLabel = (model: Model): RunLabel => {
+  if (model.connection === 'connecting') return { text: '○ connecting', style: 'muted' }
+  if (model.connection === 'failed') return { text: '✗ offline', style: 'error' }
+  if (model.run !== null) {
+    if (model.run.state === 'waitingApproval') return { text: '⏸ approval', style: 'warn' }
+    if (model.run.state === 'running') return { text: `▶ step ${model.run.step}`, style: 'accent' }
+    return { text: `▶ ${model.run.state}`, style: 'accent' }
+  }
+  if (model.lastRun !== null)
+    return { text: model.lastRun.state === 'completed' ? '✓ done' : `✗ ${model.lastRun.state}`, style: model.lastRun.state === 'completed' ? 'ok' : 'error' }
+  return { text: '● idle', style: 'muted' }
+}
+
+const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme) => {
+  Canvas.fill(screen, rect, theme.statusBar)
+  const bar = (style: Style): Style => ({ ...style, bg: theme.statusBar.bg, ...(theme.statusBar.inverse === true ? { inverse: true } : {}) })
+  const label = runLabel(model)
+  const parts: Array<Span> = [
+    { text: ` ${model.channel} `, style: theme.statusKey },
+    { text: ` ${label.text} `, style: bar(theme[label.style]) },
+  ]
+  const choice = `${model.choice.agent ?? 'default'}${model.choice.model === null ? '' : ` · ${model.choice.model}`}`
+  parts.push({ text: ` ${choice} `, style: theme.statusBar })
+  if (model.budget !== null) parts.push({ text: ` budget ${model.budget.percent}% `, style: bar(model.budget.state === 'ok' ? theme.muted : theme.warn) })
+  if (model.context !== null) {
+    if (model.context.mode === 'plan') parts.push({ text: ' plan ', style: bar(theme.warn) })
+    const cache = model.context.hitPercent === null ? '' : ` · cache ${model.context.hitPercent}%`
+    parts.push({ text: ` ctx ${model.context.percent}%${cache} `, style: bar(theme.muted) })
+  }
+  if (model.goal !== null)
+    parts.push({
+      text: ` goal ${model.goal.rounds}/${model.goal.maxRounds}${model.goal.phase === 'active' ? '' : ` ${model.goal.phase}`} `,
+      style: bar(model.goal.phase === 'active' || model.goal.phase === 'complete' ? theme.muted : theme.warn),
+    })
+  if (model.inbox !== null && model.inbox.unread > 0)
+    parts.push({ text: ` ✉ ${model.inbox.unread}${model.inbox.needsYou > 0 ? ` !${model.inbox.needsYou}` : ''} `, style: theme.badge })
+  if (model.notice !== '') parts.push({ text: ` ${model.notice} `, style: bar(theme.accent) })
+  const end = drawSpans(screen, rect.x, rect.y, parts, rect.x + rect.width)
+  const hints = 'ctrl+k palette · ctrl+o model · ctrl+n new · tab focus '
+  const room = rect.x + rect.width - end - 1
+  if (room >= 12) {
+    const text = Text.truncate(hints, room)
+    Canvas.put(screen, rect.x + rect.width - Text.width(text), rect.y, text, theme.statusBar)
+  }
+}
+
+const overlayRect = (model: Model, wanted: { readonly width: number; readonly height: number }): Rect => {
+  const width = Math.min(wanted.width, model.width - 4)
+  const height = Math.min(wanted.height, model.height - 3)
+  return { x: Math.floor((model.width - width) / 2), y: Math.max(1, Math.floor((model.height - 1 - height) / 3)), width, height }
+}
+
+const drawList = <Action>(
+  screen: Screen,
+  rect: Rect,
+  rows: ReadonlyArray<Row<Action>>,
+  index: number,
+  theme: Theme,
+  hits: Array<Hit>,
+  list: 'overlay' | 'slash' = 'overlay',
+) => {
+  const visible = rect.height
+  const start = Math.max(0, index - visible + 1)
+  rows.slice(start, start + visible).forEach((row, offset) => {
+    const y = rect.y + offset
+    hits.push({ rect: { x: rect.x, y, width: rect.width, height: 1 }, target: { _tag: 'Row', list, index: start + offset } })
+    const active = start + offset === index
+    const labelWidth = Math.min(Math.max(...rows.map(entry => Text.width(entry.label)), 10) + 2, Math.floor(rect.width * 0.55))
+    Canvas.put(screen, rect.x, y, Text.fit(`${active ? '›' : ' '} ${row.label}`, labelWidth), active ? theme.selected : theme.overlay)
+    Canvas.put(
+      screen,
+      rect.x + labelWidth,
+      y,
+      Text.fit(` ${row.detail}`, rect.width - labelWidth),
+      active ? theme.selected : { ...theme.overlay, ...theme.faint, bg: theme.overlay.bg },
+    )
+  })
+  if (rows.length === 0) Canvas.put(screen, rect.x, rect.y, '  nothing matches', { ...theme.overlay, ...theme.faint, bg: theme.overlay.bg })
+}
+
+const drawQueryLine = (screen: Screen, rect: Rect, prompt: string, field: Field, theme: Theme): Cursor => {
+  const text = `${prompt}${field.text}`
+  Canvas.put(screen, rect.x, rect.y, Text.fit(text, rect.width), theme.overlay)
+  const caret = Math.min(rect.width - 1, Text.width(prompt) + Text.width(field.text.slice(0, field.caret)))
+  return { x: rect.x + caret, y: rect.y }
+}
+
+const helpRows: ReadonlyArray<readonly [string, string]> = [
+  ['ctrl+k / ctrl+p', 'palette: actions and every exposed operation'],
+  ['ctrl+o', 'choose agent or model'],
+  ['ctrl+n', 'new thread'],
+  ['ctrl+f, /', 'search threads'],
+  ['ctrl+b', 'toggle sidebar'],
+  ['ctrl+t', 'inbox'],
+  ['tab / shift+tab', 'move focus'],
+  ['enter', 'send; while running: steer at the next step'],
+  ['meta+enter, ctrl+s', 'steer now (interrupts the model call)'],
+  ['ctrl+j', 'newline in the composer'],
+  ['/', 'commands: ↑↓ tab pick, enter runs, esc hides'],
+  ['esc', 'close the overlay or list on top'],
+  ['a / r', 'approve / reject a pending call'],
+  ['↑↓ enter', 'select and expand tool rows'],
+  ['pgup / pgdn', 'scroll the timeline'],
+  ['ctrl+c', 'interrupt the run, clear, or quit'],
+  ['ctrl+q', 'quit'],
+  ['mouse', 'click, wheel; shift+drag selects text'],
+]
+
+/** Fills an overlay's box and records it as the overlay's area (a press outside it closes the overlay). */
+const overlayBox = (screen: Screen, rect: Rect, theme: Theme, hits: Array<Hit>) => {
+  Canvas.fill(screen, rect, theme.overlay)
+  hits.push({ rect, target: { _tag: 'Overlay' } })
+}
+
+const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit>): Cursor | undefined => {
+  const overlay = model.overlay
+  switch (overlay._tag) {
+    case 'None':
+      return undefined
+    case 'Palette':
+    case 'Picker': {
+      const rows: ReadonlyArray<Row<unknown>> = overlay._tag === 'Palette' ? Lists.palette(model, overlay.query.text) : Lists.picker(model, overlay.query.text)
+      const rect = overlayRect(model, { width: 76, height: Math.min(18, Math.max(6, rows.length + 3)) })
+      overlayBox(screen, rect, theme, hits)
+      Canvas.box(screen, rect, theme.focusBorder, overlay._tag === 'Palette' ? 'palette' : 'agent · model')
+      const inner = { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 3 }
+      const cursor = drawQueryLine(screen, { ...inner, height: 1 }, '› ', overlay.query, theme)
+      drawList(screen, { ...inner, y: inner.y + 1, height: inner.height }, rows, overlay.index, theme, hits)
+      return cursor
+    }
+    case 'Inbox': {
+      const rect = overlayRect(model, { width: 76, height: 16 })
+      overlayBox(screen, rect, theme, hits)
+      Canvas.box(screen, rect, theme.focusBorder, `inbox ${model.inbox?.unread ?? 0}`)
+      const rows: ReadonlyArray<Row<string>> = model.inboxItems.map(item => ({
+        key: item.id,
+        label: `${item.needsYou ? '!' : ' '} ${item.title}`,
+        detail: item.body.replace(/\s+/gu, ' '),
+        action: item.id,
+      }))
+      drawList(screen, { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 2 }, rows, overlay.index, theme, hits)
+      return null
+    }
+    case 'Help': {
+      const rect = overlayRect(model, { width: 70, height: helpRows.length + 2 })
+      overlayBox(screen, rect, theme, hits)
+      Canvas.box(screen, rect, theme.focusBorder, 'keys')
+      helpRows.slice(0, rect.height - 2).forEach(([keys, what], index) => {
+        Canvas.put(screen, rect.x + 2, rect.y + 1 + index, Text.fit(keys, 20), { ...theme.overlay, bold: true }, rect.x + rect.width - 1)
+        Canvas.put(screen, rect.x + 22, rect.y + 1 + index, what, theme.overlay, rect.x + rect.width - 2)
+      })
+      return null
+    }
+    case 'OpForm': {
+      const rect = overlayRect(model, { width: 76, height: 12 })
+      overlayBox(screen, rect, theme, hits)
+      Canvas.box(screen, rect, theme.focusBorder, overlay.tool.operation)
+      const inner = { x: rect.x + 2, width: rect.width - 4 }
+      const description = Text.wrap(overlay.tool.description, inner.width).slice(0, rect.height - 6)
+      description.forEach((row, index) => Canvas.put(screen, inner.x, rect.y + 1 + index, row, { ...theme.overlay, ...theme.muted, bg: theme.overlay.bg }))
+      const inputY = rect.y + rect.height - 4
+      const cursor = drawQueryLine(screen, { x: inner.x, y: inputY, width: inner.width, height: 1 }, 'input › ', overlay.input, theme)
+      const footer = overlay.confirming
+        ? `${overlay.tool.operation} is destructive: enter again to run it`
+        : `${overlay.tool.kind}${overlay.tool.readOnly ? ' · read-only' : ''} · enter runs · esc closes`
+      Canvas.put(
+        screen,
+        inner.x,
+        rect.y + rect.height - 2,
+        Text.truncate(footer, inner.width),
+        overlay.confirming ? { ...theme.overlay, ...theme.warn, bg: theme.overlay.bg } : theme.overlay,
+      )
+      return cursor
+    }
+    case 'OpResult': {
+      const rect = overlayRect(model, { width: 90, height: model.height - 4 })
+      overlayBox(screen, rect, theme, hits)
+      Canvas.box(screen, rect, overlay.isError ? theme.error : theme.focusBorder, `${overlay.operation}${overlay.isError ? ' failed' : ''}`)
+      const rows = overlay.text.split('\n').flatMap(row => Text.wrap(row, rect.width - 4))
+      const visible = rect.height - 2
+      const start = Math.min(overlay.scroll, Math.max(0, rows.length - visible))
+      rows
+        .slice(start, start + visible)
+        .forEach((row, index) => Canvas.put(screen, rect.x + 2, rect.y + 1 + index, row, theme.overlay, rect.x + rect.width - 2))
+      return null
+    }
+  }
+}
+
+/** The slash completion list, drawn over the timeline's bottom edge right above the composer. */
+const drawSlash = (screen: Screen, composer: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
+  if (!Slash.isOpen(model)) return
+  const rows = Slash.rows(model)
+  const height = Math.min(Math.max(1, rows.length), 8, Math.max(1, composer.y - 2)) + 2
+  const rect: Rect = { x: composer.x, y: composer.y - height, width: Math.min(composer.width, 78), height }
+  overlayBox(screen, rect, theme, hits)
+  Canvas.box(screen, rect, theme.focusBorder, `commands ${rows.length}`)
+  drawList(screen, { x: rect.x + 1, y: rect.y + 1, width: rect.width - 2, height: rect.height - 2 }, rows, model.slash.index, theme, hits, 'slash')
+}
+
+/** The whole frame for a model: pure, so a test renders any state at any size without a terminal. */
+export const view = (model: Model, theme: Theme): Frame => {
+  const screen = Canvas.create(model.width, model.height)
+  const layout = Layout.of(model)
+  if (layout.tooSmall) {
+    const message = Text.truncate(`need ${Layout.minimum.width}×${Layout.minimum.height}, have ${model.width}×${model.height}`, model.width)
+    Canvas.put(screen, Math.max(0, Math.floor((model.width - Text.width(message)) / 2)), Math.floor(model.height / 2), message, theme.warn)
+    return { screen, cursor: null, hits: [] }
+  }
+  const hits: Array<Hit> = []
+  if (layout.sidebar !== null) drawSidebar(screen, layout.sidebar, model, theme, hits)
+  drawTimeline(screen, layout.timeline, model, theme, hits)
+  const composerCursor = drawComposer(screen, layout.composer, model, theme, hits)
+  drawSlash(screen, layout.composer, model, theme, hits)
+  drawStatus(screen, layout.status, model, theme)
+  const overlayCursor = drawOverlay(screen, model, theme, hits)
+  const searchCursor =
+    model.sidebar.searching && model.focus === 'sidebar' && layout.sidebar !== null && overlayCursor === undefined
+      ? {
+          x: layout.sidebar.x + 3 + Math.min(layout.sidebar.width - 5, Text.graphemes(model.sidebar.query.text.slice(0, model.sidebar.query.caret)).length),
+          y: layout.sidebar.y + 1,
+        }
+      : null
+  return { screen, cursor: overlayCursor !== undefined ? overlayCursor : (searchCursor ?? composerCursor), hits }
+}

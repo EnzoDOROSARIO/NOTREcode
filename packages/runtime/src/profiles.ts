@@ -1,9 +1,12 @@
-import { definePlugin, Kernel, type KernelShape, layer as kernelLayer, type Plugin } from '@maocode/kernel'
-import { sqlDecisionRing, sqlUsageStore } from '@maocode/observability'
-import { recoverRuns, type RecoveryReport, runsRecover } from '@maocode/runs'
+import { type EventBusSettings, layerFromSettings } from '@maocode/events-bus'
+import { definePlugin, Kernel, type KernelShape, layer as kernelLayer, type ObserverFailureHandler, type Plugin } from '@maocode/kernel'
+import { reportHealth, sqlDecisionRing, sqlUsageStore } from '@maocode/observability'
+import { RelayPeerApp } from '@maocode/relay/config'
+// Contracts only: the runs plugin itself (and XState) loads with its built-in, not with every module that boots a runtime.
+import { type RecoveryReport, runsRecover } from '@maocode/runs/contracts'
 import type { PluginHost, PluginHostOptions, PluginSource } from '@maocode/plugin-host'
 import type { RunningServer } from '@maocode/transport'
-import { Clock, Context, Effect, Fiber, FileSystem, Layer, Option, Path, PubSub, Redacted, Ref, Semaphore, Stream } from 'effect'
+import { Clock, Config, Context, Effect, Fiber, FileSystem, Layer, Option, Path, PubSub, Redacted, Ref, Semaphore, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
@@ -11,6 +14,7 @@ import { type BuiltinPlugin, builtinPlugins, resolveBuiltins, type RuntimeServic
 import { mcpEndpoint } from './mcp-endpoint.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
 import { webhookRoute } from './webhook-mount.ts'
+import { artifactsRoute } from './artifacts-mount.ts'
 import {
   type InstallationDocument,
   type InvalidConfig,
@@ -18,6 +22,7 @@ import {
   loadInstallation,
   type MaocodeConfig,
   type PluginLoad,
+  type ProfileConfig,
   RuntimeConfig,
   runtimePaths,
 } from './config.ts'
@@ -30,7 +35,23 @@ import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.
 import { layerEnvSecrets, Secrets } from './secrets.ts'
 import type { MountedRoute, ServerControl } from './server.ts'
 import { makeProjectTrust, type TrustChange, type TrustInfo, type TrustReport, TrustStore } from './trust.ts'
-import { approvalIssuers, coreScopeModel } from './vocabulary.ts'
+import { approvalIssuers, contributionArrangers, coreScopeModel } from './vocabulary.ts'
+import { applyStagedRestore } from './backup-staged.ts'
+import { loadComputePlugins } from './compute-hosted.ts'
+
+/**
+ * A detached observer that failed shows in `health.list` instead of only in a log. A failure while observing
+ * `health.report` itself is only logged, so a broken health observer cannot report itself forever.
+ */
+const reportObserverFailure: ObserverFailureHandler = failure =>
+  failure.operationId === 'health.report'
+    ? Effect.logWarning(`observer ${failure.contribution} on health.report failed`, failure.cause)
+    : reportHealth({
+        source: `observer:${failure.contribution}`,
+        problem: `the observer ${failure.contribution} on ${failure.operationId} failed; the call it watched was not affected`,
+        hint: `Check or disable the plugin ${failure.pluginId} (mao plugins disable ${failure.pluginId}); mao ops explain ${failure.operationId} lists its observers.`,
+        cause: failure.cause,
+      })
 
 interface HostedExtras {
   /** Built-in ids to list in `runtime.info`, in load order. */
@@ -79,6 +100,7 @@ const installedIdsOf = (sources: ReadonlyArray<PluginSource>) => sources.filter(
 
 type FederationModule = typeof import('@maocode/federation')
 type FederationNodeModule = typeof import('@maocode/federation/node')
+type RelayPeerModule = typeof import('@maocode/relay/peer')
 type FleetModule = typeof import('@maocode/fleet')
 
 /**
@@ -86,14 +108,23 @@ type FleetModule = typeof import('@maocode/fleet')
  * register the peer-facing app so the server profile mounts it beside the transport. The identity lives exactly as long
  * as the runtime's generation, like every other plugin resource.
  */
-const hostedFederation = (federation: FederationModule, node: FederationNodeModule, url: string) =>
+const hostedFederation = (
+  federation: FederationModule,
+  node: FederationNodeModule,
+  url: string,
+  settings: MaocodeConfig['federation'],
+  relay: RelayPeerModule,
+) =>
   definePlugin({
     id: federation.federationPlugin.id,
     version: federation.federationPlugin.version,
     operations: federation.federationPlugin.operations ?? [],
     setup: Effect.gen(function* () {
-      const services = yield* Layer.build(node.layerFederatedInstallation({ url }))
-      const contributions = yield* Effect.provideContext(federation.federationPlugin.setup, services)
+      // Peer calls to a `relays://` host go through its relay, signed in as this installation (VT8); others stay plain HTTP.
+      const services = yield* Layer.build(
+        node.layerFederatedInstallation({ url, peerHttpClient: peer => relay.makeRelayHttpClient({ underlying: peer.client, identity: peer.identity }) }),
+      )
+      const contributions = yield* Effect.provideContext(federation.makeFederationPlugin({ redaction: settings.redaction }).setup, services)
       const installation = Context.get(services, federation.LocalInstallation)
       const identities = Context.get(services, federation.KeyIdentities)
       const events = Context.get(services, federation.FederationEvents)
@@ -121,12 +152,20 @@ const loadHostedExtras = Effect.fn('runtime hosted extras')(function* (options: 
     plugins.push(fleet.hostedFleetPlugin({ listen: settings.listen, leaseTtlMs: settings.leaseTtlMs, heartbeatMs: settings.heartbeatMs }))
     ids.push('fleet')
     expose.push(...fleet.fleetOperationIds)
+    // On-demand workers ride on the coordinator: `fleet.compute.enabled` adds compute and its enabled adapters.
+    if (settings.compute?.enabled === true) {
+      const hosted = yield* loadComputePlugins(settings.compute)
+      plugins.push(...hosted.plugins)
+      ids.push(...hosted.ids)
+      expose.push(...hosted.expose)
+    }
   }
 
   if (options.config.federation.enabled) {
     const federation: FederationModule = yield* Effect.promise(() => import('@maocode/federation'))
     const node: FederationNodeModule = yield* Effect.promise(() => import('@maocode/federation/node'))
-    plugins.push(hostedFederation(federation, node, federationUrl(options.config)))
+    const relay: RelayPeerModule = yield* Effect.promise(() => import('@maocode/relay/peer'))
+    plugins.push(hostedFederation(federation, node, federationUrl(options.config), options.config.federation, relay))
     ids.push('federation')
   }
 
@@ -156,6 +195,19 @@ export interface ProfileOptions {
    * plugin files are watched (`plugins.load: watch`), off for one-shot commands. `config.set` applies either way.
    */
   readonly watchConfig?: boolean
+  /**
+   * The live-event backend when the installation's `events.backend` is unset. Default `sqlite` for a file-backed home
+   * (the `mao` CLI, the web dev server, the SDK's `connectLocal`), so every process on the home sees each other's
+   * changes live. A `:memory:` database always stays in-process: no other process can read it.
+   */
+  readonly eventsBackend?: 'in-process' | 'sqlite'
+}
+
+/** The bus settings a runtime starts with: the installation's, else the profile's default, never SQLite for `:memory:`. */
+const eventSettings = (config: MaocodeConfig, fallback: 'in-process' | 'sqlite'): EventBusSettings => {
+  const configured = config.events?.backend ?? fallback
+  const backend = configured === 'sqlite' && config.sqlite.endsWith(':memory:') ? 'in-process' : configured
+  return { ...config.events, backend }
 }
 
 export interface RuntimeShape {
@@ -181,6 +233,10 @@ const nodeSqlite = (filename: string) =>
   )
 
 const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
+
+/** A profile's resolved settings as the JSON document `config.resolve` reads a path from. */
+const profileJson = (config: ProfileConfig): JsonObject =>
+  Option.getOrElse(Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))(config), () => ({}))
 
 /**
  * Gives a plugin's setup the configuration of the generation it is built for, so a rebuilt built-in reads the new
@@ -227,6 +283,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const store: ConfigStoreShape =
         options.configStore === undefined ? yield* defaultConfigStore(paths) : Context.get(yield* Layer.build(options.configStore), ConfigStore)
       const installation = yield* loadInstallation({ home: paths.home, store })
+      /** `mao --safe` / `MAOCODE_SAFE=1`: no profile and no project config, and no plugin files; the recovery boot. */
+      const safe = Option.getOrElse(yield* Config.option(Config.String('MAOCODE_SAFE')), () => '') !== ''
       // Trust is decided before the project document is read: an untrusted repository cannot even make boot fail through it.
       const trust = yield* makeProjectTrust({
         home: paths.home,
@@ -234,16 +292,16 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       }).pipe(Effect.provide(Digest.layerWebCrypto))
       const bootTrust = paths.project === null ? null : yield* trust.status(paths.project)
       const includeProject = bootTrust === null || bootTrust.status === 'trusted'
-      const layers = yield* ConfigLayers.load({ project: options.project, installation, includeProject, store })
+      const layers = yield* ConfigLayers.load({ project: options.project, installation, includeProject, store, safe })
       const loaded = layers.config
       // Project sources are installation sources plus what a (trusted) project contributes; the plugin host gates the latter.
-      const installationConfig = (yield* ConfigLayers.load({ project: null, installation, store })).config
+      const installationConfig = (yield* ConfigLayers.load({ project: null, installation, store, safe })).config
       const projectSources = bootTrust === null ? [] : projectSourcesOf(bootTrust)
       const candidates = candidateSources({ merged: loaded, installation: installationConfig, projectSources })
       const trustedNow = bootTrust === null || bootTrust.status === 'trusted'
       const activeSources = trustedNow ? candidates : installationConfig.plugins.sources
-      // A worker serves what its coordinator pins; it never picks up plugin files on its own.
-      const load: PluginLoad = profile === 'worker' ? 'off' : (options.pluginLoad ?? loaded.plugins.load)
+      // A worker serves what its coordinator pins; it never picks up plugin files on its own. Safe mode loads none.
+      const load: PluginLoad = profile === 'worker' || safe ? 'off' : (options.pluginLoad ?? loaded.plugins.load)
       const withOverrides = (file: MaocodeConfig, sources: MaocodeConfig['plugins']['sources']): MaocodeConfig => ({
         ...file,
         project: paths.project,
@@ -260,6 +318,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const hostedRef = yield* Ref.make(yield* loadHostedExtras({ profile, config }))
       const federationMount = yield* makeFederationMount
       yield* fs.makeDirectory(config.dataDir, { recursive: true })
+      // A restore into this home's open database staged it; it replaces the old file before SQLite opens.
+      yield* applyStagedRestore(config.sqlite)
       const info = yield* Ref.make<RuntimeInfo>({
         profile,
         home: config.home,
@@ -281,6 +341,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         file: loaded,
         installation: installation.raw,
         project: layers.project?.raw ?? null,
+        profile: layers.profile === null ? null : profileJson(layers.profile.config),
       }
       const live = yield* Ref.make(bootState)
       const currentConfig = Effect.map(Ref.get(live), state => state.config)
@@ -335,8 +396,14 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         Effect.gen(function* () {
           const trusted = yield* projectTrusted
           const freshInstallation = preloaded ?? (yield* loadInstallation({ home: paths.home, store }))
-          const fresh = yield* ConfigLayers.load({ project: options.project, installation: freshInstallation, includeProject: trusted, store })
-          const freshInstallationOnly = (yield* ConfigLayers.load({ project: null, installation: freshInstallation, store })).config
+          const fresh = yield* ConfigLayers.load({
+            project: options.project,
+            installation: freshInstallation,
+            includeProject: trusted && !safe,
+            store,
+            safe,
+          })
+          const freshInstallationOnly = (yield* ConfigLayers.load({ project: null, installation: freshInstallation, store, safe })).config
           return { fresh, freshInstallation, freshInstallationOnly }
         }).pipe(Effect.provideContext(platform), Effect.mapError(applyFailed))
       const pluginControl: PluginControlShape = {
@@ -367,13 +434,28 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         sqlDecisionRing(),
         sqlUsageStore,
         Layer.succeed(FederationMount, federationMount),
+        // Paired installations reach the same peer app through the relay (`relay.pair`); empty until federation registers it.
+        Layer.succeed(RelayPeerApp, {
+          app: kernel =>
+            Effect.map(
+              Ref.get(federationMount),
+              Option.map(make => make(kernel)),
+            ),
+        }),
         Layer.succeed(PluginControl, pluginControl),
         Layer.succeed(ConfigStore, store),
         Layer.succeed(LiveConfig, liveConfig),
+        // Built once per runtime, so watchers keep their feeds across generations; `events.backend: sqlite` reaches
+        // every process on this home (a CLI sees what `mao serve` publishes).
+        layerFromSettings(eventSettings(config, options.eventsBackend ?? 'sqlite')),
       ).pipe(Layer.provideMerge(storage))
-      const kernel = kernelLayer(base, { planCacheCapacity: config.planCacheCapacity, scopes: coreScopeModel, approvalIssuers }).pipe(
-        Layer.provideMerge(services),
-      )
+      const kernel = kernelLayer(base, {
+        planCacheCapacity: config.planCacheCapacity,
+        scopes: coreScopeModel,
+        approvalIssuers,
+        arrangers: contributionArrangers,
+        onObserverFailure: reportObserverFailure,
+      }).pipe(Layer.provideMerge(services))
 
       const boot = Effect.gen(function* () {
         const shape = yield* Kernel
@@ -387,17 +469,23 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               return Option.exists(yield* Ref.get(trustReport), report => report.status === 'trusted')
             })
           const secrets = yield* Secrets
+          // Plugins written in other languages (stdio, WASM, Lua): their files hold data only, this loader runs them confined.
+          const { makeLanguageHost } = yield* Effect.promise(() => import('@maocode/language-host'))
+          const languages = yield* makeLanguageHost({ allowUnenforced: config.plugins.isolationNetwork.allowUnenforced })
           const hostOptions: PluginHostOptions = {
             kernel: shape,
             base,
             sources: candidates,
             sourceTrust,
             historyDirectory: config.plugins.historyDirectory,
+            historyLimit: config.plugins.historyLimit,
             // Isolated plugins reach secrets and their own config only through the host, which checks their grant first.
             isolation: {
               resolveSecret: ref => Effect.map(secrets.resolve(ref), Redacted.value),
               settingsOf: id => Effect.map(Ref.get(installedSettings), settings => settings[id]?.config),
+              network: config.plugins.isolationNetwork,
             },
+            loaders: [languages.loader],
           }
           const probation = config.plugins.probation
           const host = yield* makePluginHost(
@@ -412,7 +500,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           if (load === 'watch') yield* Effect.forkScoped(host.watch)
         }
         /** Applies a grant or revoke in this process: the project sources load or drop without a restart. */
-        const applyTrust = (change: TrustChange) =>
+        const applyTrust = (change: TrustChange, options: { readonly reapply: boolean }) =>
           Effect.gen(function* () {
             if (canonicalProject === null || change.report.project !== canonicalProject) return
             const nextProjectSources = projectSourcesOf(change.report)
@@ -436,8 +524,15 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               trust: trustInfoOf(change.report),
               plugins: { ...current.plugins, sources: load === 'off' ? [] : sources },
             }))
+            // The project's own config (its profiles, approvals, settings) only counts once trusted, so re-apply it now:
+            // a human just confirmed those files, and the profiles list and every client reload on the new generation.
+            // Skipped from inside a config apply (the policy path below): that apply already holds the apply semaphore.
+            if (options.reapply)
+              yield* liveConfig
+                .apply({ force: true })
+                .pipe(Effect.catch(error => Effect.logWarning(`project trust changed, but its config was not re-applied: ${error.message}`)))
           })
-        yield* trust.setReaction(applyTrust)
+        yield* trust.setReaction(change => applyTrust(change, { reapply: true }))
 
         const federationRoutes = Effect.map(Ref.get(federationMount), factory =>
           Option.match(factory, { onNone: (): ReadonlyArray<MountedRoute> => [], onSome: make => [{ prefix: '/federation/', app: make(shape) }] }),
@@ -461,11 +556,14 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             if (policyChanged && paths.project !== null && canonicalProject !== null) {
               const before = Option.getOrNull(yield* Ref.get(trustReport))
               const report = yield* Effect.option(trust.status(paths.project))
-              if (Option.isSome(report) && report.value.status !== before?.status) yield* applyTrust({ report: report.value, previous: before?.status ?? null })
+              if (Option.isSome(report) && report.value.status !== before?.status)
+                yield* applyTrust({ report: report.value, previous: before?.status ?? null }, { reapply: false })
             }
             const read = yield* readDocuments(freshInstallation)
             const nextProject: JsonObject | null = read.fresh.project?.raw ?? null
-            const unchanged = sameJson(previous.installation, freshInstallation.raw) && sameJson(previous.project, nextProject)
+            const nextProfile = read.fresh.profile === null ? null : profileJson(read.fresh.profile.config)
+            const unchanged =
+              sameJson(previous.installation, freshInstallation.raw) && sameJson(previous.project, nextProject) && sameJson(previous.profile, nextProfile)
             if (unchanged && !force) return { generation: null, changed: [], pendingRestart: (yield* Ref.get(info)).pendingRestart } satisfies ConfigApplied
             const held = LiveConfigRules.holdRestartKeys({ running: previous.config, previous: bootState.file, next: read.fresh.config })
             const report = Option.getOrNull(yield* Ref.get(trustReport))
@@ -494,7 +592,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               base: [...ownIds(), ...hosted.plugins.map(plugin => plugin.id)],
             }))
             const previousSettings = yield* Ref.getAndSet(installedSettings, next.plugins.installed)
-            yield* Ref.set(live, { config: next, file: read.fresh.config, installation: freshInstallation.raw, project: nextProject })
+            yield* Ref.set(live, { config: next, file: read.fresh.config, installation: freshInstallation.raw, project: nextProject, profile: nextProfile })
             const pendingRestart: ReadonlyArray<PendingRestart> = held.held
             // Published with the swap, so a client that sees the new generation reads the new info.
             const previousInfo = yield* Ref.getAndUpdate(info, current => ({
@@ -550,7 +648,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                     .update({
                       config: next,
                       extraExpose: hosted.expose,
-                      mounts: [...(yield* federationRoutes), ...webhookRoutes(next)],
+                      mounts: [...(yield* federationRoutes), ...webhookRoutes(next), artifactsRoute({ kernel: shape })],
                       mcpPath: mcpEndpoint(next),
                     })
                     .pipe(
@@ -593,9 +691,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         const recover = profile !== 'worker' && operations.some(operation => operation.id === runsRecover.id)
         const recovery = recover
           ? yield* Effect.forkScoped(
-              recoverRuns().pipe(
-                Effect.tapCause(cause => Effect.logWarning('boot recovery of runs failed; call runs.recover again or inspect runs.list', cause)),
-              ),
+              shape
+                .invoke(runsRecover, {})
+                .pipe(Effect.tapCause(cause => Effect.logWarning('boot recovery of runs failed; call runs.recover again or inspect runs.list', cause))),
             )
           : undefined
         if (profile === 'server') {
@@ -605,7 +703,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             config,
             kernel: shape,
             extraExpose: hosted.expose,
-            mounts: [...(yield* federationRoutes), ...webhookRoutes(config)],
+            mounts: [...(yield* federationRoutes), ...webhookRoutes(config), artifactsRoute({ kernel: shape })],
             mcpPath: mcpEndpoint(config),
           })
           yield* Ref.set(serverRef, Option.some(control))

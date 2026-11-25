@@ -17,12 +17,12 @@ export interface UpdateChunk {
   readonly endOfFile: boolean
 }
 
-export type Hunk =
+type Hunk =
   | { readonly _tag: 'Add'; readonly path: string; readonly content: string }
   | { readonly _tag: 'Delete'; readonly path: string }
   | { readonly _tag: 'Update'; readonly path: string; readonly moveTo: string | undefined; readonly chunks: ReadonlyArray<UpdateChunk> }
 
-export interface PatchSyntaxError {
+interface PatchSyntaxError {
   readonly _tag: 'PatchSyntaxError'
   readonly message: string
   readonly path: string | undefined

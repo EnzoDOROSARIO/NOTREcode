@@ -1,0 +1,3 @@
+$ mao runs reject <id> --reason 'not now'
+rejected	waitingApproval
+

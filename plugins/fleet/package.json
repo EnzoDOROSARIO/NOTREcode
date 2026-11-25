@@ -6,12 +6,14 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./worker-main": "./src/worker-main.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "effect": "catalog:"

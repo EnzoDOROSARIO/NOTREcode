@@ -92,11 +92,21 @@ export const AgentVerdict = Schema.Struct({
 })
 export type AgentVerdict = typeof AgentVerdict.Type
 
+/** One repository's integration inside a multi-repo workspace. */
+export const RepoIntegration = Schema.Struct({
+  name: Schema.String,
+  baseAdvanced: Schema.Boolean,
+  upToDate: Schema.Boolean,
+  conflicts: Schema.Int,
+})
+
 export const Integration = Schema.Struct({
   baseAdvanced: Schema.Boolean,
   upToDate: Schema.Boolean,
   conflicts: Schema.Int,
   note: Schema.NullOr(Schema.String),
+  /** One entry per member repository; absent for a single-repo workspace, whose three fields above describe it. */
+  repos: Schema.optionalKey(Schema.Array(RepoIntegration)),
 })
 
 export const Review = Schema.Struct({
@@ -293,6 +303,20 @@ export const reviewsChanges = defineOperation({
   error: ReviewsFailure,
 })
 
+/**
+ * The seam that decides a run's gate. The default impl applies the configured rules (`resolveMode`); a plugin that owns a
+ * kind of work (the backlog's item runs) adds a `finalize` that raises the mode for its threads, without forking reviews.
+ */
+export const reviewsMode = defineOperation({
+  id: 'reviews.mode',
+  kind: 'query',
+  description:
+    'The review mode a run that just stopped gets: the thread setting, then trigger, delegation, agent, project and default rules, then any plugin finalize. Read-only.',
+  input: reviewsOpen.input,
+  output: Schema.Struct({ mode: ReviewMode }),
+  error: ReviewsFailure,
+})
+
 export const reviewOperations = [
   reviewsList,
   reviewsGet,
@@ -304,6 +328,7 @@ export const reviewOperations = [
   reviewsOpen,
   reviewsDecision,
   reviewsChanges,
+  reviewsMode,
 ]
 
 /** Extension part a gate posts to the thread, so a timeline draws the review card. */

@@ -1,4 +1,5 @@
 import { Context, Effect, Option, Schema, type Stream } from 'effect'
+import { PendingRestart } from './schemas.ts'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import type { BuiltinPlugin } from './builtins.ts'
 import type { MaocodeConfig } from './config.ts'
@@ -7,9 +8,7 @@ import type { ConfigStoreShape, JsonObject } from './config-store.ts'
 import type { PluginApplyFailed } from './plugin-control.ts'
 import { runtimeSettingOf, runtimeSettings, type SettingApply } from './settings.ts'
 
-/** A changed setting the running process keeps until it restarts, with why and what to do. */
-export const PendingRestart = Schema.Struct({ key: Schema.String, reason: Schema.String, hint: Schema.String })
-export type PendingRestart = typeof PendingRestart.Type
+export { PendingRestart }
 
 /** What one apply did: the keys whose effective value changed, the generation it swapped in, what waits for a restart. */
 export interface ConfigApplied {
@@ -25,6 +24,8 @@ export interface LiveState {
   readonly installation: JsonObject
   /** `null` without a project or while it is untrusted. */
   readonly project: JsonObject | null
+  /** The selected user profile's settings (`extends` applied), so `config.resolve` can name it; `null` without one. */
+  readonly profile: JsonObject | null
 }
 
 export interface LiveConfigShape {
@@ -90,6 +91,20 @@ const keyInfoOf = (key: string, catalog: ReadonlyArray<BuiltinPlugin>): KeyInfo 
   }
 }
 
+/** Which layer a resolved value came from, strongest first: the thread, the project, the profile, the installation, the default. */
+const liveSource = (options: { readonly info: KeyInfo; readonly effective: unknown; readonly state: LiveState }): ResolvedSource => {
+  const projectValue = options.state.project === null ? undefined : getAt(options.state.project, options.info.path)
+  const profileValue = options.state.profile === null ? undefined : getAt(options.state.profile, options.info.path)
+  const installationValue = getAt(options.state.installation, options.info.path)
+  const sets = (value: unknown) => value !== undefined && sameJson(value, options.effective)
+  if (sets(projectValue)) return 'project'
+  if (sets(profileValue)) return 'profile'
+  if (installationValue !== undefined) return 'installation'
+  if (projectValue !== undefined) return 'project'
+  if (profileValue !== undefined) return 'profile'
+  return 'default'
+}
+
 /** `config.resolve` over the live state and the thread documents of the store. */
 const makeResolver =
   (options: { readonly catalog: ReadonlyArray<BuiltinPlugin>; readonly state: Effect.Effect<LiveState>; readonly store: ConfigStoreShape }) =>
@@ -124,18 +139,7 @@ const makeResolver =
         if (own !== undefined) return result(own, 'thread')
       }
       const state = yield* options.state
-      const effective = info.effective(state.config)
-      const projectValue = state.project === null ? undefined : getAt(state.project, info.path)
-      const installationValue = getAt(state.installation, info.path)
-      const source: ResolvedSource =
-        projectValue !== undefined && sameJson(projectValue, effective)
-          ? 'project'
-          : installationValue !== undefined
-            ? 'installation'
-            : projectValue !== undefined
-              ? 'project'
-              : 'default'
-      return result(effective, source)
+      return result(info.effective(state.config), liveSource({ info, effective: info.effective(state.config), state }))
     })
 
 /** The runtime keys whose effective value differs between two configurations, by the table in `settings.ts`. */
@@ -176,6 +180,7 @@ const holdRestartKeys = (options: {
       ...next.plugins,
       load: running.plugins.load,
       probation: keep.has('plugins.probation') ? running.plugins.probation : next.plugins.probation,
+      isolationNetwork: keep.has('plugins.isolationNetwork') ? running.plugins.isolationNetwork : next.plugins.isolationNetwork,
       historyDirectory: running.plugins.historyDirectory,
     },
   }

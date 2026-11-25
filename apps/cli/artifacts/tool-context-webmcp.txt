@@ -1,0 +1,27 @@
+$ the dev app (default profile) in Chromium with WebMCP: what the page registers
+getTools → 55 tools, ~7283 tokens: 22 operations (~4061 tokens), 33 page actions (~3222 tokens)
+
+inbox.list
+messages.list
+messages.send
+runs.get
+runtime.info
+threads.archive
+threads.create
+threads.diff
+threads.export
+threads.fork
+threads.get
+threads.handoff
+threads.import
+threads.list
+threads.rename
+threads.search
+threads.tree
+threads.unarchive
+tools.call
+tools.describe
+tools.search
+usage.report
+
+$ mao page call tools.call --input '{"operation":"runs.list","input":{}}' → ok

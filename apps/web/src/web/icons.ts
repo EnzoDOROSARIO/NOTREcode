@@ -4,6 +4,7 @@ import { css } from './design/css.ts'
 /** 24-unit stroked outlines, drawn in `currentColor`; each is decoration, so the control around it carries the name. */
 const outlines = {
   plus: ['M12 5v14', 'M5 12h14'],
+  chat: ['M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z'],
   panel: ['M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'M9 4v16'],
   settings: ['M4 7h9', 'M17 7h3', 'M4 17h3', 'M11 17h9', 'M15 5v4', 'M9 15v4'],
   archive: ['M3 5h18v4H3z', 'M5 9v10h14V9', 'M10 13h4'],
@@ -15,7 +16,32 @@ const outlines = {
   check: ['M5 12l5 5L20 7'],
   chevron: ['M9 6l6 6-6 6'],
   close: ['M6 6l12 12', 'M18 6L6 18'],
+  users: ['M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M3 20a6 6 0 0 1 12 0', 'M16 3.5a4 4 0 0 1 0 7', 'M21 20a6 6 0 0 0-3.5-5.5'],
   clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'],
+  attach: ['M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.5 3.5 0 0 1 5 5l-8.6 8.6a2 2 0 0 1-2.8-2.8l7.9-7.9'],
+  pause: ['M9 6v12', 'M15 6v12'],
+  play: ['M8 5l11 7-11 7z'],
+  install: ['M12 4v11', 'M7 10l5 5 5-5', 'M5 20h14'],
+  plan: ['M9 6h11', 'M9 12h11', 'M9 18h11', 'M4 6h1', 'M4 12h1', 'M4 18h1'],
+  model: ['M7 7h10v10H7z', 'M10 3v4', 'M14 3v4', 'M10 17v4', 'M14 17v4', 'M3 10h4', 'M3 14h4', 'M17 10h4', 'M17 14h4'],
+  branch: ['M6 4v16', 'M6 8a10 6 0 0 0 10 6', 'M16 12a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', 'M6 2a2 2 0 1 0 0 4', 'M6 18a2 2 0 1 0 0 4'],
+  threads: ['M4 6h16', 'M4 12h16', 'M4 18h10'],
+  sun: [
+    'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
+    'M12 2v2',
+    'M12 20v2',
+    'M4.9 4.9l1.4 1.4',
+    'M17.7 17.7l1.4 1.4',
+    'M2 12h2',
+    'M20 12h2',
+    'M4.9 19.1l1.4-1.4',
+    'M17.7 6.3l1.4-1.4',
+  ],
+  moon: ['M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z'],
+  monitor: ['M4 5h16v11H4z', 'M9 20h6', 'M12 16v4'],
+  expand: ['M14 4h6v6', 'M10 20H4v-6', 'M20 4l-7 7', 'M4 20l7-7'],
+  collapse: ['M20 10h-6V4', 'M4 14h6v6', 'M14 10l7-7', 'M10 14l-7 7'],
+  tab: ['M3 7h18v12H3z', 'M3 7l2-3h6l2 3'],
 } as const
 
 type IconName = keyof typeof outlines
@@ -41,3 +67,8 @@ export const icon = <Message>(name: IconName, h: HtmlBuilder<Message>, size: key
     ],
     outlines[name].map(d => h.path([h.D(d)])),
   )
+
+const isIconName = (name: string): name is IconName => Object.hasOwn(outlines, name)
+
+/** A plugin entry's `icon` by name, drawn from this set; an unknown name draws none rather than a broken glyph. */
+export const iconByName = (name: string) => (isIconName(name) ? <Message>(h: HtmlBuilder<Message>) => icon(name, h, 'sm') : undefined)

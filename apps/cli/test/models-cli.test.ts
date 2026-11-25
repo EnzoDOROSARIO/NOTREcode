@@ -1,0 +1,113 @@
+import { NodeHttpServer, NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, Layer } from 'effect'
+import { HttpServer, HttpServerResponse } from 'effect/http'
+import { runCliIn, scratch } from './harness.ts'
+
+/**
+ * The models surface a person drives from the CLI (golden rules 4 and 7): `models list` flags a configured account
+ * ready, `--provider` narrows to one provider, `models recommend` picks from what is available, and a failed turn
+ * names the recovery the provider classified — a bad key says which secret to check, a missing account names a valid
+ * `secret:ALIAS` to add.
+ */
+const accounts = [
+  { id: 'alex', provider: 'opencode-go', apiKey: 'secret:OPENCODE_GO_KEY' },
+  { id: 'work', provider: 'anthropic', apiKey: 'secret:ANTHROPIC_API_KEY' },
+]
+
+/** A real HTTP server answering an OpenAI-style 401: what a wrong key looks like on the wire. */
+const rejectingProvider = Effect.gen(function* () {
+  const context = yield* Layer.build(NodeHttpServer.layerTest)
+  const baseUrl = yield* Effect.gen(function* () {
+    yield* HttpServer.serveEffect(
+      Effect.succeed(
+        HttpServerResponse.text(JSON.stringify({ error: { message: 'Invalid API key', type: 'invalid_request_error', code: 'invalid_api_key' } }), {
+          status: 401,
+          contentType: 'application/json',
+        }),
+      ),
+    )
+    return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
+  }).pipe(Effect.provideContext(context))
+  return baseUrl
+})
+
+describe('models from the CLI', () => {
+  it.live(
+    'marks a configured account available, filters by provider, and recommends from what is available',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const mao = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
+        const secrets = { MAOCODE_SECRET_OPENCODE_GO_KEY: 'fake-not-a-real-key', MAOCODE_SECRET_ANTHROPIC_API_KEY: 'fake-not-a-real-key' }
+        const set = yield* mao(['config', 'set', 'models.accounts', JSON.stringify(accounts)])
+        assert.isTrue(set.success, set.output)
+
+        const listed = yield* mao(['models', 'list'], secrets)
+        assert.isTrue(listed.success, listed.output)
+        assert.include(listed.stdout, 'ready\topencode-go/deepseek-v4.1-flash', 'a configured opencode-go account is ready')
+        assert.include(listed.stdout, 'ready\tanthropic/claude-haiku-4-5', 'a configured anthropic account is ready')
+        assert.include(listed.stdout, 'no account\tdeepseek/deepseek-chat', 'a provider without an account stays unavailable')
+
+        const filtered = yield* mao(['models', 'list', '--provider', 'opencode-go'], secrets)
+        assert.isTrue(filtered.success, filtered.output)
+        assert.strictEqual(filtered.stdout.trim().split('\n').length, 1, '--provider lists one line')
+        assert.include(filtered.stdout, 'opencode-go/deepseek-v4.1-flash')
+
+        const recommended = yield* mao(['models', 'recommend'], secrets)
+        assert.isTrue(recommended.success, recommended.output)
+        assert.strictEqual(JSON.parse(recommended.stdout).recommended, 'opencode-go/deepseek-v4.1-flash')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    'a bad key renders the recovery the provider classified, and a missing account names a valid secret reference',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const baseUrl = yield* rejectingProvider
+        const mao = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
+
+        const set = yield* mao(['config', 'set', 'models.accounts', JSON.stringify([{ id: 'stub', provider: 'acme', baseUrl, apiKey: 'secret:ACME_KEY' }])])
+        assert.isTrue(set.success, set.output)
+        const rejected = yield* mao(['-p', 'hi', '--model', 'acme/stub-model'], { MAOCODE_SECRET_ACME_KEY: 'fake-not-a-real-key' })
+        assert.isFalse(rejected.success, rejected.output)
+        const rendered = `${rejected.output}\n${rejected.failure?.message ?? ''}\n${rejected.failure?.hint ?? ''}`
+        assert.include(
+          rendered,
+          'Check the secret the acme account references in models.accounts.',
+          'the classified hint reaches the rendered failure (golden rule 4)',
+        )
+        assert.include(rejected.failure?.message ?? '', 'the turn ended failed', rendered)
+        assert.include(rejected.failure?.hint ?? '', `mao runs show`, 'the retry path is still named')
+
+        const fresh = yield* scratch
+        const missing = yield* runCliIn({
+          home: fresh.home,
+          project: fresh.project,
+          args: ['-p', 'hi', '--model', 'opencode-go/deepseek-v4.1-flash'],
+        })
+        assert.isFalse(missing.success, missing.output)
+        const renderedMissing = `${missing.output}\n${missing.failure?.message ?? ''}`
+        assert.include(renderedMissing, "apiKey: 'secret:OPENCODE_GO_API_KEY'", 'the suggested alias passes the apiKey pattern')
+        assert.include(renderedMissing, 'accounts.add', 'the other way to add an account is named')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    'accounts list renders ON for an enabled account',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const added = yield* mao(['accounts', 'add', '--kind', 'api', '--provider', 'opencode-go', '--secret', 'secret:OPENCODE_GO_KEY', '--id', 'alex'])
+        assert.isTrue(added.success, added.output)
+        const listed = yield* mao(['accounts', 'list'])
+        assert.isTrue(listed.success, listed.output)
+        assert.match(listed.stdout, /^alex\s+api\s+local\s+on\s+unchecked\b/mu, 'the ON column shows the enabled state')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+})

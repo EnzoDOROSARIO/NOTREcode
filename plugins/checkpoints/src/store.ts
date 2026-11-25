@@ -1,7 +1,7 @@
 import type { Migration } from '@maocode/storage-sqlite'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type Checkpoint, CheckpointNotFound, CheckpointStorageFailure } from './contracts.ts'
+import { type Checkpoint, CheckpointRepo, CheckpointNotFound, CheckpointStorageFailure } from './contracts.ts'
 
 /** One recorded file: path relative to the checkpoint's root, content hash and size. */
 export interface StoredFile {
@@ -54,6 +54,12 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // A workspace that spans several repositories records one commit id per repository; a single JJ workspace keeps no
+    // rows and pays nothing: its own columns describe it.
+    id: '002-checkpoint-repos',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE checkpoints ADD COLUMN repos TEXT`)),
+  },
 ]
 
 const CheckpointRow = Schema.Struct({
@@ -61,6 +67,7 @@ const CheckpointRow = Schema.Struct({
   thread_id: Schema.String,
   message_seq: Schema.Number,
   kind: Schema.String,
+  repos: Schema.NullOr(Schema.String),
   project: Schema.NullOr(Schema.String),
   workspace_path: Schema.NullOr(Schema.String),
   jj_operation_id: Schema.NullOr(Schema.String),
@@ -77,6 +84,7 @@ const FileRow = Schema.Struct({ path: Schema.String, hash: Schema.String, size: 
 
 const decodeCheckpoints = Schema.decodeUnknownEffect(Schema.Array(CheckpointRow))
 const decodeFiles = Schema.decodeUnknownEffect(Schema.Array(FileRow))
+const DecodedRepos = Schema.fromJsonString(Schema.Array(CheckpointRepo))
 
 const storageFailure = (cause: { readonly message: string }) =>
   new CheckpointStorageFailure({
@@ -86,11 +94,20 @@ const storageFailure = (cause: { readonly message: string }) =>
 
 const failStorage = (cause: { readonly message: string }) => Effect.fail(storageFailure(cause))
 
+const kindOf = (kind: string): Checkpoint['kind'] => (kind === 'jj' ? 'jj' : kind === 'repos' ? 'repos' : 'blobs')
+
+/** A row written before the repos column existed has no JSON there: an empty list is the right answer. */
+const reposOf = (value: string | null): ReadonlyArray<CheckpointRepo> => {
+  if (value === null || value.trim() === '') return []
+  return Option.getOrElse(Schema.decodeUnknownOption(DecodedRepos)(value), () => [])
+}
+
 const toCheckpoint = (row: typeof CheckpointRow.Type): Checkpoint => ({
   id: row.id,
   threadId: row.thread_id,
   messageSeq: row.message_seq,
-  kind: row.kind === 'jj' ? 'jj' : 'blobs',
+  kind: kindOf(row.kind),
+  repos: reposOf(row.repos),
   project: row.project,
   workspacePath: row.workspace_path,
   jjOperationId: row.jj_operation_id,
@@ -105,11 +122,14 @@ const toCheckpoint = (row: typeof CheckpointRow.Type): Checkpoint => ({
 
 const fields = (sql: SqlClient.SqlClient) =>
   sql.literal(
-    'id, thread_id, message_seq, kind, project, workspace_path, jj_operation_id, jj_change_id, jj_commit_id, file_count, byte_count, truncated, label, created_at',
+    'id, thread_id, message_seq, kind, repos, project, workspace_path, jj_operation_id, jj_change_id, jj_commit_id, file_count, byte_count, truncated, label, created_at',
   )
 
+/** Checkpoints a thread keeps by default; an insert past it drops the oldest with the blobs no other checkpoint uses. */
+export const defaultMaxPerThread = 100
+
 /** SQL for checkpoints, their file lists and the content-addressed blob store. */
-export const makeStore = (sql: SqlClient.SqlClient) => {
+export const makeStore = (sql: SqlClient.SqlClient, retention: { readonly maxPerThread: number } = { maxPerThread: defaultMaxPerThread }) => {
   const columns = fields(sql)
   const checkpointRows = (query: Effect.Effect<ReadonlyArray<unknown>, { readonly message: string }>) =>
     query.pipe(
@@ -119,13 +139,17 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
     )
 
   return {
-    /** A checkpoint, its file list and its blobs in one transaction: a rewind never sees a half-written checkpoint. */
+    /**
+     * A checkpoint, its file list and its blobs in one transaction: a rewind never sees a half-written checkpoint. The
+     * same transaction applies the per-thread retention, so the store never holds more than `maxPerThread` per thread.
+     */
     insert: (input: { readonly checkpoint: Checkpoint; readonly files: ReadonlyArray<StoredFile>; readonly blobs: ReadonlyArray<StoredBlob> }) =>
       sql
         .withTransaction(
           Effect.gen(function* () {
+            const repos = input.checkpoint.repos.length === 0 ? null : JSON.stringify(input.checkpoint.repos)
             yield* sql`INSERT INTO checkpoints (${columns})
-              VALUES (${input.checkpoint.id}, ${input.checkpoint.threadId}, ${input.checkpoint.messageSeq}, ${input.checkpoint.kind}, ${input.checkpoint.project}, ${input.checkpoint.workspacePath}, ${input.checkpoint.jjOperationId}, ${input.checkpoint.jjChangeId}, ${input.checkpoint.jjCommitId}, ${input.checkpoint.fileCount}, ${input.checkpoint.byteCount}, ${input.checkpoint.truncated ? 1 : 0}, ${input.checkpoint.label}, ${input.checkpoint.createdAt})`
+              VALUES (${input.checkpoint.id}, ${input.checkpoint.threadId}, ${input.checkpoint.messageSeq}, ${input.checkpoint.kind}, ${repos}, ${input.checkpoint.project}, ${input.checkpoint.workspacePath}, ${input.checkpoint.jjOperationId}, ${input.checkpoint.jjChangeId}, ${input.checkpoint.jjCommitId}, ${input.checkpoint.fileCount}, ${input.checkpoint.byteCount}, ${input.checkpoint.truncated ? 1 : 0}, ${input.checkpoint.label}, ${input.checkpoint.createdAt})`
             // Blobs first: the file rows reference content that must already be stored.
             yield* Effect.forEach(
               input.blobs,
@@ -138,6 +162,12 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
                 sql`INSERT INTO checkpoint_files (checkpoint_id, path, hash, size) VALUES (${input.checkpoint.id}, ${file.path}, ${file.hash}, ${file.size})`,
               { discard: true },
             )
+            const dropped = yield* sql<{ readonly id: string }>`DELETE FROM checkpoints WHERE thread_id = ${input.checkpoint.threadId} AND id IN (
+                SELECT id FROM checkpoints WHERE thread_id = ${input.checkpoint.threadId} ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ${retention.maxPerThread}
+              ) RETURNING id`
+            if (dropped.length === 0) return
+            yield* sql`DELETE FROM checkpoint_files WHERE checkpoint_id IN ${sql.in(dropped.map(row => row.id))}`
+            yield* sql`DELETE FROM checkpoint_blobs WHERE hash NOT IN (SELECT hash FROM checkpoint_files)`
           }),
         )
         .pipe(Effect.as(input.checkpoint), Effect.catchTag('SqlError', failStorage)),

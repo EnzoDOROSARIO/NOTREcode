@@ -31,25 +31,81 @@ export const GenerationInfo: Schema.Codec<GenerationInfoType> = Schema.Struct({
 
 const request = { id: Schema.String, operation: Schema.String, input: Schema.Unknown, correlationId: Schema.optional(Schema.String) }
 
+/**
+ * Protocol versions. 1: the original frames. 2: credit-based stream flow control (`Stream.credit`, `Credit`, `Lagged`)
+ * and operation contract fingerprints in `Welcome` / `Generation`. A peer that sends no range speaks 1 only.
+ */
+export const ProtocolRange = Schema.Struct({ min: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)), max: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)) })
+export type ProtocolRange = typeof ProtocolRange.Type
+
+export const supportedProtocol: ProtocolRange = { min: 1, max: 2 }
+
+/** The version a peer speaks when its frames carry no range: the frames before negotiation existed. */
+export const legacyProtocol: ProtocolRange = { min: 1, max: 1 }
+
+/** The first version with stream credits, `Lagged` and contract fingerprints. */
+export const flowControlVersion = 2
+
+/** The highest version both ranges contain, or `undefined` when they do not overlap. */
+export const negotiate = (server: ProtocolRange, client: ProtocolRange): number | undefined => {
+  const highest = Math.min(server.max, client.max)
+  return highest >= Math.max(server.min, client.min) ? highest : undefined
+}
+
+/** Operation id → contract fingerprint (`operations.contracts`), for the operations this server exposes to the caller. */
+export const ContractFingerprints = Schema.Record(Schema.String, Schema.String)
+export type ContractFingerprints = typeof ContractFingerprints.Type
+
+const credits = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+/** What one connection may send (version 2, in `Welcome`): the client refuses locally what the server would refuse. */
+export const ConnectionLimits = Schema.Struct({
+  /** Largest client frame, in UTF-8 bytes. */
+  maxFrameBytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  /** Invocations and streams one connection may have running at once. */
+  maxInFlight: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+})
+export type ConnectionLimits = typeof ConnectionLimits.Type
+
 export const ClientFrame = Schema.Union([
-  Schema.TaggedStruct('Hello', { token: Schema.String }),
+  /** `protocol` is the range of versions this client speaks; absent means version 1 only. */
+  Schema.TaggedStruct('Hello', { token: Schema.String, protocol: Schema.optional(ProtocolRange) }),
   Schema.TaggedStruct('Invoke', request),
-  /** `cursor` resumes a subscription: the server sets it as the `cursor` field of the input. */
-  Schema.TaggedStruct('Stream', { ...request, cursor: Schema.optional(Schema.String) }),
+  /**
+   * `cursor` resumes a subscription. `credit` (version 2) is how many elements the server may send before it waits for
+   * a `Credit`; absent means no flow control (version 1).
+   */
+  Schema.TaggedStruct('Stream', { ...request, cursor: Schema.optional(Schema.String), credit: Schema.optional(credits) }),
+  /** Version 2: the client consumed `n` more elements of stream `id`, so the server may send `n` more. */
+  Schema.TaggedStruct('Credit', { id: Schema.String, n: credits }),
   /** Cancels an `Invoke` or a `Stream` by id. */
   Schema.TaggedStruct('Cancel', { id: Schema.String }),
 ])
 export type ClientFrame = typeof ClientFrame.Type
 
 export const ServerFrame = Schema.Union([
-  Schema.TaggedStruct('Welcome', { participant: Participant, generation: GenerationInfo }),
+  /** `protocol` is the negotiated version (absent from a version-1 server); `contracts` the exposed fingerprints (version 2). */
+  Schema.TaggedStruct('Welcome', {
+    participant: Participant,
+    generation: GenerationInfo,
+    protocol: Schema.optional(Schema.Int),
+    contracts: Schema.optional(ContractFingerprints),
+    limits: Schema.optional(ConnectionLimits),
+  }),
   /** Sent instead of `Welcome`; the server closes the connection right after. */
   Schema.TaggedStruct('Rejected', { reason: Schema.String }),
-  Schema.TaggedStruct('Generation', { generation: GenerationInfo }),
+  /** Sent instead of `Welcome` when the version ranges do not overlap; the server closes the connection right after. */
+  Schema.TaggedStruct('Incompatible', { supported: ProtocolRange, hint: Schema.String }),
+  Schema.TaggedStruct('Generation', { generation: GenerationInfo, contracts: Schema.optional(ContractFingerprints) }),
   Schema.TaggedStruct('Result', { id: Schema.String, output: Schema.Unknown }),
   /** `cursor` is copied from the element's own `cursor` field when it has one. */
   Schema.TaggedStruct('Element', { id: Schema.String, output: Schema.Unknown, cursor: Schema.optional(Schema.String) }),
   Schema.TaggedStruct('Complete', { id: Schema.String }),
+  /**
+   * Version 2: the consumer of stream `id` fell further behind than the server buffers, so the server ended that stream
+   * instead of holding more. Subscribe again with `cursor` (the last element sent) to continue without a gap.
+   */
+  Schema.TaggedStruct('Lagged', { id: Schema.String, cursor: Schema.String }),
   Schema.TaggedStruct('Failure', { id: Schema.String, error: WireError }),
   /** A frame the server could not decode. The connection stays open. */
   Schema.TaggedStruct('ProtocolError', { message: Schema.String }),

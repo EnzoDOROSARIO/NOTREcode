@@ -1,0 +1,47 @@
+import { definePlugin } from '@maocode/kernel'
+import { Effect, Schema } from 'effect'
+import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { RuntimeConfig } from './config.ts'
+import { PluginControl } from './plugin-control.ts'
+
+const NoConfig = Schema.Struct({})
+
+/**
+ * Compositions (`operations.configure`, `compositions.*`): the installation's versioned composition, JSON/YAML files under
+ * `<home>/compositions` and a trusted project's `.maocode/compositions`, agent proposals a person approves. On by default:
+ * configuring an operation is itself an operation. It is the runtime's only `arrangers` entry (`contributionArrangers`).
+ */
+export const compositionsBuiltin = (): BuiltinPlugin =>
+  builtin({
+    id: 'compositions',
+    description:
+      'Configure how operations compose as data (operations.configure): versioned compositions with history, diff, rollback, files and agent proposals.',
+    enabledByDefault: true,
+    config: NoConfig,
+    manifest: {
+      name: 'Compositions',
+      capabilities: { operations: ['operations.configure', 'operations.options', 'compositions.*'], permissions: ['fs', 'process'] },
+    },
+    load: async () => {
+      const { compositionsPlugin, operations } = await import('@maocode/compositions')
+      const { commandHookBlock } = await import('@maocode/external-hooks/block')
+      return [
+        definePlugin({
+          id: 'compositions',
+          version: '0.1.0',
+          operations,
+          setup: Effect.gen(function* () {
+            const config = yield* RuntimeConfig
+            const control = yield* PluginControl
+            const cwd = config.project ?? config.home
+            return yield* compositionsPlugin({
+              home: config.home,
+              project: config.project,
+              projectTrusted: control.projectTrusted,
+              blocks: [commandHookBlock({ cwd })],
+            }).setup
+          }),
+        }),
+      ]
+    },
+  })

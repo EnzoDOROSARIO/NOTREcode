@@ -1,9 +1,11 @@
 import { contribute, CurrentInvocation, definePlugin, type Participant } from '@maocode/kernel'
+import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
 import { migrate } from '@maocode/storage-sqlite'
-import { Clock, Effect, PubSub, Semaphore, Stream } from 'effect'
+import { Clock, Effect, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
-  type Message,
+  Message,
+  MessageAttachmentFailed,
   type MessagesEvent,
   messagesList,
   messagesSend,
@@ -11,10 +13,13 @@ import {
   operations,
   type ParticipantRef,
   presenceGet,
-  type Thread,
+  Thread,
   threadExportFormat,
   threadsArchive,
   threadsCreate,
+  threadsDiff,
+  threadsLink,
+  threadsTree,
   type ThreadsEvent,
   threadsExport,
   threadsFork,
@@ -27,6 +32,7 @@ import {
   threadsWatch,
   type ThreadsStorageFailure,
 } from './contracts.ts'
+import { ThreadLineage } from './lineage.ts'
 import { makePresence } from './presence.ts'
 import { ThreadSearch, ThreadSearchIndex } from './search.ts'
 import { makeStore, migrations } from './store.ts'
@@ -51,10 +57,13 @@ const toRef = (participant: Participant): ParticipantRef => ({
 /** A fork keeps the source title but must stay inside the 200-character contract. */
 const forkTitle = (title: string): string => `${title.slice(0, 190)} (fork)`
 
-/** Live state of one database in this process: change feeds, the write order and presence. */
+/** The change feeds on the event bus: every process sharing the bus backend sees them. */
+const threadsTopic = EventTopic.make({ name: 'threads.threads', schema: Thread })
+const messagesTopic = EventTopic.make({ name: 'threads.messages', schema: Message })
+
+/** Live state of one database in this process: the bus, the write order and presence. */
 interface Live {
-  readonly threads: PubSub.PubSub<Thread>
-  readonly messages: PubSub.PubSub<Message>
+  readonly bus: EventBusShape
   /** Insert and publish happen under one permit, so the feed carries each thread's messages in seq order. */
   readonly writes: Semaphore.Semaphore
   readonly presence: ReturnType<typeof makePresence>
@@ -70,14 +79,7 @@ const liveFor = (sql: SqlClient.SqlClient) =>
   Effect.gen(function* () {
     const existing = lives.get(sql)
     if (existing) return existing
-    const created: Live = {
-      // audit-justified unbounded-queue: watchers need every thread change; writes are serialized by `writes`
-      threads: yield* PubSub.unbounded<Thread>(),
-      // audit-justified unbounded-queue: watchers need every message; writes are serialized by `writes`
-      messages: yield* PubSub.unbounded<Message>(),
-      writes: yield* Semaphore.make(1),
-      presence: makePresence(),
-    }
+    const created: Live = { bus: yield* EventBuses.resolve(sql), writes: yield* Semaphore.make(1), presence: makePresence() }
     const live = lives.get(sql) ?? created
     lives.set(sql, live)
     return live
@@ -85,13 +87,13 @@ const liveFor = (sql: SqlClient.SqlClient) =>
 
 /**
  * Threads, messages, search, fork and export/import over SQLite. Setup needs the `SqlClient` the entry point provides
- * and applies this plugin's migrations. Live updates fan out in process only; another process sees them through the
- * transport or federation layer, not through this plugin.
+ * and applies this plugin's migrations. Live updates go through the `EventBus` the entry point provides (in process
+ * by default; the `sqlite` backend reaches every process on the same database).
  */
 export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
   definePlugin({
     id: 'threads',
-    version: '0.2.0',
+    version: '0.3.0',
     operations,
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
@@ -100,7 +102,7 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
       const fullTextSearch = options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql)
       const store = makeStore({ sql, fullTextSearch })
       const live = yield* liveFor(sql)
-      const publishThread = (thread: Thread) => Effect.as(PubSub.publish(live.threads, thread), thread)
+      const publishThread = (thread: Thread) => Effect.as(live.bus.publish(threadsTopic, thread), thread)
       const changeThread = <E>(change: (at: number) => Effect.Effect<Thread, E>) =>
         Clock.currentTimeMillis.pipe(Effect.flatMap(change), Effect.flatMap(publishThread), Semaphore.withPermit(live.writes))
 
@@ -164,13 +166,18 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
             Stream.unwrap(
               Effect.gen(function* () {
                 // Subscribe before reading the snapshot so no change falls between the two; upserts are idempotent.
-                const changes = yield* PubSub.subscribe(live.threads)
+                const changes = yield* live.bus.subscribe(threadsTopic)
                 const snapshot = yield* store.listThreads(input)
-                const deltas = Stream.fromSubscription(changes).pipe(
-                  Stream.filter(thread => input.project === undefined || thread.project === input.project),
-                  Stream.map((thread): ThreadsEvent =>
-                    thread.archivedAt !== null && input.includeArchived !== true ? { _tag: 'Removed', thread: thread.id } : { _tag: 'Upserted', thread },
-                  ),
+                // A lagged watcher missed changes: a fresh snapshot replaces its list, as after a restart.
+                const deltas = changes.pipe(
+                  Stream.filter(delivery => delivery._tag === 'Lagged' || input.project === undefined || delivery.value.project === input.project),
+                  Stream.mapEffect((delivery): Effect.Effect<ThreadsEvent, ThreadsStorageFailure> => {
+                    if (delivery._tag === 'Lagged') return Effect.map(store.listThreads(input), threads => ({ _tag: 'Snapshot', threads }))
+                    const thread = delivery.value
+                    return Effect.succeed(
+                      thread.archivedAt !== null && input.includeArchived !== true ? { _tag: 'Removed', thread: thread.id } : { _tag: 'Upserted', thread },
+                    )
+                  }),
                 )
                 return Stream.concat(Stream.succeed<ThreadsEvent>({ _tag: 'Snapshot', threads: snapshot }), deltas)
               }),
@@ -260,6 +267,19 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
               return yield* publishThread(created)
             }).pipe(Semaphore.withPermit(live.writes)),
         }),
+        contribute(threadsLink).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const seq = input.seq ?? null
+              yield* ThreadLineage.refuseCycle(store, { thread: input.threadId, parent: input.parentId })
+              yield* store.link({ thread: input.threadId, parent: input.parentId, kind: input.kind, seq, at: yield* Clock.currentTimeMillis })
+              return { threadId: input.parentId, kind: input.kind, seq }
+            }),
+        }),
+        contribute(threadsTree).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.tree(store, input) }),
+        contribute(threadsDiff).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.diff(store, input) }),
         contribute(threadsRename).impl({
           name: 'sqlite',
           strength: 'default',
@@ -281,6 +301,12 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
+              // A storing plugin (artifacts) turns attachments into AttachmentRef parts in `prepare`; left over, nothing can store them.
+              if ((input.attachments?.length ?? 0) > 0)
+                return yield* new MessageAttachmentFailed({
+                  message: `${input.attachments?.length} attachment(s) were not stored: no artifact store is loaded`,
+                  hint: 'Enable the artifacts plugin (mao plugins enable artifacts), or send the file content as text.',
+                })
               // Provenance comes from the authenticated invocation; the input has no field for it.
               const invocation = yield* CurrentInvocation
               const onBehalfOf = invocation.participant.onBehalfOf
@@ -293,8 +319,8 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
                 correlationId: invocation.correlationId,
                 at: yield* Clock.currentTimeMillis,
               })
-              yield* PubSub.publish(live.messages, appended.message)
-              yield* PubSub.publish(live.threads, appended.thread)
+              yield* live.bus.publish(messagesTopic, appended.message)
+              yield* live.bus.publish(threadsTopic, appended.thread)
               return appended.message
             }).pipe(Semaphore.withPermit(live.writes)),
         }),
@@ -320,7 +346,7 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
               Effect.gen(function* () {
                 // Subscribe before reading the snapshot: a message committed before the read is in the snapshot and its
                 // delta is dropped by seq; one committed after is only a delta.
-                const changes = yield* PubSub.subscribe(live.messages)
+                const changes = yield* live.bus.subscribe(messagesTopic)
                 yield* store.getThread(input.thread)
                 const after = input.cursor ?? 0
                 const messages = yield* store.listMessages({ thread: input.thread, cursor: after, order: 'asc', limit: -1 })
@@ -331,13 +357,20 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
                   Effect.sync(() => live.presence.watch(input.thread, { watcherId, participant: toRef(invocation.participant) })),
                   () => Effect.sync(() => live.presence.unwatch(input.thread, watcherId)),
                 )
-                // A seq jump means messages this process never published (another process wrote to the same database):
-                // read them before the new one, so deltas stay contiguous and a resume cursor never skips one.
-                const deltas = Stream.fromSubscription(changes).pipe(
-                  Stream.filter(message => message.thread === input.thread),
+                // A seq jump means messages this process never saw (another process wrote to the same database without a
+                // shared bus) and a `Lagged` means the bus dropped some for this slow watcher: either way, read them from
+                // the store after the last delivered seq, so deltas stay contiguous and a resume cursor never skips one.
+                const deltas = changes.pipe(
+                  Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value.thread === input.thread),
                   Stream.mapAccumEffect(
                     () => cursor,
-                    (last, message): Effect.Effect<readonly [number, ReadonlyArray<Message>], ThreadsStorageFailure> => {
+                    (last, delivery): Effect.Effect<readonly [number, ReadonlyArray<Message>], ThreadsStorageFailure> => {
+                      if (delivery._tag === 'Lagged')
+                        return Effect.map(store.listMessages({ thread: input.thread, cursor: last, order: 'asc', limit: -1 }), missed => [
+                          missed.at(-1)?.seq ?? last,
+                          missed,
+                        ])
+                      const message = delivery.value
                       if (message.seq <= last) return Effect.succeed([last, []])
                       if (message.seq === last + 1) return Effect.succeed([message.seq, [message]])
                       return Effect.map(store.listMessages({ thread: input.thread, cursor: last, order: 'asc', limit: message.seq - last }), missed => [

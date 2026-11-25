@@ -1,7 +1,7 @@
 import { invoke } from '@maocode/kernel'
 import { Context, Effect, FileSystem, Layer, Path, type PlatformError } from 'effect'
-import { PathOutsideWorkspace, workspaceRoot } from './contracts.ts'
-import { toFsFailure } from './fs-errors.ts'
+import { FsFailure, PathOutsideWorkspace, workspaceRoot } from './contracts.ts'
+import { isNotFound, toFsFailure } from './fs-errors.ts'
 
 /**
  * The installation's default workspace root, provided once at the entry point. `workspace.root` serves it unless a
@@ -33,6 +33,14 @@ export const makeResolver = Effect.gen(function* () {
       hint: `Use a path inside ${root}; paths are relative to the workspace root. Ask the user to run this outside the workspace if it is really needed.`,
     })
 
+  // A thread's JJ workspace folder deleted by hand is the usual cause; the tools never fall back to another directory.
+  const missingRoot = (root: string) =>
+    new FsFailure({
+      path: root,
+      message: `the workspace root ${root} does not exist`,
+      hint: "If it is this thread's JJ workspace, `workspaces.remove` with `force: true` and `confirm: true` forgets it and `workspaces.create` makes a new one; otherwise create the directory or fix the configured project path.",
+    })
+
   const inside = (root: string, absolute: string) => {
     const relative = path.relative(root, absolute)
     return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative)) ? relative.split(path.sep).join('/') || '.' : undefined
@@ -55,7 +63,7 @@ export const makeResolver = Effect.gen(function* () {
     const absolute = path.isAbsolute(input) ? path.normalize(input) : path.resolve(root, input)
     const relative = inside(root, absolute)
     if (relative === undefined) return yield* outside(input, root)
-    const realRoot = yield* fs.realPath(root).pipe(Effect.mapError(toFsFailure(root)))
+    const realRoot = yield* fs.realPath(root).pipe(Effect.mapError(error => (isNotFound(error) ? missingRoot(root) : toFsFailure(root)(error))))
     const real = yield* realOfNearest(absolute).pipe(Effect.mapError(toFsFailure(input)))
     if (real === undefined || inside(realRoot, real) === undefined) return yield* outside(input, root)
     return { root, absolute, relative } satisfies Resolved

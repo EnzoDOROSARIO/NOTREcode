@@ -63,6 +63,19 @@ const makeSqliteConfigStore = Effect.gen(function* () {
         yield* PubSub.publish(written, target)
       }).pipe(Effect.mapError(failure(target, 'write'))),
     changes: Stream.fromPubSub(written),
+    listProfiles: where =>
+      Effect.gen(function* () {
+        const prefix = ConfigStores.profilePrefix(where.project)
+        const rows = yield* sql<{
+          readonly target: string
+        }>`SELECT target FROM config_documents WHERE substr(target, 1, ${prefix.length}) = ${prefix} ORDER BY target`
+        return rows.map(row => row.target.slice(prefix.length))
+      }).pipe(Effect.catchTag('SqlError', failure({ scope: 'profile', name: '*', project: where.project }, 'read'))),
+    remove: target =>
+      Effect.gen(function* () {
+        yield* sql`DELETE FROM config_documents WHERE target = ${ConfigStores.keyOf(target)}`
+        yield* PubSub.publish(written, target)
+      }).pipe(Effect.mapError(failure(target, 'write'))),
   }
   return store
 }).pipe(Effect.withSpan('config store open', { attributes: { store: 'sqlite' } }))

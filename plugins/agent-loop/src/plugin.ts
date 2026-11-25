@@ -1,17 +1,24 @@
-import { claimApprovalIssuer, contribute, CurrentInvocation, definePlugin, isUnaryOperation, Kernel, Verdict } from '@maocode/kernel'
-import { runKind, runsApprove, runsCancel, runsGet, runsList, runsStart, type RunSummary } from '@maocode/runs'
-import { messagesSend, threadsGet } from '@maocode/threads/contracts'
-import { Deferred, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
+import { claimApprovalIssuer, contribute, contributeEach, CurrentInvocation, definePlugin, isUnaryOperation, Kernel, Verdict } from '@maocode/kernel'
+import { runKind } from '@maocode/runs/authoring'
+import { runsApprove, runsCancel, runsGet, runsList, runsStart, type RunSummary } from '@maocode/runs/contracts'
+import { messagesSend, type ThreadArchived, type ThreadNotFound, type ThreadsStorageFailure, threadsGet } from '@maocode/threads/contracts'
+import { EventBuses, EventTopic } from '@maocode/events-bus'
+import { Deferred, Effect, Option, Schema, Semaphore, Stream } from 'effect'
+import { exposeTools } from '@maocode/mcp/contracts'
 import { compactThread } from './compaction.ts'
 import { assemblePrompt, threadMessages } from './context.ts'
+import { contextReport } from './context-report.ts'
+import { AgentLoopSettings } from './settings-contracts.ts'
+import { agentContext } from './context-contracts.ts'
+import { agentMode, agentPlanApprove, PlanNotFound, TurnActive } from './mode-contracts.ts'
+import { agentLoopExposures } from './exposures.ts'
+import { PromptPrefix } from './prompt-prefix.ts'
 import {
-  type AgentEvent,
-  agentContext,
+  AgentEvent,
   agentEvents,
   type AgentInfo,
   agentInterrupt,
   AgentLoopFailure,
-  AgentLoopSettings,
   AgentRunNotFound,
   agentRun,
   agentsGet,
@@ -31,7 +38,20 @@ import { toolsFor } from './default-tools.ts'
 import { DeferredTools } from './deferred.ts'
 import { toolNameOf } from './tools.ts'
 import { makeSteering } from './steering.ts'
+import { agentStopCheck } from './seams.ts'
+import { AgentPresets } from './presets.ts'
 import { hasPending, turnBody, TurnInput, TurnOutput } from './turn.ts'
+import { forkTurn } from './turn-fork.ts'
+import { questionOperations } from './question-contracts.ts'
+import { questionContributions } from './questions.ts'
+import { turnOperations } from './turn-summary-contracts.ts'
+import { turnSummaryContributions } from './turn-summary.ts'
+
+/** How an approved plan reaches the agent: the user's instruction, so the build turn treats it as the task. */
+const planApprovedPreface = 'The plan below is approved. Switch to building: implement it now, step by step, and verify it.'
+
+/** Partial turn updates on the event bus: every process sharing the bus backend sees them. */
+export const agentEventsTopic = EventTopic.make({ name: 'agent.events', schema: AgentEvent })
 
 const activeStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
 const decodeTurnInput = Schema.decodeUnknownEffect(Schema.toCodecJson(TurnInput))
@@ -42,6 +62,11 @@ const runsFailure = (error: { readonly _tag: string; readonly message: string })
 
 const runErrorTags = ['RunNotFound', 'UnknownRunKind', 'RunStateConflict', 'JournalError', 'StaleEpoch'] as const
 
+const threadErrorTags: ReadonlyArray<string> = ['ThreadNotFound', 'ThreadArchived', 'ThreadsStorageFailure']
+/** Thread errors pass through as the contract declares them; anything else a dependency adds becomes an `AgentLoopFailure`. */
+const isThreadError = <E extends { readonly _tag: string }>(error: E): error is Extract<E, ThreadNotFound | ThreadArchived | ThreadsStorageFailure> =>
+  threadErrorTags.includes(error._tag)
+
 /**
  * The native agent loop: the first implementation of `agent.run`. A turn is a durable `agent.turn` run whose body calls
  * `models.invoke`, runs tool calls as kernel operations and repeats; it registers the run kind, the agent operations,
@@ -51,11 +76,19 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
   definePlugin({
     id: 'agent-loop',
     version: '0.2.0',
-    operations,
+    operations: [
+      ...operations,
+      agentContext,
+      agentMode,
+      agentPlanApprove,
+      agentStopCheck,
+      ...turnOperations,
+      ...(options.questions?.enabled === false ? [] : questionOperations),
+    ],
     setup: Effect.gen(function* () {
-      const settings = resolveSettings(yield* Schema.decodeUnknownEffect(AgentLoopSettings)(options))
-      // audit-justified unbounded-queue: watchers rebuild a live turn from every delta, so none may be dropped; each subscription ends with its client
-      const events = yield* PubSub.unbounded<AgentEvent>()
+      const decoded = yield* Schema.decodeUnknownEffect(AgentLoopSettings)(options)
+      const settings = resolveSettings(decoded)
+      const bus = yield* EventBuses.resolve()
       const forkScope = yield* Effect.scope
       const aborts = new Map<string, Deferred.Deferred<void>>()
       /** Turns this process started and whose follow-up check has not finished, by thread. */
@@ -67,12 +100,25 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         return lock
       }
 
-      const publish = (event: AgentEvent) => Effect.asVoid(PubSub.publish(events, event))
+      const publish = (event: AgentEvent) => bus.publish(agentEventsTopic, event)
       const steering = makeSteering(publish)
       const approvals = Option.getOrUndefined(yield* claimApprovalIssuer)
+      const prefixes = PromptPrefix.frozen()
+      // Turns whose journal ended (their body is returning): agent.run never joins them, even before the run settles.
+      const ended = new Set<string>()
       const body = turnBody({
+        closeTurn: input =>
+          lockFor(input.threadId).withPermit(
+            Effect.gen(function* () {
+              const pending = yield* hasPending({ threadId: input.threadId, seenThrough: input.seenThrough, selfId: input.selfId })
+              if (!pending) ended.add(input.runId)
+              return pending
+            }),
+          ),
+        markEnded: runId => Effect.sync(() => ended.add(runId)),
         settings,
         approvals,
+        prefixes,
         publish,
         steering,
         registerAbort: runId =>
@@ -82,6 +128,11 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           }),
         unregisterAbort: runId => Effect.sync(() => aborts.delete(runId)),
       })
+
+      /** Drops a thread's claim only when it is still this turn's: a newer turn may have claimed it after this one ended. */
+      const releaseClaim = (threadId: string, runId: string) => {
+        if (active.get(threadId) === runId) active.delete(threadId)
+      }
 
       const lastOwnSeq = (threadId: string, agent: ResolvedAgent) =>
         Effect.map(threadMessages(threadId), messages =>
@@ -98,7 +149,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const local = active.get(threadId)
-          if (local !== undefined) {
+          if (local !== undefined && !ended.has(local)) {
             // Claimed but not created yet reads as queued; one that already ended no longer holds the thread.
             const state = yield* kernel.invoke(runsGet, { runId: local }).pipe(
               Effect.map(run => run.state),
@@ -106,8 +157,8 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             )
             if (activeStates.some(candidate => candidate === state)) return Option.some({ runId: local, state })
           }
-          const runs = yield* kernel.invoke(runsList, { kind: turnRunKind, threadId, states: [...activeStates], limit: 1 })
-          return Option.map(Option.fromNullishOr(runs[0]), run => ({ runId: run.runId, state: run.state }))
+          const runs = yield* kernel.invoke(runsList, { kind: turnRunKind, threadId, states: [...activeStates], limit: 5 })
+          return Option.map(Option.fromNullishOr(runs.find(run => !ended.has(run.runId))), run => ({ runId: run.runId, state: run.state }))
         })
 
       /** After a turn completes: start the next one when messages arrived that it did not see, else release the thread. */
@@ -115,6 +166,9 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         lockFor(threadId).withPermit(
           Effect.gen(function* () {
             const kernel = yield* Kernel
+            ended.delete(run.runId)
+            // agent.run already claimed a newer turn once this one's journal ended: that turn owns the thread now.
+            if (active.get(threadId) !== run.runId) return Option.none<string>()
             if (run.state === 'completed') {
               const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
               const output = yield* decodeTurnOutput(detail.output)
@@ -124,34 +178,56 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                 return Option.some(next)
               }
             }
-            active.delete(threadId)
+            releaseClaim(threadId, run.runId)
             return Option.none<string>()
           }),
         )
 
-      const follow = (input: { readonly runId: string; readonly turn: TurnInput; readonly agent: ResolvedAgent }) =>
-        Effect.gen(function* () {
+      const follow = (input: { readonly runId: string; readonly turn: TurnInput; readonly agent: ResolvedAgent }) => {
+        let runId = input.runId
+        return Effect.gen(function* () {
           const kernel = yield* Kernel
-          let runId = input.runId
+          let turn = input.turn
           while (true) {
-            const run = yield* kernel.invoke(runsStart, { kind: turnRunKind, input: input.turn, threadId: input.turn.threadId, runId })
+            const run = yield* kernel.invoke(runsStart, { kind: turnRunKind, input: turn, threadId: turn.threadId, runId })
             const next = yield* continueOrRelease(input.turn.threadId, run, input.agent)
             if (Option.isNone(next)) return
             runId = next.value
+            // A follow-up is a new turn: it runs with the preset the thread has now, and with that preset's model when the
+            // preset changed (a model the caller named stays).
+            const { preset: previous, ...rest } = turn
+            const fresh = yield* turnChoice({ threadId: turn.threadId, agent: input.agent, requested: turn.requestedModel ?? undefined })
+            const changed = fresh.preset?.id !== previous?.id || fresh.preset?.model !== previous?.model
+            const model = changed && turn.requestedModel !== undefined ? fresh.model : turn.model
+            turn = fresh.preset === undefined ? { ...rest, model } : { ...rest, model, preset: fresh.preset }
           }
         }).pipe(
-          Effect.onExit(() => Effect.sync(() => active.delete(input.turn.threadId))),
+          Effect.onExit(() => Effect.sync(() => releaseClaim(input.turn.threadId, runId))),
           Effect.catchCause(cause => Effect.logWarning('agent turn failed outside its run; inspect it with runs.get', cause)),
         )
+      }
+
+      /**
+       * The preset and model a new turn of a thread runs with: the caller's model, else the thread's own, else the
+       * preset's, else the agent's.
+       */
+      const turnChoice = (input: { readonly threadId: string; readonly agent: ResolvedAgent; readonly requested: string | undefined }) =>
+        Effect.gen(function* () {
+          const overrides = yield* ThreadSettings.overrides(input.threadId)
+          const preset = yield* AgentPresets.presetFor(input.threadId)
+          const model = yield* settings.modelFor(input.agent, input.requested ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
+          return { preset, model }
+        })
 
       const startTurn = (input: typeof agentRun.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const caller = yield* CurrentInvocation
-          // A thread's own agent and model (`config.set --thread`) apply unless the caller names one.
+          // A thread's own agent and model (`config.set --thread`) apply unless the caller names one; its preset's model
+          // comes after both, before the agent's own.
           const overrides = yield* ThreadSettings.overrides(input.threadId)
           const agent = yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent))
-          const model = yield* settings.modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model))
+          const { preset, model } = yield* turnChoice({ threadId: input.threadId, agent, requested: input.model })
           const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
           const claimed = yield* lockFor(thread.id).withPermit(
             Effect.gen(function* () {
@@ -160,26 +236,33 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               const since = yield* lastOwnSeq(thread.id, agent)
               if (!(yield* hasPending({ threadId: thread.id, seenThrough: since, selfId: agent.participantId })))
                 return yield* new NothingToRun({ thread: thread.id, hint: 'Post a message with messages.send (or agent.steer), then call agent.run.' })
-              const runId = crypto.randomUUID()
+              const runId = input.runId ?? crypto.randomUUID()
               active.set(thread.id, runId)
               return { _tag: 'Claimed' as const, runId }
             }),
           )
           if (claimed._tag === 'Joined') return { runId: claimed.runId, started: false, state: claimed.state }
-          const turn: TurnInput = {
+          const plain: TurnInput = {
             threadId: thread.id,
             agent: agent.id,
             model,
             user: { id: caller.participant.id, kind: caller.participant.kind },
             project: thread.project,
+            requestedModel: input.model ?? null,
           }
+          const turn: TurnInput = preset === undefined ? plain : { ...plain, preset }
           if (input.wait !== true) {
             yield* Effect.forkIn(follow({ runId: claimed.runId, turn, agent }), forkScope)
             return { runId: claimed.runId, started: true, state: 'queued' as const }
           }
-          const run = yield* kernel
-            .invoke(runsStart, { kind: turnRunKind, input: turn, threadId: thread.id, runId: claimed.runId })
-            .pipe(Effect.ensuring(Effect.sync(() => active.delete(thread.id))))
+          const run = yield* kernel.invoke(runsStart, { kind: turnRunKind, input: turn, threadId: thread.id, runId: claimed.runId }).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                ended.delete(claimed.runId)
+                releaseClaim(thread.id, claimed.runId)
+              }),
+            ),
+          )
           return { runId: run.runId, started: true, state: run.state }
         }).pipe(Effect.catchTag(runErrorTags, runsFailure))
 
@@ -221,16 +304,34 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           return info
         })
 
+      /** A thread's mode is its `agent-loop.mode` setting, written like `mao config set --thread` does. */
+      const setThreadMode = (threadId: string, mode: 'build' | 'plan') =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const hint = 'Load the config built-in (it serves config.set), or run `mao config set agent-loop.mode <build|plan> --thread <id>`.'
+          if (Option.isNone(yield* Effect.option(kernel.operation('config.set'))))
+            return yield* new AgentLoopFailure({ message: 'config.set is not loaded, so the thread mode cannot be saved', hint })
+          yield* kernel
+            .invokeEncoded('config.set', { key: 'agent-loop.mode', value: mode, scope: 'thread', thread: threadId })
+            .pipe(Effect.mapError(error => new AgentLoopFailure({ message: `saving the thread mode failed: ${error._tag}`, hint })))
+        })
+
       const dependencyFailure = (what: string) => (error: { readonly _tag: string; readonly message: string }) =>
         new AgentLoopFailure({ message: `${what} failed: ${error._tag}: ${error.message}`, hint: `Check the plugin that provides ${what}, then retry.` })
 
+      const turnSummary = yield* turnSummaryContributions(decoded.turnSummary ?? {})
+      const questions = decoded.questions?.enabled === false ? [] : yield* questionContributions(decoded.questions ?? {})
+
       return [
+        ...turnSummary,
+        ...questions,
         ...runKind({
           kind: turnRunKind,
           description: 'One native agent turn: model calls and tool calls on a thread until the model stops.',
           input: TurnInput,
           output: TurnOutput,
           run: body,
+          fork: forkTurn,
         }),
         contribute(agentRun).impl({ name: 'native', strength: 'default', run: startTurn }),
         contribute(agentSteer).impl({
@@ -247,7 +348,13 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               yield* steering.queue({ runId: detail.runId, threadId: turn.threadId, messageId: message.id, seq: message.seq, mode })
               const state = (yield* kernel.invoke(runsGet, { runId: detail.runId })).state
               if (activeStates.some(candidate => candidate === state)) return { runId: detail.runId, ...sent, delivered: 'next-step' as const }
-              const started = yield* kernel.invoke(agentRun, { threadId: turn.threadId, agent: turn.agent, model: turn.model })
+              // A new turn: a model the caller named stays; otherwise the thread's current choice (its preset's model
+              // included) applies. Turns recorded before presets keep their model.
+              const model = turn.requestedModel === undefined ? turn.model : (turn.requestedModel ?? undefined)
+              const started = yield* kernel.invoke(
+                agentRun,
+                model === undefined ? { threadId: turn.threadId, agent: turn.agent } : { threadId: turn.threadId, agent: turn.agent, model },
+              )
               return {
                 runId: started.runId,
                 ...sent,
@@ -272,6 +379,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             }).pipe(Effect.catchTag(runErrorTags, runsFailure)),
         }),
         contribute(agentsList).impl({ name: 'configured', strength: 'default', run: () => Effect.forEach(settings.agents, describeAgent) }),
+        contribute(agentStopCheck).impl({ name: 'stop', strength: 'default', run: () => Effect.succeed({ continue: false, reason: null }) }),
         contribute(agentsGet).impl({
           name: 'configured',
           strength: 'default',
@@ -283,18 +391,26 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           run: input =>
             Effect.gen(function* () {
               const kernel = yield* Kernel
-              const agent = yield* settings.agent(input.agent)
-              const model = yield* settings.modelFor(agent, input.model)
+              // The prompt this thread's next turn would send: its own agent, model, mode and compaction settings.
+              const overrides = yield* ThreadSettings.overrides(input.threadId)
+              const preset = yield* AgentPresets.presetFor(input.threadId)
+              const agent = AgentPresets.withPreset(
+                ThreadSettings.agentFor(yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent)), overrides),
+                preset,
+              )
+              const model = yield* settings.modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
               const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
-              const { prompt } = yield* assemblePrompt({
+              const { prompt, messages } = yield* assemblePrompt({
                 threadId: input.threadId,
                 agent,
                 model,
                 memory: settings.memory,
                 project: thread.project ?? undefined,
+                mode: ThreadSettings.modeFor(settings, overrides),
+                dropTools: settings.droppedTools(agent, model),
+                frozen: settings.promptCache.enabled ? prefixes : undefined,
               })
-              const { history: _history, ...context } = prompt
-              return context
+              return yield* contextReport({ threadId: input.threadId, prompt, messages, compaction: ThreadSettings.compactionFor(settings, overrides) })
             }).pipe(Effect.catchTag('InstructionsError', dependencyFailure('instructions.resolve'))),
         }),
         contribute(agentTools).impl({
@@ -310,7 +426,11 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                 mode: resolved.mode,
                 alwaysLoaded: DeferredTools.refsOf(resolved.alwaysLoaded),
                 loaded: DeferredTools.refsOf(resolved.loaded),
-                catalog: { size: resolved.catalogSize, estimatedTokens: resolved.catalogTokens },
+                catalog: {
+                  size: resolved.catalogSize,
+                  estimatedTokens: resolved.catalogTokens,
+                  ...(input.catalog === true ? { operations: resolved.catalogIds } : {}),
+                },
                 offered: { tools: resolved.toolset.specs.length, estimatedTokens: DeferredTools.estimateTokens(resolved.toolset.specs) },
               }
               return toolset
@@ -322,8 +442,9 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           run: input =>
             Effect.gen(function* () {
               const overrides = yield* ThreadSettings.overrides(input.threadId)
-              const agent = yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent))
-              const model = yield* settings.modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model))
+              const preset = yield* AgentPresets.presetFor(input.threadId)
+              const agent = AgentPresets.withPreset(yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent)), preset)
+              const model = yield* settings.modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
               return yield* compactThread({
                 threadId: input.threadId,
                 agent,
@@ -332,15 +453,78 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                 memory: settings.memory,
                 force: input.force ?? false,
                 idempotencyKey: input.idempotencyKey,
+                mode: ThreadSettings.modeFor(settings, overrides),
+                dropTools: settings.droppedTools(agent, model),
+                frozen: settings.promptCache.enabled ? prefixes : undefined,
               })
             }).pipe(Effect.catchTag(['InstructionsError', 'ModelError'], dependencyFailure('the compaction model call'))),
         }),
+        contribute(agentMode).impl({
+          name: 'thread-setting',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* kernel.invoke(threadsGet, { thread: input.threadId })
+              const previous = ThreadSettings.modeFor(settings, yield* ThreadSettings.overrides(input.threadId))
+              if (input.mode === undefined || input.mode === previous) return { threadId: input.threadId, mode: previous, previous }
+              yield* setThreadMode(input.threadId, input.mode)
+              return { threadId: input.threadId, mode: input.mode, previous }
+            }),
+        }),
+        contribute(agentPlanApprove).impl({
+          name: 'native',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* kernel.invoke(threadsGet, { thread: input.threadId })
+              const overrides = yield* ThreadSettings.overrides(input.threadId)
+              const agent = yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent))
+              const running = yield* runningTurn(input.threadId)
+              if (Option.isSome(running))
+                return yield* new TurnActive({
+                  thread: input.threadId,
+                  runId: running.value.runId,
+                  hint: 'The planning turn is still running: wait for its plan (agent.events), or stop it with agent.interrupt, then approve.',
+                })
+              const plan = Conversation.latestText(yield* threadMessages(input.threadId), agent.participantId)
+              if (plan === undefined)
+                return yield* new PlanNotFound({
+                  thread: input.threadId,
+                  hint: `Agent ${agent.id} has not answered on this thread yet: ask for a plan in plan mode (agent.mode { mode: "plan" }, then agent.run).`,
+                })
+              if (ThreadSettings.modeFor(settings, overrides) !== 'build') yield* setThreadMode(input.threadId, 'build')
+              const message = yield* kernel
+                .invoke(messagesSend, { thread: input.threadId, parts: [{ _tag: 'Text', text: `${planApprovedPreface}\n\n${plan.text}` }] })
+                .pipe(Effect.mapError(error => (isThreadError(error) ? error : dependencyFailure('messages.send')(error))))
+              if (input.run === false) return { threadId: input.threadId, mode: 'build' as const, planSeq: plan.seq, messageSeq: message.seq, runId: null }
+              const started = yield* kernel.invoke(agentRun, {
+                threadId: input.threadId,
+                agent: agent.id,
+                ...(input.model === undefined ? {} : { model: input.model }),
+              })
+              return { threadId: input.threadId, mode: 'build' as const, planSeq: plan.seq, messageSeq: message.seq, runId: started.runId }
+            }).pipe(Effect.catchTag(runErrorTags, runsFailure)),
+        }),
+        // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
+        ...[exposeTools({ name: 'agent-loop', entries: agentLoopExposures })].map(contribution =>
+          contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec }),
+        ),
         contribute(agentEvents).impl({
           name: 'live',
           run: input =>
-            Stream.fromPubSub(events).pipe(
-              Stream.filter(
-                event => (input.runId === undefined || event.runId === input.runId) && (input.threadId === undefined || event.threadId === input.threadId),
+            Stream.unwrap(
+              Effect.map(bus.subscribe(agentEventsTopic), deliveries =>
+                deliveries.pipe(
+                  Stream.filter(
+                    delivery =>
+                      delivery._tag === 'Lagged' ||
+                      ((input.runId === undefined || delivery.value.runId === input.runId) &&
+                        (input.threadId === undefined || delivery.value.threadId === input.threadId)),
+                  ),
+                  Stream.map(delivery => (delivery._tag === 'Lagged' ? delivery : delivery.value)),
+                ),
               ),
             ),
         }),

@@ -12,7 +12,6 @@
     "@effect/platform-node": "catalog:",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "effect": "catalog:"
   }

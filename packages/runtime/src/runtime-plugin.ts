@@ -1,5 +1,7 @@
 import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, ResolutionError } from '@maocode/kernel'
+import { contractManifest, ContractManifestSchema } from '@maocode/language-host/manifest'
 import { Effect, Ref, Schema } from 'effect'
+import { Digest } from 'effect/crypto'
 import { ApprovalMode, ConfiguredParticipant, PluginLoad, PluginSourceConfig } from './config.ts'
 import { configResolve } from './config-resolve.ts'
 import { LiveConfig, PendingRestart } from './live-config.ts'
@@ -70,12 +72,22 @@ export const operationsExplain = defineOperation({
   error: ResolutionError,
 })
 
+export const operationsContracts = defineOperation({
+  id: 'operations.contracts',
+  kind: 'query',
+  description:
+    'The language-neutral contract of operations in the current generation: JSON Schema (draft 2020-12) for each input, output and error, with a fingerprint that changes exactly when a caller or a plugin in another language must re-check compatibility. Pass `ids` to describe only those operations; omit it for all.',
+  input: Schema.Struct({ ids: Schema.optionalKey(Schema.Array(Schema.String)) }),
+  output: ContractManifestSchema,
+  error: ResolutionError,
+})
+
 /** The runtime's own plugin; always loaded, like the plugin host's. */
 export const runtimePlugin = (info: Ref.Ref<RuntimeInfo>, project: string | null = null) =>
   definePlugin({
     id: 'runtime',
     version: '0.1.0',
-    operations: [runtimeInfo, operationsExplain, trustStatus, trustGrant, trustRevoke, configResolve],
+    operations: [runtimeInfo, operationsExplain, operationsContracts, trustStatus, trustGrant, trustRevoke, configResolve],
     setup: Effect.gen(function* () {
       const trust = yield* TrustStore
       const live = yield* LiveConfig
@@ -101,6 +113,15 @@ export const runtimePlugin = (info: Ref.Ref<RuntimeInfo>, project: string | null
               const operation = yield* kernel.operation(request.operation)
               // Explained for the caller: participant-matched contributions (an agent-only redaction) show as applied or skipped.
               return yield* kernel.explain(operation, yield* CurrentInvocation, request.input)
+            }),
+        }),
+        contribute(operationsContracts).impl({
+          name: 'runtime',
+          run: request =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const operations = request.ids === undefined ? yield* kernel.operations : yield* Effect.forEach(request.ids, id => kernel.operation(id))
+              return yield* contractManifest(operations).pipe(Effect.provide(Digest.layerWebCrypto))
             }),
         }),
         contribute(trustStatus).impl({

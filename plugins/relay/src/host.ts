@@ -8,6 +8,7 @@ import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
 import { acceptClient, Bytes, channelError, ClientAuth, ChannelMessages, HostAuth, type SecureSession } from './channel.ts'
 import type { Device, RelayEvent } from './contracts.ts'
+import { type PeerApp, serveHttpTunnel } from './peer.ts'
 import { decodeRelayFrame, encodeHostFrame, type HostToRelay, Rendezvous, rendezvousOf } from './hub.ts'
 import type { DeviceStore } from './store.ts'
 
@@ -50,6 +51,8 @@ export interface RelayHostOptions {
   /** How often an open session re-reads its device row, to see a revocation made by another process. Default 30 s. */
   readonly revocationCheck?: Duration.Input | undefined
   readonly helloTimeout?: Duration.Input | undefined
+  /** The peer-facing app (federation's) a paired installation reaches over an `http` channel; none refuses such channels. */
+  readonly peerApp?: Option.Option<PeerApp> | undefined
 }
 
 class LinkDropped extends Data.TaggedError('LinkDropped')<{ readonly message: string }> {}
@@ -215,6 +218,32 @@ const serveDevice = (
       yield* answer({ _tag: 'Refused', reason: 'this device was revoked; pair it again with mao pair' })
       return yield* new DeviceClosed({ code: HostCloseCodes.revoked, reason: 'device revoked' })
     }
+    // Ends the session when the device is revoked here (at once) or by another process (at the next check).
+    const revokedHere = Stream.fromPubSub(options.revoked).pipe(
+      Stream.filter(id => id === device.id),
+      Stream.runHead,
+    )
+    const revokedElsewhere = options.store.byId(device.id).pipe(
+      Effect.map(current => current === undefined || current.revokedAt !== null),
+      Effect.orElseSucceed(() => false),
+      Effect.repeat({ until: revoked => revoked, schedule: Schedule.spaced(options.revocationCheck ?? Duration.seconds(30)) }),
+    )
+    const revocation = revokedHere.pipe(
+      Effect.raceFirst(revokedElsewhere),
+      Effect.andThen(Effect.fail(new DeviceClosed({ code: HostCloseCodes.revoked, reason: 'device revoked' }))),
+    )
+    if (auth.channel === 'http') {
+      const app = options.peerApp ?? Option.none()
+      if (Option.isNone(app)) {
+        yield* answer({ _tag: 'Refused', reason: 'this installation serves no peer app over the relay; enable federation on it' })
+        return yield* new DeviceClosed({ code: HostCloseCodes.refused, reason: 'no peer app' })
+      }
+      yield* answer({ _tag: 'Resumed', deviceId: device.id })
+      yield* options.store.touch(device.id).pipe(Effect.ignore({ log: 'Debug' }))
+      // Exchanges follow one another on this channel until the peer closes it or is revoked.
+      yield* serveHttpTunnel({ session, next, sealed, app: app.value }).pipe(Effect.forever, Effect.raceFirst(revocation))
+      return yield* new DeviceClosed({ code: 1000, reason: 'channel closed' })
+    }
     yield* answer({ _tag: 'Resumed', deviceId: device.id })
     yield* options.store.touch(device.id).pipe(Effect.ignore({ log: 'Debug' }))
     yield* Ref.update(options.sessions, count => count + 1)
@@ -260,19 +289,6 @@ const serveDevice = (
       Effect.flatMap(session.open),
       Effect.flatMap(plaintext => Queue.offer(inbound, Bytes.toText(plaintext))),
       Effect.forever,
-    )
-    const revokedHere = Stream.fromPubSub(options.revoked).pipe(
-      Stream.filter(id => id === device.id),
-      Stream.runHead,
-    )
-    const revokedElsewhere = options.store.byId(device.id).pipe(
-      Effect.map(current => current === undefined || current.revokedAt !== null),
-      Effect.orElseSucceed(() => false),
-      Effect.repeat({ until: revoked => revoked, schedule: Schedule.spaced(options.revocationCheck ?? Duration.seconds(30)) }),
-    )
-    const revocation = revokedHere.pipe(
-      Effect.raceFirst(revokedElsewhere),
-      Effect.andThen(Effect.fail(new DeviceClosed({ code: HostCloseCodes.revoked, reason: 'device revoked' }))),
     )
     yield* pump.pipe(Effect.raceFirst(transport), Effect.raceFirst(revocation))
     return yield* new DeviceClosed({ code: 1000, reason: 'session ended' })

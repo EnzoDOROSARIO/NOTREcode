@@ -72,7 +72,22 @@ const defaultChanges = (input: { readonly threadId: string; readonly runId: stri
         Effect.map(Option.some),
         Effect.catchTag('WorkspaceNotFound', () => Effect.succeedNone),
       )
-      if (Option.isSome(diff)) return { source: 'jj', files: parseGitPatch(diff.value.patch), truncated: diff.value.truncated } satisfies ChangeSet
+      if (Option.isSome(diff)) {
+        // A multi-repo workspace reports one patch per repository: its files are prefixed with the repository name, which
+        // is also their path under the thread workspace root, so line comments and quote checks still resolve.
+        const value = diff.value
+        const files =
+          value.repos.length > 0
+            ? value.repos.flatMap(repo =>
+                parseGitPatch(repo.patch).map(file => ({
+                  ...file,
+                  path: `${repo.name}/${file.path}`,
+                  oldPath: file.oldPath === null ? null : `${repo.name}/${file.oldPath}`,
+                })),
+              )
+            : parseGitPatch(value.patch)
+        return { source: 'jj', files, truncated: value.truncated } satisfies ChangeSet
+      }
     }
     const files = touchedFiles(yield* runMessages(input.threadId, input.runId))
     return { source: files.length === 0 ? 'none' : 'tool-calls', files, truncated: false } satisfies ChangeSet

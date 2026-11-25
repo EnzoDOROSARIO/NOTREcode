@@ -1,0 +1,699 @@
+import { contribute, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { type RunState, runsGet, runsList } from '@maocode/runs'
+import { migrate } from '@maocode/storage-sqlite'
+import { messagesList, messagesSend, threadsGet } from '@maocode/threads/contracts'
+import { triggersAdmit, triggersCreate, triggersDisable, triggersEnable, triggersFire } from '@maocode/triggers/contracts'
+import { Clock, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
+import {
+  type BlockOutcome,
+  type ContinueOutcome,
+  defaultMaxRounds,
+  type Goal,
+  type GoalEvent,
+  GoalNotFound,
+  type GoalReason,
+  goalsBlock,
+  goalsComplete,
+  goalsContinue,
+  goalsCreate,
+  goalsExtend,
+  goalsGet,
+  goalsList,
+  goalsPause,
+  goalsProgress,
+  goalsResume,
+  GoalsRefused,
+  goalsUpdate,
+  goalsWatch,
+  maxRoundsCap,
+  operations,
+} from './contracts.ts'
+import { goalExposures } from './exposures.ts'
+import { GoalRules } from './rules.ts'
+import { goalTurnsSource } from './source.ts'
+import { makeStore, migrations, type StoredGoal } from './store.ts'
+
+/** The plugin configuration (`plugins.builtin.goals.config`). Every field is optional; the defaults follow DSH. */
+export const GoalsOptions = Schema.Struct({
+  /** Rounds a goal gets when `goals.create` names none. Default 20. */
+  defaultMaxRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxRoundsCap }))),
+  /** Consecutive rounds an agent must report the same block before the goal blocks. Default 3 (DSH `blockedAfterConsecutiveRounds`). */
+  blockedAfterRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
+  /** Consecutive rounds without new messages, evidence or diff that pause a goal as stalled. Default 3 (goal-stall-guard). */
+  stallRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 50 }))),
+  /** Rounds per hour one goal's trigger may start; a fire over it is recorded as `rateLimited`. Default 120. */
+  roundsPerHour: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
+})
+export type GoalsOptions = typeof GoalsOptions.Type
+
+const activeStates: ReadonlyArray<RunState> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
+const triggerPrefix = 'goal-'
+
+const TurnInput = Schema.Struct({ agent: Schema.optionalKey(Schema.String), model: Schema.optionalKey(Schema.String) })
+const decodeTurnInput = Schema.decodeUnknownOption(TurnInput)
+const AgentRunOutput = Schema.Struct({ runId: Schema.String })
+const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
+
+const ErrorDetail = Schema.Struct({ _tag: Schema.String, reason: Schema.optionalKey(Schema.String), message: Schema.optionalKey(Schema.String) })
+const decodeErrorDetail = Schema.decodeUnknownOption(ErrorDetail)
+const detailOf = (error: unknown) =>
+  Option.match(decodeErrorDetail(error), {
+    onNone: () => ({ tag: 'Error', text: String(error) }),
+    onSome: detail => ({ tag: detail._tag, text: detail.reason ?? detail.message ?? detail._tag }),
+  })
+
+/** The person a goal works for: a person calling, or the one an agent or automation acts for. */
+const ownerOf = (participant: Participant): string =>
+  participant.kind === 'human' ? participant.id : participant.onBehalfOf === undefined ? 'local' : ownerOf(participant.onBehalfOf)
+
+const isPerson = (participant: Participant) => participant.kind === 'human'
+
+/**
+ * Goals per thread as durable state, continued by a trigger: `goals.create` stores the goal and one `goal.turns`
+ * trigger whose action (`goals.continue`) runs each time a turn of the thread ends. That action counts the round,
+ * pauses a stalled goal, blocks one out of rounds, or posts the next `<goal_round>` prompt and runs the thread's agent.
+ * Setup needs the `SqlClient`; it uses threads, runs and triggers, and notifications and budgets when they are loaded.
+ */
+export const goalsPlugin = (options: GoalsOptions = {}) =>
+  definePlugin({
+    id: 'goals',
+    version: '0.1.0',
+    operations,
+    setup: Effect.gen(function* () {
+      const settings = yield* Schema.decodeUnknownEffect(GoalsOptions)(options)
+      const blockedAfter = settings.blockedAfterRounds ?? 3
+      const stallRounds = settings.stallRounds ?? 3
+      const sql = yield* SqlClient.SqlClient
+      yield* migrate({ plugin: 'goals', migrations })
+      const store = makeStore(sql)
+      // Watchers only need the latest goal: a slow one that falls 64 changes behind loses the oldest, never the newest.
+      const changes = yield* PubSub.sliding<Goal>(64)
+      // One writer at a time: a round, a tool call and a person's pause never interleave on one goal's row.
+      const lock = yield* Semaphore.make(1)
+
+      const refused = (message: string, hint: string) => new GoalsRefused({ message, hint })
+
+      /**
+       * Persists a change with its history line, runs what follows from it (`then`: the trigger, the inbox), and only then
+       * tells watchers, so whoever sees the new phase also sees its consequences.
+       */
+      const commit = (
+        stored: StoredGoal,
+        event: { readonly kind: GoalEvent['kind']; readonly by: string; readonly detail: string },
+        then: (goal: Goal) => Effect.Effect<void, never, Kernel> = () => Effect.void,
+      ) =>
+        Effect.gen(function* () {
+          const at = yield* Clock.currentTimeMillis
+          const goal: Goal = { ...stored.goal, revision: stored.goal.revision + 1, updatedAt: at }
+          const next: StoredGoal = { ...stored, goal }
+          yield* store.save(next, { at, ...event })
+          yield* then(goal)
+          yield* PubSub.publish(changes, goal)
+          return next
+        })
+
+      const resolve = (target: { readonly id?: string | undefined; readonly threadId?: string | undefined }) =>
+        Effect.gen(function* () {
+          if (target.id !== undefined) {
+            const found = yield* store.byId(target.id)
+            if (Option.isNone(found)) return yield* new GoalNotFound({ message: `no goal ${target.id}`, hint: 'List goals with goals.list (mao goals list).' })
+            return found.value
+          }
+          const threadId = target.threadId ?? (yield* CurrentInvocation).scope.thread
+          if (threadId === undefined)
+            return yield* new GoalNotFound({ message: 'no goal named', hint: 'Pass id or threadId, or call it from an agent turn of the goal’s thread.' })
+          const found = yield* store.latest(threadId)
+          if (Option.isNone(found))
+            return yield* new GoalNotFound({
+              message: `thread ${threadId} has no goal`,
+              hint: 'Create one with goals.create (mao goals create --objective …).',
+            })
+          return found.value
+        })
+
+      /** Best effort: the inbox records why a goal stopped; a kernel without it (or a failed send) changes nothing. */
+      const notify = (goal: Goal, title: string, body: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invokeEncoded('notifications.send', {
+            participant: { id: goal.owner, kind: 'human', installation: null },
+            title: title.slice(0, 200),
+            body: body.slice(0, 2_000),
+            thread: goal.threadId,
+            source: { kind: 'goal', id: goal.id },
+          })
+        }).pipe(
+          Effect.catchCause(cause => Effect.logDebug(`goal ${goal.id}: no inbox notification (load the inbox plugin to get one)`, cause)),
+          Effect.withSpan('goal notify', { attributes: { goalId: goal.id } }),
+        )
+
+      const setTrigger = (goal: Goal, enabled: boolean) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(enabled ? triggersEnable : triggersDisable, { id: goal.triggerId })
+        }).pipe(Effect.catchCause(cause => Effect.logWarning(`goal ${goal.id}: could not ${enabled ? 'enable' : 'disable'} trigger ${goal.triggerId}`, cause)))
+
+      const settle = (stored: StoredGoal, input: { readonly phase: 'paused' | 'blocked'; readonly reason: GoalReason; readonly by: string }) =>
+        Effect.gen(function* () {
+          const recovery =
+            input.reason.code === 'round-limit'
+              ? `Extend it with \`mao goals extend ${stored.goal.id} --rounds 5 --justification "…"\`, or complete it.`
+              : `Resume it with \`mao goals resume ${stored.goal.id}\` once the cause is fixed, or complete it.`
+          return yield* commit(
+            { ...stored, goal: { ...stored.goal, phase: input.phase, reason: input.reason } },
+            { kind: input.phase, by: input.by, detail: `${input.reason.code}: ${input.reason.message}` },
+            goal =>
+              Effect.andThen(
+                input.phase === 'blocked' ? setTrigger(goal, false) : Effect.void,
+                notify(goal, `Goal ${input.phase}: ${input.reason.code}`, `${goal.objective}\n\n${input.reason.message}\n\n${recovery}`),
+              ),
+          )
+        })
+
+      /** The agent and model of the thread's last turn, so every round runs with what the person chose. */
+      const lastTurn = (threadId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const [run] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId, limit: 1 })
+          if (run === undefined) return {}
+          const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
+          return Option.getOrElse(decodeTurnInput(detail.input), () => ({}))
+        }).pipe(Effect.orElseSucceed(() => ({})))
+
+      const activeTurn = (threadId: string) =>
+        Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(runsList, { kind: 'agent.turn', threadId, states: [...activeStates], limit: 1 })).pipe(
+          Effect.map(runs => Option.fromUndefinedOr(runs[0])),
+          Effect.orElseSucceed(() => Option.none()),
+        )
+
+      const continueGoal = (input: typeof goalsContinue.input.Type) =>
+        lock
+          .withPermit(
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const invocation = yield* CurrentInvocation
+              const by = invocation.participant.id
+              const found = yield* store.byId(input.goalId)
+              if (Option.isNone(found))
+                return yield* new GoalNotFound({ message: `no goal ${input.goalId}`, hint: 'The goal was removed; disable its trigger with triggers.disable.' })
+              let stored = found.value
+              const outcome = (action: ContinueOutcome['action'], note: string, runId: string | null = null): ContinueOutcome => ({
+                action,
+                goalId: stored.goal.id,
+                round: stored.goal.rounds,
+                runId,
+                note,
+              })
+              if (input.runId !== null && stored.lastRunId === input.runId) return outcome('none', `turn ${input.runId} was already counted`)
+              if (stored.goal.phase !== 'active') return outcome('none', `the goal is ${stored.goal.phase}`)
+
+              const running = yield* activeTurn(stored.goal.threadId)
+              if (Option.isSome(running) && running.value.runId !== input.runId) {
+                if (input.runId !== null)
+                  stored = yield* commit(
+                    { ...stored, lastRunId: input.runId },
+                    { kind: 'skipped', by, detail: `turn ${input.runId} ended while ${running.value.runId} runs` },
+                  )
+                return outcome('none', `turn ${running.value.runId} is running; the goal continues when it ends`)
+              }
+
+              if (input.runId !== null) {
+                const runId = input.runId
+                if (input.state === 'cancelled') {
+                  yield* settle(
+                    { ...stored, lastRunId: runId },
+                    { phase: 'paused', reason: { code: 'cancelled', message: `turn ${runId} was cancelled; a person interrupted the goal` }, by },
+                  )
+                  return outcome('paused', 'the turn was interrupted', runId)
+                }
+                // A guard (a budget) refusing a call inside the turn fails the run; more rounds would only be refused again.
+                if (input.state === 'failed') {
+                  const reason = Option.getOrNull(
+                    Option.flatMap(yield* Effect.option(kernel.invoke(runsGet, { runId })), run => Option.fromNullishOr(run.reason)),
+                  )
+                  if (reason !== null && reason.includes('OperationDenied')) {
+                    yield* settle(
+                      { ...stored, lastRunId: runId },
+                      { phase: 'paused', reason: { code: 'budget', message: `turn ${runId} was refused: ${reason}` }, by },
+                    )
+                    return outcome('paused', 'a guard refused the round', runId)
+                  }
+                }
+                const reportedThisRound = stored.blockRound === stored.goal.rounds
+                if (stored.roundRunId === runId) {
+                  const produced = yield* kernel.invoke(goalsProgress, { goalId: stored.goal.id, threadId: stored.goal.threadId, runId })
+                  const account = GoalRules.accountRound({
+                    previousFingerprint: stored.fingerprint,
+                    idleRounds: stored.goal.idleRounds,
+                    output: produced,
+                    threshold: stallRounds,
+                  })
+                  stored = {
+                    ...stored,
+                    lastRunId: runId,
+                    fingerprint: produced.fingerprint,
+                    goal: { ...stored.goal, idleRounds: account.idleRounds, blockReports: reportedThisRound ? stored.goal.blockReports : 0 },
+                  }
+                  if (account.stalled) {
+                    const failure =
+                      input.state === 'failed'
+                        ? Option.getOrNull(Option.flatMap(yield* Effect.option(kernel.invoke(runsGet, { runId })), run => Option.fromNullishOr(run.reason)))
+                        : null
+                    yield* settle(stored, {
+                      phase: 'paused',
+                      reason: { code: 'stalled', message: GoalRules.stallMessage({ idleRounds: account.idleRounds, failure }) },
+                      by,
+                    })
+                    return outcome('paused', `stalled after ${account.idleRounds} idle rounds`, runId)
+                  }
+                  if (account.idle)
+                    stored = yield* commit(stored, {
+                      kind: 'idle',
+                      by,
+                      detail: `round ${stored.goal.rounds} produced nothing new (${account.idleRounds}/${stallRounds})`,
+                    })
+                } else stored = { ...stored, lastRunId: runId, goal: { ...stored.goal, idleRounds: 0 } }
+              }
+
+              if (stored.goal.rounds >= stored.goal.maxRounds) {
+                yield* settle(stored, {
+                  phase: 'blocked',
+                  reason: { code: 'round-limit', message: `all ${stored.goal.maxRounds} rounds ran without the goal complete` },
+                  by,
+                })
+                return outcome('blocked', 'no rounds left', input.runId)
+              }
+
+              const round = stored.goal.rounds + 1
+              yield* kernel
+                .invoke(messagesSend, {
+                  thread: stored.goal.threadId,
+                  parts: [
+                    {
+                      _tag: 'Text',
+                      text: GoalRules.roundPrompt({
+                        objective: stored.goal.objective,
+                        round,
+                        maxRounds: stored.goal.maxRounds,
+                        blockedAfterRounds: blockedAfter,
+                      }),
+                    },
+                    { _tag: 'Extension', kind: GoalRules.roundPartKind, data: { goalId: stored.goal.id, round, maxRounds: stored.goal.maxRounds } },
+                  ],
+                })
+                .pipe(
+                  Effect.mapError(error =>
+                    refused(`round ${round} could not be posted: ${error._tag}`, 'Check the thread (mao threads show), then resume the goal.'),
+                  ),
+                )
+              const turn = yield* lastTurn(stored.goal.threadId)
+              const started = yield* kernel
+                .invokeEncoded('agent.run', { threadId: stored.goal.threadId, ...turn })
+                .pipe(Effect.flatMap(decodeAgentRun), Effect.result)
+              if (started._tag === 'Failure') {
+                const detail = detailOf(started.failure)
+                const denied = detail.tag === 'OperationDenied' || detail.tag === 'ApprovalRequired'
+                yield* settle(stored, {
+                  phase: 'paused',
+                  reason: { code: denied ? 'budget' : 'user', message: `round ${round} could not start: ${detail.tag}: ${detail.text}` },
+                  by,
+                })
+                return outcome('paused', `round ${round} could not start (${detail.tag})`)
+              }
+              stored = yield* commit(
+                { ...stored, roundRunId: started.success.runId, goal: { ...stored.goal, rounds: round } },
+                { kind: 'round', by, detail: `round ${round}/${stored.goal.maxRounds} → turn ${started.success.runId}` },
+              )
+              return outcome('round', `round ${round} started`, started.success.runId)
+            }),
+          )
+          .pipe(Effect.withSpan('goal continue', { attributes: { goalId: input.goalId } }))
+
+      /** Starts a round now through the goal's own trigger, so guards, budgets and history see it like any other round. */
+      const kick = (goal: Goal, summary: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(triggersFire, { id: goal.triggerId, summary, data: { runId: null, state: 'kick' } })
+        }).pipe(Effect.catchCause(cause => Effect.logWarning(`goal ${goal.id}: the first round did not start; resume the goal to retry`, cause)))
+
+      const create = (input: typeof goalsCreate.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const invocation = yield* CurrentInvocation
+          const threadId = input.threadId ?? invocation.scope.thread
+          if (threadId === undefined) return yield* refused('goals.create needs a thread', 'Pass threadId, or call it from an agent turn.')
+          yield* kernel
+            .invoke(threadsGet, { thread: threadId })
+            .pipe(Effect.mapError(error => refused(`thread ${threadId} cannot take a goal: ${error._tag}`, 'Check the thread id with mao threads list.')))
+          const created = yield* lock.withPermit(
+            Effect.gen(function* () {
+              const open = yield* store.latest(threadId)
+              if (Option.isSome(open) && (open.value.goal.phase === 'active' || open.value.goal.phase === 'paused'))
+                return yield* refused(
+                  `thread ${threadId} already has ${open.value.goal.phase} goal ${open.value.goal.id}`,
+                  'Complete, block or update that goal first (mao goals show / complete / update).',
+                )
+              const id = crypto.randomUUID()
+              const triggerId = `${triggerPrefix}${id}`
+              const budgetId = input.maxCostMicros === undefined ? null : `goal-${id.slice(0, 8)}`
+              if (budgetId !== null)
+                yield* kernel
+                  .invokeEncoded('budgets.set', {
+                    budget: { id: budgetId, scope: 'trigger', subject: triggerId, metric: 'costMicros', window: 'total', limit: input.maxCostMicros },
+                    resume: false,
+                  })
+                  .pipe(
+                    Effect.mapError(error =>
+                      refused(
+                        `the goal budget could not be set: ${detailOf(error).text}`,
+                        'Budgets are set by a person with the budgets plugin loaded (mao budgets set …); retry without maxCostMicros or as a person.',
+                      ),
+                    ),
+                  )
+              yield* kernel
+                .invoke(triggersCreate, {
+                  id: triggerId,
+                  name: `goal: ${input.objective.split('\n', 1)[0]?.slice(0, 100) ?? id}`,
+                  source: { type: 'goal.turns', config: { goalId: id, threadId } },
+                  action: { _tag: 'Invoke', operation: goalsContinue.id, input: { goalId: id, runId: '{{event.data.runId}}', state: '{{event.data.state}}' } },
+                  rateLimit: { max: settings.roundsPerHour ?? 120, perSeconds: 3_600 },
+                })
+                .pipe(
+                  Effect.mapError(error =>
+                    refused(`the goal trigger could not be created: ${error._tag}`, 'Check that the triggers plugin is loaded, then retry.'),
+                  ),
+                )
+              const at = yield* Clock.currentTimeMillis
+              return yield* commit(
+                {
+                  goal: {
+                    id,
+                    threadId,
+                    objective: input.objective,
+                    phase: 'active',
+                    revision: 0,
+                    rounds: 0,
+                    maxRounds: input.maxRounds ?? settings.defaultMaxRounds ?? defaultMaxRounds,
+                    idleRounds: 0,
+                    blockReports: 0,
+                    reason: null,
+                    evidence: null,
+                    triggerId,
+                    budgetId,
+                    owner: ownerOf(invocation.participant),
+                    createdBy: invocation.participant.id,
+                    createdAt: at,
+                    updatedAt: at,
+                  },
+                  lastRunId: null,
+                  roundRunId: null,
+                  fingerprint: null,
+                  blockRound: null,
+                },
+                { kind: 'created', by: invocation.participant.id, detail: input.objective.slice(0, 500) },
+              )
+            }),
+          )
+          // An agent creating a goal is inside its turn: the end of that turn starts round 1.
+          if (input.start ?? invocation.participant.kind !== 'agent') yield* kick(created.goal, 'goal created')
+          return Option.getOrElse(yield* store.byId(created.goal.id), () => created).goal
+        }).pipe(Effect.withSpan('goal create'))
+
+      const humansOnly = (action: string) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          if (!isPerson(invocation.participant))
+            return yield* refused(
+              `only a person may ${action} a goal (${invocation.participant.id} is ${invocation.participant.kind})`,
+              'Ask the user to do it.',
+            )
+          return invocation
+        })
+
+      const update = (input: typeof goalsUpdate.input.Type) =>
+        lock.withPermit(
+          Effect.gen(function* () {
+            const invocation = yield* humansOnly('edit')
+            const stored = yield* resolve(input)
+            if (stored.goal.phase === 'complete') return yield* refused(`goal ${stored.goal.id} is complete`, 'Create a new goal instead.')
+            if (input.revision !== undefined && input.revision !== stored.goal.revision)
+              return yield* refused(`goal ${stored.goal.id} is at revision ${stored.goal.revision}, not ${input.revision}`, 'Read it again with goals.get.')
+            if (input.maxRounds !== undefined && input.maxRounds < stored.goal.rounds)
+              return yield* refused(`${stored.goal.rounds} rounds already ran`, `Set maxRounds to at least ${stored.goal.rounds}.`)
+            const next = yield* commit(
+              {
+                ...stored,
+                goal: { ...stored.goal, objective: input.objective ?? stored.goal.objective, maxRounds: input.maxRounds ?? stored.goal.maxRounds },
+              },
+              {
+                kind: 'edited',
+                by: invocation.participant.id,
+                detail: [input.objective === undefined ? '' : 'objective', input.maxRounds === undefined ? '' : `maxRounds ${input.maxRounds}`]
+                  .filter(part => part !== '')
+                  .join(', '),
+              },
+            )
+            return next.goal
+          }),
+        )
+
+      const pause = (input: typeof goalsPause.input.Type) =>
+        lock.withPermit(
+          Effect.gen(function* () {
+            const invocation = yield* CurrentInvocation
+            const stored = yield* resolve(input)
+            if (stored.goal.phase !== 'active')
+              return yield* refused(`goal ${stored.goal.id} is ${stored.goal.phase}, not active`, 'Only an active goal pauses.')
+            const next = yield* commit(
+              {
+                ...stored,
+                goal: { ...stored.goal, phase: 'paused', reason: { code: 'user', message: input.reason ?? `paused by ${invocation.participant.id}` } },
+              },
+              { kind: 'paused', by: invocation.participant.id, detail: input.reason ?? 'paused' },
+            )
+            return next.goal
+          }),
+        )
+
+      const reopen = (
+        stored: StoredGoal,
+        input: { readonly kind: 'resumed' | 'extended'; readonly by: string; readonly detail: string; readonly maxRounds?: number },
+      ) =>
+        Effect.gen(function* () {
+          const wasBlocked = stored.goal.phase === 'blocked'
+          const next = yield* commit(
+            {
+              ...stored,
+              blockRound: null,
+              goal: {
+                ...stored.goal,
+                phase: 'active',
+                reason: null,
+                idleRounds: 0,
+                blockReports: 0,
+                maxRounds: input.maxRounds ?? stored.goal.maxRounds,
+              },
+            },
+            { kind: input.kind, by: input.by, detail: input.detail },
+            goal => (wasBlocked ? setTrigger(goal, true) : Effect.void),
+          )
+          return next
+        })
+
+      const resume = (input: typeof goalsResume.input.Type) =>
+        Effect.gen(function* () {
+          const resumed = yield* lock.withPermit(
+            Effect.gen(function* () {
+              const invocation = yield* humansOnly('resume')
+              const stored = yield* resolve(input)
+              if (stored.goal.phase === 'active' || stored.goal.phase === 'complete')
+                return yield* refused(`goal ${stored.goal.id} is ${stored.goal.phase}`, 'Only a paused or blocked goal resumes.')
+              if (stored.goal.rounds >= stored.goal.maxRounds)
+                return yield* refused(
+                  `goal ${stored.goal.id} used all ${stored.goal.maxRounds} rounds`,
+                  `Add rounds with \`mao goals extend ${stored.goal.id} --rounds 5 --justification "…"\`.`,
+                )
+              return yield* reopen(stored, {
+                kind: 'resumed',
+                by: invocation.participant.id,
+                detail: `was ${stored.goal.phase} (${stored.goal.reason?.code ?? 'user'})`,
+              })
+            }),
+          )
+          yield* kick(resumed.goal, 'goal resumed')
+          return Option.getOrElse(yield* store.byId(resumed.goal.id), () => resumed).goal
+        })
+
+      const complete = (input: typeof goalsComplete.input.Type) =>
+        lock.withPermit(
+          Effect.gen(function* () {
+            const invocation = yield* CurrentInvocation
+            const stored = yield* resolve(input)
+            if (stored.goal.phase === 'complete') return yield* refused(`goal ${stored.goal.id} is already complete`, 'Nothing to do.')
+            if (!isPerson(invocation.participant) && !GoalRules.agentMayComplete(stored.goal))
+              return yield* refused(
+                `goal ${stored.goal.id} is ${stored.goal.phase} (${stored.goal.reason?.code ?? 'user'}): a person decides what happens to it`,
+                'Tell the user what you verified and ask them to complete or resume the goal (mao goals complete / resume).',
+              )
+            const next = yield* commit(
+              { ...stored, goal: { ...stored.goal, phase: 'complete', reason: null, evidence: input.evidence } },
+              { kind: 'completed', by: invocation.participant.id, detail: input.evidence.slice(0, 500) },
+              goal => setTrigger(goal, false),
+            )
+            return next.goal
+          }),
+        )
+
+      const block = (input: typeof goalsBlock.input.Type) =>
+        lock.withPermit(
+          Effect.gen(function* () {
+            const invocation = yield* CurrentInvocation
+            const by = invocation.participant.id
+            const stored = yield* resolve(input)
+            if (stored.goal.phase !== 'active')
+              return yield* refused(`goal ${stored.goal.id} is ${stored.goal.phase}, not active`, 'Only an active goal blocks.')
+            if (isPerson(invocation.participant)) {
+              const next = yield* settle(stored, { phase: 'blocked', reason: { code: 'user', message: input.reason }, by })
+              return { goal: next.goal, blocked: true, reports: 0, needed: 0, note: 'blocked' } satisfies BlockOutcome
+            }
+            const report = GoalRules.reportBlock({
+              round: stored.goal.rounds,
+              lastReportRound: stored.blockRound,
+              reports: stored.goal.blockReports,
+              needed: blockedAfter,
+            })
+            const reported: StoredGoal = { ...stored, blockRound: stored.goal.rounds, goal: { ...stored.goal, blockReports: report.reports } }
+            if (report.blocked) {
+              const next = yield* settle(reported, { phase: 'blocked', reason: { code: 'reported', message: input.reason }, by })
+              return {
+                goal: next.goal,
+                blocked: true,
+                reports: report.reports,
+                needed: blockedAfter,
+                note: 'blocked: the user is notified',
+              } satisfies BlockOutcome
+            }
+            const next = yield* commit(reported, { kind: 'block-reported', by, detail: `${report.reports}/${blockedAfter}: ${input.reason.slice(0, 400)}` })
+            return {
+              goal: next.goal,
+              blocked: false,
+              reports: report.reports,
+              needed: blockedAfter,
+              note: `recorded ${report.reports}/${blockedAfter}: the goal blocks only once the same condition was reported in ${blockedAfter} consecutive rounds. Keep working on what you can, and report it again next round if it persists.`,
+            } satisfies BlockOutcome
+          }),
+        )
+
+      const extend = (input: typeof goalsExtend.input.Type) =>
+        Effect.gen(function* () {
+          const extended = yield* lock.withPermit(
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const stored = yield* resolve(input)
+              const goal = stored.goal
+              const roundLimited = goal.phase === 'blocked' && goal.reason?.code === 'round-limit'
+              if (goal.phase !== 'active' && !roundLimited)
+                return yield* refused(`goal ${goal.id} is ${goal.phase}`, 'Only an active goal or one blocked by its round limit is extended.')
+              if (!isPerson(invocation.participant) && !roundLimited && goal.rounds < goal.maxRounds - 1)
+                return yield* refused(
+                  `round ${goal.rounds} of ${goal.maxRounds}: an agent extends only on its last round`,
+                  'Keep working; extend on the last round if real work remains.',
+                )
+              if (!isPerson(invocation.participant) && goal.idleRounds > 0)
+                return yield* refused(
+                  `goal ${goal.id}'s last ${goal.idleRounds === 1 ? 'round' : `${goal.idleRounds} rounds`} produced nothing new: more rounds would re-poll unchanged work`,
+                  'Report what you are waiting for to the user; a person can extend the goal (mao goals extend) once something changed.',
+                )
+              const maxRounds = goal.maxRounds + input.rounds
+              if (maxRounds > maxRoundsCap)
+                return yield* refused(
+                  `${maxRounds} rounds would pass the ${maxRoundsCap}-round ceiling`,
+                  `Add at most ${maxRoundsCap - goal.maxRounds} rounds.`,
+                )
+              const detail = `${goal.maxRounds} → ${maxRounds}: ${input.justification.slice(0, 400)}`
+              if (roundLimited) return { stored: yield* reopen(stored, { kind: 'extended', by: invocation.participant.id, detail, maxRounds }), reopened: true }
+              return {
+                stored: yield* commit({ ...stored, goal: { ...goal, maxRounds } }, { kind: 'extended', by: invocation.participant.id, detail }),
+                reopened: false,
+              }
+            }),
+          )
+          if (extended.reopened) yield* kick(extended.stored.goal, 'goal extended')
+          return Option.getOrElse(yield* store.byId(extended.stored.goal.id), () => extended.stored).goal
+        })
+
+      const progress = (input: typeof goalsProgress.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const page = yield* kernel
+            .invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 200 })
+            .pipe(Effect.orElseSucceed(() => ({ messages: [], next: null })))
+          const round = page.messages.filter(message => message.author.kind === 'agent' && message.correlationId.startsWith(`${input.runId}/`)).reverse()
+          return GoalRules.roundOutput(round)
+        })
+
+      const watch = (input: typeof goalsWatch.input.Type) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const subscription = yield* PubSub.subscribe(changes)
+            const current = yield* store.latest(input.threadId)
+            return Stream.concat(
+              Stream.make({ goal: Option.getOrNull(Option.map(current, stored => stored.goal)) }),
+              Stream.fromSubscription(subscription).pipe(
+                Stream.filter(goal => goal.threadId === input.threadId),
+                Stream.map(goal => ({ goal })),
+              ),
+            )
+          }),
+        )
+
+      /** A guard (a budget) refused a goal round before it ran: the goal pauses instead of silently never continuing. */
+      const onAdmitDenied = (triggerId: string, reason: string) =>
+        lock
+          .withPermit(
+            Effect.gen(function* () {
+              if (!triggerId.startsWith(triggerPrefix)) return
+              const found = yield* store.byId(triggerId.slice(triggerPrefix.length))
+              if (Option.isNone(found) || found.value.goal.phase !== 'active') return
+              yield* settle(found.value, { phase: 'paused', reason: { code: 'budget', message: `a round was refused: ${reason}` }, by: triggerId })
+            }),
+          )
+          .pipe(Effect.catchCause(cause => Effect.logWarning(`goal trigger ${triggerId}: could not pause after a refused round`, cause)))
+
+      return [
+        contribute(goalsCreate).impl({ name: 'sqlite', strength: 'default', run: create }),
+        contribute(goalsGet).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const stored = yield* resolve(input).pipe(
+                Effect.map(Option.some),
+                Effect.catchTag('GoalNotFound', error => (input.id === undefined ? Effect.succeed(Option.none<StoredGoal>()) : Effect.fail(error))),
+              )
+              if (Option.isNone(stored)) return { goal: null, events: [] }
+              return { goal: stored.value.goal, events: yield* store.events(stored.value.goal.id, 20) }
+            }),
+        }),
+        contribute(goalsList).impl({ name: 'sqlite', strength: 'default', run: input => store.list({ ...input, limit: input.limit ?? 50 }) }),
+        contribute(goalsUpdate).impl({ name: 'sqlite', strength: 'default', run: update }),
+        contribute(goalsPause).impl({ name: 'sqlite', strength: 'default', run: pause }),
+        contribute(goalsResume).impl({ name: 'sqlite', strength: 'default', run: resume }),
+        contribute(goalsComplete).impl({ name: 'sqlite', strength: 'default', run: complete }),
+        contribute(goalsBlock).impl({ name: 'sqlite', strength: 'default', run: block }),
+        contribute(goalsExtend).impl({ name: 'sqlite', strength: 'default', run: extend }),
+        contribute(goalsWatch).impl({ name: 'pubsub', strength: 'default', run: watch }),
+        contribute(goalsContinue).impl({ name: 'sqlite', strength: 'default', run: continueGoal }),
+        contribute(goalsProgress).impl({ name: 'messages', strength: 'default', run: progress }),
+        contribute(triggersAdmit).observe({
+          name: 'goals-refused-round',
+          tap: event => (event._tag === 'Denied' || event._tag === 'Asked' ? onAdmitDenied(event.input.triggerId, event.reason) : Effect.void),
+        }),
+        ...goalTurnsSource(store),
+        // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
+        ...[exposeTools({ name: 'goals', entries: goalExposures })].map(whenLoaded),
+      ]
+    }),
+  })

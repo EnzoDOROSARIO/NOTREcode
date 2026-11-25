@@ -1,7 +1,11 @@
 import { NodeServices } from '@effect/platform-node'
 import type { Kernel } from '@maocode/kernel'
-import { local, type ProfileOptions, type Runtime } from '@maocode/runtime'
+import { builtinPlugins, local, type ProfileOptions, type Runtime } from '@maocode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
+import { pluginManagerBuiltin } from '../src/builtin.ts'
+
+/** The runtime's built-ins plus this one, which hosts append. */
+export const managerBuiltins = [...builtinPlugins, pluginManagerBuiltin]
 
 /**
  * A fresh home and project inside this package: plugin files written there resolve `@maocode/kernel`, `@maocode/runtime`
@@ -28,14 +32,22 @@ export const session = <A, E>(options: {
 }) =>
   options.use.pipe(
     Effect.provide(
-      local({ project: null, pluginLoad: 'once', ...options.profile }).pipe(
+      local({ project: null, pluginLoad: 'once', builtins: managerBuiltins, ...options.profile }).pipe(
         Layer.provideMerge(Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: options.home } })))),
       ),
     ),
   )
 
-/** A plugin source: `greet.say` with a config Schema (`greeting`), read through `PluginControl.settingsOf`, and one onboarding step. */
-export const writeGreeter = (options: { readonly directory: string; readonly version?: string; readonly greeting?: string }) =>
+/**
+ * A plugin source: `greet.say` with a config Schema (`greeting`), read through `PluginControl.settingsOf`, and one
+ * onboarding step. `requiresGreeting` makes `greeting` required, so its defaults are not a valid config.
+ */
+export const writeGreeter = (options: {
+  readonly directory: string
+  readonly version?: string
+  readonly greeting?: string
+  readonly requiresGreeting?: boolean
+}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -79,7 +91,7 @@ import { PluginControl } from '@maocode/runtime'
 import { Effect, Schema } from 'effect'
 
 export const configSchema = Schema.Struct({
-  greeting: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
+  greeting: ${options.requiresGreeting === true ? 'Schema.String.check(Schema.isMinLength(1))' : 'Schema.optionalKey(Schema.String.check(Schema.isMinLength(1)))'},
   times: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 }))),
 })
 

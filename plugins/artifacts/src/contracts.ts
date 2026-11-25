@@ -1,0 +1,170 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+const Millis = Schema.Int
+const Bytes = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+/** The URI scheme message parts and model requests use to point at a stored artifact: `artifact:sha256:<hex>`. */
+export const artifactScheme = 'artifact:'
+
+/** `sha256:<64 hex>`: the digest of the bytes, so the same content always has the same id. */
+export const ArtifactId = Schema.String.check(Schema.isPattern(/^sha256:[0-9a-f]{64}$/))
+export type ArtifactId = typeof ArtifactId.Type
+
+export const artifactUri = (id: string): string => `${artifactScheme}${id}`
+/** The artifact id inside an `artifact:` URI, or `undefined` for any other URI. */
+export const artifactIdOf = (uri: string): string | undefined => {
+  if (!uri.startsWith(artifactScheme)) return undefined
+  const id = uri.slice(artifactScheme.length)
+  return Schema.is(ArtifactId)(id) ? id : undefined
+}
+
+export const Artifact = Schema.Struct({
+  id: ArtifactId,
+  /** `artifact:<id>`: what an `AttachmentRef` part stores. */
+  uri: Schema.String,
+  /** Sniffed from the bytes when they carry a known signature, else the declared type, else from the name. */
+  mediaType: Schema.String,
+  size: Bytes,
+  name: Schema.NullOr(Schema.String),
+  createdAt: Millis,
+  createdBy: Schema.Struct({ id: Schema.String, kind: Schema.String }),
+  /** The thread the artifact was attached to or produced in, when known. */
+  thread: Schema.NullOr(Schema.String),
+  /** Pinned artifacts (message attachments) never expire; `artifacts.remove` deletes them. */
+  pinned: Schema.Boolean,
+  /** When `artifacts.prune` may delete it; null while pinned. */
+  expiresAt: Schema.NullOr(Millis),
+})
+export type Artifact = typeof Artifact.Type
+
+/** A short-lived capability to read one artifact's bytes without sending them through the caller (`GET <path>`). */
+export const ReadHandle = Schema.Struct({
+  token: Schema.String,
+  /** Path on the server that serves the bytes: `/artifacts/<id>?token=<token>`. */
+  path: Schema.String,
+  expiresAt: Millis,
+})
+export type ReadHandle = typeof ReadHandle.Type
+
+export class ArtifactNotFound extends Schema.TaggedError<ArtifactNotFound>()('ArtifactNotFound', {
+  id: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class ArtifactRejected extends Schema.TaggedError<ArtifactRejected>()('ArtifactRejected', {
+  reason: Schema.Literals(['too-large', 'store-full', 'invalid-source', 'unreadable', 'fetch-failed', 'blocked-url', 'blocked-path']),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class ArtifactStorageFailure extends Schema.TaggedError<ArtifactStorageFailure>()('ArtifactStorageFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class ArtifactHandleInvalid extends Schema.TaggedError<ArtifactHandleInvalid>()('ArtifactHandleInvalid', {
+  hint: Schema.String,
+}) {}
+
+/** Exactly one source: a file path on the server, an http(s) URL the server fetches, base64 (or a data: URL), or text. */
+export const ArtifactPutInput = Schema.Struct({
+  path: Schema.optionalKey(Schema.NonEmptyString),
+  url: Schema.optionalKey(Schema.NonEmptyString),
+  base64: Schema.optionalKey(Schema.NonEmptyString),
+  text: Schema.optionalKey(Schema.String),
+  name: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(255))),
+  /** Used when the bytes carry no known signature. */
+  mediaType: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w.+-]+\/[\w.+-]+$/))),
+  thread: Schema.optionalKey(Schema.String),
+  /** Keep until removed. Default false: the artifact expires after the configured retention. */
+  pinned: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Keep the artifact while this holder holds it (`run:<runId>`: a run record's prompt text), instead of its own
+   * retention: it is deleted once its last holder is released (the run pruned) unless pinned or kept by its own expiry.
+   */
+  holder: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z]+:.+$/))),
+  /** Expire after this many seconds instead of the configured retention. */
+  ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 315_360_000 }))),
+})
+export type ArtifactPutInput = typeof ArtifactPutInput.Type
+
+export const artifactsPut = defineOperation({
+  id: 'artifacts.put',
+  kind: 'mutation',
+  description:
+    'Store a file as a content-addressed artifact from exactly one of `path` (read on the server; refused for remote callers, and limited to the workspace for agents), `url` (fetched by the server; public addresses only), `base64` or `text`; returns its id and `artifact:` URI. Storing the same bytes again returns the same artifact. To show the user a page or a diagram in the conversation, store `text` with `mediaType: "text/html"` (self-contained, no network) or `"text/vnd.mermaid"` and `thread`: the web timeline draws it as a sandboxed card. Runs only when the user asked, to show the user a page or diagram that explains the work, or to keep a file a tool produced (a screenshot).',
+  input: ArtifactPutInput,
+  output: Artifact,
+  error: Schema.Union([ArtifactRejected, ArtifactStorageFailure]),
+})
+
+export const artifactsGet = defineOperation({
+  id: 'artifacts.get',
+  kind: 'query',
+  description:
+    'Metadata of one artifact and a short-lived read handle. The bytes are included only when asked: `include: "text"` (UTF-8, clipped to `maxChars`) or `include: "base64"`.',
+  input: Schema.Struct({
+    id: Schema.String,
+    include: Schema.optionalKey(Schema.Literals(['none', 'text', 'base64'])),
+    maxChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000_000 }))),
+  }),
+  output: Schema.Struct({
+    artifact: Artifact,
+    handle: ReadHandle,
+    text: Schema.NullOr(Schema.String),
+    /** True when `text` was clipped to `maxChars`. */
+    truncated: Schema.Boolean,
+    base64: Schema.NullOr(Schema.String),
+  }),
+  error: Schema.Union([ArtifactNotFound, ArtifactStorageFailure]),
+})
+
+export const artifactsList = defineOperation({
+  id: 'artifacts.list',
+  kind: 'query',
+  description: "One page of stored artifacts, newest first; `thread` narrows to one thread. `cursor` is the previous page's `next`.",
+  input: Schema.Struct({
+    thread: Schema.optionalKey(Schema.String),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+    cursor: Schema.optionalKey(Schema.String),
+  }),
+  output: Schema.Struct({
+    artifacts: Schema.Array(Artifact),
+    next: Schema.NullOr(Schema.String),
+    totalBytes: Bytes,
+  }),
+  error: ArtifactStorageFailure,
+})
+
+export const artifactsRemove = defineOperation({
+  id: 'artifacts.remove',
+  kind: 'mutation',
+  description:
+    'Delete one artifact and its bytes; messages that point at it then show it as missing. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
+  input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
+  output: Schema.Struct({ removed: Artifact }),
+  error: Schema.Union([ArtifactNotFound, ArtifactStorageFailure]),
+})
+
+export const artifactsPrune = defineOperation({
+  id: 'artifacts.prune',
+  kind: 'mutation',
+  description:
+    'Delete every unpinned artifact past its expiry (message attachments are pinned and stay). Also runs when the plugin starts. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
+  input: Schema.Struct({ confirm: Schema.Literal(true) }),
+  output: Schema.Struct({ removed: Schema.Int, freedBytes: Bytes }),
+  error: ArtifactStorageFailure,
+})
+
+/** Redeems a read handle: what the HTTP route (`GET /artifacts/<id>?token=`) calls. Callers use `artifacts.get` instead. */
+export const artifactsOpen = defineOperation({
+  id: 'artifacts.open',
+  kind: 'query',
+  description: 'Read the bytes a read handle from artifacts.get grants, while it is valid.',
+  input: Schema.Struct({ id: Schema.String, token: Schema.String }),
+  output: Schema.Struct({ artifact: Artifact, bytes: Schema.Uint8Array }),
+  error: Schema.Union([ArtifactNotFound, ArtifactHandleInvalid, ArtifactStorageFailure]),
+})
+
+export const operations = [artifactsPut, artifactsGet, artifactsList, artifactsRemove, artifactsPrune, artifactsOpen] as const

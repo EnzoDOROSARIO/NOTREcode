@@ -5,7 +5,7 @@ import { pluginsHistory, pluginsRevert } from '@maocode/plugin-host'
 import { definePlugin } from '@maocode/kernel'
 import { CommandSpec } from 'effect/cli'
 import { Effect, Option, Schema, type Scope } from 'effect'
-import { cli } from '../src/cli.ts'
+import { cliTree } from '../src/cli.ts'
 import { commandGroups, commandTable, replCommands, visibleCommands } from '../src/command-table.ts'
 import { contractsPlugin } from '../src/registry.ts'
 import { runCliIn, runMainIn, scratch } from './harness.ts'
@@ -25,7 +25,7 @@ const registeredIds = Effect.scoped(
 /** Every command path in the parsed tree (`threads list`, …), groups included, root excluded. */
 const treePaths = (): ReadonlyArray<{ readonly path: string; readonly leaf: boolean }> => {
   const walk = (path: ReadonlyArray<string>): ReadonlyArray<{ readonly path: string; readonly leaf: boolean }> => {
-    const spec = Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', ...path]))
+    const spec = Option.getOrUndefined(CommandSpec.resolve(cliTree.handWritten, ['mao', ...path]))
     if (spec === undefined) return []
     const here = path.length === 0 ? [] : [{ path: path.join(' '), leaf: spec.subcommands.length === 0 }]
     return [...here, ...spec.subcommands.flatMap(sub => walk([...path, sub.name]))]
@@ -100,18 +100,22 @@ describe.concurrent('json contract and exit codes', () => {
     }),
   )
 
-  live('an unknown command and a missing argument are usage errors (2)', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const unknown = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['thraeds', '--json'] })
-      assert.strictEqual(unknown.exitCode, 2)
-      const envelope = decodeEnvelope(unknown.stderr)
-      assert.strictEqual(envelope.error.code, 'unknown_command')
-      assert.include(envelope.error.hint, 'threads')
-      const missing = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', '--json'] })
-      assert.strictEqual(missing.exitCode, 2)
-      assert.strictEqual(decodeEnvelope(missing.stderr).error.code, 'missing_required')
-    }),
+  live(
+    'an unknown command and a missing argument are usage errors (2)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const unknown = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['thraeds', '--json'] })
+        assert.strictEqual(unknown.exitCode, 2)
+        const envelope = decodeEnvelope(unknown.stderr)
+        assert.strictEqual(envelope.error.code, 'unknown_command')
+        assert.include(envelope.error.hint, 'threads')
+        const missing = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', '--json'] })
+        assert.strictEqual(missing.exitCode, 2)
+        assert.strictEqual(decodeEnvelope(missing.stderr).error.code, 'missing_required')
+      }),
+    // Two `main` runs (~0.3 s idle); under the full suite's six workers they reached 2.1 s.
+    10_000,
   )
 
   live(
@@ -135,26 +139,30 @@ describe.concurrent('json contract and exit codes', () => {
     10_000,
   )
 
-  live('success with --json is the bare operation output, and --quiet drops human output only', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const created = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'json please', '--json'] })
-      const thread = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ id: Schema.String, title: Schema.String })))(created.stdout)
-      assert.strictEqual(thread.title, 'json please')
-      const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list', '--json'] })
-      const page = Schema.decodeUnknownSync(
-        Schema.fromJsonString(Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String })), next: Schema.NullOr(Schema.String) })),
-      )(listed.stdout)
-      assert.deepStrictEqual(
-        page.threads.map(each => each.id),
-        [thread.id],
-      )
-      const quiet = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list', '-q'] })
-      assert.strictEqual(quiet.stdout, '')
-      const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status', '--json'] })
-      const info = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ profile: Schema.String, home: Schema.String })))(status.stdout)
-      assert.strictEqual(info.home, dirs.home)
-    }),
+  live(
+    'success with --json is the bare operation output, and --quiet drops human output only',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const created = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'json please', '--json'] })
+        const thread = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ id: Schema.String, title: Schema.String })))(created.stdout)
+        assert.strictEqual(thread.title, 'json please')
+        const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list', '--json'] })
+        const page = Schema.decodeUnknownSync(
+          Schema.fromJsonString(Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String })), next: Schema.NullOr(Schema.String) })),
+        )(listed.stdout)
+        assert.deepStrictEqual(
+          page.threads.map(each => each.id),
+          [thread.id],
+        )
+        const quiet = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list', '-q'] })
+        assert.strictEqual(quiet.stdout, '')
+        const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status', '--json'] })
+        const info = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ profile: Schema.String, home: Schema.String })))(status.stdout)
+        assert.strictEqual(info.home, dirs.home)
+      }),
+    // Four in-process CLI boots (~0.7 s idle, 1.96 s in a green full run): the 2 s default had no headroom.
+    10_000,
   )
 
   live('bare mao without a terminal prints the help and exits 0', () =>
@@ -249,10 +257,18 @@ describe.concurrent('guide and context', () => {
       const overview = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide'] })
       assert.include(overview.stdout, 'mao -p "<prompt>"')
       const table = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide', 'commands', '--json'] })
-      const entries = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({ path: Schema.String, json: Schema.String }))))(table.stdout)
+      const entries = Schema.decodeUnknownSync(
+        Schema.fromJsonString(Schema.Array(Schema.Struct({ path: Schema.String, json: Schema.String, generated: Schema.optionalKey(Schema.Boolean) }))),
+      )(table.stdout)
       assert.deepStrictEqual(
-        entries.map(entry => entry.path),
+        entries.slice(0, visibleCommands.length).map(entry => entry.path),
         visibleCommands.map(entry => entry.path),
+      )
+      // Then one row per generated command (exposed operations no hand-written command overrides).
+      assert.isTrue(entries.slice(visibleCommands.length).every(entry => entry.generated === true))
+      assert.include(
+        entries.map(entry => entry.path),
+        'triggers create',
       )
       const runs = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide', 'commands', 'runs'] })
       assert.include(runs.stdout, 'mao runs reject')

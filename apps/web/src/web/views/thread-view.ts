@@ -1,4 +1,5 @@
-import { AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, agentsList } from '@maocode/agent-loop/contracts'
+import { AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, agentsList, isAgentProgress } from '@maocode/agent-loop/contracts'
+import { runsList } from '@maocode/runs/contracts'
 import {
   Message as ThreadMessageSchema,
   type Message as ThreadMessage,
@@ -13,15 +14,22 @@ import type { Html, HtmlBuilder } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { classes, inlineError, phoneTargets, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { Format } from '../format.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { makeKeptStreams } from '../kept-streams.ts'
 import { markdownView, prose } from '../markdown.ts'
 import { type Item, type SteerStatus, timelineItems, type ToolRow } from '../timeline.ts'
+import { Attachments, maxPending, Pending, PickedFile } from './attachments.ts'
+import { ButtonStyles } from '../ui/button.ts'
+import { scopedId } from '../id-scope.ts'
+
+/** File reading, the picker and thumbnails load with their own chunk on first use. */
+const attachmentIo = Effect.promise(() => import('./attachment-io.ts'))
 
 const LiveToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed'])
 
@@ -58,32 +66,49 @@ const Model = Schema.Struct({
   defaultAgent: Schema.Struct({ id: Schema.String, model: Schema.String }),
   /** Delivery of the steering messages sent from this page, by message id. */
   steers: Schema.Record(Schema.String, SteerEntry),
+  /** Files picked, dropped or pasted, sent with the next message. */
+  pending: Schema.Array(Pending),
+  /** Image thumbnails of sent attachments by `artifact:` URI; `''` while loading or when unavailable. */
+  thumbs: Schema.Record(Schema.String, Schema.String),
 })
 type Model = typeof Model.Type
 
 const Message = defineMessageUnion({
   UpdatedDraft: { value: Schema.String },
-  Submitted: {},
+  /** `correlationId`: the WebMCP call that sent it (`webmcp:page.composer.send:<n>`), carried by the kernel calls. */
+  Submitted: { correlationId: Schema.optionalKey(Schema.String) },
   /** ⌘/Ctrl+Enter or the lightning button while a turn runs: interrupt it and send at once. */
   SubmittedNow: {},
-  CreatedThread: { threadId: Schema.String, title: Schema.String, text: Schema.String },
+  CreatedThread: { threadId: Schema.String, title: Schema.String, text: Schema.String, correlationId: Schema.String },
   StartedRun: { runId: Schema.String },
   Steered: { runId: Schema.String, delivered: Schema.String, messageId: Schema.String, mode: SteerMode },
   ReceivedMessages: { event: MessagesEvent },
   ReceivedAgentEvent: { event: AgentEvent },
   ReceivedContext: { me: Schema.String, agentId: Schema.String, model: Schema.String },
+  /** The thread's most recent run, read when the view opens (a reload shows the run state it ended in). */
+  ReceivedLastRun: { runId: Schema.String },
   ToggledTool: { callId: Schema.String },
   Interrupt: {},
   Interrupted: {},
   SteerFailed: { message: Schema.String },
   Failed: { message: Schema.String },
+  PickFiles: {},
+  GotFiles: { files: Schema.Array(PickedFile) },
+  AddedFiles: { items: Schema.Array(Pending), tooLarge: Schema.Array(Schema.String) },
+  RemovedFile: { index: Schema.Number },
+  LoadedThumb: { uri: Schema.String, dataUrl: Schema.String },
+  /** "Share as draft" on a message: a shared draft starts from its text, linked to the thread and the message. */
+  SharedAsDraft: { messageId: Schema.String, text: Schema.String },
+  DraftShared: { draftId: Schema.String, title: Schema.String },
 })
 type Message = typeof Message.Type
 
 /** What the thread view tells the shell: a new turn started, or a thread was created for its first message. */
 const StartedRun = Schema.TaggedStruct('StartedRun', { runId: Schema.String })
 const ThreadCreated = Schema.TaggedStruct('ThreadCreated', { threadId: Schema.String })
-const ThreadViewOut = Schema.Union([StartedRun, ThreadCreated])
+/** A message was shared as a draft: the shell opens the draft's panel. */
+const OpenDraft = Schema.TaggedStruct('OpenDraft', { draftId: Schema.String, title: Schema.String })
+const ThreadViewOut = Schema.Union([StartedRun, ThreadCreated, OpenDraft])
 type ThreadViewOut = typeof ThreadViewOut.Type
 
 const idleStep: LiveStep = { runId: '', step: 0, text: '', calls: [] }
@@ -98,37 +123,127 @@ const LoadContext = Command.define('LoadContext', {
   }),
 })
 
+const PickFiles = Command.define('PickFiles', {
+  messages: [Message.GotFiles],
+  execute: attachmentIo.pipe(
+    Effect.flatMap(io => io.pickFiles),
+    Effect.map(files => Message.GotFiles({ files })),
+  ),
+})
+
+const ReadFiles = Command.define('ReadFiles', {
+  args: { files: Schema.Array(PickedFile) },
+  messages: [Message.AddedFiles, Message.Failed],
+  execute: ({ files }: { readonly files: ReadonlyArray<globalThis.File> }) =>
+    attachmentIo.pipe(
+      Effect.flatMap(io => io.readFiles(files)),
+      Effect.map(read => Message.AddedFiles(read)),
+      Effect.catch(error => Effect.succeed(Message.Failed({ message: `could not read the file: ${error.reason}` }))),
+    ),
+})
+
+const LoadThumb = Command.define('LoadThumb', {
+  args: { uri: Schema.String },
+  messages: [Message.LoadedThumb],
+  execute: ({ uri }: { readonly uri: string }) =>
+    attachmentIo.pipe(
+      Effect.flatMap(io => io.loadThumb(uri)),
+      Effect.orElseSucceed(() => ''),
+      Effect.map(dataUrl => Message.LoadedThumb({ uri, dataUrl })),
+    ),
+})
+
+/** Thumbnails to fetch: image attachments of `messages` not loaded or requested yet. */
+const missingThumbs = (thumbs: Model['thumbs'], messages: ReadonlyArray<ThreadMessage>) => [
+  ...new Set(
+    messages.flatMap(message =>
+      message.parts.flatMap(part => (part._tag === 'AttachmentRef' && Attachments.isImage(part.mediaType) && !(part.uri in thumbs) ? [part.uri] : [])),
+    ),
+  ),
+]
+
+const withThumbs = (model: Model, messages: ReadonlyArray<ThreadMessage>) => {
+  const uris = missingThumbs(model.thumbs, messages)
+  return {
+    model: { ...model, thumbs: { ...model.thumbs, ...Object.fromEntries(uris.map(uri => [uri, ''])) } },
+    commands: uris.map(uri => LoadThumb({ uri })),
+  }
+}
+
 /** The first message of a new thread names it; the thread is created before the message is sent. */
+/** Request options for a kernel call a WebMCP call asked for; none for the user's own. */
+const correlated = (correlationId: string) => (correlationId === '' ? undefined : { correlationId })
+
 const CreateThread = Command.define('CreateThread', {
-  args: { text: Schema.String },
+  args: { text: Schema.String, title: Schema.String, correlationId: Schema.String },
   messages: [Message.CreatedThread, Message.Failed],
-  execute: ({ text }: { readonly text: string }) =>
-    KernelClient.use(client => client.invoke(threadsCreate, { title: Format.titleFrom(text) })).pipe(
-      Effect.map(thread => Message.CreatedThread({ threadId: thread.id, title: thread.title, text })),
+  execute: ({ text, title, correlationId }: { readonly text: string; readonly title: string; readonly correlationId: string }) =>
+    KernelClient.use(client => client.invoke(threadsCreate, { title: Format.titleFrom(title) }, correlated(correlationId))).pipe(
+      Effect.map(thread => Message.CreatedThread({ threadId: thread.id, title: thread.title, text, correlationId })),
       Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
     ),
 })
 
 const SendMessage = Command.define('SendMessage', {
-  args: { threadId: Schema.String, text: Schema.String, agentId: Schema.String, model: Schema.String },
+  args: {
+    threadId: Schema.String,
+    text: Schema.String,
+    agentId: Schema.String,
+    model: Schema.String,
+    files: Schema.Array(Pending),
+    correlationId: Schema.String,
+  },
   messages: [Message.StartedRun, Message.Failed],
-  execute: ({ threadId, text, agentId, model }: { readonly threadId: string; readonly text: string; readonly agentId: string; readonly model: string }) =>
+  execute: ({
+    threadId,
+    text,
+    agentId,
+    model,
+    files,
+    correlationId,
+  }: {
+    readonly threadId: string
+    readonly text: string
+    readonly agentId: string
+    readonly model: string
+    readonly files: ReadonlyArray<Pending>
+    readonly correlationId: string
+  }) =>
     Effect.gen(function* () {
       const client = yield* KernelClient
-      yield* client.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] })
+      const attachments = files.map(file => ({ base64: file.dataUrl, name: file.name }))
+      yield* client.invoke(
+        messagesSend,
+        {
+          thread: threadId,
+          parts: text === '' ? [] : [{ _tag: 'Text', text }],
+          ...(attachments.length === 0 ? {} : { attachments }),
+        },
+        correlated(correlationId),
+      )
       const input =
         agentId === '' ? (model === '' ? { threadId } : { threadId, model }) : model === '' ? { threadId, agent: agentId } : { threadId, agent: agentId, model }
-      const run = yield* client.invoke(agentRun, input)
+      const run = yield* client.invoke(agentRun, input, correlated(correlationId))
       return Message.StartedRun({ runId: run.runId })
     }).pipe(Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) })))),
 })
 
 /** A message sent while a turn runs joins that turn at its next model call; it never starts a second run. */
 const SteerTurn = Command.define('SteerTurn', {
-  args: { runId: Schema.String, text: Schema.String, mode: SteerMode },
+  args: { runId: Schema.String, text: Schema.String, mode: SteerMode, correlationId: Schema.String },
   messages: [Message.Steered, Message.SteerFailed],
-  execute: ({ runId, text, mode }: { readonly runId: string; readonly text: string; readonly mode: 'next-step' | 'now' }) =>
-    KernelClient.use(client => client.invoke(agentSteer, { runId, text, mode })).pipe(
+  execute: ({
+    runId,
+    text,
+    mode,
+    correlationId,
+  }: {
+    readonly runId: string
+    readonly text: string
+    readonly mode: 'next-step' | 'now'
+    readonly correlationId: string
+  }) =>
+    KernelClient.use(client => client.invoke(agentSteer, { runId, text, mode }, correlated(correlationId))).pipe(
       Effect.map(result => Message.Steered({ runId: result.runId, delivered: result.delivered, messageId: result.messageId ?? '', mode: result.mode ?? mode })),
       Effect.catch(error => Effect.succeed(Message.SteerFailed({ message: describeError(error) }))),
     ),
@@ -158,6 +273,27 @@ const advanceSteer = (steers: Model['steers'], messageId: string, next: SteerSta
   if (messageId === '' || (current !== undefined && steerOrder[current.state] >= steerOrder[next.state])) return steers
   return { ...steers, [messageId]: next }
 }
+
+/**
+ * Starts a shared draft from a message (plugins/drafts): its text, with the thread and the message as references. The
+ * drafts contract loads with the first share, not with the page.
+ */
+const ShareDraft = Command.define('ShareDraft', {
+  args: { threadId: Schema.String, messageId: Schema.String, text: Schema.String },
+  messages: [Message.DraftShared, Message.Failed],
+  execute: (args: { readonly threadId: string; readonly messageId: string; readonly text: string }) =>
+    Effect.promise(() => import('@maocode/drafts/contracts')).pipe(
+      Effect.flatMap(({ draftsCreate, maxDraftCharacters }) =>
+        KernelClient.use(client => {
+          const text = { text: args.text.slice(0, maxDraftCharacters) }
+          const linked = args.threadId === '' ? text : { ...text, thread: args.threadId }
+          return client.invoke(draftsCreate, args.messageId === '' ? linked : { ...linked, message: args.messageId })
+        }),
+      ),
+      Effect.map(created => Message.DraftShared({ draftId: created.draft.id, title: created.draft.title })),
+      Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
+    ),
+})
 
 const stepOf = (live: LiveStep, event: { readonly runId: string; readonly step: number }): LiveStep =>
   live.runId === event.runId && live.step === event.step ? live : { runId: event.runId, step: event.step, text: '', calls: [] }
@@ -203,25 +339,44 @@ const update = (model: Model, message: Message) =>
     SubmittedNow: () => {
       const text = model.draft.trim()
       if (text === '' || !model.busy || model.runId === '') return { model }
-      return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn({ runId: model.runId, text, mode: 'now' })] }
+      return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn({ runId: model.runId, text, mode: 'now', correlationId: '' })] }
     },
-    Submitted: () => {
+    Submitted: ({ correlationId: asked }) => {
+      const correlationId = asked ?? ''
       const text = model.draft.trim()
-      if (text === '' || (model.busy && model.runId === '')) return { model }
-      if (model.busy) return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn({ runId: model.runId, text, mode: 'next-step' })] }
-      const next = { ...model, draft: '', busy: true, error: '' }
-      return model.threadId === ''
-        ? { model: next, commands: [CreateThread({ text })] }
-        : {
-            model: next,
-            commands: [SendMessage({ threadId: model.threadId, text, agentId: model.agent.id, model: model.agent.model })],
-          }
+      if ((text === '' && (model.busy || model.pending.length === 0)) || (model.busy && model.runId === '')) return { model }
+      if (model.busy)
+        return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn({ runId: model.runId, text, mode: 'next-step', correlationId })] }
+      // A new thread keeps its files pending until it exists; `CreatedThread` sends them.
+      if (model.threadId === '')
+        return {
+          model: { ...model, draft: '', busy: true, error: '' },
+          commands: [CreateThread({ text, title: text === '' ? (model.pending[0]?.name ?? 'Files') : text, correlationId })],
+        }
+      return {
+        model: { ...model, draft: '', busy: true, error: '', pending: [] },
+        commands: [SendMessage({ threadId: model.threadId, text, agentId: model.agent.id, model: model.agent.model, files: model.pending, correlationId })],
+      }
     },
-    CreatedThread: ({ threadId, title, text }) => ({
-      model: { ...model, threadId, title },
-      commands: [SendMessage({ threadId, text, agentId: model.agent.id, model: model.agent.model })],
+    CreatedThread: ({ threadId, title, text, correlationId }) => ({
+      model: { ...model, threadId, title, pending: [] },
+      commands: [SendMessage({ threadId, text, agentId: model.agent.id, model: model.agent.model, files: model.pending, correlationId })],
       outMessage: ThreadCreated.make({ threadId }),
     }),
+    PickFiles: () => ({ model, commands: [PickFiles()] }),
+    GotFiles: ({ files }) =>
+      files.length === 0 || model.busy ? { model } : { model, commands: [ReadFiles({ files: files.slice(0, maxPending - model.pending.length) })] },
+    AddedFiles: ({ items, tooLarge }) => ({
+      model: {
+        ...model,
+        pending: [...model.pending, ...items].slice(0, maxPending),
+        error: tooLarge.length === 0 ? model.error : `Too large to attach (over 20 MB): ${tooLarge.join(', ')}. Attach a smaller file.`,
+      },
+    }),
+    RemovedFile: ({ index }) => ({ model: { ...model, pending: model.pending.filter((_, at) => at !== index) } }),
+    SharedAsDraft: ({ messageId, text }) => ({ model: { ...model, error: '' }, commands: [ShareDraft({ threadId: model.threadId, messageId, text })] }),
+    DraftShared: ({ draftId, title }) => ({ model, outMessage: OpenDraft.make({ draftId, title }) }),
+    LoadedThumb: ({ uri, dataUrl }) => ({ model: { ...model, thumbs: { ...model.thumbs, [uri]: dataUrl } } }),
     StartedRun: ({ runId }) => ({ model: { ...model, runId, busy: true, error: '' }, outMessage: StartedRun.make({ runId }) }),
     Steered: ({ runId, delivered, messageId, mode }) => {
       const steers = advanceSteer(model.steers, messageId, { state: 'queued', mode })
@@ -230,11 +385,11 @@ const update = (model: Model, message: Message) =>
         : { model: { ...model, error: '', steers } }
     },
     SteerFailed: ({ message: error }) => ({ model: { ...model, error } }),
-    ReceivedMessages: ({ event }) =>
-      event._tag === 'Snapshot'
-        ? // A resumed watch snapshots only the messages after its cursor, so merge by id instead of replacing.
-          { model: { ...model, messages: event.messages.reduce(upsert, model.messages), error: '' } }
-        : { model: { ...model, messages: upsert(model.messages, event.message), error: '' } },
+    ReceivedMessages: ({ event }) => {
+      const arrived = event._tag === 'Snapshot' ? event.messages : [event.message]
+      // A resumed watch snapshots only the messages after its cursor, so merge by id instead of replacing.
+      return withThumbs({ ...model, messages: arrived.reduce(upsert, model.messages), error: '' }, arrived)
+    },
     ReceivedAgentEvent: ({ event }) => ({ model: onAgentEvent(model, event) }),
     ReceivedContext: ({ me, agentId, model: agentModel }) => ({
       model: {
@@ -244,6 +399,7 @@ const update = (model: Model, message: Message) =>
         agent: model.agent.id === '' ? { id: agentId, model: agentModel } : model.agent,
       },
     }),
+    ReceivedLastRun: ({ runId }) => (runId === '' || model.busy ? { model } : { model: { ...model, runId }, outMessage: StartedRun.make({ runId }) }),
     ToggledTool: ({ callId }) => ({
       model: {
         ...model,
@@ -255,6 +411,12 @@ const update = (model: Model, message: Message) =>
     Failed: ({ message: error }) => ({ model: { ...model, busy: false, error } }),
   })
 
+/**
+ * A thread tab's live streams outlive the tab collection's Subscription restarts (`kept-streams.ts`, plans/17 WB5):
+ * opening or closing another tab restarted every tab's streams, and `agent.events` chunks sent in that gap were lost.
+ */
+const liveStreams = makeKeptStreams<Message>({ grace: '5 seconds' })
+
 const subscriptions = () =>
   Subscription.make<Model, Message, KernelClient>()(entry => ({
     messages: entry(
@@ -264,9 +426,12 @@ const subscriptions = () =>
         dependenciesToStream: ({ threadId }) =>
           threadId === ''
             ? Stream.empty
-            : Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId })))).pipe(
-                Stream.map(event => Message.ReceivedMessages({ event })),
-                Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
+            : liveStreams.stream(
+                `messages:${threadId}`,
+                Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId })))).pipe(
+                  Stream.map(event => Message.ReceivedMessages({ event })),
+                  Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
+                ),
               ),
       },
     ),
@@ -277,9 +442,37 @@ const subscriptions = () =>
         dependenciesToStream: ({ threadId }) =>
           threadId === ''
             ? Stream.empty
-            : Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
-                Stream.map(event => Message.ReceivedAgentEvent({ event })),
-                Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
+            : liveStreams.stream(
+                `agent:${threadId}`,
+                Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
+                  Stream.filter(isAgentProgress),
+                  Stream.map(event => Message.ReceivedAgentEvent({ event })),
+                  Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
+                ),
+              ),
+      },
+    ),
+    paste: entry(
+      { busy: Schema.Boolean, threadId: Schema.String },
+      {
+        modelToDependencies: model => ({ busy: model.busy, threadId: model.threadId }),
+        dependenciesToStream: ({ busy, threadId }) =>
+          busy ? Stream.empty : Attachments.pasted(threadId).pipe(Stream.map(files => Message.GotFiles({ files }))),
+      },
+    ),
+    // A reopened thread shows the state its latest run ended in; a live turn overwrites it when it starts.
+    lastRun: entry(
+      { threadId: Schema.String },
+      {
+        modelToDependencies: model => ({ threadId: model.threadId }),
+        dependenciesToStream: ({ threadId }) =>
+          threadId === ''
+            ? Stream.empty
+            : Stream.fromEffect(
+                KernelClient.use(client => client.invoke(runsList, { threadId, limit: 1 })).pipe(
+                  Effect.map(runs => Message.ReceivedLastRun({ runId: runs[0]?.runId ?? '' })),
+                  Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
+                ),
               ),
       },
     ),
@@ -350,6 +543,32 @@ const styles = {
   }),
   notice: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', textAlign: 'center' }),
   tool: css.class({ '& + &': { marginTop: '-1.5' } }),
+  toolHeadRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  toolMeta: css.class({ flex: 'none', marginLeft: 'auto', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  turnFooter: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
+  share: css.class({
+    alignSelf: 'flex-start',
+    minHeight: '28px',
+    marginTop: 0.5,
+    paddingInline: 1,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    font: 'inherit',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    opacity: 0,
+    transitionProperty: 'opacity, background-color, color',
+    transitionDuration: 'fast',
+    transitionTimingFunction: 'hover',
+    _groupHover: { opacity: 1 },
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { opacity: 1 },
+    '[data-turn="user"] > &': { alignSelf: 'flex-end' },
+    touch: { opacity: 1, minHeight: '44px' },
+    phone: { opacity: 1, minHeight: '44px' },
+  }),
   toolHead: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -415,13 +634,18 @@ const styles = {
     borderRadius: 'xl',
     backgroundColor: 'bg-raised',
     boxShadow: 'raised',
-    _focusWithin: { borderColor: 'fg-subtle' },
+    // The draft has no ring of its own: the composer box carries the one focus ring (DESIGN.md, focus = accent).
+    _focusWithin: { borderColor: 'fg-subtle', outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+    // A phone keeps the text full width and puts the buttons on a row under it, so a running turn's four
+    // controls never squeeze the draft or push the page sideways.
+    phone: { flexWrap: 'wrap', paddingLeft: 1 },
   }),
   composerInput: css.class({
     flex: 1,
     boxSizing: 'border-box',
     minHeight: '36px',
     maxHeight: '40dvh',
+    phone: { order: -1, flexBasis: '100%', minHeight: '44px', paddingBlock: 1.25, paddingInline: 1 },
     paddingBlock: 0.75,
     paddingInline: 0,
     border: 0,
@@ -434,7 +658,7 @@ const styles = {
     fieldSizing: 'content',
     _placeholder: { color: 'fg-subtle' },
   }),
-  composerBar: css.class({ display: 'flex', flex: 'none', alignItems: 'center', gap: 0.5 }),
+  composerBar: css.class({ display: 'flex', flex: 'none', alignItems: 'center', gap: 0.5, phone: { marginLeft: 'auto' } }),
   send: css.class({
     borderRadius: 'full',
     borderColor: 'transparent',
@@ -458,30 +682,32 @@ const steerStatusView = (steer: SteerStatus, h: HtmlBuilder<Message>): Html =>
     [steerWords[steer.state][steer.mode]],
   )
 
-const toolView = (row: ToolRow & { readonly key: string }, open: boolean, h: HtmlBuilder<Message>): Html => {
+const toolView = (row: ToolRow & { readonly key: string }, open: boolean, meta: Html | null, h: HtmlBuilder<Message>): Html => {
   const bodyId = `tool-${row.callId}`
+  const head = h.button(
+    [
+      h.Class(styles.toolHead),
+      h.DataAttribute('part', 'tool-head'),
+      h.AriaExpanded(open),
+      h.AriaControls(scopedId(bodyId)),
+      h.OnClick(Message.ToggledTool({ callId: row.callId })),
+    ],
+    [
+      h.span([h.Class(toolDots[row.status]), h.Title(statusWords[row.status])], [h.span([h.Class(srOnly)], [statusWords[row.status]])]),
+      h.span([h.Class(styles.toolName)], [Format.toolLabel(row.tool)]),
+      h.span([h.Class(classes(styles.toolArgs, truncate))], [Format.summarizeInput(row.input)]),
+      icon('chevron', h, '2xs'),
+    ],
+  )
   return h.keyed('div')(
     row.key,
     [h.Class(styles.tool), h.DataAttribute('part', 'tool'), h.DataAttribute('status', row.status)],
     [
-      h.button(
-        [
-          h.Class(styles.toolHead),
-          h.DataAttribute('part', 'tool-head'),
-          h.AriaExpanded(open),
-          h.AriaControls(bodyId),
-          h.OnClick(Message.ToggledTool({ callId: row.callId })),
-        ],
-        [
-          h.span([h.Class(toolDots[row.status]), h.Title(statusWords[row.status])], [h.span([h.Class(srOnly)], [statusWords[row.status]])]),
-          h.span([h.Class(styles.toolName)], [Format.toolLabel(row.tool)]),
-          h.span([h.Class(classes(styles.toolArgs, truncate))], [Format.summarizeInput(row.input)]),
-          icon('chevron', h, '2xs'),
-        ],
-      ),
+      // Plugin details beside the row's head (`timeline.tool.meta`), outside its button.
+      meta === null ? head : h.div([h.Class(styles.toolHeadRow)], [head, h.span([h.Class(styles.toolMeta)], [meta])]),
       open
         ? h.div(
-            [h.Id(bodyId), h.Class(styles.toolBody), h.DataAttribute('part', 'tool-body')],
+            [h.Id(scopedId(bodyId)), h.Class(styles.toolBody), h.DataAttribute('part', 'tool-body')],
             [
               h.pre([h.Class(styles.toolPre)], [Format.prettyJson(row.input)]),
               ...(row.result === undefined
@@ -489,58 +715,111 @@ const toolView = (row: ToolRow & { readonly key: string }, open: boolean, h: Htm
                 : [h.pre([h.Class(classes(styles.toolPre, row.result.isError && styles.toolError))], [Format.prettyJson(row.result.output)])]),
             ],
           )
-        : h.div([h.Id(bodyId), h.Hidden(true)], []),
+        : h.div([h.Id(scopedId(bodyId)), h.Hidden(true)], []),
     ],
   )
 }
 
-const itemView = (model: Model, item: Item, h: HtmlBuilder<Message>): Html => {
+/** "Share as draft" under a posted message, while the drafts plugin is on: quiet until the message is hovered or focused. */
+const shareView = (messageId: string, text: string, inputs: Inputs, h: HtmlBuilder<Message>): ReadonlyArray<Html> =>
+  inputs.shareDraft !== true || messageId === '' || text.trim() === ''
+    ? []
+    : [
+        h.button(
+          [
+            h.Type('button'),
+            h.Class(styles.share),
+            h.DataAttribute('part', 'share-draft'),
+            h.DataAttribute('message', messageId),
+            h.OnClick(Message.SharedAsDraft({ messageId, text })),
+          ],
+          ['Share as draft'],
+        ),
+      ]
+
+const itemView = (model: Model, item: Item, inputs: Inputs, h: HtmlBuilder<Message>): Html | null => {
   switch (item._tag) {
     case 'User':
       return h.keyed('div')(
         item.key,
-        [h.Class(styles.turnUser), h.DataAttribute('turn', 'user')],
+        [h.Class(classes(styles.turnUser, 'group')), h.DataAttribute('turn', 'user')],
         [
           ...(item.author === undefined ? [] : [h.p([h.Class(styles.author)], [item.author])]),
-          h.div([h.Class(styles.bubble)], [item.text]),
+          ...(item.files.length === 0 ? [] : [Attachments.files(item.files, model.thumbs, h)]),
+          ...(item.text === '' ? [] : [h.div([h.Class(styles.bubble)], [item.text])]),
           ...(item.steer === undefined ? [] : [steerStatusView(item.steer, h)]),
+          ...shareView(item.messageId, item.text, inputs, h),
         ],
       )
     case 'Prose':
       return h.keyed('div')(
         item.key,
-        [h.Class(styles.turnAgent), h.DataAttribute('turn', 'agent'), ...(item.live ? [h.Id('thread-streaming'), h.AriaBusy(true)] : [])],
+        [
+          h.Class(classes(styles.turnAgent, 'group')),
+          h.DataAttribute('turn', 'agent'),
+          ...(item.live ? [h.Id(scopedId('thread-streaming')), h.AriaBusy(true)] : []),
+        ],
         [
           ...(item.author === undefined ? [] : [h.p([h.Class(styles.author)], [item.author])]),
           h.div([h.Class(classes(prose, item.live && styles.liveCaret))], markdownView(item.text, h)),
+          ...(item.live ? [] : shareView(item.messageId, item.text, inputs, h)),
         ],
       )
-    case 'Tool':
-      return toolView(item, model.expanded.includes(item.callId), h)
+    case 'Tool': {
+      const card = inputs.toolCard?.(item) ?? null
+      const row = toolView(item, model.expanded.includes(item.callId), inputs.toolMeta?.(item) ?? null, h)
+      return card === null ? row : h.keyed('div')(`${item.key}:card`, [], [row, card])
+    }
     case 'Notice':
       return h.keyed('p')(item.key, [h.Class(styles.notice)], [item.text])
+    case 'TurnEnd': {
+      const footer = inputs.turnFooter?.({ runId: item.runId }) ?? null
+      return footer === null ? null : h.keyed('div')(item.key, [h.Class(styles.turnFooter), h.DataAttribute('part', 'turn-footer')], [footer])
+    }
   }
 }
 
-const timelineView = (model: Model, h: HtmlBuilder<Message>): Html =>
+const timelineView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html =>
   h.div(
-    [h.Id('messages'), h.Class(styles.timeline), h.Role('log'), h.AriaLabel('Conversation')],
-    itemsOf(model).map(item => itemView(model, item, h)),
+    [h.Id(scopedId('messages')), h.Class(styles.timeline), h.Role('log'), h.AriaLabel('Conversation')],
+    itemsOf(model).map(item => itemView(model, item, inputs, h)),
   )
 
-const SendStyle = Recipes.Button.style({ variant: 'icon', shape: 'square' })
-const StopStyle = Recipes.Button.style({ variant: 'icon', tone: 'neutral', shape: 'square' })
+const SendStyle = ButtonStyles.iconSquare
+const StopStyle = ButtonStyles.iconSquare
 
-const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
+const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html =>
   h.div(
     [],
     [
-      model.error === '' ? h.p([h.Id('thread-error')], []) : h.p([h.Id('thread-error'), h.Class(inlineError), h.Role('alert')], [model.error]),
+      model.error === ''
+        ? h.p([h.Id(scopedId('thread-error'))], [])
+        : h.p([h.Id(scopedId('thread-error')), h.Class(inlineError), h.Role('alert')], [model.error]),
+      Attachments.tray(model.pending, index => Message.RemovedFile({ index }), h),
       h.form(
-        [h.Id('composer'), h.Class(styles.composer), h.OnSubmit(Message.Submitted())],
         [
+          h.Id(scopedId('composer')),
+          h.DataAttribute('part', 'composer'),
+          h.Class(styles.composer),
+          h.OnSubmit(Message.Submitted({})),
+          h.AllowDrop(),
+          h.OnDropFiles(files => Message.GotFiles({ files })),
+        ],
+        [
+          Button.view(
+            {
+              label: 'Attach files',
+              icon: icon('attach', h, '2xs'),
+              style: StopStyle,
+              disabled: model.busy || model.pending.length >= maxPending,
+              onClick: Message.PickFiles(),
+              attributes: { button: [h.Id(scopedId('attach')), h.Class(classes(styles.interrupt, phoneTargets))] },
+            },
+            h,
+          ),
+          inputs.accessories?.() ?? null,
           h.textarea([
-            h.Id('message-draft'),
+            h.Id(scopedId('message-draft')),
             h.Class(styles.composerInput),
             h.AriaLabel('Message'),
             h.Placeholder(model.threadId === '' ? 'Start a new thread' : 'Reply'),
@@ -549,7 +828,7 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
             h.OnInput(value => Message.UpdatedDraft({ value })),
             h.OnKeyDownPreventDefault((key, modifiers) => {
               if (key !== 'Enter' || modifiers.shiftKey || modifiers.altKey) return Option.none()
-              return Option.some(model.busy && (modifiers.metaKey || modifiers.ctrlKey) ? Message.SubmittedNow() : Message.Submitted())
+              return Option.some(model.busy && (modifiers.metaKey || modifiers.ctrlKey) ? Message.SubmittedNow() : Message.Submitted({}))
             }),
           ]),
           h.div(
@@ -563,7 +842,7 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
                       style: StopStyle,
                       disabled: model.runId === '',
                       onClick: Message.Interrupt(),
-                      attributes: { button: [h.Id('interrupt'), h.Class(styles.interrupt)] },
+                      attributes: { button: [h.Id(scopedId('interrupt')), h.Class(styles.interrupt)] },
                     },
                     h,
                   ),
@@ -574,7 +853,7 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
                       style: StopStyle,
                       disabled: model.draft.trim() === '' || model.runId === '',
                       onClick: Message.SubmittedNow(),
-                      attributes: { button: [h.Id('steer-now'), h.Class(styles.interrupt)] },
+                      attributes: { button: [h.Id(scopedId('steer-now')), h.Class(styles.interrupt)] },
                     },
                     h,
                   ),
@@ -585,7 +864,7 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
                       type: 'submit',
                       style: SendStyle,
                       disabled: model.draft.trim() === '' || model.runId === '',
-                      attributes: { button: [h.Id('send'), h.Class(styles.send)] },
+                      attributes: { button: [h.Id(scopedId('send')), h.Class(styles.send)] },
                     },
                     h,
                   ),
@@ -597,8 +876,8 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
                       icon: icon('send', h),
                       type: 'submit',
                       style: SendStyle,
-                      disabled: model.draft.trim() === '',
-                      attributes: { button: [h.Id('send'), h.Class(styles.send)] },
+                      disabled: model.draft.trim() === '' && model.pending.length === 0,
+                      attributes: { button: [h.Id(scopedId('send')), h.Class(styles.send)] },
                     },
                     h,
                   ),
@@ -612,9 +891,21 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
 interface Inputs {
   /** The shell draws the timeline in its scroll column and the composer under it, from one placement. */
   readonly part: 'timeline' | 'composer'
+  /** Plugin cards under a tool row (`timeline.card:<tool>`), drawn by the shell; `null` when nothing is contributed. */
+  readonly toolCard?: (row: { readonly tool: string; readonly callId: string }) => Html
+  /** Plugin details beside a tool row's head (`timeline.tool.meta`); `null` when nothing is contributed. */
+  readonly toolMeta?: (row: { readonly tool: string; readonly callId: string }) => Html | null
+  /** Plugin lines after a finished agent turn (`timeline.turn.footer`); `null` when nothing is contributed. */
+  readonly turnFooter?: (turn: { readonly runId: string }) => Html | null
+  /** Plugin controls beside Attach (`thread.composer.accessories`). */
+  readonly accessories?: () => Html | null
+  /** The drafts plugin is on: each posted message offers "Share as draft". */
+  readonly shareDraft?: boolean
 }
 
-const view = defineView<Model, Message, Inputs>((model, inputs, h) => (inputs.part === 'timeline' ? timelineView(model, h) : composerView(model, h)))
+const view = defineView<Model, Message, Inputs>((model, inputs, h) =>
+  inputs.part === 'timeline' ? timelineView(model, inputs, h) : composerView(model, inputs, h),
+)
 
 const emptyModel: Model = {
   threadId: '',
@@ -632,6 +923,8 @@ const emptyModel: Model = {
   agent: { id: '', model: '' },
   defaultAgent: { id: '', model: '' },
   steers: {},
+  pending: [],
+  thumbs: {},
 }
 
 /** The thread view as a UI contribution: `messages.watch` (resumed by the transport) plus live `agent.events`. */
@@ -657,5 +950,5 @@ export const openThread = (current: Model, threadId: string, title: string, choi
   title,
 })
 
-export { StartedRun, ThreadCreated }
+export { Message as ThreadViewMessage, StartedRun, ThreadCreated }
 export type ThreadViewModel = Model

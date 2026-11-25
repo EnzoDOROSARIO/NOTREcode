@@ -1,0 +1,136 @@
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import { Console, Effect } from 'effect'
+import { type BuiltChunk, buildWeb } from './build.ts'
+
+/**
+ * Gzip budgets for what a phone downloads before the page runs (README, "Bundle budgets"). Measured 2026-11-24: entry
+ * 54 471 B, initial 236 528 B. The headroom is for ordinary growth; a view that needs more is a lazy Bundle
+ * (`Bundle.lazy`, like the settings panels), not a raised number.
+ *
+ * Raised 65 000 → 70 000 on 2026-11-25 (AGENTS.md "Performance: measure first"): the layout shell's eager part
+ * (Model, Message, registry, store, `while` view; 4 374 B gz measured by packages/docklayout/test/bundle-budget.test.ts)
+ * has to be in the page to draw the first panel. Tried first: the review card body went lazy (66 859 → 64 442 B gz) and
+ * the default layout is spelled out so the layout operations stay in the layout's lazy body (71 627 → 68 590 B gz).
+ *
+ * Initial raised 260 000 → 330 000 on 2026-11-25 (h-design-2), measured with `node apps/web/src/bundle-size.ts` on an
+ * M-series Mac: entry 63 772, initial 326 582 B gz (vendor 241 509: Effect 859 kB and Foldkit with its mixins 590 kB
+ * rendered; the app's own code 224 kB; plugin contract modules ~150 kB, which the eager settings declarations and the
+ * thread panel's Models need). The 2026-11-24 figure predates the layout shell, live thread panels, backlog, traces,
+ * budgets, goals, branches, context, review and wake views, which all draw or subscribe at boot. Tried first, measured:
+ * no `vendor` group (Rolldown splits on its own) 337 495 B gz, worse compression; the Foldkit theme computed at build
+ * time 324 328 B gz (−2 kB for +100 kB of CSS, reverted); the transport's contract fingerprint lazy plus Effect's JSON
+ * Schema out of `vendor` 326 291 B gz (`Schema.js` itself carries the generator).
+ *
+ * Lowered 330 000 → 320 000 initial and 70 000 → 66 000 entry on 2026-11-25 (h-design-3, plans/17 WB7), measured with
+ * `node apps/web/src/bundle-size.ts` on the same M-series Mac. The cuts, each loaded on first open instead of at boot:
+ * the palette's form, call and render code with `tools.list`'s contract (`views/palette-tools-body.ts`: `@maocode/mcp`
+ * render and schema-fields), and the plugin-manager, config and backlog contracts (Settings and the board read their
+ * data when they open; their Models hold the decoded values through `views/contract-value.ts`; onboarding loads the
+ * plugin-manager contract with its first status read). Before 327 507 initial / 64 593 entry; after the cuts
+ * 311 142 / 59 381. Then, the same day, other work landed in the page: the dock layout with the Threads sidebar, the
+ * theme switch, the WebMCP hub (+259 B gz) and the draft panel's registration (Yjs itself is lazy, `draft-sync.ts`
+ * 24 kB gz, kept out of `vendor` in `vite-config.ts`): 316 928 initial / 64 575 entry. The budgets are that plus about
+ * 1 %; the next view that needs more is a lazy Bundle or a body loaded on first open, not a raised number.
+ */
+/*
+ * Lowered 66 000 → 65 000 entry on 2026-11-25 (h-webmcp-3, plans/14 X-9), `node apps/web/src/bundle-size.ts`, same Mac:
+ * the palette's rows and WebMCP's page actions became one list (`shell-actions.ts`, a chunk fetched after boot, 4.7 kB
+ * gz shared), the review and composer page actions joined it, and the onboarding checklist's update and view went lazy
+ * (`views/onboarding-body.ts`, 2.7 kB gz, fetched with the first status read). Before 65 978 entry / 318 422 initial;
+ * after 64 101 / 316 545.
+ */
+export const webBudgets = { entryGzipBytes: 65_000, initialGzipBytes: 320_000 } as const
+
+/** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
+export const gzipBytes = (text: string) =>
+  Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
+    Effect.map(buffer => buffer.byteLength),
+  )
+
+export interface ChunkSize {
+  readonly fileName: string
+  readonly bytes: number
+  readonly gzipBytes: number
+  readonly isEntry: boolean
+  readonly isDynamicEntry: boolean
+  /** Loaded with the page: the entry or a chunk it imports statically. */
+  readonly initial: boolean
+  readonly modules: BuiltChunk['modules']
+}
+
+/** The entry chunks and everything they import statically: what the browser fetches before the first render. */
+const initialChunks = (chunks: ReadonlyArray<BuiltChunk>): ReadonlySet<string> => {
+  const byName = new Map(chunks.map(chunk => [chunk.fileName, chunk]))
+  const seen = new Set<string>()
+  const visit = (name: string): void => {
+    if (seen.has(name)) return
+    seen.add(name)
+    for (const imported of byName.get(name)?.imports ?? []) visit(imported)
+  }
+  for (const chunk of chunks) if (chunk.isEntry) visit(chunk.fileName)
+  return seen
+}
+
+/** Builds the web UI in memory and sizes every chunk, raw and gzipped. */
+export const measureWeb = Effect.fn('web bundle measure')(function* () {
+  const files = yield* buildWeb({ write: false })
+  const built = files.filter((file): file is BuiltChunk => file.kind === 'chunk')
+  const initial = initialChunks(built)
+  const chunks = yield* Effect.forEach(built, chunk =>
+    gzipBytes(chunk.text).pipe(
+      Effect.map((gzip): ChunkSize => ({
+        fileName: chunk.fileName,
+        bytes: chunk.text.length,
+        gzipBytes: gzip,
+        isEntry: chunk.isEntry,
+        isDynamicEntry: chunk.isDynamicEntry,
+        initial: initial.has(chunk.fileName),
+        modules: chunk.modules,
+      })),
+    ),
+  )
+  const sum = (selected: ReadonlyArray<ChunkSize>) => selected.reduce((total, chunk) => total + chunk.gzipBytes, 0)
+  return {
+    chunks,
+    entryGzipBytes: sum(chunks.filter(chunk => chunk.isEntry)),
+    initialGzipBytes: sum(chunks.filter(chunk => chunk.initial)),
+    totalGzipBytes: sum(chunks),
+  }
+})
+
+const packageOf = (id: string) =>
+  /node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?((?:@[^/]+\/)?[^/]+)/u.exec(id)?.[1] ?? /(?:apps|packages|plugins)\/[^/]+/u.exec(id)?.[0] ?? id
+
+const report = (measured: Effect.Success<ReturnType<typeof measureWeb>>) => {
+  const kind = (chunk: ChunkSize) => (chunk.isEntry ? 'entry' : chunk.initial ? 'initial' : chunk.isDynamicEntry ? 'lazy' : 'shared')
+  const rows = measured.chunks
+    .toSorted((left, right) => right.gzipBytes - left.gzipBytes)
+    .map(chunk => `${kind(chunk).padEnd(8)}${String(chunk.bytes).padStart(9)} B ${String(chunk.gzipBytes).padStart(8)} B gz  ${chunk.fileName}`)
+  const byPackage = new Map<string, number>()
+  const modules = measured.chunks.flatMap(chunk => chunk.modules.map(module => ({ ...module, initial: chunk.initial })))
+  for (const module of modules.filter(entry => entry.initial))
+    byPackage.set(packageOf(module.id), (byPackage.get(packageOf(module.id)) ?? 0) + module.renderedBytes)
+  const largest = modules.toSorted((left, right) => right.renderedBytes - left.renderedBytes).slice(0, 25)
+  return [
+    ...rows,
+    `entry ${measured.entryGzipBytes} B gz (budget ${webBudgets.entryGzipBytes}) · initial ${measured.initialGzipBytes} B gz (budget ${webBudgets.initialGzipBytes}) · all ${measured.totalGzipBytes} B gz`,
+    '',
+    'Initial chunks by package (rendered bytes, before minification):',
+    ...[...byPackage]
+      .toSorted((left, right) => right[1] - left[1])
+      .slice(0, 20)
+      .map(([name, bytes]) => `${String(bytes).padStart(9)}  ${name}`),
+    '',
+    'Largest modules (rendered bytes, before minification):',
+    ...largest.map(
+      module =>
+        `${String(module.renderedBytes).padStart(9)}  ${module.initial ? 'initial' : 'lazy   '}  ${module.id.replace(/^.*node_modules\//u, '').replace(/^.*?\/(apps|packages|plugins)\//u, '$1/')}`,
+    ),
+  ].join('\n')
+}
+
+if (import.meta.main)
+  measureWeb().pipe(
+    Effect.flatMap(measured => Console.log(report(measured))),
+    NodeRuntime.runMain,
+  )

@@ -1,0 +1,21 @@
+{
+  "name": "@maocode/design",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./css": "./src/css.ts",
+    "./preset": "./src/preset.ts"
+  },
+  "dependencies": {
+    "yumcss": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "effect": "catalog:"
+  }
+}

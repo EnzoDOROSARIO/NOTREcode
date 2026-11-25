@@ -1,0 +1,797 @@
+import type { AgentEvent } from '@maocode/agent-loop/contracts'
+import type { ToolDescriptor } from '@maocode/mcp/contracts'
+import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'
+import type { Message, Thread, ThreadsEvent } from '@maocode/threads/contracts'
+import type { InputEvent, KeyPress } from '../input/keys.ts'
+import { editField, insert } from './field.ts'
+import { Layout } from './layout.ts'
+import { Lists, type PaletteAction, type PickerAction } from './lists.ts'
+import {
+  type Command,
+  emptyField,
+  type Feature,
+  type Field,
+  type Focus,
+  type Model,
+  type Msg,
+  type Overlay,
+  type SteerMode,
+  type Target,
+  TuiModel,
+} from './model.ts'
+import { Slash, type SlashRow } from './slash.ts'
+import { emptyLive, timelineItems } from './timeline.ts'
+
+export interface Next {
+  readonly model: Model
+  readonly commands: ReadonlyArray<Command>
+}
+
+const stay = (model: Model): Next => ({ model, commands: [] })
+const run = (model: Model, ...commands: ReadonlyArray<Command>): Next => ({ model, commands })
+
+const itemsOf = (model: Model) =>
+  timelineItems({
+    messages: model.messages,
+    live: model.live,
+    toolStatus: model.toolStatus,
+    me: model.me,
+    busy: model.run !== null,
+    steers: model.steers,
+  })
+
+const applyThreads = (threads: ReadonlyArray<Thread>, event: ThreadsEvent): ReadonlyArray<Thread> => {
+  switch (event._tag) {
+    case 'Snapshot':
+      return event.threads
+    case 'Upserted':
+      return [event.thread, ...threads.filter(thread => thread.id !== event.thread.id)].sort((left, right) => right.updatedAt - left.updatedAt)
+    case 'Removed':
+      return threads.filter(thread => thread.id !== event.thread)
+  }
+}
+
+const upsertMessage = (messages: ReadonlyArray<Message>, message: Message): ReadonlyArray<Message> =>
+  messages.some(existing => existing.id === message.id)
+    ? messages.map(existing => (existing.id === message.id ? message : existing))
+    : [...messages, message].sort((left, right) => left.seq - right.seq)
+
+const applyAgentEvent = (model: Model, event: AgentEvent): Model => {
+  const live = model.live.runId === event.runId ? model.live : { ...emptyLive, runId: event.runId }
+  switch (event._tag) {
+    case 'StepStarted':
+      return {
+        ...model,
+        live: { ...emptyLive, runId: event.runId, step: event.step },
+        run: model.run !== null && model.run.runId === event.runId ? { ...model.run, step: event.step } : model.run,
+      }
+    case 'TextDelta':
+      return { ...model, live: { ...live, step: event.step, text: live.text + event.delta } }
+    case 'ToolCalled':
+      return {
+        ...model,
+        live: { ...live, calls: [...live.calls, { callId: event.callId, operationId: event.operationId, input: event.input }] },
+        toolStatus: { ...model.toolStatus, [event.callId]: 'running' },
+      }
+    case 'ToolFinished':
+      return { ...model, toolStatus: { ...model.toolStatus, [event.callId]: event.isError ? 'failed' : 'done' } }
+    case 'ApprovalNeeded':
+      return { ...model, toolStatus: { ...model.toolStatus, [event.callId]: 'approval' } }
+    case 'SteerDelivery':
+      return { ...model, steers: { ...model.steers, [event.messageId]: { state: event.state, mode: event.mode } } }
+    case 'TurnFinished':
+      return { ...model, live: emptyLive }
+    case 'StepFinished':
+    case 'ReasoningDelta':
+    case 'Compacted':
+      return model
+  }
+}
+
+/** Opens a thread: its messages, events and run arrive through the subscriptions and `FindRun`. */
+const openThread = (model: Model, id: string | null): Next => {
+  const base: Model = {
+    ...model,
+    selected: id,
+    messages: [],
+    live: emptyLive,
+    toolStatus: {},
+    steers: {},
+    run: null,
+    lastRun: null,
+    pending: null,
+    review: null,
+    timeline: { scroll: 0, selected: null, follow: false, expanded: [] },
+    overlay: { _tag: 'None' },
+    focus: 'composer',
+    budget: null,
+    goal: null,
+    context: null,
+  }
+  if (id === null) return run(base, { _tag: 'LoadBudget', thread: null })
+  const index = Lists.sidebarThreads(base).findIndex(thread => thread.id === id)
+  return run(
+    { ...base, sidebar: { ...base.sidebar, index: index === -1 ? base.sidebar.index : index } },
+    { _tag: 'FindRun', thread: id },
+    { _tag: 'LoadBudget', thread: id },
+    ...(model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread: id } as const]),
+    ...(model.unavailable.includes('goals') ? [] : [{ _tag: 'LoadGoal', thread: id } as const]),
+    ...(model.unavailable.includes('reviews') ? [] : [{ _tag: 'LoadReview', thread: id } as const]),
+  )
+}
+
+const titleOf = (text: string) => {
+  const line = text.trim().split('\n')[0] ?? ''
+  return line.length > 60 ? `${line.slice(0, 59)}…` : line
+}
+
+/** Enter in the composer: a new thread, a new turn on an idle thread, or a steer of the running one. */
+const submit = (model: Model, mode: SteerMode): Next => {
+  const typed = model.composer.text.trim()
+  if (typed === '' || model.connection !== 'ready') return stay(model)
+  const command = Slash.parse(model, typed)
+  if (command === 'unknown')
+    return stay({ ...model, notice: `unknown command ${typed.split(/\s/u)[0] ?? ''}: type / for the list, or // to send a message starting with /` })
+  if (command !== 'not-a-command') return runSlash({ ...model, composer: emptyField }, command.row, command.argument)
+  const text = typed.startsWith('//') ? typed.slice(1) : typed
+  const cleared: Model = { ...model, composer: emptyField, timeline: { ...model.timeline, scroll: 0, follow: false } }
+  if (model.selected === null) return run({ ...cleared, notice: 'creating thread' }, { _tag: 'CreateThread', title: titleOf(text), text })
+  if (model.run !== null && model.run.state !== 'waitingApproval')
+    return run(
+      { ...cleared, notice: mode === 'now' ? 'steering now' : 'steer queued for the next step' },
+      { _tag: 'Steer', runId: model.run.runId, text, mode },
+    )
+  return run(
+    { ...cleared, lastRun: null, notice: '' },
+    { _tag: 'SendAndRun', thread: model.selected, text, agent: model.choice.agent, model: model.choice.model },
+  )
+}
+
+const focusOrder = (model: Model): ReadonlyArray<Focus> => {
+  const order: Array<Focus> = []
+  if (Layout.of(model).sidebar !== null) order.push('sidebar')
+  order.push('timeline')
+  if (model.pending !== null || model.review !== null) order.push('card')
+  order.push('composer')
+  return order
+}
+
+const cycleFocus = (model: Model, delta: number): Model => {
+  const order = focusOrder(model)
+  const index = order.indexOf(model.focus)
+  return { ...model, focus: order[(index + delta + order.length) % order.length] ?? 'composer' }
+}
+
+const approve = (model: Model): Next =>
+  model.pending === null
+    ? stay(model)
+    : run({ ...model, pending: null, focus: 'composer', notice: 'approved' }, { _tag: 'Approve', runId: model.pending.runId, key: model.pending.key })
+
+const reject = (model: Model): Next =>
+  model.pending === null
+    ? stay(model)
+    : run({ ...model, pending: null, focus: 'composer', notice: 'rejected' }, { _tag: 'Reject', runId: model.pending.runId, key: model.pending.key })
+
+const interrupt = (model: Model): Next =>
+  model.run === null ? stay(model) : run({ ...model, notice: 'interrupting' }, { _tag: 'Interrupt', runId: model.run.runId })
+
+const openPalette = (model: Model): Next => {
+  const next: Model = { ...model, overlay: { _tag: 'Palette', query: emptyField, index: 0 } }
+  return model.tools === null && !model.unavailable.includes('tools') ? run(next, { _tag: 'LoadTools' }) : stay(next)
+}
+
+const openPicker = (model: Model): Next => {
+  const commands: Array<Command> = []
+  if (model.agents.length === 0 && !model.unavailable.includes('agents')) commands.push({ _tag: 'LoadAgents' })
+  if (model.models.length === 0 && !model.unavailable.includes('models')) commands.push({ _tag: 'LoadModels' })
+  return run({ ...model, overlay: { _tag: 'Picker', query: emptyField, index: 0 } }, ...commands)
+}
+
+const startSearch = (model: Model): Model => ({
+  ...model,
+  focus: 'sidebar',
+  showSidebar: Layout.of(model).sidebar === null ? true : model.showSidebar,
+  sidebar: { ...model.sidebar, searching: true, index: 0 },
+  overlay: { _tag: 'None' },
+})
+
+const runPalette = (model: Model, action: PaletteAction): Next => {
+  const closed: Model = { ...model, overlay: { _tag: 'None' } }
+  switch (action._tag) {
+    case 'NewThread':
+      return openThread(closed, null)
+    case 'Picker':
+      return openPicker(closed)
+    case 'ToggleSidebar':
+      return stay({ ...closed, showSidebar: Layout.of(closed).sidebar === null })
+    case 'Search':
+      return stay(startSearch(closed))
+    case 'Inbox':
+      return run({ ...closed, overlay: { _tag: 'Inbox', index: 0 } }, { _tag: 'LoadInboxItems' })
+    case 'Approve':
+      return approve(closed)
+    case 'Reject':
+      return reject(closed)
+    case 'Interrupt':
+      return interrupt(closed)
+    case 'SteerNow':
+      return submit(closed, 'now')
+    case 'Branches':
+      return run(closed, { _tag: 'Invoke', operation: action.tool.operation, input: JSON.stringify({ threadId: action.thread }), render: action.tool.render })
+    case 'Help':
+      return stay({ ...closed, overlay: { _tag: 'Help' } })
+    case 'Quit':
+      return stay({ ...closed, quit: true })
+    case 'OpenThread':
+      return openThread(closed, action.id)
+    case 'Operation':
+      return stay({
+        ...closed,
+        overlay: { _tag: 'OpForm', tool: action.tool, input: inputSkeleton(action.tool, closed.selected), confirming: false, error: '' },
+      })
+  }
+}
+
+/**
+ * An operation chosen from the slash list: it runs at once when the open thread is all it needs (`/tree`, `/context`,
+ * `/status`) and it is not destructive; otherwise its input form opens prefilled, as from the palette.
+ */
+const openOperation = (model: Model, tool: ToolDescriptor): Next => {
+  const input = inputSkeleton(tool, model.selected)
+  const missing = fieldsOf(tool.inputSchema).some(field => field.required && field.key.length === 1 && field.key[0] !== 'threadId')
+  if (missing || tool.destructive) return stay({ ...model, overlay: { _tag: 'OpForm', tool, input, confirming: false, error: '' } })
+  return run({ ...model, notice: `running ${tool.operation}` }, { _tag: 'Invoke', operation: tool.operation, input: input.text, render: tool.render })
+}
+
+const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
+  const action = row.action
+  if (action._tag === 'Operation') return openOperation(model, action.tool)
+  switch (action.name) {
+    case 'new':
+      return openThread(model, null)
+    case 'threads':
+      return stay({ ...model, focus: 'sidebar', showSidebar: Layout.of(model).sidebar === null ? true : model.showSidebar })
+    case 'search': {
+      const searching = startSearch(model)
+      if (argument === '') return stay(searching)
+      const next: Model = { ...searching, sidebar: { ...searching.sidebar, query: { text: argument, caret: argument.length } } }
+      return argument.length >= 2 && !model.unavailable.includes('search') ? run(next, { _tag: 'SearchThreads', query: argument }) : stay(next)
+    }
+    case 'model':
+    case 'agent': {
+      if (argument === '') {
+        const opened = openPicker(model)
+        const query = `${action.name} `
+        return run({ ...opened.model, overlay: { _tag: 'Picker', query: { text: query, caret: query.length }, index: 0 } }, ...opened.commands)
+      }
+      return stay({ ...model, choice: { ...model.choice, [action.name]: argument }, notice: `${action.name} ${argument} for the next turns` })
+    }
+    case 'approve':
+      return approve(model)
+    case 'reject':
+      return reject(model)
+    case 'interrupt':
+      return interrupt(model)
+    case 'steer':
+    case 'now':
+      return submit({ ...model, composer: { text: argument, caret: argument.length } }, action.name === 'now' ? 'now' : 'next-step')
+    case 'inbox':
+      return run({ ...model, overlay: { _tag: 'Inbox', index: 0 } }, { _tag: 'LoadInboxItems' })
+    case 'palette':
+      return openPalette(model)
+    case 'help':
+      return stay({ ...model, overlay: { _tag: 'Help' } })
+    case 'exit':
+    case 'quit':
+      return stay({ ...model, quit: true })
+  }
+}
+
+/** Enter (or a click) on a slash row: a command that needs its argument completes `/name ` instead of running. */
+const pickSlash = (model: Model, row: SlashRow): Next => {
+  if (row.argument === 'required') {
+    const text = `/${row.name} `
+    return stay({ ...model, composer: { text, caret: text.length } })
+  }
+  return runSlash({ ...model, composer: emptyField }, row, '')
+}
+
+/** Keys while the slash list shows: arrows and tab move, enter picks, esc dismisses (the text stays). Others edit. */
+const updateSlash = (model: Model, key: KeyPress): Next | undefined => {
+  if (key.id === 'escape') return stay({ ...model, slash: { ...model.slash, dismissed: true } })
+  const rows = Slash.rows(model)
+  const delta = key.id === 'up' || key.id === 'shift+tab' ? -1 : key.id === 'down' || key.id === 'tab' ? 1 : 0
+  if (delta !== 0) return stay({ ...model, slash: { ...model.slash, index: moveIndex(model.slash.index, delta, rows.length) } })
+  if (key.id === 'return') {
+    const row = rows[model.slash.index]
+    return row === undefined ? undefined : pickSlash(model, row)
+  }
+  return undefined
+}
+
+/** The composer after an edit: the slash list starts over, and the operations load when a `/` starts it. */
+const editComposer = (model: Model, composer: Field): Next => {
+  const next: Model = { ...model, composer, slash: { index: 0, dismissed: model.slash.dismissed && composer.text.startsWith('/') } }
+  const entering = Slash.queryOf(model.composer.text) === null && Slash.queryOf(composer.text) !== null
+  return entering && model.tools === null && !model.unavailable.includes('tools') ? run(next, { _tag: 'LoadTools' }) : stay(next)
+}
+
+/**
+ * The operation's input as JSON to edit, prefilled from its schema with the fields the CLI flags and the web form come
+ * from (`@maocode/mcp/schema-fields`): each required field with an empty value of its type, the destructive opt-in set.
+ */
+const inputSkeleton = (tool: ToolDescriptor, thread: string | null) => {
+  const empty = (field: FieldSpec): unknown =>
+    field.confirm
+      ? true
+      : field.repeated
+        ? []
+        : field.type === 'integer' || field.type === 'number'
+          ? 0
+          : field.type === 'boolean'
+            ? false
+            : field.type === 'json'
+              ? {}
+              : ''
+  const skeleton = fieldsOf(tool.inputSchema)
+    .filter(field => field.required && field.key.length === 1)
+    .reduce<Record<string, unknown>>(
+      (input, field) => ({ ...input, [field.key[0] ?? '']: field.key[0] === 'threadId' && thread !== null ? thread : empty(field) }),
+      {},
+    )
+  const text = JSON.stringify(skeleton)
+  return { text, caret: text === '{}' ? 1 : Math.max(1, text.indexOf('""') + 1 || text.length - 1) }
+}
+
+const runPicker = (model: Model, action: PickerAction): Next => {
+  const closed: Model = { ...model, overlay: { _tag: 'None' } }
+  switch (action._tag) {
+    case 'Agent':
+      return stay({ ...closed, choice: { ...closed.choice, agent: action.id }, notice: `agent ${action.id} for the next turns` })
+    case 'Model':
+      return stay({ ...closed, choice: { ...closed.choice, model: action.id }, notice: `model ${action.id} for the next turns` })
+    case 'Defaults':
+      return stay({ ...closed, choice: { agent: null, model: null }, notice: 'default agent and model' })
+  }
+}
+
+/** Arrow keys in a list overlay, wrapping. */
+const moveIndex = (index: number, delta: number, length: number) => (length === 0 ? 0 : (index + delta + length) % length)
+
+const listKey = (key: KeyPress) => (key.id === 'up' || key.id === 'ctrl+p' ? -1 : key.id === 'down' || key.id === 'ctrl+n' || key.id === 'tab' ? 1 : 0)
+
+const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>, key: KeyPress): Next => {
+  if (key.id === 'escape') return stay({ ...model, overlay: { _tag: 'None' } })
+  switch (overlay._tag) {
+    case 'Help':
+      return stay({ ...model, overlay: { _tag: 'None' } })
+    case 'Palette': {
+      const rows = Lists.palette(model, overlay.query.text)
+      const delta = listKey(key)
+      if (delta !== 0) return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, delta, rows.length) } })
+      if (key.id === 'return') {
+        const row = rows[overlay.index]
+        return row === undefined ? stay(model) : runPalette(model, row.action)
+      }
+      const query = editField(overlay.query, key, { multiline: false })
+      return query === undefined ? stay(model) : stay({ ...model, overlay: { ...overlay, query, index: 0 } })
+    }
+    case 'Picker': {
+      const rows = Lists.picker(model, overlay.query.text)
+      const delta = listKey(key)
+      if (delta !== 0) return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, delta, rows.length) } })
+      if (key.id === 'return') {
+        const row = rows[overlay.index]
+        return row === undefined ? stay(model) : runPicker(model, row.action)
+      }
+      const query = editField(overlay.query, key, { multiline: false })
+      return query === undefined ? stay(model) : stay({ ...model, overlay: { ...overlay, query, index: 0 } })
+    }
+    case 'Inbox': {
+      const delta = listKey(key)
+      if (delta !== 0) return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, delta, model.inboxItems.length) } })
+      if (key.id === 'return') {
+        const item = model.inboxItems[overlay.index]
+        if (item === undefined) return stay(model)
+        const opened = item.thread === null ? stay({ ...model, overlay: { _tag: 'None' } }) : openThread(model, item.thread)
+        return run(opened.model, ...opened.commands, { _tag: 'MarkRead', id: item.id })
+      }
+      return stay(model)
+    }
+    case 'OpForm': {
+      if (key.id === 'return') {
+        if (overlay.tool.destructive && !overlay.confirming) return stay({ ...model, overlay: { ...overlay, confirming: true } })
+        return run(
+          { ...model, notice: `running ${overlay.tool.operation}` },
+          { _tag: 'Invoke', operation: overlay.tool.operation, input: overlay.input.text, render: overlay.tool.render },
+        )
+      }
+      const input = editField(overlay.input, key, { multiline: false })
+      return input === undefined ? stay(model) : stay({ ...model, overlay: { ...overlay, input, confirming: false, error: '' } })
+    }
+    case 'OpResult': {
+      if (key.id === 'up' || key.id === 'k') return stay({ ...model, overlay: { ...overlay, scroll: Math.max(0, overlay.scroll - 1) } })
+      if (key.id === 'down' || key.id === 'j') return stay({ ...model, overlay: { ...overlay, scroll: overlay.scroll + 1 } })
+      if (key.id === 'pageup') return stay({ ...model, overlay: { ...overlay, scroll: Math.max(0, overlay.scroll - 10) } })
+      if (key.id === 'pagedown') return stay({ ...model, overlay: { ...overlay, scroll: overlay.scroll + 10 } })
+      return stay({ ...model, overlay: { _tag: 'None' } })
+    }
+  }
+}
+
+const scrollBy = (model: Model, delta: number): Model => ({
+  ...model,
+  timeline: { ...model.timeline, follow: false, scroll: Math.max(0, model.timeline.scroll + delta) },
+})
+
+const updateSidebar = (model: Model, key: KeyPress): Next => {
+  const threads = Lists.sidebarThreads(model)
+  const sidebar = model.sidebar
+  if (key.id === 'up' || key.id === 'down' || (!sidebar.searching && key.id === 'char' && (key.text === 'k' || key.text === 'j'))) {
+    const delta = key.id === 'up' || key.text === 'k' ? -1 : 1
+    return stay({ ...model, sidebar: { ...sidebar, index: Math.min(Math.max(0, sidebar.index + delta), Math.max(0, threads.length - 1)) } })
+  }
+  if (key.id === 'return') {
+    const thread = threads[sidebar.index]
+    return thread === undefined ? stay(model) : openThread({ ...model, sidebar: { ...sidebar, searching: false, query: emptyField, hits: [] } }, thread.id)
+  }
+  if (sidebar.searching) {
+    if (key.id === 'escape') return stay({ ...model, sidebar: { ...sidebar, searching: false, query: emptyField, hits: [], index: 0 } })
+    const query = editField(sidebar.query, key, { multiline: false })
+    if (query === undefined) return stay(model)
+    const next: Model = { ...model, sidebar: { ...sidebar, query, index: 0 } }
+    return query.text.trim().length >= 2 && !model.unavailable.includes('search') ? run(next, { _tag: 'SearchThreads', query: query.text.trim() }) : stay(next)
+  }
+  if (key.id === 'char' && key.text === '/') return stay(startSearch(model))
+  if (key.id === 'escape') return stay({ ...model, focus: 'composer' })
+  return stay(model)
+}
+
+const updateTimeline = (model: Model, key: KeyPress): Next => {
+  const items = itemsOf(model)
+  const timeline = model.timeline
+  const last = items.length - 1
+  const current = timeline.selected ?? last + 1
+  const select = (index: number) => stay({ ...model, timeline: { ...timeline, selected: Math.min(Math.max(0, index), Math.max(0, last)), follow: true } })
+  if (key.id === 'up' || (key.id === 'char' && key.text === 'k')) return select(current - 1)
+  if (key.id === 'down' || (key.id === 'char' && key.text === 'j')) return select(current + 1)
+  if (key.id === 'home' || (key.id === 'char' && key.text === 'g')) return select(0)
+  if (key.id === 'end' || (key.id === 'char' && key.text === 'G'))
+    return stay({ ...model, timeline: { ...timeline, selected: null, scroll: 0, follow: false } })
+  if (key.id === 'return' || (key.id === 'char' && key.text === ' ')) {
+    const item = timeline.selected === null ? undefined : items[timeline.selected]
+    if (item === undefined || item._tag !== 'Tool') return stay(model)
+    const expanded = timeline.expanded.includes(item.callId) ? timeline.expanded.filter(id => id !== item.callId) : [...timeline.expanded, item.callId]
+    return stay({ ...model, timeline: { ...timeline, expanded } })
+  }
+  if (key.id === 'escape') return stay({ ...model, focus: 'composer', timeline: { ...timeline, selected: null } })
+  return stay(model)
+}
+
+const updateCard = (model: Model, key: KeyPress): Next => {
+  const letter = key.id === 'char' ? key.text : ''
+  if (model.pending !== null) {
+    if (letter === 'a' || letter === 'y') return approve(model)
+    if (letter === 'r' || letter === 'n') return reject(model)
+  } else if (model.review !== null) {
+    const reviewId = model.review.id
+    const decide = (decision: 'accept' | 'changes' | 'reject', notice: string) =>
+      run({ ...model, review: null, focus: 'composer', notice }, { _tag: 'DecideReview', reviewId, decision })
+    if (letter === 'a') return decide('accept', 'review accepted')
+    if (letter === 'c') return decide('changes', 'changes requested')
+    if (letter === 'x') return decide('reject', 'review rejected')
+  }
+  if (key.id === 'escape') return stay({ ...model, focus: 'composer' })
+  return stay(model)
+}
+
+const updateComposer = (model: Model, key: KeyPress): Next => {
+  if (key.id === 'return') return submit(model, 'next-step')
+  if (key.id === 'meta+return' || key.id === 'ctrl+s') return submit(model, 'now')
+  // Esc with nothing open never touches the draft.
+  if (key.id === 'escape') return stay(model)
+  const composer = editField(model.composer, key, { multiline: true })
+  return composer === undefined ? stay(model) : editComposer(model, composer)
+}
+
+const globalKey = (model: Model, key: KeyPress): Next | undefined => {
+  switch (key.id) {
+    case 'ctrl+q':
+      return stay({ ...model, quit: true })
+    case 'ctrl+c':
+      if (model.run !== null) return interrupt(model)
+      if (model.composer.text !== '') return stay({ ...model, composer: emptyField })
+      return stay({ ...model, quit: true })
+    case 'ctrl+d':
+      return model.composer.text === '' ? stay({ ...model, quit: true }) : undefined
+    case 'ctrl+k':
+    case 'ctrl+p':
+      return openPalette(model)
+    case 'ctrl+o':
+      return openPicker(model)
+    case 'ctrl+n':
+      return openThread(model, null)
+    case 'ctrl+b':
+      return stay({ ...model, showSidebar: Layout.of(model).sidebar === null, focus: model.focus === 'sidebar' ? 'composer' : model.focus })
+    case 'ctrl+f':
+      return stay(startSearch(model))
+    case 'ctrl+t':
+      return model.unavailable.includes('inbox') ? undefined : run({ ...model, overlay: { _tag: 'Inbox', index: 0 } }, { _tag: 'LoadInboxItems' })
+    case 'f1':
+      return stay({ ...model, overlay: { _tag: 'Help' } })
+    case 'tab':
+      return stay(cycleFocus(model, 1))
+    case 'shift+tab':
+      return stay(cycleFocus(model, -1))
+    case 'pageup':
+      return stay(scrollBy(model, Math.max(1, Layout.of(model).timeline.height - 3)))
+    case 'pagedown':
+      return stay(scrollBy(model, -Math.max(1, Layout.of(model).timeline.height - 3)))
+    default:
+      return undefined
+  }
+}
+
+const updateKey = (model: Model, key: KeyPress): Next => {
+  const cleared = model.notice === '' ? model : { ...model, notice: '' }
+  if (cleared.overlay._tag !== 'None') return updateOverlay(cleared, cleared.overlay, key)
+  const slash = Slash.isOpen(cleared) ? updateSlash(cleared, key) : undefined
+  if (slash !== undefined) return slash
+  const global = globalKey(cleared, key)
+  if (global !== undefined) return global
+  switch (cleared.focus) {
+    case 'sidebar':
+      return updateSidebar(cleared, key)
+    case 'timeline':
+      return updateTimeline(cleared, key)
+    case 'card':
+      return updateCard(cleared, key)
+    case 'composer':
+      return updateComposer(cleared, key)
+  }
+}
+
+const updateInput = (model: Model, event: InputEvent): Next => {
+  switch (event._tag) {
+    case 'Key':
+      return updateKey(model, event.key)
+    case 'Paste': {
+      if (model.overlay._tag === 'Palette')
+        return stay({ ...model, overlay: { ...model.overlay, query: insert(model.overlay.query, event.text.replace(/\n/gu, ' ')) } })
+      if (model.overlay._tag === 'OpForm')
+        return stay({ ...model, overlay: { ...model.overlay, input: insert(model.overlay.input, event.text.replace(/\n/gu, ' ')) } })
+      return editComposer({ ...model, focus: 'composer' }, insert(model.composer, event.text))
+    }
+    case 'Mouse':
+      // The runtime resolves mouse events against the last frame (`Pointer`); a bare one has nothing to land on.
+      return stay(model)
+  }
+}
+
+/** The list the wheel and clicks move in the open overlay, and its length. */
+const overlayListLength = (model: Model, overlay: Overlay): number | undefined => {
+  switch (overlay._tag) {
+    case 'Palette':
+      return Lists.palette(model, overlay.query.text).length
+    case 'Picker':
+      return Lists.picker(model, overlay.query.text).length
+    case 'Inbox':
+      return model.inboxItems.length
+    default:
+      return undefined
+  }
+}
+
+const withOverlayIndex = (model: Model, index: number): Model => {
+  const overlay = model.overlay
+  return overlay._tag === 'Palette' || overlay._tag === 'Picker' || overlay._tag === 'Inbox' ? { ...model, overlay: { ...overlay, index } } : model
+}
+
+const press = (id: string): KeyPress => ({ id, text: '' })
+const letter = (text: string): KeyPress => ({ id: 'char', text })
+
+const inTimeline = (target: Target | null) =>
+  target !== null &&
+  (target._tag === 'Item' || target._tag === 'CardKey' || (target._tag === 'Region' && (target.focus === 'timeline' || target.focus === 'card')))
+
+const inSidebar = (target: Target | null) => target !== null && (target._tag === 'Thread' || (target._tag === 'Region' && target.focus === 'sidebar'))
+
+/** A mouse event on what the last frame drew there: the wheel scrolls or moves a list, a press focuses, selects or runs. */
+const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['action'], target: Target | null): Next => {
+  const wheel = action === 'wheel-up' ? -1 : action === 'wheel-down' ? 1 : 0
+  const overlay = model.overlay
+  if (overlay._tag !== 'None') {
+    if (wheel !== 0) {
+      if (overlay._tag === 'OpResult') return stay({ ...model, overlay: { ...overlay, scroll: Math.max(0, overlay.scroll + wheel * 3) } })
+      const length = overlayListLength(model, overlay)
+      const index = 'index' in overlay ? overlay.index : 0
+      return length === undefined ? stay(model) : stay(withOverlayIndex(model, Math.min(Math.max(0, index + wheel), Math.max(0, length - 1))))
+    }
+    if (action !== 'press') return stay(model)
+    if (target?._tag === 'Row' && target.list === 'overlay') {
+      const selected = withOverlayIndex(model, target.index)
+      return selected.overlay._tag === 'None' ? stay(selected) : updateOverlay(selected, selected.overlay, press('return'))
+    }
+    if (target?._tag === 'Overlay') return overlay._tag === 'Help' ? stay({ ...model, overlay: { _tag: 'None' } }) : stay(model)
+    // A press outside the overlay closes it, as Esc does.
+    return stay({ ...model, overlay: { _tag: 'None' } })
+  }
+  if (Slash.isOpen(model)) {
+    const length = Slash.rows(model).length
+    if (wheel !== 0 && target?._tag === 'Row' && target.list === 'slash')
+      return stay({ ...model, slash: { ...model.slash, index: Math.min(Math.max(0, model.slash.index + wheel), Math.max(0, length - 1)) } })
+    if (action === 'press' && target?._tag === 'Row' && target.list === 'slash') {
+      const row = Slash.rows(model)[target.index]
+      return row === undefined ? stay(model) : pickSlash({ ...model, slash: { ...model.slash, index: target.index } }, row)
+    }
+  }
+  if (wheel !== 0) {
+    if (inTimeline(target)) return stay(scrollBy(model, -wheel * 3))
+    if (inSidebar(target)) {
+      const max = Math.max(0, Lists.sidebarThreads(model).length - 1)
+      return stay({ ...model, sidebar: { ...model.sidebar, index: Math.min(max, Math.max(0, model.sidebar.index + wheel)) } })
+    }
+    return stay(model)
+  }
+  if (action !== 'press' || target === null) return stay(model)
+  switch (target._tag) {
+    case 'Thread':
+      return openThread({ ...model, focus: 'sidebar' }, target.id)
+    case 'Item': {
+      const focused: Model = { ...model, focus: 'timeline' }
+      // A press on the selected tool row folds or unfolds it, as enter does.
+      if (model.focus === 'timeline' && model.timeline.selected === target.index) return updateTimeline(focused, press('return'))
+      return stay({ ...focused, timeline: { ...model.timeline, selected: target.index, follow: true } })
+    }
+    case 'CardKey':
+      return updateCard({ ...model, focus: 'card' }, target.key === 'esc' ? press('escape') : letter(target.key))
+    case 'Region':
+      return stay({ ...model, focus: target.focus })
+    case 'Row':
+    case 'Overlay':
+      return stay(model)
+  }
+}
+
+/** The first sidebar row drawn, so the selected one stays visible. Shared with the view. */
+const sidebarScrollStart = (model: Model): number => {
+  const sidebar = Layout.of(model).sidebar
+  if (sidebar === null) return 0
+  const visible = Math.max(1, sidebar.height - 3)
+  return Math.max(0, model.sidebar.index - visible + 1)
+}
+
+const markUnavailable = (model: Model, feature: Feature): Model =>
+  model.unavailable.includes(feature) ? model : { ...model, unavailable: [...model.unavailable, feature] }
+
+/** The pure transition: the next model and the kernel calls it needs. */
+const update = (model: Model, msg: Msg): Next => {
+  switch (msg._tag) {
+    case 'Input':
+      return updateInput(model, msg.event)
+    case 'Pointer':
+      return updatePointer(model.notice === '' ? model : { ...model, notice: '' }, msg.action, msg.target)
+    case 'Resized':
+      return stay({ ...model, width: msg.width, height: msg.height })
+    case 'InputEnded':
+      return stay({ ...model, quit: true })
+    case 'Connected':
+      return run({ ...model, connection: 'ready', me: msg.me, error: '' }, { _tag: 'LoadInbox' }, { _tag: 'LoadBudget', thread: model.selected })
+    case 'ConnectFailed':
+      return stay({ ...model, connection: 'failed', error: msg.message })
+    case 'Threads': {
+      const threads = applyThreads(model.threads, msg.event)
+      const index = Math.min(model.sidebar.index, Math.max(0, threads.length - 1))
+      return stay({ ...model, threads, sidebar: { ...model.sidebar, index } })
+    }
+    case 'SearchHits':
+      return msg.query === model.sidebar.query.text.trim() ? stay({ ...model, sidebar: { ...model.sidebar, hits: msg.hits } }) : stay(model)
+    case 'Messages': {
+      if (msg.thread !== model.selected) return stay(model)
+      if (msg.event._tag === 'Snapshot') return stay({ ...model, messages: msg.event.messages })
+      return stay({ ...model, messages: upsertMessage(model.messages, msg.event.message) })
+    }
+    case 'Agent': {
+      if (msg.thread !== model.selected) return stay(model)
+      const next = applyAgentEvent(model, msg.event)
+      // A turn started elsewhere (another shell, a trigger) is followed like our own.
+      if (next.run === null && msg.event._tag === 'StepStarted')
+        return stay({ ...next, run: { runId: msg.event.runId, state: 'running', step: msg.event.step } })
+      return stay(next)
+    }
+    case 'RunFound':
+      if (msg.thread !== model.selected || msg.run === null) return stay(model)
+      return stay({
+        ...model,
+        run: { runId: msg.run.runId, state: msg.run.state, step: model.run?.step ?? 0 },
+        pending: msg.run.pendingApproval === null ? null : { runId: msg.run.runId, key: msg.run.pendingApproval.key, reason: msg.run.pendingApproval.reason },
+        focus: msg.run.pendingApproval === null ? model.focus : 'card',
+      })
+    case 'RunStarted':
+      if (msg.thread !== model.selected) return stay(model)
+      return stay({ ...model, run: { runId: msg.runId, state: 'queued', step: 0 }, lastRun: null, notice: '' })
+    case 'RunState': {
+      if (model.run === null || model.run.runId !== msg.runId) return stay(model)
+      if (!TuiModel.isActive(msg.state)) {
+        const ended: Model = {
+          ...model,
+          run: null,
+          pending: null,
+          notice: '',
+          lastRun: { state: msg.state, reason: msg.reason },
+          focus: model.focus === 'card' ? 'composer' : model.focus,
+        }
+        const thread = model.selected
+        return run(
+          ended,
+          { _tag: 'LoadBudget', thread },
+          ...(thread === null || model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread } as const]),
+          ...(thread === null || model.unavailable.includes('goals') ? [] : [{ _tag: 'LoadGoal', thread } as const]),
+          ...(thread === null || model.unavailable.includes('reviews') ? [] : [{ _tag: 'LoadReview', thread } as const]),
+        )
+      }
+      const next: Model = { ...model, run: { ...model.run, state: msg.state } }
+      if (msg.state !== 'waitingApproval') return stay(next)
+      // A parked turn's prompt grew by the step it parked on: the status line's context follows it.
+      const parkedOn = model.selected
+      return run(
+        next,
+        { _tag: 'ReadRun', runId: msg.runId },
+        ...(parkedOn === null || model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread: parkedOn } as const]),
+      )
+    }
+    case 'RunRead': {
+      if (model.run === null || model.run.runId !== msg.run.runId) return stay(model)
+      const pending = msg.run.pendingApproval
+      if (pending === null) return stay(model)
+      return stay({ ...model, pending: { runId: msg.run.runId, key: pending.key, reason: pending.reason }, focus: 'card' })
+    }
+    case 'ThreadCreated': {
+      const threads = model.threads.some(thread => thread.id === msg.thread.id) ? model.threads : [msg.thread, ...model.threads]
+      return openThread({ ...model, notice: '', threads }, msg.thread.id)
+    }
+    case 'Steered':
+      return msg.delivered === 'new-run' && model.run?.runId !== msg.runId
+        ? stay({ ...model, run: { runId: msg.runId, state: 'queued', step: 0 }, notice: 'the turn had ended: started a new one' })
+        : stay({ ...model, notice: msg.mode === 'now' ? 'steered now' : 'steer queued for the next step' })
+    case 'Failed':
+      return stay({ ...model, error: msg.message, notice: '' })
+    case 'Unavailable':
+      return stay(markUnavailable(model, msg.feature))
+    case 'AgentsLoaded':
+      return stay({ ...model, agents: msg.agents })
+    case 'ModelsLoaded':
+      return stay({ ...model, models: msg.models })
+    case 'ToolsLoaded':
+      return stay({ ...model, tools: msg.tools })
+    case 'InboxChanged':
+      return run(model, { _tag: 'LoadInbox' }, ...(model.overlay._tag === 'Inbox' ? [{ _tag: 'LoadInboxItems' } as const] : []))
+    case 'InboxLoaded':
+      return stay({ ...model, inbox: msg.counts })
+    case 'InboxItems':
+      return stay({ ...model, inboxItems: msg.items })
+    case 'BudgetLoaded':
+      return stay({ ...model, budget: msg.budget })
+    case 'ContextLoaded':
+      // Two loads can cross (thread opened, run ended): an older prompt never replaces a newer one.
+      return stay(
+        msg.thread === model.selected && (model.context === null || msg.context.through >= model.context.through) ? { ...model, context: msg.context } : model,
+      )
+    case 'GoalLoaded':
+      return msg.thread === model.selected ? stay({ ...model, goal: msg.goal }) : stay(model)
+    case 'ReviewLoaded':
+      if (msg.thread !== model.selected) return stay(model)
+      return stay({ ...model, review: msg.review, focus: msg.review !== null && model.pending === null ? 'card' : model.focus })
+    case 'Invoked':
+      return stay({ ...model, notice: '', overlay: { _tag: 'OpResult', operation: msg.operation, text: msg.text, isError: msg.isError, scroll: 0 } })
+    case 'Notice':
+      return stay({ ...model, notice: msg.text })
+  }
+}
+
+/** The pure transition and what the view shares with it. */
+export class Update {
+  static readonly apply = update
+  static readonly items = itemsOf
+  static readonly sidebarStart = sidebarScrollStart
+}

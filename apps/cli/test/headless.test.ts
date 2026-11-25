@@ -171,7 +171,7 @@ describe.concurrent('mao -p', () => {
         const last = decodeResult(result.stdout.trim().split('\n').at(-1) ?? '')
         assert.isTrue(last.is_error)
         const runs = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'list'] })
-        assert.match(runs.stdout, /\twaitingApproval\tagent\.turn\t/)
+        assert.match(runs.stdout, / waitingApproval +agent\.turn /)
       }),
     15_000,
   )

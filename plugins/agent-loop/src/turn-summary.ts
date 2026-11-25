@@ -1,0 +1,340 @@
+import { contributeUi, type UiContribution } from '@maocode/docklayout/contracts'
+import { serveUiFolder } from '@maocode/docklayout/serve-ui'
+import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { modelsInvoke } from '@maocode/models/contracts'
+import { runsList, runsTimeline, type RunSummary, type TimelineEntry } from '@maocode/runs/contracts'
+import { type Migration, migrate } from '@maocode/storage-sqlite'
+import { type Message, messagesList } from '@maocode/threads/contracts'
+import { Effect, Option, Path, Schema, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { partKinds } from './history.ts'
+import {
+  type ToolTiming,
+  type TurnCounts,
+  TurnsUnavailable,
+  type TurnSummary,
+  turnsSummary,
+  TurnSummaryOptions,
+  turnsTiming,
+} from './turn-summary-contracts.ts'
+
+const migrations: ReadonlyArray<Migration> = [
+  {
+    id: '001-turn-summaries',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE turn_summaries (run_id TEXT PRIMARY KEY, model TEXT NOT NULL, line TEXT NOT NULL, created_at INTEGER NOT NULL)`),
+    ),
+  },
+]
+
+const StepStamp = Schema.Struct({ runId: Schema.String, step: Schema.Int })
+const decodeStamp = Schema.decodeUnknownOption(StepStamp)
+const PathInput = Schema.Struct({ path: Schema.String })
+const decodePath = Schema.decodeUnknownOption(PathInput)
+const PatchInput = Schema.Struct({ patch: Schema.String })
+const decodePatch = Schema.decodeUnknownOption(PatchInput)
+const finished = new Set(['completed', 'failed', 'cancelled'])
+const toolActivity = /^step:(\d+):tool:(\d+)(:approved)?$/
+
+interface Call {
+  readonly callId: string
+  readonly tool: string
+  readonly step: number
+  readonly index: number
+  readonly input: unknown
+  isError: boolean | null
+}
+
+/** The tool calls of each turn of a thread, in order, read from the step-stamped messages the agent loop posts. */
+const callsByRun = (messages: ReadonlyArray<Message>) => {
+  const runs = new Map<string, Array<Call>>()
+  const byId = new Map<string, Call>()
+  for (const message of messages) {
+    const stamp = message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === partKinds.step ? Option.toArray(decodeStamp(part.data)) : []))[0]
+    if (stamp === undefined) continue
+    const calls = runs.get(stamp.runId) ?? []
+    runs.set(stamp.runId, calls)
+    for (const part of message.parts) {
+      if (part._tag === 'ToolCall') {
+        const call: Call = {
+          callId: part.callId,
+          tool: part.tool,
+          step: stamp.step,
+          index: calls.filter(each => each.step === stamp.step).length,
+          input: part.input,
+          isError: null,
+        }
+        calls.push(call)
+        byId.set(part.callId, call)
+      }
+      if (part._tag === 'ToolResult') {
+        const call = byId.get(part.callId)
+        if (call !== undefined) call.isError = part.isError
+      }
+    }
+  }
+  return runs
+}
+
+const patchedFiles = (patch: string) => [...patch.matchAll(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm)].map(match => (match[1] ?? '').trim())
+
+/** The deterministic fold, ported from `@dshfiles/turn-summary` `src/turn-activity.ts`: what kind of work each call was. */
+const countsOf = (calls: ReadonlyArray<Call>): TurnCounts => {
+  const edited = new Set<string>()
+  const read = new Set<string>()
+  let commands = 0
+  let failedCommands = 0
+  let searches = 0
+  let otherCalls = 0
+  for (const call of calls) {
+    const tool = call.tool.toLowerCase()
+    const path = Option.getOrUndefined(Option.map(decodePath(call.input), input => input.path))
+    if (tool === 'shell.run') {
+      commands++
+      if (call.isError === true) failedCommands++
+    } else if (tool === 'fs.edit' || tool === 'fs.write') {
+      if (path !== undefined) edited.add(path)
+    } else if (tool === 'fs.applypatch')
+      for (const file of Option.match(decodePatch(call.input), { onNone: () => [], onSome: input => patchedFiles(input.patch) })) edited.add(file)
+    else if (tool === 'fs.read') {
+      if (path !== undefined) read.add(path)
+    } else if (tool === 'fs.grep' || tool === 'fs.glob' || tool === 'web.search' || tool === 'tools.search') searches++
+    else otherCalls++
+  }
+  return {
+    commands,
+    failedCommands,
+    edited: [...edited],
+    read: [...read],
+    searches,
+    otherCalls,
+    failedCalls: calls.filter(call => call.isError === true).length,
+  }
+}
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
+
+const durationText = (ms: number) => {
+  const seconds = Math.round(ms / 1000)
+  if (seconds < 60) return `${seconds}s`
+  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`
+}
+
+const lineOf = (counts: TurnCounts, durationMs: number | null) => {
+  const parts = [
+    counts.commands === 0 ? '' : `ran ${plural(counts.commands, 'command')}${counts.failedCommands === 0 ? '' : ` (${counts.failedCommands} failed)`}`,
+    counts.edited.length === 0 ? '' : `edited ${plural(counts.edited.length, 'file')}`,
+    counts.read.length === 0 ? '' : `read ${plural(counts.read.length, 'file')}`,
+    counts.searches === 0 ? '' : plural(counts.searches, 'search').replace('searchs', 'searches'),
+    counts.otherCalls === 0 ? '' : plural(counts.otherCalls, 'other tool call'),
+    durationMs === null ? '' : durationText(durationMs),
+  ].filter(part => part !== '')
+  return parts.length === 0 ? 'answered without tools' : parts.join(' · ')
+}
+
+/** Start and end of each call from the journal: the first attempt's start, the approved attempt's end when there was one. */
+const timingsOf = (runId: string, calls: ReadonlyArray<Call>, entries: ReadonlyArray<TimelineEntry>): ReadonlyArray<ToolTiming> => {
+  const spans = new Map<string, { startedAt: number; endedAt: number | null }>()
+  for (const entry of entries) {
+    if (entry.kind !== 'activity') continue
+    const match = toolActivity.exec(entry.name)
+    if (match === null) continue
+    const key = `${match[1]}:${match[2]}`
+    const known = spans.get(key)
+    spans.set(key, { startedAt: known?.startedAt ?? entry.startedAt, endedAt: match[3] === undefined && known !== undefined ? known.endedAt : entry.endedAt })
+  }
+  return calls.map(call => {
+    const span = spans.get(`${call.step}:${call.index}`)
+    const endedAt = span?.endedAt ?? null
+    return {
+      callId: call.callId,
+      runId,
+      tool: call.tool,
+      step: call.step,
+      startedAt: span?.startedAt ?? null,
+      endedAt,
+      durationMs: span === undefined || endedAt === null ? null : Math.max(0, endedAt - span.startedAt),
+      isError: call.isError,
+    }
+  })
+}
+
+const exposures = exposeTools({
+  name: 'turn-summary',
+  entries: [
+    {
+      _tag: 'Tool',
+      operation: turnsSummary.id,
+      cli: { positional: ['threadId'] },
+      render: { _tag: 'Text', lines: [{ each: 'turns', lines: ['{startedAt|time}\t{state}\t{line}'], empty: 'no agent turns in this thread yet.' }] },
+    },
+    {
+      _tag: 'Tool',
+      operation: turnsTiming.id,
+      cli: { positional: ['threadId'] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          { each: 'calls', lines: ['{startedAt|time}\t{durationMs|default:…}ms\t{tool}[[\t{isError|map:true=failed,false=}]]'], empty: 'no tool calls.' },
+        ],
+      },
+    },
+  ],
+})
+
+const uiRoot = Effect.gen(function* () {
+  const path = yield* Path.Path
+  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
+})
+
+/**
+ * `turns.summary` and `turns.timing` over the thread's messages and the run journal, plus their two web views: the line
+ * under each turn (`timeline.turn.footer`) and the time beside each tool row (`timeline.tool.meta`). Part of the agent
+ * loop (`turnSummary` in its config): it reads the step stamps and journal names the loop writes. Needs the `SqlClient`
+ * and `Path`; it reads threads, runs and, with `model` set, models.
+ */
+export const turnSummaryContributions = (options: TurnSummaryOptions = {}) =>
+  Effect.gen(function* () {
+    const settings = yield* Schema.decodeUnknownEffect(TurnSummaryOptions)(options)
+    const sql = yield* SqlClient.SqlClient
+    yield* migrate({ plugin: 'turn-summary', migrations })
+
+    const unavailable = (cause: { readonly _tag: string; readonly message?: string }) =>
+      new TurnsUnavailable({
+        message: `the turns could not be read: ${cause.message === undefined || cause.message === '' ? cause._tag : cause.message}`,
+        hint: 'Check that the threads and runs plugins are loaded (mao plugins list) and the thread id is right.',
+      })
+
+    const turnsOf = (input: { readonly threadId: string; readonly runId?: string | undefined; readonly limit?: number | undefined }) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const runs = yield* kernel.invoke(runsList, {
+          kind: 'agent.turn',
+          threadId: input.threadId,
+          limit: input.runId === undefined ? (input.limit ?? 20) : 200,
+        })
+        const selected = input.runId === undefined ? runs : runs.filter(run => run.runId === input.runId)
+        if (selected.length === 0) return []
+        const page = yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 500 })
+        const calls = callsByRun(page.messages.toReversed())
+        return yield* Effect.forEach(selected, run =>
+          Effect.map(kernel.invoke(runsTimeline, { runId: run.runId }), timeline => ({ run, calls: calls.get(run.runId) ?? [], entries: timeline.entries })),
+        )
+      }).pipe(Effect.mapError(unavailable))
+
+    const cached = (runId: string, model: string) =>
+      sql<{ readonly line: string }>`SELECT line FROM turn_summaries WHERE run_id = ${runId} AND model = ${model}`.pipe(
+        Effect.map(rows => Option.fromUndefinedOr(rows[0]?.line)),
+        Effect.orElseSucceed(() => Option.none<string>()),
+      )
+
+    /** A configured model's one line for a finished turn, cached per run; any failure falls back to the counts. */
+    const modelLine = (model: string, run: RunSummary, counts: TurnCounts, fallback: string) =>
+      Effect.gen(function* () {
+        const known = yield* cached(run.runId, model)
+        if (Option.isSome(known)) return Option.some(known.value)
+        const kernel = yield* Kernel
+        const text = yield* kernel
+          .stream(modelsInvoke, {
+            model,
+            system: 'Summarize an AI coding agent turn in one line of at most 12 words, past tense, no punctuation at the end.',
+            messages: [{ role: 'user', content: JSON.stringify({ outcome: run.state, counts, fallback }) }],
+            maxOutputTokens: 60,
+          })
+          .pipe(
+            Stream.runFold(
+              () => '',
+              (text, part) => (part._tag === 'TextDelta' ? text + part.delta : text),
+            ),
+          )
+        const line = text.trim().split('\n')[0]?.slice(0, 160) ?? ''
+        if (line === '') return Option.none<string>()
+        yield* sql`INSERT OR REPLACE INTO turn_summaries (run_id, model, line, created_at) VALUES (${run.runId}, ${model}, ${line}, ${run.updatedAt})`
+        return Option.some(line)
+      }).pipe(
+        Effect.withSpan('turn summarize', { attributes: { runId: run.runId } }),
+        Effect.catchCause(cause =>
+          Effect.as(Effect.logDebug(`turn ${run.runId}: the summary model failed; the counts line stands`, cause), Option.none<string>()),
+        ),
+      )
+
+    const summary = (input: typeof turnsSummary.input.Type) =>
+      Effect.gen(function* () {
+        const turns = yield* turnsOf(input)
+        return {
+          turns: yield* Effect.forEach(turns, turn =>
+            Effect.gen(function* () {
+              const counts = countsOf(turn.calls)
+              const done = finished.has(turn.run.state)
+              const durationMs = done ? Math.max(0, turn.run.updatedAt - turn.run.createdAt) : null
+              const fallback = lineOf(counts, durationMs)
+              const written = settings.model !== undefined && done ? yield* modelLine(settings.model, turn.run, counts, fallback) : Option.none<string>()
+              return {
+                runId: turn.run.runId,
+                threadId: input.threadId,
+                state: turn.run.state,
+                startedAt: turn.run.createdAt,
+                durationMs,
+                line: Option.match(written, { onNone: () => fallback, onSome: line => (durationMs === null ? line : `${line} · ${durationText(durationMs)}`) }),
+                source: Option.isSome(written) ? 'model' : 'counts',
+                counts,
+              } satisfies TurnSummary
+            }),
+          ),
+        }
+      })
+
+    const timing = (input: typeof turnsTiming.input.Type) =>
+      Effect.map(turnsOf(input), turns => ({ calls: turns.flatMap(turn => timingsOf(turn.run.runId, turn.calls, turn.entries)) }))
+
+    const footer = settings.footer !== false
+    const toolTiming = settings.toolTiming !== false
+    const ui =
+      !footer && !toolTiming
+        ? []
+        : [
+            yield* serveUiFolder({ plugin: 'agent-loop', root: yield* uiRoot }),
+            contributeUi({
+              plugin: 'agent-loop',
+              entries: [
+                ...(footer
+                  ? [
+                      {
+                        _tag: 'SlotItem',
+                        plugin: 'agent-loop',
+                        slot: 'timeline.turn.footer',
+                        id: 'turn-summary.footer',
+                        title: 'Turn summary',
+                        source: { _tag: 'Module', path: 'ui/turn-footer.js' },
+                      } satisfies UiContribution,
+                    ]
+                  : []),
+                ...(toolTiming
+                  ? [
+                      {
+                        _tag: 'SlotItem',
+                        plugin: 'agent-loop',
+                        slot: 'timeline.tool.meta',
+                        id: 'turn-summary.tool-meta',
+                        title: 'Tool timing',
+                        source: { _tag: 'Module', path: 'ui/tool-meta.js' },
+                      } satisfies UiContribution,
+                    ]
+                  : []),
+              ],
+            }),
+          ]
+
+    return [
+      contribute(turnsSummary).impl({ name: 'messages', strength: 'default', run: summary }),
+      contribute(turnsTiming).impl({ name: 'journal', strength: 'default', run: timing }),
+      whenLoaded(exposures),
+      ...ui,
+    ]
+  })
+
+export class TurnFold {
+  static readonly countsOf = countsOf
+  static readonly lineOf = lineOf
+}

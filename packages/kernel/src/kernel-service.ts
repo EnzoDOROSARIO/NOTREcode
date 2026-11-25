@@ -2,9 +2,11 @@ import { Context, Effect, Schema, type Stream } from 'effect'
 import type { GenerationRejected, InvokeError, ResolutionError, WireError } from './errors.ts'
 import type { PlanExplanation } from './explain.ts'
 import type { ApprovalIssuerShape } from './approval.ts'
+import type { ArrangementSpec } from './arrangement.ts'
 import type { Invocation, ScopeModel } from './invocation.ts'
 import type { AnyOperation, OperationDef, StreamKind, UnaryKind } from './operation.ts'
 import type { PlanCachePolicy, PlanCacheStats } from './plan-cache.ts'
+import type { ObserverFailureHandler } from './plan.ts'
 import type { Plugin } from './plugin.ts'
 
 /**
@@ -25,7 +27,12 @@ export interface InvokeOptions {
 export interface GenerationInfo {
   readonly id: number
   readonly identity: string
-  readonly plugins: ReadonlyArray<{ readonly id: string; readonly version: string }>
+  /**
+   * `hash` fingerprints what the plugin defines and contributes (operation ids, versions and kinds; contribution
+   * operations, phases and names), so a run record can tell two loads of one `id@version` apart when their surface
+   * differs. Function bodies are not hashed. Absent from a generation another process described.
+   */
+  readonly plugins: ReadonlyArray<{ readonly id: string; readonly version: string; readonly hash?: string }>
   /** Plugin ids added, removed or changed (version) relative to the previous generation. */
   readonly changes: { readonly added: ReadonlyArray<string>; readonly removed: ReadonlyArray<string>; readonly changed: ReadonlyArray<string> }
   readonly diagnostics: ReadonlyArray<string>
@@ -55,6 +62,16 @@ export interface KernelOptions {
    * transport it runs (not a plugin) must also issue grants; it must not hand it to plugins.
    */
   readonly approvalIssuer?: ApprovalIssuerShape
+  /**
+   * Ids of the plugins whose setup may rearrange other plugins' contributions (`arrangeContributions`): disable,
+   * reorder, re-scope or change strength. Default: none. An id loaded twice in one generation is refused for both copies.
+   */
+  readonly arrangers?: ReadonlyArray<string>
+  /**
+   * Called when a detached `observe` contribution fails or dies, off the result path (the composition root sends it to
+   * `health.report`). Default: a warning in the log. Plans without observers never call it.
+   */
+  readonly onObserverFailure?: ObserverFailureHandler
 }
 
 export interface ReloadOptions {
@@ -75,7 +92,13 @@ export interface KernelShape {
   readonly invokeEncoded: (operationId: string, input: unknown, options?: InvokeOptions) => Effect.Effect<unknown, WireError>
   readonly streamEncoded: (operationId: string, input: unknown, options?: InvokeOptions) => Stream.Stream<unknown, WireError>
   /** `input` resolves match keys, so the explanation matches what that input would run. */
-  readonly explain: (operation: AnyOperation, invocation?: Invocation, input?: unknown) => Effect.Effect<PlanExplanation, ResolutionError>
+  readonly explain: (
+    operation: AnyOperation,
+    invocation?: Invocation,
+    input?: unknown,
+    /** `arrangement`: preview the plan with this arrangement instead of the current one (nothing swaps). */
+    options?: { readonly arrangement?: ArrangementSpec },
+  ) => Effect.Effect<PlanExplanation, ResolutionError>
   readonly operations: Effect.Effect<ReadonlyArray<AnyOperation>>
   readonly operation: (operationId: string) => Effect.Effect<AnyOperation, ResolutionError>
   readonly generation: Effect.Effect<GenerationInfo>

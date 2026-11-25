@@ -1,0 +1,70 @@
+$ mao repl  # then: '/plan', 'Plan how to change…', '/context', '/plan approve', '/approve', '/exit'
+maocode REPL · new thread with your first message · /help for commands · Ctrl-D to leave
+mao › [plan mode: the agent only reads and answers with a plan · /plan approve builds it · /plan off]
+mao <id8> › [run queued]
+[run running]
+[run activity step:1:model started]
+[tool fs.read]
+[run activity step:1:model committed]
+[run activity step:1:tool:0 started]
+[run activity step:1:tool:0 committed]
+[run activity step:1:results started]
+[run activity step:1:results committed]
+[run activity step:2:model started]
+## Plan
+1. Change hello to goodbye in notes.txt.
+2. Read it back.
+[run activity step:2:model committed]
+[run activity step:2:pending started]
+[run activity step:2:pending committed]
+[run activity step:2:review started]
+[run activity step:2:review committed]
+[run completed]
+mao <id8> › default · scripted/default · plan mode
+window  1965/200000 tokens (1%) · compacts at 160000
+prefix  1824 tokens frozen · hash d5472786
+cache   42.3% of 2600 prompt tokens served from the provider cache over 2 calls
+
+system             61 tokens      0%  frozen
+instructions        0 tokens      0%  frozen
+memory              0 tokens      0%  frozen
+mode              102 tokens    0.1%  frozen
+tools            1659 tokens    0.8%  frozen
+history           133 tokens    0.1%  grows
+attachments         0 tokens      0%  grows
+
+compaction not needed yet
+mao <id8> › [plan approved: build mode, the plan is your instruction (seq 5)]
+[run queued]
+[run running]
+[run activity step:1:model started]
+[tool fs.edit]
+[run activity step:1:model committed]
+[run activity step:1:tool:0 started]
+[approval needed: fs.edit changes the workspace and the approval mode is ask. Approve this call, or ask the user to change the approval mode with approvals.setMode (or `mao config set approvals.mode full-access --thread <id>` for this thread, without --thread for the whole installation).]
+[run activity step:1:tool:0 committed]
+[run waitingApproval]
+⏸ approval needed: default wants to run fs.edit: fs.edit changes the workspace and the approval mode is ask. Approve this call, or ask the user to change the approval mode with approvals.setMode (or `mao config set approvals.mode full-access --thread <id>` for this thread, without --thread for the whole installation).
+  /approve to run it, /reject [reason] to refuse (run <id>)
+mao <id8> › [run queued]
+[run running]
+[run activity step:1:model started]
+[run activity step:1:model committed]
+[run activity step:1:tool:0 started]
+[run activity step:1:tool:0 committed]
+[run waitingApproval]
+[run activity approval:step:1:tool:0 committed]
+[run running]
+[run activity step:1:tool:0:approved started]
+[run activity step:1:tool:0:approved committed]
+[run activity step:1:results started]
+[run activity step:1:results committed]
+[run activity step:2:model started]
+Edited.
+[run activity step:2:model committed]
+[run activity step:2:pending started]
+[run activity step:2:pending committed]
+[run activity step:2:review started]
+[run activity step:2:review committed]
+[run completed]
+mao <id8> › bye — continue with `mao repl --resume <id>` or `mao -c -p "<prompt>"`.

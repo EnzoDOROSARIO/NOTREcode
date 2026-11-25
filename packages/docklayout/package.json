@@ -1,0 +1,37 @@
+{
+  "name": "@maocode/docklayout",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./tree": "./src/layout/index.ts",
+    "./registry": "./src/registry.ts",
+    "./contracts": "./src/contracts.ts",
+    "./plugin": "./src/plugin.ts",
+    "./sources": "./src/sources.ts",
+    "./serve-ui": "./src/serve-ui.ts",
+    "./actions": "./src/actions.ts"
+  },
+  "dependencies": {
+    "@maocode/design": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "effect": "catalog:",
+    "foldkit": "catalog:",
+    "foldkit-bundle": "catalog:",
+    "xstate": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-browser": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@foldkit/vite-plugin": "catalog:",
+    "@playwright/test": "catalog:",
+    "vite": "catalog:",
+    "yumcss": "catalog:"
+  }
+}

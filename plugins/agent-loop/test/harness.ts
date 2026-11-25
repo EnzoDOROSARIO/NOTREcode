@@ -1,14 +1,16 @@
 import { NodeServices } from '@effect/platform-node'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, type Kernel, type Plugin, Verdict } from '@maocode/kernel'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, type Plugin, Verdict } from '@maocode/kernel'
 import { instructionsPlugin } from '@maocode/instructions'
 import { memoryPlugin, type MemoryOptions } from '@maocode/memory'
 import { modelsInvoke } from '@maocode/models/contracts'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
+import { withConfigBuiltin } from '@maocode/config/builtin'
 import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@maocode/runtime'
+import { type RunEventBody, runsWatch, type RunState } from '@maocode/runs'
 import { approvalsPlugin, type ApprovalsOptions, ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { fsEdit } from '@maocode/tools-core/contracts'
-import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Ref, Schema, Stream } from 'effect'
-import { type AgentLoopSettings, agentLoopPlugin } from '../src/index.ts'
+import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schema, Stream } from 'effect'
+import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -49,6 +51,10 @@ export interface SessionOptions {
   /** Loads the memory plugin (notes, search and the prompt digest). */
   readonly memory?: MemoryOptions | false
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
+  /** Loads the config built-in (`config.set`), so thread settings such as `agent-loop.mode` can be written. */
+  readonly config?: boolean
+  /** Built-in ids left out of the profile (`['mcp']`: no `tools.exposed`, as a profile without the MCP plugin). */
+  readonly without?: ReadonlyArray<string>
 }
 
 /**
@@ -90,11 +96,14 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
       id: 'agent-loop',
       description: 'Native agent loop.',
       enabledByDefault: true,
-      config: NoConfig,
+      config: AgentLoopSettings,
+      threadSettings: ThreadSettings.fields,
       plugins: () => [agentLoopPlugin(options.agentLoop)],
     }),
   ]
-  const runtime = local({ project: null, pluginLoad: 'off', builtins: [...builtinPlugins, ...extra], plugins: options.plugins ?? [] })
+  const base = [...builtinPlugins, ...extra].filter(entry => !(options.without ?? []).includes(entry.id))
+  const builtins = options.config === true ? withConfigBuiltin(base) : base
+  const runtime = local({ project: null, pluginLoad: 'off', builtins, plugins: options.plugins ?? [] })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: options.home } })))
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
@@ -207,4 +216,18 @@ export const countEdits = (counter: Ref.Ref<number>) =>
     setup: Effect.succeed([
       contribute(fsEdit).observe({ name: 'count', tap: event => (event._tag === 'Started' ? Ref.update(counter, count => count + 1) : Effect.void) }),
     ]),
+  })
+
+const settledStates: ReadonlyArray<RunState> = ['completed', 'failed', 'cancelled', 'waitingApproval', 'paused']
+
+/** Waits on the run journal (not on time) until the run completes, fails, is cancelled or parks. */
+export const settled = (runId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const event = yield* kernel.stream(runsWatch, { runId }).pipe(
+      Stream.map(entry => entry.event),
+      Stream.filter((event): event is Extract<RunEventBody, { _tag: 'Lifecycle' }> => event._tag === 'Lifecycle' && settledStates.includes(event.state)),
+      Stream.runHead,
+    )
+    return Option.getOrThrow(event)
   })

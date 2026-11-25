@@ -1,36 +1,9 @@
-import {
-  type Revision,
-  workspacesCreate,
-  workspacesGet,
-  workspacesIntegrate,
-  workspacesList,
-  workspacesRecipe,
-  workspacesRemove,
-  workspacesSnapshot,
-  workspacesStatus,
-} from '@maocode/workspace-jj/contracts'
+import { workspacesCreate, workspacesIntegrate, workspacesRecipe, workspacesRemove } from '@maocode/workspace-jj/contracts'
 import { Config, Effect, Option } from 'effect'
 import { confirm } from '../confirm.ts'
 import { cliErrors } from '../errors.ts'
-import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
-
-const list = () =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const workspaces = yield* kernel.invoke(workspacesList, {}).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          workspaces,
-          workspaces.length === 0
-            ? out.line('no thread workspaces yet; `mao chat new "<text>" --workspace` creates one with its thread.')
-            : Effect.forEach(workspaces, workspace => out.line(`${workspace.thread}\t${workspace.base}\t${workspace.path}`), { discard: true }),
-        )
-      }),
-    { capabilities: ['tools', 'workspace'] },
-  )
 
 /** Rebases the thread's revisions onto its base and advances the base bookmark when the result is clean; prints the result. */
 const integrate = (thread: string) =>
@@ -39,10 +12,26 @@ const integrate = (thread: string) =>
       Effect.gen(function* () {
         const out = yield* Output
         const result = yield* kernel.invoke(workspacesIntegrate, { thread }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* out.line(yield* formats.prettyJson(result))
-        if (result.note !== null) yield* out.status(result.note)
-        if (result.conflicts.length > 0)
-          yield* out.status(`${result.conflicts.length} conflicted revision(s); resolve them in the workspace, then run this again.`)
+        const count = result.revisions.length
+        const scope = result.repos.length === 0 ? '' : ` across ${result.repos.length} repositories`
+        const headline = result.baseAdvanced
+          ? `integrated ${count} revision(s) of thread ${thread}${scope}: ${result.base} → ${result.revisions[0]?.changeId.slice(0, 12) ?? '?'}`
+          : result.upToDate
+            ? `thread ${thread}: nothing to integrate into ${result.base}${scope}`
+            : `rebased ${count} revision(s) of thread ${thread} onto ${result.base}${scope}; ${result.base} was not moved`
+        yield* render(
+          result,
+          Effect.gen(function* () {
+            yield* out.line(headline)
+            for (const repo of result.repos)
+              yield* out.line(`${repo.name}\t${repo.vcs}\t${repo.baseAdvanced ? 'integrated' : repo.upToDate ? 'up to date' : 'not moved'}`)
+            // The caller's own working copy stays where it was: say how to build on the result.
+            if (result.baseAdvanced) yield* out.status(`\`jj new ${result.base}\` starts on it; \`mao workspaces remove ${thread}\` drops the workspace.`)
+            if (result.note !== null) yield* out.status(result.note)
+            if (result.conflicts.length > 0)
+              yield* out.status(`${result.conflicts.length} conflicted revision(s); resolve them in the workspace, then run this again.`)
+          }),
+        )
       }),
     { capabilities: ['tools', 'workspace'] },
   )
@@ -87,57 +76,8 @@ const create = (options: { readonly thread: string; readonly base: string | unde
           .invoke(workspacesCreate, { thread: options.thread, project, ...(options.base === undefined ? {} : { base: options.base }) })
           .pipe(Effect.mapError(cliErrors.renderError))
         yield* render(workspace, out.line(workspace.path))
-        yield* out.status(`workspace ${workspace.name} from ${workspace.base}; \`mao workspaces remove ${options.thread} --yes\` undoes it.`)
-      }),
-    workspaceProfile,
-  )
-
-const revisionLine = (revision: Revision) =>
-  `${revision.changeId}\t${revision.description.length === 0 ? '(no description)' : (revision.description.split('\n')[0] ?? '')}${revision.conflicted ? '\tconflicted' : ''}${revision.empty ? '\tempty' : ''}`
-
-/** `jj status` of the thread's workspace and the revisions it holds above its base. Read-only. */
-const status = (thread: string) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const result = yield* kernel.invoke(workspacesStatus, { thread }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          result,
-          Effect.gen(function* () {
-            yield* out.line(`${result.workspace.path} · base ${result.workspace.base}`)
-            yield* out.write(result.status.endsWith('\n') ? result.status : `${result.status}\n`)
-            if (result.revisions.length === 0) return yield* out.line('no revisions above the base.')
-            yield* out.line(`revisions above ${result.workspace.base}:`)
-            for (const revision of result.revisions) yield* out.line(revisionLine(revision))
-          }),
-        )
-      }),
-    workspaceProfile,
-  )
-
-/** Describes the workspace's current change and starts a new one on top: what `workspaces integrate` will land. */
-const snapshot = (options: { readonly thread: string; readonly message: string }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const result = yield* kernel
-          .invoke(workspacesSnapshot, { thread: options.thread, message: options.message })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(result, out.line(`${result.changeId}\t${result.description}`))
-      }),
-    workspaceProfile,
-  )
-
-/** The workspace directory alone, so `cd "$(mao workspaces path <thread>)"` works. */
-const path = (thread: string) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const workspace = yield* kernel.invoke(workspacesGet, { thread }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(workspace, out.line(workspace.path))
+        const scope = workspace.repos.length === 0 ? '' : ` (${workspace.repos.length} repositories: ${workspace.repos.map(repo => repo.name).join(', ')})`
+        yield* out.status(`workspace ${workspace.name} from ${workspace.base}${scope}; \`mao workspaces remove ${options.thread} --yes\` undoes it.`)
       }),
     workspaceProfile,
   )
@@ -175,4 +115,4 @@ const remove = (options: { readonly thread: string; readonly yes: boolean; reado
   )
 
 /** The workspace commands, grouped so the module has one export. */
-export const workspaces = { create, integrate, list, path, recipe, remove, snapshot, status }
+export const workspaces = { create, integrate, recipe, remove }

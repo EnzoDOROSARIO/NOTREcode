@@ -1,0 +1,18 @@
+import { Schema } from 'effect'
+
+/** `plugins.builtin.members.config`: decoded once at boot, read by `makeMembersPlugin`. */
+export const MembersOptions = Schema.Struct({
+  /**
+   * Participant ids that own every organization and every thread on this installation, also before any organization
+   * exists. The runtime adds the configured `participant` (default `local`), so the person at the keyboard keeps today's
+   * behavior with zero config.
+   */
+  owners: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  /** What a new thread is when nobody shared or unshared it: `shared` (default, every member of its organization by role) or `private`. */
+  defaultVisibility: Schema.optionalKey(Schema.Literals(['shared', 'private'])),
+  /** How long the membership snapshot a guard decides on is trusted before it is read again (changes made in this process apply at once). Default 1000. */
+  cacheMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 }))),
+  /** How long an invitation code stays valid when `members.invite` names no `ttlMs`. Default 7 days. */
+  invitationTtlMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 60_000, maximum: 31_536_000_000 }))),
+})
+export type MembersOptions = typeof MembersOptions.Type

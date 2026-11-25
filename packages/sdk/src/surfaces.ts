@@ -1,14 +1,5 @@
-import {
-  agentContext,
-  agentEvents,
-  agentInterrupt,
-  agentRun,
-  agentsGet,
-  agentsList,
-  agentSteer,
-  agentTools,
-  contextCompact,
-} from '@maocode/agent-loop/contracts'
+import { agentContext } from '@maocode/agent-loop/context'
+import { agentEvents, agentInterrupt, agentRun, agentsGet, agentsList, agentSteer, agentTools, contextCompact } from '@maocode/agent-loop/contracts'
 import { eventsPublish, eventsRecent, eventsWatch, toolsList, toolsSearch } from '@maocode/mcp/contracts'
 import {
   runsApprove,
@@ -23,11 +14,11 @@ import {
   runsStart,
   runsWatch,
 } from '@maocode/runs/contracts'
+import { presenceLeave, presenceList, presenceWatch } from '@maocode/presence/contracts'
 import {
   messagesList,
   messagesSend,
   messagesWatch,
-  presenceGet,
   threadsArchive,
   threadsCreate,
   threadsExport,
@@ -60,7 +51,7 @@ export const surfaces = {
     import: threadsImport,
   },
   messages: { send: messagesSend, list: messagesList, watch: messagesWatch },
-  presence: { get: presenceGet },
+  presence: { list: presenceList, watch: presenceWatch, leave: presenceLeave },
   agent: {
     run: agentRun,
     steer: agentSteer,

@@ -21,7 +21,7 @@ const fingerprint = (text: string) => {
 
 const outputLimit = 256_000
 
-export interface CommandResult {
+interface CommandResult {
   readonly exitCode: number
   readonly stdout: string
   readonly stderr: string

@@ -32,6 +32,10 @@ describe.concurrent('federation identities and owner-keyed resource ids', () => 
       assert.isTrue(Schema.is(ResourceId)(resource))
       assert.strictEqual(ResourceIds.ownerOf(resource), owner.did)
       assert.deepStrictEqual(ResourceIds.parse(resource), { owner: owner.did, thread: 'design-1' })
+      const agent = ResourceIds.of({ owner: owner.did, kind: 'agent', id: 'reviewer' })
+      assert.isTrue(Schema.is(ResourceId)(agent))
+      assert.deepStrictEqual(ResourceIds.parseAny(agent), { owner: owner.did, kind: 'agent', id: 'reviewer' })
+      assert.isUndefined(ResourceIds.parse(agent), 'an agent id is never routed as a thread')
 
       for (const malformed of ['thread-1', 'mao:///thread/x', 'mao://not-base58/thread/x', 'mao://zabc/thread/', 'did:key:zabc']) {
         assert.isFalse(Schema.is(ResourceId)(malformed))
@@ -40,7 +44,7 @@ describe.concurrent('federation identities and owner-keyed resource ids', () => 
     }).pipe(Effect.provide(nodeFederationLayer)),
   )
 
-  it.effect('the federated-operation allowlist is exact and grants can only name allowlisted operations', () =>
+  it.effect('the thread operation set is exact; a grant names at least one operation (the allowlist check is in sharing.test.ts)', () =>
     Effect.gen(function* () {
       assert.deepStrictEqual([...federatedOperations], ['messages.send', 'messages.list', 'messages.watch'])
       assert.isTrue(FederatedOperations.includes('messages.watch'))
@@ -54,7 +58,7 @@ describe.concurrent('federation identities and owner-keyed resource ids', () => 
         Schema.decodeUnknownSync(capabilitiesGrant.input)({
           resource,
           grantee: owner.did,
-          operations: ['hosting.export'],
+          operations: [],
           ttlMs: 60_000,
         }),
       )

@@ -1,0 +1,24 @@
+┌─ threads 2 ──────────┐┌─ Fix the flaky watcher test ─────────────────────────┐
+│/ search              ││ you                                                  │
+│● Fix the flaky watch…││  Why does the watcher test flake?                    │
+│  Port the inbox to t…││                                                      │
+│                      ││ default                                              │
+│                      ││  It races its first event with the ready line.       │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │┌─ commands 3 ─────────────────────────────────────────┐
+│                      ││› /model         Use a model for the next turns, or p…│
+│                      ││  /memory.search Ranked search over durable notes.    │
+│                      ││  /runtime.info  Runtime, generation and plugins.     │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││ /mo                                                  │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  ctrl+k palette · ctrl+o model · ctrl+n new · tab focus

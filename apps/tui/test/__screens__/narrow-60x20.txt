@@ -1,0 +1,20 @@
+┌─ Fix the flaky watcher test ────────────────── ↑ 20 ─────┐
+│   yield* Deferred.await(ready) // wait for the child's re│
+│   const event = yield* Queue.take(events)                │
+│                                                          │
+│  1. wait on the signal, not a sleep                      │
+│  2. keep the 2 s default timeout                         │
+│                                                          │
+│ you                                                      │
+│  Apply the fix.                                          │
+│  ▸ fs.edit path=packages/runtime/test/watche… ⏸ approval │
+│                                                          │
+│ ⏸ Approval needed                                        │
+│ fs.edit changes the workspace and the approval mode is   │
+│ ask.                                                     │
+│ [a] approve  [r] reject  [esc] later                     │
+└──────────────────────────────────────────────────────────┘
+┌─ message · enter sends · ctrl+j newline ─────────────────┐
+│                                                          │
+└──────────────────────────────────────────────────────────┘
+ local  ⏸ approval  default  budget 42%  ✉ 3 !1

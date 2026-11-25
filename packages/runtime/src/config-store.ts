@@ -1,20 +1,19 @@
 import { Context, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Schema, Stream } from 'effect'
+import { ConfigStoreFailure } from './schemas.ts'
 
 export type JsonObject = { readonly [key: string]: Schema.Json }
 
-/** One layer of configuration: the installation, a project, or a thread. */
+/**
+ * One layer of configuration: the installation, a project, a thread, or a named user profile kept in the home
+ * (`project: null`) or committed in a project.
+ */
 export type ConfigTarget =
   | { readonly scope: 'installation' }
   | { readonly scope: 'project'; readonly project: string }
   | { readonly scope: 'thread'; readonly thread: string }
+  | { readonly scope: 'profile'; readonly name: string; readonly project: string | null }
 
-/** A store could not read or write a document. `malformed`: it holds something that is not one JSON object. */
-export class ConfigStoreFailure extends Schema.TaggedError<ConfigStoreFailure>()('ConfigStoreFailure', {
-  location: Schema.String,
-  message: Schema.String,
-  hint: Schema.String,
-  reason: Schema.optionalKey(Schema.Literals(['unreadable', 'malformed', 'unwritable'])),
-}) {}
+export { ConfigStoreFailure }
 
 /**
  * Where configuration documents live (golden rule 6). The runtime boots and reloads from it, and `@maocode/config`
@@ -28,9 +27,14 @@ export interface ConfigStoreShape {
   readonly location: (target: ConfigTarget) => string
   /**
    * Targets whose document may have changed: every write made through this store, plus outside edits a store can see
-   * (the file store watches the installation and project files). The runtime re-reads and applies on each element.
+   * (the file store watches the installation, project, home-profile and project-profile files). The runtime re-reads and
+   * applies on each element.
    */
   readonly changes: Stream.Stream<ConfigTarget>
+  /** The profile names stored in the home (`project: null`) or in a project, sorted. */
+  readonly listProfiles: (where: { readonly project: string | null }) => Effect.Effect<ReadonlyArray<string>, ConfigStoreFailure>
+  /** Deletes one document; a missing one is not an error. */
+  readonly remove: (target: ConfigTarget) => Effect.Effect<void, ConfigStoreFailure>
 }
 
 export class ConfigStore extends Context.Service<ConfigStore, ConfigStoreShape>()('maocode/runtime/ConfigStore') {}
@@ -39,8 +43,20 @@ const JsonObjectFromString = Schema.fromJsonString(Schema.Record(Schema.String, 
 
 const encode = (document: JsonObject) => `${JSON.stringify(document, null, 2)}\n`
 
-const keyOf = (target: ConfigTarget) =>
-  target.scope === 'installation' ? 'installation' : target.scope === 'project' ? `project:${target.project}` : `thread:${target.thread}`
+const profilePrefix = (project: string | null) => `profile:${project ?? '~'}:`
+
+const keyOf = (target: ConfigTarget) => {
+  switch (target.scope) {
+    case 'installation':
+      return 'installation'
+    case 'project':
+      return `project:${target.project}`
+    case 'thread':
+      return `thread:${target.thread}`
+    case 'profile':
+      return `${profilePrefix(target.project)}${target.name}`
+  }
+}
 
 export interface FileConfigStoreOptions {
   readonly home: string
@@ -52,8 +68,9 @@ export interface FileConfigStoreOptions {
 
 /**
  * The default store: installation `<home>/config.json`, project `<project>/.maocode/config.json`, thread
- * `<dataDir>/config/threads/<thread>.json`. Writes go through a temporary file and a rename, so a reader never sees half a
- * document; `changes` watches the installation and project directories for edits made with any editor.
+ * `<dataDir>/config/threads/<thread>.json`, profiles under `<home>/profiles` and `<project>/.maocode/profiles`. Writes go
+ * through a temporary file and a rename, so a reader never sees half a document; `changes` watches the installation and
+ * project directories and both profile directories for edits made with any editor.
  */
 const makeFileConfigStore = (options: FileConfigStoreOptions) =>
   Effect.gen(function* () {
@@ -62,6 +79,7 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
     // audit-justified unbounded-queue: one notification per config write, at human speed; a dropped one would leave a scope unreloaded
     const written = yield* PubSub.unbounded<ConfigTarget>()
     const dataDir = options.dataDir ?? path.join(options.home, 'data')
+    const profileDirectory = (project: string | null) => (project === null ? path.join(options.home, 'profiles') : path.join(project, '.maocode', 'profiles'))
     const location = (target: ConfigTarget) => {
       switch (target.scope) {
         case 'installation':
@@ -70,6 +88,8 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
           return path.join(target.project, '.maocode', 'config.json')
         case 'thread':
           return path.join(dataDir, 'config', 'threads', `${target.thread.replace(/[^A-Za-z0-9_-]/g, '_')}.json`)
+        case 'profile':
+          return path.join(profileDirectory(target.project), `${target.name.replace(/[^a-z0-9-]/g, '_')}.json`)
       }
     }
     const failure = (file: string, verb: 'read' | 'write') => (error: { readonly message: string }) =>
@@ -79,16 +99,17 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
         message: `could not ${verb} ${file}: ${error.message}`,
         hint: `Check that ${file} is readable and writable and holds one JSON object; move it away to start from defaults.`,
       })
-    /** One directory's `config.json` edits, as the target they belong to. A missing directory is not watched. */
-    const watchDirectory = (directory: string, target: ConfigTarget) =>
+    /** One directory's edits, mapped to the target they belong to. A missing directory is not watched. */
+    const watchFiles = (directory: string, targetOf: (fileName: string) => Option.Option<ConfigTarget>) =>
       Stream.unwrap(
         Effect.map(
           Effect.orElseSucceed(fs.exists(directory), () => false),
           exists =>
             exists
               ? fs.watch(directory).pipe(
-                  Stream.filter(event => path.basename(event.path) === 'config.json'),
-                  Stream.as(target),
+                  Stream.flatMap(event =>
+                    Option.match(targetOf(path.basename(event.path)), { onNone: () => Stream.empty, onSome: target => Stream.make(target) }),
+                  ),
                   Stream.catchTag('PlatformError', error =>
                     Stream.drain(
                       Stream.fromEffect(
@@ -102,12 +123,23 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
               : Stream.empty,
         ),
       )
+    const watchConfig = (directory: string, target: ConfigTarget) =>
+      watchFiles(directory, fileName => (fileName === 'config.json' ? Option.some(target) : Option.none()))
+    /** An editor's save of `<dir>/profiles/<name>.json`, so a hand-edited profile applies without a config write. */
+    const watchProfiles = (directory: string, project: string | null) =>
+      watchFiles(directory, fileName =>
+        fileName.endsWith('.json') && !fileName.startsWith('.')
+          ? Option.some<ConfigTarget>({ scope: 'profile', name: fileName.slice(0, -'.json'.length), project })
+          : Option.none(),
+      )
     const watched =
       options.watchProject === undefined || options.watchProject === null
-        ? [watchDirectory(options.home, { scope: 'installation' })]
+        ? [watchConfig(options.home, { scope: 'installation' }), watchProfiles(path.join(options.home, 'profiles'), null)]
         : [
-            watchDirectory(options.home, { scope: 'installation' }),
-            watchDirectory(path.join(options.watchProject, '.maocode'), { scope: 'project', project: options.watchProject }),
+            watchConfig(options.home, { scope: 'installation' }),
+            watchProfiles(path.join(options.home, 'profiles'), null),
+            watchConfig(path.join(options.watchProject, '.maocode'), { scope: 'project', project: options.watchProject }),
+            watchProfiles(path.join(options.watchProject, '.maocode', 'profiles'), options.watchProject),
           ]
     const store: ConfigStoreShape = {
       location,
@@ -141,6 +173,22 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
           yield* PubSub.publish(written, target)
         }).pipe(Effect.mapError(failure(location(target), 'write'))),
       changes: Stream.mergeAll([Stream.fromPubSub(written), ...watched], { concurrency: 'unbounded' }),
+      listProfiles: where =>
+        Effect.gen(function* () {
+          const directory = profileDirectory(where.project)
+          if (!(yield* fs.exists(directory))) return []
+          const entries = yield* fs.readDirectory(directory)
+          return entries
+            .filter(entry => entry.endsWith('.json'))
+            .map(entry => entry.slice(0, -'.json'.length))
+            .toSorted()
+        }).pipe(Effect.mapError(failure(profileDirectory(where.project), 'read'))),
+      remove: target =>
+        Effect.gen(function* () {
+          const file = location(target)
+          if (yield* fs.exists(file)) yield* fs.remove(file)
+          yield* PubSub.publish(written, target)
+        }).pipe(Effect.mapError(failure(location(target), 'write'))),
     }
     return store
   })
@@ -160,6 +208,18 @@ const makeMemoryConfigStore = (initial: ReadonlyArray<readonly [ConfigTarget, Js
           PubSub.publish(written, target),
         ),
       changes: Stream.fromPubSub(written),
+      listProfiles: where =>
+        Effect.map(Ref.get(documents), map =>
+          [...map.keys()]
+            .filter(key => key.startsWith(profilePrefix(where.project)))
+            .map(key => key.slice(profilePrefix(where.project).length))
+            .toSorted(),
+        ),
+      remove: target =>
+        Effect.andThen(
+          Ref.update(documents, map => new Map([...map].filter(([key]) => key !== keyOf(target)))),
+          PubSub.publish(written, target),
+        ),
     }
     return store
   })
@@ -171,4 +231,6 @@ export class ConfigStores {
   static readonly memory = makeMemoryConfigStore
   static readonly memoryLayer = (initial: ReadonlyArray<readonly [ConfigTarget, JsonObject]> = []) => Layer.effect(ConfigStore, makeMemoryConfigStore(initial))
   static readonly keyOf = keyOf
+  /** The key prefix every profile of the home (`null`) or a project shares. */
+  static readonly profilePrefix = profilePrefix
 }

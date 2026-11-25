@@ -32,6 +32,13 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '002-sessions-imports',
+    // Which archived session became which thread; kept apart from the index, which a re-index rewrites.
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE sessions_imports (key TEXT PRIMARY KEY, thread TEXT NOT NULL, imported_at INTEGER NOT NULL)`),
+    ),
+  },
 ]
 
 /** Longest text kept per message in the index: enough to find a session; `sessions.show` reads the whole raw file. */
@@ -137,6 +144,29 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       run(sql`INSERT INTO sessions_sources (source, enabled, last_indexed_at) VALUES (${source}, ${enabledByDefault ? 1 : 0}, ${at})
         ON CONFLICT (source) DO UPDATE SET last_indexed_at = excluded.last_indexed_at`),
 
+    recordImport: (key: string, thread: string, at: number) =>
+      run(sql`INSERT INTO sessions_imports (key, thread, imported_at) VALUES (${key}, ${thread}, ${at})
+        ON CONFLICT (key) DO UPDATE SET thread = excluded.thread, imported_at = excluded.imported_at`),
+
+    importedCount: run(
+      Effect.map(Effect.flatMap(sql`SELECT 'all' AS source, COUNT(*) AS total FROM sessions_imports`, decodeCounts), rows => rows[0]?.total ?? 0),
+    ),
+
+    /** The most recently updated sessions of other tools that were never imported, newest first. */
+    notImported: (input: { readonly limit: number; readonly source: SessionSource | undefined }) =>
+      run(
+        Effect.map(
+          Effect.flatMap(
+            sql`SELECT ${sql.literal(summaryColumns)} FROM sessions_index
+              WHERE source != 'maocode' AND ${input.source === undefined ? sql`1 = 1` : sql`source = ${input.source}`}
+                AND key NOT IN (SELECT key FROM sessions_imports)
+              ORDER BY updated_at DESC LIMIT ${input.limit}`,
+            decodeSummaries,
+          ),
+          rows => rows.map(toSummary),
+        ),
+      ),
+
     counts: run(Effect.flatMap(sql`SELECT source, COUNT(*) AS total FROM sessions_index GROUP BY source`, decodeCounts)),
 
     /** Every indexed file of a source, to compare with what is on disk. */
@@ -224,5 +254,3 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       ),
   }
 }
-
-export type Store = ReturnType<typeof makeStore>

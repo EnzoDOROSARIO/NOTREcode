@@ -12,11 +12,11 @@ import {
 } from '@maocode/budgets/contracts'
 import type { KernelShape } from '@maocode/kernel'
 import { pluginsEnable } from '@maocode/plugin-manager/contracts'
-import { runsGet } from '@maocode/runs'
+import { runsGet } from '@maocode/runs/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { Output, render } from '../output.ts'
-import { withCoreRuntime } from '../runtime.ts'
+import { withCliRuntime, withCoreRuntime } from '../runtime.ts'
 
 const amounts: Record<BudgetMetric, (value: number) => string> = {
   costMicros: value => `$${(value / 1_000_000).toFixed(value < 10_000_000 ? 4 : 2)}`,
@@ -160,7 +160,7 @@ interface SetFlags {
 
 /** Flags over the current definition: `mao budgets set daily --limit 9000` raises an existing budget and keeps the rest. */
 const set = (flags: SetFlags) =>
-  withCoreRuntime(({ kernel }) =>
+  withCliRuntime(({ kernel }) =>
     Effect.gen(function* () {
       const out = yield* Output
       const enabled = yield* ensureBudgets(kernel)
@@ -200,7 +200,7 @@ const set = (flags: SetFlags) =>
   )
 
 const remove = (options: { readonly id: string; readonly confirm: boolean }) =>
-  withCoreRuntime(({ kernel }) =>
+  withCliRuntime(({ kernel }) =>
     Effect.gen(function* () {
       const out = yield* Output
       yield* requireBudgets(kernel)
@@ -210,8 +210,13 @@ const remove = (options: { readonly id: string; readonly confirm: boolean }) =>
           `Run \`mao budgets remove ${options.id} --confirm\`; its spend history stays.`,
           'missing_required',
         )
-      const removed = yield* kernel.invoke(budgetsRemove, { id: options.id, confirm: true }).pipe(Effect.mapError(cliErrors.renderError))
-      yield* render(removed, out.line(`removed\t${removed.removed.budget.id}`))
+      // Waits: a one-shot `mao` that forked the resumes would exit before they ran.
+      const removed = yield* kernel.invoke(budgetsRemove, { id: options.id, confirm: true, wait: true }).pipe(Effect.mapError(cliErrors.renderError))
+      const lines = [`removed\t${removed.removed.budget.id}`, ...(yield* resumedLines(kernel, removed))]
+      yield* render(
+        removed,
+        Effect.forEach(lines, line => out.line(line), { discard: true }),
+      )
     }),
   )
 
@@ -227,7 +232,7 @@ const override = (options: {
   readonly calls: number | undefined
   readonly runId: string | undefined
 }) =>
-  withCoreRuntime(({ kernel }) =>
+  withCliRuntime(({ kernel }) =>
     Effect.gen(function* () {
       const out = yield* Output
       yield* requireBudgets(kernel)
@@ -252,7 +257,7 @@ const override = (options: {
   )
 
 const resume = (options: { readonly id: string; readonly subject: string | undefined }) =>
-  withCoreRuntime(({ kernel }) =>
+  withCliRuntime(({ kernel }) =>
     Effect.gen(function* () {
       const out = yield* Output
       yield* requireBudgets(kernel)

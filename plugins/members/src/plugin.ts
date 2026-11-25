@@ -1,0 +1,727 @@
+import { contribute, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
+import { EventBuses } from '@maocode/events-bus'
+import { contributeUi } from '@maocode/docklayout/contracts'
+import { Clock, Effect, Ref, Schema, Semaphore } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { type AccessState, type CachedSnapshot, makeAccess } from './access.ts'
+import type { MembersOptions } from './config.ts'
+import {
+  builtinRoles,
+  type Candidate,
+  type Membership,
+  MembersFailure,
+  type MemberSource,
+  membersAccept,
+  membersAdd,
+  membersCandidates,
+  membersInvitations,
+  membersInvite,
+  membersList,
+  membersMe,
+  membersRemove,
+  membersUninvite,
+  membersUpdate,
+  operations,
+  type Org,
+  orgsCreate,
+  orgsGet,
+  orgsList,
+  orgsProjectsAdd,
+  orgsProjectsRemove,
+  orgsRemove,
+  orgsRolesList,
+  orgsRolesRemove,
+  orgsRolesSet,
+  type Right,
+  type Role,
+  type ThreadAccess,
+  threadsAccess,
+  threadsShare,
+  threadsUnshare,
+} from './contracts.ts'
+import { exposures } from './exposures.ts'
+import { defaultOperationRights, Policy, type Snapshot } from './policy.ts'
+import { makeStore } from './store.ts'
+
+export interface MembersPluginOptions extends MembersOptions {
+  /** Operation id → the right it needs on its thread; replaces the default table (`defaultOperationRights`). */
+  readonly operationRights?: Readonly<Record<string, Right>>
+  /** Identities the entry point knows (the configured participant, server token participants) for `members.candidates`. */
+  readonly knownParticipants?: ReadonlyArray<Candidate>
+}
+
+const defaultCacheMillis = 1000
+const defaultInvitationTtl = 7 * 24 * 60 * 60 * 1000
+
+/** One per database, like the threads feeds: a reload keeps the cache, the learned thread facts and the change feed. */
+const states = new WeakMap<SqlClient.SqlClient, AccessState>()
+
+const stateFor = (sql: SqlClient.SqlClient) =>
+  Effect.gen(function* () {
+    const existing = states.get(sql)
+    if (existing) return existing
+    const created: AccessState = {
+      bus: yield* EventBuses.resolve(sql),
+      cache: yield* Ref.make<CachedSnapshot | undefined>(undefined),
+      threads: new Map(),
+      runs: new Map(),
+    }
+    const state = states.get(sql) ?? created
+    states.set(sql, state)
+    return state
+  })
+
+const failure = (reason: MembersFailure['reason'], message: string, hint: string) => new MembersFailure({ reason, message, hint })
+
+const DeviceList = Schema.Struct({ devices: Schema.Array(Schema.Struct({ did: Schema.String, name: Schema.String, revokedAt: Schema.NullOr(Schema.Number) })) })
+const ShareList = Schema.Array(Schema.Struct({ grantee: Schema.String, revoked: Schema.Boolean }))
+
+const toHex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('')
+const hashCode = (code: string) => Effect.promise(() => crypto.subtle.digest('SHA-256', new TextEncoder().encode(code))).pipe(Effect.map(toHex))
+const newCode = () => {
+  const bytes = crypto.getRandomValues(new Uint8Array(18))
+  return `mi_${btoa(String.fromCharCode(...bytes))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replaceAll('=', '')}`
+}
+
+/**
+ * Organizations, projects, members, roles, invitations and per-thread sharing, enforced by admit guards and stream
+ * wrappers on thread, message, agent and run operations. With no organization everything stays allowed, so a
+ * single-user installation behaves as before; the tables are created on first use, never at boot.
+ */
+export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
+  definePlugin({
+    id: 'members',
+    version: '0.1.0',
+    operations,
+    setup: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const state = yield* stateFor(sql)
+      const store = yield* makeStore(sql)
+      const installationOwners = new Set(options.owners ?? ['local'])
+      const defaultVisibility = options.defaultVisibility ?? 'shared'
+      const access = makeAccess({
+        state,
+        store,
+        installationOwners,
+        defaultVisibility,
+        cacheMillis: options.cacheMillis ?? defaultCacheMillis,
+        operationRights: options.operationRights ?? defaultOperationRights,
+      })
+      const writes = yield* Semaphore.make(1)
+      /** Writes are serialized in this process, so two removals cannot both see a second owner. */
+      const write = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(writes)(Effect.tap(effect, () => access.changed))
+      const now = Clock.currentTimeMillis
+
+      const caller = Effect.map(CurrentInvocation, invocation => ({
+        participant: invocation.participant,
+        subject: Policy.subjectOf(invocation.participant),
+      }))
+      const fresh = Effect.andThen(access.invalidate, access.current)
+
+      const orgOf = (snapshot: Snapshot, id: string): Effect.Effect<Org, MembersFailure> => {
+        const found = snapshot.orgs.find(org => org.id === id)
+        return found === undefined
+          ? Effect.fail(failure('not-found', `no organization ${id}`, 'List organizations with `mao orgs list`, or create one with `mao orgs create <id>`.'))
+          : Effect.succeed(found)
+      }
+
+      const isOwner = (snapshot: Snapshot, org: string, subject: string) =>
+        installationOwners.has(subject) || Policy.roleIn({ snapshot, org, subject }) === 'owner'
+      const isAdmin = (snapshot: Snapshot, org: string, subject: string) =>
+        installationOwners.has(subject) || Policy.isAdminRole(Policy.roleIn({ snapshot, org, subject }))
+      const isMember = (snapshot: Snapshot, org: string, subject: string) =>
+        installationOwners.has(subject) || snapshot.memberships.some(row => row.org === org && row.participant === subject)
+
+      const requireAdmin = (snapshot: Snapshot, org: string, subject: string) =>
+        isAdmin(snapshot, org, subject)
+          ? Effect.void
+          : Effect.fail(
+              failure(
+                'forbidden',
+                `${subject} is not an owner or admin of ${org}`,
+                `Ask an owner of ${org} to run this, or to make you an admin (mao members update ${org} ${subject} --role admin).`,
+              ),
+            )
+      const requireOwner = (snapshot: Snapshot, org: string, subject: string) =>
+        isOwner(snapshot, org, subject)
+          ? Effect.void
+          : Effect.fail(failure('forbidden', `only an owner of ${org} may do this; ${subject} is not one`, `Ask an owner of ${org} to run it.`))
+      const requireMember = (snapshot: Snapshot, org: string, subject: string) =>
+        isMember(snapshot, org, subject)
+          ? Effect.void
+          : Effect.fail(
+              failure('forbidden', `${subject} is not a member of ${org}`, `Ask an owner or admin of ${org} for an invitation (mao members invite ${org}).`),
+            )
+
+      const roleExists = (snapshot: Snapshot, org: string, role: string) =>
+        Policy.isBuiltinRole(role) || snapshot.roles.some(entry => entry.org === org && entry.name === role)
+      const requireRole = (snapshot: Snapshot, org: string, role: string) =>
+        roleExists(snapshot, org, role)
+          ? Effect.void
+          : Effect.fail(
+              failure(
+                'invalid',
+                `${org} has no role ${role}`,
+                `Use owner, admin, member or viewer, or define it first: mao orgs roles set ${org} ${role} --operations 'messages.*'.`,
+              ),
+            )
+
+      /** Granting or taking `owner` is an owner's call. That the last owner stays one is decided by the write itself (store). */
+      const guardOwnerChange = (options_: {
+        readonly snapshot: Snapshot
+        readonly org: string
+        readonly subject: string
+        readonly from: string | undefined
+        readonly to: string | undefined
+      }) => (options_.from === 'owner' || options_.to === 'owner' ? requireOwner(options_.snapshot, options_.org, options_.subject) : Effect.void)
+
+      const soleOwner = (org: string, target: string) =>
+        failure(
+          'last-owner',
+          `${target} is the sole owner of ${org}`,
+          `Make someone else an owner first (mao members update ${org} <participant> --role owner), or remove the organization (mao orgs remove ${org} --yes).`,
+        )
+      /** Stores a membership; a refused demotion of the last owner (also one raced by another process) fails with its recovery. */
+      const storeMembership = (membership: Membership) =>
+        Effect.flatMap(store.putMembership(membership), outcome =>
+          outcome === 'stored' ? Effect.succeed(membership) : Effect.fail(soleOwner(membership.org, membership.participant)),
+        )
+
+      const knownCandidates = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const devices = yield* kernel.invokeEncoded('devices.list', {}).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(DeviceList)),
+          Effect.map(list =>
+            list.devices
+              .filter(device => device.revokedAt === null)
+              .map((device): Candidate => ({ participant: device.did, source: 'device', name: device.name })),
+          ),
+          Effect.orElseSucceed((): ReadonlyArray<Candidate> => []),
+        )
+        const peers = yield* kernel.invokeEncoded('shares.list', {}).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(ShareList)),
+          Effect.map(shares =>
+            [...new Set(shares.filter(share => !share.revoked).map(share => share.grantee))].map((did): Candidate => ({
+              participant: did,
+              source: 'peer',
+              name: null,
+            })),
+          ),
+          Effect.orElseSucceed((): ReadonlyArray<Candidate> => []),
+        )
+        const all = [...(options.knownParticipants ?? []), ...devices, ...peers]
+        return all.filter((candidate, index) => all.findIndex(other => other.participant === candidate.participant) === index)
+      }).pipe(access.lookup)
+
+      const sourceOf = (participant: Participant, candidates: ReadonlyArray<Candidate>): MemberSource => {
+        const known = candidates.find(candidate => candidate.participant === participant.id)
+        if (known !== undefined) return known.source
+        if (installationOwners.has(participant.id)) return 'local'
+        if (participant.kind === 'agent') return 'agent'
+        if (participant.installation !== undefined) return 'peer'
+        return participant.id.startsWith('did:key:') ? 'device' : 'token'
+      }
+
+      const rolesOf = (snapshot: Snapshot, org: string): ReadonlyArray<Role> => [
+        ...builtinRoles.map((name): Role => ({ name, builtin: true, operations: Policy.builtinPatterns[name] })),
+        ...snapshot.roles.filter(role => role.org === org).map((role): Role => ({ name: role.name, builtin: false, operations: role.operations })),
+      ]
+
+      const threadAccess = (options_: { readonly thread: string; readonly snapshot: Snapshot; readonly subject: string }) =>
+        Effect.gen(function* () {
+          const facts = yield* access.factsOf(options_.thread)
+          if (facts === undefined)
+            return yield* failure(
+              'not-found',
+              `no thread ${options_.thread}`,
+              'List threads with `mao threads list`; the id may belong to another installation.',
+            )
+          const setting = Policy.settingOf({ snapshot: options_.snapshot, thread: facts, defaultVisibility })
+          const decide = { snapshot: options_.snapshot, subject: options_.subject, installationOwners, thread: facts, defaultVisibility }
+          return {
+            thread: facts.id,
+            org: Policy.orgOf(options_.snapshot, facts.project)?.id ?? null,
+            visibility: setting.visibility,
+            createdBy: facts.createdBy,
+            grants: setting.grants,
+            rights: Policy.threadRights(decide),
+            enforced: Policy.enforced(options_.snapshot),
+          } satisfies ThreadAccess
+        })
+
+      return [
+        ...access.contributions,
+
+        contribute(orgsCreate).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                const snapshot = yield* fresh
+                const subject = who.subject.id
+                if (!installationOwners.has(subject) && !snapshot.memberships.some(row => row.participant === subject && row.role === 'owner'))
+                  return yield* failure(
+                    'forbidden',
+                    `${subject} may not create organizations`,
+                    'Only an owner of this installation or of an existing organization creates one; ask them to run `mao orgs create`.',
+                  )
+                if (snapshot.orgs.some(org => org.id === input.id))
+                  return yield* failure('conflict', `organization ${input.id} exists already`, `Pick another id, or see it with mao orgs get ${input.id}.`)
+                const at = yield* now
+                const org: Org = { id: input.id, name: input.name ?? input.id, isDefault: snapshot.orgs.length === 0, createdBy: subject, createdAt: at }
+                const candidates = yield* knownCandidates
+                yield* store.createOrg(org, {
+                  org: org.id,
+                  participant: subject,
+                  name: candidates.find(candidate => candidate.participant === subject)?.name ?? null,
+                  source: sourceOf(who.subject, candidates),
+                  role: 'owner',
+                  project: null,
+                  addedBy: subject,
+                  addedAt: at,
+                })
+                return org
+              }),
+            ),
+        }),
+        contribute(orgsList).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: () =>
+            Effect.gen(function* () {
+              const who = yield* caller
+              const snapshot = yield* access.current
+              return {
+                enforced: Policy.enforced(snapshot),
+                orgs: snapshot.orgs.filter(org => isMember(snapshot, org.id, who.subject.id)),
+              }
+            }),
+        }),
+        contribute(orgsGet).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const who = yield* caller
+              const snapshot = yield* access.current
+              const org = yield* orgOf(snapshot, input.org)
+              yield* requireMember(snapshot, org.id, who.subject.id)
+              return {
+                org,
+                members: snapshot.memberships.filter(row => row.org === org.id),
+                projects: snapshot.projects.filter(entry => entry.org === org.id).map(entry => entry.project),
+                roles: rolesOf(snapshot, org.id),
+              }
+            }),
+        }),
+        contribute(orgsRemove).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                const snapshot = yield* fresh
+                const org = yield* orgOf(snapshot, input.org)
+                yield* requireOwner(snapshot, org.id, who.subject.id)
+                yield* store.removeOrg(org.id)
+                return { org: org.id, removed: true, enforced: snapshot.orgs.length > 1 }
+              }),
+            ),
+        }),
+        contribute(orgsProjectsAdd).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                const snapshot = yield* fresh
+                const org = yield* orgOf(snapshot, input.org)
+                yield* requireAdmin(snapshot, org.id, who.subject.id)
+                const claimed = snapshot.projects.find(entry => entry.project === input.project)
+                if (claimed !== undefined && claimed.org !== org.id) yield* requireAdmin(snapshot, claimed.org, who.subject.id)
+                yield* store.putProject({ org: org.id, project: input.project })
+                return { org: org.id, project: input.project }
+              }),
+            ),
+        }),
+        contribute(orgsProjectsRemove).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                const snapshot = yield* fresh
+                const org = yield* orgOf(snapshot, input.org)
+                yield* requireAdmin(snapshot, org.id, who.subject.id)
+                return { org: org.id, project: input.project, removed: yield* store.removeProject({ org: org.id, project: input.project }) }
+              }),
+            ),
+        }),
+        contribute(orgsRolesList).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const who = yield* caller
+              const snapshot = yield* access.current
+              const org = yield* orgOf(snapshot, input.org)
+              yield* requireMember(snapshot, org.id, who.subject.id)
+              return rolesOf(snapshot, org.id)
+            }),
+        }),
+        contribute(orgsRolesSet).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                const snapshot = yield* fresh
+                const org = yield* orgOf(snapshot, input.org)
+                yield* requireAdmin(snapshot, org.id, who.subject.id)
+                if (Policy.isBuiltinRole(input.name))
+                  return yield* failure(
+                    'invalid',
+                    `${input.name} is a built-in role and cannot be changed`,
+                    'Define a custom role under another name and give it to the members instead.',
+                  )
+                yield* store.putRole({ org: org.id, name: input.name, operations: input.operations })
+                return { name: input.name, builtin: false, operations: input.operations }
+              }),
+            ),
+        }),
+        contribute(orgsRolesRemove).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                const snapshot = yield* fresh
+                const org = yield* orgOf(snapshot, input.org)
+                yield* requireAdmin(snapshot, org.id, who.subject.id)
+                const holders = snapshot.memberships.filter(row => row.org === org.id && row.role === input.name)
+                if (holders.length > 0)
+                  return yield* failure(
+                    'conflict',
+                    `${holders.length} member(s) of ${org.id} hold role ${input.name}`,
+                    `Give them another role first (mao members update ${org.id} <participant> --role member).`,
+                  )
+                return { org: org.id, name: input.name, removed: yield* store.removeRole({ org: org.id, name: input.name }) }
+              }),
+            ),
+        }),
+
+        contribute(membersList).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const who = yield* caller
+              const snapshot = yield* access.current
+              const org = yield* orgOf(snapshot, input.org)
+              yield* requireMember(snapshot, org.id, who.subject.id)
+              return snapshot.memberships.filter(
+                row => row.org === org.id && (input.project === undefined || row.project === null || row.project === input.project),
+              )
+            }),
+        }),
+        contribute(membersAdd).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                const snapshot = yield* fresh
+                const org = yield* orgOf(snapshot, input.org)
+                yield* requireAdmin(snapshot, org.id, who.subject.id)
+                yield* requireRole(snapshot, org.id, input.role)
+                const project = input.project ?? null
+                const existing = Policy.membershipOf(snapshot, { org: org.id, subject: input.participant, project })
+                yield* guardOwnerChange({
+                  snapshot,
+                  org: org.id,
+                  subject: who.subject.id,
+                  from: existing?.project === project ? existing.role : undefined,
+                  to: input.role,
+                })
+                const candidates = yield* knownCandidates
+                const membership: Membership = {
+                  org: org.id,
+                  participant: input.participant,
+                  name: input.name ?? candidates.find(candidate => candidate.participant === input.participant)?.name ?? null,
+                  source: input.source ?? sourceOf({ id: input.participant, kind: 'human' }, candidates),
+                  role: input.role,
+                  project,
+                  addedBy: who.subject.id,
+                  addedAt: yield* now,
+                }
+                yield* storeMembership(membership)
+                return membership
+              }),
+            ),
+        }),
+        contribute(membersUpdate).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                const snapshot = yield* fresh
+                const org = yield* orgOf(snapshot, input.org)
+                yield* requireAdmin(snapshot, org.id, who.subject.id)
+                yield* requireRole(snapshot, org.id, input.role)
+                const project = input.project ?? null
+                const existing = snapshot.memberships.find(row => row.org === org.id && row.participant === input.participant && row.project === project)
+                if (existing === undefined)
+                  return yield* failure(
+                    'not-found',
+                    `${input.participant} is not a member of ${org.id}${project === null ? '' : ` in project ${project}`}`,
+                    `Add them first: mao members add ${org.id} ${input.participant} --role ${input.role}.`,
+                  )
+                yield* guardOwnerChange({
+                  snapshot,
+                  org: org.id,
+                  subject: who.subject.id,
+                  from: existing.role,
+                  to: input.role,
+                })
+                const updated: Membership = { ...existing, role: input.role }
+                yield* storeMembership(updated)
+                return updated
+              }),
+            ),
+        }),
+        contribute(membersRemove).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                const snapshot = yield* fresh
+                const org = yield* orgOf(snapshot, input.org)
+                if (who.subject.id !== input.participant) yield* requireAdmin(snapshot, org.id, who.subject.id)
+                const project = input.project ?? null
+                const existing = snapshot.memberships.find(row => row.org === org.id && row.participant === input.participant && row.project === project)
+                if (existing !== undefined)
+                  yield* guardOwnerChange({
+                    snapshot,
+                    org: org.id,
+                    subject: who.subject.id,
+                    from: existing.role,
+                    to: undefined,
+                  })
+                return {
+                  org: org.id,
+                  participant: input.participant,
+                  removed: yield* Effect.flatMap(store.removeMembership({ org: org.id, participant: input.participant, project }), outcome =>
+                    outcome === 'last-owner' ? Effect.fail(soleOwner(org.id, input.participant)) : Effect.succeed(outcome === 'removed'),
+                  ),
+                }
+              }),
+            ),
+        }),
+        contribute(membersInvite).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                const snapshot = yield* fresh
+                const org = yield* orgOf(snapshot, input.org)
+                yield* requireAdmin(snapshot, org.id, who.subject.id)
+                yield* requireRole(snapshot, org.id, input.role)
+                if (input.role === 'owner') yield* requireOwner(snapshot, org.id, who.subject.id)
+                const at = yield* now
+                const code = newCode()
+                const invitation = {
+                  id: crypto.randomUUID(),
+                  org: org.id,
+                  role: input.role,
+                  project: input.project ?? null,
+                  createdBy: who.subject.id,
+                  createdAt: at,
+                  expiresAt: at + (input.ttlMs ?? options.invitationTtlMs ?? defaultInvitationTtl),
+                  acceptedBy: null,
+                  acceptedAt: null,
+                  revokedAt: null,
+                }
+                yield* store.putInvitation(invitation, yield* hashCode(code))
+                return { invitation, code }
+              }),
+            ),
+        }),
+        contribute(membersInvitations).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const who = yield* caller
+              const snapshot = yield* access.current
+              const org = yield* orgOf(snapshot, input.org)
+              yield* requireAdmin(snapshot, org.id, who.subject.id)
+              return yield* store.invitations(org.id)
+            }),
+        }),
+        contribute(membersUninvite).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                const snapshot = yield* fresh
+                const invitation = yield* store.invitation({ id: input.id })
+                if (invitation === undefined)
+                  return yield* failure('not-found', `no invitation ${input.id}`, 'List invitations with `mao members invitations <org>`.')
+                yield* requireAdmin(snapshot, invitation.org, who.subject.id)
+                const at = yield* now
+                yield* store.revokeInvitation({ id: invitation.id, at })
+                return (yield* store.invitation({ id: invitation.id })) ?? invitation
+              }),
+            ),
+        }),
+        contribute(membersAccept).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                const invitation = yield* store.invitation({ codeHash: yield* hashCode(input.code) })
+                const unusable = failure(
+                  'expired',
+                  'this invitation code is unknown, used, revoked or expired',
+                  'Ask the person who invited you for a new code (mao members invite <org>).',
+                )
+                if (invitation === undefined) return yield* unusable
+                const at = yield* now
+                if (!(yield* store.acceptInvitation({ id: invitation.id, by: who.subject.id, at }))) return yield* unusable
+                const membership: Membership = {
+                  org: invitation.org,
+                  participant: who.subject.id,
+                  name: input.name ?? null,
+                  source: sourceOf(who.subject, yield* knownCandidates),
+                  role: invitation.role,
+                  project: invitation.project,
+                  addedBy: invitation.createdBy,
+                  addedAt: at,
+                }
+                yield* storeMembership(membership)
+                return membership
+              }),
+            ),
+        }),
+        contribute(membersMe).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: () =>
+            Effect.gen(function* () {
+              const who = yield* caller
+              const snapshot = yield* access.current
+              return {
+                participant: who.participant.id,
+                subject: who.subject.id,
+                installationOwner: installationOwners.has(who.subject.id),
+                enforced: Policy.enforced(snapshot),
+                memberships: snapshot.memberships.filter(row => row.participant === who.subject.id),
+              }
+            }),
+        }),
+        contribute(membersCandidates).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const who = yield* caller
+              const snapshot = yield* access.current
+              const orgs = input.org === undefined ? snapshot.orgs.map(org => org.id) : [(yield* orgOf(snapshot, input.org)).id]
+              if (!installationOwners.has(who.subject.id) && !orgs.some(org => isAdmin(snapshot, org, who.subject.id)))
+                return yield* failure('forbidden', `${who.subject.id} is not an owner or admin`, 'Ask an owner or admin to list the candidates.')
+              const candidates = yield* knownCandidates
+              return candidates.map(candidate => ({
+                ...candidate,
+                member: snapshot.memberships.some(row => row.participant === candidate.participant && orgs.includes(row.org)),
+              }))
+            }),
+        }),
+
+        contribute(threadsAccess).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const who = yield* caller
+              return yield* threadAccess({ thread: input.thread, snapshot: yield* access.current, subject: who.subject.id })
+            }),
+        }),
+        contribute(threadsShare).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                const facts = yield* access.factsOf(input.thread)
+                if (facts === undefined) return yield* failure('not-found', `no thread ${input.thread}`, 'List threads with `mao threads list`.')
+                const at = yield* now
+                if (input.with === undefined) yield* store.setVisibility({ thread: facts.id, visibility: 'shared', by: who.subject.id, at })
+                else
+                  yield* store.putGrant({
+                    thread: facts.id,
+                    grant: { participant: input.with, rights: input.rights ?? ['read', 'queue'], grantedBy: who.subject.id, at },
+                  })
+                return yield* threadAccess({ thread: facts.id, snapshot: yield* fresh, subject: who.subject.id })
+              }),
+            ),
+        }),
+        contribute(threadsUnshare).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                const facts = yield* access.factsOf(input.thread)
+                if (facts === undefined) return yield* failure('not-found', `no thread ${input.thread}`, 'List threads with `mao threads list`.')
+                const at = yield* now
+                if (input.with === undefined) yield* store.setVisibility({ thread: facts.id, visibility: 'private', by: who.subject.id, at })
+                else yield* store.removeGrant({ thread: facts.id, participant: input.with })
+                return yield* threadAccess({ thread: facts.id, snapshot: yield* fresh, subject: who.subject.id })
+              }),
+            ),
+        }),
+
+        whenLoaded(exposures),
+        contributeUi({
+          plugin: 'members',
+          entries: [
+            {
+              _tag: 'SlotItem',
+              plugin: 'members',
+              slot: 'settings.sections',
+              id: 'members.settings',
+              title: 'Members',
+              icon: 'users',
+              source: { _tag: 'Frame', path: 'ui/settings.html' },
+            },
+          ],
+        }),
+      ]
+    }),
+  })
+
+/** Membership with the defaults: the `local` participant owns the installation, threads are shared by default. */
+export const membersPlugin = makeMembersPlugin()
