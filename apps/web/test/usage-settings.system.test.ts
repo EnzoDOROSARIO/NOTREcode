@@ -38,7 +38,8 @@ describe('usage and traces in a tab and in Settings', () => {
           yield* Effect.promise(() => page.getByRole('dialog').getByRole('tab', { name: 'Traces', exact: true }).click())
           yield* paths.shoot(page, 'desktop-usage-settings-01-both.png')
           // The panel behind the dialog still draws its own Usage view.
-          assert.isAtLeast(yield* Effect.promise(() => page.getByText('No model calls recorded per thread yet.').count()), 1)
+          // It mounts on its own schedule: wait for it instead of counting at once (counting raced it, 2 runs in 6).
+          yield* Effect.promise(() => page.getByText('No model calls recorded per thread yet.').first().waitFor({ state: 'attached', timeout: 0 }))
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }),

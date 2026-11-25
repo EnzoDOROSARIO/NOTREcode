@@ -5279,6 +5279,164 @@
       ]
     },
     {
+      "id": "integration-queue",
+      "description": "Serialize thread landings per target: rebase, run the project checks, land, or park the entry with the recovery in the thread.",
+      "version": "0.1.0",
+      "enabledByDefault": false,
+      "permissions": [],
+      "operations": [
+        {
+          "id": "integrations.cancel",
+          "kind": "mutation",
+          "description": "Cancels one queued or running integration: a queued entry is cancelled at once, a running one through `runs.cancel` and settles `cancelled` at its next step boundary. A settled entry cannot be cancelled; enqueue the thread again instead. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao integrations cancel"
+          ]
+        },
+        {
+          "id": "integrations.enqueue",
+          "kind": "mutation",
+          "description": "Queues a thread workspace for integration onto its base: a durable run rebases it onto the current target, runs the project checks, then lands it, one landing at a time per target. A conflict or a failing check parks the entry and posts the recovery to the thread. Idempotent: a thread already queued or running returns that entry. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao integrations enqueue"
+          ]
+        },
+        {
+          "id": "integrations.list",
+          "kind": "query",
+          "description": "Queued and settled integrations in queue order (`enqueued_at`, then insertion order), filtered by thread, target or status. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao integrations list"
+          ]
+        },
+        {
+          "id": "integrations.watch",
+          "kind": "subscription",
+          "description": "The matching integrations now, then each change (a new entry, a status move). Read-only.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": []
+        }
+      ],
+      "settings": [
+        {
+          "key": "integration-queue.checks",
+          "path": [
+            "plugins",
+            "builtin",
+            "integration-queue",
+            "config",
+            "checks"
+          ],
+          "description": "Check ids to run before landing; default all of the project’s declared checks.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        },
+        {
+          "key": "integration-queue.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "integration-queue",
+            "enabled"
+          ],
+          "description": "Load the integration-queue plugin. Serialize thread landings per target: rebase, run the project checks, land, or park the entry with the recovery in the thread.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": false,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "integration-queue.notify",
+          "path": [
+            "plugins",
+            "builtin",
+            "integration-queue",
+            "config",
+            "notify"
+          ],
+          "description": "Post the recovery to the thread and notify the requester. Default true.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "integration-queue.paused",
+          "path": [
+            "plugins",
+            "builtin",
+            "integration-queue",
+            "config",
+            "paused"
+          ],
+          "description": "true: hold the queue (entries stay queued). Default false.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "integration-queue.requireChecks",
+          "path": [
+            "plugins",
+            "builtin",
+            "integration-queue",
+            "config",
+            "requireChecks"
+          ],
+          "description": "true: refuse to land a thread whose project declares no checks. Default false.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        }
+      ]
+    },
+    {
       "id": "mcp",
       "description": "Tool exposure (tools.list), MCP servers as mcp.<server>.<tool> operations (mcp.servers.*), events.watch, and the MCP endpoint.",
       "version": "1.0.0+811c9dc5",
@@ -9320,6 +9478,26 @@
           "readOnly": true,
           "commands": [
             "mao sessions search"
+          ]
+        },
+        {
+          "id": "sessions.settings.apply",
+          "kind": "mutation",
+          "description": "Imports another harness's settings through `mcp.servers.add`, `policies.save` and `config.set`, recomputing the preview first (client items are never trusted). Default applies only `new` items; `differs` and `loosens` items apply only when named in `items`. Each item reports its own outcome, so one failure never aborts the batch. Runs only when the user asked.",
+          "destructive": true,
+          "readOnly": false,
+          "commands": [
+            "mao sessions settings apply"
+          ]
+        },
+        {
+          "id": "sessions.settings.preview",
+          "kind": "query",
+          "description": "Reads another harness's settings (MCP servers, deny rules, approval mode, model) and shows what importing them would change. Changes nothing; every environment or header value is a `secret:ALIAS` reference listed in `secrets`.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao sessions settings preview"
           ]
         },
         {
