@@ -158,9 +158,8 @@ const makeDirs = (fs: FileSystem.FileSystem, paths: ProcessPaths) =>
   Effect.forEach([paths.root, paths.control, paths.logs], directory => fs.makeDirectory(directory, { recursive: true }), { discard: true })
 
 /** Requests nobody is waiting for anymore must not accumulate: a crashed plugin leaves its request file behind. */
-const sweepControl = (fs: FileSystem.FileSystem, paths: ProcessPaths, now: number) =>
+const sweepControl = (fs: FileSystem.FileSystem, paths: ProcessPaths, entries: ReadonlyArray<string>, now: number) =>
   Effect.gen(function* () {
-    const entries = yield* fs.readDirectory(paths.control).pipe(Effect.orElseSucceed((): Array<string> => []))
     yield* Effect.forEach(
       entries,
       entry => {
@@ -403,15 +402,38 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
         if (request.op === 'shutdown') yield* Deferred.succeed(shutdown, undefined)
       }).pipe(Effect.ignore)
 
+    /**
+     * One poll's view of the control directory. A read failure is only transient while the installation exists: with
+     * the home gone nobody can ask this supervisor anything anymore, so it stops instead of polling a hole forever.
+     */
+    const controlEntries: Effect.Effect<ReadonlyArray<string>, never, Env> = Effect.gen(function* () {
+      const entries = yield* fs.readDirectory(paths.control).pipe(Effect.option)
+      if (Option.isSome(entries)) return entries.value
+      if (!(yield* fs.exists(paths.root).pipe(Effect.orElseSucceed(() => false)))) {
+        // No log line either: the file it would write lives under the directory that is gone.
+        yield* Deferred.succeed(shutdown, undefined)
+        return []
+      }
+      yield* makeDirs(fs, paths).pipe(Effect.ignore)
+      yield* log(`recreated the missing control directory ${paths.control}`).pipe(Effect.ignore)
+      return []
+    })
+
     const poll: Effect.Effect<void, never, Env> = Effect.gen(function* () {
-      const entries = yield* fs.readDirectory(paths.control).pipe(Effect.orElseSucceed((): Array<string> => []))
+      const entries = yield* controlEntries
       const requests = entries.filter(entry => entry.endsWith('.req')).sort()
       yield* Effect.forEach(requests, handleFile, { concurrency: 4, discard: true })
       const at = yield* Clock.currentTimeMillis
       const swept = yield* Ref.get(lastSweep)
       if (at - swept > sweepEveryMs) {
         yield* Ref.set(lastSweep, at)
-        yield* sweepControl(fs, paths, at)
+        yield* sweepControl(fs, paths, entries, at)
+        // Another supervisor claimed the slot, or the lock vanished under us: never keep serving in the dark.
+        const owner = yield* control.lockedPid
+        if (owner !== host.pid) {
+          yield* log(`supervisor.lock belongs to ${owner ?? 'nobody'}, not ${host.pid}: stopping`).pipe(Effect.ignore)
+          yield* Deferred.succeed(shutdown, undefined)
+        }
       }
       yield* Effect.sleep(Duration.millis(pollMs))
     })

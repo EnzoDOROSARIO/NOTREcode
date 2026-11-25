@@ -177,6 +177,8 @@ describe('the second wave of retired commands prints what the hand-written ones 
         const env = { MAOCODE_SCRIPTED_MODEL: script }
         const parity = yield* parityRecorder(dirs, env)
         const check = parity.check
+        // `processes list` and `ps` below start this home's supervisor: stop it before the temporary home goes away.
+        yield* Effect.addFinalizer(() => Effect.ignore(mao(dirs, ['ops', 'run', 'processes.shutdown', '{"confirm":true}'])))
 
         yield* check('threads-list-empty', ['threads', 'list'])
         const created = yield* mao(dirs, ['threads', 'new', 'parity thread'])

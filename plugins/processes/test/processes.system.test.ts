@@ -1,7 +1,7 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import type { InvokeError } from '@maocode/kernel'
-import { Clock, Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, FileSystem, Option, Path, Schedule, Schema, Stream } from 'effect'
 import type { ProcessLogEvent, ProcessesError as ProcessesFailure } from '../src/contracts.ts'
 import { processesFollow, processesList, processesLogs, processesRestart, processesShutdown, processesStart, processesStop } from '../src/contracts.ts'
 import { Host } from '@maocode/host'
@@ -226,6 +226,39 @@ describe('processes supervisor', () => {
           shutdown(kernel),
         )
       }),
+    30_000,
+  )
+
+  it.live(
+    'exits when its home is deleted',
+    () =>
+      Effect.gen(function* () {
+        const { home, fs } = yield* installation
+        const { file, directory } = yield* script(printer)
+        const kernel = yield* kernelWith(home)
+        yield* Effect.ensuring(
+          Effect.gen(function* () {
+            const started = yield* kernel.invoke(processesStart, { name: 'orphan', command: nodeCommand(file), cwd: directory })
+            assert.isNumber(started.pid)
+            const registration = yield* readRegistration(fs, home)
+            assert.isDefined(registration)
+            if (registration === undefined || started.pid === null) return
+            const host = yield* Host
+            // The supervisor polls its control directory under this home: deleting it leaves nothing to serve.
+            yield* fs.remove(home, { recursive: true })
+            const alive = yield* host
+              .isAlive(registration.pid)
+              .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: alive => !alive }), Effect.timeoutOption(Duration.seconds(10)))
+            assert.isFalse(alive.pipe(Option.getOrElse((): boolean => true)))
+            // Its cleanup still runs: the process it supervised must not outlive it.
+            const groupAlive = yield* host
+              .isGroupAlive(started.pid)
+              .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: alive => !alive }), Effect.timeoutOption(Duration.seconds(10)))
+            assert.isFalse(groupAlive.pipe(Option.getOrElse((): boolean => true)))
+          }),
+          shutdown(kernel),
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
     30_000,
   )
 
