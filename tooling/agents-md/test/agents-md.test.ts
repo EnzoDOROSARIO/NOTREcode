@@ -1,7 +1,7 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { AgentsMd } from '../agents-md.ts'
+import { AgentsMd, checkLinks } from '../agents-md.ts'
 
 const sample = `# x
 
@@ -25,10 +25,67 @@ describe('AGENTS.md checks', () => {
     assert.deepStrictEqual(AgentsMd.skillIndex('# no skills section\n'), [])
   })
 
-  it('relative links drop anchors and skip URLs, in-page anchors and code fences', () => {
-    const text = 'See [a](plans/a.md#x), [b](https://e.com), [c](#top), [d](mailto:x@y).\n```md\n[e](gone.md)\n```\n[f](../f.md)'
-    assert.deepStrictEqual(AgentsMd.relativeLinks(text), ['plans/a.md', '../f.md'])
+  it('relative links keep their anchor, and skip URLs, images, code blocks and inline code', () => {
+    const text = [
+      'See [a](plans/a.md#x), [b](https://e.com), [c](#top), [d](mailto:x@y).',
+      '[e](<plans/a file.md> "the title"), ![shot](assets/gone.png)',
+      '```md',
+      '[f](gone.md)',
+      '```',
+      'A documented example: `[g](gone.md)` and `~~[h](gone.md)~~`.',
+      '',
+      '1. [i](../i.md)',
+    ].join('\n')
+    assert.deepStrictEqual(AgentsMd.links(text), [
+      { path: 'plans/a.md', anchor: 'x' },
+      { path: '', anchor: 'top' },
+      { path: 'plans/a file.md', anchor: undefined },
+      { path: '../i.md', anchor: undefined },
+    ])
   })
+
+  it('anchors are GitHub heading slugs (spaces become one `-` each, duplicates count up) plus explicit id and name targets', () => {
+    const text = [
+      '# Plan',
+      '## Wave 1 — make it real',
+      '### `Schema.d.ts` and [links](x.md)',
+      '## Plan',
+      '',
+      '```md',
+      '## not a heading',
+      '```',
+      '',
+      '<a id="custom-anchor"></a>',
+    ].join('\n')
+    assert.deepStrictEqual(AgentsMd.anchors(text), ['plan', 'wave-1--make-it-real', 'schemadts-and-links', 'plan-1', 'custom-anchor'])
+  })
+
+  it.effect('a planted dead link and a missing anchor are found, and the check passes once they are fixed', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      const write = (file: string, text: string) =>
+        Effect.flatMap(fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true }), () => fs.writeFileString(path.join(root, file), text))
+      const files = ['plans/a.md', 'plans/b.md']
+      yield* write('plans/b.md', '# Plan B\n\n## Part two\n')
+      yield* write('plans/a.md', '# Plan A\n\nSee [b](b.md#part-two), [gone](gone.md), [wrong anchor](b.md#part-three), [top](#plan-a), [self](#nowhere).\n')
+
+      const broken = yield* checkLinks({ root, files })
+      assert.deepStrictEqual(broken, {
+        files: 2,
+        links: 5,
+        dead: [
+          { file: 'plans/a.md', target: 'gone.md', reason: 'missing-file' },
+          { file: 'plans/a.md', target: 'b.md#part-three', reason: 'missing-anchor' },
+          { file: 'plans/a.md', target: '#nowhere', reason: 'missing-anchor' },
+        ],
+      })
+
+      yield* write('plans/a.md', '# Plan A\n\nSee [b](b.md#part-two), [gone](b.md), [top](#plan-a), [self](#plan-a).\n')
+      assert.deepStrictEqual(yield* checkLinks({ root, files }), { files: 2, links: 4, dead: [] })
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 
   it.effect('AGENTS.md lists exactly the skills in .agents/skills/', () =>
     Effect.gen(function* () {
@@ -47,43 +104,27 @@ describe('AGENTS.md checks', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.effect('every relative link in AGENTS.md and PRINCIPLES.md resolves', () =>
+  it.effect('every relative link in AGENTS.md, PRINCIPLES.md, plans/*.md and .agents/skills/**/*.md resolves, anchors included', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const root = path.resolve(import.meta.dirname, '../../..')
-      const broken: Array<string> = []
-      for (const file of ['AGENTS.md', 'PRINCIPLES.md']) {
-        for (const target of AgentsMd.relativeLinks(yield* fs.readFileString(path.join(root, file)))) {
-          if (!(yield* fs.exists(path.resolve(root, target)))) broken.push(`${file} → ${target}`)
-        }
+      const files = ['AGENTS.md', 'PRINCIPLES.md']
+      for (const entry of yield* fs.readDirectory(path.join(root, '.agents/skills'), { recursive: true })) {
+        if (entry.endsWith('.md')) files.push(path.join('.agents/skills', entry))
       }
-      assert.deepStrictEqual(broken, [], 'A plan was renamed or retired: point the link at its new home (complete-plan moves content into docs).')
-    }).pipe(Effect.provide(NodeServices.layer)),
-  )
-
-  it.effect('every relative link in each .agents/skills SKILL.md and its references resolves', () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const root = path.resolve(import.meta.dirname, '../../..')
-      const skills = path.join(root, '.agents/skills')
-      const files: Array<string> = []
-      for (const skill of yield* fs.readDirectory(skills)) {
-        if (yield* fs.exists(path.join(skills, skill, 'SKILL.md'))) files.push(path.join(skill, 'SKILL.md'))
-        const references = path.join(skills, skill, 'references')
-        if (!(yield* fs.exists(references))) continue
-        for (const entry of yield* fs.readDirectory(references, { recursive: true }))
-          if (entry.endsWith('.md')) files.push(path.join(skill, 'references', entry))
+      for (const entry of yield* fs.readDirectory(path.join(root, 'plans'), { recursive: true })) {
+        if (entry.endsWith('.md')) files.push(path.join('plans', entry))
       }
-      const broken: Array<string> = []
-      for (const file of files) {
-        const absolute = path.join(skills, file)
-        for (const target of AgentsMd.relativeLinks(yield* fs.readFileString(absolute))) {
-          if (!(yield* fs.exists(path.resolve(path.dirname(absolute), target)))) broken.push(`${file} → ${target}`)
-        }
-      }
-      assert.deepStrictEqual(broken, [], 'Copy the linked file into the skill, or drop the link when the file was left out on purpose.')
+      // A walk that found nothing (a renamed directory, a broken filter) must fail rather than pass vacuously.
+      assert.isAtLeast(files.length, 60, 'the check must walk AGENTS.md, PRINCIPLES.md, every skill and every plan')
+      const check = yield* checkLinks({ root, files: [...new Set(files)].toSorted() })
+      assert.isAtLeast(check.links, 700, 'the check must read the links, not only the file names')
+      assert.deepStrictEqual(
+        check.dead,
+        [],
+        'A plan was renamed or retired, or a linked file was dropped: point the link at the file that now holds the content, or remove the sentence when the target is gone.',
+      )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
