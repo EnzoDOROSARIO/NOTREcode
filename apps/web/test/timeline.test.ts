@@ -1,19 +1,22 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Message as ThreadMessage, MessagePart } from '@maocode/threads/contracts'
+import type { Message as ThreadMessage, MessagePart, ParticipantRef } from '@maocode/threads/contracts'
 import { Format } from '../src/web/format.ts'
 import { parseBlocks } from '../src/web/markdown.ts'
 import { timelineItems, timelinePage, windowItems, type TimelineInput } from '../src/web/timeline.ts'
 
-const message = (seq: number, author: ThreadMessage['author'], parts: ReadonlyArray<MessagePart>): ThreadMessage => ({
-  id: `m${seq}`,
-  thread: 't1',
-  seq,
-  parts,
-  author,
-  onBehalfOf: null,
-  correlationId: `c${seq}`,
-  at: seq,
-})
+const message = (seq: number, author: ThreadMessage['author'], parts: ReadonlyArray<MessagePart>, chain?: ReadonlyArray<ParticipantRef>): ThreadMessage => {
+  const base: ThreadMessage = {
+    id: `m${seq}`,
+    thread: 't1',
+    seq,
+    parts,
+    author,
+    onBehalfOf: chain?.at(0) ?? null,
+    correlationId: `c${seq}`,
+    at: seq,
+  }
+  return chain === undefined ? base : { ...base, chain }
+}
 
 const me = { id: 'web-dev', kind: 'human', installation: null } as const
 const agent = { id: 'agent:default', kind: 'agent', installation: null } as const
@@ -106,6 +109,26 @@ describe('timeline', () => {
         ['Prose', 'reviewer'],
       ],
     )
+  })
+
+  it('names who the author acts for, from the person at the root of its delegation chain', () => {
+    const auditor = { id: 'agent:auditor', kind: 'agent', installation: null } as const
+    const coordinator = { id: 'agent:coordinator', kind: 'agent', installation: null } as const
+    const alice = { id: 'alice', kind: 'human', installation: null } as const
+    const bob = { id: 'bob', kind: 'human', installation: null } as const
+    const labels = (messages: ReadonlyArray<ThreadMessage>) =>
+      timelineItems(input({ messages })).map(item => (item._tag === 'Prose' || item._tag === 'User' ? (item.author ?? '') : item._tag))
+    const said = [{ _tag: 'Text', text: 'Checked.' }] as const
+
+    assert.deepStrictEqual(labels([message(1, auditor, said, [coordinator, alice])]), ['auditor for alice'], 'the root person names the chain')
+    assert.deepStrictEqual(labels([message(1, bob, said, [alice])]), ['bob for alice'], 'a human acting for someone gets the same suffix')
+    assert.deepStrictEqual(labels([message(1, auditor, said)]), ['auditor'], 'no chain, no suffix')
+    assert.deepStrictEqual(
+      labels([message(1, auditor, said, [coordinator, { id: 'web-dev', kind: 'human', installation: null }])]),
+      ['auditor'],
+      'never names me as who the author acts for',
+    )
+    assert.deepStrictEqual(labels([message(1, auditor, said, [bob])]), ['auditor for bob'], 'the nearest-to-principal hop is not the label')
   })
 
   it('marks the call a run waits on', () => {

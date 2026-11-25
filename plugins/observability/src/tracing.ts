@@ -1,4 +1,4 @@
-import { contributeEach, CurrentInvocation, CurrentPin, definePlugin } from '@maocode/kernel'
+import { contributeEach, CurrentInvocation, CurrentPin, definePlugin, principalOf } from '@maocode/kernel'
 import { Context, Effect, Stream, Tracer } from 'effect'
 
 /** A type alias, not an interface, so it stays assignable to Effect's `Record<string, unknown>` span attributes. */
@@ -7,6 +7,8 @@ type OperationSpanAttributes = {
   'participant.id': string
   'participant.kind': string
   'correlation.id': string
+  /** The person at the root of the chain a delegated participant acts for; absent when it acts for nobody. */
+  'principal.id'?: string
   'scope.thread'?: string
   'scope.project'?: string
   /** The content address of the pinned plugin set that served a durable run. */
@@ -32,6 +34,7 @@ const attributesOf = (operation: { readonly id: string; readonly kind: string },
   }
   if (invocation.scope.thread) attributes['scope.thread'] = invocation.scope.thread
   if (invocation.scope.project) attributes['scope.project'] = invocation.scope.project
+  if (invocation.participant.onBehalfOf !== undefined) attributes['principal.id'] = principalOf(invocation.participant).id
   if (pin) attributes['plan.identity'] = pin.identity
   // Reads (`runs.get`, `runs.inspect`, `runs.watch`) look at a run without driving it.
   const runId = operation.kind === 'mutation' ? runIdOf(input) : undefined

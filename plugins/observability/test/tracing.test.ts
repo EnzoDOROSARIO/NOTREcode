@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+import { makeKernel, withInvocation } from '@maocode/kernel'
 import { Effect, Stream, Tracer } from 'effect'
 import { memoryUsageStore, tracingPlugin, usagePlugin, usageReport } from '../src/index.ts'
 import { asBuilder, chatInvoke, chatPlugin, chatStream, recordingTracer } from './fixtures.ts'
@@ -24,6 +24,25 @@ describe('tracingPlugin', () => {
       assert.strictEqual(chat?.status, 'ok')
       assert.strictEqual(record?.parentSpanId, chat?.spanId)
       assert.strictEqual(record?.traceId, chat?.traceId)
+    }).pipe(Effect.provide(memoryUsageStore)),
+  )
+
+  it.effect('records the principal a delegated participant acts for, and leaves it out when it acts for nobody', () =>
+    Effect.gen(function* () {
+      const { spans, tracer } = recordingTracer()
+      const kernel = yield* makeKernel([tracingPlugin, usagePlugin, chatPlugin])
+      const delegated = withInvocation({
+        participant: { id: 'agent:builder', kind: 'agent', onBehalfOf: { id: 'alice', kind: 'human' } },
+        scope: { thread: 'th-1' },
+        correlationId: 'turn-42',
+      })
+      yield* kernel.invoke(chatInvoke, { prompt: 'hi', costMicros: 5 }).pipe(delegated, Effect.provideService(Tracer.Tracer, tracer))
+      yield* kernel.invoke(chatInvoke, { prompt: 'hi', costMicros: 5 }).pipe(asBuilder, Effect.provideService(Tracer.Tracer, tracer))
+
+      assert.deepStrictEqual(
+        spans.filter(span => span.name === 'op chat.invoke').map(span => span.attributes.get('principal.id')),
+        ['alice', undefined],
+      )
     }).pipe(Effect.provide(memoryUsageStore)),
   )
 

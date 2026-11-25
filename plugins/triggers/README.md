@@ -123,7 +123,11 @@ Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: 
    constant-time compare, stale timestamps `409`, replayed delivery ids `deduped`. Secrets are `secret:ALIAS`, resolved
    server-side by the runtime's `Secrets`. Rejections are history rows with the reason.
 7. **Actions run as the trigger.** Participant `trigger:<id>` (kind `automation`) on behalf of the creator, correlation
-   `trigger:<id>:<fireId>`, so guards, approvals and provenance see an automation, not a person.
+   `trigger:<id>:<fireId>`, so guards, approvals and provenance see an automation, not a person. The trigger stores that
+   creator as a participant (`creator`, the whole chain it acted for when it was created, not just its id), so the wake
+   turn of a coordinator acts for the human at the root of the chain, and `members` keeps granting the person's rights
+   through it; a trigger made before that column existed, or by a file source, falls back to `createdBy` with a guessed
+   kind.
 8. **Pay only for what you use.** The `operation`/`tests` sources tap operations through `contributeEach` only for the
    operations some trigger watches; creating one refreshes the kernel. No trigger, no supervisor work.
 

@@ -93,6 +93,16 @@ const livePosted = (messages: ReadonlyArray<ThreadMessage>, live: LiveStep): boo
 const nameOf = (id: string): string => id.replace(/^agent:/, '')
 
 /**
+ * Who the author acts for, when that is someone else: the last hop of its message chain, the person at the root. A
+ * chain that ends at the author or at me names nobody.
+ */
+const principalNameOf = (message: ThreadMessage, me: string): string | undefined => {
+  const principal = message.chain?.at(-1)
+  if (principal === undefined || principal.id === message.author.id || principal.id === me) return undefined
+  return nameOf(principal.id)
+}
+
+/**
  * The thread as rows to draw: user bubbles, assistant prose, one row per tool call with its result folded in, and the
  * running step's streamed text and calls until its message is posted. Seq numbers, step stamps and ids stay out.
  */
@@ -120,7 +130,9 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     if (runId !== turn) endTurn()
     turn = runId
     const named = isHuman ? message.author.id !== input.me : message.author.id !== input.defaultAuthor
+    const principal = principalNameOf(message, input.me)
     let author: string | undefined = named ? nameOf(message.author.id) : undefined
+    if (author !== undefined && principal !== undefined) author = `${author} for ${principal}`
     if (isHuman) {
       const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
       const files = message.parts.flatMap(part =>

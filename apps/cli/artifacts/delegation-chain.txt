@@ -1,0 +1,68 @@
+A delegation chain on the CLI: a person runs a coordinator turn, the coordinator delegates to an `auditor` subagent, and every
+message of the child thread carries `chain` (the hops above its author, nearest first, the person last) and `onBehalfOf`
+(one hop). Recorded on the `verify-maocode` scratch instance (scripted model, no tokens, own `MAOCODE_HOME`, participant
+`alice`); ids are scrubbed by the recorder. The instance's home config lists the `auditor` agent.
+
+$ mao -p 'Delegate the release audit' --yes
+Delegated the audit.
+[run queued]
+[run running]
+[run activity step:1:model started]
+[tool agent.delegate]
+[run activity step:1:model committed]
+[run activity step:1:tool:0 started]
+[run activity step:1:tool:0 committed]
+[run completed]
+run <id>: completed
+[exit 0]
+
+$ mao threads list --json        # two threads: the coordinator's, and its subagent's
+{
+  "threads": [
+    { "id": "<id>", "title": "Delegate the release audit" },
+    { "id": "<id>", "title": "audit the release" }
+  ]
+}
+[exit 0]
+
+$ mao threads messages <child> --json
+{
+  "messages": [
+    {
+      "id": "<id>",
+      "thread": "<id>",
+      "seq": 1,
+      "parts": [{ "_tag": "Text", "text": "Audit the release checklist." }],
+      "author": { "id": "agent:default", "kind": "agent", "installation": null },
+      "onBehalfOf": { "id": "alice", "kind": "human", "installation": null },
+      "correlationId": "<id>",
+      "at": 1795646738274,
+      "chain": [{ "id": "alice", "kind": "human", "installation": null }]
+    },
+    {
+      "id": "<id>",
+      "thread": "<id>",
+      "seq": 2,
+      "parts": [
+        { "_tag": "Extension", "kind": "agent.step", "data": { "runId": "<id>", "step": 1, "promptThrough": 1 } },
+        { "_tag": "Text", "text": "Audit done: the checklist is clean." }
+      ],
+      "author": { "id": "agent:auditor", "kind": "agent", "installation": null },
+      "onBehalfOf": { "id": "agent:default", "kind": "agent", "installation": null },
+      "correlationId": "<id>/step:1:model",
+      "at": 1795646739589,
+      "chain": [
+        { "id": "agent:default", "kind": "agent", "installation": null },
+        { "id": "alice", "kind": "human", "installation": null }
+      ]
+    }
+  ],
+  "next": null
+}
+[exit 0]
+
+The auditor's message roots at `alice` while its author acts for the coordinator agent: the web timeline draws
+`auditor for alice` (screenshots `apps/web/artifacts/{desktop,phone}-timeline-delegation-chain.png`), the tracing plugin
+stamps `principal.id` (the root's id) on each operation span of a delegated call (unit-tested in
+`plugins/observability/test/tracing.test.ts`), and the task message the coordinator posted (seq 1) roots at `alice` too.
+The thread list above is excerpted to id and title; every other block is verbatim apart from the recorder's scrubbing.
