@@ -25,7 +25,7 @@
           "readOnly": false,
           "commands": [
             "mao ",
-            "mao chat"
+            "mao acp"
           ]
         },
         {
@@ -67,7 +67,7 @@
           "readOnly": false,
           "commands": [
             "mao ",
-            "mao chat"
+            "mao acp"
           ]
         },
         {
@@ -8839,7 +8839,7 @@
           "readOnly": false,
           "commands": [
             "mao ",
-            "mao chat"
+            "mao acp"
           ]
         }
       ],
@@ -9466,6 +9466,26 @@
           ]
         },
         {
+          "id": "skills.import",
+          "kind": "mutation",
+          "description": "Copies (or links) skills of another harness into <home>/skills, where skills.list and skills.get find them. Copy writes the files (pack `import:<source>`); link makes a symbolic link to the original folder, so edits there show here and skills.remove deletes only the link. Runs only when the user asked; skills.remove reverses it.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao skills import"
+          ]
+        },
+        {
+          "id": "skills.importable",
+          "kind": "query",
+          "description": "Skills other harnesses keep (Claude Code, Codex, opencode, pi): name, description, folder, files and whether importing would add one (new), find the same files (installed) or differ (differs). Read-only; import one with skills.import.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao skills importable"
+          ]
+        },
+        {
           "id": "skills.list",
           "kind": "query",
           "description": "Skills this installation and project offer (reusable instructions in SKILL.md folders): name, description, origin and files. `query` keeps the skills whose name or description contains it. Read one with skills.get before following it.",
@@ -9720,7 +9740,7 @@
           "readOnly": false,
           "commands": [
             "mao ",
-            "mao chat"
+            "mao acp"
           ]
         },
         {
@@ -9759,7 +9779,7 @@
           "readOnly": false,
           "commands": [
             "mao ",
-            "mao chat"
+            "mao acp"
           ]
         },
         {
@@ -9800,7 +9820,7 @@
           "readOnly": true,
           "commands": [
             "mao ",
-            "mao chat"
+            "mao acp"
           ]
         },
         {

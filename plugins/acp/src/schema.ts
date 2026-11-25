@@ -73,10 +73,13 @@ export const PromptRequest = Schema.Struct({
 export const CancelNotification = Schema.Struct({ sessionId: Schema.String })
 
 /** What the client answers to `session/request_permission`: one selected option, or `cancelled` for a cancelled turn. */
-export const RequestPermissionResponse = Schema.Union([
-  Schema.Struct({ outcome: Schema.Literal('cancelled') }),
-  Schema.Struct({ outcome: Schema.Literal('selected'), optionId: Schema.String }),
-])
+/** ACP v1 nests the outcome: `{ outcome: { outcome: 'selected', optionId } }`. */
+export const RequestPermissionResponse = Schema.Struct({
+  outcome: Schema.Union([
+    Schema.Struct({ outcome: Schema.Literal('cancelled') }),
+    Schema.Struct({ outcome: Schema.Literal('selected'), optionId: Schema.String }),
+  ]),
+})
 export type RequestPermissionResponse = typeof RequestPermissionResponse.Type
 
 const TextContent = Schema.Struct({ type: Schema.Literal('text'), text: Schema.String })

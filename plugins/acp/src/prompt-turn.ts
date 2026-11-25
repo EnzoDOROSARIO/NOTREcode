@@ -125,9 +125,9 @@ const decide = (options: AcpPromptOptions, lastToolCall: Ref.Ref<string | null>)
         ],
       })
       .pipe(Effect.flatMap(decodePermission), Effect.mapError(rpcErrorOf))
-    if (answer.outcome === 'cancelled') return 'cancelled' as const
+    if (answer.outcome.outcome === 'cancelled') return 'cancelled' as const
     // Only the option we offered as approval is approval: an unknown option id is never treated as consent (spec §Security).
-    return (answer.optionId === 'approve' ? 'approve' : 'reject') satisfies ApprovalAnswer
+    return (answer.outcome.optionId === 'approve' ? 'approve' : 'reject') satisfies ApprovalAnswer
   })
 
 /**
