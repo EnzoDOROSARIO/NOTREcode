@@ -110,21 +110,21 @@ Consequences, in order of importance:
 
 Global flags (accepted before or after the group, like `bb` and `codex`):
 
-| Flag                                             | Meaning                                                                                                | Status      |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ----------- |
-| `--json`                                         | One JSON document on stdout for unary commands; on a stream/subscription, JSONL (one element per line) | `PREFERRED` |
-| `--format human\|json\|jsonl`                    | Explicit form; `--json` = `--format json` (`jsonl` for streams)                                        | `PREFERRED` |
-| `-q, --quiet`                                    | Suppress human success output; JSON and errors unchanged (dshx)                                        | `PREFERRED` |
-| `--no-color` / `NO_COLOR` / `TERM=dumb`          | Disable styling everywhere                                                                             | `PREFERRED` |
-| `--yes` / `--no-input`                           | Answer prompts with the default; required when stdin is not a TTY for any command that would ask       | `PREFERRED` |
-| `--dry-run`                                      | Plan only, no writes; prints what would change and whether a restart is needed                         | `PREFERRED` |
-| `--cwd <dir>`, `--project <dir>`, `--home <dir>` | Override the project, the installation home (`MAOCODE_HOME`) and the process directory                 | `PREFERRED` |
-| `--remote <url>`, `--url <url>`                  | Run the command against a `mao serve`/peer instead of a local kernel (today only `fleet`/`tests` do)   | `CANDIDATE` |
-| `--token secret:ALIAS`                           | Server token reference; never a literal value, never printed                                           | `PREFERRED` |
-| `--participant <id>`                             | Act as another configured participant for this invocation (CLI README Open 1)                          | `CANDIDATE` |
-| `--timeout <duration>`                           | Bound the call; on expiry exit 1 with `timeout` code and a resumable hint                              | `PREFERRED` |
-| `--verbose`, `--trace`                           | Verbose diagnostics on stderr; `--trace` prints the operation plan id/generation                       | `CANDIDATE` |
-| `--version`, `--help`                            | No runtime boot (the 70 ms floor must stay the floor)                                                  | `DECIDED`   |
+| Flag                                             | Meaning                                                                                                                                                                              | Status      |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
+| `--json`                                         | One JSON document on stdout for unary commands; on a stream/subscription, JSONL (one element per line)                                                                               | `PREFERRED` |
+| `--format human\|json\|jsonl`                    | Explicit form; `--json` = `--format json` (`jsonl` for streams)                                                                                                                      | `PREFERRED` |
+| `-q, --quiet`                                    | Suppress human success output; JSON and errors unchanged (dshx)                                                                                                                      | `PREFERRED` |
+| `--no-color` / `NO_COLOR` / `TERM=dumb`          | Disable styling everywhere                                                                                                                                                           | `PREFERRED` |
+| `--yes` / `--no-input`                           | Answer prompts with the default; required when stdin is not a TTY for any command that would ask                                                                                     | `PREFERRED` |
+| `--dry-run`                                      | Plan only, no writes; prints what would change and whether a restart is needed                                                                                                       | `PREFERRED` |
+| `--cwd <dir>`, `--project <dir>`, `--home <dir>` | Override the project, the installation home (`MAOCODE_HOME`) and the process directory                                                                                               | `PREFERRED` |
+| `--remote <url>`, `--url <url>`                  | Run the command against a `mao serve`/peer instead of a local kernel: every generated command does, hand-written ones list their gap in `apps/cli/test/remote-coverage.test.ts` (88) | `PREFERRED` |
+| `--token secret:ALIAS`                           | Server token reference; never a literal value, never printed                                                                                                                         | `PREFERRED` |
+| `--participant <id>`                             | Act as another configured participant for this invocation (CLI README Open 1)                                                                                                        | `CANDIDATE` |
+| `--timeout <duration>`                           | Bound the call; on expiry exit 1 with `timeout` code and a resumable hint                                                                                                            | `PREFERRED` |
+| `--verbose`, `--trace`                           | Verbose diagnostics on stderr; `--trace` prints the operation plan id/generation                                                                                                     | `CANDIDATE` |
+| `--version`, `--help`                            | No runtime boot (the 70 ms floor must stay the floor)                                                                                                                                | `DECIDED`   |
 
 ### 3.3 Interactive REPL / TUI with slash commands (`CANDIDATE`)
 
@@ -272,18 +272,18 @@ Adopt dshx's plan semantics: every mutating plugin command prints a plan (`--dry
 
 #### `mao config` (`PREFERRED`)
 
-| Command                                                          | Operation / source                             | Status      |
-| ---------------------------------------------------------------- | ---------------------------------------------- | ----------- |
-| `mao config list [--json] [--origin]`                            | `config.list` (new)                            | `PREFERRED` |
-| `mao config get <path> [--json]`                                 | `config.get` (new)                             | `PREFERRED` |
-| `mao config set <path> <json-value> [--dry-run]`, `unset <path>` | `config.set`/`unset` (new)                     | `PREFERRED` |
-| `mao config edit [--global]`                                     | opens `$EDITOR` on the file; decode after save | `PREFERRED` |
-| `mao config path [--global]`                                     | CLI-local path print                           | `PREFERRED` |
-| `mao doctor [--json] [--fix]`                                    | composition of queries (below)                 | `PREFERRED` |
+| Command                                                          | Operation / source                             | Status                                                |
+| ---------------------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------- |
+| `mao config list [--json] [--origin]`                            | `config.list` (new)                            | `PREFERRED`                                           |
+| `mao config get <path> [--json]`                                 | `config.get` (new)                             | `PREFERRED`                                           |
+| `mao config set <path> <json-value> [--dry-run]`, `unset <path>` | `config.set`/`unset` (new)                     | `PREFERRED`                                           |
+| `mao config edit [--global]`                                     | opens `$EDITOR` on the file; decode after save | `PREFERRED`                                           |
+| `mao config path [--global]`                                     | CLI-local path print                           | `PREFERRED`                                           |
+| `mao doctor [--json] [--remote-url]`                             | `installation.doctor` (generated)              | `DECIDED (installation.doctor, generated mao doctor)` |
 
 `config.*` must preserve the runtime's rules ([packages/runtime/README.md#configuration](../packages/runtime/README.md)): installation vs project file, per-key precedence, project files cannot widen trust, unknown keys rejected with a hint, `secret:ALIAS` paths refused by `config set` (shell history/process list leak values; dshx's rule). `config list --origin` shows which file won per key, which `explain` cannot answer today. New operations are required because the merge rules are runtime business logic; a CLI-side JSON editor would duplicate them.
 
-`mao doctor` aggregates, in order, with one line per check and a `--json` array: installation home writable; config decodes (message + hint); SQLite opens and migrations are current; plugin load status (`plugins.history` newest entry, refused/reverted reasons); model accounts resolve (`models.list` + `Secrets` resolution failure names the env var, not the value); JJ available when the workspace built-in is on; server reachable when `server.tokens` are configured; port collisions; Node/Bun version; a running `mao serve` older than the bundle. `--fix` only for deterministic repairs (create missing home/data dir, write a default config), never for source or plugin state. Research basis: `dshx check [--runtime]`, `codex doctor`, `claude doctor`, `opencode debug`, `bb diagnostics`.
+`installation.doctor` (`mao doctor`, generated from the exposure: CLI, MCP tool, agent tool, web palette) aggregates, in order, with one line per check, a `worst` and a `--json` array: installation home writable; config decodes (message + hint); SQLite opens and migrations are current; plugin load status (`plugins.history` newest entry, refused/reverted reasons); model accounts resolve (`models.list` + `Secrets` resolution failure names the env var, not the value); JJ available when the workspace built-in is on; server reachable when `server.tokens` are configured; port collisions; Node/Bun version; a running `mao serve` older than the bundle. `--fix` only for deterministic repairs (create missing home/data dir, write a default config), never for source or plugin state. Research basis: `dshx check [--runtime]`, `codex doctor`, `claude doctor`, `opencode debug`, `bb diagnostics`.
 
 #### `mao memory`, `skills`, `instructions` (`PREFERRED` / `CANDIDATE`)
 
@@ -308,16 +308,16 @@ This is the highest-leverage integration in the list: every capability the user 
 
 #### `mao serve` / `attach` / remote (`PREFERRED`)
 
-| Command                                                  | Meaning                                                                              | Status                                               |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| `mao serve [--port] [--host]`                            | Today's transport server; prints URL + ws URL, stays up                              | `DECIDED`                                            |
-| `mao status [--url] [--json]`                            | Runtime info, live server health, plugin warnings                                    | `PREFERRED`                                          |
-| `mao attach <url> [--token secret:ALIAS]`                | Validate a server, print its runtime info, store a named remote                      | `CANDIDATE`                                          |
-| `mao --remote <url> <command>`                           | Every command becomes a transport client (`POST /invoke/<id>`), same output contract | `CANDIDATE`                                          |
-| `mao remotes list/add/remove`                            | Named remotes in config (`remotes.<name>.url`, `token`)                              | `CANDIDATE`                                          |
-| `mao serve --detach` / `mao service start\|status\|stop` | Optional background service                                                          | `DEFERRED` (zero mandatory services, plan 07 `MUST`) |
+| Command                                                  | Meaning                                                                                                                                                                                                                         | Status                                               |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `mao serve [--port] [--host]`                            | Today's transport server; prints URL + ws URL, stays up                                                                                                                                                                         | `DECIDED`                                            |
+| `mao status [--url] [--json]`                            | Runtime info, live server health, plugin warnings                                                                                                                                                                               | `PREFERRED`                                          |
+| `mao attach <url> [--token secret:ALIAS]`                | Validate a server, print its runtime info, store a named remote                                                                                                                                                                 | `CANDIDATE`                                          |
+| `mao --remote <url> <command>`                           | Every command becomes a transport client (`POST /invoke/<id>`), same output contract. Generated commands already take `--remote`/`--remote-url`; the 88 hand-written gaps are pinned in `apps/cli/test/remote-coverage.test.ts` | `PREFERRED`                                          |
+| `mao remotes list/add/remove`                            | Named remotes in config (`remotes.<name>.url`, `token`)                                                                                                                                                                         | `CANDIDATE`                                          |
+| `mao serve --detach` / `mao service start\|status\|stop` | Optional background service                                                                                                                                                                                                     | `DEFERRED` (zero mandatory services, plan 07 `MUST`) |
 
-Remote commands currently exist only for fleet/tests ([remote.ts](../apps/cli/src/remote.ts)); generalizing them means one `ServerTarget` resolver and one `invokeServer` path for every command table entry. The local process must never boot a second kernel or identity when `--remote` is given.
+Every generated command takes `--remote` / `--remote-url` (the exposure gives it for free), and the hand-written commands that reach a server through `--url` are the eight `fleet`/`compute`/`tests run` entries; the 88 hand-written commands that call operations without a `remote` field are pinned in `apps/cli/test/remote-coverage.test.ts`, so a new command must decide how it reaches a remote installation (or say why it stays local) before it lands. Generalizing the rest means one `ServerTarget` resolver and one `invokeServer` path for every command table entry. The local process must never boot a second kernel or identity when `--remote` is given.
 
 #### `mao fleet` / `worker` (`DECIDED` today, `PREFERRED` completion)
 

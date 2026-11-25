@@ -45,6 +45,7 @@ describe('built-in plugins', () => {
             'web-tools',
             'artifacts',
             'backup',
+            'doctor',
             'presence',
             'docklayout',
             'webmcp',

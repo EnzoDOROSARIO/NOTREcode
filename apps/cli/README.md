@@ -987,6 +987,10 @@ $ mao threads digest <thread>
     in-process` keeps it local, and `threads tail` covers that with its poll.
 21. **`mao identity` shows the installation's federation key, not a per-participant one**: `identities.ensure` creates a
     key, so a read command does not call it.
+22. **`mao doctor` exits 0 even when `worst` is `fail`.** The report carries `worst` in its JSON, so a script can check
+    it, but `mao doctor && deploy` does not stop on a failing check. A non-zero exit (1 for `fail`, 2 for `warn`?) needs a
+    decision first: a warn is often expected (no last known good build on a fresh home), and the failure code must not
+    collide with `config_invalid`.
 
 ## Runtime / kernel changes wanted (not made)
 

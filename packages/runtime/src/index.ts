@@ -101,3 +101,4 @@ export const server = (options: ProfileOptions = {}) => runtimeLayer('server', o
  */
 export const worker = (options: ProfileOptions = {}) => runtimeLayer('worker', options)
 export { TriggersRuntime } from './triggers-builtin.ts'
+export { DoctorFinding, DoctorReport, installationDoctor } from './doctor-contracts.ts'

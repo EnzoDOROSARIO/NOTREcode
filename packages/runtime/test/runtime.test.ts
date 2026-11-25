@@ -71,6 +71,7 @@ describe('local profile', () => {
               'web-tools',
               'artifacts',
               'backup',
+              'doctor',
               'presence',
               'docklayout',
               'webmcp',

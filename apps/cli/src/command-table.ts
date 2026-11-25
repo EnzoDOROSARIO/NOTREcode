@@ -36,6 +36,11 @@ export interface CommandEntry {
   readonly replaces?: ReadonlyArray<string>
   /** Generated from an exposed operation (`exposed/plan.ts`), never written in this file. */
   readonly generated?: true
+  /**
+   * How this command reaches another installation, or why it cannot leave this process. A command that calls operations
+   * without a field is a known gap, listed in `apps/cli/test/remote-coverage.test.ts`.
+   */
+  readonly remote?: { readonly via: 'url' } | { readonly localOnly: string }
 }
 
 const ops = (...operations: ReadonlyArray<string>): CommandTarget => ({ kind: 'operations', operations })
@@ -106,6 +111,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops(...turnOperations, 'runs.cancel', 'usage.report', 'approvals.setMode', 'agent.interrupt'),
     json: '-p --output-format json: {type:"result", subtype, is_error, result, session_id, threadId, runId, state, num_turns, usage, total_cost_usd, duration_ms, structured_output?}; stream-json: JSONL events (`mao guide headless`)',
     repl: false,
+    remote: { localOnly: "the REPL and a headless turn drive this machine's own agent loop" },
   },
   {
     path: 'repl',
@@ -113,6 +119,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops(...turnOperations, 'agent.interrupt', 'context.compact', 'agents.list', 'models.list', 'runtime.info'),
     json: 'not applicable (interactive)',
     repl: false,
+    remote: { localOnly: "the REPL is this machine's editor over its own runtime" },
   },
   {
     path: 'tui',
@@ -245,6 +252,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: 'RunSummary of the settled turn',
     complete: 'thread',
     repl: false,
+    remote: { localOnly: "an interactive conversation in this terminal, holding this machine's agent loop" },
   },
   {
     path: 'runs watch',
@@ -483,6 +491,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
       "Guided setup: trust, a model account, a first thread and each plugin's onboarding; --json (or a pipe) prints the steps; --web serves the profile builder to pick, review and apply plugins and settings.",
     target: ops('onboarding.status'),
     json: 'OnboardingReport {complete, steps: [{plugin, id, title, status, optional, hint, command, action}]}',
+    remote: { localOnly: "writes this machine's home" },
   },
   {
     path: 'workspaces integrate',
@@ -576,12 +585,14 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
       "The tools an open maocode page registered (WebMCP), listed over the Chrome DevTools protocol: --devtools <url|port>, or --launch <url> to open Playwright's Chromium with WebMCP.",
     target: ops('page.tools'),
     json: '{devtools, page: {id, title, url}, tools: {name, title, description, readOnly, consequential, inputSchema}[]}',
+    remote: { localOnly: 'drives a local browser over CDP' },
   },
   {
     path: 'page call',
     summary: 'Call one tool an open maocode page registered (page.state, a page.layout.* action or an exposed operation): --input <json>.',
     target: ops('page.call'),
     json: '{devtools, page: {id, title, url}, tool, text, structuredContent?}',
+    remote: { localOnly: 'drives a local browser over CDP' },
   },
   {
     path: 'tools',
@@ -603,6 +614,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('tools.list'),
     json: 'not applicable (MCP JSON-RPC on stdout)',
     repl: false,
+    remote: { localOnly: 'serves stdio for a local MCP client' },
   },
   {
     path: 'mcp add',
@@ -616,37 +628,49 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Issue a short-lived token and print the `mao worker join` command for the other machine.',
     target: ops('fleet.enroll'),
     json: 'Enrollment',
+    remote: { via: 'url' },
   },
   {
     path: 'fleet workers',
     summary: 'Workers connected to the coordinator, with capabilities and cached blobs.',
     target: ops('fleet.workers'),
     json: 'Worker[]',
+    remote: { via: 'url' },
   },
   {
     path: 'compute providers',
     summary: 'Compute providers the enabled adapters offer: configured or not (with the fix), cost per hour, spec fields honoured.',
     target: ops('compute.providers'),
     json: 'ProviderInfo[]',
+    remote: { via: 'url' },
   },
   {
     path: 'compute provision',
     summary: 'Provision a machine and wait until its worker joined (one-time token, durable run). Spends money or machine time.',
     target: ops('compute.provision'),
     json: 'Machine',
+    remote: { via: 'url' },
   },
   {
     path: 'compute list',
     summary: 'Provisioned machines, newest first: state, labels, accrued cost.',
     target: ops('compute.list'),
     json: 'Machine[]',
+    remote: { via: 'url' },
   },
-  { path: 'compute show', summary: 'One machine: state, worker, provisioning run, reason, cost.', target: ops('compute.get'), json: 'Machine' },
+  {
+    path: 'compute show',
+    summary: 'One machine: state, worker, provisioning run, reason, cost.',
+    target: ops('compute.get'),
+    json: 'Machine',
+    remote: { via: 'url' },
+  },
   {
     path: 'compute release',
     summary: 'Drain, destroy and record the cost of a machine (--confirm).',
     target: ops('compute.release'),
     json: 'Machine',
+    remote: { via: 'url' },
   },
   {
     path: 'worker join',
@@ -661,6 +685,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('tests.plan', 'tests.run'),
     json: '{plan, results}',
     repl: false,
+    remote: { via: 'url' },
   },
   {
     path: 'identity',
@@ -778,6 +803,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('config.location', 'config.write'),
     json: 'WriteResult {scope, location, changes, restartRequired}',
     repl: false,
+    remote: { localOnly: 'opens $EDITOR on a local file' },
   },
   {
     path: 'guide',

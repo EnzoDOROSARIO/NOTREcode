@@ -1,0 +1,12 @@
+$ mao doctor
+ok      home      <home> is writable
+ok      database  <home>/data/maocode.sqlite opens and answers a query
+ok      config    every saved setting applies (<home> config decoded)
+ok      plugins   1 plugin version(s) tried, none failed; entry 1 serves
+ok      trust     <project> is trusted
+warn    lkg       no last known good build under <home>/lkg
+          → `mao lkg promote` stores this build as the last known good one; `mao lkg --help` lists the rest.
+ok      accounts  0 account(s), every enabled one signed in
+ok      health    no background failure recorded
+ok      disk      the database is 1 MB of a 1024 MB warning size
+worst: warn

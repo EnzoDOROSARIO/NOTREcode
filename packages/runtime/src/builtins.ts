@@ -25,6 +25,7 @@ import { handoffBuiltin } from './handoff-builtin.ts'
 import { webToolsBuiltin } from './web-tools-builtin.ts'
 import { artifactsBuiltin } from './artifacts-builtin.ts'
 import { backupBuiltin } from './backup-builtin.ts'
+import { doctorBuiltin } from './doctor-builtin.ts'
 import { prStewardBuiltin } from './pr-steward-builtin.ts'
 import { poolsBuiltin } from './pools-builtin.ts'
 import { discoveryBuiltin } from './discovery-builtin.ts'
@@ -314,6 +315,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   // After threads: it stores messages.send attachments in a prepare step.
   artifactsBuiltin(),
   backupBuiltin(),
+  doctorBuiltin(),
   prStewardBuiltin(),
   // Bounds calls made under a lease (models.invoke, fleet.run) through contributions that apply only when those load.
   poolsBuiltin(),

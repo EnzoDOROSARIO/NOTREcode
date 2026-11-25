@@ -1,0 +1,119 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
+import { recordOutput, runCliIn, scratch, startCli } from './harness.ts'
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
+
+const Report = Schema.fromJsonString(
+  Schema.Struct({
+    worst: Schema.Literals(['ok', 'warn', 'fail']),
+    findings: Schema.Array(
+      Schema.Struct({
+        check: Schema.String,
+        status: Schema.Literals(['ok', 'warn', 'fail', 'skipped']),
+        summary: Schema.String,
+        hint: Schema.NullOr(Schema.String),
+      }),
+    ),
+  }),
+)
+const reportOf = (text: string) => Schema.decodeUnknownSync(Report)(text)
+
+describe('mao doctor', () => {
+  live(
+    'is the generated command of installation.doctor: --json carries findings, the text shows each hint, and an invalid config fails before it runs',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+
+        const json = yield* mao('doctor', '--json')
+        assert.isTrue(json.success, json.output)
+        const report = reportOf(json.stdout)
+        assert.deepStrictEqual(
+          report.findings.map(finding => finding.check),
+          ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'health', 'disk'],
+        )
+        // A fresh home has no last known good build; a generated command boots every capability, so ai-accounts runs
+        // and finds no account (it is `skipped` only in a profile that leaves the plugin off, e.g. the runtime tests).
+        assert.strictEqual(report.findings.find(finding => finding.check === 'lkg')?.status, 'warn')
+        assert.strictEqual(report.findings.find(finding => finding.check === 'accounts')?.status, 'ok')
+        assert.strictEqual(report.worst, 'warn')
+
+        const text = yield* mao('doctor')
+        assert.isTrue(text.success, text.output)
+        assert.include(text.stdout, 'lkg')
+        assert.include(text.stdout, '→')
+        assert.match(text.stdout, /worst: (warn|ok|fail)$/mu)
+        yield* recordOutput({
+          name: 'doctor',
+          command: 'mao doctor',
+          text: text.stdout,
+          replace: [
+            [dirs.home, '<home>'],
+            [dirs.project, '<project>'],
+            [dirs.root, '<tmp>'],
+          ],
+        })
+
+        // An invalid config never reaches a check: the runtime refuses to boot, names the file and exits 1.
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ server: { port: 'nope' } }))
+        const invalid = yield* mao('doctor')
+        assert.strictEqual(invalid.exitCode, 1)
+        assert.include(invalid.failure?.message ?? '', 'config.json')
+        assert.isFalse(invalid.success)
+      }),
+    // Boots the full CLI profile three times (generated manifest, doctor, refused config): over 2 s at load 30.
+    60_000,
+  )
+
+  live(
+    'with --remote-url it asks the running serve for every check instead of inspecting the client home',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const server = yield* scratch
+        const client = yield* scratch
+        yield* fs.writeFileString(
+          path.join(server.home, 'config.json'),
+          JSON.stringify({ server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }] } }),
+        )
+        // The client needs the server token to authenticate, and a last known good build of its own: if the checks ran
+        // in the client process, lkg would be ok; asked of the server, it warns that the server home has none.
+        yield* fs.writeFileString(
+          path.join(client.home, 'config.json'),
+          JSON.stringify({ server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }] } }),
+        )
+        yield* fs.makeDirectory(path.join(client.home, 'lkg'), { recursive: true })
+        yield* fs.writeFileString(path.join(client.home, 'lkg', 'current'), '0.0.0-client')
+        const env = { MAOCODE_SECRET_ME: 'me-token' }
+        const local = yield* runCliIn({ home: server.home, project: server.project, args: ['doctor', '--json'], env })
+        assert.isTrue(local.success, local.output)
+
+        const serving = yield* startCli({ home: server.home, project: server.project, args: ['serve', '--port', '0'], env })
+        const url = yield* serving.nextLine
+        assert.match(url, /^http:\/\//u)
+        const remote = yield* runCliIn({ home: client.home, project: client.project, args: ['doctor', '--remote-url', url, '--json'], env })
+        assert.isTrue(remote.success, remote.output)
+        assert.deepStrictEqual(
+          reportOf(remote.stdout).findings.map(finding => finding.check),
+          reportOf(local.stdout).findings.map(finding => finding.check),
+        )
+        const findings = reportOf(remote.stdout).findings
+        // Every check ran on the server: the home and database it inspected are the server's, and lkg belongs to the
+        // server home (warn), not the client home that has one pinned.
+        assert.include(findings.find(finding => finding.check === 'home')?.summary ?? '', server.home)
+        assert.include(findings.find(finding => finding.check === 'database')?.summary ?? '', server.home)
+        assert.strictEqual(findings.find(finding => finding.check === 'lkg')?.status, 'warn')
+        assert.notInclude(JSON.stringify(findings), client.home)
+        yield* serving.stop
+      }),
+    // `mao serve` plus two full CLI profiles in this process (SQLite, every capability): over 2 s at load 30.
+    60_000,
+  )
+})

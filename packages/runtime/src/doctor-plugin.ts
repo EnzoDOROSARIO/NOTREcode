@@ -1,0 +1,218 @@
+import { contribute, definePlugin, Kernel } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { healthList } from '@maocode/observability'
+import { pluginsHistory } from '@maocode/plugin-host/contracts'
+import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { RuntimeConfig } from './config.ts'
+import { type DoctorFinding, installationDoctor } from './doctor-contracts.ts'
+import { PluginControl } from './plugin-control.ts'
+import { runtimeInfo } from './runtime-plugin.ts'
+import { trustStatus } from './trust.ts'
+
+const megabytes = (bytes: number) => Math.round(bytes / (1024 * 1024))
+
+const ok = (check: string, summary: string): DoctorFinding => ({ check, status: 'ok', summary, hint: null })
+const skipped = (check: string, summary: string): DoctorFinding => ({ check, status: 'skipped', summary, hint: null })
+const warn = (check: string, summary: string, hint: string): DoctorFinding => ({ check, status: 'warn', summary, hint })
+const fail = (check: string, summary: string, hint: string): DoctorFinding => ({ check, status: 'fail', summary, hint })
+
+/** The worst status, ignoring `skipped`: a check whose plugin is off is not a problem, so it never raises `worst`. */
+const worstOf = (findings: ReadonlyArray<DoctorFinding>): 'ok' | 'warn' | 'fail' =>
+  findings.reduce<'ok' | 'warn' | 'fail'>((current, finding) => {
+    if (finding.status === 'fail') return 'fail'
+    if (finding.status === 'warn') return current === 'fail' ? 'fail' : 'warn'
+    return current
+  }, 'ok')
+
+const defaultDiskWarnMegabytes = 1024
+
+/** The stored auth of one account, decoded locally so the `accounts` check needs no ai-accounts dependency. */
+const AccountsView = Schema.Array(
+  Schema.Struct({
+    account: Schema.Struct({ id: Schema.String, enabled: Schema.Boolean }),
+    auth: Schema.NullOr(Schema.Struct({ state: Schema.String, detail: Schema.String })),
+  }),
+)
+
+/** `mao doctor`: the generated command, MCP tool, agent tool and web palette action of one exposed query. */
+const exposures = exposeTools({
+  name: 'doctor',
+  entries: [
+    {
+      _tag: 'Tool',
+      operation: installationDoctor.id,
+      cli: { path: ['doctor'] },
+      render: {
+        _tag: 'Text',
+        lines: [{ each: 'findings', lines: ['{status|pad:8}{check|pad:10}{summary}', '[[          → {hint}]]'] }, 'worst: {worst}'],
+      },
+    },
+  ],
+})
+
+/** `MAOCODE_LKG_ROOT` when set and non-empty, `<home>/lkg` otherwise: the same rule as `apps/cli/src/lkg/store.ts`. */
+const lkgRootOf = Effect.fn('doctor lkg root')(function* (home: string) {
+  const path = yield* Path.Path
+  const variable = yield* Config.option(Config.String('MAOCODE_LKG_ROOT')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+  const configured = Option.filter(variable, value => value.length > 0)
+  return Option.match(configured, { onNone: () => path.join(home, 'lkg'), onSome: value => path.resolve(value) })
+})
+
+/**
+ * `installation.doctor`: one exposed query that every channel gets from one declaration (golden rule 3). Each check is a
+ * small effect that answers a finding instead of failing, so one broken area never hides the others; a check whose
+ * plugin is off answers `skipped`. Other plugins append findings with a `finalize` contribution (golden rule 2).
+ */
+export const doctorPlugin = definePlugin({
+  id: 'doctor',
+  version: '0.1.0',
+  operations: [installationDoctor],
+  setup: Effect.gen(function* () {
+    const config = yield* RuntimeConfig
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const sql = yield* SqlClient.SqlClient
+    const control = yield* PluginControl
+    const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | SqlClient.SqlClient>()
+    const runtimeOf = Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(runtimeInfo, {}))
+
+    const homeCheck = Effect.fn('doctor home')(function* () {
+      const probe = path.join(config.home, '.doctor-probe')
+      const writable = yield* fs.writeFileString(probe, 'doctor').pipe(
+        Effect.andThen(fs.remove(probe)),
+        Effect.as(true),
+        Effect.catchCause(() => Effect.succeed(false)),
+      )
+      if (writable) return ok('home', `${config.home} is writable`)
+      return fail('home', `${config.home} is not writable`, `Make ${config.home} writable or set MAOCODE_HOME to a directory this user owns.`)
+    })
+
+    const databaseCheck = Effect.fn('doctor database')(function* () {
+      const database = yield* sql`SELECT 1 AS one`.pipe(
+        Effect.as(true),
+        Effect.catchCause(() => Effect.succeed(false)),
+      )
+      if (database) return ok('database', `${config.sqlite} opens and answers a query`)
+      return fail(
+        'database',
+        `${config.sqlite} does not answer`,
+        `Check that ${config.sqlite} is readable, or set dataDir/sqlite in ${config.home}/config.json.`,
+      )
+    })
+
+    const configCheck = Effect.fn('doctor config')(function* () {
+      const runtime = yield* runtimeOf
+      const keys = runtime.pendingRestart.map(each => each.key)
+      if (keys.length === 0) return ok('config', `every saved setting applies (${config.home} config decoded)`)
+      return warn('config', `${keys.length} saved setting(s) wait for a restart: ${keys.join(', ')}`, `Restart \`mao serve\` so ${keys.join(', ')} apply.`)
+    })
+
+    const pluginsCheck = Effect.fn('doctor plugins')(function* () {
+      const kernel = yield* Kernel
+      const history = yield* kernel.invoke(pluginsHistory, {}).pipe(Effect.catchTag('ResolutionError', () => Effect.succeed(undefined)))
+      if (history === undefined) return skipped('plugins', 'plugin-host is off')
+      const rejected = history.filter(entry => entry.status === 'rejected')
+      const reverted = history.filter(entry => entry.status === 'reverted')
+      const latest = history.at(-1)
+      const serving = latest === undefined ? 'no plugin file was tried' : `entry ${latest.id} serves`
+      const hint = '`mao plugins history`, then `mao plugins revert <id>` or fix the plugin.'
+      if (rejected.length > 0) return fail('plugins', `${rejected.length} plugin version(s) failed to load; ${serving}`, hint)
+      if (reverted.length > 0) return warn('plugins', `${reverted.length} plugin version(s) were reverted; ${serving}`, hint)
+      return ok(
+        'plugins',
+        history.length === 0 ? 'no plugin file to try: nothing failed to load' : `${history.length} plugin version(s) tried, none failed; ${serving}`,
+      )
+    })
+
+    const trustCheck = Effect.fn('doctor trust')(function* () {
+      const runtime = yield* runtimeOf
+      if (runtime.project === null) return ok('trust', 'no project: nothing to trust')
+      const kernel = yield* Kernel
+      const report = yield* kernel
+        .invoke(trustStatus, {})
+        .pipe(Effect.catchTag('TrustError', error => Effect.succeed({ status: 'untrusted' as const, hint: error.hint })))
+      if (report.status === 'trusted') return ok('trust', `${runtime.project} is trusted`)
+      return warn('trust', `${runtime.project} is ${report.status}, so its .maocode/ does not load`, report.hint ?? '`mao trust` in the project directory.')
+    })
+
+    const lkgCheck = Effect.fn('doctor lkg')(function* () {
+      const current = path.join(yield* lkgRootOf(config.home), 'current')
+      const pinned = yield* fs.exists(current).pipe(Effect.orElseSucceed(() => false))
+      if (pinned) return ok('lkg', `last known good build pinned at ${current}`)
+      return warn(
+        'lkg',
+        `no last known good build under ${path.dirname(current)}`,
+        '`mao lkg promote` stores this build as the last known good one; `mao lkg --help` lists the rest.',
+      )
+    })
+
+    const accountsCheck = Effect.fn('doctor accounts')(function* () {
+      const kernel = yield* Kernel
+      const accounts = yield* kernel.invokeEncoded('accounts.list', {}).pipe(
+        Effect.flatMap(encoded => Schema.decodeUnknownEffect(AccountsView)(encoded)),
+        Effect.map(Option.some),
+        Effect.catchTag('ResolutionError', () => Effect.succeed(Option.none())),
+        Effect.orElseSucceed(() => Option.none()),
+      )
+      if (Option.isNone(accounts)) return skipped('accounts', 'ai-accounts is off')
+      const signedOut = accounts.value.filter(view => view.account.enabled && view.auth?.state === 'unauthenticated')
+      if (signedOut.length === 0) return ok('accounts', `${accounts.value.length} account(s), every enabled one signed in`)
+      const ids = signedOut.map(view => view.account.id)
+      return warn('accounts', `${ids.length} enabled account(s) are signed out: ${ids.join(', ')}`, `mao accounts login ${ids[0] ?? '<id>'}`)
+    })
+
+    const healthCheck = Effect.fn('doctor health')(function* () {
+      const kernel = yield* Kernel
+      const listed = yield* kernel.invoke(healthList, {}).pipe(
+        Effect.catchTag('ResolutionError', () => Effect.succeed(undefined)),
+        Effect.catchTag('HealthStoreError', error => Effect.succeed({ entries: [], failure: error })),
+      )
+      if (listed === undefined) return skipped('health', 'observability is off')
+      if ('failure' in listed) return warn('health', listed.failure.reason, listed.failure.hint)
+      const failing = listed.entries.filter(entry => entry.state === 'failing')
+      if (failing.length === 0) return ok('health', 'no background failure recorded')
+      const [first] = failing
+      return warn(
+        'health',
+        `${failing.length} background failure(s), newest: ${first?.problem ?? ''}`,
+        first?.hint ?? 'Open the health entries with `mao health`.',
+      )
+    })
+
+    const diskCheck = Effect.fn('doctor disk')(function* (limitMegabytes: number) {
+      const size = yield* fs.stat(config.sqlite).pipe(
+        Effect.map(file => Number(file.size)),
+        Effect.orElseSucceed(() => 0),
+      )
+      const used = megabytes(size)
+      if (used > limitMegabytes)
+        return warn('disk', `the database is ${used} MB, over the ${limitMegabytes} MB warning size`, '`mao runs prune` and `mao artifacts prune` shrink it.')
+      return ok('disk', `the database is ${used} MB of a ${limitMegabytes} MB warning size`)
+    })
+
+    const contributions = [
+      contribute(installationDoctor).impl({
+        name: 'runtime',
+        run: input =>
+          Effect.gen(function* () {
+            const limit = input.diskWarnMegabytes ?? defaultDiskWarnMegabytes
+            const findings = yield* Effect.all([
+              homeCheck(),
+              databaseCheck(),
+              configCheck(),
+              pluginsCheck(),
+              trustCheck(),
+              lkgCheck(),
+              accountsCheck(),
+              healthCheck(),
+              diskCheck(limit),
+            ])
+            return { worst: worstOf(findings), findings }
+          }).pipe(Effect.provideContext(services)),
+      }),
+    ]
+    // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
+    return (yield* control.active).builtin.includes('mcp') ? [...contributions, exposures] : contributions
+  }),
+})

@@ -12,6 +12,7 @@ export const clientOperations: ReadonlyArray<string> = [
   'trust.status',
   // Effective settings for a thread (references and variable names only, never a secret value).
   'config.resolve',
+  'installation.doctor',
   'threads.create',
   'threads.get',
   'threads.list',
