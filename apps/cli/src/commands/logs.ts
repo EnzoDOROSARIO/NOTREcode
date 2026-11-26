@@ -1,0 +1,158 @@
+import { redactText } from '@maocode/memory/redaction'
+import { Config, Effect, FileSystem, Option, Path, Ref } from 'effect'
+import { cliErrors } from '../errors.ts'
+import { Output } from '../output.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
+import { sharedServerSlots } from '../shared-server/attach.ts'
+import { processes } from './processes.ts'
+
+/**
+ * `mao logs`: the diagnostic log a long-lived process keeps on disk. The shared terminal server's daemon is the one file
+ * the harness itself writes (`<home>/servers/<build>-<envKey>/server.log`, capped to its last 1 MiB at every start), so
+ * that is what no argument reads; a process name reads that process's output instead, exactly like
+ * `mao processes logs <name>`. Every line goes through the memory plugin's `redactText` before it is printed: a log is
+ * where a token ends up by accident, and the terminal is not the place to learn it.
+ *
+ * CLI-local rather than an operation: the file belongs to this machine's CLI slot, not to a kernel plugin, and the
+ * process output path already is an operation (`processes.logs` / `processes.follow`).
+ */
+
+/** Lines a plain `mao logs` prints when `--lines` is omitted: a screenful of a long-running daemon. */
+const defaultLines = 200
+
+/** How often `-f` reads what was appended. Overridable so a test drives it with `TestClock` instead of waiting. */
+const defaultIntervalMs = 500
+
+/** Tokenized: a level line is logfmt (`level=warn`), so a line without one counts as `info`. */
+const levelRank: ReadonlyMap<string, number> = new Map(Object.entries({ debug: 0, trace: 0, info: 1, warn: 2, error: 3, fatal: 4 }))
+
+/** A level this build ranks; anything else (a level a plugin invented) counts as `info`. */
+const rankOf = (level: string): number => levelRank.get(level) ?? 1
+
+const levelOf = (line: string): number => {
+  const found = /(?:^|\s)level=("?)(\w+)\1/u.exec(line)
+  return found?.[2] === undefined ? 1 : rankOf(found[2])
+}
+
+/** The installation home, resolved without importing the runtime: `MAOCODE_HOME`, else `$HOME/.maocode`. */
+const homeOf = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const explicit = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>())))
+  if (explicit !== undefined && explicit !== '') return path.resolve(explicit)
+  const home = Option.getOrUndefined(yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>())))
+  return home === undefined || home === '' ? undefined : path.join(home, '.maocode')
+})
+
+/** The slot `mao logs` reads: the daemon of this home that started last, which is the one a terminal would attach to. */
+const slotOf = (home: string) =>
+  Effect.gen(function* () {
+    const slots = yield* sharedServerSlots.allSlots(home)
+    return slots.toSorted((left, right) => right.server.startedAt - left.server.startedAt)[0]
+  })
+
+const noServer = (home: string) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    yield* out.line(`No shared server for ${home}: nothing has started one there yet.`)
+    yield* out.status(
+      'hint: run `mao server status` to see this home’s slots, or `mao` once with `cli.sharedServer auto` to start one; `mao serve` logs to its own terminal.',
+    )
+  })
+
+/** What one read prints: the lines it keeps, redacted, above the wanted level. */
+const readable = (options: { readonly text: string; readonly level: string | undefined }) => {
+  const minimum = options.level === undefined ? 0 : rankOf(options.level)
+  return options.text
+    .split('\n')
+    .filter(line => line !== '' && levelOf(line) >= minimum)
+    .map(line => redactText(line).text)
+}
+
+/** The last `lines` lines of the file, or everything it holds when it is shorter. */
+const tailOf = (options: { readonly text: string; readonly lines: number }) => {
+  const kept = options.text.split('\n').filter(line => line !== '')
+  return kept.slice(Math.max(0, kept.length - options.lines)).join('\n')
+}
+
+/** `-f`: print what the daemon appends until the file goes away, one poll per interval. */
+const followFile = (options: { readonly file: string; readonly offset: number; readonly level: string | undefined; readonly intervalMs: number }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const out = yield* Output
+    const offset = yield* Ref.make({ seen: options.offset, pending: '' })
+    while (true) {
+      yield* Effect.sleep(options.intervalMs)
+      const current = yield* Ref.get(offset)
+      const text = yield* fs.readFileString(options.file).pipe(Effect.option)
+      if (Option.isNone(text)) return yield* out.status('[the shared server is gone: its log file was removed]')
+      if (text.value.length <= current.seen) continue
+      const chunk = `${current.pending}${text.value.slice(current.seen)}`
+      const complete = chunk.split('\n')
+      const pending = complete.pop() ?? ''
+      yield* Ref.set(offset, { seen: text.value.length, pending })
+      for (const line of readable({ text: complete.join('\n'), level: options.level })) yield* out.line(line)
+    }
+  })
+
+export interface LogsOptions {
+  /** A process name: reads that process's output instead of the shared server's log. */
+  readonly process?: string | undefined
+  /** Lines from the end (default 200). */
+  readonly lines?: number | undefined
+  readonly follow: boolean
+  /** `warn` or `error`: drops the lines below it. */
+  readonly level?: string | undefined
+  readonly intervalMs?: number | undefined
+  readonly target: RemoteTarget
+}
+
+/** `mao logs`: the shared server's redacted tail, or one process's output when a name is given. */
+const logs = (options: LogsOptions) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const out = yield* Output
+    const lines = options.lines ?? defaultLines
+    if (options.process !== undefined) return yield* processes.logs({ name: options.process, tail: lines, follow: options.follow, target: options.target })
+    // The shared server's log is this machine's file: a remote target only makes sense with a process name.
+    if (options.target._tag === 'Remote')
+      return yield* cliErrors.failure(
+        'mao logs reads this machine’s shared server log, which has no answer on another installation.',
+        'Name a process to read it there (`mao logs <name> --remote`), or drop `--remote` and run `mao logs <name>` on that host.',
+        'invalid_value',
+      )
+    const home = yield* homeOf
+    if (home === undefined)
+      return yield* cliErrors.failure(
+        'No installation home: neither MAOCODE_HOME nor HOME is set.',
+        'Set MAOCODE_HOME to the directory `mao` keeps its state in, then run `mao logs` again.',
+        'missing_required',
+      )
+    const slot = yield* slotOf(home)
+    if (slot === undefined) return yield* noServer(home)
+    const exists = yield* fs.exists(slot.paths.log)
+    if (!exists)
+      return yield* Effect.gen(function* () {
+        yield* out.line(`No log for ${home}’s shared server (${slot.server.build}, pid ${slot.server.pid}) yet.`)
+        yield* out.status('hint: it writes its log on the next start: run `mao server restart`, or `mao server status` to see the slots of this home.')
+      })
+    const text = yield* fs
+      .readFileString(slot.paths.log)
+      .pipe(
+        Effect.mapError(() =>
+          cliErrors.failure(
+            `Could not read ${slot.paths.log}.`,
+            'Run `mao server status` to see this home’s slots, or check the file’s permissions; the daemon writes it on its next start.',
+            'invalid_value',
+          ),
+        ),
+      )
+    const tail = tailOf({ text, lines })
+    yield* out.status(`[${slot.paths.log}]`)
+    for (const line of readable({ text: tail, level: options.level })) yield* out.line(line)
+    if (!options.follow) return
+    // Follow from where the printed tail ended, so no line is printed twice.
+    return yield* followFile({ file: slot.paths.log, offset: text.length, level: options.level, intervalMs: options.intervalMs ?? defaultIntervalMs })
+  })
+
+/** The logs command, grouped so the module has one export. */
+export const logsCommand = { logs }

@@ -356,6 +356,16 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
+    path: 'activity',
+    summary:
+      'One timeline of what happened recently: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions, newest first, with the kinds that could not be read or that you may not read.',
+    target: ops('activity.list'),
+    // The one flag the generated command cannot carry: following by cursor (`activity.list` has none of its own).
+    replaces: ['activity.list'],
+    json: '{entries: ActivityEntry[], kinds: KindReport[]}',
+    remote: { via: 'remote' },
+  },
+  {
     path: 'budgets',
     summary: 'Spent, remaining and forecast per budget and subject, fullest first; held runs and unused overrides.',
     target: ops('budgets.status'),
@@ -711,6 +721,13 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: "A process's last output lines; -f follows it until the process stops.",
     target: ops('processes.logs', 'processes.follow'),
     json: '{process, text, cursor, truncated}; -f: JSONL ProcessLogEvent',
+    remote: { via: 'remote' },
+  },
+  {
+    path: 'logs',
+    summary: 'Diagnostic logs: this home’s shared server log (redacted), or a process’s output with a name; -f follows, --level drops lines below one.',
+    target: ops('processes.logs', 'processes.follow'),
+    json: 'not JSON: it prints the log lines themselves',
     remote: { via: 'remote' },
   },
   {

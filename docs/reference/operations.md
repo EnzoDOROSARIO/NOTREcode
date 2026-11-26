@@ -4926,7 +4926,7 @@ Schemas: [input](schemas/presence.watch.input.json) · [output](schemas/presence
 
 ### `processes.follow`
 
-subscription · internal: subscription: `mao processes logs --follow` streams it; processes.logs is the exposed read · `mao processes logs`
+subscription · internal: subscription: `mao processes logs --follow` streams it; processes.logs is the exposed read · `mao logs` · `mao processes logs`
 
 Follows a process log: a `Snapshot` of the requested tail, then an `Append` per new output and a `Status` whenever its status changes. Ends once the process stopped and its output is drained. Pass `from` with a previous cursor to continue a follow without replaying it.
 
@@ -4940,7 +4940,7 @@ Schemas: [input](schemas/processes.list.input.json) · [output](schemas/processe
 
 ### `processes.logs`
 
-query · exposed · `mao processes logs`
+query · exposed · `mao logs` · `mao processes logs`
 
 The last `tail` lines of a process log plus its current status. Read-only; works for a stopped process too.
 

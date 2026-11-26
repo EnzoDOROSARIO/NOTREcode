@@ -8686,6 +8686,7 @@
           "destructive": false,
           "readOnly": false,
           "commands": [
+            "mao logs",
             "mao processes logs"
           ]
         },
@@ -8706,6 +8707,7 @@
           "destructive": false,
           "readOnly": true,
           "commands": [
+            "mao logs",
             "mao processes logs"
           ]
         },
