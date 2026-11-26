@@ -29,7 +29,7 @@ describe('docs:check', () => {
       Effect.gen(function* () {
         const result = yield* check([])
         assert.strictEqual(result.code, 0, `${result.stdout}\n${result.stderr}`)
-        assert.match(result.stdout, /docs are current: 4 reference files, \d+ catalog pages, \d+ pages render/u)
+        assert.match(result.stdout, /docs are current: 3 reference files, \d+ catalog pages, \d+ pages render/u)
       }).pipe(Effect.provide(NodeServices.layer)),
     120_000,
   )

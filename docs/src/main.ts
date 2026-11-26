@@ -252,7 +252,7 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     })
     const { registry, catalog: catalogRegistry } = installation
     const catalog = Catalog.data({ registry, catalog: catalogRegistry })
-    const reference = [...ReferencePages.all(registry), ['catalog.json', Catalog.json(catalog)] as const]
+    const reference = ReferencePages.all(registry)
     const stale = yield* staleFiles({ reference, directory: referenceDirectory })
 
     const pages = [...(yield* sourcePages({ repo, reference })), ...(yield* catalogPages({ repo, catalog, entries }))]
@@ -319,7 +319,13 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     yield* Effect.forEach(stale, ([file, text]) => fs.writeFileString(path.join(referenceDirectory, file), text), { discard: true })
     const site = path.join(repo, 'docs', 'site')
     yield* writeTree({ root: path.join(site, 'src', 'content', 'docs'), files: generated.pages })
-    yield* writeTree({ root: path.join(site, 'src', 'generated'), files: [['builder-data.json', builderData(catalog, entries)]] })
+    yield* writeTree({
+      root: path.join(site, 'src', 'generated'),
+      files: [
+        ['builder-data.json', builderData(catalog, entries)],
+        ['catalog.json', Catalog.json(catalog)],
+      ],
+    })
     const media = yield* Effect.forEach(generated.media, ([from, to]) => Effect.map(fs.readFile(path.join(repo, from)), bytes => [to, bytes] as const), {
       concurrency: 16,
     })

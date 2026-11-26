@@ -1,9 +1,10 @@
 # Plugin catalog entries
 
 One file per built-in plugin, `<id>.md`, named after its id in `mao plugins list`. `pnpm run docs:build` joins each one
-with what the real `mao` serves for that plugin (`docs/reference/catalog.json`: default switch, operations, commands,
-settings) into the catalog page `/catalog/<id>/`; `pnpm run docs:check` fails when a built-in has no file here, when a
-file names no built-in, or when a key setting, README, screenshot or recording does not exist.
+with what the real `mao` serves for that plugin (the catalog data it collects from the registry, written to
+`docs/site/src/generated/catalog.json`: default switch, operations, commands, settings) into the catalog page
+`/catalog/<id>/`; `pnpm run docs:check` fails when a built-in has no file here, when a file names no built-in, or when a
+key setting, README, screenshot or recording does not exist.
 
 ```markdown
 ---

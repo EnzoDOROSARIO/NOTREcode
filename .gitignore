@@ -6,3 +6,5 @@ dist/
 *.tsbuildinfo
 .tmp/
 .runtime/
+# Built by `pnpm run docs:build` from the registry; never checked in (the three reference pages are).
+docs/reference/catalog.json
