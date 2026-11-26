@@ -62,7 +62,11 @@ describe('runs.inspect', () => {
       )
       assert.deepStrictEqual(
         inspection.decisions.map(entry => [entry.operationId, entry.contribution, entry.verdict._tag]),
-        [['chat.invoke', 'chat-run/gate', 'Allow']],
+        [
+          // `runs.start` carries the kind's grant guard, so every start records its verdict in the run's span tree.
+          ['runs.start', 'runs/granted-kind', 'Allow'],
+          ['chat.invoke', 'chat-run/gate', 'Allow'],
+        ],
       )
       assert.deepStrictEqual(
         inspection.usage?.map(group => [group.key, group.calls, group.costMicros]),
