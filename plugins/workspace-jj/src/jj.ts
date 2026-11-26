@@ -7,7 +7,10 @@ const maxOutputBytes = 64 * 1024
 
 const decoder = new TextDecoder()
 
-const decode = (chunks: ReadonlyArray<Uint8Array>): string => {
+/** What a failed `jj` command says, for a failure message that has to fit in one line. */
+export const commandText = (error: { readonly stderr: string; readonly hint: string }) => error.stderr.trim() || error.hint
+
+const decode = (chunks: ReadonlyArray<Uint8Array>, limit: number): string => {
   const total = chunks.reduce((size, chunk) => size + chunk.length, 0)
   const bytes = new Uint8Array(total)
   let offset = 0
@@ -16,16 +19,16 @@ const decode = (chunks: ReadonlyArray<Uint8Array>): string => {
     offset += chunk.length
   }
   const text = decoder.decode(bytes)
-  if (bytes.length <= maxOutputBytes) return text
-  return `… (${bytes.length - maxOutputBytes} bytes dropped)\n${decoder.decode(bytes.subarray(bytes.length - maxOutputBytes)).replace(/^\uFFFD+/u, '')}`
+  if (bytes.length <= limit) return text
+  return `… (${bytes.length - limit} bytes dropped)\n${decoder.decode(bytes.subarray(bytes.length - limit)).replace(/^\uFFFD+/u, '')}`
 }
 
-const capture = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) =>
+const capture = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, limit: number) =>
   Stream.runFold(
     stream,
     (): Array<Uint8Array> => [],
     (chunks, chunk) => [...chunks, chunk],
-  ).pipe(Effect.map(decode))
+  ).pipe(Effect.map(chunks => decode(chunks, limit)))
 
 // One line per revision, tab-separated; the description keeps its own tabs as the last field.
 const revisionTemplate = String.raw`change_id ++ "\t" ++ commit_id.short() ++ "\t" ++ if(conflict, "conflict", "clear") ++ "\t" ++ if(empty, "empty", "content") ++ "\t" ++ description.first_line() ++ "\n"`
@@ -47,6 +50,11 @@ interface JjResult {
 
 export interface JjRunOptions {
   readonly cwd: string
+  /**
+   * Overrides `maxOutputBytes` for this call. `jj file list` on a monorepo prints far more paths than the default bound,
+   * and a silently truncated list would read as "these files are not tracked".
+   */
+  readonly maxOutputBytes?: number
 }
 
 export interface JjOptions {
@@ -93,9 +101,10 @@ export const makeJj = (options: JjOptions = {}) =>
           const handle = yield* spawner.spawn(
             ChildProcess.make(command, args, { cwd: runOptions.cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }),
           )
-          return yield* Effect.all([handle.exitCode, capture(handle.stdout), capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
-            Effect.map(([exitCode, stdout, stderr]): JjResult => ({ stdout, stderr, exitCode: Number(exitCode) })),
-          )
+          return yield* Effect.all(
+            [handle.exitCode, capture(handle.stdout, runOptions.maxOutputBytes ?? maxOutputBytes), capture(handle.stderr, maxOutputBytes)],
+            { concurrency: 'unbounded' },
+          ).pipe(Effect.map(([exitCode, stdout, stderr]): JjResult => ({ stdout, stderr, exitCode: Number(exitCode) })))
         }),
       ).pipe(
         Effect.mapError((error: PlatformError.PlatformError) =>

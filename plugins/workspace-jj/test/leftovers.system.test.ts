@@ -99,7 +99,9 @@ describe.concurrent('leftovers kind workspace', () => {
 
 /**
  * The real `jj` behind a shell script that injects one fault while `<dir>/mode` names it: `fail-log` makes every
- * `jj log` fail (the read of what a workspace holds), `bad-date` replaces the `@` timestamp `jj workspace list` prints.
+ * `jj log` fail (the read of what a workspace holds), `bad-date` replaces the `@` timestamp `jj workspace list` prints,
+ * `fail-file-list` makes every `jj file list` fail, and `truncate-file-list` answers with the marker `makeJj` prints for
+ * output past its bound (the comparison of visible files then cannot be trusted).
  */
 const faultyJj = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -116,13 +118,15 @@ const faultyJj = Effect.gen(function* () {
       `#!${sh}`,
       `mode=$(cat '${mode}' 2>/dev/null)`,
       `if [ "$mode" = fail-log ] && [ "$1" = log ]; then echo 'injected: jj log failed' >&2; exit 1; fi`,
+      `if [ "$mode" = fail-file-list ] && [ "$1" = file ]; then echo 'injected: jj file list failed' >&2; exit 1; fi`,
+      `if [ "$mode" = truncate-file-list ] && [ "$1" = file ]; then printf '… (9 bytes dropped)\\nREADME.md\\n'; exit 0; fi`,
       `if [ "$mode" = bad-date ] && [ "$1" = workspace ] && [ "$2" = list ]; then '${real}' "$@" | '${sed}' 's/\x1f[^\x1f]*$/\x1fnot-a-date/'; exit 0; fi`,
       `exec '${real}' "$@"`,
       '',
     ].join('\n'),
   )
   yield* fs.chmod(command, 0o755)
-  return { command, inject: (fault: 'fail-log' | 'bad-date') => fs.writeFileString(mode, fault) }
+  return { command, inject: (fault: 'fail-log' | 'bad-date' | 'fail-file-list' | 'truncate-file-list') => fs.writeFileString(mode, fault) }
 })
 
 /** An agent workspace as `tooling/agent-workspace` creates it: a worktree beside the project, off `main`. */
@@ -135,6 +139,20 @@ const addAgentWorkspace = (jj: Effect.Success<typeof initRepo>['jj'], root: stri
     const directory = path.join(owner, name)
     yield* jj.text(['workspace', 'add', '--name', name, '--revision', 'main', directory], { cwd: root })
     return directory
+  })
+
+/**
+ * Moves `main` onto a commit whose `.gitignore` holds `patterns`, then hands the repository back on a fresh working copy:
+ * a workspace created off `main` then carries those rules, exactly like a project's copied-out `.env`.
+ */
+const ignoreInBase = (jj: Effect.Success<typeof initRepo>['jj'], root: string, patterns: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.writeFileString(path.join(root, '.gitignore'), `${patterns.join('\n')}\n`)
+    yield* jj.text(['describe', '-m', 'ignore the copied files'], { cwd: root })
+    yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+    yield* jj.text(['new'], { cwd: root })
   })
 
 describe.concurrent('leftovers kind jj-workspace fails closed', () => {
@@ -293,6 +311,173 @@ describe.concurrent('leftovers kind jj-workspace', () => {
         assert.isTrue(yield* fs.exists(holding), 'a workspace holding unlanded work is never removed')
         // The clean workspace was forgotten, so `jj workspace list` no longer knows it.
         assert.notInclude(yield* jj.text(['workspace', 'list'], { cwd: root }), 'agent-clean')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+})
+
+describe.concurrent('leftovers kind jj-workspace sees ignored files', () => {
+  it.live(
+    'a stale workspace holding only a regenerable cache folder stays removable',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* ignoreInBase(jj, root, ['node_modules/'])
+        yield* kernel.invoke(workspacesCreate, { thread: 't-known', project: root })
+        const cacheOnly = yield* addAgentWorkspace(jj, root, 'agent-cache-only')
+        // Ignored by `main`'s `.gitignore`, so `jj` never tracked it and the walk must skip it rather than report it.
+        yield* fs.makeDirectory(path.join(cacheOnly, 'node_modules', 'x'), { recursive: true })
+        yield* fs.writeFileString(path.join(cacheOnly, 'node_modules', 'x', 'index.js'), 'installed\n')
+
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['jj-workspace'], olderThanDays: 0 })
+        assert.deepStrictEqual(
+          listed.items.map(entry => [entry.title, entry.removable]),
+          [['agent-cache-only', true]],
+        )
+
+        const removed = yield* kernel.invoke(leftoversRemove, {
+          ids: listed.items.map(entry => entry.id),
+          confirm: true,
+          olderThanDays: 0,
+        })
+        assert.deepStrictEqual(
+          removed.outcomes.map(outcome => outcome.removed),
+          [true],
+        )
+        assert.isFalse(yield* fs.exists(cacheOnly))
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a stale workspace holding ignored files is blocked, names up to five of them, and survives removal',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* ignoreInBase(jj, root, ['node_modules/', '.env', '.env.*', 'config/', 'data/', 'local.json'])
+        yield* kernel.invoke(workspacesCreate, { thread: 't-known', project: root })
+        const holding = yield* addAgentWorkspace(jj, root, 'agent-holding-env')
+        // Seven files `jj status` never sees: a recipe copies exactly these into a workspace.
+        const copied = ['.env', '.env.local', '.env.production', 'local.json', 'config/local.json', 'config/secrets.json', 'data/local.db']
+        for (const file of copied) {
+          yield* fs.makeDirectory(path.join(holding, path.dirname(file)), { recursive: true })
+          yield* fs.writeFileString(path.join(holding, file), 'copied\n')
+        }
+
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['jj-workspace'], olderThanDays: 0 })
+        assert.deepStrictEqual(
+          listed.items.map(entry => [entry.title, entry.removable]),
+          [['agent-holding-env', false]],
+        )
+        const blocker = listed.items[0]?.blocker ?? ''
+        assert.include(blocker, '.env')
+        assert.include(blocker, 'and 2 more')
+        assert.include(blocker, 'Move or delete them first')
+
+        const removed = yield* kernel.invoke(leftoversRemove, {
+          ids: listed.items.map(entry => entry.id),
+          confirm: true,
+          olderThanDays: 0,
+        })
+        assert.isFalse(removed.outcomes[0]?.removed)
+        assert.include(removed.outcomes[0]?.message ?? '', 'Move or delete them first')
+        assert.isTrue(yield* fs.exists(holding), 'a workspace holding ignored files is never removed')
+        assert.strictEqual(yield* fs.readFileString(path.join(holding, '.env')), 'copied\n')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a workspace folder the walk cannot read is a blocker with the reason, and removal deletes nothing',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // Ignored by `main`, so `jj status` skips it and only the walk meets the unreadable folder.
+        yield* ignoreInBase(jj, root, ['secrets/'])
+        yield* kernel.invoke(workspacesCreate, { thread: 't-known', project: root })
+        const blocked = yield* addAgentWorkspace(jj, root, 'agent-unreadable')
+        const secrets = path.join(blocked, 'secrets')
+        yield* fs.makeDirectory(secrets, { recursive: true })
+        yield* fs.writeFileString(path.join(secrets, 'note.txt'), 'private\n')
+        yield* fs.chmod(secrets, 0o000)
+
+        yield* Effect.gen(function* () {
+          const listed = yield* kernel.invoke(leftoversList, { kinds: ['jj-workspace'], olderThanDays: 0 })
+          assert.deepStrictEqual(
+            listed.items.map(entry => [entry.title, entry.removable]),
+            [['agent-unreadable', false]],
+          )
+          const blocker = listed.items[0]?.blocker ?? ''
+          assert.include(blocker, 'Could not read the folder')
+          assert.include(blocker, 'secrets')
+
+          const removed = yield* kernel.invoke(leftoversRemove, {
+            ids: listed.items.map(entry => entry.id),
+            confirm: true,
+            olderThanDays: 0,
+          })
+          assert.isFalse(removed.outcomes[0]?.removed)
+          assert.isTrue(yield* fs.exists(blocked), 'a workspace the walk cannot read is never removed')
+        }).pipe(Effect.ensuring(fs.chmod(secrets, 0o755).pipe(Effect.orDie)))
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a `jj file list` that fails is a blocker with the reason, and removal deletes nothing',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const faulty = yield* faultyJj
+        const kernel = yield* kernelWith({ jj: faulty.command })
+        const fs = yield* FileSystem.FileSystem
+        yield* kernel.invoke(workspacesCreate, { thread: 't-known', project: root })
+        const blocked = yield* addAgentWorkspace(jj, root, 'agent-file-list')
+        yield* faulty.inject('fail-file-list')
+
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['jj-workspace'], olderThanDays: 0 })
+        assert.deepStrictEqual(
+          listed.items.map(entry => [entry.title, entry.removable]),
+          [['agent-file-list', false]],
+        )
+        assert.include(listed.items[0]?.blocker ?? '', 'injected: jj file list failed')
+        const removed = yield* kernel.invoke(leftoversRemove, { ids: listed.items.map(entry => entry.id), confirm: true, olderThanDays: 0 })
+        assert.isFalse(removed.outcomes[0]?.removed)
+        assert.isTrue(yield* fs.exists(blocked))
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a `jj file list` too long to compare is a blocker rather than a removable workspace',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const faulty = yield* faultyJj
+        const kernel = yield* kernelWith({ jj: faulty.command })
+        const fs = yield* FileSystem.FileSystem
+        yield* kernel.invoke(workspacesCreate, { thread: 't-known', project: root })
+        const blocked = yield* addAgentWorkspace(jj, root, 'agent-truncated')
+        yield* faulty.inject('truncate-file-list')
+
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['jj-workspace'], olderThanDays: 0 })
+        assert.deepStrictEqual(
+          listed.items.map(entry => [entry.title, entry.removable]),
+          [['agent-truncated', false]],
+        )
+        assert.include(listed.items[0]?.blocker ?? '', 'cannot tell which files there are ignored')
+        const removed = yield* kernel.invoke(leftoversRemove, { ids: listed.items.map(entry => entry.id), confirm: true, olderThanDays: 0 })
+        assert.isFalse(removed.outcomes[0]?.removed)
+        assert.isTrue(yield* fs.exists(blocked))
       }).pipe(Effect.provide(services)),
     30_000,
   )

@@ -28,7 +28,12 @@ only when that plugin is loaded; a kind with no owner shows `unavailable` and hi
 | `artifact`     | `artifacts`    | An unpinned artifact past its `expiresAt`                                                     | `artifacts.remove`                     |
 
 `process` ignores the age: an orphaned process is a leftover as soon as its output is lost. `artifact` ignores it too (its own
-`expiresAt` is the grace period), and `jj-workspace` keeps a workspace whose `@` still carries changes nothing else keeps: it is listed with a blocker that says to land or abandon them. A kind the installation cannot list
+`expiresAt` is the grace period), and `jj-workspace` keeps a workspace whose `@` still carries changes nothing else keeps (the
+blocker says to land or abandon them), or whose folder holds files `.gitignore` ignores that are not a regenerable cache, such
+as a copied `.env` or a local config: deleting the folder would lose them, so the blocker names up to five and says to move or
+delete them first. `node_modules`, `dist`, `build`, `.turbo`, `.cache`, `coverage`, `.vite`, `target`, `.next`, `__pycache__` and
+`.venv` never block. A folder the scan cannot read, or a `jj file list` too large to compare, is a blocker too: a doubt keeps the
+folder. A kind the installation cannot list
 (`leftovers.kinds` names it but its owner is off) reports `unavailable` with the plugin to enable; a kind whose scan throws reports
 `failed` with the error, and the others are still listed.
 
