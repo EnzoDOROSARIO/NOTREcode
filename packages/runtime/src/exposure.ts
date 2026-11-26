@@ -89,9 +89,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'skills.get',
   'usage.report',
   'decisions.recent',
-  // The Traces page and the run inspector (tracing plugin), and background failures (health).
-  'traces.list',
-  'traces.get',
+  // The run inspector (tracing plugin) and background failures (health). `traces.list` and `traces.get` are @admin:
+  // a stored span carries tool inputs, paths and payloads, so it is not a default client read (rule 11).
   'runs.inspect',
   'health.list',
   'health.dismiss',
@@ -180,8 +179,7 @@ export const clientOperations: ReadonlyArray<string> = [
   'devices.self',
   // Processes this installation runs: what is running. Its output is @admin (see below).
   'processes.list',
-  // What this installation is, and which resources peers shared with this participant.
-  'installation.info',
+  // Which resources peers shared with this participant.
   'capabilities.list',
   // Membership (members built-in): reads for members, writes refused in the plugin unless the caller's role allows them.
   'orgs.list',
@@ -257,6 +255,10 @@ export const adminOperations: ReadonlyArray<string> = [
   'processes.logs',
   'processes.follow',
   'plugins.permissions',
+  // A stored trace holds the spans of a run: tool inputs, paths and payloads. Rule 11 keeps traces and run inspection
+  // on @admin, and the Traces page asks as the owner.
+  'traces.list',
+  'traces.get',
   // A note is memory this installation keeps; importing a document creates a thread.
   'memory.note',
   'threads.import',
@@ -325,6 +327,8 @@ export const uiOperations: ReadonlyArray<string> = [
   'agent.plan.approve',
   'agents.list',
   'models.list',
+  // What this installation is: a full client names it, a `@default`-only token does not.
+  'installation.info',
   'tools.list',
   'tools.search',
   'threads.search',

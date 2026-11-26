@@ -27,8 +27,10 @@ const defaultReads = [
   'workspaces.status',
   'processes.list',
   'capabilities.list',
-  'installation.info',
 ] as const
+
+/** Reads only a full client (`@ui`) gets: the UI names this installation; a `@default` token does not. */
+const uiReads = ['installation.info'] as const
 
 /**
  * Moved out of `@default` on 2026-11-26 (a refactor had widened it): process output can contain secrets, and the
@@ -36,7 +38,7 @@ const defaultReads = [
  * where it is used, and the leftovers preview names stale workspace roots and the changes they hold. All stay on an
  * `@admin` token. Following a process log (`processes.follow`, `mao processes logs -f`) reads the same output.
  */
-const adminReads = ['processes.logs', 'processes.follow', 'plugins.permissions', 'secrets.list', 'leftovers.list'] as const
+const adminReads = ['processes.logs', 'processes.follow', 'plugins.permissions', 'secrets.list', 'leftovers.list', 'traces.list', 'traces.get'] as const
 
 /** `@admin` only: each one writes a file, a repository, a running process or a row another installation would read. */
 const adminWrites = [
@@ -114,6 +116,11 @@ describe('remote coverage', () => {
     const plain = exposureOf(['@default'])
     const admin = exposureOf(['@default', '@admin'])
     assert.includeMembers([...plain], [...defaultReads])
+    const ui = exposureOf(['@default', '@ui'])
+    for (const read of uiReads) {
+      assert.notInclude(plain, read, `${read} is @ui: a @default token must not reach it`)
+      assert.include(ui, read, `@ui serves ${read}`)
+    }
     for (const read of adminReads) {
       assert.notInclude(plain, read, `${read} is @admin: a client token must not reach it`)
       assert.include(admin, read, `@admin serves ${read}`)
