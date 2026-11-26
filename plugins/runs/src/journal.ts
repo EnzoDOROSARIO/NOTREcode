@@ -349,6 +349,11 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
         /** The activity declared a `compensate` effect: a saga replay collects it. */
         readonly compensable?: boolean | undefined
         readonly status?: 'committed' | 'skipped' | undefined
+        /**
+         * A wait this result is the outcome of: its `run_waits` row settles in this same transaction, so a crash never
+         * leaves an outcome committed under a row that still looks open.
+         */
+        readonly settlesWait?: string | undefined
       }) =>
         atomically(
           'commitActivity',
@@ -365,6 +370,8 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
               status: options.status ?? 'committed',
               error: null,
             })
+            if (options.settlesWait !== undefined)
+              yield* sql`UPDATE run_waits SET settled_at = ${at} WHERE run_id = ${options.runId} AND key = ${options.settlesWait} AND settled_at IS NULL`
           }),
         ),
 

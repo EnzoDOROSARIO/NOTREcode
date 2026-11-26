@@ -260,7 +260,9 @@ const makeEngine = (options: {
     const commitOutcome = (key: string, outcome: WaitOutcome) =>
       Effect.gen(function* () {
         const result = yield* Effect.orDie(encodeWaitOutcome({ value: outcome }))
-        yield* journal.commitActivity({ runId, epoch, name: key, idempotencyKey: `${runId}/${key}`, result })
+        // The outcome and its wait row settle in one transaction: a crash between them left a row that still looked
+        // open, so the run parked next to it and the timer spun on its past due date.
+        yield* journal.commitActivity({ runId, epoch, name: key, idempotencyKey: `${runId}/${key}`, result, settlesWait: key })
       })
 
     const commitDecision = (key: string, decision: ApprovalDecision) =>

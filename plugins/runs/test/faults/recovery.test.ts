@@ -27,8 +27,11 @@ const wakeSteps: ReadonlyArray<Step> = [
   { _tag: 'jump', millis: 3_600_000 },
 ]
 
-/** Boots two or three real SQLite kernels on a scratch file: past the 2 s default, not a sleep in the test. */
-const KERNELS = 5_000
+/**
+ * Three real SQLite kernels on a scratch file, plus the harness's settle and simulated clock: measured 1.5–5 s per case
+ * on a machine at load 40, so the 2 s default is too tight and this is not a sleep in the test.
+ */
+const KERNELS = 15_000
 
 const drive = (schedule: Schedule) =>
   Effect.gen(function* () {
@@ -47,6 +50,20 @@ const assertRecovered = (schedule: Schedule, outcome: Outcome, baseline: Outcome
 }
 
 describe('recovery closes the crash windows of the runs journal', () => {
+  it.effect(
+    'R3 (B3): a wake settles its wait in the same transaction, so the next park has no stale row',
+    () =>
+      Effect.gen(function* () {
+        const schedule: Schedule = { steps: wakeSteps, crashes: [{ lifetime: 1, at: { match: /^\s*UPDATE run_waits SET settled_at/ } }] }
+        const { baseline, outcome, violations } = yield* drive(schedule)
+        assert.deepStrictEqual(violations, [], formatFailure({ schedule, outcome, violations }))
+        assert.strictEqual(outcome.state, 'completed', formatFailure({ schedule, outcome, violations }))
+        assert.deepStrictEqual(outcome.unsettledWaits, [], formatFailure({ schedule, outcome, violations }))
+        assert.deepStrictEqual(outcome.committed, baseline.committed, formatFailure({ schedule, outcome, violations }))
+      }).pipe(Effect.provide(platform)),
+    KERNELS,
+  )
+
   it.effect(
     'R4 (B4): a parked run with an unconsumed signal is driven at recovery, without a redelivery',
     () =>
