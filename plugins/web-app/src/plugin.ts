@@ -23,6 +23,11 @@ export interface WebAppPluginOptions extends WebAppSettings {
   readonly server?: Effect.Effect<{ readonly host: string; readonly port: number }> | undefined
   /** The server's exposure (`server.expose` + `@default`), for the missing-`@ui` warning. Omitted means unknown. */
   readonly exposure?: Effect.Effect<ReadonlyArray<string>> | undefined
+  /**
+   * The installation owner's credential, when `mao serve` minted it on a loopback or tailnet bind with the built-in
+   * exposure: the owner's browser sessions reach `@ui` anyway, so their links carry no missing-`@ui` warning.
+   */
+  readonly owner?: { readonly participantId: string } | undefined
 }
 
 const tokenPrefix = 'mws_'
@@ -185,10 +190,15 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
       /** Failed redeems per address, in process memory: a restart resets the window, like every other in-memory limit. */
       const misses = new Map<string, ReadonlyArray<number>>()
 
-      const exposureWarnings = (): Effect.Effect<ReadonlyArray<string>> =>
+      /** These warnings name what a minting session will lack: an owner session already has `@ui` through its credential. */
+      const exposureWarnings = (participant: Participant): Effect.Effect<ReadonlyArray<string>> =>
         options.exposure === undefined
           ? Effect.succeed([])
-          : Effect.map(options.exposure, exposure => (exposure.includes('@ui') ? [] : [`the served page needs "@ui" in server.expose. ${exposeHint}`]))
+          : Effect.map(options.exposure, exposure =>
+              exposure.includes('@ui') || options.owner?.participantId === participant.id
+                ? []
+                : [`the served page needs "@ui" in server.expose. ${exposeHint}`],
+            )
 
       /** The origin a browser reaches: the input, `publicUrl`, the bound address, then `server.host`/`server.port`. */
       const originOf = (input: { readonly origin?: string | undefined }) =>
@@ -229,7 +239,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
             link,
             qr: renderUnicodeCompact(link, qrOptions),
             expiresAt,
-            warnings: [...(yield* exposureWarnings()), ...resolved.warnings],
+            warnings: [...(yield* exposureWarnings(invocation.participant)), ...resolved.warnings],
           }
         }).pipe(Effect.withSpan('web login'))
 

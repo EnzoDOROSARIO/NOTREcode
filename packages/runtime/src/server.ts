@@ -1,4 +1,4 @@
-import { Kernel, type KernelShape } from '@maocode/kernel'
+import { Kernel, type KernelShape, type Participant } from '@maocode/kernel'
 import {
   Authenticate,
   type Authenticated,
@@ -12,6 +12,7 @@ import { Effect, Exit, Layer, Option, Path, Redacted, Ref, Schema, Scope, Semaph
 import { HttpServer, HttpServerRequest, type HttpServerResponse } from 'effect/http'
 import { invalidConfig, type MaocodeConfig } from './config.ts'
 import { adminOperations, exposureOf, toolsExposure } from './exposure.ts'
+import { ownerAuthorityOf, type OwnerAuthority } from './owner-token.ts'
 import { withLocalParticipant } from './participant.ts'
 import { Secrets } from './secrets.ts'
 import type { WebAppMountShape } from './web-mount.ts'
@@ -91,10 +92,15 @@ interface Live {
   /** The operations `tools.list` answered in the current generation. */
   exposedTools: ReadonlySet<string>
   /**
-   * Every id this server serves a caller, `@tools` included: the grant handed to the kernel with each call, so an
-   * operation that starts work on the owner's behalf (`runs.start`) can refuse what the caller was not granted.
+   * Every id this server serves a non-owner credential, `@tools` included: the grant handed to the kernel with each
+   * call, so an operation that starts work on the owner's behalf (`runs.start`) can refuse what the caller was not
+   * granted. `server.expose` stays this set's ceiling.
    */
   granted: ReadonlySet<string>
+  /** The minted owner credential's own groups, when `mao serve` created it on a loopback or tailnet bind. */
+  owner: OwnerAuthority | undefined
+  /** Everything the transport serves: `granted` plus the owner's groups. Every other credential's ceiling is `granted`. */
+  served: ReadonlySet<string>
   routes: ReadonlyArray<MountedRoute>
   web: WebAppMountShape | undefined
 }
@@ -130,6 +136,10 @@ const grantOf = (options: { readonly expose: ReadonlySet<string>; readonly tools
   return granted
 }
 
+/** The transport's exposure: the ordinary grant, plus the minted owner credential's groups when it has them. */
+const servedOf = (options: { readonly granted: ReadonlySet<string>; readonly owner: OwnerAuthority | undefined }) =>
+  options.owner === undefined ? options.granted : new Set([...options.granted, ...options.owner.granted])
+
 /**
  * Binds the transport for the server profile; lives as long as the runtime's scope. One `HttpServer` carries the
  * transport and every mount (federation, MCP), so peers, MCP clients and WebSocket clients reach one port.
@@ -137,11 +147,26 @@ const grantOf = (options: { readonly expose: ReadonlySet<string>; readonly tools
 export const startServer = Effect.fn('runtime server start')(function* (options: StartServerOptions) {
   const runtimeScope = yield* Scope.Scope
   const services = yield* Effect.context<Path.Path | Secrets>()
-  const live: Live = { tokens: new Map(), expose: new Set(), tools: false, exposedTools: new Set(), granted: new Set(), routes: [], web: undefined }
+  const live: Live = {
+    tokens: new Map(),
+    expose: new Set(),
+    tools: false,
+    exposedTools: new Set(),
+    granted: new Set(),
+    owner: undefined,
+    served: new Set(),
+    routes: [],
+    web: undefined,
+  }
+  /**
+   * The most one credential may call. The owner credential (and a browser session speaking for the owner participant)
+   * reaches `served`; every other one stays on the ordinary grant, so `server.expose` remains its ceiling.
+   */
+  const ceilingOf = (participant: Participant) => (live.owner !== undefined && live.owner.participantId === participant.id ? live.served : live.granted)
   const authenticate = Layer.succeed(Authenticate, {
     authenticate: (token: string) => {
       const found = live.tokens.get(token)
-      if (found !== undefined) return Effect.succeed({ ...found, granted: live.granted })
+      if (found !== undefined) return Effect.succeed({ ...found, granted: live.served, ceiling: ceilingOf(found.participant) })
       const credentials = live.web?.credentials
       if (credentials === undefined) return unknownToken()
       return Effect.flatMap(Ref.get(credentials), current =>
@@ -151,14 +176,14 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
             Effect.flatMap(resolve(token), session =>
               Option.match(session, {
                 onNone: unknownToken,
-                onSome: authenticated => Effect.succeed({ ...authenticated, granted: live.granted }),
+                onSome: authenticated => Effect.succeed({ ...authenticated, granted: live.served, ceiling: ceilingOf(authenticated.participant) }),
               }),
             ),
         }),
       )
     },
   })
-  const served = (id: string) => live.expose.has(id) || (live.tools && live.exposedTools.has(id) && !admin.has(id))
+  const served = (id: string) => live.served.has(id)
   const transportApp = yield* makeTransportApp({
     expose: operation => served(operation.id),
     health: true,
@@ -212,11 +237,15 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       const mcp = settings.mcpPath === undefined ? [] : [yield* mcpRoute(settings.mcpPath, settings.config.participant)]
       const expose = new Set(exposureOf([...settings.config.server.expose, ...(settings.extraExpose ?? [])]))
       const tools = settings.config.server.expose.includes(toolsExposure)
+      const granted = grantOf({ expose, tools, exposedTools: live.exposedTools })
+      const owner = ownerAuthorityOf(settings.config)
       return {
         tokens,
         expose,
         tools,
-        granted: grantOf({ expose, tools, exposedTools: live.exposedTools }),
+        granted,
+        owner,
+        served: servedOf({ granted, owner }),
         routes: [...(settings.mounts ?? []), ...mcp],
         web: settings.web,
       }
@@ -231,6 +260,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       Effect.sync(() => {
         live.exposedTools = ids
         live.granted = grantOf({ expose: live.expose, tools: live.tools, exposedTools: ids })
+        live.served = servedOf({ granted: live.granted, owner: live.owner })
       }),
     ),
     Effect.catchCause(cause => Effect.logDebug('the server could not list the exposed tools; @tools serves none until the next generation', cause)),

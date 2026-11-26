@@ -1,5 +1,5 @@
 import type { KernelShape } from '@maocode/kernel'
-import { ConfigStores, OwnerTokens, Runtime, type RuntimeShape, runtimePaths, uiExposure } from '@maocode/runtime'
+import { ConfigStores, OwnerTokens, ownerAuthorityOf, Runtime, type RuntimeShape, runtimePaths, uiExposure } from '@maocode/runtime'
 import { webLogin } from '@maocode/web-app/contracts'
 import { Effect, Option, Path, Schema, Stdio } from 'effect'
 import { cliErrors, type CliFailure } from '../errors.ts'
@@ -28,6 +28,13 @@ const InstallationHints = Schema.Struct({ server: Schema.optionalKey(ServerDocum
 /** The `@ui` exposure the served page needs; this is the plugin's own wording, said here when no link is minted. */
 const uiExposureHint = 'the served page needs "@ui" in server.expose: mao config set server.expose \'["@default","@ui"]\''
 
+/**
+ * Whether the link this command is about to print reaches the page's operations: `@ui` named in `server.expose`, or the
+ * owner credential `mao serve` minted on a loopback or tailnet bind (its sessions carry the owner's groups).
+ */
+const uiServed = (runtime: RuntimeShape) =>
+  runtime.config.server.expose.includes(uiExposure) || ownerAuthorityOf(runtime.config)?.participantId === runtime.config.participant.id
+
 const clockOf = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 
 /**
@@ -49,15 +56,15 @@ const minted = (kernel: KernelShape) =>
 const announce = (options: { readonly kernel: KernelShape; readonly runtime: RuntimeShape; readonly url: string; readonly out: OutputShape }) =>
   Effect.gen(function* () {
     const terminal = yield* (yield* Stdio.Stdio).stdoutIsTerminal
-    const uiServed = options.runtime.config.server.expose.includes(uiExposure)
+    const servedUi = uiServed(options.runtime)
     if (!terminal) {
       yield* options.out.line(`web UI: ${options.url} — sign in with: mao web login`)
-      if (!uiServed) yield* options.out.status(uiExposureHint)
+      if (!servedUi) yield* options.out.status(uiExposureHint)
       return
     }
     const link = yield* minted(options.kernel)
     if (Option.isNone(link)) {
-      if (!uiServed) yield* options.out.status(uiExposureHint)
+      if (!servedUi) yield* options.out.status(uiExposureHint)
       return
     }
     yield* options.out.line(link.value.qr)

@@ -5,6 +5,7 @@ import { Effect, FileSystem, Option, Path, Ref } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig } from './config.ts'
+import { ownerAuthorityOf } from './owner-token.ts'
 import { WebAppMount } from './web-mount.ts'
 
 /**
@@ -39,6 +40,8 @@ export const webAppBuiltin = (): BuiltinPlugin =>
             const fs = yield* FileSystem.FileSystem
             const path = yield* Path.Path
             const sql = yield* SqlClient.SqlClient
+            // The owner credential `mao serve` minted reaches `@ui` without `server.expose` naming it, so its links carry no warning.
+            const owner = ownerAuthorityOf(runtimeConfig)
             const plugin = web.webAppPlugin({
               ...config,
               // Read per call: the server binds (and re-binds) after every plugin setup, and `server.expose` decides the warning.
@@ -46,6 +49,7 @@ export const webAppBuiltin = (): BuiltinPlugin =>
               server: Effect.succeed({ host: runtimeConfig.server.host, port: runtimeConfig.server.port }),
               // The raw list: the plugin looks for the `@ui` marker itself (expanding it would hide the name behind its operations).
               exposure: Effect.succeed(runtimeConfig.server.expose),
+              owner: owner === undefined ? undefined : { participantId: owner.participantId },
             })
             const contributed = yield* plugin.setup
             const assets = assetsSource.loadWebAssets.pipe(

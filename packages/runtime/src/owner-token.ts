@@ -1,7 +1,8 @@
 import { localParticipant, type Participant } from '@maocode/kernel'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { ConfiguredParticipant } from './config.ts'
+import { ConfiguredParticipant, defaultExposure } from './config.ts'
 import { ConfigStores, type JsonObject } from './config-store.ts'
+import { adminExposure, exposureOf, uiExposure } from './exposure.ts'
 import { HomeSecrets } from './secrets.ts'
 
 const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Json))
@@ -28,6 +29,9 @@ export interface OwnerToken {
 export class OwnerTokens {
   /** The alias the minted owner token is stored under, as a file in `<home>/secrets` and as `secret:SERVER_OWNER`. */
   static readonly alias = 'SERVER_OWNER'
+
+  /** The `secret:ALIAS` reference the minted owner token is recorded under: how a config names the owner's credential. */
+  static readonly reference = `secret:${OwnerTokens.alias}`
 
   /**
    * An address `mao serve` may bind without asking for a token first: loopback, or a tailnet address (CGNAT 100.64/10 or
@@ -72,7 +76,7 @@ export class OwnerTokens {
       const first = stored.flatMap(entry => (isRecord(entry) ? [entry] : []))[0]
       const decoded = first === undefined ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(StoredToken)(first))
       if (decoded !== undefined) return { minted: false, token: decoded.token, participant: decoded.participant } satisfies OwnerToken
-      const token = `secret:${OwnerTokens.alias}`
+      const token = OwnerTokens.reference
       yield* HomeSecrets.write({ directory: path.join(options.home, 'secrets'), alias: OwnerTokens.alias, value: randomToken() })
       const next: JsonObject = {
         ...document,
@@ -81,4 +85,40 @@ export class OwnerTokens {
       yield* store.write({ scope: 'installation' }, next)
       return { minted: true, token, participant: options.participant } satisfies OwnerToken
     }).pipe(Effect.withSpan('server owner token'))
+}
+
+/** The owner credential's own scope: the participant it speaks for and the groups it may use beyond `server.expose`. */
+export interface OwnerAuthority {
+  /** The participant the minted owner token speaks for; its browser sessions inherit the same authority. */
+  readonly participantId: string
+  /** `@default`, `@ui` and `@admin`, expanded: the installation owner has locally, on this machine, what a local CLI call has. */
+  readonly granted: ReadonlySet<string>
+}
+
+/** The slice of the installation config the owner's scope depends on; `Pick<MaocodeConfig, 'server'>` satisfies it. */
+export interface OwnerAuthorityConfig {
+  readonly server: {
+    readonly host: string
+    readonly expose: ReadonlyArray<string>
+    readonly tokens: ReadonlyArray<{ readonly token: string; readonly participant: Pick<Participant, 'id'> }>
+  }
+}
+
+/**
+ * What the owner credential `mao serve` minted gets on top of `server.expose`, or `undefined` when it gets nothing.
+ *
+ * The zero-config path: on a fresh home, a loopback or tailnet `mao serve` mints the owner token and the served page
+ * names `@default` only, so the page cannot call `@ui`. Rather than widen `server.expose` (which is every token's
+ * ceiling) or rewrite the user's config, the minted credential itself carries the owner's full grant. Deliberately
+ * narrow: no minted owner token, a bind anyone else can reach, or a `server.expose` the owner set all keep today's
+ * behavior, where `server.expose` is the most any credential may call.
+ */
+export const ownerAuthorityOf = (config: OwnerAuthorityConfig): OwnerAuthority | undefined => {
+  const owner = config.server.tokens.find(token => token.token === OwnerTokens.reference)
+  if (owner === undefined) return undefined
+  // A public bind is reached from a network the owner did not name: the owner's full authority stays with loopback and the tailnet.
+  if (!OwnerTokens.isConnectableHost(config.server.host)) return undefined
+  // The built-in default is the zero-config list; an exposure list the owner set stays the ceiling for the owner too.
+  if (config.server.expose.length !== 1 || config.server.expose[0] !== defaultExposure) return undefined
+  return { participantId: owner.participant.id, granted: new Set(exposureOf([defaultExposure, uiExposure, adminExposure])) }
 }

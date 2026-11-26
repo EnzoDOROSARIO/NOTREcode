@@ -11,6 +11,7 @@ import { Runtime, server } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 const token = 'alice-token-4d2a'
+const ownerToken = 'owner-token-8c17'
 const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-web-serve' }
 const aliceConfig = { server: { port: 0, tokens: [{ token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } }] } }
 
@@ -43,14 +44,31 @@ const codeOf = (link: string): string => {
   return link.slice(at + marker.length)
 }
 
+const ownerInvocation: Invocation = { participant: { id: 'owner', kind: 'human' }, scope: {}, correlationId: 'corr-owner-ui' }
+
 /** The one-time code a browser would send back, minted by the served installation itself. */
-const mintLogin = (options: { readonly origin?: string | undefined }) =>
+const mintLogin = (options: { readonly origin?: string | undefined; readonly invocation?: Invocation | undefined } = {}) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const running = Option.getOrThrow((yield* Runtime).server)
-    const minted = yield* kernel.invoke(webLogin, options.origin === undefined ? {} : { origin: options.origin }).pipe(withInvocation(alice))
+    const minted = yield* kernel
+      .invoke(webLogin, options.origin === undefined ? {} : { origin: options.origin })
+      .pipe(withInvocation(options.invocation ?? alice))
     return { running, minted, code: codeOf(minted.link) }
   })
+
+/** Redeems one code over the served origin: what the page does with the link the CLI printed. */
+const redeem = (options: { readonly url: string; readonly code: string }) =>
+  post({
+    url: `${options.url}/web/login`,
+    body: JSON.stringify({ code: options.code }),
+    headers: { origin: options.url, 'content-type': 'application/json' },
+  }).pipe(
+    Effect.map(answer => {
+      assert.strictEqual(answer.status, 200, answer.body)
+      return Schema.decodeUnknownSync(Schema.fromJsonString(webRedeem.output))(answer.body)
+    }),
+  )
 
 /**
  * `GET /` answers the built page, so this file needs the UI's build. `apps/web/dist` is gitignored, so it is built here
@@ -211,6 +229,61 @@ describe('the served web UI on the server profile', () => {
             assert.strictEqual(yield* postInvoke(running.url, 'threads.list', token), 200, 'the ui exposure serves the page’s reads')
             assert.strictEqual(yield* postInvoke(running.url, 'web.login', token), 403, 'minting a login link is @admin')
             assert.strictEqual(yield* postInvoke(running.url, 'web.redeem', token), 403, 'web.redeem is exposed to nobody')
+          }).pipe(Effect.provide(serverLayer(dirs.home)))
+        }).pipe(Effect.scoped),
+      timeout,
+    )
+
+    it.effect(
+      'the owner credential and its browser session reach @ui while another token and its session stay on server.expose',
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          yield* dirs.writeJson(dirs.installationFile, {
+            participant: { id: 'owner', kind: 'human' },
+            server: {
+              host: '127.0.0.1',
+              port: 0,
+              // No `expose`: the built-in `@default`, as `mao serve` leaves a fresh home.
+              tokens: [
+                { token: 'secret:SERVER_OWNER', participant: { id: 'owner', kind: 'human' } },
+                { token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } },
+              ],
+            },
+          })
+          yield* fs.makeDirectory(path.join(dirs.home, 'secrets'), { recursive: true })
+          yield* fs.writeFileString(path.join(dirs.home, 'secrets', 'SERVER_OWNER'), `${ownerToken}\n`)
+          yield* Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const running = Option.getOrThrow((yield* Runtime).server)
+            const ownerThread = yield* kernel.invoke(threadsCreate, { title: 'the owner’s page' }).pipe(withInvocation(ownerInvocation))
+            assert.strictEqual(yield* postInvoke(running.url, 'ui.contributions', ownerToken), 200, 'the owner credential carries @ui')
+            assert.strictEqual(yield* postInvoke(running.url, 'threads.list', ownerToken), 200)
+            assert.strictEqual(yield* postInvoke(running.url, 'ui.contributions', token), 403, 'another token stays on server.expose')
+            assert.strictEqual(yield* postInvoke(running.url, 'threads.list', token), 200, 'it keeps the @default reads')
+
+            const ownerSession = yield* redeem({ url: running.url, code: (yield* mintLogin({ invocation: ownerInvocation })).code })
+            assert.deepStrictEqual(ownerSession.participant, { id: 'owner', kind: 'human' })
+            assert.strictEqual(yield* postInvoke(running.url, 'ui.contributions', ownerSession.token), 200, 'the owner’s session inherits the groups')
+            const aliceSession = yield* redeem({ url: running.url, code: (yield* mintLogin()).code })
+            assert.strictEqual(
+              yield* postInvoke(running.url, 'ui.contributions', aliceSession.token),
+              403,
+              'another participant’s session stays on server.expose',
+            )
+
+            const reached = yield* Effect.scoped(
+              Effect.gen(function* () {
+                const client = yield* connect(running.wsUrl, { token: ownerSession.token })
+                return yield* client.invoke(threadsList, {})
+              }),
+            )
+            assert.include(
+              reached.threads.map(each => each.id),
+              ownerThread.id,
+            )
           }).pipe(Effect.provide(serverLayer(dirs.home)))
         }).pipe(Effect.scoped),
       timeout,

@@ -95,4 +95,48 @@ describe('mao serve with an empty server.tokens', () => {
     // One in-process server profile: runtime boot, plugin load, a bind and a login round trip.
     60_000,
   )
+
+  live(
+    'on a fresh home the minted owner credential serves the page: ui.contributions and threads.list, and no @ui hint',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const cli = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], terminal: true })
+        const line = yield* untilLine(cli, 'web UI: ')
+        const link = line.slice('web UI: '.length).split('  (one use')[0] ?? ''
+        assert.match(link, /^http:\/\/127\.0\.0\.1:\d+\/#login=/u)
+        const at = link.indexOf('#login=')
+        const code = link.slice(at + '#login='.length)
+        const origin = new URL(link).origin
+
+        const exchanged = yield* post({
+          url: `${origin}/web/login`,
+          body: JSON.stringify({ code }),
+          headers: { origin, 'content-type': 'application/json' },
+        })
+        assert.strictEqual(exchanged.status, 200, exchanged.body)
+        const session = Schema.decodeUnknownSync(Schema.fromJsonString(webRedeem.output))(exchanged.body)
+        for (const operation of ['ui.contributions', 'threads.list']) {
+          const answer = yield* post({ url: `${origin}/invoke/${operation}`, body: '{}', headers: { authorization: `Bearer ${session.token}` } })
+          assert.strictEqual(answer.status, 200, `${operation} over the owner session: ${answer.body}`)
+        }
+
+        // The zero-config path never rewrites the exposure list: the minted owner credential itself carries @ui and @admin.
+        const config = yield* fs.readFileString(path.join(dirs.home, 'config.json'))
+        assert.notInclude(config, '"expose"', config)
+        const stderr = yield* cli.stderr
+        yield* cli.stop
+        assert.notInclude(stderr, 'server.expose', 'no @ui hint on the path that now works out of the box')
+        yield* recordOutput({
+          name: 'serve-owner-ui',
+          command: 'mao serve --port 0 (fresh home)',
+          text: `${stderr.split('\n').find(line => line.includes('server: minted')) ?? ''}\nweb UI: <link printed on the terminal>\nui.contributions: 200\nthreads.list: 200\n`,
+          replace: [[dirs.home, '<home>']],
+        })
+      }).pipe(Effect.provide(FetchHttpClient.layer)),
+    // A full runtime boot, plugin load, a bind, a login round trip and two calls: the same budget as the test above.
+    60_000,
+  )
 })
