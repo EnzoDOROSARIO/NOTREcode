@@ -186,6 +186,19 @@ const cardLines = (model: Model, width: number, theme: Theme): ReadonlyArray<Tim
     fill: theme.card,
     card: focused ? 'buttons' : 'body',
   })
+  if (model.question !== null)
+    return [
+      { spans: [] },
+      title('❓ Agent asks'),
+      ...body(model.question.question),
+      ...model.question.options.flatMap((option, index) => {
+        const picked = model.questionPick.includes(option.label)
+        const digit = index < 9 ? String(index + 1) : '·'
+        const description = option.description === undefined ? '' : ` — ${option.description}`
+        return body(`${picked ? '●' : '○'} [${digit}] ${option.label}${description}`)
+      }),
+      keys(focused ? '[1-9] pick  [enter] send  [tab] type  [esc] palette' : 'tab to answer · esc palette'),
+    ]
   if (model.pending !== null)
     return [
       { spans: [] },

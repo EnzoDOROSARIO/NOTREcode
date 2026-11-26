@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ Ask me one thing ───────────────────────────────────┐
+│/ search              ││ you                                                  │
+│● Ask me one thing    ││  Ask me one thing                                    │
+│                      ││  ▸ questions.ask question=Which database should t… ✓ │
+│ ┌─ palette ────────────────────────────────────────────────────────────────┐ │
+│ │ ›                                                                        │ │
+│ │ › New thread            ctrl+n                                           │ │
+│ │   Choose agent or model ctrl+o                                           │ │
+│ │   Search threads        ctrl+f                                           │ │
+│ │   Toggle sidebar        ctrl+b                                           │ │
+│ │   Interrupt run         ctrl+c                                           │ │
+│ │   Keys                  f1                                               │ │
+│ │   Quit                  ctrl+q                                           │ │
+│ │   Open Health           /health · health.list                            │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ steer · enter next step · meta+enter now ───────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ▶ step 2  default  ctx 0.2%  ctrl+k palette · ctrl+o model · ctrl+n new…

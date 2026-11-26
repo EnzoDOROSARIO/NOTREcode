@@ -11,7 +11,17 @@ import { runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/
 import { type Connection, errorHint, OperationDenied, ResolutionError } from '@maocode/sdk/client'
 import { messagesSend, messagesWatch, threadsCreate, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
 import { Cause, Effect, Option, Schema, Stream } from 'effect'
-import { type Command, type Feature, type Msg, type Subscription, TuiModel } from './model.ts'
+import { type Command, type Feature, type Msg, type QuestionCard, type Subscription, TuiModel } from './model.ts'
+
+/** The pending question the card shows, decoded from `questions.list`'s output at the TUI boundary. */
+const PendingQuestion = Schema.Struct({
+  id: Schema.String,
+  question: Schema.String,
+  options: Schema.Array(Schema.Struct({ label: Schema.String, description: Schema.optionalKey(Schema.String) })),
+  multiSelect: Schema.Boolean,
+  allowCustom: Schema.Boolean,
+})
+const PendingQuestions = Schema.Array(PendingQuestion)
 
 type Emit = (msg: Msg) => Effect.Effect<void>
 
@@ -42,6 +52,8 @@ const featureOf = (command: Command): Feature | undefined => {
     case 'LoadReview':
     case 'DecideReview':
       return 'reviews'
+    case 'LoadQuestions':
+      return 'questions'
     case 'LoadModels':
       return 'models'
     case 'LoadAgents':
@@ -144,6 +156,28 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
         : command.decision === 'changes'
           ? Effect.asVoid(connection.invoke(reviewsRequestChanges, { reviewId: command.reviewId }))
           : Effect.asVoid(connection.invoke(reviewsReject, { reviewId: command.reviewId }))
+    case 'LoadQuestions':
+      return Effect.gen(function* () {
+        let question: QuestionCard | null = null
+        const attempts = Math.max(1, command.attempts)
+        for (let attempt = 0; attempt < attempts; attempt++) {
+          const output = yield* connection.invokeEncoded('questions.list', { threadId: command.thread, status: 'pending', limit: 1 })
+          const pending = yield* Schema.decodeUnknownEffect(PendingQuestions)(output)
+          const first = pending[0]
+          if (first !== undefined) {
+            question = first
+            break
+          }
+          if (attempt + 1 < attempts) yield* Effect.yieldNow
+        }
+        yield* emit({ _tag: 'QuestionsLoaded', thread: command.thread, question })
+      })
+    case 'AnswerQuestion':
+      return Effect.gen(function* () {
+        const answer = { id: command.id, selected: [...command.selected] }
+        yield* connection.invokeEncoded('questions.answer', command.custom === '' ? answer : { ...answer, custom: command.custom })
+        yield* emit({ _tag: 'QuestionAnswered', thread: command.thread })
+      })
     case 'LoadScreen':
       return Effect.gen(function* () {
         const result = yield* connection.invokeEncoded(command.operation, command.input).pipe(Effect.result)

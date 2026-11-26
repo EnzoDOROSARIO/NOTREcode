@@ -117,6 +117,7 @@ const openThread = (model: Model, id: string | null): Next => {
     { ...base, sidebar: { ...base.sidebar, index: index === -1 ? base.sidebar.index : index } },
     { _tag: 'FindRun', thread: id },
     { _tag: 'LoadBudget', thread: id },
+    ...(model.unavailable.includes('questions') ? [] : [{ _tag: 'LoadQuestions', thread: id, attempts: 1 } as const]),
     ...(model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread: id } as const]),
     ...(model.unavailable.includes('goals') ? [] : [{ _tag: 'LoadGoal', thread: id } as const]),
     ...(model.unavailable.includes('reviews') ? [] : [{ _tag: 'LoadReview', thread: id } as const]),
@@ -131,12 +132,14 @@ const titleOf = (text: string) => {
 /** Enter in the composer: a new thread, a new turn on an idle thread, or a steer of the running one. */
 const submit = (model: Model, mode: SteerMode): Next => {
   const typed = model.composer.text.trim()
-  if (typed === '' || model.connection !== 'ready') return stay(model)
+  if (typed === '') return model.question === null ? stay(model) : stay({ ...model, notice: 'pick an option with a digit, or type an answer' })
+  if (model.connection !== 'ready') return stay(model)
   const command = Slash.parse(model, typed)
   if (command === 'unknown')
     return stay({ ...model, notice: `unknown command ${typed.split(/\s/u)[0] ?? ''}: type / for the list, or // to send a message starting with /` })
   if (command !== 'not-a-command') return runSlash({ ...model, composer: emptyField }, command.row, command.argument)
   const text = typed.startsWith('//') ? typed.slice(1) : typed
+  if (model.question !== null) return answerQuestion(model, model.questionPick, text)
   const cleared: Model = { ...model, composer: emptyField, timeline: { ...model.timeline, scroll: 0, follow: false } }
   if (model.selected === null) return run({ ...cleared, notice: 'creating thread' }, { _tag: 'CreateThread', title: titleOf(text), text })
   if (model.run !== null && model.run.state !== 'waitingApproval')
@@ -154,7 +157,7 @@ const focusOrder = (model: Model): ReadonlyArray<Focus> => {
   const order: Array<Focus> = []
   if (Layout.of(model).sidebar !== null) order.push('sidebar')
   order.push('timeline')
-  if (model.pending !== null || model.review !== null) order.push('card')
+  if (model.pending !== null || model.review !== null || model.question !== null) order.push('card')
   order.push('composer')
   return order
 }
@@ -516,7 +519,46 @@ const updateTimeline = (model: Model, key: KeyPress): Next => {
   return stay(model)
 }
 
+/** The message posted a `questions.ask` call: the card reloads once the tool has written its question. */
+const asksQuestion = (message: Message) => message.parts.some(part => part._tag === 'ToolCall' && part.tool === 'questions.ask')
+
+const pickQuestionOption = (model: Model, option: number): Next => {
+  const question = model.question
+  const chosen = question?.options[option]
+  if (question === null || chosen === undefined) return stay(model)
+  const picked = question.multiSelect
+    ? model.questionPick.includes(chosen.label)
+      ? model.questionPick.filter(label => label !== chosen.label)
+      : [...model.questionPick, chosen.label]
+    : [chosen.label]
+  return stay({ ...model, questionPick: picked, focus: 'card' })
+}
+
+/** Sends the picked labels and the typed custom answer to `questions.answer`; empty both means the user skipped it. */
+const answerQuestion = (model: Model, selected: ReadonlyArray<string>, custom: string): Next => {
+  const question = model.question
+  if (question === null) return stay(model)
+  const picked = selected.filter(label => question.options.some(option => option.label === label))
+  const text = question.allowCustom ? custom.trim() : ''
+  if (picked.length === 0 && text === '')
+    return stay({
+      ...model,
+      notice: question.allowCustom ? 'pick an option with a digit, or type an answer in the composer' : 'pick an option with a digit',
+    })
+  if (model.selected === null) return stay(model)
+  return run(
+    { ...model, composer: emptyField, questionPick: [], notice: 'answering…' },
+    { _tag: 'AnswerQuestion', thread: model.selected, id: question.id, selected: picked, custom: text },
+  )
+}
+
 const updateCard = (model: Model, key: KeyPress): Next => {
+  if (model.question !== null) {
+    const digit = key.id === 'char' && /^[1-9]$/u.test(key.text) ? Number(key.text) - 1 : -1
+    if (digit !== -1) return pickQuestionOption(model, digit)
+    if (key.id === 'return') return answerQuestion(model, model.questionPick, model.composer.text)
+    if (key.id === 'escape') return openPalette(model)
+  }
   const letter = key.id === 'char' ? key.text : ''
   if (model.pending !== null) {
     if (letter === 'a' || letter === 'y') return approve(model)
@@ -737,15 +779,19 @@ const update = (model: Model, msg: Msg): Next => {
     case 'Messages': {
       if (msg.thread !== model.selected) return stay(model)
       if (msg.event._tag === 'Snapshot') return stay({ ...model, messages: msg.event.messages })
-      return stay({ ...model, messages: upsertMessage(model.messages, msg.event.message) })
+      const next: Model = { ...model, messages: upsertMessage(model.messages, msg.event.message) }
+      return asksQuestion(msg.event.message) && !next.unavailable.includes('questions')
+        ? run(next, { _tag: 'LoadQuestions', thread: msg.thread, attempts: 10 })
+        : stay(next)
     }
     case 'Agent': {
       if (msg.thread !== model.selected) return stay(model)
       const next = applyAgentEvent(model, msg.event)
       // A turn started elsewhere (another shell, a trigger) is followed like our own.
-      if (next.run === null && msg.event._tag === 'StepStarted')
-        return stay({ ...next, run: { runId: msg.event.runId, state: 'running', step: msg.event.step } })
-      return stay(next)
+      const followed: Model =
+        next.run === null && msg.event._tag === 'StepStarted' ? { ...next, run: { runId: msg.event.runId, state: 'running', step: msg.event.step } } : next
+      const asked = msg.event._tag === 'ToolCalled' && msg.event.operationId === 'questions.ask'
+      return asked && !followed.unavailable.includes('questions') ? run(followed, { _tag: 'LoadQuestions', thread: msg.thread, attempts: 10 }) : stay(followed)
     }
     case 'RunFound':
       if (msg.thread !== model.selected || msg.run === null) return stay(model)
@@ -813,7 +859,14 @@ const update = (model: Model, msg: Msg): Next => {
     case 'ToolsLoaded':
       return stay({ ...model, tools: msg.tools })
     case 'InboxChanged':
-      return run(model, { _tag: 'LoadInbox' }, ...(model.overlay._tag === 'Inbox' ? [{ _tag: 'LoadInboxItems' } as const] : []))
+      return run(
+        model,
+        { _tag: 'LoadInbox' },
+        ...(model.overlay._tag === 'Inbox' ? [{ _tag: 'LoadInboxItems' } as const] : []),
+        ...(model.selected === null || model.unavailable.includes('questions')
+          ? []
+          : [{ _tag: 'LoadQuestions', thread: model.selected, attempts: 1 } as const]),
+      )
     case 'InboxLoaded':
       return stay({ ...model, inbox: msg.counts })
     case 'InboxItems':
@@ -830,6 +883,25 @@ const update = (model: Model, msg: Msg): Next => {
     case 'ReviewLoaded':
       if (msg.thread !== model.selected) return stay(model)
       return stay({ ...model, review: msg.review, focus: msg.review !== null && model.pending === null ? 'card' : model.focus })
+    case 'QuestionsLoaded': {
+      if (msg.thread !== model.selected) return stay(model)
+      // A new question takes the keys; the same one reloaded leaves the user's picks and focus alone.
+      const fresh = msg.question !== null && msg.question.id !== model.question?.id
+      const released = msg.question === null && model.question !== null && model.focus === 'card'
+      return stay({
+        ...model,
+        question: msg.question,
+        questionPick: msg.question === null ? [] : fresh ? [] : model.questionPick,
+        focus: fresh ? 'card' : released ? 'composer' : model.focus,
+      })
+    }
+    case 'QuestionAnswered': {
+      if (msg.thread !== model.selected) return stay(model)
+      return run(
+        { ...model, question: null, questionPick: [], focus: model.focus === 'card' ? 'composer' : model.focus },
+        { _tag: 'LoadQuestions', thread: msg.thread, attempts: 2 },
+      )
+    }
     case 'ScreenLoaded': {
       const overlay = model.overlay
       if (overlay._tag !== 'Screen' || overlay.id !== msg.id) return stay(model)

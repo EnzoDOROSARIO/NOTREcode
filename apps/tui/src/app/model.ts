@@ -65,8 +65,17 @@ interface ActiveRun {
   readonly step: number
 }
 
+/** The pending question an agent asked in the open thread (`questions.ask`): the card's text, its options and its mode. */
+export interface QuestionCard {
+  readonly id: string
+  readonly question: string
+  readonly options: ReadonlyArray<{ readonly label: string; readonly description?: string | undefined }>
+  readonly multiSelect: boolean
+  readonly allowCustom: boolean
+}
+
 /** Features whose plugin the connection does not offer; the UI hides them instead of failing (degrade gracefully). */
-export type Feature = 'inbox' | 'budgets' | 'goals' | 'reviews' | 'models' | 'agents' | 'tools' | 'search' | 'context'
+export type Feature = 'inbox' | 'budgets' | 'goals' | 'reviews' | 'models' | 'agents' | 'tools' | 'search' | 'context' | 'questions'
 
 export interface Model {
   readonly width: number
@@ -92,6 +101,9 @@ export interface Model {
   readonly lastRun: { readonly state: RunState; readonly reason: string | null } | null
   readonly pending: { readonly runId: string; readonly key: string; readonly reason: string } | null
   readonly review: ReviewSummary | null
+  /** The pending question the open thread's agent waits on, with the labels picked so far. */
+  readonly question: QuestionCard | null
+  readonly questionPick: ReadonlyArray<string>
   readonly focus: Focus
   readonly composer: Field
   /** The slash completion list under a composer holding `/word`: its selection, and whether Esc dismissed it. */
@@ -133,6 +145,8 @@ const initialModel = (options: { readonly width: number; readonly height: number
   lastRun: null,
   pending: null,
   review: null,
+  question: null,
+  questionPick: [],
   focus: 'composer',
   composer: emptyField,
   slash: { index: 0, dismissed: false },
@@ -183,6 +197,8 @@ export type Msg =
   | { readonly _tag: 'ContextLoaded'; readonly thread: string; readonly context: NonNullable<Model['context']> }
   | { readonly _tag: 'GoalLoaded'; readonly thread: string; readonly goal: Goal | null }
   | { readonly _tag: 'ReviewLoaded'; readonly thread: string; readonly review: ReviewSummary | null }
+  | { readonly _tag: 'QuestionsLoaded'; readonly thread: string; readonly question: QuestionCard | null }
+  | { readonly _tag: 'QuestionAnswered'; readonly thread: string }
   | { readonly _tag: 'ScreenLoaded'; readonly id: string; readonly output: Schema.Json }
   | { readonly _tag: 'ScreenFailed'; readonly id: string; readonly message: string }
   | {
@@ -219,6 +235,8 @@ export type Command =
   | { readonly _tag: 'LoadGoal'; readonly thread: string }
   | { readonly _tag: 'LoadReview'; readonly thread: string }
   | { readonly _tag: 'DecideReview'; readonly reviewId: string; readonly decision: 'accept' | 'changes' | 'reject' }
+  | { readonly _tag: 'LoadQuestions'; readonly thread: string; readonly attempts: number }
+  | { readonly _tag: 'AnswerQuestion'; readonly thread: string; readonly id: string; readonly selected: ReadonlyArray<string>; readonly custom: string }
   | { readonly _tag: 'LoadScreen'; readonly id: string; readonly operation: string; readonly input: Schema.Json }
   | { readonly _tag: 'ScreenAction'; readonly id: string; readonly operation: string; readonly input: Schema.Json; readonly after: 'reload' | 'result' }
   | { readonly _tag: 'Invoke'; readonly operation: string; readonly input: string; readonly render?: RenderSpec | undefined }
