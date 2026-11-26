@@ -5,8 +5,8 @@ import { Data, type Effect, Schema } from 'effect'
  * relay reports the WebSocket URL it fronts; the LAN and iroh carriers of the path ladder report their own kind.
  */
 export const CarrierPath = Schema.Struct({
-  /** The transport family: `relay` today, `lan` and `iroh` as the path ladder grows. */
-  kind: Schema.Literals(['relay']),
+  /** The transport family: the relay's WebSocket, a LAN WebSocket, or iroh direct / through an iroh relay. */
+  kind: Schema.Literals(['relay', 'lan', 'iroh-direct', 'iroh-relayed']),
   /** Where the records transit, such as `wss://relay.example.com`; what a person reads to know the path. */
   via: Schema.String,
 })
