@@ -4,11 +4,12 @@ import { Effect } from 'effect'
 import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
- * The registry islands on the real app (`plans/ui-parity.md` W1): a panel opens from the palette by keyboard alone,
+ * The registry islands on the real app (`plans/ui-parity.md` W1): each panel opens from the palette by keyboard alone,
  * through the panel kind the registry adds to the layout and the host that mounts the island. The dev profile runs the
  * runtime's built-ins plus models and the agent loop, so a panel whose operations come from an optional capability
- * (workspaces) reports that honestly: the transport's refusal is drawn as the operation's own hint in `role="alert"`,
- * never a blank panel. Screenshots under `apps/web/artifacts/` (desktop 1280 and phone 390) with `MAOCODE_SCREENSHOTS=1`.
+ * (workspaces, checkpoints) reports that honestly — a read refused by the transport draws the operation's own hint as
+ * `role="alert"`, and a per-thread panel without a thread says how to open one — never a blank panel. Screenshots under
+ * `apps/web/artifacts/` (desktop 1280 and phone 390) with `MAOCODE_SCREENSHOTS=1`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -31,24 +32,31 @@ const openFromPalette = (page: Page, query: string) =>
 describe('web: registry islands', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'opens the Workspaces panel from the palette by keyboard and draws where it starts',
+      'opens both island panels from the palette by keyboard and draws where each one starts',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(script)
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `${name}-${viewport.name}.png`)
 
-            // The panel mounts and its read reaches the connection, which reports what the app does not run.
+            // Workspaces: the panel mounts and its read reaches the connection, which reports what the app does not run.
             yield* openFromPalette(page, 'Open Workspaces')
             yield* seeAttached(page, '#island-workspaces')
             yield* seeAttached(page, '#workspaces-panel')
             yield* seeText(page, '#workspaces-error', 'workspaces.list')
-            yield* paths.shoot(page, `workspaces-01-panel-${viewport.name}.png`)
+            yield* shoot('workspaces-01-panel')
+
+            // Checkpoints: no thread is focused, so the panel says what opens one instead of reading nothing.
+            yield* openFromPalette(page, 'Open Checkpoints')
+            yield* seeAttached(page, '#island-checkpoints')
+            yield* seeText(page, '[data-checkpoints-panel] [data-checkpoints-empty]', 'Open a thread to see its checkpoints')
+            yield* shoot('checkpoints-01-panel')
             yield* Effect.promise(() => page.close())
           }
 
-          assert.deepStrictEqual(pageErrors, [], 'no page errors: the island mounts and draws its own state')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors: each island mounts and draws its own state')
         }).pipe(Effect.scoped),
       // Boots the dev server (Vite + runtime) and Chromium, then two viewports: measured ~21 s.
       120_000,

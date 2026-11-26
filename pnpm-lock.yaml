@@ -682,6 +682,9 @@ importers:
       '@maocode/budgets':
         specifier: workspace:*
         version: link:../../plugins/budgets
+      '@maocode/checkpoints':
+        specifier: workspace:*
+        version: link:../../plugins/checkpoints
       '@maocode/config':
         specifier: workspace:*
         version: link:../../plugins/config

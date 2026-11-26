@@ -1,0 +1,307 @@
+import { Command, Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
+import { Checkpoint, CheckpointDiffResult, checkpointsDiff, checkpointsList, checkpointsRewind, RewindResult } from '@maocode/checkpoints/contracts'
+import { Effect, Schema } from 'effect'
+import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
+import { css } from '../../design/css.ts'
+import { IslandEvents, IslandParams } from '../../effect-ui/island.ts'
+import { describeError } from '../../errors.ts'
+import { KernelClient } from '../../kernel-client.ts'
+import { buttonClasses } from '../../ui/button-classes.ts'
+
+/**
+ * The Checkpoints panel (`plans/ui-parity.md` §4.2): one thread's rewind points (`checkpoints.list`), what changed since
+ * one (`checkpoints.diff`), and "Rewind to here" (`checkpoints.rewind`) behind a confirmation. An Effect UI island whose
+ * `threadId` is a panel param (`IslandParams`): two panels of two threads read their own list, and the fork a rewind
+ * creates is opened through the island's one upward event.
+ */
+
+/** The shell's thread panel kind (`layout.ts` `shellKinds.thread`): the panel a conversation rewind continues in. */
+const threadKind = 'thread'
+
+export const CheckpointsMessage = UiSchema.TaggedEnum({
+  Loaded: { threadId: Schema.String, checkpoints: Schema.Array(Checkpoint) },
+  LoadedDiff: { checkpointId: Schema.String, diff: CheckpointDiffResult },
+  ClickedDiff: { checkpointId: Schema.String },
+  ClickedRewind: { checkpointId: Schema.String },
+  Cancelled: {},
+  Confirmed: {},
+  Rewound: { result: RewindResult },
+  Failed: { message: Schema.String },
+})
+
+/** The thread's rewind points; the panel's `threadId` param is the thread it reads. */
+export class LoadCheckpoints extends Command.Service<LoadCheckpoints>()('checkpoints-island/LoadCheckpoints', {
+  args: {},
+  success: CheckpointsMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const params = yield* IslandParams
+      const threadId = params['threadId'] ?? ''
+      return () =>
+        threadId === ''
+          ? Effect.succeed(CheckpointsMessage.Loaded({ threadId: '', checkpoints: [] }))
+          : client.invoke(checkpointsList, { threadId }).pipe(
+              Effect.match({
+                onSuccess: checkpoints => CheckpointsMessage.Loaded({ threadId, checkpoints }),
+                onFailure: error => CheckpointsMessage.Failed({ message: describeError(error) }),
+              }),
+            )
+    }),
+  )
+}
+
+/** What changed since one checkpoint: the files it would restore and the messages after it. */
+export class LoadDiff extends Command.Service<LoadDiff>()('checkpoints-island/LoadDiff', {
+  args: { checkpointId: Schema.String },
+  success: CheckpointsMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ checkpointId }: { readonly checkpointId: string }) =>
+        client.invoke(checkpointsDiff, { checkpointId }).pipe(
+          Effect.match({
+            onSuccess: diff => CheckpointsMessage.LoadedDiff({ checkpointId, diff }),
+            onFailure: error => CheckpointsMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** Restore the files and fork the conversation at one checkpoint: both halves the CLI's rewind does, confirmed first. */
+export class Rewind extends Command.Service<Rewind>()('checkpoints-island/Rewind', {
+  args: { checkpointId: Schema.String },
+  success: CheckpointsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ checkpointId }: { readonly checkpointId: string }) =>
+        client.invoke(checkpointsRewind, { checkpointId, files: true, conversation: true, confirm: true }).pipe(
+          Effect.match({
+            onSuccess: result => CheckpointsMessage.Rewound({ result }),
+            onFailure: error => CheckpointsMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+const styles = {
+  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
+  row: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    paddingBlock: 1.25,
+    paddingInline: 1.75,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+  }),
+  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
+  title: css.class({ fontWeight: 'medium', fontSize: 'md', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }),
+  facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
+  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
+  diff: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
+  files: css.class({ margin: 0, padding: 0, listStyle: 'none', fontFamily: 'mono', fontSize: 'xs', lineHeight: 'code' }),
+  file: css.class({ display: 'flex', gap: 1.5, overflowWrap: 'anywhere' }),
+  change: css.class({ flex: 'none', width: '64px', color: 'fg-muted' }),
+  confirm: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 1.5,
+    paddingBlock: 1.25,
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'danger',
+    borderRadius: 'md',
+  }),
+}
+
+const CheckpointsModel = Schema.Struct({
+  threadId: Schema.String,
+  checkpoints: Schema.Array(Checkpoint),
+  diffOf: Schema.String,
+  diff: Schema.NullOr(CheckpointDiffResult),
+  /** The checkpoint whose rewind waits for its confirmation; `null` when none does. */
+  pending: Schema.NullOr(Schema.String),
+  notice: Schema.String,
+  error: Schema.String,
+  busy: Schema.Boolean,
+})
+
+type CheckpointsModel = typeof CheckpointsModel.Type
+type CheckpointRow = typeof Checkpoint.Type
+
+const CheckpointsDef = Html.component({ name: 'Checkpoints', model: CheckpointsModel, message: CheckpointsMessage, events: IslandEvents })
+
+/** `2026-11-26 18:02` in UTC: one checkpoint's moment, the same in every reader's browser. */
+const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
+
+/** What a checkpoint covers, in one line: a JJ revision, the repositories' commits, or the files its blobs hold. */
+const covers = (checkpoint: CheckpointRow): string => {
+  if (checkpoint.kind === 'jj') return checkpoint.jjChangeId === null ? 'JJ metadata' : `JJ ${checkpoint.jjChangeId.slice(0, 12)}`
+  if (checkpoint.kind === 'repos') return `${checkpoint.repos.length} repositor${checkpoint.repos.length === 1 ? 'y' : 'ies'}`
+  return `${checkpoint.fileCount} file(s), ${checkpoint.byteCount} B${checkpoint.truncated ? ', truncated' : ''}`
+}
+
+const rewindNotice = (result: RewindResult): string => {
+  const parts: Array<string> = []
+  if (result.files !== null) {
+    parts.push(
+      `Files restored in ${result.files.workspacePath}: ${result.files.restored} put back, ${result.files.removed} removed${result.files.conflicted ? ' (conflicted: resolve them in the workspace)' : ''}.`,
+    )
+  }
+  if (result.conversation !== null)
+    parts.push(`Conversation forked at seq ${result.conversation.messageSeq}: continue in thread ${result.conversation.threadId}.`)
+  return parts.join(' ')
+}
+
+const pendingOf = (model: CheckpointsModel, checkpointId: string) => model.pending === checkpointId
+
+/** `checkpoints.diff`: the files it would restore and the messages posted after the checkpoint. */
+const diffView = CheckpointsDef.fragment((h, model: CheckpointsModel) => {
+  const diff = model.diff
+  if (diff === null) return h.div.class(styles.diff)
+  return h.div
+    .attr('data-checkpoint-diff', diff.checkpointId)
+    .class(styles.diff)
+    .children(
+      diff.files.length === 0
+        ? h.p.class(settingsNote).children('No file changed since this checkpoint.')
+        : h.ul
+            .class(styles.files)
+            .children(
+              ...diff.files.map(file =>
+                h.li.key(file.path).class(styles.file).children(h.span.class(styles.change).children(file.change), h.span.children(file.path)),
+              ),
+            ),
+      diff.truncated ? h.p.class(settingsNote).children('More files changed than one page shows: rewind, or read the workspace itself.') : [],
+      h.p
+        .class(settingsNote)
+        .children(
+          `${diff.conversation.newMessages}${diff.conversation.truncated ? '+' : ''} message(s) after seq ${diff.messageSeq}${diff.conversation.latestSeq === null ? '' : ` (latest ${diff.conversation.latestSeq})`}.`,
+        ),
+    )
+})
+
+/** Rewind asks first: it restores files and forks the conversation, and nothing is discarded without the answer. */
+const confirmView = CheckpointsDef.fragment((h, pending: string) =>
+  h.div
+    .attr('data-confirm-rewind', pending)
+    .attr('role', 'alertdialog')
+    .attr('aria-label', 'Rewind to the checkpoint')
+    .class(styles.confirm)
+    .children(
+      h.p
+        .class(settingsNote)
+        .children('Rewind to here? The files are restored and the conversation continues in a fork; messages after this checkpoint stay in this thread.'),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button' }, onPress: CheckpointsMessage.Confirmed() })
+          .attr('data-action', 'confirm')
+          .class(buttonClasses.danger)
+          .children('Rewind'),
+        Button(h, { props: { type: 'button' }, onPress: CheckpointsMessage.Cancelled() })
+          .attr('data-action', 'cancel')
+          .class(buttonClasses.secondarySm)
+          .children('Cancel'),
+      ),
+    ),
+)
+
+/** One checkpoint: its moment, its seq, what it covers, and the two actions it offers. */
+const rowView = CheckpointsDef.fragment((h, model: CheckpointsModel, checkpoint: CheckpointRow) =>
+  h.li
+    .key(checkpoint.id)
+    .class(styles.row)
+    .attr('data-checkpoint', checkpoint.id)
+    .children(
+      h.div
+        .class(styles.head)
+        .children(
+          h.span.class(styles.title).children(checkpoint.label ?? `seq ${checkpoint.messageSeq}`),
+          h.span.class(styles.facts).children(`${moment(checkpoint.createdAt)} · ${covers(checkpoint)}`),
+        ),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button' }, onPress: CheckpointsMessage.ClickedDiff({ checkpointId: checkpoint.id }) })
+          .attr('data-checkpoint-action', 'diff')
+          .class(buttonClasses.secondarySm)
+          .children('Diff'),
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: CheckpointsMessage.ClickedRewind({ checkpointId: checkpoint.id }) })
+          .attr('data-checkpoint-action', 'rewind')
+          .class(buttonClasses.danger)
+          .children('Rewind to here'),
+      ),
+      model.diffOf === checkpoint.id ? diffView(h, model) : [],
+      pendingOf(model, checkpoint.id) ? confirmView(h, checkpoint.id) : [],
+    ),
+)
+
+export const CheckpointsNoDeps = CheckpointsDef.make({
+  init: $ => $.set({ threadId: '', checkpoints: [], diffOf: '', diff: null, pending: null, notice: '', error: '', busy: false }).run(LoadCheckpoints.make()),
+  update: {
+    Loaded: ($, { threadId, checkpoints }) => $.evolve({ threadId, checkpoints, busy: false, error: '' }),
+    LoadedDiff: ($, { checkpointId, diff }) => $.evolve({ diffOf: checkpointId, diff }),
+    ClickedDiff: ($, { checkpointId }) => $.evolve({ diffOf: checkpointId, diff: null }).run(LoadDiff.make({ checkpointId })),
+    ClickedRewind: ($, { checkpointId }) => $.evolve({ pending: checkpointId, notice: '' }),
+    Cancelled: $ => $.evolve({ pending: null }),
+    Confirmed: $ => {
+      const pending = $.model.pending
+      if (pending === null) return $.evolve({})
+      return $.evolve({ pending: null, busy: true, error: '' }).run(Rewind.make({ checkpointId: pending }))
+    },
+    Rewound: ($, { result }) => {
+      const reload = $.evolve({ busy: false, notice: rewindNotice(result), error: '' }).run(LoadCheckpoints.make())
+      // The fork is a new thread: opening its panel is the island's one navigation, and the user continues in it.
+      return result.conversation === null
+        ? reload
+        : reload.emit(IslandEvents.OpenPanel({ kind: threadKind, params: { threadId: result.conversation.threadId } }))
+    },
+    Failed: ($, { message }) => $.evolve({ busy: false, pending: null, error: message }),
+  },
+  view: (h, model) => {
+    const key = { 'data-checkpoints-panel': '' }
+    if (model.threadId === '' && model.error === '')
+      return h.section
+        .attrs(key)
+        .class(settingsPanel)
+        .children(
+          h.p
+            .attrs({ 'data-checkpoints-empty': '' })
+            .class(settingsNote)
+            .children('Open a thread to see its checkpoints: one is recorded at the start of every agent turn.'),
+        )
+    return h.section
+      .attrs(key)
+      .attr('aria-busy', String(model.busy))
+      .class(settingsPanel)
+      .children(
+        model.error === ''
+          ? h.p.attrs({ 'data-checkpoints-error': '' })
+          : h.p.attrs({ 'data-checkpoints-error': '' }).attr('role', 'alert').class(inlineError).children(model.error),
+        model.notice === '' ? [] : h.p.attrs({ 'data-checkpoints-notice': '' }).attr('role', 'status').class(settingsNote).children(model.notice),
+        model.checkpoints.length === 0
+          ? model.error === ''
+            ? h.p.attrs({ 'data-checkpoints-empty': '' }).class(settingsNote).children('No checkpoint yet: one is recorded at the start of every agent turn.')
+            : []
+          : h.ul
+              .attrs({ 'data-checkpoint-list': '' })
+              .class(styles.list)
+              .children(...model.checkpoints.map(checkpoint => rowView(h, model, checkpoint))),
+      )
+  },
+})
+
+/** What the panel tells the shell: the fork a conversation rewind created, opened in its own thread panel. */
+export const CheckpointsEvents = IslandEvents
+
+/** Checkpoints on Effect UI: its Commands read and write through the page's connection, provided by the island. */
+export const Checkpoints = CheckpointsNoDeps.pipe(Component.provide([LoadCheckpoints.layer, LoadDiff.layer, Rewind.layer]))

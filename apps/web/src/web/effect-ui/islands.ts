@@ -37,4 +37,13 @@ export const islands: ReadonlyArray<IslandEntry> = [
     place: 'panel',
     load: () => import('../views/islands/workspaces-component.ts').then(module => ({ component: module.Workspaces, events: module.WorkspacesEvents })),
   },
+  {
+    id: 'checkpoints',
+    label: 'Checkpoints',
+    icon: h => icon('clock', h, 'sm'),
+    place: 'panel',
+    // One checkpoint list per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
+    params: ['threadId'],
+    load: () => import('../views/islands/checkpoints-component.ts').then(module => ({ component: module.Checkpoints, events: module.CheckpointsEvents })),
+  },
 ]

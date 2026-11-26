@@ -11,7 +11,8 @@ import { registerIslandKinds, registry } from '../src/web/layout.ts'
 import { App, threadsApplication } from '../src/web/main.ts'
 import { islandActions } from '../src/web/shell-actions.ts'
 import { ThreadPanel } from '../src/web/thread-panel.ts'
-import { IslandHost, islandHost } from '../src/web/views/island-host.ts'
+import { IslandHost, islandHost, Message, OpenedPanel } from '../src/web/views/island-host.ts'
+import { body } from '../src/web/views/island-host-body.ts'
 
 /**
  * The registry every web view lands in (plans/ui-parity.md W0): one entry gives a palette row, a panel kind and a host
@@ -152,4 +153,13 @@ describe('islands registry', () => {
       }),
     ),
   )
+})
+
+describe('islands in the shell', () => {
+  it('turns an island’s OpenPanel event into the host’s out message', () => {
+    // The shell half (`OpenedIslandPanel`) maps this out message to the layout's open; that command is exercised by the
+    // browser test, which needs the host's lazy chunk loaded before an event can reach it.
+    const out = body.update({}, Message.OpenPanel({ kind: 'thread', params: { threadId: 't2' } }))
+    assert.deepStrictEqual(out.outMessage, OpenedPanel.make({ kind: 'thread', params: { threadId: 't2' } }))
+  })
 })
