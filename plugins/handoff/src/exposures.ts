@@ -4,7 +4,11 @@ import { handoffBrief, handoffList, threadsHandoff } from './contracts.ts'
 const threadArgument = [{ field: 'threadId', env: 'MAO_THREAD_ID' }]
 const targetFlags = { 'to.agent': { name: 'agent', aliases: ['to'] }, 'to.model': 'model' }
 
-const handoffLine = '{at|time}\t{mode}\t{sourceThreadId|head:8} → {threadId|head:8}\t{from.agent|default:-} → {to.agent|default:-}[[ ({to.model})]]\tby {by}'
+/**
+ * The thread ids print in full: they are what `mao threads show <thread>`, `mao threads messages <thread>` and the next
+ * `mao threads handoff <thread>` take, and a truncation would leave a person holding an id no command accepts.
+ */
+const handoffLine = '{at|time}\t{mode}\t{sourceThreadId} → {threadId}\t{from.agent|default:-} → {to.agent|default:-}[[ ({to.model})]]\tby {by}'
 
 /**
  * The handoff operations on every channel: agent tools, MCP tools, `mao threads handoff|brief` and `mao handoff list`,

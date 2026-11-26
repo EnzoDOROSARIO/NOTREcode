@@ -6,7 +6,10 @@ import type { ModelRequest } from '@maocode/models/contracts'
 import { runsGet } from '@maocode/runs'
 import { messagesSend, threadsArchive, threadsDiff, threadsTree } from '@maocode/threads/contracts'
 import { Effect, Schema } from 'effect'
+import type { ToolExposure } from '@maocode/mcp/contracts'
 import { handoffBrief, handoffList, threadsHandoff } from '../src/index.ts'
+import { handoffExposures } from '../src/exposures.ts'
+import { renderOutput } from '@maocode/mcp/render'
 import { agentOfRequest, lastUserText, messagesOf, scratch, session, settled, textsOf, threadWith } from './harness.ts'
 
 /** Real SQLite boots and up to three scripted turns; the 2 s default is too tight for a cold runtime boot. */
@@ -26,6 +29,31 @@ const recorder = () => {
 }
 
 describe('threads.handoff', () => {
+  it('prints the thread ids handoff list points at in full, so the next thread command takes them', () => {
+    const isTool = (entry: (typeof handoffExposures)[number]): entry is ToolExposure => entry._tag === 'Tool'
+    const listed = handoffExposures.filter(isTool).find(entry => entry.operation === handoffList.id)
+    assert.isDefined(listed?.render, 'handoff.list renders its own answer')
+    const output = {
+      owner: null,
+      handoffs: [
+        {
+          id: 'handoff-1',
+          mode: 'summarize' as const,
+          sourceThreadId: 'thread-source-1111',
+          threadId: 'thread-target-2222',
+          from: { agent: 'default', model: null },
+          to: { agent: 'default', model: null },
+          throughSeq: 3,
+          by: 'alice',
+          at: 1_700_000_000_000,
+        },
+      ],
+    }
+    const rendered = renderOutput({ spec: listed?.render ?? assert.fail('no render'), output })
+    const text = rendered?.lines.map(line => line.text).join('\n') ?? ''
+    assert.include(text, 'thread-source-1111', 'a truncated source id cannot be typed into threads.show')
+    assert.include(text, 'thread-target-2222', 'a truncated target id cannot be typed into threads.show')
+  })
   it.live(
     'summarize: a new linked thread starts with the brief, the target agent answers it, the source is untouched',
     () =>
