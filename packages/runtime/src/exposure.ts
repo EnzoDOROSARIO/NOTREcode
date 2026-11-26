@@ -227,6 +227,12 @@ export const adminOperations: ReadonlyArray<string> = [
   // Writing settings, importing a whole configuration, and the writes that touch a repository or a running process.
   'config.unset',
   'config.import',
+  // Exporting the whole configuration hands out every setting, secret references and share strings included: it is the
+  // same decision as importing one. Signing a capability lets a peer act as this installation on a resource, and accepting
+  // one lets it act here; neither was in a group, so a server that serves `@default` refused them while a local run worked.
+  'config.export',
+  'capabilities.grant',
+  'capabilities.accept',
   'workspaces.create',
   'workspaces.integrate',
   'workspaces.remove',
@@ -254,6 +260,11 @@ export const adminOperations: ReadonlyArray<string> = [
   'devices.confirm',
   'devices.revoke',
   'relay.status',
+  // The same family through the pairing protocol: an offer mints a device grant, and the requests/decide pair is the
+  // owner admitting a helper. `pairing.accept` stays ungrouped like `mao join`: it runs on the joining machine.
+  'pairing.offer',
+  'pairing.requests',
+  'pairing.decide',
   // Creating an organization turns membership on for everyone; removing one deletes its memberships.
   'orgs.create',
   'orgs.remove',

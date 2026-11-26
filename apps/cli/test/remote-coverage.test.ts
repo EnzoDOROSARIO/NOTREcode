@@ -135,6 +135,15 @@ describe('remote coverage', () => {
     }
   })
 
+  it('config.export and the capability grants are @admin, the family a client token never reaches', () => {
+    const plain = exposureOf(['@default'])
+    const admin = exposureOf(['@default', '@admin'])
+    for (const operation of ['config.export', 'capabilities.grant', 'capabilities.accept']) {
+      assert.notInclude(plain, operation, `${operation} hands out this installation's settings or acts for it, so a client token must not reach it`)
+      assert.include(admin, operation, `@admin serves ${operation}`)
+    }
+  })
+
   liveHttp(
     'the running server refuses a @default token one of those writes or an @admin read with 403 and answers a read',
     () =>
@@ -183,11 +192,65 @@ describe('remote coverage', () => {
 
   it('device management is one @admin family, so a new member cannot land in the default group by omission', () => {
     const admin = exposureOf(['@admin'])
-    const deviceManagement = admin.filter(operation => operation.startsWith('devices.') || operation.startsWith('relay.'))
-    assert.includeMembers(deviceManagement, ['devices.pair', 'devices.list', 'devices.revoke', 'devices.confirm', 'relay.status'])
+    const deviceManagement = admin.filter(operation => operation.startsWith('devices.') || operation.startsWith('relay.') || operation.startsWith('pairing.'))
+    assert.includeMembers(deviceManagement, [
+      'devices.pair',
+      'devices.list',
+      'devices.revoke',
+      'devices.confirm',
+      'relay.status',
+      'pairing.offer',
+      'pairing.requests',
+      'pairing.decide',
+    ])
+    // `mao join` and `pairing.accept` run on the machine that joins another installation, so they stay ungrouped.
+    assert.notInclude(deviceManagement, 'pairing.accept')
     for (const operation of deviceManagement)
       assert.notInclude(exposureOf(['@default']), operation, `${operation} manages who reaches this installation, so @default must not serve it`)
   })
+
+  liveHttp(
+    'a @default token is refused config.export and every capability grant with 403, not just one id',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        // No `server.expose`: the installation's default, `@default`.
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({ server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }] } }),
+        )
+        const server = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], env: { MAOCODE_SECRET_ME: 'me-token' } })
+        const url = yield* server.nextLine
+        const post = (operation: string, body: Schema.Json) =>
+          Effect.gen(function* () {
+            const client = yield* HttpClient.HttpClient
+            const response = yield* client.execute(
+              HttpClientRequest.post(`${url}/invoke/${operation}`).pipe(
+                HttpClientRequest.setHeader('authorization', 'Bearer me-token'),
+                HttpClientRequest.bodyJsonUnsafe(body),
+              ),
+            )
+            return { status: response.status, body: yield* response.json }
+          })
+        // These three were in no group, so a server that serves `@default` refused them from a local run instead of from a
+        // token: the family is what a client may never reach, whichever member it names.
+        const ownerCalls: ReadonlyArray<readonly [string, Schema.Json]> = [
+          ['config.export', {}],
+          ['capabilities.grant', { resource: 'thread:none', grantee: 'did:key:z6Mknone', operations: ['threads.get'] }],
+          ['capabilities.accept', {}],
+        ]
+        for (const [operation, body] of ownerCalls) {
+          const refused = yield* post(operation, body)
+          assert.strictEqual(refused.status, 403, `${operation} on a @default token: ${JSON.stringify(refused.body)}`)
+          assert.include(JSON.stringify(refused.body), 'server.expose', `the refusal of ${operation} says how to allow it`)
+        }
+        yield* server.stop
+      }),
+    // `mao serve` boots the whole CLI profile in this process, then three HTTP calls: over 2 s at load 30.
+    120_000,
+  )
 
   liveHttp(
     'a @default token is refused every device-management call with 403, not just one id',
@@ -222,6 +285,9 @@ describe('remote coverage', () => {
           ['devices.revoke', { id: 'dev_none', confirm: true }],
           ['devices.confirm', { id: 'dev_none', code: 'AAAA-AAAA' }],
           ['relay.status', {}],
+          ['pairing.offer', { method: 'link', grant: { expose: ['@default'] }, ttlSeconds: 60 }],
+          ['pairing.requests', {}],
+          ['pairing.decide', { requestId: 'none', decide: 'approve' }],
         ]
         for (const [operation, body] of ownerCalls) {
           const refused = yield* post(operation, body)
@@ -230,7 +296,7 @@ describe('remote coverage', () => {
         }
         yield* server.stop
       }),
-    // `mao serve` boots the whole CLI profile in this process, then five HTTP calls: over 2 s at load 30.
+    // `mao serve` boots the whole CLI profile in this process, then eight HTTP calls: over 2 s at load 30.
     120_000,
   )
 })
