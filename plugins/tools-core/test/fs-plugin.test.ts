@@ -96,6 +96,7 @@ describe('toolsCoreFsPlugin', () => {
           '.': './src/index.ts',
           './contracts': './src/contracts.ts',
           './fs': './src/fs-plugin.ts',
+          './patch': './src/patch.ts',
           './workspace': './src/workspace.ts',
         })
 
