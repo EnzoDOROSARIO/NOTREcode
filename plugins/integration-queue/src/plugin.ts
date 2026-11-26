@@ -17,7 +17,7 @@ import { runsCancel, runsGet, runsStart, type RunSummary } from '@maocode/runs/c
 import { migrate } from '@maocode/storage-sqlite'
 import { messagesSend, type ParticipantRef } from '@maocode/threads/contracts'
 import { workspacesGet, workspacesIntegrate } from '@maocode/workspace-jj/contracts'
-import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
+import { Cause, Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   type IntegrationEntry,
@@ -114,7 +114,9 @@ const parkedNote = (entry: IntegrationEntry, conflicts: ReadonlyArray<string>) =
   `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the rebase left conflicts in ${conflicts.join(', ')}. Resolve them in the thread workspace (\`jj status\`, \`jj resolve\`), snapshot (\`mao workspaces snapshot ${entry.thread}\`), then \`mao integrations enqueue ${entry.thread}\`.`
 
 const refusedText = (entry: IntegrationEntry, reason: string) =>
-  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the checks failed: ${reason}. Read the receipt with \`mao checks get ${entry.checkRunId ?? '<checkRunId>'}\`, fix, then enqueue again.`
+  entry.checkRunId === null
+    ? `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the checks could not run: ${reason}. Fix the project checks (\`mao checks list\`), then \`mao integrations enqueue ${entry.thread}\`.`
+    : `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the checks failed: ${reason}. Read the receipt with \`mao checks get ${entry.checkRunId}\`, fix, then enqueue again.`
 
 const failedText = (entry: IntegrationEntry, note: string | null) =>
   `Integration ${entry.id.slice(0, 8)} onto ${entry.base} could not land: ${note ?? 'the landing did not say why'}. Enqueue again.`
@@ -207,6 +209,13 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
 
       const checksUnavailable = (reason: string): ChecksOutput => ({ verdict: requireChecks ? 'refused' : 'skipped', checkRunId: null, reason })
 
+      /** A checks run that died leaves no receipt: no landing, and the cause goes into the entry's note. */
+      const checksCrashed = (cause: unknown): ChecksOutput => ({
+        verdict: 'refused',
+        checkRunId: null,
+        reason: `the checks crashed before deciding: ${describeFailure(cause)}`,
+      })
+
       /** Runs the project checks on the rebased tree; no declared checks is data, not a failure. */
       const runChecks = (kernel: KernelShape, entry: IntegrationEntry) =>
         Effect.gen(function* () {
@@ -219,7 +228,9 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           return { verdict: done.done ? ('passed' as const) : ('refused' as const), checkRunId: receipt.id, reason: done.reason }
         }).pipe(
           Effect.catchTag('NoChecksDeclared', (error: NoChecksDeclared) => Effect.succeed(checksUnavailable(error.message))),
-          Effect.catchCause(cause => Effect.succeed(checksUnavailable(`the checks could not run: ${cause}`))),
+          // Only `NoChecksDeclared` and a missing plugin mean "nothing to check". A crash or a storage failure leaves no
+          // verdict, so the landing is refused with its cause instead of going ahead untested.
+          Effect.catchCause(cause => Effect.succeed(checksCrashed(Cause.squash(cause)))),
         )
 
       /** A run that ended without settling its entry (it failed, was cancelled, or its driver died) settles it here. */

@@ -1,8 +1,8 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { projectChecksPlugin } from '@maocode/project-checks'
-import { type CheckDefinition, checksGet } from '@maocode/project-checks/contracts'
+import { type CheckDefinition, checksGet, checksRun } from '@maocode/project-checks/contracts'
 import { runsPlugin } from '@maocode/runs'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
@@ -68,11 +68,16 @@ const jj = (command: string, args: ReadonlyArray<string>, cwd: string) =>
 
 /** One kernel on `filename`: runs, threads, jj workspaces, the file/shell tools, project checks and the queue. */
 /** `declared` is the project's checks (project-checks config); the queue's own `checks` option names ids, so they differ. */
-const boot = (input: { readonly filename: string; readonly declared?: ReadonlyArray<CheckDefinition> } & IntegrationQueueOptions) =>
+const boot = (input: {
+  readonly filename: string
+  readonly declared?: ReadonlyArray<CheckDefinition>
+  /** Load a checks plugin that dies in `checks.run`, to prove a crash is not "no checks declared". */
+  readonly checksCrash?: boolean | undefined
+} & IntegrationQueueOptions) =>
   Effect.gen(function* () {
     const command = yield* executable('jj')
     const git = yield* executable('git')
-    const { filename, declared, ...options } = input
+    const { filename, declared, checksCrash, ...options } = input
     // Built for the whole test, not around this effect: a layer provided to `boot` closes its connection when it returns.
     const services = yield* Layer.build(node({ filename }))
     return yield* makeKernel([
@@ -81,9 +86,23 @@ const boot = (input: { readonly filename: string; readonly declared?: ReadonlyAr
       workspaceJjPlugin({ command, git: { command: git }, environment: gitEnvironment }),
       toolsCorePlugin(),
       projectChecksPlugin(declared === undefined ? {} : { checks: [...declared] }),
+      ...(checksCrash === true ? [crashingChecksPlugin] : []),
       integrationQueuePlugin(options),
     ]).pipe(Effect.provideContext(services))
   })
+
+/** A project-checks stand-in whose `checks.run` dies: the queue must refuse, never call it "nothing to check". */
+const crashingChecksPlugin = definePlugin({
+  id: 'fixture-crashing-checks',
+  version: '1.0.0',
+  setup: Effect.succeed([
+    contribute(checksRun).impl({
+      name: 'crashing',
+      strength: 'force',
+      run: () => Effect.die(new Error('the checks runner crashed')),
+    }),
+  ]),
+})
 
 /** A project repository with a `main` bookmark and an empty working-copy change on top of it. */
 const initRepo = Effect.gen(function* () {
@@ -255,6 +274,36 @@ describe('integration queue (real jj)', () => {
           .flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
           .join('\n')
         assert.include(text, 'mao checks get')
+      }).pipe(Effect.provide(platform)),
+    60_000,
+  )
+
+  it.live(
+    'a checks run that dies refuses the landing with its cause and a recovery, and the base does not move',
+    () =>
+      Effect.gen(function* () {
+        const { root, command } = yield* initRepo
+        const kernel = yield* boot({ filename: yield* database, checksCrash: true })
+        const mainBefore = yield* jj(command, ['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], root)
+        const thread = yield* preparedThread(kernel, { root, title: 'crash', file: 'crashed.txt', content: 'crashed\n', message: 'adds crashed.txt' })
+
+        const watched = yield* collect(kernel, 1)
+        yield* kernel.invoke(integrationsEnqueue, { thread: thread.id }).pipe(withInvocation(asThread(thread.id)))
+        const outcome = yield* Fiber.join(watched)
+
+        const entry = [...outcome.latest.values()][0]
+        assert.strictEqual(entry?.status, 'refused', 'a crashed checks run is not "skipped": the landing is refused')
+        assert.isNull(entry?.checkRunId ?? null, 'no receipt was produced')
+        assert.include(entry?.note ?? '', 'crashed')
+        assert.strictEqual(yield* jj(command, ['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], root), mainBefore, 'the base did not move')
+
+        const page = yield* kernel.invoke(messagesList, { thread: thread.id, order: 'desc', limit: 20 })
+        const text = page.messages
+          .filter(message => message.author.id === 'service:integrations')
+          .flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
+          .join('\n')
+        assert.include(text, 'the checks could not run', 'the thread is told the checks crashed')
+        assert.include(text, 'mao integrations enqueue', 'the thread is told how to recover')
       }).pipe(Effect.provide(platform)),
     60_000,
   )
