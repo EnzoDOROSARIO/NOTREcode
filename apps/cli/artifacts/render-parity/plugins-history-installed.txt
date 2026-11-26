@@ -1,0 +1,4 @@
+$ mao plugins history
+#1	<time>	good
+#2	<time>	active (changed installed-greeter/greeter.plugin.ts)
+

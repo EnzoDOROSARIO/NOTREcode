@@ -1,0 +1,3 @@
+$ mao plugins remove greeter
+
+[exit 4] greeter is not an installed plugin

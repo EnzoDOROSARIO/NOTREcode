@@ -372,7 +372,22 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
-  { _tag: 'Tool', operation: 'plugins.history' },
+  {
+    _tag: 'Tool',
+    operation: 'plugins.history',
+    // No `capabilities: []`: the plugin host serves it, and a one-shot command only loads the host when nothing narrows
+    // the profile (the hand-written command forced `pluginLoad: 'once'`).
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: ['#{id}\t{at|time}\t{status}[[ (changed {changed|join:, })]][[ — {reason}]]'],
+          empty: 'no plugin files have been loaded yet.',
+        },
+      ],
+    },
+  },
   { _tag: 'Tool', operation: 'plugins.outcomes' },
   { _tag: 'Tool', operation: 'plugins.revert' },
   { _tag: 'Tool', operation: 'usage.report' },

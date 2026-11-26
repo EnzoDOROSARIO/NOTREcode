@@ -1,0 +1,7 @@
+$ mao packs remove coding-default
+removed pack coding-default
+  restored plugin checkpoints
+  <root>/home/config.json: plugins.builtin.checkpoints.enabled removed
+  <root>/home/config.json: plugins.builtin.checkpoints.config removed
+  <root>/home/packs/installed/coding-default.json: deleted
+

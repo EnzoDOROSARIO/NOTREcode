@@ -518,12 +518,11 @@ const grantFlags = {
 }
 
 const pluginManagerCommands = [
-  Command.make('list', { query: Argument.optional(Argument.String('query')).pipe(Argument.withDescription('Filter by id, name or description.')) }, config =>
-    run(pluginsModule, module => module.plugins.list({ query: Option.getOrUndefined(config.query) })),
+  Command.make(
+    'list',
+    { query: Argument.optional(Argument.String('query')).pipe(Argument.withDescription('Filter by id, name or description.')), ...remoteFlags },
+    config => run(pluginsModule, module => module.plugins.list({ query: Option.getOrUndefined(config.query), target: targetOf(config) })),
   ).pipe(described('plugins list')),
-  Command.make('info', { id: pluginIdArgument }, config => run(pluginsModule, module => module.plugins.info({ id: config.id }))).pipe(
-    described('plugins info'),
-  ),
   Command.make(
     'install',
     {
@@ -561,14 +560,22 @@ const pluginManagerCommands = [
     { id: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Plugin id; default: every installed plugin.')), ...grantFlags },
     config => run(pluginsModule, module => module.plugins.update({ id: Option.getOrUndefined(config.id), grant: config.grant, yes: config.yes })),
   ).pipe(described('plugins update')),
-  Command.make('permissions', { id: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Plugin id; default: every plugin.')) }, config =>
-    run(pluginsModule, module => module.plugins.permissions({ id: Option.getOrUndefined(config.id) })),
+  Command.make('info', { id: pluginIdArgument, ...remoteFlags }, config =>
+    run(pluginsModule, module => module.plugins.info({ id: config.id, target: targetOf(config) })),
+  ).pipe(described('plugins info')),
+  Command.make(
+    'permissions',
+    { id: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Plugin id; default: every plugin.')), ...remoteFlags },
+    config => run(pluginsModule, module => module.plugins.permissions({ id: Option.getOrUndefined(config.id), target: targetOf(config) })),
   ).pipe(described('plugins permissions')),
-  Command.make('sync', {}, () => run(pluginsModule, module => module.plugins.sync())).pipe(described('plugins sync')),
   Command.make(
     'remove',
-    { id: pluginIdArgument, yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Remove without asking.')) },
-    config => run(pluginsModule, module => module.plugins.remove({ id: config.id, yes: config.yes })),
+    {
+      id: pluginIdArgument,
+      yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Remove without asking.')),
+      ...remoteFlags,
+    },
+    config => run(pluginsModule, module => module.plugins.remove({ id: config.id, yes: config.yes, target: targetOf(config) })),
   ).pipe(described('plugins remove')),
   Command.make('enable', { id: pluginIdArgument, project: projectScopeFlag, ...grantFlags }, config =>
     run(pluginsModule, module => module.plugins.toggle({ id: config.id, project: config.project, enabled: true, grant: config.grant, yes: config.yes })),
@@ -583,27 +590,28 @@ const pluginManagerCommands = [
       config: Argument.optional(Argument.String('config')).pipe(Argument.withDescription('The config as JSON, or - to read it from stdin.')),
       project: projectScopeFlag,
       reset: Flag.Boolean('reset').pipe(Flag.withDefault(false), Flag.withDescription("Remove the config: the plugin's defaults apply.")),
+      ...remoteFlags,
     },
     config =>
       run(pluginsModule, module =>
-        module.plugins.configure({ id: config.id, config: Option.getOrUndefined(config.config), project: config.project, reset: config.reset }),
+        module.plugins.configure({
+          id: config.id,
+          config: Option.getOrUndefined(config.config),
+          project: config.project,
+          reset: config.reset,
+          target: targetOf(config),
+        }),
       ),
   ).pipe(described('plugins configure')),
-  Command.make('onboarding', { id: pluginIdArgument }, config => run(pluginsModule, module => module.plugins.onboarding({ id: config.id }))).pipe(
-    described('plugins onboarding'),
-  ),
+  Command.make('onboarding', { id: pluginIdArgument, ...remoteFlags }, config =>
+    run(pluginsModule, module => module.plugins.onboarding({ id: config.id, target: targetOf(config) })),
+  ).pipe(described('plugins onboarding')),
 ]
 
 const plugins = (generated: Generated) =>
   Command.make('plugins').pipe(
     described('plugins'),
     generatedCommands.withGenerated(generated, 'plugins', [
-      Command.make('history', {}, () =>
-        run(
-          () => import('./commands/plugins.ts'),
-          module => module.runPluginsHistory(),
-        ),
-      ).pipe(described('plugins history')),
       Command.make(
         'revert',
         {
@@ -612,11 +620,12 @@ const plugins = (generated: Generated) =>
             Flag.withDefault(false),
             Flag.withDescription('Overwrite the plugin files on disk with that version (needed after a restart).'),
           ),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/plugins.ts'),
-            module => module.runPluginsRevert({ id: config.id, restoreFiles: config.restoreFiles }),
+            module => module.runPluginsRevert({ id: config.id, restoreFiles: config.restoreFiles, target: targetOf(config) }),
           ),
       ).pipe(described('plugins revert')),
       ...pluginManagerCommands,
@@ -643,7 +652,6 @@ const packs = (generated: Generated) =>
   Command.make('packs').pipe(
     described('packs'),
     generatedCommands.withGenerated(generated, 'packs', [
-      Command.make('list', {}, () => run(packsModule, module => module.packs.list())).pipe(described('packs list')),
       Command.make('preview', { pack: packArgument, plugin: marketplacePluginFlag, path: packSubpathFlag, project: projectScopeFlag }, config =>
         run(packsModule, module =>
           module.packs.preview({
@@ -677,14 +685,6 @@ const packs = (generated: Generated) =>
           ),
       ).pipe(described('packs install')),
       Command.make(
-        'remove',
-        {
-          name: Argument.String('name').pipe(Argument.withDescription('An installed pack (`mao packs list`).')),
-          yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Remove without asking.')),
-        },
-        config => run(packsModule, module => module.packs.remove({ name: config.name, yes: config.yes })),
-      ).pipe(described('packs remove')),
-      Command.make(
         'update',
         {
           name: Argument.String('name').pipe(Argument.withDescription('An installed pack (`mao packs list`).')),
@@ -714,6 +714,7 @@ const packs = (generated: Generated) =>
           ),
           version: Flag.optional(Flag.String('version')).pipe(Flag.withDescription("The pack's own version, e.g. 1.0.0.")),
           save: Flag.Boolean('save').pipe(Flag.withDefault(false), Flag.withDescription('Write it to <home>/packs/<name>.json instead of stdout.')),
+          ...remoteFlags,
         },
         config =>
           run(packsModule, module =>
@@ -723,6 +724,7 @@ const packs = (generated: Generated) =>
               include: optionalList(config.include),
               version: Option.getOrUndefined(config.version),
               save: config.save,
+              target: targetOf(config),
             }),
           ),
       ).pipe(described('packs export')),

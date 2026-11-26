@@ -1,0 +1,230 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, type Scope } from 'effect'
+import type { Scratch } from './harness.ts'
+import { mao, parityRecorder, remoteParity } from './parity.ts'
+
+/**
+ * The plugin-manager batch of the remote-cmds plan (B4): every `mao plugins …` / `mao packs …` command that used to
+ * call the kernel in this process. Their baselines were recorded from the hand-written commands with
+ * `MAOCODE_RENDER_BASELINE=1`; the generated commands that replace some of them, and the `--remote` paths of the rest,
+ * must print the same text.
+ */
+
+/** A plugin source the CLI installs: `greet.say`, a config Schema and one onboarding step. */
+const greeterFiles = {
+  'maocode.plugin.json': JSON.stringify({
+    id: 'greeter',
+    name: 'Greeter',
+    description: 'Greets people.',
+    version: '1.0.0',
+    entry: 'src/greeter.ts',
+    config: 'configSchema',
+    capabilities: { operations: ['greet.say'] },
+    onboarding: [
+      {
+        id: 'greeting',
+        title: 'Choose a greeting',
+        hint: 'mao plugins configure greeter \'{"greeting":"hi"}\'',
+        check: { operation: 'plugins.info', input: { id: 'greeter' }, path: 'config.greeting' },
+      },
+    ],
+  }),
+  'src/greeter.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { PluginControl } from '@maocode/runtime'
+import { Effect, Schema } from 'effect'
+export const configSchema = Schema.Struct({ greeting: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))) })
+const greet = defineOperation({ id: 'greet.say', kind: 'query', description: 'Greets.', input: Schema.Struct({ name: Schema.String }), output: Schema.String })
+export default definePlugin({
+  id: 'greeter',
+  version: '1.0.0',
+  operations: [greet],
+  setup: Effect.gen(function* () {
+    const config = Schema.decodeUnknownSync(configSchema)((yield* (yield* PluginControl).settingsOf('greeter')) ?? {})
+    return [contribute(greet).impl({ name: 'hi', run: input => Effect.succeed(\`\${config.greeting ?? 'hello'} \${input.name}\`) })]
+  }),
+})
+`,
+}
+
+/**
+ * A scratch installation whose plugins can resolve `@maocode/kernel`: the installed plugin files are copied under the
+ * package, so they import this package's `node_modules` (a home in the OS temp directory would not).
+ */
+const packageScratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Path.Path | Scope.Scope> = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = path.join(import.meta.dirname, '..', '.runtime', `remote-plugins-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+  const home = path.join(root, 'home')
+  const project = path.join(root, 'project')
+  yield* fs.makeDirectory(home, { recursive: true })
+  yield* fs.makeDirectory(project, { recursive: true })
+  return {
+    root,
+    home,
+    project,
+    file: (name: string) => path.join(project, name),
+    write: (name: string, text: string) => fs.writeFileString(path.join(project, name), text),
+    writeFile: (target: string, text: string) => fs.writeFileString(target, text),
+    read: (name: string) => fs.readFileString(path.join(project, name)),
+  }
+})
+
+/** Writes the greeter source under the package and returns the directory `plugins install` takes. */
+const greeterSource = (dirs: Scratch) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const source = path.join(dirs.root, 'greeter')
+    for (const [name, text] of Object.entries(greeterFiles)) {
+      yield* fs.makeDirectory(path.dirname(path.join(source, name)), { recursive: true })
+      yield* fs.writeFileString(path.join(source, name), text)
+    }
+    return source
+  })
+
+/** The history entry a revert goes back to: the newest one that served before the active entry. */
+const revertTarget = (history: string) => {
+  const entries = [...history.matchAll(/^#(\d+)\t\S+\t(\S+)/gmu)].map(match => ({ id: Number(match[1]), status: match[2] }))
+  return String(entries.findLast(entry => entry.status === 'good')?.id ?? entries[0]?.id ?? 0)
+}
+
+const setState = (dirs: Scratch, args: ReadonlyArray<string>) => mao(dirs, args)
+
+describe('the plugin-manager batch prints what the hand-written commands printed', () => {
+  it.live(
+    'history, list, info, permissions, onboarding, sync, configure, remove, revert and the packs commands',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* packageScratch
+        const source = yield* greeterSource(dirs)
+        const parity = yield* parityRecorder(dirs)
+        const check = parity.check
+
+        // Before anything is installed: the plugin host loaded no file, the lockfile is empty and only built-in packs exist.
+        yield* check('plugins-history-empty', ['plugins', 'history'])
+        yield* check('plugins-sync', ['plugins', 'sync'])
+        yield* check('plugins-list', ['plugins', 'list'])
+        yield* check('plugins-permissions', ['plugins', 'permissions'])
+        yield* check('plugins-onboarding-mcp', ['plugins', 'onboarding', 'mcp'])
+        yield* check('packs-list', ['packs', 'list'])
+        yield* check('packs-export', ['packs', 'export', 'parity', '--include', 'agents,skills'])
+
+        // `trusted`: the greeter runs in-process, so a loaded machine cannot time its isolated setup out.
+        const installed = yield* setState(dirs, ['plugins', 'install', source, '--grant', 'trusted'])
+        assert.isTrue(installed.success, installed.output)
+        const configured = yield* setState(dirs, ['plugins', 'configure', 'greeter', '{"greeting":"hey"}'])
+        assert.isTrue(configured.success, configured.output)
+
+        // With a plugin file loaded: its history entry, an installed row and its onboarding step.
+        yield* check('plugins-history-installed', ['plugins', 'history'])
+        yield* check('plugins-list-installed', ['plugins', 'list'])
+        yield* check('plugins-info', ['plugins', 'info', 'greeter'])
+        yield* check('plugins-permissions-installed', ['plugins', 'permissions'])
+        yield* check('plugins-permissions-id', ['plugins', 'permissions', 'greeter'])
+        yield* check('plugins-onboarding', ['plugins', 'onboarding', 'greeter'])
+        yield* check('plugins-info-missing', ['plugins', 'info', 'nobody'])
+
+        // Writes that show what changed on disk: configure is safe to repeat, remove and revert are not.
+        yield* check('plugins-configure', ['plugins', 'configure', 'greeter', '{"greeting":"hey"}'])
+        yield* check('plugins-remove-unconfirmed', ['plugins', 'remove', 'greeter'])
+        yield* check('plugins-remove', ['plugins', 'remove', 'greeter', '--yes'])
+        yield* check('plugins-remove-missing', ['plugins', 'remove', 'greeter', '--yes'])
+
+        const packInstalled = yield* setState(dirs, ['packs', 'install', 'coding-default', '--yes'])
+        assert.isTrue(packInstalled.success, packInstalled.output)
+        yield* check('packs-list-installed', ['packs', 'list'])
+        yield* check('packs-remove', ['packs', 'remove', 'coding-default', '--yes'])
+        yield* check('packs-remove-missing', ['packs', 'remove', 'coding-default', '--yes'])
+        assert.deepStrictEqual(parity.mismatches, [])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // About twenty in-process boots of the full CLI profile, each importing the greeter module from disk.
+    240_000,
+  )
+
+  it.live(
+    'plugins revert serves an earlier version again and prints the outcome',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* packageScratch
+        const source = yield* greeterSource(dirs)
+        const parity = yield* parityRecorder(dirs)
+        const check = parity.check
+        // `trusted`: the greeter runs in-process, so a loaded machine cannot time its isolated setup out.
+        const installed = yield* setState(dirs, ['plugins', 'install', source, '--grant', 'trusted'])
+        assert.isTrue(installed.success, installed.output)
+        const history = yield* setState(dirs, ['plugins', 'history'])
+        assert.isTrue(history.success, history.output)
+        const target = revertTarget(history.stdout)
+        assert.notStrictEqual(target, '0')
+        yield* check('plugins-revert-same', ['plugins', 'revert', target])
+        yield* check('plugins-revert-missing', ['plugins', 'revert', '99'])
+        assert.deepStrictEqual(parity.mismatches, [])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Two in-process boots of the full CLI profile plus the plugin host loading the greeter.
+    120_000,
+  )
+
+  it.live(
+    'every migrated command prints the same over --remote-url as it does here',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* packageScratch
+        const source = yield* greeterSource(dirs)
+        // The writes the plugin manager exposes live in `@admin` (a plugin runs with this installation's authority).
+        // `remoteParity` resolves the token itself; the direct remote calls below pass the same environment.
+        const remoteEnv = { MAOCODE_SECRET_ME: 'me-token' }
+        const remote = yield* remoteParity(dirs, { expose: ['@default', '@admin'], env: remoteEnv })
+        // `trusted`: the greeter runs in-process, so a loaded machine cannot time its isolated setup out.
+        const installed = yield* setState(dirs, ['plugins', 'install', source, '--grant', 'trusted'])
+        assert.isTrue(installed.success, installed.output)
+        const configured = yield* setState(dirs, ['plugins', 'configure', 'greeter', '{"greeting":"hey"}'])
+        assert.isTrue(configured.success, configured.output)
+
+        // Reads: generated commands (`plugins list`, `plugins info`, `packs list`) and hand-written ones with `--remote`.
+        yield* remote.check('plugins-history', ['plugins', 'history'])
+        yield* remote.check('plugins-list', ['plugins', 'list'])
+        yield* remote.check('plugins-info', ['plugins', 'info', 'greeter'])
+        // Not parity over `--remote-url`: a failing call renders through the wire error there (`plugins.info failed: …`),
+        // while the local path keeps the command's own wording; that is the shared call path's decision (B0's `caller.ts`).
+        yield* remote.check('plugins-permissions', ['plugins', 'permissions'])
+        yield* remote.check('plugins-permissions-id', ['plugins', 'permissions', 'greeter'])
+        yield* remote.check('plugins-onboarding', ['plugins', 'onboarding', 'greeter'])
+        yield* remote.check('packs-list', ['packs', 'list'])
+        yield* remote.check('packs-export', ['packs', 'export', 'parity', '--include', 'agents,skills'])
+        // The document is what crosses the wire: `--save` still writes in this installation's home on both sides.
+        yield* remote.check('packs-export-save', ['packs', 'export', 'parity-save', '--include', 'plugins', '--save'])
+        // Not parity: the generation counter a write reports is the runtime's own (the server has swapped generations
+        // since it booted), so the write is asserted on the server instead of compared.
+        const onServer = yield* mao(dirs, ['plugins', 'configure', 'greeter', '{"greeting":"hey"}', '--remote-url', remote.url], remoteEnv)
+        assert.isTrue(onServer.success, onServer.output)
+        assert.include(onServer.stdout, 'configured greeter')
+        // Asking first happens before the call, so the refusal reads the same on both sides.
+        yield* remote.check('plugins-remove-unconfirmed', ['plugins', 'remove', 'greeter'])
+        assert.deepStrictEqual(remote.mismatches, [])
+
+        // A destructive call consumes the state its local twin would need, so the server's side is asserted instead of
+        // compared: it answers here, the plugin unloads there, and the files it removed are this home's files.
+        const removed = yield* mao(dirs, ['plugins', 'remove', 'greeter', '--yes', '--remote-url', remote.url], remoteEnv)
+        assert.isTrue(removed.success, removed.output)
+        assert.include(removed.stdout, 'removed greeter')
+        assert.include(removed.stdout, '-greeter')
+        assert.notInclude((yield* mao(dirs, ['plugins', 'list'])).stdout, 'greeter')
+
+        const packInstalled = yield* setState(dirs, ['packs', 'install', 'coding-default', '--yes'])
+        assert.isTrue(packInstalled.success, packInstalled.output)
+        const packRemoved = yield* mao(dirs, ['packs', 'remove', 'coding-default', '--yes', '--remote-url', remote.url], remoteEnv)
+        assert.isTrue(packRemoved.success, packRemoved.output)
+        assert.include(packRemoved.stdout, 'removed pack coding-default')
+        assert.include(packRemoved.stdout, 'restored plugin checkpoints')
+
+        // Revert is a write too: the server serves the entry it booted with (later entries are on disk, not in its memory).
+        const reverted = yield* mao(dirs, ['plugins', 'revert', '1', '--remote-url', remote.url], remoteEnv)
+        assert.isTrue(reverted.success, reverted.output)
+        assert.include(reverted.stdout, '"reason"')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // `mao serve` and two full CLI profiles boot in this process, then one serve-side call per command checked.
+    240_000,
+  )
+})

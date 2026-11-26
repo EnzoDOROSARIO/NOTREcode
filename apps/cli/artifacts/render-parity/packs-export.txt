@@ -1,0 +1,14 @@
+$ mao packs export parity --include agents,skills
+{
+  "format": "maocode.pack",
+  "schema": 2,
+  "name": "parity",
+  "description": "Exported from <root>/home",
+  "plugins": [],
+  "agents": [],
+  "skills": [],
+  "triggers": [],
+  "mcpServers": [],
+  "prompts": []
+}
+

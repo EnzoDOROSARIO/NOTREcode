@@ -390,29 +390,32 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     repl: false,
   },
   {
-    path: 'plugins history',
-    summary: 'Every plugin version this installation tried to load, with its status.',
-    target: ops('plugins.history'),
-    json: 'PluginHistoryEntry[]',
+    path: 'plugins revert',
+    summary: 'Serve a previous plugin version again.',
+    target: ops('plugins.revert'),
+    json: 'RevertOutcome',
+    remote: { via: 'remote' },
   },
-  { path: 'plugins revert', summary: 'Serve a previous plugin version again.', target: ops('plugins.revert'), json: 'RevertOutcome' },
   {
     path: 'plugins list',
     summary: 'Every plugin (built-in, installed, hot) with its status, version, source and what it exposes; a query filters.',
     target: ops('plugins.list'),
     json: 'PluginSummary[] {id, name, description, kind, status, version, source, exposes, calls, permissions, missing, configurable, onboarding, diagnostics}',
+    remote: { via: 'remote' },
   },
   {
     path: 'plugins info',
     summary: 'One plugin: config and its JSON Schema, settings per config file, requirements, lock entry, onboarding steps.',
     target: ops('plugins.info'),
     json: 'PluginDetail',
+    remote: { via: 'remote' },
   },
   {
     path: 'plugins permissions',
     summary: 'What each plugin may do: trust tier (in-process or isolated), requested, granted and missing permissions.',
     target: ops('plugins.permissions'),
     json: 'PluginPermissions[] {id, kind, tier, requested, granted, missing, note}',
+    remote: { via: 'remote' },
   },
   {
     path: 'plugins install',
@@ -433,16 +436,11 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: '{id, from, to, changed}[]',
   },
   {
-    path: 'plugins sync',
-    summary: 'Make the installed plugins match plugins.lock.json: fetch each at its locked commit or version, verify its hash.',
-    target: ops('plugins.sync'),
-    json: '{id, integrity, fetched}[]',
-  },
-  {
     path: 'plugins remove',
     summary: 'Remove an installed plugin: files, lock entry and settings (asks first; --yes skips).',
     target: ops('plugins.remove'),
     json: 'ChangeResult {id, files, generation}',
+    remote: { via: 'remote' },
   },
   {
     path: 'plugins enable',
@@ -461,6 +459,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: "Validate a plugin's config against its Schema, write it (installation, or --project) and reload; --reset restores defaults.",
     target: ops('plugins.configure'),
     json: 'ChangeResult & {config}',
+    remote: { via: 'remote' },
   },
   {
     path: 'plugins onboarding',
@@ -468,12 +467,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('onboarding.status'),
     replaces: ['onboarding.status'],
     json: 'OnboardingReport {complete, steps}',
-  },
-  {
-    path: 'packs list',
-    summary: 'Built-in, saved and installed packs with their contents, whether each is applied and when it was installed.',
-    target: ops('packs.list'),
-    json: 'PackSummary[] {name, version, contents, origin, applied, installed, readme}',
+    remote: { via: 'remote' },
   },
   {
     path: 'packs preview',
@@ -489,12 +483,6 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: 'PackApplyResult {pack, installed, enabled, configured, items, unmapped, files, generation, record}',
   },
   {
-    path: 'packs remove',
-    summary: 'Undo an installed pack: remove what it added and restore what it changed, item by item.',
-    target: ops('packs.remove'),
-    json: '{pack, items: [{kind, id, outcome, reason}], files, generation}',
-  },
-  {
     path: 'packs update',
     summary: 'Bring an installed pack to its new version (from where it was installed, or --from): shows the diff, then applies it.',
     target: ops('packs.preview', 'packs.update'),
@@ -505,6 +493,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'The current setup as a pack document (schema 2: plugins, agents, skills, triggers, MCP servers, prompts), to stdout or --save.',
     target: ops('packs.export'),
     json: 'PackDocument {format, schema, name, description, plugins, agents, skills, triggers, mcpServers, prompts}',
+    remote: { via: 'remote' },
   },
   {
     path: 'skills show',

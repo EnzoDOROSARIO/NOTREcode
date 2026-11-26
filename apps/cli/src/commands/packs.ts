@@ -4,59 +4,31 @@ import {
   type PackPlan,
   packsExport,
   packsInstall,
-  packsList,
   packsPreview,
-  packsRemove,
   packsUpdate,
   type PlanItem,
   type Unmapped,
 } from '@maocode/plugin-manager/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
+import { type Caller, withCaller } from '../caller.ts'
 import { confirm } from '../confirm.ts'
-import { cliErrors } from '../errors.ts'
+import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output, render } from '../output.ts'
-import { withCliRuntime } from '../runtime.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
+import { Runtime } from '@maocode/runtime'
+import { type CliEnvironment, withCliRuntime } from '../runtime.ts'
 import { readInput } from '../stdin.ts'
 
 const profile = { pluginLoad: 'once' as const }
+
+/** A hand-written packs command that can make its calls on the installation's server (`--remote` / `--remote-url`). */
+const managedRemote = <A>(target: RemoteTarget, use: (caller: Caller) => Effect.Effect<A, CliFailure, CliEnvironment>) => withCaller(target, profile, use)
 
 const decodePack = Schema.decodeUnknownEffect(Schema.fromJsonString(AnyPack))
 
 const pastTense = { add: 'added', change: 'changed', remove: 'removed', skip: 'skipped' } as const
 
 const marks: Readonly<Record<PlanItem['action'], string>> = { add: '+', change: '~', unchanged: '=', remove: '-', skip: '!' }
-
-const list = () =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const packs = yield* kernel.invoke(packsList, {}).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          packs,
-          Effect.gen(function* () {
-            for (const pack of packs) {
-              const installed = pack.installed === null ? '' : `  installed ${new Date(pack.installed.at).toISOString().slice(0, 10)}`
-              yield* out.line(
-                `${pack.applied ? '●' : '○'} ${pack.name}${pack.version === null ? '' : `@${pack.version}`}  (${pack.origin})${installed}  ${pack.description}`,
-              )
-              const parts = (
-                [
-                  ['plugins', pack.contents.plugins],
-                  ['agents', pack.contents.agents],
-                  ['skills', pack.contents.skills],
-                  ['triggers', pack.contents.triggers],
-                  ['mcp', pack.contents.mcpServers],
-                  ['prompts', pack.contents.prompts],
-                ] as const
-              ).filter(([, names]) => names.length > 0)
-              for (const [label, names] of parts) yield* out.line(`    ${label}: ${names.join(', ')}`)
-            }
-          }),
-        )
-      }),
-    profile,
-  )
 
 /**
  * What a pack argument names: `-` or a `.json` file is a document (a `marketplace.json` is a source), an existing
@@ -167,31 +139,6 @@ const install = (options: {
     profile,
   )
 
-const remove = (options: { readonly name: string; readonly yes: boolean }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const accepted = yield* confirm({
-          yes: options.yes,
-          question: `Remove pack ${options.name}? What it added is removed and what it changed is restored.`,
-          unattended: { message: `removing pack ${options.name} needs a confirmation`, hint: `Re-run \`mao packs remove ${options.name} --yes\`.` },
-        })
-        if (!accepted) return yield* cliErrors.failure(`pack ${options.name} was not removed`, '`mao packs list` shows installed packs.')
-        const result = yield* kernel.invoke(packsRemove, { name: options.name, confirm: true }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          result,
-          Effect.gen(function* () {
-            yield* out.line(`removed pack ${result.pack}`)
-            for (const item of result.items)
-              yield* out.line(`  ${item.outcome.padEnd(8)} ${item.kind} ${item.id}${item.reason === null ? '' : ` (${item.reason})`}`)
-            for (const file of result.files) yield* out.line(`  ${file.file}: ${file.change}`)
-          }),
-        )
-      }),
-    profile,
-  )
-
 const update = (options: {
   readonly name: string
   readonly from?: string | undefined
@@ -230,31 +177,30 @@ const exportPack = (options: {
   readonly include: ReadonlyArray<string>
   readonly version?: string | undefined
   readonly save: boolean
+  readonly target: RemoteTarget
 }) =>
-  withCliRuntime(
-    ({ kernel, runtime }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const unknown = options.include.filter(each => !isPart(each))
-        if (unknown.length > 0) return yield* cliErrors.failure(`unknown part ${unknown.join(', ')}`, `Pick from ${parts.join(', ')}.`, 'invalid_value')
-        const pack = yield* kernel
-          .invoke(packsExport, {
-            name: options.name,
-            ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
-            ...(options.include.length === 0 ? {} : { include: options.include.filter(isPart) }),
-            ...(options.version === undefined ? {} : { version: options.version }),
-          })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        const text = `${JSON.stringify(pack, null, 2)}\n`
-        if (!options.save) return yield* out.write(text)
-        const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
-        const file = path.join(runtime.config.home, 'packs', `${pack.name}.json`)
-        yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-        yield* fs.writeFileString(file, text)
-        yield* render(pack, out.line(`saved ${file}; install it elsewhere with \`mao packs install ${pack.name}\` once copied there`))
-      }),
-    profile,
+  managedRemote(options.target, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const unknown = options.include.filter(each => !isPart(each))
+      if (unknown.length > 0) return yield* cliErrors.failure(`unknown part ${unknown.join(', ')}`, `Pick from ${parts.join(', ')}.`, 'invalid_value')
+      const pack = yield* caller.invoke(packsExport, {
+        name: options.name,
+        ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
+        ...(options.include.length === 0 ? {} : { include: options.include.filter(isPart) }),
+        ...(options.version === undefined ? {} : { version: options.version }),
+      })
+      const text = `${JSON.stringify(pack, null, 2)}\n`
+      if (!options.save) return yield* out.write(text)
+      // `--save` writes in this installation's home; over `--remote` the document crossed the wire, the file did not.
+      const runtime = yield* Runtime
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const file = path.join(runtime.config.home, 'packs', `${pack.name}.json`)
+      yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+      yield* fs.writeFileString(file, text)
+      yield* render(pack, out.line(`saved ${file}; install it elsewhere with \`mao packs install ${pack.name}\` once copied there`))
+    }).pipe(Effect.mapError(cliErrors.renderError)),
   )
 
-export const packs = { list, preview, install, remove, update, export: exportPack }
+export const packs = { preview, install, update, export: exportPack }

@@ -1,0 +1,5 @@
+$ mao plugins configure greeter {"greeting":"hey"}
+configured greeter
+  <root>/home/config.json: plugins.installed.greeter.config = {"greeting":"hey"}
+  generation 3 (no plugin changed)
+

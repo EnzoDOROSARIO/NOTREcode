@@ -51,10 +51,45 @@ const normalize = (error: { readonly message: string; readonly hint?: unknown })
 const exposures = exposeTools({
   name: managerId,
   entries: [
-    ...[pluginsList, pluginsInfo, pluginsPermissions, pluginsIsolation, packsList, packsPreview, packsExport, onboardingStatus].map(operation => ({
+    ...[pluginsList, pluginsInfo, pluginsPermissions, pluginsIsolation, packsPreview, packsExport, onboardingStatus].map(operation => ({
       _tag: 'Tool' as const,
       operation: operation.id,
     })),
+    {
+      _tag: 'Tool' as const,
+      operation: packsList.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          {
+            each: '',
+            lines: [
+              '{applied|map:true=●,false=○} {name}[[@{version}]]  ({origin})[[  installed {installed.at|time|head:10}]]  {description}',
+              { when: '{contents.plugins|join:, }', lines: ['    plugins: {contents.plugins|join:, }'] },
+              { when: '{contents.agents|join:, }', lines: ['    agents: {contents.agents|join:, }'] },
+              { when: '{contents.skills|join:, }', lines: ['    skills: {contents.skills|join:, }'] },
+              { when: '{contents.triggers|join:, }', lines: ['    triggers: {contents.triggers|join:, }'] },
+              { when: '{contents.mcpServers|join:, }', lines: ['    mcp: {contents.mcpServers|join:, }'] },
+              { when: '{contents.prompts|join:, }', lines: ['    prompts: {contents.prompts|join:, }'] },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool' as const,
+      operation: pluginsSync.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          {
+            each: '',
+            lines: ['{id}: {fetched|map:true=fetched,false=present} {integrity|head:19}\u2026'],
+            empty: 'plugins.lock.json lists no plugins',
+          },
+        ],
+      },
+    },
     {
       _tag: 'Tool' as const,
       operation: pluginsCreate.id,
@@ -70,12 +105,10 @@ const exposures = exposeTools({
         ],
       },
     },
-    ...[pluginsInstall, pluginsUpdate, pluginsSync, pluginsEnable, pluginsDisable, pluginsConfigure, packsUpdate, onboardingSkip, pluginsAllowNetwork].map(
-      operation => ({
-        _tag: 'Tool' as const,
-        operation: operation.id,
-      }),
-    ),
+    ...[pluginsInstall, pluginsUpdate, pluginsEnable, pluginsDisable, pluginsConfigure, packsUpdate, onboardingSkip, pluginsAllowNetwork].map(operation => ({
+      _tag: 'Tool' as const,
+      operation: operation.id,
+    })),
     {
       _tag: 'Tool' as const,
       operation: pluginsConformance.id,
@@ -103,7 +136,20 @@ const exposures = exposeTools({
     },
     { _tag: 'Tool' as const, operation: pluginsRemove.id, destructive: true },
     { _tag: 'Tool' as const, operation: packsInstall.id, destructive: true },
-    { _tag: 'Tool' as const, operation: packsRemove.id, destructive: true },
+    {
+      _tag: 'Tool' as const,
+      operation: packsRemove.id,
+      destructive: true,
+      cli: { positional: ['name'] },
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          'removed pack {pack}',
+          { each: 'items', lines: ['  {outcome|pad:8} {kind} {id}[[ ({reason})]]'] },
+          { each: 'files', lines: ['  {file}: {change}'] },
+        ],
+      },
+    },
   ],
 })
 

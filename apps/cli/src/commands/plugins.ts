@@ -1,4 +1,4 @@
-import { pluginsHistory, pluginsRevert } from '@maocode/plugin-host'
+import { pluginsRevert } from '@maocode/plugin-host'
 import {
   type FileChange,
   type GenerationChange,
@@ -14,22 +14,24 @@ import {
   pluginsPermissions,
   type PluginPermissionsMissing,
   pluginsRemove,
-  pluginsSync,
   pluginsUpdate,
   type Requirement,
 } from '@maocode/plugin-manager/contracts'
+import { Kernel } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
+import { type Caller, withCaller } from '../caller.ts'
 import { confirm } from '../confirm.ts'
 import { exposedManifest } from '../exposed/manifest.ts'
 import { exposedPlan } from '../exposed/plan.ts'
-import { cliErrors } from '../errors.ts'
+import { cliErrors, type CliFailure } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
 import { type CliEnvironment, type CliServices, withCliRuntime } from '../runtime.ts'
 import { readInput } from '../stdin.ts'
 import { runSteps } from './setup.ts'
 
-/** `plugins.history` and `plugins.revert` need the hot-plugin host, so these commands load plugins once instead of `off`. */
+/** `plugins.revert` needs the hot-plugin host, so this command loads plugins once instead of `off`. */
 const pluginHostProfile = { capabilities: [] as const, pluginLoad: 'once' as const }
 
 /**
@@ -38,36 +40,13 @@ const pluginHostProfile = { capabilities: [] as const, pluginLoad: 'once' as con
  */
 const managerProfile = { pluginLoad: 'once' as const }
 
-export const runPluginsHistory = () =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const history = yield* kernel.invoke(pluginsHistory, {}).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          history,
-          Effect.gen(function* () {
-            if (history.length === 0) return yield* out.line('no plugin files have been loaded yet.')
-            for (const entry of history) {
-              const reason = entry.reason === undefined ? '' : ` — ${entry.reason}`
-              const changed = entry.changed === undefined || entry.changed.length === 0 ? '' : ` (changed ${entry.changed.join(', ')})`
-              yield* out.line(`#${entry.id}\t${formats.isoTime(entry.at)}\t${entry.status}${changed}${reason}`)
-            }
-          }),
-        )
-      }),
-    pluginHostProfile,
-  )
-
-export const runPluginsRevert = (options: { readonly id: number; readonly restoreFiles: boolean }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const outcome = yield* kernel.invoke(pluginsRevert, { to: options.id, restoreFiles: options.restoreFiles }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* out.line(yield* formats.prettyJson(outcome))
-      }),
-    pluginHostProfile,
+export const runPluginsRevert = (options: { readonly id: number; readonly restoreFiles: boolean; readonly target: RemoteTarget }) =>
+  withCaller(options.target, pluginHostProfile, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const outcome = yield* caller.invoke(pluginsRevert, { to: options.id, restoreFiles: options.restoreFiles })
+      yield* out.line(yield* formats.prettyJson(outcome))
+    }),
   )
 
 const glyphs: Readonly<Record<PluginSummary['status'], string>> = { enabled: '●', disabled: '○', failed: '✕', pending: '◌' }
@@ -90,11 +69,15 @@ const describeChanges = (files: ReadonlyArray<FileChange>, generation: Generatio
 const managed = <A, E>(use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>) =>
   withCliRuntime(services => use(services).pipe(Effect.mapError(cliErrors.renderError)), managerProfile)
 
-const list = (options: { readonly query: string | undefined }) =>
-  managed(({ kernel }) =>
+/** A hand-written command that can make its calls on the installation's server (`--remote` / `--remote-url`). */
+const managedRemote = <A>(target: RemoteTarget, use: (caller: Caller) => Effect.Effect<A, CliFailure, CliEnvironment>) =>
+  withCaller(target, managerProfile, use)
+
+const list = (options: { readonly query: string | undefined; readonly target: RemoteTarget }) =>
+  managedRemote(options.target, caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      const plugins = yield* kernel.invoke(pluginsList, options.query === undefined ? {} : { query: options.query })
+      const plugins = yield* caller.invoke(pluginsList, options.query === undefined ? {} : { query: options.query })
       yield* render(
         plugins,
         Effect.gen(function* () {
@@ -126,12 +109,16 @@ const describeRequirement = (requirement: Requirement) =>
 const stepLine = (step: OnboardingStepStatus) =>
   `${step.status === 'done' ? '✓' : step.status === 'unavailable' ? '–' : '◻'} ${step.title}${step.optional ? ' (optional)' : ''}${step.status === 'done' ? '' : ` — ${step.hint}`}`
 
-const info = (options: { readonly id: string }) =>
-  managed(({ kernel }) =>
+/**
+ * One plugin. The clash-policy lines (`mao <path> dropped: …`) come from this CLI's own manifest, so they stay local:
+ * over `--remote` they describe what this installation generates, which is also what the caller reads.
+ */
+const info = (options: { readonly id: string; readonly target: RemoteTarget }) =>
+  managedRemote(options.target, caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      const info = yield* kernel.invoke(pluginsInfo, { id: options.id })
-      // The CLI's clash policy, for this plugin's operations: which get no `mao` command (or alias), and why.
+      const kernel = yield* Kernel
+      const info = yield* caller.invoke(pluginsInfo, { id: options.id })
       const operations = yield* exposedManifest.write(kernel).pipe(Effect.orElseSucceed(() => []))
       const dropped = exposedPlan
         .dropped({ operations })
@@ -205,11 +192,11 @@ const withGrant = <A, E extends { readonly _tag: string }, R>(options: GrantOpti
     ),
   )
 
-const permissions = (options: { readonly id: string | undefined }) =>
-  managed(({ kernel }) =>
+const permissions = (options: { readonly id: string | undefined; readonly target: RemoteTarget }) =>
+  managedRemote(options.target, caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      const rows = yield* kernel.invoke(pluginsPermissions, options.id === undefined ? {} : { id: options.id })
+      const rows = yield* caller.invoke(pluginsPermissions, options.id === undefined ? {} : { id: options.id })
       yield* render(
         rows,
         Effect.gen(function* () {
@@ -280,23 +267,8 @@ const update = (options: { readonly id: string | undefined } & GrantOptions) =>
     }),
   )
 
-const sync = () =>
-  managed(({ kernel }) =>
-    Effect.gen(function* () {
-      const out = yield* Output
-      const results = yield* kernel.invoke(pluginsSync, {})
-      yield* render(
-        results,
-        Effect.gen(function* () {
-          if (results.length === 0) return yield* out.line('plugins.lock.json lists no plugins')
-          for (const each of results) yield* out.line(`${each.id}: ${each.fetched ? 'fetched' : 'present'} ${each.integrity.slice(0, 19)}…`)
-        }),
-      )
-    }),
-  )
-
-const remove = (options: { readonly id: string; readonly yes: boolean }) =>
-  managed(({ kernel }) =>
+const remove = (options: { readonly id: string; readonly yes: boolean; readonly target: RemoteTarget }) =>
+  managedRemote(options.target, caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const accepted = yield* confirm({
@@ -305,7 +277,7 @@ const remove = (options: { readonly id: string; readonly yes: boolean }) =>
         unattended: { message: `removing ${options.id} needs a confirmation`, hint: `Re-run \`mao plugins remove ${options.id} --yes\`.` },
       })
       if (!accepted) return yield* cliErrors.failure(`${options.id} stays installed`, `Run \`mao plugins disable ${options.id}\` to keep it but unload it.`)
-      const result = yield* kernel.invoke(pluginsRemove, { id: options.id, confirm: true })
+      const result = yield* caller.invoke(pluginsRemove, { id: options.id, confirm: true } as const)
       yield* render(
         result,
         Effect.gen(function* () {
@@ -334,8 +306,14 @@ const toggle = (options: { readonly id: string; readonly project: boolean; reado
     }),
   )
 
-const configure = (options: { readonly id: string; readonly config: string | undefined; readonly project: boolean; readonly reset: boolean }) =>
-  managed(({ kernel }) =>
+const configure = (options: {
+  readonly id: string
+  readonly config: string | undefined
+  readonly project: boolean
+  readonly reset: boolean
+  readonly target: RemoteTarget
+}) =>
+  managedRemote(options.target, caller =>
     Effect.gen(function* () {
       const out = yield* Output
       if (!options.reset && options.config === undefined)
@@ -354,7 +332,7 @@ const configure = (options: { readonly id: string; readonly config: string | und
           ),
         ),
       )
-      const result = yield* kernel.invoke(pluginsConfigure, { id: options.id, config, ...(options.project ? { scope: 'project' as const } : {}) })
+      const result = yield* caller.invoke(pluginsConfigure, { id: options.id, config, ...(options.project ? { scope: 'project' as const } : {}) })
       yield* render(
         result,
         Effect.gen(function* () {
@@ -365,12 +343,12 @@ const configure = (options: { readonly id: string; readonly config: string | und
     }),
   )
 
-const onboarding = (options: { readonly id: string }) =>
-  managed(({ kernel }) =>
+const onboarding = (options: { readonly id: string; readonly target: RemoteTarget }) =>
+  managedRemote(options.target, caller =>
     Effect.gen(function* () {
-      const report = yield* kernel.invoke(onboardingStatus, { plugin: options.id })
+      const report = yield* caller.invoke(onboardingStatus, { plugin: options.id })
       yield* render(report, nextSteps(report.steps))
     }),
   )
 
-export const plugins = { list, info, permissions, install, update, sync, remove, toggle, configure, onboarding }
+export const plugins = { list, info, permissions, install, update, remove, toggle, configure, onboarding }

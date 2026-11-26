@@ -1,0 +1,7 @@
+$ mao plugins remove greeter
+removed greeter
+  <root>/home/plugins.lock.json: greeter removed
+  <root>/home/plugins/greeter: deleted
+  <root>/home/config.json: plugins.installed.greeter removed
+  generation 3: -greeter
+

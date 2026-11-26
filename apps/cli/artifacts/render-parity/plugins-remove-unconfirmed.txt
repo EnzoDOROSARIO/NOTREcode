@@ -1,0 +1,3 @@
+$ mao plugins remove greeter
+
+[exit 1] removing greeter needs a confirmation

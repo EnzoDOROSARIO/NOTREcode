@@ -3731,7 +3731,7 @@ Schemas: [input](schemas/packs.install.input.json) · [output](schemas/packs.ins
 
 ### `packs.list`
 
-query · exposed · `mao packs list`
+query · exposed · `mao packs list` · render: Text
 
 Packs: the built-in ones, those saved under <home>/packs and those installed from elsewhere, with their contents (plugins, agents, skills, triggers, MCP servers, prompts), whether each is applied and when it was installed.
 
@@ -3756,7 +3756,7 @@ Schemas: [input](schemas/packs.preview.input.json) · [output](schemas/packs.pre
 
 ### `packs.remove`
 
-mutation · exposed · **destructive** · `mao packs remove`
+mutation · exposed · **destructive** · `mao packs remove` · render: Text
 
 Undo an installed pack: remove each item it added and restore each item it changed (plugins, config, agents, skills, MCP servers, triggers, prompts), newest first, then delete its installation record. Destructive: requires confirm: true. Runs only when the user asked.
 
@@ -3902,7 +3902,7 @@ Schemas: [input](schemas/plugins.enable.input.json) · [output](schemas/plugins.
 
 ### `plugins.history`
 
-query · exposed · `mao plugins history`
+query · exposed · `mao plugins history` · render: Text
 
 List every plugin version this installation tried to load, with its status (active, good, rejected, reverted) and reason.
 
@@ -4001,7 +4001,7 @@ Schemas: [input](schemas/plugins.revert.input.json) · [output](schemas/plugins.
 
 ### `plugins.sync`
 
-mutation · exposed · `mao plugins sync`
+mutation · exposed · `mao plugins sync` · render: Text
 
 Make the installed plugins match plugins.lock.json: fetch each at its locked commit or version and verify its content hash. Use after copying a lockfile to another machine. Runs only when the user asked.
 

@@ -1,0 +1,3 @@
+$ mao plugins sync
+plugins.lock.json lists no plugins
+

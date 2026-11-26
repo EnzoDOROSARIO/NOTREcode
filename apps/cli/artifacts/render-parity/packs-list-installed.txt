@@ -1,0 +1,6 @@
+$ mao packs list
+● coding-default  (builtin)  installed 2026-11-26  A coding agent on this machine: models, file and shell tools, project instructions, memory, one JJ workspace per thread, checkpoints and the agent loop.
+    plugins: models, tools, instructions, memory, workspace, checkpoints, agent-loop
+○ multiplayer-server  (builtin)  A shared server: threads, durable runs, the attention inbox, usage and guard decisions, and the MCP endpoint for remote callers.
+    plugins: threads, runs, inbox, usage, decisions, mcp
+
