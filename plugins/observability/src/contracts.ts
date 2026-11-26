@@ -10,8 +10,10 @@ export const UsageRecordInput = Schema.Struct({
   participant: Schema.optionalKey(Schema.String),
   /** Defaults to the caller's thread scope, when it has one. */
   thread: Schema.optionalKey(Schema.String),
+  /** The whole prompt, cache reads and cache writes included: a hit rate is `cachedTokens` over this. */
   inputTokens: Count,
   outputTokens: Count,
+  /** The part of `inputTokens` the provider served from its prompt cache. */
   cachedTokens: Count,
   costMicros: Count,
   /** False when tokens or cost were estimated instead of reported by the provider. */

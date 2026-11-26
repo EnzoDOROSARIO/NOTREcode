@@ -78,7 +78,7 @@ describe('claude code stream-json', () => {
     ])
   })
 
-  it('reports the result usage and cost, and the result text is not posted twice', () => {
+  it('reports the result usage and cost with the cache reads counted in the prompt, and the result text is not posted twice', () => {
     const events = eventsOf(claudeCodeProtocol, {
       type: 'result',
       subtype: 'success',
@@ -88,9 +88,21 @@ describe('claude code stream-json', () => {
       total_cost_usd: 0.012,
       usage: { input_tokens: 120, cache_read_input_tokens: 20, output_tokens: 30 },
     })
+    // Claude Code's `input_tokens` is the uncached part: 120 in with 20 served from the cache is a 140-token prompt, so
+    // `mao usage` and the context inspector divide hits by the whole prompt instead of by a remainder.
     assert.deepStrictEqual(events, [
-      { _tag: 'Usage', provider: 'claude-code', model: null, inputTokens: 120, outputTokens: 30, cachedTokens: 20, costMicros: 12_000 },
+      { _tag: 'Usage', provider: 'claude-code', model: null, inputTokens: 140, outputTokens: 30, cachedTokens: 20, costMicros: 12_000 },
     ])
+    const written = eventsOf(claudeCodeProtocol, {
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: 'answer',
+      session_id: 's1',
+      total_cost_usd: 0,
+      usage: { input_tokens: 2, cache_read_input_tokens: 11_854, cache_creation_input_tokens: 100, output_tokens: 186 },
+    })
+    assert.deepInclude(written[0] ?? {}, { _tag: 'Usage', inputTokens: 11_956, cachedTokens: 11_854 })
   })
 
   it('does not fail the turn on an API retry system message', () => {

@@ -144,13 +144,18 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
   const events: Array<ExternalEvent> = []
   if (value.usage !== undefined) {
     const cost = value.total_cost_usd ?? 0
+    const cached = Math.trunc(value.usage.cache_read_input_tokens ?? 0)
+    // Claude Code reports `input_tokens` as the uncached part of the prompt, its cache reads and writes beside it.
+    // Every usage row counts the whole prompt in `inputTokens` (the models providers do the same), so that a cache hit
+    // rate is hits over the prompt and a cost per million tokens divides the right number.
+    const input = Math.trunc(value.usage.input_tokens) + cached + Math.trunc(value.usage.cache_creation_input_tokens ?? 0)
     events.push({
       _tag: 'Usage',
       provider: claudeCodeProtocolId,
       model: null,
-      inputTokens: Math.trunc(value.usage.input_tokens),
+      inputTokens: input,
       outputTokens: Math.trunc(value.usage.output_tokens),
-      cachedTokens: Math.trunc(value.usage.cache_read_input_tokens ?? 0),
+      cachedTokens: cached,
       costMicros: Number.isFinite(cost) ? Math.max(0, Math.round(cost * 1_000_000)) : 0,
     })
   }

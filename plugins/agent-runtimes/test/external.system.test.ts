@@ -137,7 +137,7 @@ describe.concurrent('external agent runtimes', () => {
 
           const usage = yield* kernel.invoke(usageReport, { groupBy: 'thread' })
           const group = usage.groups.find(entry => entry.key === threadId)
-          assert.deepInclude(group, { calls: 1, inputTokens: 120, cachedTokens: 20, outputTokens: 30, costMicros: 12_000, estimatedCalls: 0 })
+          assert.deepInclude(group, { calls: 1, inputTokens: 140, cachedTokens: 20, outputTokens: 30, costMicros: 12_000, estimatedCalls: 0 })
 
           const agents = yield* kernel.invoke(agentsList, {})
           assert.include(

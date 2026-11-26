@@ -59,6 +59,17 @@ const sinceFrom = (value: string): Effect.Effect<number, CliFailure> =>
 
 const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`
 
+/**
+ * Cache reads as a share of the whole prompt. Every row counts the cached tokens in `inputTokens` (the models providers
+ * and the external runtimes both), so hits over input is the rate; a row recorded by a CLI that reports its cached
+ * tokens outside the prompt (Claude Code: `input_tokens` is the uncached part) can carry more cached than input, and
+ * then the prompt was at least that large: report 100%, never a rate over it.
+ */
+const hitPercent = (group: { readonly inputTokens: number; readonly cachedTokens: number }) => {
+  const prompt = Math.max(group.inputTokens, group.cachedTokens)
+  return prompt === 0 ? 0 : Math.min(100, Math.round((group.cachedTokens / prompt) * 100))
+}
+
 const report = (options: UsageReportOptions) =>
   withCaller(options.target, { capabilities: [], pluginLoad: 'off' }, caller =>
     Effect.gen(function* () {
@@ -75,7 +86,7 @@ const report = (options: UsageReportOptions) =>
               report.groups,
               group =>
                 out.line(
-                  `${group.key ?? '(no thread)'}\t${group.calls} calls\t${group.inputTokens} in\t${group.outputTokens} out\t${group.cachedTokens} cached (${group.inputTokens === 0 ? 0 : Math.round((group.cachedTokens / group.inputTokens) * 100)}% hit)\t${dollars(group.costMicros)}${group.estimatedCalls > 0 ? `\t${group.estimatedCalls} estimated` : ''}`,
+                  `${group.key ?? '(no thread)'}\t${group.calls} calls\t${group.inputTokens} in\t${group.outputTokens} out\t${group.cachedTokens} cached (${hitPercent(group)}% hit)\t${dollars(group.costMicros)}${group.estimatedCalls > 0 ? `\t${group.estimatedCalls} estimated` : ''}`,
                 ),
               { discard: true },
             ),
