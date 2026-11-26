@@ -198,7 +198,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 2. ✓ One declaration exposes an operation everywhere: as an agent tool, an MCP tool, a `mao` command with flags and completion, and a web palette action.
 3. ✓ Stable exit codes, a JSON error format, and a recovery hint on every error.
 4. ✓ Upgrading detects how maocode was installed.
-5. ◐ A doctor command reports the installation's health with a recovery hint on every warning, and it works against a remote server like most commands do. A set of commands still only run on this machine.
+5. ◐ A doctor command reports the installation's health with a recovery hint on every warning, and every command works against a remote server except five that stream live output (watching runs, drafts, operations, process logs and a thread's tail).
 6. ✓ A full-screen terminal UI over the same operations.
 7. ✓ Web UI: a dockable workbench (split, tab, float, maximize; layouts and presets saved per device). Every thread tab is a live thread with its own state, timeline, run control, plugins, usage, settings, command palette, and a phone layout; several New thread tabs can be open at once, and opening a tab never restarts another tab's live stream.
 8. ✓ Phone access through an end-to-end encrypted relay, paired by QR code.
