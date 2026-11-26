@@ -1,5 +1,6 @@
 /**
- * Specifiers the CLI bundle must leave as runtime imports instead of embedding.
+ * Specifiers a bundle must leave as runtime imports instead of embedding: the CLI binary, and the TUI bundle
+ * (`apps/tui/bench/bundle.ts`) that loads the same runtime.
  *
  * `bun:sqlite` is Bun's own module: the Node bundle never loads it, only the Bun-compiled binary does.
  *

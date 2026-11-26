@@ -9,7 +9,7 @@ import { NodeRuntime, NodeServices } from '@effect/platform-node'
 import { Host } from '@maocode/host'
 import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { build } from 'rolldown'
+import { bundleTui } from './bundle.ts'
 
 const Timings = Schema.Struct({ firstFrameMs: Schema.Number, connectedMs: Schema.Number })
 const decodeTimings = Schema.decodeUnknownEffect(Schema.fromJsonString(Timings))
@@ -33,16 +33,7 @@ const program = Effect.gen(function* () {
   yield* fs.makeDirectory(home, { recursive: true })
   const source = path.join(import.meta.dirname, '..', 'src', 'main.ts')
   const entry = bundle ? path.join(root, 'dist', 'tui.mjs') : source
-  if (bundle)
-    yield* Effect.promise(() =>
-      build({
-        input: source,
-        platform: 'node',
-        external: ['bun:sqlite'],
-        logLevel: 'silent',
-        output: { dir: path.join(root, 'dist'), entryFileNames: 'tui.mjs', format: 'esm', minify: true, codeSplitting: true },
-      }),
-    )
+  if (bundle) yield* Effect.promise(() => bundleTui({ entry: source, outDir: path.join(root, 'dist') }))
   const samples: Array<typeof Timings.Type> = []
   for (let run = 0; run < runs; run++) {
     const sample = yield* Effect.scoped(
