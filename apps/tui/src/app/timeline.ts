@@ -50,6 +50,11 @@ export interface TimelineInput {
   readonly me: string
   readonly busy: boolean
   readonly steers: Readonly<Record<string, SteerStatus>>
+  /**
+   * Display names by participant id, from `participants.resolve` (at most 200 ids per call). Optional: without it the
+   * timeline prints the ids it always printed, and passing it never changes a row whose name equals that id.
+   */
+  readonly names?: ReadonlyMap<string, string>
 }
 
 /** The loop stamps each step's message with `{ runId, step }` under this extension kind. */
@@ -69,7 +74,7 @@ const livePosted = (messages: ReadonlyArray<ThreadMessage>, live: LiveStep): boo
     return stamp !== undefined && stamp.runId === live.runId && stamp.step === live.step
   })
 
-const nameOf = (id: string): string => id.replace(/^agent:/u, '')
+const nameOf = (id: string, names: ReadonlyMap<string, string> | undefined): string => names?.get(id) ?? id.replace(/^agent:/u, '')
 
 /**
  * The thread as rows to draw: user messages, assistant prose, one row per tool call with its result folded in, and the
@@ -97,7 +102,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       if (text.trim() !== '' || files.length > 0) items.push({ _tag: 'User', key: message.id, author, text, steer: input.steers[message.id], files })
       continue
     }
-    const author = nameOf(message.author.id)
+    const author = nameOf(message.author.id, input.names)
     message.parts.forEach((part, index) => {
       const key = `${message.id}:${index}`
       if (part._tag === 'Text' && part.text.trim() !== '') items.push({ _tag: 'Prose', key, author, text: part.text, live: false })
