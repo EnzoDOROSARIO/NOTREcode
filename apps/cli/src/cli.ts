@@ -2156,8 +2156,11 @@ const makeCli = (generated: Generated) => {
   )
 }
 
-/** `make`: the tree for one set of generated commands; `handWritten`: the tree alone (tests, the table invariants). */
-export const cliTree = { make: makeCli, handWritten: makeCli(generatedCommands.none) }
+/**
+ * `make`: the tree for one set of generated commands; `handWritten`: the tree alone (tests, the table invariants), built
+ * on call so importing this module builds no tree.
+ */
+export const cliTree = { make: makeCli, handWritten: () => makeCli(generatedCommands.none) }
 
 const usageCodeOf = (tag: string): ErrorCode | undefined => {
   switch (tag) {

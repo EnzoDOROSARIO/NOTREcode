@@ -24,8 +24,9 @@ const registeredIds = Effect.scoped(
 
 /** Every command path in the parsed tree (`threads list`, …), groups included, root excluded. */
 const treePaths = (): ReadonlyArray<{ readonly path: string; readonly leaf: boolean }> => {
+  const tree = cliTree.handWritten()
   const walk = (path: ReadonlyArray<string>): ReadonlyArray<{ readonly path: string; readonly leaf: boolean }> => {
-    const spec = Option.getOrUndefined(CommandSpec.resolve(cliTree.handWritten, ['mao', ...path]))
+    const spec = Option.getOrUndefined(CommandSpec.resolve(tree, ['mao', ...path]))
     if (spec === undefined) return []
     const here = path.length === 0 ? [] : [{ path: path.join(' '), leaf: spec.subcommands.length === 0 }]
     return [...here, ...spec.subcommands.flatMap(sub => walk([...path, sub.name]))]

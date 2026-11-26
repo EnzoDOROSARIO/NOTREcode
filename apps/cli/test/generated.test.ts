@@ -1,12 +1,13 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { CommandSpec } from 'effect/cli'
-import { Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, Stdio } from 'effect'
 import { commandTable } from '../src/command-table.ts'
 import { cliTree } from '../src/cli.ts'
-import { needsCurrent } from '../src/exposed/load.ts'
+import { generatedFor, needsCurrent } from '../src/exposed/load.ts'
 import type { ExposedOperation } from '../src/exposed/manifest.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
+import { bufferedOutput } from '../src/output.ts'
 import { generatedInput } from '../src/exposed/call.ts'
 import { fieldsOf } from '@maocode/mcp/schema-fields'
 import { type CliResult, recordOutput, runCliIn, runMainIn } from './harness.ts'
@@ -281,6 +282,31 @@ describe('planning commands from exposure', () => {
     assert.isFalse(needsCurrent(['fix the failing test']))
     assert.isFalse(needsCurrent([]))
   })
+
+  it.effect('a hand-written command reads no manifest', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = yield* fs.makeTempDirectoryScoped()
+      const project = path.join(home, 'project')
+      // Output: a generated argv may boot the runtime to refresh the manifest; these two never do.
+      const env = Layer.merge(
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home, MAOCODE_HOME: home, MAOCODE_PROJECT: project } })),
+        (yield* bufferedOutput).layer,
+      )
+      // The file `exposedManifest` locates for this project (FNV-1a of the project path).
+      const hash = [...project].reduce((acc, char) => Math.imul(acc ^ (char.codePointAt(0) ?? 0), 0x01000193) >>> 0, 0x811c9dc5)
+      const directory = path.join(home, 'cache', 'cli-commands')
+      yield* fs.makeDirectory(directory, { recursive: true })
+      const manifest = { format: 5, key: 'x', generation: 'g', operations: [exposed('notes.add', { type: 'object', properties: {} })] }
+      yield* fs.writeFileString(path.join(directory, `${hash.toString(16).padStart(8, '0')}.json`), JSON.stringify(manifest))
+      const handWritten = yield* generatedFor.args(['threads', 'show', 'x']).pipe(Effect.provide(env))
+      assert.strictEqual(handWritten.commands.length, 0)
+      // Completing an argument still reads the cached list as is (`idLists`); a generated path would boot to refresh it.
+      const completing = yield* generatedFor.args(['__complete', '--', 'threads', 'show', '']).pipe(Effect.provide(env))
+      assert.strictEqual(completing.commands.length, 1)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 
   it('the exposure names the command: path, unlisted aliases, renamed flags with aliases, ordered and variadic arguments', () => {
     const named = exposed(

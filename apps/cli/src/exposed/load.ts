@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 import { commandGroups, commandTable } from '../command-table.ts'
-import type { Generated } from './commands.ts'
+import { type Generated, generatedCommands } from './commands.ts'
 import { exposedManifest } from './manifest.ts'
 import { exposedPlan } from './plan.ts'
 
@@ -26,8 +26,8 @@ const unknownPath = ([first, second]: ReadonlyArray<string>) => {
 /**
  * Whether this invocation needs the generated table to be current: help lists it, completing a command name lists it,
  * and a path the hand-written tree does not know may be a generated command. A hand-written command (or completing its
- * arguments), `-p` and a prompt use the cached manifest as is (it only adds commands they never reach), so they never
- * pay for a boot.
+ * arguments), `-p` and a prompt never reach a generated command, so they never pay for a boot (and, except completion,
+ * never read the manifest).
  */
 export const needsCurrent = (args: ReadonlyArray<string>) => {
   if (args[0] === '__complete') {
@@ -55,5 +55,12 @@ const load = (current: boolean) =>
     return { commands: exposedPlan.commands({ operations }) } satisfies Generated
   })
 
-/** For one argv (`runCli`); `current` for a caller that lists every command (`mao guide commands`, the REPL's `/help`). */
-export const generatedFor = { args: (args: ReadonlyArray<string>) => load(needsCurrent(args)), current: load(true) }
+/**
+ * For one argv (`runCli`); `current` for a caller that lists every command (`mao guide commands`, the REPL's `/help`).
+ * An argv that needs no current table never reaches a generated command (`needsCurrent`), so it reads no manifest at all;
+ * only completing an argument does, for the id lists of generated commands.
+ */
+export const generatedFor = {
+  args: (args: ReadonlyArray<string>) => (needsCurrent(args) ? load(true) : args[0] === '__complete' ? load(false) : Effect.succeed(generatedCommands.none)),
+  current: load(true),
+}
