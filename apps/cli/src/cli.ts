@@ -2402,6 +2402,14 @@ const typedCommandWords = (args: ReadonlyArray<string>): ReadonlyArray<string> |
   return end === -1 ? rest : rest.slice(0, end)
 }
 
+/** The argv when it is its command path alone: no argument and no flag (`mao chat`, `mao context`). */
+const bareCommand = (args: ReadonlyArray<string>): ReadonlyArray<string> | undefined => {
+  const words = typedCommandWords(args)
+  if (words === undefined || words.length === 0) return undefined
+  const start = args.findIndex(arg => !leadingSettings.has(arg))
+  return start !== -1 && args.length - start === words.length ? words : undefined
+}
+
 /** Every hand-written command path and group, so an unknown word can be compared to them before any runtime boots. */
 const handWrittenPaths: ReadonlyArray<ReadonlyArray<string>> = [
   ['op'], // `ops` alias (`Command.withAlias`)
@@ -2458,13 +2466,30 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     }
     const out = yield* Output
     const formatter = CliOutput.defaultFormatter({ colors: settings.color })
+    // A bare command whose required argument is missing prints its help first (golden rule 11): the reader sees what to
+    // pass, then the usage failure. `--help` on the same tree is the one renderer for that help.
+    const printHelp = (path: ReadonlyArray<string>) => Command.runWith(command, { version })([...path, '--help']).pipe(Effect.ignore)
     return yield* Command.runWith(command, { version })(args).pipe(
-      Effect.catchIf(CliError.isCliError, error =>
-        error._tag === 'ShowHelp' && error.errors.length === 0
-          ? Effect.void
-          : error._tag === 'ShowHelp'
-            ? Effect.flatMap(fromParseError(error), Effect.fail)
-            : Effect.fail(cliErrors.failure(error.message, 'Run `mao --help`.', 'invalid_value')),
+      Effect.catchIf(CliError.isCliError, error => {
+        if (error._tag !== 'ShowHelp') return Effect.fail(cliErrors.failure(error.message, 'Run `mao --help`.', 'invalid_value'))
+        if (error.errors.length === 0) return Effect.void
+        const path = error.commandPath.slice(1)
+        const bare = bareCommand(args)
+        const missingOnly = error.errors.every(each => each._tag === 'MissingArgument' || each._tag === 'MissingOption')
+        const help = missingOnly && bare !== undefined && bare.join(' ') === path.join(' ') ? printHelp(bare) : Effect.void
+        return Effect.flatMap(help, () => Effect.flatMap(fromParseError(error), Effect.fail))
+      }),
+      // Generated handlers report missing input themselves (`mao context needs <thread-id>`): same help, same exit code.
+      Effect.catchIf(
+        (error): error is CliFailure => error._tag === 'CliFailure' && error.code === 'missing_required',
+        error => {
+          const bare = bareCommand(args)
+          if (bare === undefined) return Effect.fail(error)
+          const usage = `mao ${bare.join(' ')}`
+          // A group with a `list` verb runs it when called bare, so `mao handoff` reports `mao handoff list needs …`.
+          const missingArgument = error.message.startsWith(`${usage} needs `) || error.message.startsWith(`${usage} list needs `)
+          return missingArgument ? Effect.ignore(printHelp(bare)).pipe(Effect.andThen(Effect.fail(error))) : Effect.fail(error)
+        },
       ),
       Effect.provide(Layer.mergeAll(presenterFor(out), CliOutput.layer(formatter), CliConfig.layer({ builtIns: [GlobalFlag.Help, GlobalFlag.Version] }))),
       Effect.provideService(CliOutput.Formatter, formatter),
