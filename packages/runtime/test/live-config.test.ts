@@ -206,6 +206,9 @@ describe('live configuration', () => {
   it('every runtime setting declares how it applies; restart-only ones say why', () => {
     const restart = Object.entries(runtimeSettings).filter(([, setting]) => setting.apply === 'restart')
     assert.deepStrictEqual(restart.map(([key]) => key).sort(), [
+      'cli.sharedServerIdleMinutes',
+      'cli.sharedServerMaxProjects',
+      'cli.sharedServerProjectIdleMinutes',
       'dataDir',
       'participant',
       'planCacheCapacity',

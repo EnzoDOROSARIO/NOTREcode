@@ -530,6 +530,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk

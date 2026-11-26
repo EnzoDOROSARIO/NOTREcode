@@ -46,6 +46,20 @@ export const runtimeSettings: Readonly<Record<string, RuntimeSetting>> = {
   'approvals.mode': { apply: 'live', thread: true },
   // Read by bare `mao` each time it starts.
   'cli.defaultInterface': live,
+  // Read by the thin entry points each time they start: `off` stays in-process, `attach` joins, `auto` starts on demand.
+  'cli.sharedServer': live,
+  'cli.sharedServerIdleMinutes': {
+    apply: 'restart',
+    restart: { reason: 'the shared server read it when it started', hint: 'Run `mao server restart`.' },
+  },
+  'cli.sharedServerProjectIdleMinutes': {
+    apply: 'restart',
+    restart: { reason: 'the shared server read it when it started', hint: 'Run `mao server restart`.' },
+  },
+  'cli.sharedServerMaxProjects': {
+    apply: 'restart',
+    restart: { reason: 'the shared server read it when it started', hint: 'Run `mao server restart`.' },
+  },
   // Read by `mao tui` each time it starts.
   'tui.mouse': live,
   // Read by `mao assist` each time it mints a line, so a mirror applies on the next run.

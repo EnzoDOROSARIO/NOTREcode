@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./approvals": "./src/approvals.ts",
+    "./cli-settings": "./src/cli-settings.ts",
     "./config-resolve": "./src/config-resolve.ts",
     "./secrets": "./src/secrets.ts",
     "./settings": "./src/settings.ts"

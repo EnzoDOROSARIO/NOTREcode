@@ -2,8 +2,9 @@
 // the default install artifact (`dist/mao-bun-bytecode`, installed as `mao`). `--plain-binary` also builds `dist/mao-bun`.
 // `--targets <a,b>` builds the GitHub Release set instead: `dist/mao-<os>-<arch>` per target plus `dist/SHA256SUMS`.
 import { NodeRuntime, NodeServices } from '@effect/platform-node'
-import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
+import { Console, Clock, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
+import { SecureRandom } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
 import { bundleExternals } from './build-externals.ts'
@@ -13,6 +14,8 @@ const releaseTargets = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'
 type ReleaseTarget = (typeof releaseTargets)[number]
 
 class BuildFailed extends Schema.TaggedError<BuildFailed>()('BuildFailed', { message: Schema.String, hint: Schema.String }) {}
+
+const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
 
 /** `--targets darwin-arm64,linux-x64`: comma-separated; an unknown name fails instead of silently shipping fewer assets. */
 const parseTargets = (raw: string | undefined) =>
@@ -54,6 +57,11 @@ const buildCli = Effect.fn('cli build')(function* () {
     })
   const entry = path.join(root, 'src/main.ts')
 
+  // The shared server names its slot by build: `<builtAtMs base36>-<8 hex>`, injected here so a terminal and the server
+  // it spawned compare numbers instead of guessing (plans/03 §2.2). Bun compiles this bundle, so the id is already in it.
+  const builtAt = yield* Clock.currentTimeMillis
+  const buildId = `${builtAt.toString(36)}-${hex(SecureRandom.randomBytesUnsafe(4))}`
+
   yield* fs.remove(dist, { recursive: true, force: true })
   yield* fs.makeDirectory(dist, { recursive: true })
 
@@ -62,6 +70,7 @@ const buildCli = Effect.fn('cli build')(function* () {
     build({
       input: entry,
       platform: 'node',
+      transform: { define: { 'globalThis.MAO_BUILD_ID': JSON.stringify(buildId) } },
       // `bun:sqlite` has no ESM specifier for a Node bundle, and the iroh addon cannot be bundled at all.
       external: [...bundleExternals],
       logLevel: 'warn',
@@ -70,7 +79,7 @@ const buildCli = Effect.fn('cli build')(function* () {
   )
 
   const bundle = yield* fs.stat(path.join(dist, 'mao.mjs'))
-  yield* Console.log(`dist/mao.mjs\t${(Number(bundle.size) / 1024).toFixed(0)} KiB`)
+  yield* Console.log(`dist/mao.mjs\t${(Number(bundle.size) / 1024).toFixed(0)} KiB\tbuild ${buildId}`)
   if (!binaries) return
 
   // `--compile-executable-path` is not used: Bun downloads the target's own runtime (one ~80 MiB fetch per new target), so

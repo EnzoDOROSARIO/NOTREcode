@@ -7,6 +7,7 @@ import { EventBusSettings } from '@maocode/events-bus/settings'
 import { RedactionSettings } from '@maocode/federation/redaction'
 import { localParticipant, type Participant } from '@maocode/kernel'
 import { ApprovalMode, approvalModes, ApprovalModes } from '@maocode/runtime-contracts/approvals'
+import { CliFileSettings } from '@maocode/runtime-contracts/cli-settings'
 import { Config, Context, Effect, Option, Path, Schema } from 'effect'
 import { type ConfigStoreShape, ConfigStores, type ConfigTarget, type JsonObject } from './config-store.ts'
 import { type ResolvedProfile, UserProfiles } from './user-profiles.ts'
@@ -207,8 +208,8 @@ export const InstallationConfigFile = Schema.Struct({
   profile: Schema.optionalKey(
     Schema.Struct({ default: Schema.optionalKey(ProfileName), projects: Schema.optionalKey(Schema.Record(Schema.String, ProfileName)) }),
   ),
-  /** The `mao` CLI: what bare `mao` opens on a terminal (`repl`, the default, or the full-screen `tui`). */
-  cli: Schema.optionalKey(Schema.Struct({ defaultInterface: Schema.optionalKey(Schema.Literals(['repl', 'tui'])) })),
+  /** The `mao` CLI: what bare `mao` opens on a terminal, and whether it attaches to the shared server. */
+  cli: Schema.optionalKey(CliFileSettings),
   /** `mao tui`: `mouse` turns SGR mouse reporting on (the default) or off; `--mouse` / `--no-mouse` override it. */
   tui: Schema.optionalKey(Schema.Struct({ mouse: Schema.optionalKey(Schema.Boolean) })),
   /** `mao assist`: `releaseBaseUrl` is where the printed one-liner downloads `mao` and where this command reads SHA256SUMS; `--release-url` wins. */

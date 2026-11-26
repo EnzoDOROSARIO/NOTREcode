@@ -48,6 +48,7 @@
     "@maocode/reviews": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/runtime": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/sdk": "workspace:*",
     "@maocode/sessions": "workspace:*",
     "@maocode/skills": "workspace:*",
