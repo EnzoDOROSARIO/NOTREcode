@@ -204,27 +204,28 @@ export const makeFollower = (options: {
   readonly store: DraftStore
 }): Effect.Effect<Follower, DraftNotFound | DraftStorageFailure> =>
   Effect.gen(function* () {
+    const crdt = yield* DraftDocuments.load()
     const initial = yield* options.store.get(options.id)
-    const state = DraftDocuments.state(initial.doc)
-    const opened: DraftEvent = { _tag: 'Snapshot', draft: initial.summary, text: DraftDocuments.text(initial.doc), state, seq: initial.summary.seq }
+    const state = crdt.state(initial.doc)
+    const opened: DraftEvent = { _tag: 'Snapshot', draft: initial.summary, text: crdt.text(initial.doc), state, seq: initial.summary.seq }
     let cursor = Math.max(options.after ?? 0, initial.summary.seq)
-    let local = DraftDocuments.empty()
-    const restored = DraftDocuments.apply(local, state)
+    let local = crdt.empty()
+    const restored = crdt.apply(local, state)
     if (Result.isFailure(restored)) return yield* Effect.fail(corrupt('snapshot'))
     let title = initial.summary.title
     let ended = false
     const replace = (current: { readonly summary: DraftSummary; readonly doc: Doc }) => {
       local.destroy()
-      local = DraftDocuments.empty()
-      const currentState = DraftDocuments.state(current.doc)
-      const applied = DraftDocuments.apply(local, currentState)
+      local = crdt.empty()
+      const currentState = crdt.state(current.doc)
+      const applied = crdt.apply(local, currentState)
       if (Result.isFailure(applied)) return undefined
       title = current.summary.title
       cursor = Math.max(cursor, current.summary.seq)
       return {
         _tag: 'Snapshot',
         draft: current.summary,
-        text: DraftDocuments.text(current.doc),
+        text: crdt.text(current.doc),
         state: currentState,
         seq: current.summary.seq,
       } satisfies DraftEvent
@@ -250,10 +251,10 @@ export const makeFollower = (options: {
           // The deltas only merge in log order, and one bad row fails the feed.
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- log order is the contract here
           for (const row of rows) {
-            const applied = DraftDocuments.apply(local, row.update_base64)
+            const applied = crdt.apply(local, row.update_base64)
             if (Result.isFailure(applied)) return yield* Effect.fail(corrupt('update'))
-            title = DraftDocuments.title(local, title)
-            events.push({ _tag: 'Updated', draftId: options.id, title, update: row.update_base64, text: DraftDocuments.text(local), seq: row.seq })
+            title = crdt.title(local, title)
+            events.push({ _tag: 'Updated', draftId: options.id, title, update: row.update_base64, text: crdt.text(local), seq: row.seq })
             cursor = row.seq
           }
           rows = yield* options.store.updatesAfter({ id: options.id, cursor, limit: readBatch })
@@ -369,12 +370,11 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
           name: 'sqlite',
           strength: 'default',
           run: input =>
-            Effect.map(store.get(input.draftId), ({ summary, doc }) => ({
-              draft: summary,
-              text: DraftDocuments.text(doc),
-              state: DraftDocuments.state(doc),
-              seq: summary.seq,
-            })),
+            Effect.gen(function* () {
+              const crdt = yield* DraftDocuments.load()
+              const { summary, doc } = yield* store.get(input.draftId)
+              return { draft: summary, text: crdt.text(doc), state: crdt.state(doc), seq: summary.seq }
+            }),
         }),
         contribute(draftsOpen).impl({
           name: 'sqlite',

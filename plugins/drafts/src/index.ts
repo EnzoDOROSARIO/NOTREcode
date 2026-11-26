@@ -24,5 +24,6 @@ export {
   operations,
 } from './contracts.ts'
 export { defaultMaxCachedDocuments, defaultMaxDrafts, defaultsOf, DraftsOptions } from './settings.ts'
+export { DraftDocuments } from './document.ts'
 export { draftsPlugin, draftsTopic, draftsTopicName, type Follower, makeDraftsPlugin, makeFollower } from './plugin.ts'
 export { type DraftBounds, type DraftStore, makeStore } from './store.ts'

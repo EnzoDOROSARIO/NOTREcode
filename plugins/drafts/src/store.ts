@@ -3,7 +3,7 @@ import { Effect, Result, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Doc } from 'yjs'
 import { composerDraftTitle, DraftInputInvalid, DraftLimitReached, DraftNotFound, DraftStorageFailure, type DraftSummary, DraftTooLarge } from './contracts.ts'
-import { DraftDocuments } from './document.ts'
+import { type DraftCrdt, DraftDocuments } from './document.ts'
 
 /**
  * Drafts in SQLite, following `@maocode/storage-sqlite`: one migration set owned by this plugin, WAL and a busy timeout
@@ -185,14 +185,14 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
    * The document at `row.seq`: the snapshot plus every log row after it. The cache only answers when it is exactly at the
    * position and compaction watermark the row names, so another process's write is never papered over.
    */
-  const documentAt = (row: DraftRow): Effect.Effect<Doc, DraftStorageFailure> =>
+  const documentAt = (row: DraftRow, crdt: DraftCrdt): Effect.Effect<Doc, DraftStorageFailure> =>
     Effect.gen(function* () {
       const cached = cache.get(row.id)
       if (cached !== undefined && cached.seq === row.seq && cached.compactedThrough === row.compacted_through) return cached.doc
       const snapshot = yield* readSnapshot(row.id)
-      const doc = DraftDocuments.empty()
+      const doc = crdt.empty()
       if (snapshot !== undefined) {
-        const restored = DraftDocuments.apply(doc, snapshot.state)
+        const restored = crdt.apply(doc, snapshot.state)
         if (Result.isFailure(restored)) {
           doc.destroy()
           return yield* Effect.fail(storageCorrupt())
@@ -200,7 +200,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       }
       const updates = yield* readUpdates(row.id, snapshot?.seq ?? 0, row.seq)
       for (const entry of updates) {
-        const applied = DraftDocuments.apply(doc, entry.update_base64)
+        const applied = crdt.apply(doc, entry.update_base64)
         if (Result.isFailure(applied)) {
           doc.destroy()
           return yield* Effect.fail(storageCorrupt())
@@ -214,8 +214,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         ON CONFLICT (draft_id) DO UPDATE SET seq = excluded.seq, state = excluded.state`.pipe(Effect.mapError(storageFailure))
 
   /** The draft and its document; the document may be the cached one, so callers only read from it. */
-  const documentFor = (row: DraftRow): Effect.Effect<{ readonly summary: DraftSummary; readonly doc: Doc }, DraftStorageFailure> =>
-    Effect.map(documentAt(row), doc => ({ doc, summary: toSummary(row) }))
+  const documentFor = (row: DraftRow, crdt: DraftCrdt): Effect.Effect<{ readonly summary: DraftSummary; readonly doc: Doc }, DraftStorageFailure> =>
+    Effect.map(documentAt(row, crdt), doc => ({ doc, summary: toSummary(row) }))
 
   const forget = (id: string) => {
     const cached = cache.get(id)
@@ -230,7 +230,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       Effect.gen(function* () {
         const row = yield* readRow(id)
         if (row === undefined) return yield* Effect.fail(notFound(id))
-        return yield* documentFor(row)
+        return yield* documentFor(row, yield* DraftDocuments.load())
       }),
 
     /** Most recently edited first; `search` matches the title or the id, case-insensitively. */
@@ -275,8 +275,9 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           )
         const title = input.title ?? DraftDocuments.titleFromText(text)
         const id = crypto.randomUUID()
-        const doc = DraftDocuments.of({ text, title })
-        const state = DraftDocuments.state(doc)
+        const crdt = yield* DraftDocuments.load()
+        const doc = crdt.of({ text, title })
+        const state = crdt.state(doc)
         doc.destroy()
         return yield* Effect.gen(function* () {
           const counts = yield* sql`SELECT COUNT(*) AS count FROM draft_documents`.pipe(Effect.flatMap(decodeCounts), Effect.mapError(storageFailure))
@@ -321,6 +322,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly at: number
     }): Effect.Effect<{ readonly summary: DraftSummary; readonly text: string; readonly state: string; readonly created: boolean }, DraftStorageFailure> =>
       Effect.gen(function* () {
+        const crdt = yield* DraftDocuments.load()
         return yield* Effect.gen(function* () {
           const id = crypto.randomUUID()
           const inserted =
@@ -342,14 +344,14 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
               }),
             )
           if (inserted.length > 0) {
-            const doc = DraftDocuments.of({ text: '', title: composerDraftTitle })
-            const state = DraftDocuments.state(doc)
+            const doc = crdt.of({ text: '', title: composerDraftTitle })
+            const state = crdt.state(doc)
             doc.destroy()
             yield* writeSnapshot(row.id, 0, state)
             return { summary: toSummary(row), text: '', state, created: true }
           }
-          const current = yield* documentFor(row)
-          return { summary: current.summary, text: DraftDocuments.text(current.doc), state: DraftDocuments.state(current.doc), created: false }
+          const current = yield* documentFor(row, crdt)
+          return { summary: current.summary, text: crdt.text(current.doc), state: crdt.state(current.doc), created: false }
         }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage))
       }),
 
@@ -375,6 +377,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
               hint: 'send one `doc.on("update")` delta per call; a whole document goes through drafts.create',
             }),
           )
+        const crdt = yield* DraftDocuments.load()
         return yield* Effect.gen(function* () {
           const heads = yield* sql`UPDATE draft_documents SET seq = seq + 1, updated_at = ${input.at} WHERE id = ${input.id}
             RETURNING seq, compacted_through`.pipe(Effect.flatMap(decodeHeads), Effect.mapError(storageFailure))
@@ -382,14 +385,14 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           if (next === undefined) return yield* Effect.fail(notFound(input.id))
           const row = yield* readRow(input.id)
           if (row === undefined) return yield* Effect.fail(notFound(input.id))
-          const doc = yield* documentAt({ ...row, seq: next.seq - 1 })
-          const applied = DraftDocuments.apply(doc, input.update)
+          const doc = yield* documentAt({ ...row, seq: next.seq - 1 }, crdt)
+          const applied = crdt.apply(doc, input.update)
           if (Result.isFailure(applied)) {
             // The rejected bytes may be half-applied to the cached document: rebuild it from the store next time.
             forget(input.id)
             return yield* Effect.fail(applied.failure)
           }
-          const text = DraftDocuments.text(doc)
+          const text = crdt.text(doc)
           if (text.length > bounds.maxCharacters) {
             forget(input.id)
             return yield* Effect.fail(
@@ -400,7 +403,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
               }),
             )
           }
-          const title = DraftDocuments.title(doc, row.title)
+          const title = crdt.title(doc, row.title)
           yield* sql`INSERT INTO draft_updates (draft_id, seq, update_bytes, at) VALUES (${input.id}, ${next.seq}, ${input.update}, ${input.at})`.pipe(
             Effect.mapError(storageFailure),
           )
@@ -408,7 +411,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           let compactedThrough = next.compacted_through
           let compacted = 0
           if (next.seq - next.compacted_through > bounds.maxLogUpdates) {
-            yield* writeSnapshot(input.id, next.seq, DraftDocuments.state(doc))
+            yield* writeSnapshot(input.id, next.seq, crdt.state(doc))
             const removed = yield* sql`DELETE FROM draft_updates WHERE draft_id = ${input.id} AND seq <= ${next.seq} RETURNING seq`.pipe(
               Effect.flatMap(decodeRemoved),
               Effect.mapError(storageFailure),
@@ -444,12 +447,13 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       DraftNotFound | DraftStorageFailure
     > =>
       Effect.gen(function* () {
+        const crdt = yield* DraftDocuments.load()
         return yield* Effect.gen(function* () {
           const row = yield* readRow(input.id)
           if (row === undefined) return yield* Effect.fail(notFound(input.id))
-          const { doc } = yield* documentFor(row)
-          const state = DraftDocuments.state(doc)
-          const text = DraftDocuments.text(doc)
+          const { doc } = yield* documentFor(row, crdt)
+          const state = crdt.state(doc)
+          const text = crdt.text(doc)
           yield* writeSnapshot(input.id, row.seq, state)
           const removed = yield* sql`DELETE FROM draft_updates WHERE draft_id = ${input.id} AND seq <= ${row.seq} RETURNING seq`.pipe(
             Effect.flatMap(decodeRemoved),
