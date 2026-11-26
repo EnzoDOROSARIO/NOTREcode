@@ -163,6 +163,29 @@ describe('built-in plugins', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  it.live('a narrowed boot loads only the named enabled built-ins and what they require, never one the config turned off', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      // The CLI's one-shot query boot names the built-ins an operation's plan needs (plans/03 "Performance budgets").
+      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-runtime': { enabled: true }, inbox: { enabled: false } } } })
+      yield* session({
+        home: dirs.home,
+        profile: {
+          project: dirs.project,
+          pluginLoad: 'off',
+          builtins: [...builtinPlugins, loopEntry, runtimeEntry],
+          onlyBuiltins: ['threads', 'fixture-runtime', 'inbox', 'budgets'],
+        },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          assert.deepStrictEqual((yield* kernel.invoke(runtimeInfo, {})).plugins.builtin, ['threads', 'fixture-loop', 'fixture-runtime'])
+          assert.strictEqual(yield* kernel.invoke(needsLoop, {}), 'ran')
+          assert.isFalse(yield* isPresent('runs.list'), 'an enabled built-in left out of the set does not boot')
+        }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.live('installation config turns the inbox off, or turns desktop notifications on', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

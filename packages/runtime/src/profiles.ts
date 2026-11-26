@@ -189,6 +189,11 @@ export interface ProfileOptions {
   readonly builtins?: ReadonlyArray<BuiltinPlugin>
   /** Plugins an entry point adds to the base set (an app's run kinds, a test's fixtures). They never hot-reload. */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
+  /**
+   * Boot only these of the enabled built-ins (and what they require): the CLI's one-shot query names the entries its
+   * operation's plan needs. Omitted: every enabled built-in.
+   */
+  readonly onlyBuiltins?: ReadonlyArray<string>
   /** Overrides `plugins.load`: a one-shot CLI command passes `off`, so the plugin host is never imported. */
   readonly pluginLoad?: PluginLoad
   /** Overrides `server.host` / `server.port` for this process (the server profile and `mao serve --port` use it). */
@@ -324,7 +329,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       })
       const config = withOverrides(loaded, activeSources)
       const catalog = options.builtins ?? builtinPlugins
-      const builtins = yield* resolveBuiltins({ builtins: catalog, config })
+      const only = options.onlyBuiltins === undefined ? {} : { only: options.onlyBuiltins }
+      const builtins = yield* resolveBuiltins({ builtins: catalog, config, ...only })
       const hostedRef = yield* Ref.make(yield* loadHostedExtras({ profile, config }))
       const federationMount = yield* makeFederationMount
       const webAppMount = yield* makeWebAppMount
@@ -614,7 +620,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               ...LiveConfigRules.changedRuntimeKeys(previous.file, read.fresh.config),
               ...LiveConfigRules.changedBuiltins(previous.file, read.fresh.config).map(id => `plugins.builtin.${id}`),
             ]
-            const resolved = yield* resolveBuiltins({ builtins: catalog, config: next }).pipe(Effect.mapError(applyFailed))
+            const resolved = yield* resolveBuiltins({ builtins: catalog, config: next, ...only }).pipe(Effect.mapError(applyFailed))
             const previousHosted = yield* Ref.get(hostedRef)
             const hostedChanged = !sameJson(previous.config.fleet, next.fleet) || !sameJson(previous.config.federation, next.federation)
             const hosted = hostedChanged ? yield* loadHostedExtras({ profile, config: next }) : previousHosted

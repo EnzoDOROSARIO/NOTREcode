@@ -609,7 +609,15 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
  * The enabled built-ins' plugins, in list order. Unknown ids and invalid plugin configs fail with a recovery hint; an id
  * only the user profile names is skipped, since one profile serves entry points that ship different built-ins.
  */
-export const resolveBuiltins = (options: { readonly builtins: ReadonlyArray<BuiltinPlugin>; readonly config: MaocodeConfig }) =>
+export const resolveBuiltins = (options: {
+  readonly builtins: ReadonlyArray<BuiltinPlugin>
+  readonly config: MaocodeConfig
+  /**
+   * Keep only these of the enabled entries, plus what they require: the CLI's one-shot query boot. An id the config
+   * leaves off stays off; the catalog itself is unchanged, so config validation and the settings registry see every entry.
+   */
+  readonly only?: ReadonlyArray<string>
+}) =>
   Effect.gen(function* () {
     const known = new Set(options.builtins.map(entry => entry.id))
     const fromProfile = new Set(options.config.profile?.builtinIds ?? [])
@@ -624,20 +632,25 @@ export const resolveBuiltins = (options: { readonly builtins: ReadonlyArray<Buil
     // so a runtime that contributes to `agent.run` never loads without the loop that defines it (the generation would be
     // rejected for everyone who boots this set). A required id this entry point does not ship stays a reported gap
     // (`plugins.list` missing), never a silent half-load.
-    const configured = options.builtins.filter(entry => isBuiltinEnabled(entry, options.config))
     const byId = new Map(options.builtins.map(entry => [entry.id, entry]))
-    const enabledIds = new Set(configured.map(entry => entry.id))
-    const pending = [...enabledIds]
-    while (pending.length > 0) {
-      const entry = byId.get(pending.pop() ?? '')
-      if (entry === undefined) continue
-      for (const required of requiredPlugins(entry.manifest ?? {})) {
-        if (!byId.has(required.id) || enabledIds.has(required.id)) continue
-        enabledIds.add(required.id)
-        pending.push(required.id)
+    const withRequirements = (ids: Iterable<string>) => {
+      const closed = new Set(ids)
+      const pending = [...closed]
+      while (pending.length > 0) {
+        const entry = byId.get(pending.pop() ?? '')
+        if (entry === undefined) continue
+        for (const required of requiredPlugins(entry.manifest ?? {})) {
+          if (!byId.has(required.id) || closed.has(required.id)) continue
+          closed.add(required.id)
+          pending.push(required.id)
+        }
       }
+      return closed
     }
-    const enabled = options.builtins.filter(entry => enabledIds.has(entry.id))
+    const enabledIds = withRequirements(options.builtins.filter(entry => isBuiltinEnabled(entry, options.config)).map(entry => entry.id))
+    const only = options.only
+    const kept = only === undefined ? enabledIds : withRequirements([...enabledIds].filter(id => only.includes(id)))
+    const enabled = options.builtins.filter(entry => kept.has(entry.id))
     const resolved = yield* Effect.forEach(enabled, entry =>
       entry.resolve(options.config.plugins.builtin[entry.id]?.config ?? {}).pipe(
         Effect.map(plugins => ({ id: entry.id, plugins })),
