@@ -38,7 +38,17 @@ const uiReads = ['installation.info'] as const
  * where it is used, and the leftovers preview names stale workspace roots and the changes they hold. All stay on an
  * `@admin` token. Following a process log (`processes.follow`, `mao processes logs -f`) reads the same output.
  */
-const adminReads = ['processes.logs', 'processes.follow', 'plugins.permissions', 'secrets.list', 'leftovers.list', 'traces.list', 'traces.get'] as const
+const adminReads = [
+  'processes.logs',
+  'processes.follow',
+  'plugins.permissions',
+  'secrets.list',
+  // Every store, its state and the path it keeps values in: the same decision as the alias list.
+  'secrets.backends',
+  'leftovers.list',
+  'traces.list',
+  'traces.get',
+] as const
 
 /** `@admin` only: each one writes a file, a repository, a running process or a row another installation would read. */
 const adminWrites = [
@@ -58,6 +68,9 @@ const adminWrites = [
   // Confirming a device by its match code is the owner's decision to admit it: pairing, listing, confirming and
   // revoking are one family, and all of them are @admin (devices.self stays @default for the device itself).
   'devices.confirm',
+  // Storing a pasted key and deleting one: a client token never writes a credential, or removes the owner's.
+  'secrets.set',
+  'secrets.remove',
 ] as const
 
 /** Every command that reaches another installation through `--url`, so its help must accept it. */
@@ -231,8 +244,9 @@ describe('remote coverage', () => {
         const logs = yield* post('processes.logs')
         assert.strictEqual(logs.status, 403, `processes.logs on a @default token: ${JSON.stringify(logs.body)}`)
         assert.include(JSON.stringify(logs.body), 'server.expose', 'the refusal says how to allow it')
-        // Secret names and where they are used, stale workspace paths and the changes they hold: @admin reads too.
-        for (const operation of ['secrets.list', 'leftovers.list']) {
+        // Secret names, the stores and their paths, stale workspace paths and the changes they hold: @admin reads too.
+        // A @default token is refused the credential writes for the same reason: they are not on its exposure list.
+        for (const operation of ['secrets.list', 'secrets.backends', 'secrets.set', 'secrets.remove', 'leftovers.list']) {
           const refused = yield* post(operation)
           assert.strictEqual(refused.status, 403, `${operation} on a @default token: ${JSON.stringify(refused.body)}`)
           assert.include(JSON.stringify(refused.body), 'server.expose', 'the refusal says how to allow it')

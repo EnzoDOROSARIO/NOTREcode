@@ -305,8 +305,14 @@ export const adminOperations: ReadonlyArray<string> = [
   // It stops processes and deletes workspace folders: only an admin token may run it.
   'leftovers.remove',
   // Reads that name what a client token must not learn: every secret alias, the variable behind it and where it is
-  // used (secrets.list), and stale workspace roots with the changes they hold (leftovers.list).
+  // used (secrets.list), and stale workspace roots with the changes they hold (leftovers.list). Storing a pasted key,
+  // deleting one and the backends report (every store, its state and where it keeps values, so the paths) are the same
+  // decision: @admin, never a client or UI token. `secrets.lookup` and `secrets.backend.*` stay in no group: they carry
+  // values to the runtime's own chain.
   'secrets.list',
+  'secrets.set',
+  'secrets.remove',
+  'secrets.backends',
   'leftovers.list',
   // Participant profiles: `setFor` edits another identity's name, color or avatar, and `list` names every participant
   // this installation stores, including what peers announced (rule 11). `announce` is in no group: only the

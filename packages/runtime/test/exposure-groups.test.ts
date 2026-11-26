@@ -1,5 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
-import { adminOperations, clientOperations, exposureOf, uiOperations } from '../src/index.ts'
+import { adminOperations, clientOperations, exposureOf, guestExposure, toolsExposure, uiOperations } from '../src/index.ts'
+
+/**
+ * Whether a credential carrying these exposure groups reaches an operation, as the transport decides it: the expanded
+ * set holds it, else `ensureExposed` answers `OperationDenied` (`packages/transport/src/exposure.ts`).
+ */
+const mayCall = (groups: ReadonlyArray<string>, operation: string) => exposureOf(groups).includes(operation)
 
 /**
  * Pins the exposure group of the operations the UI reads (plans/ui-parity.md W0, lead decision): a group edit that
@@ -43,6 +49,26 @@ describe('exposure groups the web UI depends on', () => {
     for (const operation of ['workspaces.create', 'workspaces.integrate', 'workspaces.remove', 'checkpoints.rewind']) {
       assert.notInclude(ui, operation, `${operation} stays @admin`)
       assert.include(exposureOf(['@admin']), operation, `@admin serves ${operation}`)
+    }
+  })
+
+  /**
+   * Storing, deleting and listing the stores reveals where keys live on this machine, and `secrets.set` writes a
+   * credential: `@admin` only, for a client token, a full UI token and the tool channel alike. The internal seams
+   * (`secrets.lookup`, `secrets.backend.*`) carry values to the runtime's chain and are in no group at all, so no token
+   * can ask for one.
+   */
+  it('serves the secret stores to @admin only, and no group reaches the internal seams', () => {
+    for (const operation of ['secrets.backends', 'secrets.set', 'secrets.remove']) {
+      assert.include(adminOperations, operation, `@admin serves ${operation}`)
+      assert.isTrue(mayCall(['@admin'], operation), `an @admin token reaches ${operation}`)
+      for (const groups of [['@default'], ['@default', '@ui'], [toolsExposure], [guestExposure]])
+        assert.isFalse(mayCall(groups, operation), `${groups.join(' + ')} must be refused ${operation}`)
+    }
+    const everyGroup = ['@default', '@ui', '@admin', toolsExposure, guestExposure]
+    for (const internal of ['secrets.lookup', 'secrets.backend.get', 'secrets.backend.names', 'secrets.backend.set', 'secrets.backend.remove']) {
+      for (const groups of [['@default'], ['@default', '@ui'], ['@admin'], [guestExposure], everyGroup])
+        assert.isFalse(mayCall(groups, internal), `${internal} is internal: ${groups.join(' + ')} must be refused it`)
     }
   })
 
