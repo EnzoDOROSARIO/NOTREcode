@@ -23,7 +23,7 @@ this link is shown once: copy it now.
 $ mao share-links list --json
 [
   {
-    "id": "m6e5zphwVczdJ4iE6MDXcQ",
+    "id": "<share1>",
     "thread": "<id1>",
     "mode": "snapshot",
     "include": "text",
@@ -39,7 +39,7 @@ $ mao share-links list --json
     "lastViewedAt": null
   },
   {
-    "id": "znT7giRtlO1Cu7UQjQ2uXg",
+    "id": "<share2>",
     "thread": "<id1>",
     "mode": "live",
     "include": "text",

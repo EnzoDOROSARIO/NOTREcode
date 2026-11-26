@@ -38,8 +38,9 @@ $ mao runs storage --json
 
 Ids, paths and times change every run, so they become placeholders before the file is written:
 
-`<scratch>` (a scratch `MAOCODE_HOME` or project), `<repo>`, `<project>`, `<thread>`, `<run>`, `<time>` (an ISO
-timestamp), `<ms>` (an epoch-millisecond count or a measured age), `<port>`, `<home>`, `<root>`, `<hash>`.
+`<scratch>` (a scratch `MAOCODE_HOME` or project), `<repo>`, `<project>`, `<thread>`, `<run>`, `<entry>` (an
+integration queue entry), `<share>`, `<message>`, `<change>`, `<time>` (an ISO timestamp), `<ms>` (an epoch-millisecond
+count or a measured age), `<port>`, `<home>`, `<root>`, `<hash>`.
 
 Never a real account, token, cookie or secret value: a reference stays `secret:ALIAS`, and where the scenario needs a
 value to exist it is written `<not-a-real-key>`. Nothing here may leak a credential.

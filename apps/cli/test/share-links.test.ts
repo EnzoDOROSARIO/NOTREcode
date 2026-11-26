@@ -19,44 +19,58 @@ describe('mao share-links: read-only public links', () => {
         const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         /** A share token is real: recordings and failure messages never keep one. */
         const withoutToken = (text: string) => text.replaceAll(/msl_[A-Za-z0-9_-]{40,}/gu, 'msl_<token>')
+        /** Ids and paths change every run: each is masked the moment it is known, in the command line and in the output. */
+        const replacements: Array<readonly [string, string]> = []
+        const mask = (from: string, to: string) => {
+          if (from !== '') replacements.push([from, to])
+        }
+        const masked = (text: string) => replacements.reduce((current, [from, to]) => current.replaceAll(from, to), text.replaceAll(dirs.root, '<tmp>'))
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
             name,
-            command: `mao ${args.map(arg => (arg.includes(' ') || arg.startsWith('[') ? `'${arg}'` : arg)).join(' ')}`.replaceAll(dirs.root, '<tmp>'),
-            text: withoutToken(
-              `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,
+            command: masked(`mao ${args.map(arg => (arg.includes(' ') || arg.startsWith('[') ? `'${arg}'` : arg)).join(' ')}`),
+            text: masked(
+              withoutToken(
+                `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,
+              ).replace(/\b1[6-9]\d{11}\b/gu, '<ms>'),
             ),
-            replace: [[dirs.root, '<tmp>']],
+            replace: [],
           })
-        const step = (name: string, ...args: ReadonlyArray<string>) =>
+        const step = (name: string, args: ReadonlyArray<string>, beforeRecord: (result: CliResult) => void = () => {}) =>
           Effect.gen(function* () {
             const result = yield* mao(...args)
             assert.isTrue(result.success, `${args.join(' ')}\n${withoutToken(result.output)}${withoutToken(result.failure?.message ?? '')}`)
+            beforeRecord(result)
             yield* record(name, args, result)
             return result
           })
 
-        yield* step('share-links-enable', 'plugins', 'enable', 'share-links')
-        const thread = yield* step('share-links-thread', 'threads', 'new', 'Fix the login redirect')
-        const threadId = thread.stdout.trim().split('\n')[0] ?? ''
-        yield* step('share-links-message', 'threads', 'send', threadId, 'The redirect loops because the cookie path is wrong.')
+        yield* step('share-links-enable', ['plugins', 'enable', 'share-links'])
+        const threadIdOf = (result: CliResult) => result.stdout.trim().split('\n')[0] ?? ''
+        const thread = yield* step('share-links-thread', ['threads', 'new', 'Fix the login redirect'], result => mask(threadIdOf(result), '<thread>'))
+        const threadId = threadIdOf(thread)
+        yield* step('share-links-message', ['threads', 'send', threadId, 'The redirect loops because the cookie path is wrong.'], result =>
+          mask(/^1\t(\S+)$/mu.exec(result.stdout)?.[1] ?? '', '<message>'),
+        )
 
-        const created = yield* step('share-links-create', 'share-links', 'create', threadId)
+        const created = yield* step('share-links-create', ['share-links', 'create', threadId])
         assert.include(created.output, '/share/msl_')
         assert.include(created.output, 'shown once')
         const token = created.output.match(/msl_[A-Za-z0-9_-]{40,}/u)?.[0] ?? ''
         assert.isTrue(token !== '', 'the created link carries its one-time token')
 
-        const listed = yield* step('share-links-list', 'share-links', 'list')
+        const listed = yield* step('share-links-list', ['share-links', 'list'], result =>
+          mask(/^([A-Za-z0-9_-]{16,})\s/mu.exec(result.output)?.[1] ?? '', '<share>'),
+        )
         assert.notInclude(listed.output, token, 'listing never returns the token')
-        const id = listed.output.match(/^([A-Za-z0-9_-]{16,})\s/m)?.[1] ?? ''
+        const id = listed.output.match(/^([A-Za-z0-9_-]{16,})\s/mu)?.[1] ?? ''
         assert.isTrue(id !== '', 'the list shows the share id the revoke takes')
 
-        yield* step('share-links-revoke', 'share-links', 'revoke', id, '--yes')
-        const after = yield* step('share-links-list-after', 'share-links', 'list')
+        yield* step('share-links-revoke', ['share-links', 'revoke', id, '--yes'])
+        const after = yield* step('share-links-list-after', ['share-links', 'list'])
         assert.notInclude(after.output, id, 'a revoked link is not listed as active')
         assert.include(after.output, 'no share link')
-        const revoked = yield* step('share-links-list-revoked', 'share-links', 'list', '--all')
+        const revoked = yield* step('share-links-list-revoked', ['share-links', 'list', '--all'])
         assert.include(revoked.output, id, '--all lists the revoked link')
         assert.notInclude(revoked.output, token)
 
@@ -102,7 +116,7 @@ describe('mao share-links: read-only public links', () => {
 
         const listed = yield* step(['share-links', 'list', '--json'])
         // SAFETY: `share-links list --json` prints the operation's own encoded array, and any field this record needs is asserted below.
-        const links = JSON.parse(listed.stdout) as ReadonlyArray<{ mode: string; protected: boolean; expiresAt: number | null }>
+        const links = JSON.parse(listed.stdout) as ReadonlyArray<{ id: string; mode: string; protected: boolean; expiresAt: number | null }>
         assert.lengthOf(links, 2)
         const live = links.find(link => link.mode === 'live')
         const snapshot = links.find(link => link.mode === 'snapshot')
@@ -116,12 +130,14 @@ describe('mao share-links: read-only public links', () => {
 
         // Ids and epochs become placeholders, so two runs of the recording diff cleanly; a token never appears at all.
         const ids = [...new Set([...transcript.join('\n').matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu)].map(match => match[0]))]
+        // A share id is random per run and printed only in this list, so it is a placeholder too.
+        const shares = links.map((link, index): readonly [string, string] => [link.id, `<share${index + 1}>`])
         const text = transcript.join('\n\n').replace(/\b1[6-9]\d{11}\b/gu, '<ms>')
         yield* recordOutput({
           name: 'share-links-protect',
           command: 'mao share-links create --passphrase --expires-in-hours, then list --json (one session)',
           text,
-          replace: [[dirs.root, '<tmp>'], ...ids.map((id, index): readonly [string, string] => [id, `<id${index + 1}>`])],
+          replace: [[dirs.root, '<tmp>'], ...ids.map((id, index): readonly [string, string] => [id, `<id${index + 1}>`]), ...shares],
         })
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Six commands, each booting the CLI runtime in-process with the share plugin's migrations.

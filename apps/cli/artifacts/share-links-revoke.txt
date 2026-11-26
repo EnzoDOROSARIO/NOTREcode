@@ -1,7 +1,7 @@
-$ mao share-links revoke ppUPEJq1vBXc0yZj9ADSYw --yes
+$ mao share-links revoke <share> --yes
 {
-  "id": "ppUPEJq1vBXc0yZj9ADSYw",
-  "thread": "10e54de4-7b82-4fb7-8011-f833e16bb153",
+  "id": "<share>",
+  "thread": "<thread>",
   "mode": "live",
   "include": "text",
   "protected": false,
@@ -9,9 +9,9 @@ $ mao share-links revoke ppUPEJq1vBXc0yZj9ADSYw --yes
     "id": "local",
     "kind": "human"
   },
-  "createdAt": 1795649025209,
+  "createdAt": <ms>,
   "expiresAt": null,
-  "revokedAt": 1795649025619,
+  "revokedAt": <ms>,
   "views": 0,
   "lastViewedAt": null
 }
