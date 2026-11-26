@@ -95,6 +95,8 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
       const revoked = yield* PubSub.sliding<string>(256)
       const sessions = yield* Ref.make(0)
       const connection = yield* Ref.make<RelayStatus['connection']>(null)
+      /** How the current connection's records travel; both sides show it. `null` while no connection is held. */
+      const connectionPath = yield* Ref.make<RelayStatus['path']>(null)
       const expand = options.expandExposure ?? (entries => entries)
       /**
        * The operations `tools.list` offers in the current generation, for a device whose pairing asked for `@tools`. `[]`
@@ -256,16 +258,24 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               Effect.andThen(
                 Ref.set(connection, event._tag === 'Connected' ? 'connected' : event._tag === 'Connecting' ? 'connecting' : 'reconnecting'),
                 Effect.andThen(
-                  Queue.offer(events, event),
-                  // A device that waits for its owner is announced where the owner is: this installation's own terminal
-                  // (`mao serve`), with the code to compare against the phone. Nothing is stored for it but a digit string.
-                  event._tag === 'Paired'
-                    ? Effect.logInfo('relay device paired: compare this match code with the phone, then confirm the device', {
-                        device: event.deviceId,
-                        name: event.name,
-                        code: event.sas,
-                      })
-                    : Effect.void,
+                  event._tag === 'Connected'
+                    ? Ref.set(connectionPath, event.path)
+                    : event._tag === 'Disconnected'
+                      ? Ref.set(connectionPath, null)
+                      : Effect.void,
+                  Effect.andThen(
+                    Queue.offer(events, event),
+                    // A device that waits for its owner is announced where the owner is: this installation's own terminal
+                    // (`mao serve`), with the code to compare against the phone. Nothing is stored for it but a digit string.
+                    event._tag === 'Paired'
+                      ? Effect.logInfo('relay device paired: compare this match code with the phone, then confirm the device', {
+                          device: event.deviceId,
+                          name: event.name,
+                          code: event.sas,
+                          path: event.path.via,
+                        })
+                      : Effect.void,
+                  ),
                 ),
               )
             // What `@tools` stands for, resolved once per generation: a device granted `@tools` gets the current tool set.
@@ -296,9 +306,9 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 rekeyEvery: options.rekeyEvery,
                 revocationCheck: Duration.seconds(options.revocationCheckSeconds ?? 30),
                 peerApp: yield* peerApp,
-                paired: device =>
+                paired: (device, path) =>
                   device.confirmedAt === null && device.sas !== null
-                    ? emit({ _tag: 'Paired', deviceId: device.id, name: device.name, sas: device.sas })
+                    ? emit({ _tag: 'Paired', deviceId: device.id, name: device.name, sas: device.sas, path })
                     : Effect.void,
               },
               emit,
@@ -402,6 +412,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 installation: identity.did,
                 peerUrl: options.url === undefined ? null : PeerUrls.format({ relay: options.url, rendezvous: address.rendezvous, installation: identity.did }),
                 connection: yield* Ref.get(connection),
+                path: yield* Ref.get(connectionPath),
                 sessions: yield* Ref.get(sessions),
                 devices: counts.devices,
                 pendingPairings: counts.pairings,

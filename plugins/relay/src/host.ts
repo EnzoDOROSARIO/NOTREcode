@@ -6,6 +6,7 @@ import { Cause, Clock, Data, Duration, Effect, Option, type PubSub, Queue, Ref, 
 import { Digest, Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
+import { type Carrier, CarrierClosed, type CarrierPath, CarrierMalformed, CarrierWriteFailed } from './carrier.ts'
 import { acceptClient, Bytes, channelError, ClientAuth, ChannelMessages, HostAuth, type SecureSession, sasOf } from './channel.ts'
 import type { Device, RelayEvent } from './contracts.ts'
 import { type PeerApp, serveHttpTunnel } from './peer.ts'
@@ -56,8 +57,8 @@ export interface RelayHostOptions {
   /** How often an open session re-reads its device row, to see a revocation made by another process. Default 30 s. */
   readonly revocationCheck?: Duration.Input | undefined
   readonly helloTimeout?: Duration.Input | undefined
-  /** Sees the devices that pair while this host runs: `mao serve` prints their match code for the owner to confirm. */
-  readonly paired?: ((device: Device) => Effect.Effect<void>) | undefined
+  /** Sees the devices that pair while this host runs, with the path their records take: `mao serve` prints their match code for the owner to confirm. */
+  readonly paired?: ((device: Device, path: CarrierPath) => Effect.Effect<void>) | undefined
   /** The peer-facing app (federation's) a paired installation reaches over an `http` channel; none refuses such channels. */
   readonly peerApp?: Option.Option<PeerApp> | undefined
 }
@@ -74,6 +75,7 @@ export const runRelayHost = (options: RelayHostOptions, emit: (event: RelayEvent
     const address = yield* installationAddress(options.identity)
     const signature = yield* Signature.Signature
     const socketUrl = `${options.relay.replace(/\/+$/, '')}/v1/rendezvous/${address.rendezvous}?role=host`
+    const path: CarrierPath = { kind: 'relay', via: options.relay }
 
     const link = Effect.gen(function* () {
       yield* emit({ _tag: 'Connecting', relay: options.relay })
@@ -99,7 +101,7 @@ export const runRelayHost = (options: RelayHostOptions, emit: (event: RelayEvent
       yield* send({ _tag: 'Auth', key: Base64Url.encode(address.publicKey), sig: Base64Url.encode(sig) })
       const [ready] = yield* frames
       if (ready?._tag !== 'Ready') return yield* new LinkDropped({ message: 'the relay refused the installation key' })
-      yield* emit({ _tag: 'Connected', relay: options.relay, rendezvous: address.rendezvous })
+      yield* emit({ _tag: 'Connected', relay: options.relay, rendezvous: address.rendezvous, path })
 
       const mailboxes = new Map<string, Queue.Queue<string, Cause.Done>>()
       const closeClient = (client: string, code: number, reason: string) =>
@@ -108,7 +110,8 @@ export const runRelayHost = (options: RelayHostOptions, emit: (event: RelayEvent
       const open = Effect.fn('relay device open')(function* (client: string) {
         const mailbox = yield* Queue.bounded<string, Cause.Done>(mailboxCapacity)
         mailboxes.set(client, mailbox)
-        yield* serveDevice({ ...options, kernel, client, mailbox, send, rendezvous: address.rendezvous }).pipe(
+        const carrier = relayCarrier({ client, path, mailbox, send })
+        yield* serveDevice({ ...options, kernel, client, rendezvous: address.rendezvous, carrier }).pipe(
           Effect.catchTag('ChannelError', error =>
             Effect.logDebug('relay device refused', error.reason).pipe(Effect.andThen(closeClient(client, HostCloseCodes.refused, error.message))),
           ),
@@ -166,32 +169,55 @@ export const runRelayHost = (options: RelayHostOptions, emit: (event: RelayEvent
 
 class DeviceClosed extends Data.TaggedError('DeviceClosed')<{ readonly code: number; readonly reason: string }> {}
 
+/**
+ * One device's records as the relay carries them: base64url frames waiting in its mailbox, `Data` frames back. The
+ * installation's end of the seam: `serveDevice` runs the same handshake and transport over it as over any carrier.
+ */
+const relayCarrier = (options: {
+  readonly client: string
+  readonly path: CarrierPath
+  readonly mailbox: Queue.Queue<string, Cause.Done>
+  readonly send: (frame: HostToRelay) => Effect.Effect<void, Socket.SocketError>
+}): Carrier => ({
+  path: options.path,
+  receive: Queue.take(options.mailbox).pipe(
+    Effect.catchTag('Done', () => Effect.fail(new CarrierClosed({ code: 1000, reason: 'closed' }))),
+    Effect.flatMap(text => {
+      const bytes = Bytes.fromBase64Url(text)
+      return bytes === undefined ? Effect.fail(new CarrierMalformed({ message: 'a relay frame is not base64url' })) : Effect.succeed(bytes)
+    }),
+  ),
+  send: (record: Uint8Array) =>
+    options
+      .send({ _tag: 'Data', client: options.client, data: Base64Url.encode(record) })
+      .pipe(Effect.mapError(error => new CarrierWriteFailed({ message: error.message }))),
+})
+
 /** When a device's lifetime ran out, for the refusal text. */
 const expiryOf = (device: Device) => (device.expiresAt === null ? 'now' : new Date(device.expiresAt).toISOString().replace(/\.\d+Z$/, 'Z'))
 
 const refused = (message: string) => channelError('refused', message)
 
-/** One device, from its hello to its last frame. */
+/** One device, from its hello to its last frame, over the carrier it arrived on. */
 const serveDevice = (
   options: RelayHostOptions & {
     readonly kernel: KernelShape
     readonly client: string
     readonly rendezvous: string
-    readonly mailbox: Queue.Queue<string, Cause.Done>
-    readonly send: (frame: HostToRelay) => Effect.Effect<void, Socket.SocketError>
+    readonly carrier: Carrier
   },
 ) =>
   Effect.gen(function* () {
     const identities = yield* KeyIdentities
     const digest = yield* Digest.Digest
-    const next = Queue.take(options.mailbox).pipe(
-      Effect.catchTag('Done', () => Effect.fail(new DeviceClosed({ code: 1000, reason: 'closed' }))),
-      Effect.flatMap(text => {
-        const bytes = Bytes.fromBase64Url(text)
-        return bytes === undefined ? Effect.fail(channelError('tampered', 'a frame is not base64url')) : Effect.succeed(bytes)
-      }),
+    const next = options.carrier.receive.pipe(
+      Effect.mapError(error =>
+        error._tag === 'CarrierMalformed'
+          ? new DeviceClosed({ code: HostCloseCodes.refused, reason: error.message })
+          : new DeviceClosed({ code: error.code, reason: error.reason }),
+      ),
     )
-    const sendRaw = (bytes: Uint8Array) => options.send({ _tag: 'Data', client: options.client, data: Base64Url.encode(bytes) })
+    const sendRaw = (bytes: Uint8Array) => options.carrier.send(bytes)
     const sealed = (session: SecureSession, plaintext: Uint8Array) => session.send(plaintext, sendRaw)
 
     const accepted = yield* acceptClient({
@@ -221,7 +247,7 @@ const serveDevice = (
       if (paired === undefined) return yield* refused('this pairing link expired or was already used; run mao pair again')
       yield* answer({ _tag: 'Paired', deviceId: paired.device.id, token: paired.token, installation: options.identity.did, sas })
       // Before the device is cut off: a device that waits for confirmation is reported so the owner has its code to compare.
-      if (options.paired !== undefined) yield* options.paired(paired.device)
+      if (options.paired !== undefined) yield* options.paired(paired.device, options.carrier.path)
       return yield* new DeviceClosed({ code: HostCloseCodes.paired, reason: 'paired; reconnect with the device credentials' })
     }
 
@@ -346,3 +372,14 @@ const serveDevice = (
     yield* pump.pipe(Effect.raceFirst(transport), Effect.raceFirst(revocation))
     return yield* new DeviceClosed({ code: 1000, reason: 'session ended' })
   }).pipe(Effect.scoped, Effect.withSpan('relay device serve', { attributes: { client: options.client } }))
+
+/**
+ * The installation's side of the carrier seam: the carrier the relay produces for one device, and the handshake and
+ * transport that run over it. Another carrier (LAN, iroh) plugs into `serve` unchanged.
+ */
+export const DeviceCarrier = {
+  /** One device's records as the relay carries them: base64url frames waiting in its mailbox, `Data` frames back. */
+  fromRelay: relayCarrier,
+  /** One device, from its hello to its last frame, over the carrier it arrived on. */
+  serve: serveDevice,
+}

@@ -2,6 +2,7 @@ import { KeyIdentities, type KeyIdentity } from '@maocode/federation/identity'
 import { Cause, Effect, Exit, Fiber, Layer, Queue, Schema } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
+import { type Carrier, type CarrierPath, CarrierClosed, CarrierMalformed, CarrierWriteFailed } from './carrier.ts'
 import { Bytes, channelError, ClientAuth, ChannelMessages, HostAuth, type PairingMode, relayCryptoLayer, type SecureSession, startClient } from './channel.ts'
 import { type PairingLink, parseRelayUrl, relayUrlOf } from './link.ts'
 
@@ -30,15 +31,11 @@ const transportUrlOf = (credentials: DeviceCredentials) =>
 
 const handshakeFailed = (message: string) => channelError('handshake', message)
 
-/** One open relay socket with the handshake done: read the next record, send sealed ones. */
-export const openChannel = Effect.fn('relay channel open')(function* (options: {
-  readonly socketUrl: string
-  readonly rendezvous: string
-  readonly installation: string
-  readonly mode: PairingMode
-  readonly pairing?: { readonly id: string; readonly secret: Uint8Array } | undefined
-  readonly rekeyEvery?: number | undefined
-}) {
+/**
+ * The relay WebSocket as a carrier: base64url text frames on the wire, records to and from `channel.ts`. Dialing it is
+ * the only thing here that touches a socket, so every channel caller takes a carrier instead.
+ */
+export const dialRelayCarrier = Effect.fn('relay carrier dial')(function* (options: { readonly socketUrl: string; readonly via: string }) {
   const makeWebSocket = yield* Socket.WebSocketConstructor
   const raw = yield* Socket.fromWebSocket(
     Effect.acquireRelease(
@@ -53,14 +50,47 @@ export const openChannel = Effect.fn('relay channel open')(function* (options: {
   const pull = yield* Socket.readerString(raw)
   const writer = yield* raw.writer
   const pending: Array<string> = []
-  const next = Effect.gen(function* () {
-    while (pending.length === 0) pending.push(...(yield* pull))
+  const receive = Effect.gen(function* () {
+    while (pending.length === 0) {
+      const batch = yield* pull.pipe(
+        Effect.mapError(error =>
+          error.reason._tag === 'SocketCloseError'
+            ? new CarrierClosed({ code: error.reason.code, reason: error.reason.closeReason ?? 'the relay closed the channel' })
+            : new CarrierClosed({ code: 1006, reason: 'the relay socket failed' }),
+        ),
+      )
+      pending.push(...batch)
+    }
     const text = pending.shift() ?? ''
     const bytes = Bytes.fromBase64Url(text)
-    if (bytes === undefined) return yield* channelError('tampered', 'a relay frame is not base64url')
+    if (bytes === undefined) return yield* new CarrierMalformed({ message: 'a relay frame is not base64url' })
     return bytes
   })
-  const sendRaw = (bytes: Uint8Array) => writer.write(Base64Url.encode(bytes))
+  const send = (record: Uint8Array) => writer.write(Base64Url.encode(record)).pipe(Effect.mapError(error => new CarrierWriteFailed({ message: error.message })))
+  const path: CarrierPath = { kind: 'relay', via: options.via }
+  return { path, receive, send } satisfies Carrier
+})
+
+/** One open relay channel with the handshake done: read the next record, send sealed ones, and the path they take. */
+export const openChannel = Effect.fn('relay channel open')(function* (options: {
+  readonly carrier: Carrier
+  readonly rendezvous: string
+  readonly installation: string
+  readonly mode: PairingMode
+  readonly pairing?: { readonly id: string; readonly secret: Uint8Array } | undefined
+  readonly rekeyEvery?: number | undefined
+}) {
+  const next = options.carrier.receive.pipe(
+    Effect.mapError(error =>
+      error._tag === 'CarrierMalformed'
+        ? channelError('tampered', error.message)
+        : channelError('handshake', `the relay channel closed while reading a record: ${error.reason}; connect again`),
+    ),
+  )
+  const sendRaw = (record: Uint8Array) =>
+    options.carrier
+      .send(record)
+      .pipe(Effect.mapError(error => channelError('handshake', `the relay channel closed while sending a record: ${error.message}; connect again`)))
   const start = yield* startClient({
     rendezvous: options.rendezvous,
     installationDid: options.installation,
@@ -74,6 +104,7 @@ export const openChannel = Effect.fn('relay channel open')(function* (options: {
     session,
     next: Effect.flatMap(next, session.open),
     send: (plaintext: Uint8Array) => session.send(plaintext, sendRaw),
+    path: options.carrier.path,
   }
 })
 
@@ -87,7 +118,7 @@ export const openChannel = Effect.fn('relay channel open')(function* (options: {
  * reaches anything (`devices.pair { confirm: true }`); a device paired without it is admitted at once and the code is
  * informational. The code is not a credential and is never stored with the credentials.
  */
-export type PairResult = DeviceCredentials & { readonly sas: string }
+export type PairResult = DeviceCredentials & { readonly sas: string; readonly path: CarrierPath }
 
 export const pairDevice = Effect.fn('relay device pair')(function* (options: {
   readonly link: PairingLink
@@ -100,7 +131,10 @@ export const pairDevice = Effect.fn('relay device pair')(function* (options: {
   const identities = yield* KeyIdentities
   const device = options.device ?? (yield* identities.generate)
   const channel = yield* openChannel({
-    socketUrl: `${options.link.relay.replace(/\/+$/, '')}/v1/rendezvous/${options.link.rendezvous}?role=client`,
+    carrier: yield* dialRelayCarrier({
+      socketUrl: `${options.link.relay.replace(/\/+$/, '')}/v1/rendezvous/${options.link.rendezvous}?role=client`,
+      via: options.link.relay,
+    }),
     rendezvous: options.link.rendezvous,
     installation: options.link.installation,
     mode: 'pair',
@@ -124,6 +158,7 @@ export const pairDevice = Effect.fn('relay device pair')(function* (options: {
     seed: Base64Url.encode(device.seed),
     token: answer.token,
     sas: answer.sas,
+    path: channel.path,
   }
   return credentials
 }, Effect.scoped)
@@ -163,7 +198,7 @@ class RelayWebSocket implements Socket.WebSocketLike {
       if (seed === undefined) return yield* handshakeFailed('the stored device key is malformed; pair this device again')
       const device = yield* identities.restore(seed)
       const channel = yield* openChannel({
-        socketUrl: options.target.socketUrl,
+        carrier: yield* dialRelayCarrier({ socketUrl: options.target.socketUrl, via: options.credentials.relay }),
         rendezvous: options.target.rendezvous,
         installation: options.target.installation,
         mode: 'resume',

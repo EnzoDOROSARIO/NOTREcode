@@ -1,5 +1,6 @@
 import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
+import { CarrierPath } from './carrier.ts'
 
 /**
  * Phone access through an end-to-end encrypted relay. `devices.pair` mints a one-time pairing link (and its QR code);
@@ -131,6 +132,8 @@ export const RelayStatus = Schema.Struct({
   peerUrl: Schema.NullOr(Schema.String),
   /** `null` when this process does not keep the relay connection (only `mao serve` does). */
   connection: Schema.NullOr(Schema.Literals(['connecting', 'connected', 'reconnecting'])),
+  /** How the records of the current connection travel, on both sides of it; `null` while no connection is held. */
+  path: Schema.NullOr(CarrierPath),
   sessions: Schema.Int,
   devices: Schema.Int,
   pendingPairings: Schema.Int,
@@ -178,13 +181,14 @@ export const relayPair = defineOperation({
 
 export const RelayEvent = Schema.Union([
   Schema.TaggedStruct('Connecting', { relay: Schema.String }),
-  Schema.TaggedStruct('Connected', { relay: Schema.String, rendezvous: Schema.String }),
+  Schema.TaggedStruct('Connected', { relay: Schema.String, rendezvous: Schema.String, path: CarrierPath }),
   Schema.TaggedStruct('Disconnected', { reason: Schema.String }),
   /**
    * A device finished pairing on a pairing that asks for confirmation: `sas` is the match code the phone shows, to compare
-   * before `devices.confirm`. Emitted before the device reaches a transport. Never persisted.
+   * before `devices.confirm`, and `path` how its records travel, which its screen shows too. Emitted before the device
+   * reaches a transport. Never persisted.
    */
-  Schema.TaggedStruct('Paired', { deviceId: Schema.String, name: Schema.String, sas: Schema.String }),
+  Schema.TaggedStruct('Paired', { deviceId: Schema.String, name: Schema.String, sas: Schema.String, path: CarrierPath }),
 ])
 export type RelayEvent = typeof RelayEvent.Type
 

@@ -5,7 +5,7 @@ import { HttpClient, HttpClientError, type HttpClientRequest, HttpServerRequest,
 import { Socket } from 'effect/socket'
 import type { PeerApp } from './config.ts'
 import { Bytes, channelError, ClientAuth, ChannelMessages, HostAuth, relayCryptoLayer, type SecureSession } from './channel.ts'
-import { openChannel } from './client.ts'
+import { dialRelayCarrier, openChannel } from './client.ts'
 
 /**
  * Installation-to-installation traffic over the relay (VT8): an installation with no public URL publishes
@@ -20,6 +20,8 @@ export interface PeerTarget {
   readonly socketUrl: string
   readonly rendezvous: string
   readonly installation: string
+  /** The relay WebSocket base URL the peer is reached through, for the carrier path both sides show. */
+  readonly via: string
   /** The path and query under the peer URL, `/` when none. */
   readonly path: string
 }
@@ -36,10 +38,12 @@ export const PeerUrls = {
     if (match === null) return undefined
     const [, scheme, host, rendezvous, installation, path, query] = match
     if (scheme === undefined || host === undefined || rendezvous === undefined || installation === undefined) return undefined
+    const relay = `${scheme === 'relays' ? 'wss' : 'ws'}://${host}`
     return {
-      socketUrl: `${scheme === 'relays' ? 'wss' : 'ws'}://${host}/v1/rendezvous/${rendezvous}?role=client`,
+      socketUrl: `${relay}/v1/rendezvous/${rendezvous}?role=client`,
       rendezvous,
       installation,
+      via: relay,
       path: `${path ?? '/'}${query ?? ''}`,
     }
   },
@@ -75,7 +79,12 @@ const transportError = (request: HttpClientRequest.HttpClientRequest, descriptio
 
 /** Opens an `http` channel to the installation behind `target`, authenticated with this installation's paired key. */
 const openPeerChannel = Effect.fn('relay peer channel open')(function* (target: PeerTarget, identity: KeyIdentity) {
-  const channel = yield* openChannel({ socketUrl: target.socketUrl, rendezvous: target.rendezvous, installation: target.installation, mode: 'resume' })
+  const channel = yield* openChannel({
+    carrier: yield* dialRelayCarrier({ socketUrl: target.socketUrl, via: target.via }),
+    rendezvous: target.rendezvous,
+    installation: target.installation,
+    mode: 'resume',
+  })
   const auth: ClientAuth = {
     _tag: 'Resume',
     device: identity.did,
