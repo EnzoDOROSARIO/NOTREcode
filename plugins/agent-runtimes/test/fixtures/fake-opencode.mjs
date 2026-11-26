@@ -56,7 +56,7 @@ const run = prompt => {
       state: { status: 'completed', input: { command: 'ls' }, output: 'README.md', title: 'bash', metadata: {}, time: { start: 1, end: 2 } },
     },
   })
-  answer(sessionID, `prompt:${prompt} session:${flag('--session') ?? 'none'} dir:${directory} profile:${profile}`)
+  answer(sessionID, `prompt:${prompt} session:${flag('--session') ?? 'none'} dir:${directory} profile:${profile} auto:${argv.includes('--auto')}`)
   answer(sessionID, 'done')
   write({
     type: 'step_finish',

@@ -1,10 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentInterrupt, agentRun, agentsList } from '@maocode/agent-loop'
-import { contribute, definePlugin, Kernel } from '@maocode/kernel'
+import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
 import { usageReport } from '@maocode/observability'
+import type { RuntimeServices } from '@maocode/runtime'
 import { runsGet, runsWatch } from '@maocode/runs'
 import { messagesList, messagesSend, messagesWatch, threadsCreate, type Message, type MessagePart } from '@maocode/threads/contracts'
+import { approvalsPlugin } from '@maocode/tools-core'
 import { Deferred, Effect, Fiber, type Scope, Stream } from 'effect'
 import { agentExternalAccount, sessionMarkerKind } from '../src/index.ts'
 import { scratch, session, type RuntimeMode } from './harness.ts'
@@ -79,11 +81,14 @@ interface Scratch {
 const withOpencode = (
   mode: RuntimeMode,
   use: (dirs: Scratch) => Effect.Effect<void, unknown, Kernel | NodeServices.NodeServices>,
-  options: { readonly account?: (dirs: Scratch) => ReadonlyArray<ReturnType<typeof accountIn>> } = {},
+  options: {
+    readonly account?: (dirs: Scratch) => ReadonlyArray<ReturnType<typeof accountIn>>
+    readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
+  } = {},
 ) =>
   Effect.gen(function* () {
     const dirs = yield* scratch
-    yield* session({ ...dirs, mode, plugins: options.account?.(dirs) ?? [] }, use(dirs))
+    yield* session({ ...dirs, mode, plugins: [...(options.plugins ?? []), ...(options.account?.(dirs) ?? [])] }, use(dirs))
   })
 
 describe.concurrent('opencode run --format json', () => {
@@ -103,6 +108,8 @@ describe.concurrent('opencode run --format json', () => {
           const text = textOf(messages)
           // opencode starts in `process.env.PWD` when it is set, not in the process cwd: the runtime must point it here.
           assert.include(text, `prompt:read the readme session:none dir:${dirs.workspace}`)
+          // A thread that asks for approval never lets the CLI auto-approve its own tool asks.
+          assert.include(text, 'auto:false')
           assert.include(text, 'done')
           const reasoning = partsOf(messages).find(part => part._tag === 'Extension' && part.kind === 'agent.reasoning')
           assert.deepInclude(reasoning, { _tag: 'Extension', kind: 'agent.reasoning', data: { text: 'weighing the request' } })
@@ -154,6 +161,24 @@ describe.concurrent('opencode run --format json', () => {
           assert.include(text, 'prompt:second session:ses-1')
           assert.deepStrictEqual(sessionMarkers(messages), ['ses-1'], 'the session marker is written once, not per turn')
         }),
+      ),
+    spawns(2),
+  )
+
+  live(
+    'passes --auto when the thread approval mode is full-access',
+    () =>
+      withOpencode(
+        'opencode',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('read the readme')
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'opencode', wait: true })
+            assert.strictEqual(started.state, 'completed')
+            assert.include(textOf(yield* messagesOf(threadId)), 'auto:true')
+          }),
+        { plugins: [approvalsPlugin({ defaultMode: 'full-access' })] },
       ),
     spawns(2),
   )

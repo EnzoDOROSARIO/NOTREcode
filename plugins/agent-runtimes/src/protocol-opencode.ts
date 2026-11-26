@@ -1,5 +1,5 @@
 import { Option, Schema } from 'effect'
-import { type ExternalEvent, type ExternalProtocol, opencodeProtocolId } from './contracts.ts'
+import { type ExternalEvent, type ExternalProtocol, type ExternalProtocolArgs, opencodeProtocolId } from './contracts.ts'
 import { jsonOf, short } from './protocol-lines.ts'
 
 const OpencodeText = Schema.Struct({ type: Schema.Literal('text'), text: Schema.String })
@@ -89,14 +89,15 @@ const opencodeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent
   ])
 }
 
-const opencodeArgs = (input: { readonly prompt: string; readonly sessionId: string | null }) => [
+const opencodeArgs = (input: ExternalProtocolArgs) => [
   'run',
   '--format',
   'json',
   // A private server inside the account profile's XDG directories: the shared background service would answer for
-  // another profile. Without `--auto`, a turn needing a permission it was not granted is refused, which is this
-  // runtime's default: a CLI never auto-approves work on the user's machine.
+  // another profile. `--auto` only in a full-access thread: otherwise a turn needing a permission it was not granted
+  // is refused, which is this runtime's default: a CLI never auto-approves work on the user's machine.
   '--standalone',
+  ...(input.fullAccess ? ['--auto'] : []),
   ...(input.sessionId === null ? [] : ['--session', input.sessionId]),
 ]
 

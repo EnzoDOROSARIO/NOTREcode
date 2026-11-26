@@ -143,13 +143,24 @@ export class ExternalAgentFailure extends Schema.TaggedError<ExternalAgentFailur
   hint: Schema.String,
 }) {}
 
+/** What one turn tells a protocol when it builds the CLI's arguments. */
+export interface ExternalProtocolArgs {
+  readonly prompt: string
+  readonly sessionId: string | null
+  /**
+   * The thread's approval mode lets tools run unasked (`full-access`, alias `full-auto`). Only then may a protocol pass
+   * its own auto-approve flag: a headless CLI refuses a tool it would have to ask about, which is the default.
+   */
+  readonly fullAccess: boolean
+}
+
 /** @internal One decoded JSON line, as the protocol parser returns it. */
 export interface ExternalProtocol {
   readonly id: ExternalProtocolId
   /** The CLI to run, resolved on `PATH`; a runtime setting overrides it. */
   readonly binary: string
   /** The complete argument list for one turn, including the prompt when the CLI takes it as an argument. */
-  readonly args: (input: { readonly prompt: string; readonly sessionId: string | null }) => ReadonlyArray<string>
+  readonly args: (input: ExternalProtocolArgs) => ReadonlyArray<string>
   /** The line to write to stdin and then close, or null when the prompt goes in the arguments. */
   readonly stdin: (prompt: string) => string | null
   /** A model label for usage when the CLI reports none. */

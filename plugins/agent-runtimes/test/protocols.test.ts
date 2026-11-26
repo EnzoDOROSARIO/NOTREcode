@@ -146,7 +146,7 @@ describe('codex exec --json', () => {
   })
 
   it('recommends its protocol arguments', () => {
-    assert.deepStrictEqual(codexProtocol.args({ prompt: 'hi', sessionId: null }), [
+    assert.deepStrictEqual(codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), [
       'exec',
       '--json',
       '--skip-git-repo-check',
@@ -154,14 +154,14 @@ describe('codex exec --json', () => {
       'workspace-write',
       'hi',
     ])
-    assert.deepStrictEqual(codexProtocol.args({ prompt: 'hi', sessionId: 'thr-1' }).slice(-3), ['resume', 'thr-1', 'hi'])
+    assert.deepStrictEqual(codexProtocol.args({ prompt: 'hi', sessionId: 'thr-1', fullAccess: false }).slice(-3), ['resume', 'thr-1', 'hi'])
     assert.isNull(codexProtocol.stdin('hi'))
   })
 })
 
 describe('claude code arguments', () => {
   it('uses stream-json on both sides and resumes when given a session', () => {
-    assert.deepStrictEqual(claudeCodeProtocol.args({ prompt: 'hi', sessionId: null }), [
+    assert.deepStrictEqual(claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), [
       '-p',
       '--output-format',
       'stream-json',
@@ -169,7 +169,7 @@ describe('claude code arguments', () => {
       'stream-json',
       '--verbose',
     ])
-    assert.deepStrictEqual(claudeCodeProtocol.args({ prompt: 'hi', sessionId: 's1' }).slice(-2), ['--resume', 's1'])
+    assert.deepStrictEqual(claudeCodeProtocol.args({ prompt: 'hi', sessionId: 's1', fullAccess: false }).slice(-2), ['--resume', 's1'])
     assert.include(claudeCodeProtocol.stdin('hi') ?? '', '"type":"user"')
     assert.include(claudeCodeProtocol.stdin('hi') ?? '', '"text":"hi"')
   })

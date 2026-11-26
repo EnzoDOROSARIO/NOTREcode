@@ -77,7 +77,7 @@ export const runRemoteExternalProcess = <E>(request: RemoteProcessRequest<E>) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const stdin = request.protocol.stdin(request.prompt)
-      const args = [...request.extraArgs, ...request.protocol.args({ prompt: request.prompt, sessionId: request.sessionId })]
+      const args = [...request.extraArgs, ...request.protocol.args({ prompt: request.prompt, sessionId: request.sessionId, fullAccess: request.fullAccess })]
       const scanner = makeOscScanner()
       const stderr = yield* Ref.make<ReadonlyArray<string>>([])
       const stderrPending = yield* Ref.make('')

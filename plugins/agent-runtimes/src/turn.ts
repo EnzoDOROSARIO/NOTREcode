@@ -5,7 +5,7 @@ import { usageRecord } from '@maocode/observability'
 import { reportHealth } from '@maocode/observability/health'
 import { activity, RunScope } from '@maocode/runs'
 import { type MessagePart, messagesSend } from '@maocode/threads/contracts'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { approvalsGetMode, isFullAccess, workspaceRoot } from '@maocode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
 import { Effect, Option, Ref, Schema } from 'effect'
 import {
@@ -41,8 +41,8 @@ const partOf = (event: ExternalEvent): MessagePart | undefined => {
   }
 }
 
-const failureHint = (binary: string) =>
-  `Check that ${binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. To start a fresh CLI session, load the runtime with { resume: false }.`
+const failureHint = (binary: string, fullAccess: boolean) =>
+  `Check that ${binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. To start a fresh CLI session, load the runtime with { resume: false }.${fullAccess ? '' : ' This thread is not in full-access mode, so the CLI refuses any tool it would have to ask about: switch it with approvals.setMode (or `mao config set approvals.mode full-access --thread <id>`), then retry agent.run.'}`
 
 /** Quota first: a provider's rate-limit text often also says "sign in to upgrade". */
 const refusalOf = (text: string): 'quota' | 'auth' | null => {
@@ -86,6 +86,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       })
     // As the agent, in the thread: a per-thread workspace plugin resolves this thread's directory, not the project's.
     const root = yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(as))
+    // Only a full-access thread lets the CLI pass its own auto-approve flag. Without the approvals plugin nothing is
+    // approved, so a turn that needs a tool is refused instead of running unasked.
+    const approvalsLoaded = Option.isSome(yield* Effect.option(kernel.operation(approvalsGetMode.id)))
+    const fullAccess = approvalsLoaded
+      ? isFullAccess((yield* kernel.invoke(approvalsGetMode, { thread: input.threadId }).pipe(withInvocation(as))).mode)
+      : false
     const sessionId = yield* Ref.make<string | null>(input.sessionId)
     const model = yield* Ref.make<string | null>(null)
     const failure = yield* Ref.make<string | null>(null)
@@ -222,6 +228,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           protocol: deps.protocol,
           prompt,
           sessionId: resumable,
+          fullAccess,
           register: (kill: Effect.Effect<void>) => deps.register(runId, kill),
           unregister: () => deps.unregister(runId),
           onEvents,
@@ -261,12 +268,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     if (reportedFailure !== null)
       return yield* new ExternalAgentFailure({
         message: `the external agent reported a failure: ${reportedFailure}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
-        hint: failureHint(deps.binary),
+        hint: failureHint(deps.binary, fullAccess),
       })
     if (outcome.exitCode !== 0)
       return yield* new ExternalAgentFailure({
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
-        hint: failureHint(deps.binary),
+        hint: failureHint(deps.binary, fullAccess),
       })
     return {
       sessionId: storedSession,

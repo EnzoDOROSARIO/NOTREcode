@@ -99,9 +99,14 @@ describe('opencode run --format json', () => {
   })
 
   it('runs a private server with the prompt on stdin, resuming its session', () => {
-    assert.deepStrictEqual(opencodeProtocol.args({ prompt: 'hi', sessionId: null }), ['run', '--format', 'json', '--standalone'])
-    assert.deepStrictEqual(opencodeProtocol.args({ prompt: 'hi', sessionId: 'ses-1' }).slice(-2), ['--session', 'ses-1'])
+    assert.deepStrictEqual(opencodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), ['run', '--format', 'json', '--standalone'])
+    assert.deepStrictEqual(opencodeProtocol.args({ prompt: 'hi', sessionId: 'ses-1', fullAccess: false }).slice(-2), ['--session', 'ses-1'])
     assert.strictEqual(opencodeProtocol.stdin('hi'), 'hi')
+  })
+
+  it('auto-approves permission asks only when the thread approval mode is full-access', () => {
+    assert.notInclude(opencodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), '--auto')
+    assert.include(opencodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: true }), '--auto')
   })
 
   it('resolves its own CLI name', () => {
