@@ -4,7 +4,7 @@ import { runtimePaths } from '@maocode/runtime'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { SecureRandom } from 'effect/crypto'
 import { PlatformError } from 'effect'
-import { Clock, Duration, Effect, FileSystem, Option, Path, Ref, Schema, Stream, SubscriptionRef, type Scope } from 'effect'
+import { Clock, Duration, Effect, FileSystem, Option, Path, Ref, References, Schema, Stream, SubscriptionRef, type Scope } from 'effect'
 import { HttpServer } from 'effect/http'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import type { CliRequirements } from '../runtime.ts'
@@ -244,4 +244,10 @@ export const runServer = (): Effect.Effect<number, CliFailure, CliRequirements> 
     const paths = yield* slotPaths({ home, build, envKey: environmentKey })
     const settings = yield* readSettings({ home, env })
     return yield* runDaemon({ home, build, envKey: environmentKey, paths, env, settings })
-  }).pipe(Effect.scoped, Effect.mapError(cliErrors.renderError))
+  }).pipe(
+    Effect.scoped,
+    Effect.mapError(cliErrors.renderError),
+    // The CLI keeps INFO out of a person's terminal; the daemon's stderr is its slot log, where a boot or an unload is the
+    // record `mao server status` points at, so it logs INFO again.
+    Effect.provideService(References.MinimumLogLevel, 'Info'),
+  )
