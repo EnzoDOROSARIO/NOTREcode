@@ -5,7 +5,7 @@ bi-stream between two installations that already know each other's did:key. No p
 LAN or when a direct path is known, and hole punching is coordinated by iroh relays when UDP has to cross NAT. Opt-in
 and **off by default**, like `@maocode/relay`, because iroh's relays are a third party.
 
-Plan and decisions: [.tmp/plans/help-link.md §7 and "Decisions 2026-11-26"](../../.tmp/plans/help-link.md). Proven on
+Plan and decisions: .tmp/plans/help-link.md §7 and "Decisions 2026-11-26" (the help-session plan). Proven on
 this machine first by [poc/iroh-carrier](../../poc/iroh-carrier/README.md): `@number0/iroh` 1.2.0 loads on Node and Bun,
 the endpoint id **is** the key our did:key embeds, and two loopback endpoints echo with relays disabled.
 
