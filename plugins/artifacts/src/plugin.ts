@@ -1,4 +1,14 @@
-import { contribute, CurrentInvocation, definePlugin, invoke, localParticipant, type Participant, whenLoaded } from '@maocode/kernel'
+import {
+  contribute,
+  CurrentInvocation,
+  definePlugin,
+  invoke,
+  localParticipant,
+  minIdPrefix,
+  type Participant,
+  resolveIdPrefix,
+  whenLoaded,
+} from '@maocode/kernel'
 import { contributeUi } from '@maocode/docklayout/contracts'
 import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { exposeTools } from '@maocode/mcp/contracts'
@@ -17,6 +27,7 @@ import { catalogMigrations, makeCatalog } from './catalog.ts'
 import {
   type Artifact,
   ArtifactHandleInvalid,
+  ArtifactIdInvalid,
   ArtifactNotFound,
   ArtifactRejected,
   artifactsGet,
@@ -233,6 +244,30 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
 
       const lookup = (id: string) => Effect.flatMap(entries.get(id), found => (found === undefined ? Effect.fail(notFound(id)) : Effect.succeed(found)))
 
+      /** The artifact a copied id names: the full id, or any unique prefix of at least `minIdPrefix` characters. */
+      const resolveId = (raw: string) =>
+        Effect.gen(function* () {
+          const resolution = yield* resolveIdPrefix({ raw, candidates: entries.matching })
+          if (resolution._tag === 'TooShort')
+            return yield* new ArtifactIdInvalid({
+              id: resolution.prefix,
+              reason: 'too-short',
+              matches: [],
+              message: `artifact id ${resolution.prefix} is too short to name one artifact`,
+              hint: `Pass at least the first ${minIdPrefix} characters \`mao artifacts list\` prints, or the full id.`,
+            })
+          if (resolution._tag === 'Ambiguous')
+            return yield* new ArtifactIdInvalid({
+              id: resolution.prefix,
+              reason: 'ambiguous',
+              matches: resolution.candidates,
+              message: `artifact id ${resolution.prefix} matches ${resolution.candidates.length} artifacts`,
+              hint: `Pass a longer prefix or the full id: ${resolution.candidates.join(', ')}.`,
+            })
+          if (resolution._tag === 'None') return yield* Effect.fail(notFound(resolution.prefix))
+          return resolution.id
+        })
+
       const prune = Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
         const expired = yield* entries.expired(now)
@@ -346,7 +381,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const artifact = yield* lookup(input.id)
+              const artifact = yield* lookup(yield* resolveId(input.id))
               const handle = yield* handleFor(artifact)
               const include = input.include ?? 'none'
               if (include === 'none') return { artifact, handle, text: null, truncated: false, base64: null }
@@ -383,7 +418,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const artifact = yield* lookup(input.id)
+              const artifact = yield* lookup(yield* resolveId(input.id))
               yield* entries.remove(artifact.id)
               yield* store.remove(artifact.id).pipe(Effect.mapError(blobFailure))
               return { removed: artifact }

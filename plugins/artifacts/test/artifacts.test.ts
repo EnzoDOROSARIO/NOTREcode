@@ -3,6 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@maocode/kernel'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Exit, FileSystem } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { node } from '@maocode/storage-sqlite/node'
 import { TestClock } from 'effect/testing'
 import { HttpServerResponse } from 'effect/http'
 import { artifactsGet, artifactsList, artifactsOpen, artifactsPrune, artifactsPut, artifactsRemove } from '../src/contracts.ts'
@@ -40,6 +42,51 @@ describe('artifacts store', () => {
       assert.strictEqual(read.base64, pngBase64)
       const metadataOnly = yield* kernel.invoke(artifactsGet, { id: first.id })
       assert.isNull(metadataOnly.base64, 'bytes travel only when asked')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('an artifact id works by any unique prefix of at least 8 characters, and a short or shared one is refused with its candidates', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const kernel = yield* artifactsKernel({ scratch: dir })
+      const firstId = `sha256:${'a'.repeat(64)}`
+      const secondId = `sha256:${'a'.repeat(8)}${'b'.repeat(56)}`
+      const at = Date.now()
+      // Two content digests practically never share a long prefix, so both rows are seeded; artifacts.get reads no bytes here.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient
+          for (const id of [firstId, secondId])
+            yield* sql`INSERT INTO artifacts (id, media_type, size, name, created_at, created_by, thread, pinned, expires_at)
+                VALUES (${id}, 'text/plain', 4, NULL, ${at}, ${JSON.stringify({ id: 'alice', kind: 'human' })}, NULL, 0, NULL)`
+        }).pipe(Effect.provide(node({ filename: dir.database }))),
+      )
+
+      const short = yield* Effect.flip(kernel.invoke(artifactsGet, { id: 'sha256' }))
+      assert.strictEqual(short._tag, 'ArtifactIdInvalid')
+      if (short._tag === 'ArtifactIdInvalid') {
+        assert.strictEqual(short.reason, 'too-short')
+        assert.deepStrictEqual([...short.matches], [])
+        assert.include(short.hint, 'at least the first 8 characters')
+      }
+
+      const ambiguous = yield* Effect.flip(kernel.invoke(artifactsGet, { id: `sha256:${'a'.repeat(8)}` }))
+      assert.strictEqual(ambiguous._tag, 'ArtifactIdInvalid')
+      if (ambiguous._tag === 'ArtifactIdInvalid') {
+        assert.strictEqual(ambiguous.reason, 'ambiguous')
+        assert.deepStrictEqual([...ambiguous.matches].sort(), [firstId, secondId].sort(), 'the refusal names every candidate')
+        assert.include(ambiguous.hint, firstId)
+        assert.include(ambiguous.hint, secondId)
+      }
+
+      const prefixed = yield* kernel.invoke(artifactsGet, { id: `sha256:${'a'.repeat(9)}` })
+      assert.strictEqual(prefixed.artifact.id, firstId)
+      const removed = yield* kernel.invoke(artifactsRemove, { id: `sha256:${'a'.repeat(8)}b`, confirm: true })
+      assert.strictEqual(removed.removed.id, secondId, 'artifacts.remove takes the same prefix')
+      assert.strictEqual((yield* kernel.invoke(artifactsGet, { id: firstId })).artifact.id, firstId, 'the full id still works')
+
+      const missing = yield* Effect.flip(kernel.invoke(artifactsGet, { id: 'sha256:deadbeef' }))
+      assert.strictEqual(missing._tag, 'ArtifactNotFound')
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

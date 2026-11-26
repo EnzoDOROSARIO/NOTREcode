@@ -136,6 +136,15 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
       .pipe(Effect.flatMap(decodeRows), Effect.flatMap(toArtifacts), Effect.mapError(storageFailure))
   },
 
+  /** The artifact ids starting with `prefix`, newest first: what a copied artifact id is resolved against. */
+  matching: (prefix: string) =>
+    sql<{ readonly artifact_id: string }>`SELECT id AS artifact_id FROM artifacts WHERE id >= ${prefix} AND id < ${`${prefix}\uffff`}
+      ORDER BY created_at DESC, id DESC LIMIT 10`.pipe(
+      Effect.flatMap(decodeIds),
+      Effect.map(rows => rows.map(row => row.artifact_id)),
+      Effect.mapError(storageFailure),
+    ),
+
   totalBytes: () =>
     sql`SELECT SUM(size) AS total FROM artifacts`.pipe(
       Effect.flatMap(decodeTotal),

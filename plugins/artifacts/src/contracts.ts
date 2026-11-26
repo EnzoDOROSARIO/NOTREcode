@@ -67,6 +67,24 @@ export class ArtifactHandleInvalid extends Schema.TaggedError<ArtifactHandleInva
   hint: Schema.String,
 }) {}
 
+/**
+ * The id cannot name one artifact: shorter than the prefix `artifacts.list` prints, or a prefix several artifacts
+ * share. `artifacts.get` and `artifacts.remove` accept the first 8+ characters of an artifact id.
+ */
+export class ArtifactIdInvalid extends Schema.TaggedError<ArtifactIdInvalid>()('ArtifactIdInvalid', {
+  /** What the caller passed, trimmed. */
+  id: Schema.String,
+  reason: Schema.Literals(['too-short', 'ambiguous']),
+  /** The artifacts the prefix matches, newest first; empty when the prefix is too short to look one up. */
+  matches: Schema.Array(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const ArtifactAddress = Schema.String.annotate({
+  description: 'The full artifact id, or any unique prefix of at least 8 characters that `mao artifacts list` prints.',
+})
+
 /** Exactly one source: a file path on the server, an http(s) URL the server fetches, base64 (or a data: URL), or text. */
 export const ArtifactPutInput = Schema.Struct({
   path: Schema.optionalKey(Schema.NonEmptyString),
@@ -105,7 +123,7 @@ export const artifactsGet = defineOperation({
   description:
     'Metadata of one artifact and a short-lived read handle. The bytes are included only when asked: `include: "text"` (UTF-8, clipped to `maxChars`) or `include: "base64"`.',
   input: Schema.Struct({
-    id: Schema.String,
+    id: ArtifactAddress,
     include: Schema.optionalKey(Schema.Literals(['none', 'text', 'base64'])),
     maxChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000_000 }))),
   }),
@@ -117,7 +135,7 @@ export const artifactsGet = defineOperation({
     truncated: Schema.Boolean,
     base64: Schema.NullOr(Schema.String),
   }),
-  error: Schema.Union([ArtifactNotFound, ArtifactStorageFailure]),
+  error: Schema.Union([ArtifactNotFound, ArtifactIdInvalid, ArtifactStorageFailure]),
 })
 
 export const artifactsList = defineOperation({
@@ -142,9 +160,9 @@ export const artifactsRemove = defineOperation({
   kind: 'mutation',
   description:
     'Delete one artifact and its bytes; messages that point at it then show it as missing. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
-  input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
+  input: Schema.Struct({ id: ArtifactAddress, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ removed: Artifact }),
-  error: Schema.Union([ArtifactNotFound, ArtifactStorageFailure]),
+  error: Schema.Union([ArtifactNotFound, ArtifactIdInvalid, ArtifactStorageFailure]),
 })
 
 export const artifactsPrune = defineOperation({

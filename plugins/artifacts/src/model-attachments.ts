@@ -2,12 +2,17 @@ import { contribute, type InvokeError, type Kernel } from '@maocode/kernel'
 import { type ModelMessage, type ModelRequest, modelsInvoke, type UserAttachment } from '@maocode/models/contracts'
 import { Effect, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
-import { type Artifact, artifactIdOf, type ArtifactNotFound, type ArtifactStorageFailure } from './contracts.ts'
+import { type Artifact, artifactIdOf, type ArtifactIdInvalid, type ArtifactNotFound, type ArtifactStorageFailure } from './contracts.ts'
 import { isTextual } from './sniff.ts'
 
+/** `ArtifactIdInvalid` is unreachable here (an attachment carries the full artifact id) but part of what `artifacts.get` fails with. */
 type Get = (
   id: string,
-) => Effect.Effect<{ readonly artifact: Artifact; readonly base64: string | null }, ArtifactNotFound | ArtifactStorageFailure | InvokeError, Kernel>
+) => Effect.Effect<
+  { readonly artifact: Artifact; readonly base64: string | null },
+  ArtifactNotFound | ArtifactIdInvalid | ArtifactStorageFailure | InvokeError,
+  Kernel
+>
 
 /** What a model can be sent as a file part (vision models); the models plugin describes them to others. */
 const viewable: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'])
