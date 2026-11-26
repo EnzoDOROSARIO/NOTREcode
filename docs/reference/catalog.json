@@ -5610,6 +5610,107 @@
       ]
     },
     {
+      "id": "leftovers",
+      "description": "What the installation no longer needs: orphaned processes, thread workspaces of archived or purged threads, parked runs and expired artifacts. One preview, and a removal that only touches what the preview still shows; processes are stopped through processes.stop, never by pid.",
+      "version": "0.1.0",
+      "enabledByDefault": true,
+      "permissions": [
+        "fs"
+      ],
+      "operations": [
+        {
+          "id": "leftovers.list",
+          "kind": "query",
+          "description": "What the installation no longer needs and can remove: orphaned processes, thread workspaces whose thread is archived or gone, parked runs and expired artifacts, with the kinds that could not be read. The preview `leftovers.remove` takes ids from: it re-scans, so an id that disappeared is refused. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao leftovers"
+          ]
+        },
+        {
+          "id": "leftovers.remove",
+          "kind": "mutation",
+          "description": "Removes leftovers listed by leftovers.list: cancels parked runs, stops orphaned processes through processes.stop (never by pid), deletes expired artifacts and removes thread workspaces whose thread is gone. Cannot be undone: requires confirm: true and runs only when the user asked. Only what a fresh leftovers.list shows is touched; every other id answers removed: false.",
+          "destructive": true,
+          "readOnly": false,
+          "commands": [
+            "mao leftovers remove"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "leftovers.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "leftovers",
+            "enabled"
+          ],
+          "description": "Load the leftovers plugin. What the installation no longer needs: orphaned processes, thread workspaces of archived or purged threads, parked runs and expired artifacts. One preview, and a removal that only touches what the preview still shows; processes are stopped through processes.stop, never by pid.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": true,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "leftovers.kinds",
+          "path": [
+            "plugins",
+            "builtin",
+            "leftovers",
+            "config",
+            "kinds"
+          ],
+          "description": "leftovers kinds.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        },
+        {
+          "key": "leftovers.olderThanDays",
+          "path": [
+            "plugins",
+            "builtin",
+            "leftovers",
+            "config",
+            "olderThanDays"
+          ],
+          "description": "leftovers olderThanDays.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 0,
+            "maximum": null
+          }
+        }
+      ]
+    },
+    {
       "id": "mcp",
       "description": "Tool exposure (tools.list), MCP servers as mcp.<server>.<tool> operations (mcp.servers.*), events.watch, and the MCP endpoint.",
       "version": "1.0.0+811c9dc5",

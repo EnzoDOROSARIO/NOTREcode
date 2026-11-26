@@ -109,6 +109,7 @@ describe('local profile', () => {
               'agent-plan',
               'self-improve',
               'agent-presets',
+              'leftovers',
             ],
           })
           assert.isNumber(info.bootMillis)
