@@ -80,6 +80,19 @@ Every one is exposed (`exposeTools`, applied only when the mcp plugin's `tools.e
 
 `pnpm exec vitest run plugins/compositions` (real kernel, real SQLite): configure reorders and disables with `placedBy`/`skipped` provenance, dry run changes nothing; history, diff and rollback (to v1 and to the empty composition); registry validation (unknown id, band on a guard, a cycle that stores nothing and keeps serving); an agent's configure asks, its self-approval is denied, a person's approval applies; YAML installation file + trust-gated project file + a `compositions/deny` block with per-value provenance and the guard-accumulation rule; a broken file skipped with its reason. `packages/kernel/test/arrangement.test.ts` covers the kernel seam; `plugins/external-hooks/test` covers the `external-hooks/command` block; `apps/cli/test/compositions.test.ts` records the CLI sessions above across process restarts.
 
+## Proof
+
+The Operations panel, opened from the group menu (`page.layout.open`, the agent's own path) at 1280 and 390:
+
+| ![](../../apps/web/artifacts/compositions-desktop-01-operations.png) | ![](../../apps/web/artifacts/compositions-phone-01-operations.png) |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------ |
+
+On 2026-11-26 (main@origin after wave 4) the panel opens but its frame is refused on load:
+`operations.list is not granted to this view`. The layout's frame gate grants a plugin only the operations it exposes
+(`plugins.list` → `exposes`), and compositions exposes its own `compositions.*` reads but not the two registry reads its
+panel calls (`operations.list`, `operations.explain`), so the registry never renders. Opened as a gap, not fixed here;
+the pair records the failure rather than the intended list. No horizontal overflow at 390.
+
 ## Open
 
 1. **Option Schemas.** `operations.options` values are JSON checked as an object; an operation cannot declare a Schema for them yet.

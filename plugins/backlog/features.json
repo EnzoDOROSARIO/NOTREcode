@@ -116,7 +116,14 @@
       "surfaces": ["web", "agent"],
       "operations": ["backlog.ready"],
       "vision": ["8.4"],
-      "proof": [{ "kind": "unit", "file": "plugins/backlog/test/dependencies.test.ts", "test": "the ready panel is a layout contribution" }]
+      "proof": [
+        { "kind": "unit", "file": "plugins/backlog/test/dependencies.test.ts", "test": "the ready panel is a layout contribution" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/backlog-desktop-06-ready.png",
+          "phone": "apps/web/artifacts/backlog-phone-06-ready.png"
+        }
+      ]
     },
     {
       "id": "thread-references",

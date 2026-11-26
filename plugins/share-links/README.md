@@ -128,6 +128,20 @@ Every security test was run with its guard removed first, so it is known to fail
 | `confirm` made optional on revoke           | revoking turns the link off at once                   |
 | the CSP header removed                      | `GET /share/<token>` (system test)                    |
 
+## Proof
+
+The public page and its passphrase form on the mounted `/share/` route, at 1280 and 390: one plain link with two text
+messages, and one passphrase-protected link where the page shows only its form (not even the thread title). Captured
+against one throwaway scratch instance (`node verification/src/scratch/main.ts up`, the `share-links` built-in enabled, a
+thread with two messages, links made by `mao share-links create`); the token is shown once and never written to the
+repository.
+
+| ![](../../apps/web/artifacts/share-links-desktop-01-page.png)       | ![](../../apps/web/artifacts/share-links-phone-01-page.png)       |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| ![](../../apps/web/artifacts/share-links-desktop-02-passphrase.png) | ![](../../apps/web/artifacts/share-links-phone-02-passphrase.png) |
+
+At 390 px neither page overflows (`scrollWidth` 390) and the passphrase input and Open button are 44 px tall.
+
 ## Provenance
 
 Behavior and page shape adapted from `@dshfiles/thread-share` (MIT, astahmer/dshfiles): token-only links, optional
