@@ -289,12 +289,12 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'chat',
-    summary: 'Send a message and run one agent turn, streaming its text; asks before tool calls.',
+    summary: 'Send a message and run one agent turn, streaming its text; asks before tool calls. --remote runs the turn on a server.',
     target: ops(...turnOperations),
     json: 'RunSummary of the settled turn',
     complete: 'thread',
     repl: false,
-    remote: { localOnly: "an interactive conversation in this terminal, holding this machine's agent loop" },
+    remote: { via: 'remote' },
   },
   {
     path: 'runs watch',

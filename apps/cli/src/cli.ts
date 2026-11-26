@@ -314,6 +314,7 @@ const chat = Command.make(
       Flag.atLeast(0),
       Flag.withDescription('Send a file with the message (repeatable): images and PDFs reach vision models, any file is kept as an artifact.'),
     ),
+    ...remoteFlags,
   },
   config =>
     run(
@@ -327,6 +328,7 @@ const chat = Command.make(
           yes: config.yes,
           workspace: config.workspace,
           attach: config.attach,
+          target: targetOf(config),
         }),
     ),
 ).pipe(described('chat'))

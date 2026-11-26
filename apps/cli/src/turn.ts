@@ -1,7 +1,6 @@
 import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
 import { modelsRecommend } from '@maocode/models/contracts'
-import { type OperationDef, type StreamKind, type UnaryKind, type WireError } from '@maocode/kernel'
-import type { ClientError } from '@maocode/transport/client'
+import { type OperationDef, type StreamKind, type UnaryKind } from '@maocode/kernel'
 import { type PendingApproval, type RunEvent, type RunState, type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { type AttachmentInput, type MessagePart, messagesSend } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, Ref, Schema, Semaphore, Stream } from 'effect'
@@ -13,9 +12,9 @@ import { cliErrors, type CliFailure } from './errors.ts'
  * `Unauthenticated` and `ProtocolError`, which `cliErrors.renderError` already renders as a hint.
  */
 export interface ReplCalls {
-  readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>) => Effect.Effect<O, E | ClientError>
-  readonly stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: NoInfer<I>) => Stream.Stream<O, E | ClientError>
-  readonly invokeEncoded: (operationId: string, input: Schema.Json) => Effect.Effect<unknown, WireError | ClientError>
+  readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>) => Effect.Effect<O, unknown, never>
+  readonly stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: NoInfer<I>) => Stream.Stream<O, unknown>
+  readonly invokeEncoded: (operationId: string, input: Schema.Json) => Effect.Effect<unknown, unknown>
   readonly streamEncoded: (operationId: string, input: Schema.Json) => Stream.Stream<unknown, unknown>
 }
 

@@ -1,12 +1,18 @@
+import { runtimeInfo } from '@maocode/runtime'
 import { threadsCreate, threadsGet } from '@maocode/threads/contracts'
 import { workspacesGet } from '@maocode/workspace-jj/contracts'
 import { Effect } from 'effect'
+import { Socket } from 'effect/socket'
+import { callerOf } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
 import { expandMentions } from '../mentions.ts'
 import { Output, render } from '../output.ts'
-import { withCliRuntime } from '../runtime.ts'
+import { projectPath } from '../project.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
+import { ServerCalls, serverTarget } from '../remote.ts'
+import { withCliRuntime, withCoreRuntime } from '../runtime.ts'
 import { titleOf } from '../thread-title.ts'
-import { firstTurnModel, freshInstall, turns } from '../turn.ts'
+import { firstTurnModel, freshInstall, type ReplCalls, turns } from '../turn.ts'
 import { turnRender } from '../turn-render.ts'
 
 export interface ChatOptions {
@@ -21,9 +27,104 @@ export interface ChatOptions {
   readonly workspace: boolean
   /** `--attach`: files sent with the message; images reach vision models and the artifact store keeps them. */
   readonly attach: ReadonlyArray<string>
+  /** `--remote` / `--remote-url` / `--server`: run the turn on a server, not in this process. */
+  readonly target: RemoteTarget
 }
 
 export { titleOf }
+
+/**
+ * One turn on any connection: the same code drives this process's kernel and a server connection, so a remote turn sends
+ * the same message, runs the same loop and renders the same text. `project` is where `@mentions` and `--attach` are read
+ * here; `threadProject` is the project the new thread records on the side that owns it (the server's own for a remote call).
+ */
+const chatTurn = (options: ChatOptions, calls: ReplCalls, project: string, threadProject: string | undefined) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    // Read before anything is created, so a bad path leaves no empty thread behind.
+    const expanded = yield* expandMentions({ text: options.message, project, attach: options.attach })
+    if (expanded.missing.length > 0)
+      return yield* cliErrors.failure(
+        `--attach names no readable file: ${expanded.missing.join(', ')}`,
+        'Check the path (relative to the project) and retry; nothing was posted.',
+        'invalid_value',
+      )
+    if (expanded.skipped.length > 0 && options.attach.length > 0)
+      return yield* cliErrors.failure(
+        `too large to attach: ${expanded.skipped.join(', ')}`,
+        'Attach a file under 20 MiB, or mention its path in the message so the agent reads it with a tool.',
+        'invalid_value',
+      )
+    const titled = { title: titleOf(options.message) }
+    const created = threadProject === undefined ? titled : { ...titled, project: threadProject }
+    const threadId =
+      options.thread === 'new' ? (yield* calls.invoke(threadsCreate, created)).id : (yield* calls.invoke(threadsGet, { thread: options.thread })).id
+
+    if (options.workspace) {
+      const workspace = yield* calls
+        .invoke(workspacesGet, { thread: threadId })
+        .pipe(
+          Effect.catch(() =>
+            cliErrors.failure(
+              `thread ${threadId} was created without a JJ workspace`,
+              'Enable the workspace built-in (plugins.builtin.workspace) or create one with `mao ops run workspaces.create`. The thread itself exists and is usable.',
+            ),
+          ),
+        )
+      yield* out.status(`workspace ${workspace.path}`)
+    }
+
+    if (expanded.attached.length > 0) yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
+    // Nothing configured yet: the offline demo answers, and one line says how to connect a real model.
+    const turnModel = yield* firstTurnModel(calls, options.model)
+    if (turnModel.offline) yield* out.status(freshInstall.hint)
+    const transcript = turns.transcript()
+    const outcome = yield* turns.run({
+      kernel: calls,
+      threadId,
+      start: { _tag: 'message', parts: expanded.parts, attachments: expanded.attachments },
+      agent: options.agent,
+      model: turnModel.model,
+      decide: turnRender.oneShotDecide({ yes: options.yes, interactive: true }),
+      emit: turnRender.textRenderer(transcript.push),
+    })
+    const run = outcome.run
+    yield* out.status(`run ${run.runId}: ${run.state}${run.reason === null ? '' : ` — ${run.reason}`}`)
+    // `runs.pause` records no reason, and a budget at its pause threshold is the usual cause.
+    if (run.state === 'paused')
+      yield* out.status(`held: \`mao budgets status\` shows a budget that paused it; \`mao runs resume ${run.runId}\` continues it once the hold is lifted.`)
+    if (run.state === 'failed')
+      return yield* cliErrors.failure(
+        `the turn failed: ${run.reason ?? 'no reason recorded'}`,
+        `Inspect it with \`mao runs show ${run.runId}\`. A retry asks for approval again; a new message starts a new turn.`,
+      )
+    yield* render(run, Effect.void)
+  })
+
+/**
+ * A remote chat drives one WebSocket connection for both calls and streams: the turn subscribes to `agent.events` and
+ * then starts the run on that same ordered connection, so no delta can be posted between the two (an HTTP call beside a
+ * separate stream can win that race).
+ */
+const remoteChat = (options: ChatOptions & { readonly target: Extract<RemoteTarget, { readonly _tag: 'Remote' }> }) =>
+  withCoreRuntime(
+    () =>
+      Effect.gen(function* () {
+        const localProject = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
+        const server = yield* serverTarget({ url: options.target.url, server: options.target.server })
+        const sdk = yield* Effect.promise(() => import('@maocode/sdk/client'))
+        return yield* Effect.scoped(
+          Effect.gen(function* () {
+            const connection = yield* sdk
+              .remoteConnection(ServerCalls.webSocketUrl(server.url), { token: server.token, client: server.client })
+              .pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
+            const info = yield* connection.invoke(runtimeInfo, {}).pipe(Effect.mapError(cliErrors.renderError))
+            return yield* chatTurn(options, connection, localProject, info.project ?? undefined)
+          }),
+        )
+      }),
+    { pluginLoad: 'off' },
+  )
 
 /** One turn: post the message, run the native loop, stream its text to stdout and its progress to stderr. */
 export const runChat = (options: ChatOptions) => {
@@ -35,71 +136,17 @@ export const runChat = (options: ChatOptions) => {
         'invalid_value',
       ),
     )
+  if (options.workspace && options.target._tag === 'Remote')
+    return Effect.fail(
+      cliErrors.failure(
+        '--workspace creates the workspace on the machine that runs the turn',
+        'Run the chat on the server (drop --remote/--server) to create one, or create it there with `mao ops run workspaces.create --server <name>`.',
+        'invalid_value',
+      ),
+    )
+  if (options.target._tag === 'Remote') return remoteChat({ ...options, target: options.target })
   return withCliRuntime(
-    ({ kernel, project }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        // Read before anything is created, so a bad path leaves no empty thread behind.
-        const expanded = yield* expandMentions({ text: options.message, project, attach: options.attach })
-        if (expanded.missing.length > 0)
-          return yield* cliErrors.failure(
-            `--attach names no readable file: ${expanded.missing.join(', ')}`,
-            'Check the path (relative to the project) and retry; nothing was posted.',
-            'invalid_value',
-          )
-        if (expanded.skipped.length > 0 && options.attach.length > 0)
-          return yield* cliErrors.failure(
-            `too large to attach: ${expanded.skipped.join(', ')}`,
-            'Attach a file under 20 MiB, or mention its path in the message so the agent reads it with a tool.',
-            'invalid_value',
-          )
-        const threadId =
-          options.thread === 'new'
-            ? (yield* kernel.invoke(threadsCreate, { title: titleOf(options.message), project }).pipe(Effect.mapError(cliErrors.renderError))).id
-            : (yield* kernel.invoke(threadsGet, { thread: options.thread }).pipe(Effect.mapError(cliErrors.renderError))).id
-
-        if (options.workspace) {
-          const workspace = yield* kernel
-            .invoke(workspacesGet, { thread: threadId })
-            .pipe(
-              Effect.catch(error =>
-                cliErrors.failure(
-                  `thread ${threadId} was created without a JJ workspace (${error._tag})`,
-                  'Enable the workspace built-in (plugins.builtin.workspace) or create one with `mao ops run workspaces.create`. The thread itself exists and is usable.',
-                ),
-              ),
-            )
-          yield* out.status(`workspace ${workspace.path}`)
-        }
-
-        if (expanded.attached.length > 0) yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
-        // Nothing configured yet: the offline demo answers, and one line says how to connect a real model.
-        const turnModel = yield* firstTurnModel(kernel, options.model)
-        if (turnModel.offline) yield* out.status(freshInstall.hint)
-        const transcript = turns.transcript()
-        const outcome = yield* turns.run({
-          kernel,
-          threadId,
-          start: { _tag: 'message', parts: expanded.parts, attachments: expanded.attachments },
-          agent: options.agent,
-          model: turnModel.model,
-          decide: turnRender.oneShotDecide({ yes: options.yes, interactive: true }),
-          emit: turnRender.textRenderer(transcript.push),
-        })
-        const run = outcome.run
-        yield* out.status(`run ${run.runId}: ${run.state}${run.reason === null ? '' : ` — ${run.reason}`}`)
-        // `runs.pause` records no reason, and a budget at its pause threshold is the usual cause.
-        if (run.state === 'paused')
-          yield* out.status(
-            `held: \`mao budgets status\` shows a budget that paused it; \`mao runs resume ${run.runId}\` continues it once the hold is lifted.`,
-          )
-        if (run.state === 'failed')
-          return yield* cliErrors.failure(
-            `the turn failed: ${run.reason ?? 'no reason recorded'}`,
-            `Inspect it with \`mao runs show ${run.runId}\`. A retry asks for approval again; a new message starts a new turn.`,
-          )
-        yield* render(run, Effect.void)
-      }),
+    ({ kernel, project }) => chatTurn(options, callerOf(kernel), project, project),
     // Every capability (the full profile): `mao runs approve` resumes the turn on the same plugin set it pinned.
     { autoWorkspace: options.workspace },
   )
