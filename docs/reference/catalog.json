@@ -6023,6 +6023,153 @@
       ]
     },
     {
+      "id": "invites",
+      "description": "Invitations into a thread: a browser link for one person or anyone, a viewer or member role, who joined, and a revocation that removes access first.",
+      "version": "0.1.0",
+      "enabledByDefault": true,
+      "permissions": [],
+      "operations": [
+        {
+          "id": "invites.audit",
+          "kind": "query",
+          "description": "What happened to one thread’s invitations, newest first: created, joined, revoked, refused (with its reason), bounded to the newest events per thread. Participant ids only, never addresses or user agents. @admin, and the same manage check as the other invitation operations; read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao invites audit"
+          ]
+        },
+        {
+          "id": "invites.create",
+          "kind": "mutation",
+          "description": "Invite someone into one thread: a person (one browser, single use) or anyone with the link (at most 10 sign-ins), as a viewer or a member who may also send and steer. Returns the browser link built on this server’s publicUrl or tailnet URL, plus warnings. Needs manage on the thread, or the installation owner while no organization exists; refused before any grant when members is off. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao invites create"
+          ]
+        },
+        {
+          "id": "invites.list",
+          "kind": "query",
+          "description": "The invitations of one thread, newest first, with their status and who signed in through each (its numbered guest and profile name). Never a code, a token or an address. Needs manage on the thread or the installation owner; read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao invites list"
+          ]
+        },
+        {
+          "id": "invites.revoke",
+          "kind": "mutation",
+          "description": "Revoke one invitation: it removes the guest grant from the thread first (so a guest loses the thread even before its session ends), then ends its browser sessions and unused links, then marks it revoked. If removing the grant fails, nothing else changes. Needs manage on the thread or the installation owner. Runs only when the user asked.",
+          "destructive": true,
+          "readOnly": false,
+          "commands": [
+            "mao invites revoke"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "invites.auditEvents",
+          "path": [
+            "plugins",
+            "builtin",
+            "invites",
+            "config",
+            "auditEvents"
+          ],
+          "description": "How many invitation audit events one thread keeps, newest first: older ones go when a new event would exceed the bound.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 10000
+          }
+        },
+        {
+          "key": "invites.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "invites",
+            "enabled"
+          ],
+          "description": "Load the invites plugin. Invitations into a thread: a browser link for one person or anyone, a viewer or member role, who joined, and a revocation that removes access first.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": true,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "invites.maxUses",
+          "path": [
+            "plugins",
+            "builtin",
+            "invites",
+            "config",
+            "maxUses"
+          ],
+          "description": "How many browser sessions an \"anyone with the link\" invitation signs in by default (1 to 10); a one-person invitation is always a single use.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 10
+          }
+        },
+        {
+          "key": "invites.ttlSeconds",
+          "path": [
+            "plugins",
+            "builtin",
+            "invites",
+            "config",
+            "ttlSeconds"
+          ],
+          "description": "How long an invitation link stays redeemable when the invitation does not say: 86400 (24 hours) by default, 604800 (7 days) at most.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 300,
+            "maximum": 604800
+          }
+        }
+      ]
+    },
+    {
       "id": "leftovers",
       "description": "What the installation no longer needs: orphaned processes, thread workspaces of archived or purged threads, parked runs and expired artifacts. One preview, and a removal that only touches what the preview still shows; processes are stopped through processes.stop, never by pid.",
       "version": "0.1.0",
