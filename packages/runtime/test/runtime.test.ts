@@ -115,6 +115,7 @@ describe('local profile', () => {
               'self-improve',
               'agent-presets',
               'leftovers',
+              'activity',
             ],
           })
           assert.isNumber(info.bootMillis)

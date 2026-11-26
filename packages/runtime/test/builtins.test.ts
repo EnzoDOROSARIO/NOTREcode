@@ -62,6 +62,7 @@ describe('built-in plugins', () => {
             'self-improve',
             'agent-presets',
             'leftovers',
+            'activity',
           ])
           assert.isAbove(ids.indexOf('inbox'), ids.indexOf('threads'))
           assert.isAbove(ids.indexOf('inbox'), ids.indexOf('runs'))

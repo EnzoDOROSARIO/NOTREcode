@@ -57,6 +57,7 @@ describe.concurrent('W1 wiring', () => {
           'self-improve',
           'agent-presets',
           'leftovers',
+          'activity',
           'plugin-manager',
           'models',
           'tools',
