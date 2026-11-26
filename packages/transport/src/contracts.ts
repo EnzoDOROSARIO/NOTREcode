@@ -1,11 +1,11 @@
 import type { AnyOperation } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
-import { Digest } from 'effect/crypto'
+import { sha256Hex } from './sha256.ts'
 
 /**
  * Operation contracts as JSON Schema with a fingerprint (ported from `poc/interop`, moved here from
  * `@maocode/language-host/manifest`, which re-exports it): the compatibility key `operations.contracts` serves and the
- * transport handshake compares. Browser-safe: Effect Schema and WebCrypto only.
+ * transport handshake compares. Browser-safe: Effect Schema and SHA-256 only (WebCrypto where the page has it).
  */
 export const OperationContract = Schema.Struct({
   id: Schema.String,
@@ -40,8 +40,9 @@ const standalone = (schema: Schema.Top) => {
 
 // The generator emits keys deterministically, so plain JSON.stringify is a stable hash input.
 const fingerprintOf = Effect.fn('contract fingerprint')(function* (parts: typeof Schema.JsonObject.Type) {
-  const digest = yield* Digest.Digest
-  const hex = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(JSON.stringify(parts)))
+  // The served page has no `crypto.subtle` when the browser opened it over plain HTTP from a LAN or tailnet address:
+  // `sha256Hex` then runs the pure implementation. Both produce the same hex, so fingerprints never drift by context.
+  const hex = yield* sha256Hex(JSON.stringify(parts), globalThis.crypto?.subtle)
   return hex.slice(0, 16)
 })
 
@@ -88,7 +89,5 @@ export const contractFingerprint = (operation: AnyOperation): Effect.Effect<stri
       fingerprints.set(operation, contract.fingerprint)
       return contract.fingerprint
     }),
-    // WebCrypto is present in every runtime the transport supports (Node 24, browsers, workerd).
-    Effect.provide(Digest.layerWebCrypto),
   )
 }
