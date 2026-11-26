@@ -12,10 +12,10 @@
 │ │   Keys                  f1                                               │ │
 │ │   Quit                  ctrl+q                                           │ │
 │ │   Open Health           /health · health.list                            │ │
+│ │   Open Checkpoints      /checkpoints · checkpoints.list                  │ │
 │ │   threads.list          One page of threads, most recently updated firs… │ │
 │ │   threads.rename        Rename a thread.                                 │ │
 │ │   runs.list             Runs, most recently updated first, filtered by … │ │
-│ │   memory.search         Ranked search over durable notes.                │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐

@@ -26,6 +26,8 @@ interface ScreenAction {
   readonly confirm: boolean
   /** After the operation answers: reload the screen, show its result, or open its input form. */
   readonly after: 'reload' | 'result' | 'form'
+  /** The result view's lines, read from the operation's output: JSON as it came when absent. */
+  readonly format?: (output: Schema.Json) => string
 }
 
 /** One declarative screen: the operation it loads, how the output becomes rows, and the keys that act on a row. */

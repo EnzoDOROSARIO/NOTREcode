@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ Fix the watcher test ───────────────────────────────┐
+│/ search              ││                                                      │
+│● Fix the watcher test││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Checkpoints · jj · 2 ───────────────────────────────────────────────────┐ │
+│ │ › ⟲ turn start · seq 4          jj · /p/maocode-threads/thread-t-1       │ │
+│ │   ⟲ before the refactor · seq 1 blobs · 3 files in storage               │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ press r again to run it · any other key cancels                          │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  ctx 1%  ctrl+k palette · ctrl+o model · ctrl+n new · t…

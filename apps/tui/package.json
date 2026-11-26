@@ -32,6 +32,9 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@maocode/checkpoints": "workspace:*",
+    "@maocode/processes": "workspace:*",
+    "@maocode/workspace-jj": "workspace:*",
     "rolldown": "catalog:"
   }
 }

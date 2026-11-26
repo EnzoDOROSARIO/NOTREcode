@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ Fix the watcher test ───────────────────────────────┐
+│/┌─ checkpoints.diff ───────────────────────────────────────────────────────┐ │
+│●│ 2 files, +45 −1 · 2 messages after                                       │ │
+│ │ added  apps/tui/src/app/screens/checkpoints.ts  +42 −0                   │ │
+│ │ modified  apps/tui/src/app/view.ts  +3 −1                                │ │
+│ │                                                                          │ │
+│ │ diff --git a/apps/tui/src/app/view.ts b/apps/tui/src/app/view.ts         │ │
+│ │ --- a/apps/tui/src/app/view.ts                                           │ │
+│ │ +++ b/apps/tui/src/app/view.ts                                           │ │
+│ │ @@ -1 +1,2 @@                                                            │ │
+│ │ -old                                                                     │ │
+│ │ +new                                                                     │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  ctx 1%  ctrl+k palette · ctrl+o model · ctrl+n new · t…

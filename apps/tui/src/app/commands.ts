@@ -31,9 +31,18 @@ const describe = (error: unknown): string => {
   return `${message} → ${errorHint(error)}`
 }
 
+/** A result view's lines: the screen's own reading of the output, else the JSON the operation answered with. */
+const resultText = (format: ((output: Schema.Json) => string) | undefined, output: Schema.Json): string => {
+  if (format === undefined) return JSON.stringify(output, null, 2) ?? 'null'
+  try {
+    return format(output)
+  } catch (error) {
+    return `the screen could not read the result: ${error instanceof Error ? error.message : String(error)}`
+  }
+}
+
 /** A missing plugin (not loaded locally, not exposed remotely) hides the feature; anything else is a banner with the hint. */
 const isMissing = (error: unknown) => error instanceof ResolutionError || (error instanceof OperationDenied && error.by === 'transport')
-
 const failure = (error: unknown, feature: Feature | undefined): Msg =>
   feature !== undefined && isMissing(error) ? { _tag: 'Unavailable', feature } : { _tag: 'Failed', message: describe(error) }
 
@@ -192,7 +201,7 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
           _tag: 'ScreenActionDone',
           id: command.id,
           operation: command.operation,
-          text: result._tag === 'Failure' ? describe(result.failure) : (JSON.stringify(result.success, null, 2) ?? 'null'),
+          text: result._tag === 'Failure' ? describe(result.failure) : resultText(command.format, result.success),
           isError: result._tag === 'Failure',
           after: command.after,
         })

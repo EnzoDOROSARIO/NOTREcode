@@ -194,10 +194,10 @@ const openPicker = (model: Model): Next => {
 }
 
 /** Opens a screen and loads the one operation it names, with the open thread when it takes one. */
-const openScreen = (model: Model, id: string): Next => {
+const openScreen = (model: Model, id: string, at?: { readonly index: number; readonly section: number }): Next => {
   const spec = screenOf(id)
   if (spec === undefined) return stay({ ...model, notice: `unknown screen ${id}` })
-  const overlay: Overlay = { _tag: 'Screen', id, index: 0, section: 0, rows: [], confirming: null, error: '' }
+  const overlay: Overlay = { _tag: 'Screen', id, index: at?.index ?? 0, section: at?.section ?? 0, rows: [], confirming: null, error: '' }
   return run({ ...model, notice: '', overlay }, { _tag: 'LoadScreen', id, operation: spec.load.operation, input: spec.load.input({ thread: model.selected }) })
 }
 
@@ -378,7 +378,9 @@ const moveIndex = (index: number, delta: number, length: number) => (length === 
 const listKey = (key: KeyPress) => (key.id === 'up' || key.id === 'ctrl+p' ? -1 : key.id === 'down' || key.id === 'ctrl+n' || key.id === 'tab' ? 1 : 0)
 
 const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>, key: KeyPress): Next => {
-  if (key.id === 'escape') return stay({ ...model, overlay: { _tag: 'None' } })
+  // A result opened from a screen goes back to that screen, reloaded where it was; every other overlay just closes.
+  if (key.id === 'escape')
+    return overlay._tag === 'OpResult' && overlay.screen !== '' ? openScreen(model, overlay.screen, overlay.at ?? undefined) : stay({ ...model, overlay: { _tag: 'None' } })
   switch (overlay._tag) {
     case 'Help':
       return stay({ ...model, overlay: { _tag: 'None' } })
@@ -431,7 +433,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
       if (key.id === 'down' || key.id === 'j') return stay({ ...model, overlay: { ...overlay, scroll: overlay.scroll + 1 } })
       if (key.id === 'pageup') return stay({ ...model, overlay: { ...overlay, scroll: Math.max(0, overlay.scroll - 10) } })
       if (key.id === 'pagedown') return stay({ ...model, overlay: { ...overlay, scroll: overlay.scroll + 10 } })
-      return stay({ ...model, overlay: { _tag: 'None' } })
+      return overlay.screen === '' ? stay({ ...model, overlay: { _tag: 'None' } }) : openScreen(model, overlay.screen, overlay.at ?? undefined)
     }
     case 'Screen': {
       const rows = overlay.rows
@@ -464,7 +466,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
       }
       return run(
         { ...model, overlay: { ...overlay, confirming: null, error: '' } },
-        { _tag: 'ScreenAction', id: overlay.id, operation: action.operation, input, after: action.after },
+        { _tag: 'ScreenAction', id: overlay.id, operation: action.operation, input, after: action.after, ...(action.format === undefined ? {} : { format: action.format }) },
       )
     }
   }
@@ -908,7 +910,10 @@ const update = (model: Model, msg: Msg): Next => {
       const spec = screenOf(msg.id)
       if (spec === undefined) return stay({ ...model, overlay: { ...overlay, error: `unknown screen ${msg.id}` } })
       try {
-        return stay({ ...model, overlay: { ...overlay, rows: spec.rows(msg.output), section: 0, error: '' } })
+        const rows = spec.rows(msg.output)
+        // A reload (after an action) keeps the row and section the user was on, clamped to what came back.
+        const section = Math.min(overlay.section, Math.max(0, ScreenSpecs.sections(rows).length - 1))
+        return stay({ ...model, overlay: { ...overlay, rows, section, index: Math.min(overlay.index, Math.max(0, rows.length - 1)), error: '' } })
       } catch (error) {
         return stay({ ...model, overlay: { ...overlay, rows: [], error: error instanceof Error ? error.message : String(error) } })
       }
@@ -921,7 +926,18 @@ const update = (model: Model, msg: Msg): Next => {
       const overlay = model.overlay
       if (overlay._tag !== 'Screen' || overlay.id !== msg.id) return stay(model)
       if (msg.after === 'result')
-        return stay({ ...model, overlay: { _tag: 'OpResult', operation: msg.operation, text: msg.text, isError: msg.isError, scroll: 0 } })
+        return stay({
+          ...model,
+          overlay: {
+            _tag: 'OpResult',
+            screen: msg.id,
+            at: overlay._tag === 'Screen' ? { index: overlay.index, section: overlay.section } : null,
+            operation: msg.operation,
+            text: msg.text,
+            isError: msg.isError,
+            scroll: 0,
+          },
+        })
       if (msg.isError) return stay({ ...model, overlay: { ...overlay, confirming: null, error: msg.text } })
       const spec = screenOf(msg.id)
       if (spec === undefined) return stay({ ...model, overlay: { ...overlay, confirming: null, error: msg.text } })
@@ -931,7 +947,7 @@ const update = (model: Model, msg: Msg): Next => {
       )
     }
     case 'Invoked':
-      return stay({ ...model, notice: '', overlay: { _tag: 'OpResult', operation: msg.operation, text: msg.text, isError: msg.isError, scroll: 0 } })
+      return stay({ ...model, notice: '', overlay: { _tag: 'OpResult', screen: '', at: null, operation: msg.operation, text: msg.text, isError: msg.isError, scroll: 0 } })
     case 'Notice':
       return stay({ ...model, notice: msg.text })
   }
