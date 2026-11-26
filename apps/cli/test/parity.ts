@@ -1,5 +1,6 @@
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { type CliResult, type CliRunOptions, runCliIn, type Scratch, startCli } from './harness.ts'
+import { scrub } from './scrub.ts'
 
 /**
  * Recording helpers shared by the parity tests: `MAOCODE_RENDER_BASELINE=1` captures the expected transcript under
@@ -40,20 +41,22 @@ const maskPinPlugins = (text: string) =>
   )
 
 const normalize = (text: string, dirs: Scratch) =>
-  sortActivities(
-    maskPinPlugins(
-      recordedIds
-        .reduce((current, pattern) => current.replace(pattern, match => `<${match.includes('_') ? match.split('_')[0] : 'id'}>`), text)
-        .replaceAll(dirs.root, '<root>')
-        .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
-        .replace(/fingerprint [0-9a-f]{8,}/gu, 'fingerprint <hash>')
-        // Content hashes name what a build composed (a plugin version's `+<hash>`, a run's pinned plan identity), not what
-        // a command prints: a baseline that recorded them moved whenever any built-in's code changed.
-        .replace(/(\d+\.\d+\.\d+)\+([0-9a-f]{8,})/gu, (_whole, version: string, hash: string) => `${version}+${maskedHash(hash)}`)
-        .replace(/"identity":\s*"([0-9a-f]{8,})"/gu, (_whole, hash: string) => `"identity": "${maskedHash(hash)}"`)
-        .replace(/\b1\d{12}\b/gu, '<ms>'),
+  scrub({
+    text: sortActivities(
+      maskPinPlugins(
+        recordedIds
+          .reduce((current, pattern) => current.replace(pattern, match => `<${match.includes('_') ? match.split('_')[0] : 'id'}>`), text)
+          .replaceAll(dirs.root, '<root>')
+          .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
+          .replace(/fingerprint [0-9a-f]{8,}/gu, 'fingerprint <hash>')
+          // Content hashes name what a build composed (a plugin version's `+<hash>`, a run's pinned plan identity), not what
+          // a command prints: a baseline that recorded them moved whenever any built-in's code changed.
+          .replace(/(\d+\.\d+\.\d+)\+([0-9a-f]{8,})/gu, (_whole, version: string, hash: string) => `${version}+${maskedHash(hash)}`)
+          .replace(/"identity":\s*"([0-9a-f]{8,})"/gu, (_whole, hash: string) => `"identity": "${maskedHash(hash)}"`)
+          .replace(/\b1\d{12}\b/gu, '<ms>'),
+      ),
     ),
-  )
+  })
 
 const baselineDirectory = Path.Path.pipe(Effect.map(path => path.resolve(import.meta.dirname, '..', 'artifacts', 'render-parity')))
 

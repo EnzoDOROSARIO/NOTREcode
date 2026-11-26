@@ -1,9 +1,27 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Cause, Config, ConfigProvider, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Queue, Ref, type Scope, Stdio, Stream, Terminal } from 'effect'
+import {
+  Cause,
+  Config,
+  ConfigProvider,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Queue,
+  Ref,
+  type Scope,
+  Stdio,
+  Stream,
+  Terminal,
+} from 'effect'
 import { runCli, runMain } from '../src/cli.ts'
 import { cliErrors, type CliFailure } from '../src/errors.ts'
 import { bufferedOutput, Output, type OutputShape } from '../src/output.ts'
 import { ProfileBuiltins } from '../src/runtime.ts'
+import { scrub } from './scrub.ts'
 
 export interface Scratch {
   readonly root: string
@@ -116,6 +134,7 @@ const environment = (options: CliRunOptions) =>
     }),
     scriptedTerminal(options.lines ?? [], options.keepOpen ?? false, options.input),
     options.builtins === undefined ? Layer.empty : Layer.succeed(ProfileBuiltins, options.builtins),
+    // A recording is compared line for line: its wall clock is the recording's, not how long the machine took.
   )
 
 /** Drives the real CLI in-process: the same `runMain` the binary uses, with a temp home and a buffered output. */
@@ -151,7 +170,8 @@ export const runCliIn = (options: CliRunOptions): Effect.Effect<CliResult> =>
 
 /**
  * Recorded CLI output (golden rule 9): `apps/cli/artifacts/<name>.txt`, written only with `MAOCODE_SCREENSHOTS=1` so a
- * normal run never rewrites the committed samples. Ids, temp paths and timestamps become placeholders.
+ * normal run never rewrites the committed samples. Ids, temp paths and timestamps become placeholders (`scrub`), so two
+ * recordings of the same session are byte-identical.
  */
 export const recordOutput = (options: {
   readonly name: string
@@ -166,10 +186,9 @@ export const recordOutput = (options: {
     const path = yield* Path.Path
     const directory = path.resolve(import.meta.dirname, '..', 'artifacts')
     yield* fs.makeDirectory(directory, { recursive: true })
-    const normalized = options.replace
-      .reduce((text, [from, to]) => text.replaceAll(from, to), options.text)
-      .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
-    yield* fs.writeFileString(path.join(directory, `${options.name}.txt`), `$ ${options.command}\n${normalized}`)
+    const home = Option.getOrUndefined(yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none())))
+    const written = scrub({ text: options.text, replace: options.replace, home })
+    yield* fs.writeFileString(path.join(directory, `${options.name}.txt`), `$ ${options.command}\n${written}`)
   })
 
 export interface CliStream {

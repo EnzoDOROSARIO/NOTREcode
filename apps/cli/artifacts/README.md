@@ -36,11 +36,17 @@ $ mao runs storage --json
 
 ## Placeholders
 
-Ids, paths and times change every run, so they become placeholders before the file is written:
+Ids, paths and times change every run, so they become placeholders before the file is written
+([`test/scrub.ts`](../test/scrub.ts) applies them, after the scenario's own replacements):
 
 `<scratch>` (a scratch `MAOCODE_HOME` or project), `<repo>`, `<project>`, `<thread>`, `<run>`, `<entry>` (an
 integration queue entry), `<share>`, `<message>`, `<change>`, `<time>` (an ISO timestamp), `<ms>` (an epoch-millisecond
 count or a measured age), `<port>`, `<home>`, `<root>`, `<hash>`.
+
+A value the scenario cannot know — a UUID, a `trg_…` / `ckp_…` id, a note hash — becomes a numbered placeholder
+`<id-1>`, `<trg-1>`, `<note-1>`: numbered by first appearance, so the same id mentioned twice keeps one placeholder and
+two recordings of one session differ only when the session did. A temp root becomes `<tmp>`. When a scrubbed token was
+the width of a table's column, the column padding is recomputed, so a narrower placeholder never shifts the next column.
 
 Never a real account, token, cookie or secret value: a reference stays `secret:ALIAS`, and where the scenario needs a
 value to exist it is written `<not-a-real-key>`. Nothing here may leak a credential.
