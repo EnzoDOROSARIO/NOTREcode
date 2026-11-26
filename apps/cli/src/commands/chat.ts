@@ -6,7 +6,7 @@ import { expandMentions } from '../mentions.ts'
 import { Output, render } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { titleOf } from '../thread-title.ts'
-import { turns } from '../turn.ts'
+import { firstTurnModel, freshInstall, turns } from '../turn.ts'
 import { turnRender } from '../turn-render.ts'
 
 export interface ChatOptions {
@@ -73,13 +73,16 @@ export const runChat = (options: ChatOptions) => {
         }
 
         if (expanded.attached.length > 0) yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
+        // Nothing configured yet: the offline demo answers, and one line says how to connect a real model.
+        const turnModel = yield* firstTurnModel(kernel, options.model)
+        if (turnModel.offline) yield* out.status(freshInstall.hint)
         const transcript = turns.transcript()
         const outcome = yield* turns.run({
           kernel,
           threadId,
           start: { _tag: 'message', parts: expanded.parts, attachments: expanded.attachments },
           agent: options.agent,
-          model: options.model,
+          model: turnModel.model,
           decide: turnRender.oneShotDecide({ yes: options.yes, interactive: true }),
           emit: turnRender.textRenderer(transcript.push),
         })

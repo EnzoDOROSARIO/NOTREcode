@@ -1,4 +1,5 @@
 import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
+import { modelsRecommend } from '@maocode/models/contracts'
 import { type OperationDef, type StreamKind, type UnaryKind, type WireError } from '@maocode/kernel'
 import type { ClientError } from '@maocode/transport/client'
 import { type PendingApproval, type RunEvent, type RunState, type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs/contracts'
@@ -151,6 +152,33 @@ export interface TurnOutcome {
   readonly run: RunSummary
   readonly steps: number
 }
+
+/** A fresh install's first turn: the offline demo answers, and the caller says how to connect a real model once. */
+export const freshInstall = {
+  hint: 'No model yet: `mao setup` connects one; the offline demo answers meanwhile.',
+  model: 'offline/default',
+} as const
+
+export interface TurnModel {
+  /** The model to start the turn with; `undefined` keeps the agent's default. */
+  readonly model: string | undefined
+  /** Nothing answers yet, so the caller prints `freshInstall.hint` once. */
+  readonly offline: boolean
+}
+
+/**
+ * The model a turn uses when the caller named none. `models.recommend` says whether anything answers; when nothing does
+ * (a fresh install), the offline demo does, so a first message never dead-ends on AgentModelMissing. A boot without the
+ * models plugin (or a failing query) leaves the model unnamed: the agent's own error, which names `mao setup`, stays
+ * visible instead of a demo pretending to be the answer.
+ */
+export const firstTurnModel = (calls: ReplCalls, requested: string | undefined): Effect.Effect<TurnModel> =>
+  requested !== undefined
+    ? Effect.succeed({ model: requested, offline: false })
+    : calls.invoke(modelsRecommend, {}).pipe(
+        Effect.map(recommendation => (recommendation.usable ? { model: undefined, offline: false } : { model: freshInstall.model, offline: true })),
+        Effect.orElseSucceed(() => ({ model: undefined, offline: false })),
+      )
 
 /**
  * Answers parked approvals until the run is terminal or someone chose to leave it parked. `runs.approve`/`runs.reject`

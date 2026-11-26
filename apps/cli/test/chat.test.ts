@@ -211,3 +211,19 @@ export default claude
     30_000,
   )
 })
+
+describe('chat on a fresh install', () => {
+  live(
+    'the first turn answers through the offline demo instead of failing with AgentModelMissing',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['chat', 'new', 'hi'] })
+        assert.isTrue(result.success, result.output)
+        assert.include(result.stderr, 'No model yet: `mao setup` connects one; the offline demo answers meanwhile.')
+        assert.include(result.stdout, 'offline fallback answering')
+        assert.notInclude(result.output, 'AgentModelMissing')
+      }),
+    30_000,
+  )
+})

@@ -9,7 +9,7 @@ import { formats } from '../format.ts'
 import { expandMentions } from '../mentions.ts'
 import { Output } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
-import { type Emitted, turns, type TurnOutcome } from '../turn.ts'
+import { type Emitted, firstTurnModel, freshInstall, turns, type TurnOutcome } from '../turn.ts'
 import { turnRender } from '../turn-render.ts'
 import { titleOf } from './chat.ts'
 
@@ -226,7 +226,10 @@ export const runHeadless = (options: HeadlessOptions) => {
                 ]
           const agents = yield* kernel.invoke(agentsList, {}).pipe(Effect.mapError(cliErrors.renderError))
           const agent = agents.find(candidate => (options.agent === undefined ? candidate.isDefault : candidate.id === options.agent))
-          const model = options.model ?? agent?.model ?? null
+          // Nothing configured yet: the offline demo answers, and one line says how to connect a real model.
+          const turnModel = yield* firstTurnModel(kernel, options.model)
+          if (turnModel.offline) yield* out.status(freshInstall.hint)
+          const model = turnModel.model ?? agent?.model ?? null
 
           const transcript = turns.transcript()
           const streamLine = (emitted: Emitted, seq: number, at: number) =>
@@ -294,7 +297,7 @@ export const runHeadless = (options: HeadlessOptions) => {
               threadId: thread.id,
               start: { _tag: 'message', parts, attachments: expanded.attachments },
               agent: options.agent,
-              model: options.model,
+              model: turnModel.model,
               decide: turnRender.oneShotDecide({ yes: options.yes, interactive: options.outputFormat === 'text' }),
               emit: emitter.emit,
             })

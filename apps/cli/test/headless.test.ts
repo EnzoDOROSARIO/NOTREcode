@@ -376,3 +376,19 @@ describe('mao -p with an external agent', () => {
     30_000,
   )
 })
+
+describe('mao -p on a fresh install', () => {
+  live(
+    'answers from the offline demo with one line naming mao setup, instead of AgentModelMissing',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['-p', 'hi'] })
+        assert.isTrue(result.success, result.output)
+        assert.include(result.stderr, 'No model yet: `mao setup` connects one; the offline demo answers meanwhile.')
+        assert.include(result.stdout, 'offline fallback answering')
+        assert.notInclude(result.output, 'AgentModelMissing')
+      }),
+    20_000,
+  )
+})
