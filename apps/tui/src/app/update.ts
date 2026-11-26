@@ -475,6 +475,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
           input,
           after: action.after,
           format: action.format,
+          pollMs: action.pollMs,
         },
       )
     }
@@ -937,6 +938,8 @@ const update = (model: Model, msg: Msg): Next => {
         // The answer belongs to the screen that asked: a poll that lands after Esc must not reopen a closed view.
         const open = overlay._tag === 'OpResult' && overlay.screen === msg.id && overlay.operation === msg.operation
         if (!open && (overlay._tag !== 'Screen' || overlay.id !== msg.id)) return stay(model)
+        const spec = screenOf(msg.id)
+        const action = spec?.actions.find(entry => entry.operation === msg.operation && entry.after === 'result')
         return stay({
           ...model,
           overlay: {
@@ -946,7 +949,12 @@ const update = (model: Model, msg: Msg): Next => {
             operation: msg.operation,
             text: msg.text,
             isError: msg.isError,
+            // A refresh keeps where the reader scrolled; a first answer starts at the top.
             scroll: open ? overlay.scroll : 0,
+            input: msg.input ?? {},
+            // A failed read stops polling: it would repeat the same failure every tick.
+            pollMs: msg.isError ? 0 : (msg.pollMs ?? 0),
+            format: action?.format,
           },
         })
       }
@@ -971,6 +979,8 @@ const update = (model: Model, msg: Msg): Next => {
           text: msg.text,
           isError: msg.isError,
           scroll: 0,
+          input: {},
+          pollMs: 0,
         },
       })
     case 'Notice':

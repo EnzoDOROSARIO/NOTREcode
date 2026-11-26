@@ -28,6 +28,11 @@ interface ScreenAction {
   readonly after: 'reload' | 'result' | 'form'
   /** The result view's lines, read from the operation's output: JSON as it came when absent. */
   readonly format?: ((output: Schema.Json) => string) | undefined
+  /**
+   * Re-read the result every this many ms while it stays open: a log view follows what a process keeps appending. Only
+   * meaningful with `after: 'result'`, where the answer is read again rather than the screen's rows.
+   */
+  readonly pollMs?: number | undefined
 }
 
 /** One declarative screen: the operation it loads, how the output becomes rows, and the keys that act on a row. */

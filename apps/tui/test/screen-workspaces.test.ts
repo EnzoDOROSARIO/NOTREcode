@@ -15,7 +15,7 @@ import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { frameMatching } from './screen-frames.ts'
+import { callsUntil, frameMatching } from './screen-frames.ts'
 
 /**
  * The Workspaces screen (`plans/ui-parity.md` T1.2): every thread workspace from `workspaces.list`, Tab between projects,
@@ -185,13 +185,8 @@ describe('the workspaces screen', () => {
         const before = (yield* Ref.get(calls)).length
         assert.strictEqual((yield* Ref.get(calls))[before - 1]?.operation, 'workspaces.list', 'the first press runs nothing yet')
         yield* snapshot('workspaces-armed', armed)
-
         yield* term.type('i')
-        const integratedCall = yield* frameMatching(
-          frames,
-          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming === null,
-          'the reloaded list',
-        )
+        yield* callsUntil(calls, before + 2, 'workspaces.integrate and the reload')
         assert.deepStrictEqual(
           (yield* Ref.get(calls)).slice(before),
           [
@@ -200,22 +195,24 @@ describe('the workspaces screen', () => {
           ],
           'integrate asks nothing more than the thread, then the list reloads',
         )
+        const integratedCall = yield* frameMatching(frames, inScreen, 'the reloaded list')
         yield* snapshot('workspaces-integrated', integratedCall)
 
         // `x` removes the selected workspace, and only the second press carries the confirmation.
+        const beforeRemove = (yield* Ref.get(calls)).length
         yield* term.type('x')
         yield* frameMatching(
           frames,
           seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming === 'x',
           'the armed remove',
         )
+        assert.strictEqual((yield* Ref.get(calls)).length, beforeRemove, 'the first press runs nothing')
         yield* term.type('x')
-        yield* frameMatching(
-          frames,
-          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming === null,
-          'the list after the remove',
-        )
-        assert.deepStrictEqual((yield* Ref.get(calls)).at(-2), { operation: 'workspaces.remove', input: { thread: 't-2', confirm: true } })
+        yield* callsUntil(calls, beforeRemove + 2, 'workspaces.remove and the reload')
+        assert.deepStrictEqual((yield* Ref.get(calls)).slice(beforeRemove), [
+          { operation: 'workspaces.remove', input: { thread: 't-2', confirm: true } },
+          { operation: 'workspaces.list', input: {} },
+        ])
 
         yield* term.press('escape', 'ctrl+q')
         yield* Fiber.join(tui)

@@ -205,6 +205,8 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
             text: describe(result.failure),
             isError: true,
             after: command.after,
+            input: command.input,
+            pollMs: command.pollMs ?? 0,
           })
         const output = yield* Schema.decodeUnknownEffect(Schema.Json)(result.success)
         yield* emit({
@@ -214,6 +216,8 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
           text: resultText(command.format, output),
           isError: false,
           after: command.after,
+          input: command.input,
+          pollMs: command.pollMs ?? 0,
         })
       })
     case 'Invoke':
@@ -297,6 +301,28 @@ export const subscriptionStream = (connection: Connection, subscription: Subscri
         })
       case 'Inbox':
         return Stream.map(connection.stream(inboxWatch, { status: 'unread' }), (): Msg => ({ _tag: 'InboxChanged' }))
+      case 'Poll':
+        // One read after each interval, sequentially: the action already read once, a slow operation never overlaps its
+        // next read, and closing the view interrupts the stream.
+        return Stream.mapEffect(Stream.drop(Stream.tick(`${subscription.everyMs} millis`), 1), () =>
+          Effect.gen(function* () {
+            const result = yield* connection.invokeEncoded(subscription.operation, subscription.input).pipe(Effect.result)
+            const text =
+              result._tag === 'Failure'
+                ? describe(result.failure)
+                : resultText(subscription.format, yield* Schema.decodeUnknownEffect(Schema.Json)(result.success))
+            return {
+              _tag: 'ScreenActionDone',
+              id: subscription.screen,
+              operation: subscription.operation,
+              text,
+              isError: result._tag === 'Failure',
+              after: 'result',
+              input: subscription.input,
+              pollMs: subscription.everyMs,
+            } satisfies Msg
+          }),
+        )
     }
   })()
   const feature: Feature | undefined = subscription._tag === 'Inbox' ? 'inbox' : undefined

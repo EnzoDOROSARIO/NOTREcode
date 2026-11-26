@@ -44,6 +44,12 @@ export type Overlay =
       readonly screen: string
       /** The row and section the screen was on, so going back reloads it without losing the place. */
       readonly at: { readonly index: number; readonly section: number } | null
+      /** The input it ran with and the format of its view, so a polling result can read itself again. */
+      readonly input: Schema.Json
+      /** Read it again every this many ms while it stays open (0: a still result). */
+      readonly pollMs: number
+      /** The result view's lines, from the operation's output; the JSON as it came when absent. */
+      readonly format?: ((output: Schema.Json) => string) | undefined
     }
   /** One declarative screen (`screens/spec.ts`): its loaded rows, the selected row, the section Tab is in, and its state. */
   | {
@@ -218,6 +224,8 @@ export type Msg =
       readonly text: string
       readonly isError: boolean
       readonly after: 'reload' | 'result'
+      readonly input?: Schema.Json | undefined
+      readonly pollMs?: number | undefined
     }
   | { readonly _tag: 'Invoked'; readonly operation: string; readonly text: string; readonly isError: boolean }
   | { readonly _tag: 'Notice'; readonly text: string }
@@ -255,6 +263,7 @@ export type Command =
       readonly input: Schema.Json
       readonly after: 'reload' | 'result'
       readonly format?: ((output: Schema.Json) => string) | undefined
+      readonly pollMs?: number | undefined
     }
   | { readonly _tag: 'Invoke'; readonly operation: string; readonly input: string; readonly render?: RenderSpec | undefined }
 
@@ -265,12 +274,25 @@ export type Subscription =
   | { readonly _tag: 'AgentEvents'; readonly key: string; readonly thread: string }
   | { readonly _tag: 'Run'; readonly key: string; readonly runId: string }
   | { readonly _tag: 'Inbox'; readonly key: 'inbox' }
+  /** One open result that re-reads its operation every `everyMs`: the log view a screen's action opened. */
+  | {
+      readonly _tag: 'Poll'
+      readonly key: string
+      readonly screen: string
+      readonly operation: string
+      readonly input: Schema.Json
+      readonly everyMs: number
+      readonly format?: ((output: Schema.Json) => string) | undefined
+    }
 
 const activeRunStates: ReadonlyArray<RunState> = ['queued', 'running', 'waiting', 'waitingApproval', 'paused']
 
 const isActive = (state: RunState) => activeRunStates.includes(state)
 
-/** The streams the current model needs: the thread list and inbox once connected, the open thread's, the run's. */
+/**
+ * The streams the current model needs: the thread list and inbox once connected, the open thread's, the run's, and one
+ * result that keeps reading itself (a log view).
+ */
 const subscriptions = (model: Model): ReadonlyArray<Subscription> => {
   if (model.connection !== 'ready') return []
   const wanted: Array<Subscription> = [{ _tag: 'Threads', key: 'threads' }]
@@ -280,6 +302,17 @@ const subscriptions = (model: Model): ReadonlyArray<Subscription> => {
     wanted.push({ _tag: 'AgentEvents', key: `events:${model.selected}`, thread: model.selected })
   }
   if (model.run !== null) wanted.push({ _tag: 'Run', key: `run:${model.run.runId}`, runId: model.run.runId })
+  const overlay = model.overlay
+  if (overlay._tag === 'OpResult' && overlay.pollMs > 0)
+    wanted.push({
+      _tag: 'Poll',
+      key: `poll:${overlay.screen}:${overlay.operation}`,
+      screen: overlay.screen,
+      operation: overlay.operation,
+      input: overlay.input,
+      everyMs: overlay.pollMs,
+      format: overlay.format,
+    })
   return wanted
 }
 

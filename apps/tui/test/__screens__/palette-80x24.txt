@@ -14,8 +14,8 @@
 │ │   Open Health           /health · health.list                            │ │
 │ │   Open Checkpoints      /checkpoints · checkpoints.list                  │ │
 │ │   Open Workspaces       /workspaces · workspaces.list                    │ │
+│ │   Open Processes        /processes · processes.list                      │ │
 │ │   threads.list          One page of threads, most recently updated firs… │ │
-│ │   threads.rename        Rename a thread.                                 │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐

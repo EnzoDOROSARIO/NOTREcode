@@ -13,8 +13,8 @@
 │ │   Open Health           /health · health.list                            │ │
 │ │   Open Checkpoints      /checkpoints · checkpoints.list                  │ │
 │ │   Open Workspaces       /workspaces · workspaces.list                    │ │
+│ │   Open Processes        /processes · processes.list                      │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
-│                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
 │                      │└──────────────────────────────────────────────────────┘

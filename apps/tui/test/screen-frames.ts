@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Effect, Ref } from 'effect'
 import type { Seen } from './harness.ts'
 
 /** Just what a wait needs: the newest frame the TUI drew. */
@@ -23,4 +23,19 @@ export const frameMatching = (frames: Frames, predicate: (seen: Seen) => boolean
     }
     const seen = yield* frames.latest
     return yield* Effect.die(new Error(`no frame showing ${what} after ${(attempts * 25) / 1000} s; last frame:\n${seen?.text ?? '(none)'}`))
+  })
+
+/**
+ * Waits until the operations the TUI really called number at least `count`, and dies naming the last one it saw: an action
+ * whose reload draws the same frame (a list that did not change) still proves its kernel call this way.
+ */
+export const callsUntil = <A>(calls: Ref.Ref<ReadonlyArray<A>>, count: number, what: string): Effect.Effect<ReadonlyArray<A>> =>
+  Effect.gen(function* () {
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      const all = yield* Ref.get(calls)
+      if (all.length >= count) return all
+      yield* Effect.sleep(interval)
+    }
+    const all = yield* Ref.get(calls)
+    return yield* Effect.die(new Error(`no ${what} after ${(attempts * 25) / 1000} s; the calls were:\n${all.map(call => JSON.stringify(call)).join('\n')}`))
   })
