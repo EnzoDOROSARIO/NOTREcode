@@ -46,8 +46,9 @@ interface Hub {
   readonly links: ReadonlyMap<string, Live>
 }
 
-/** The target `callGenerated` reaches the daemon with: its own address and token, no runtime needed to find them. */
-const remoteTarget = (live: Live) => ({ _tag: 'Remote', url: live.attached.server.url, token: live.attached.token }) as const
+/** The target `callGenerated` reaches the daemon with: its own address and token, no runtime needed to find them. The
+ * address carries `?project=`, so a project-scoped operation (`agent.context`, `threads.tree`) finds its runtime. */
+const remoteTarget = (live: Live) => ({ _tag: 'Remote', url: live.attached.url, token: live.attached.token }) as const
 
 const isDisconnected = (cause: Cause.Cause<unknown>) => Option.exists(Cause.findErrorOption(cause), error => Predicate.isTagged(error, 'Disconnected'))
 

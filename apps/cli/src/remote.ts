@@ -98,11 +98,21 @@ const toJson = (operationId: string, value: unknown): Effect.Effect<Schema.Json,
     ),
   )
 
+/**
+ * `POST /invoke/<id>` on the target's address, keeping its query: a shared daemon scopes its runtime with `?project=`, so
+ * the project must survive the path join instead of landing after the operation id.
+ */
+const invokeAddress = (target: ServerTarget, operationId: string) => {
+  const address = new URL(target.url)
+  address.pathname = `${address.pathname.replace(/\/+$/u, '')}/invoke/${operationId}`
+  return address.toString()
+}
+
 /** One `POST /invoke/<id>` with an already-encoded body: a non-200 answer fails with the wire error. */
 const post = (target: ServerTarget, operationId: string, input: Schema.Json): Effect.Effect<Schema.Json, WireError | CliFailure> =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
-    const request = HttpClientRequest.post(`${target.url}/invoke/${operationId}`).pipe(
+    const request = HttpClientRequest.post(invokeAddress(target, operationId)).pipe(
       HttpClientRequest.setHeader('authorization', `Bearer ${target.token}`),
       HttpClientRequest.setHeader('x-maocode-client', encodeClient(target.client)),
       HttpClientRequest.bodyJsonUnsafe(input),

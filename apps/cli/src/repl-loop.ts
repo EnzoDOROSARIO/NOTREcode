@@ -1,7 +1,9 @@
 import { agentInterrupt, agentSteer, agentsList, contextCompact } from '@maocode/agent-loop/contracts'
 import { agentMode, agentPlanApprove } from '@maocode/agent-loop/modes'
 import { checkpointsList, checkpointsRewind } from '@maocode/checkpoints/contracts'
+import { inboxList } from '@maocode/inbox/contracts'
 import { modelsList } from '@maocode/models/contracts'
+import { usageReport } from '@maocode/observability/contracts'
 import { runsGet } from '@maocode/runs/contracts'
 import { messagesList, threadsCreate, threadsFork, threadsGet, threadsList } from '@maocode/threads/contracts'
 import { threadsHandoff } from '@maocode/handoff/contracts'
@@ -13,11 +15,13 @@ import { exposedManifest } from './exposed/manifest.ts'
 import { exposedPlan } from './exposed/plan.ts'
 import { type EditorKey, type EditorState, lineEditor } from './line-editor.ts'
 import { expandMentions } from './mentions.ts'
+import { itemLine } from './inbox-lines.ts'
 import { Output } from './output.ts'
 import type { CliRequirements } from './runtime.ts'
 import { titleOf } from './thread-title.ts'
 import { type ReplCalls, turns, type TurnOutcome } from './turn.ts'
 import { turnRender } from './turn-render.ts'
+import { emptyUsageLine, usageLine } from './usage-lines.ts'
 import { rewindLines } from './rewind-lines.ts'
 
 /**
@@ -91,6 +95,9 @@ export class ReplInput {
     return { mode: 'next-step', text: trimmed }
   }
 }
+
+/** The groups `/usage --by` accepts, mirroring the observability contract. */
+const usageGroupBys = ['participant', 'thread', 'model'] as const
 
 /** Slash names the REPL completes: its own commands, then the table's top-level commands it can run in-process. */
 const slashNames = [
@@ -462,6 +469,32 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                 )
               }
               return false
+            case 'inbox': {
+              const all = rest.length === 1 && rest[0] === '--all'
+              if (rest.length > 0 && !all) break
+              const page = yield* calls.invoke(inboxList, { status: all ? 'all' : 'unread' }).pipe(Effect.mapError(cliErrors.renderError))
+              if (page.items.length === 0) {
+                yield* out.line(all ? 'the inbox is empty.' : 'nothing unread; `/inbox --all` shows read items too.')
+                return false
+              }
+              yield* Effect.forEach(page.items, item => out.line(itemLine(item)), { discard: true })
+              return false
+            }
+            case 'usage': {
+              const words = rest[0] === 'report' ? rest.slice(1) : rest
+              const at = words.indexOf('--by')
+              const stray = at === -1 ? words : [...words.slice(0, at), ...words.slice(at + 2)]
+              const requested = at === -1 ? undefined : words[at + 1]
+              const groupBy = requested === undefined ? 'participant' : usageGroupBys.find(each => each === requested)
+              if (stray.length > 0 || groupBy === undefined || (at !== -1 && requested === undefined)) {
+                yield* out.status('usage: /usage [--by participant|thread|model]')
+                return false
+              }
+              const report = yield* calls.invoke(usageReport, { groupBy }).pipe(Effect.mapError(cliErrors.renderError))
+              if (report.groups.length === 0) yield* out.line(emptyUsageLine)
+              else yield* Effect.forEach(report.groups, group => out.line(usageLine(group)), { discard: true })
+              return false
+            }
             case 'switch': {
               if (argument.length === 0) {
                 yield* out.status('usage: /switch <threadId> (/threads lists them)')

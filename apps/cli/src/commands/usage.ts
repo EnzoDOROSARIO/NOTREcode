@@ -4,6 +4,7 @@ import { withCaller } from '../caller.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
+import { emptyUsageLine, usageLine } from '../usage-lines.ts'
 
 /** Mirrors `UsageGroupBy` in the observability contract. */
 export const usageGroupBys = ['participant', 'thread', 'model'] as const
@@ -57,19 +58,6 @@ const sinceFrom = (value: string): Effect.Effect<number, CliFailure> =>
     return at
   })
 
-const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`
-
-/**
- * Cache reads as a share of the whole prompt. Every row counts the cached tokens in `inputTokens` (the models providers
- * and the external runtimes both), so hits over input is the rate; a row recorded by a CLI that reports its cached
- * tokens outside the prompt (Claude Code: `input_tokens` is the uncached part) can carry more cached than input, and
- * then the prompt was at least that large: report 100%, never a rate over it.
- */
-const hitPercent = (group: { readonly inputTokens: number; readonly cachedTokens: number }) => {
-  const prompt = Math.max(group.inputTokens, group.cachedTokens)
-  return prompt === 0 ? 0 : Math.min(100, Math.round((group.cachedTokens / prompt) * 100))
-}
-
 const report = (options: UsageReportOptions) =>
   withCaller(options.target, { capabilities: [], pluginLoad: 'off' }, caller =>
     Effect.gen(function* () {
@@ -80,16 +68,7 @@ const report = (options: UsageReportOptions) =>
         .pipe(Effect.mapError(cliErrors.renderError))
       yield* render(
         report,
-        report.groups.length === 0
-          ? out.line('no usage recorded yet; a model call records it (for example `mao chat new "hi"`).')
-          : Effect.forEach(
-              report.groups,
-              group =>
-                out.line(
-                  `${group.key ?? '(no thread)'}\t${group.calls} calls\t${group.inputTokens} in\t${group.outputTokens} out\t${group.cachedTokens} cached (${hitPercent(group)}% hit)\t${dollars(group.costMicros)}${group.estimatedCalls > 0 ? `\t${group.estimatedCalls} estimated` : ''}`,
-                ),
-              { discard: true },
-            ),
+        report.groups.length === 0 ? out.line(emptyUsageLine) : Effect.forEach(report.groups, group => out.line(usageLine(group)), { discard: true }),
       )
     }),
   )
