@@ -17,9 +17,9 @@ end state is a full Effect UI shell. The TUI question is settled for now: the 20
 OpenTUI is `REJECTED` for good, our renderer is `DECIDED`, and Effect UI components on our own `Canvas` renderer stay
 `CANDIDATE` until all three gates in §6 hold.
 
-Resume here: chunk A landed 2026-11-26 (versioned plan + dependency + vendor exclusion + budget test). Next, in
-parallel: chunk C (the island bridge) and chunk B (YumCSS button classes), then chunk D (Usage, the first island),
-then phases 2–4 of §2.
+Resume here: chunks A–D and F landed 2026-11-26 (dependency, button classes, the island bridge, Usage, and Plugins as the
+second island). Next leaf panels in §2's order: Budgets, Traces, Config, plugin manager, Backlog body and Onboarding body,
+one commit per panel with the same recipe as F; chunk E (record the TUI decision) is still open, then phases 2–4.
 
 ## 1. Decision and evidence
 
@@ -209,24 +209,47 @@ exists. Content: the §1 TUI rows (first frame, footprint, runtime requirement) 
 "keep our renderer `DECIDED`, OpenTUI `REJECTED`, Effect UI components on our `Canvas` renderer `CANDIDATE` behind the
 §6 gate". No code. Done: `node --run fmt:check`.
 
+### Chunk F — second island: Settings › Plugins (landed 2026-11-26)
+
+Files: new `apps/web/src/web/views/plugins-component.ts`, `apps/web/src/web/views/plugins-body.ts`,
+`apps/web/src/web/views/plugins.ts`, new `apps/web/test/plugins.effect.test.ts`,
+`apps/web/test/empty-states.scene.test.ts` (plugins case only), `apps/web/artifacts/plugins-island-*.png`.
+
+1. `plugins-component.ts`: Effect UI component over `plugins.history` (a `Command.Service`), `plugins.outcomes` and
+   `client.generations` (two Subscriptions), and `plugins.revert` (a second `Command.Service`), with the page's
+   `KernelClient` provided by the island. The component keeps the panel's section and every DOM id (`plugins`,
+   `plugin-generation`, `generation-changes`, `restore-files`, `plugins-empty-block`, `plugins-empty`, `plugins-install`,
+   `plugin-history`, `revert-<id>`, `plugin-outcome`, `plugins-error`), and emits `RequestedInstall`.
+2. `plugins-body.ts` becomes `h.div([h.Id('plugins-island'), h.OnMount(PluginsIsland())], [])`; `plugins.ts` keeps
+   `Bundle.lazy` with an empty Model, one `Install` message and the `while` placeholder that calls `load()` (the bundle
+   sends no Message before its island exists, so `Bundle.lazy` alone would never load it).
+3. `plugins.effect.test.ts` red first (module missing), then with the `ClickedInstall` emit removed
+   (`1 failed / 3 passed`). `empty-states.scene.test.ts` keeps a Foldkit Scene on the host element and its Mount.
+4. Done: `plugins.effect` 4/4, `empty-states.scene` 7/7, `plugins.system` 1/1; `node apps/web/src/bundle-size.ts`: entry
+   63 806 → 62 972 B gz, initial 317 169 → 316 335 B gz, the island and Effect UI in a 36 919 B gz lazy `island` chunk;
+   `MAOCODE_SCREENSHOTS=1` shots of the panel with one and with two versions at 1280×800 and 390×844.
+5. Trap found: a dev home always holds one active version entry (the boot writes it), so the panel's empty state is
+   reachable only from a home that never loaded plugin files; the Scene test covers it, the screenshots show the list.
+
 ## 4. Progress
 
-| Chunk | What                                                      | State                                 | Evidence                                                                                        |
-| ----- | --------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| A     | Dependency, pin, vendor exclusion, budget test            | done 2026-11-26                       | `vitest apps/web/test/bundle-budget.test.ts` 1/1; entry 63 993 / initial 242 191 B gz unchanged |
-| B     | YumCSS button classes for the island components           | pending                               | —                                                                                               |
-| C     | `effect-ui/island.ts` bridge + happy-dom test             | pending                               | —                                                                                               |
-| D     | Settings › Usage as the first island                      | pending (after B and C)               | —                                                                                               |
-| E     | TUI decision recorded in `apps/tui/README.md`             | pending                               | —                                                                                               |
-| 2     | Plugin UI API v2 (`api.version === 2`)                    | not started, needs its own short plan | —                                                                                               |
-| 3     | Thread panel, timeline, composer, palette, thread list    | blocked until those files are free    | —                                                                                               |
-| 4     | Shell root on Effect UI; Foldkit removed; budgets lowered | not started                           | —                                                                                               |
+| Chunk | What                                                        | State                                 | Evidence                                                                                                                                                                                                                                                       |
+| ----- | ----------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A     | Dependency, pin, vendor exclusion, budget test              | done 2026-11-26                       | `vitest apps/web/test/bundle-budget.test.ts` 1/1; entry 63 993 / initial 242 191 B gz unchanged                                                                                                                                                                |
+| B     | YumCSS button classes for the island components             | done 2026-11-26                       | `apps/web/src/web/ui/button-classes.ts`; `vitest apps/web/test/styles.test.ts` 5/5                                                                                                                                                                             |
+| C     | `effect-ui/island.ts` bridge + happy-dom test               | done 2026-11-26                       | `vitest apps/web/test/island.test.ts` 1/1                                                                                                                                                                                                                      |
+| D     | Settings › Usage as the first island                        | done 2026-11-26                       | commit `65d861bc`; `usage.effect` 4/4, `usage-settings.system` pass; `apps/web/artifacts/usage-island-*`                                                                                                                                                       |
+| E     | TUI decision recorded in `apps/tui/README.md`               | pending                               | —                                                                                                                                                                                                                                                              |
+| F     | Settings › Plugins (plugin file versions) as the 2nd island | done 2026-11-26                       | `plugins.effect` 4/4, red first with the install emit removed; `empty-states.scene` 7/7; `plugins.system` pass; entry 63 806 → 62 972 B gz, initial 317 169 → 316 335 B gz, the 36 919 B gz `island` chunk loads lazily; `apps/web/artifacts/plugins-island-*` |
+| 2     | Plugin UI API v2 (`api.version === 2`)                      | not started, needs its own short plan | —                                                                                                                                                                                                                                                              |
+| 3     | Thread panel, timeline, composer, palette, thread list      | blocked until those files are free    | —                                                                                                                                                                                                                                                              |
+| 4     | Shell root on Effect UI; Foldkit removed; budgets lowered   | not started                           | —                                                                                                                                                                                                                                                              |
 
-Between A and chunks C–D the knip gate (`node --run lint:unused`) stays red: `@effect/ui`, `@effect/ui-kit` and
-`happy-dom` are declared before their first import, so it reports them unused (`apps/web dependencies 2 > 0`,
-`devDependencies 2 > 1`). Checked 2026-11-26: importing the two packages from a reachable file, and a test with the
-`// @vitest-environment happy-dom` pragma, clear all three; the chunk A commit keeps the cap and the gate untouched
-rather than raising it.
+Between A and chunks C–D the knip gate stayed red: `@effect/ui`, `@effect/ui-kit` and `happy-dom` were declared before
+their first import, so it reported them unused (`apps/web dependencies 2 > 0`, `devDependencies 2 > 1`). Checked
+2026-11-26: importing the two packages from a reachable file, and a test with the `// @vitest-environment happy-dom`
+pragma, clear all three; the chunk A commit kept the cap and the gate untouched rather than raising it. D's first import
+cleared it, and F took the `apps/web types` cap down one (9 → 8) after the shell's Model type went away.
 
 Done criteria for the chunk batch (lead): `pnpm exec vitest run
 apps/web/test/{bundle-budget,styles,island,usage.effect,empty-states.scene}.test.ts` all pass;

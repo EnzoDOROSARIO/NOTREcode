@@ -10,7 +10,7 @@ import { body as budgetsBody } from '../src/web/views/budgets-body.ts'
 import { Message as BudgetsMessage, type Model as BudgetsModel } from '../src/web/views/budgets.ts'
 import { body as draftBody, Message as DraftPanelMessage } from '../src/web/views/draft-body.ts'
 import { body as pluginsBody } from '../src/web/views/plugins-body.ts'
-import { type Model as PluginsModel } from '../src/web/views/plugins.ts'
+import { Message as PluginsMessage } from '../src/web/views/plugins.ts'
 import { ThreadList } from '../src/web/views/thread-list.ts'
 import { body as tracesBody } from '../src/web/views/traces-body.ts'
 import { type Model as TracesModel } from '../src/web/views/traces.ts'
@@ -31,6 +31,8 @@ const focusNewItem = Command.define('FocusNewItem', { messages: [BacklogMessage.
 const createDraft = Command.define('CreateDraft', { messages: [DraftPanelMessage.Failed], execute: Effect.die('scene') })
 /** The Usage island's Mount, by name: its own definition lives in a module the island loads lazily. */
 const usageIsland = Mount.defineStream('UsageIsland', { messages: [UsageMessage.StartThread], execute: () => Stream.never })
+/** The Plugins island's Mount, by name: its own definition lives in a module the island loads lazily. */
+const pluginsIsland = Mount.defineStream('PluginsIsland', { messages: [PluginsMessage.Install], execute: () => Stream.never })
 
 /** A body's view, refused when a body that must have one lost it: Scene renders through it. */
 const viewOf = <View>(body: { readonly view?: View }): View => {
@@ -40,15 +42,6 @@ const viewOf = <View>(body: { readonly view?: View }): View => {
 
 const column = (id: string, name: string, category: Column['category']): Column => ({ id, name, category })
 
-const pluginsModel = (fields: Partial<PluginsModel> = {}): PluginsModel => ({
-  entries: [],
-  restoreFiles: false,
-  generation: 0,
-  changed: [],
-  lastOutcome: null,
-  error: '',
-  ...fields,
-})
 const tracesModel = (fields: Partial<TracesModel> = {}): TracesModel => ({
   available: 'on',
   traces: [],
@@ -120,13 +113,15 @@ describe('web: every empty view offers one next action (Scene)', () => {
     )
   })
 
-  it('plugins with no version loaded offers Install a plugin, which the shell opens the manager with', () => {
+  // Plugins' own next action lives inside the island now: `plugins.effect.test.ts` clicks its Install a plugin. The page's
+  // half is the host element the Foldkit view renders for the Mount.
+  it('plugins is an Effect UI island whose Install a plugin the shell opens the manager with', () => {
     Scene.scene(
       { update: pluginsBody.update, view: pluginsView },
-      Scene.given(pluginsModel()),
-      Scene.expect(Scene.text('No plugin versions loaded from the home plugin directory.')).toExist(),
-      Scene.expect(Scene.role('button', { name: 'Install a plugin' })).toExist(),
-      Scene.click(Scene.role('button', { name: 'Install a plugin' })),
+      Scene.given({}),
+      Scene.expect(Scene.selector('#plugins-island')).toExist(),
+      Scene.Mount.expectHas(pluginsIsland),
+      Scene.Mount.resolve(pluginsIsland, PluginsMessage.Install()),
       Scene.expectOutMessage(PluginsOpenedInstall.make({})),
     )
   })
