@@ -1,0 +1,110 @@
+# Executor brief
+
+Give an executor this file, its plan path, its chunk and its do-not-touch list. Nothing else.
+
+## Workspace and base
+
+1. Create your own workspace, then `jj new main@origin` right after creating it, unless the task names another base.
+   An older copy of the workspace tool bases on a stale revision.
+2. Run `pnpm install --offline --frozen-lockfile` inside it; packages new on main are not linked otherwise.
+3. Work only in your own `agent-<name>` directory, absolute paths. Never edit another session's working copy.
+
+## Follow the plan
+
+1. Step by step. A step that is wrong, or a check failing in a way the plan did not foresee: stop that step, write what
+   you saw, continue with the next independent step. Do not improvise a redesign.
+2. Touch only the files your chunk lists. Lead-owned files (docs, plans, the other session's edits) are not yours.
+3. jj: you may `jj describe -m "<conventional commit title>\n\n<why>"` your own working-copy commit. Never `jj new` on
+   another revision, never rebase, never touch bookmarks, never push.
+
+## Checks
+
+1. Never print secrets. Never `pkill` or `killall`.
+2. `node --run <script>` instead of `pnpm run <script>`: pnpm 12 reinstalls the workspace before running a script, and
+   concurrent runs wait on it.
+3. Rerun a timeout alone before calling it a failure: the machine is loaded.
+4. Show each new test failing before the fix.
+5. At the end: the plan's done commands, `node --run typecheck` (0 errors in your files), `pnpm exec oxlint <your files>`,
+   `pnpm exec oxfmt <your files>`.
+
+## Report
+
+1. SHOWCASE with `Verified: <command> → <result>` lines, the files changed, what you could not do, and your workspace
+   path plus change id.
+2. Leave the workspace in place: the lead lands it.
+
+## Eleven hard rules
+
+### Rule 1 — state the authz model, and test the refusal
+
+Every new operation says who may call it (exposure group, member or owner check) and has a test where another
+participant (or a `@default` token, or a paired device without the grant) is refused.
+_Evidence:_ `shareLinks.list` and `shareLinks.revoke` had no scope, so any caller listed and revoked every link in the
+installation, thread ids included.
+
+### Rule 2 — exposure and guard changes get their own commit
+
+Never change exposure groups, guards or permissions as a side effect of a feature or refactor: a separate commit whose
+title says it, with a test that pins the group's contents.
+_Evidence:_ a CLI refactor added `processes.logs`, `config.*` and `plugins.permissions` to `@default` (every paired phone
+could read process output, which can contain secrets) with nothing about exposure in its title.
+
+### Rule 3 — check a family, never one operation id
+
+A security check never hard-codes one operation id when a family exists: gate a named set or a contract field, and test
+the neighbours.
+_Evidence:_ the device guard gated only `runs.approve`, so a device without the grant could still accept the human review
+of the run it started, which is exactly what the grant exists to prevent.
+
+### Rule 4 — never turn an unexpected failure into success
+
+No `catchCause`, `orElseSucceed`, `Effect.ignore` or `option` that turns an unexpected failure into success, a skip or
+"nothing found". Catch only the expected tag; let the rest fail with a recovery hint.
+_Evidence:_ a checks plugin crash became `checksUnavailable` → `skipped`, and the landing went ahead untested; the same
+pattern came back in three modules written after the brief was issued.
+
+### Rule 5 — map errors at the call, not over the generator
+
+No blanket `mapError` over domain errors: each tag keeps its meaning and its hint (`NotFound` stays `NotFound`).
+_Evidence:_ `shareLinks.revoke` wrapped its own not-found failure, so revoking an unknown id reported a SQLite storage
+error with the hint "check the SQLite file".
+
+### Rule 6 — no hook on every operation
+
+No `contributeEach({ select: () => true })`: select the bounded set of operations the contribution concerns.
+_Evidence:_ the relay guard put an admit hook on every operation in every installation, so an operation nobody extends no
+longer compiled to its bare implementation.
+
+### Rule 7 — never land red
+
+Never land with a red end-to-end or system test in your own area. If one is red, say so as the first line of the report.
+_Evidence:_ `mao get-help` landed with an e2e hang parked as a debt row and a bug a later commit fixed; an observability
+test stayed red on main for several commits.
+
+### Rule 8 — delete the dead code you write
+
+Identical ternary branches, identity maps, unreachable branches, no-op comments, a Schema bound copied into a caller.
+_Evidence:_ `ext === ext ? target.languageId : target.languageId` meant the feature was never implemented; an identity
+`map` and an unreachable `'invalid'` branch shipped too.
+
+### Rule 9 — never run state-changing jj in another session's copy
+
+NEVER run any jj command that changes state (`new`, `edit`, `rebase`, `describe`, `squash`, `abandon`, `restore`) with
+your shell in another session's working copy: it holds that session's uncommitted work. `cd` into your own workspace
+first, or pass `-R <your dir>`.
+_Evidence:_ an agent ran `jj new` in the lead's working copy and moved its `@` and uncommitted work; the lead had to
+restore the revision, and the brief gained this rule.
+
+### Rule 10 — anything that deletes or kills fails closed
+
+Anything that deletes or kills on the user's machine fails closed: any read error, unparseable value or doubt is a
+blocker with a reason, never "nothing found / safe to remove". Test the doubt path.
+_Evidence:_ a workspace cleaner turned a failed `jj` call into "holds nothing", marked a workspace that still held work
+as removable, and ran `rm -rf` on it.
+
+### Rule 11 — a new read that reveals other data starts at `@admin`
+
+A new list or read operation that reveals paths, secret names, logs or other people's data starts in `@admin`, not
+`@default`, unless the plan says otherwise.
+_Evidence:_ `secrets.list` and `leftovers.list` joined `@default` inside feature commits, exposing every secret alias and
+every stale workspace root with the descriptions of the changes it held, to every paired device.

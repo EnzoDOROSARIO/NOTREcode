@@ -1,0 +1,49 @@
+# Landing checklist
+
+One landing, one pass of this list. Focused checks while working; the full set once, before the push. Never push without
+authorization.
+
+## 1. Workspaces and history
+
+1. `jj status` and `jj log -r 'conflicts()'` in every workspace the landing touches.
+2. The executor left its working copy described with its conventional commit title and its "why".
+3. No revision another workspace holds as `@` is rewritten.
+4. The landing is one logical change per revision; generated files were regenerated from their source, never merged by
+   hand.
+
+## 2. Integrate a parallel batch
+
+1. One integrator, after every chunk reports. Never each executor merging its own copy of a shared file.
+2. Shared file touched by two chunks: keep both sides when the hunks are independent, regenerate when the file is
+   generated, and resolve only real edits.
+3. Re-run the checks below once on the integrated tree; a chunk that passed alone proves nothing about the merged result.
+
+## 3. The full check set
+
+Run each from the repo root and require exit 0:
+
+1. `node --run typecheck`
+2. `node --run lint` (oxlint, warning ratchet, cycles, knip caps)
+3. `node --run fmt:check`
+4. `node --run docs:build` then `node --run docs:check`
+5. `node --run sdk:gen -- --check` (generated SDK is in sync)
+6. `node verification/src/scratch/main.ts map --check` (the feature map still lists every operation)
+7. `node --run features:check` (each plugin's `features.json` matches the files it names)
+8. Focused tests for every changed area: `pnpm exec vitest run <changed paths>`, the feature's system test, and the
+   batch's unit set once.
+
+## 4. Landing conditions that are easy to miss
+
+1. Every new operation has a feature-map row and its evidence, or an explicit `none`.
+2. Every new user-facing capability is exposed on every channel (agent tool, MCP, CLI, palette).
+3. A change to config, plugins or the CLI also runs `apps/cli/test/remote-*.test.ts` and
+   `apps/cli/test/render-parity.test.ts`: the render baselines drift on main within the hour otherwise.
+4. A lint cap was never raised to pass; a budget that had to grow carries its measured numbers and its reason in the
+   same commit.
+5. The diff has no `as unknown as`, no `@ts-`, no `.skip(`, no `TODO`, no decorative `oxlint-disable` without a reason.
+6. No red end-to-end test in the landed area, and no security boundary shipped with its e2e test parked as debt.
+
+## 5. Release
+
+1. Never push without authorization; say exactly what will be pushed and where.
+2. After the push, record what landed in the wave's queue or plan, with the commit ids.
