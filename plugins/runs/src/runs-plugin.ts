@@ -61,6 +61,7 @@ import {
   UnknownRunKind,
   WaitOutcome,
 } from './contracts.ts'
+import { runActivity } from './activity.ts'
 import { describe } from './run-control.ts'
 import { runLeftovers } from './leftovers.ts'
 import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './housekeeping.ts'
@@ -1690,6 +1691,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         }),
         // Its leftover kind: contributed only when the leftovers plugin is in the generation too.
         ...runLeftovers,
+        // Its activity kind: contributed only when the activity plugin is in the generation too.
+        ...runActivity,
       ]
     }),
   })
