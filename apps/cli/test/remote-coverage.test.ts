@@ -32,9 +32,11 @@ const defaultReads = [
 
 /**
  * Moved out of `@default` on 2026-11-26 (a refactor had widened it): process output can contain secrets, and the
- * permission panel names what every plugin may do. Both stay on an `@admin` token.
+ * permission panel names what every plugin may do. The secret catalog names every alias, the variable behind it and
+ * where it is used, and the leftovers preview names stale workspace roots and the changes they hold. All stay on an
+ * `@admin` token.
  */
-const adminReads = ['processes.logs', 'plugins.permissions'] as const
+const adminReads = ['processes.logs', 'plugins.permissions', 'secrets.list', 'leftovers.list'] as const
 
 /** `@admin` only: each one writes a file, a repository, a running process or a row another installation would read. */
 const adminWrites = [
@@ -208,6 +210,12 @@ describe('remote coverage', () => {
         const logs = yield* post('processes.logs')
         assert.strictEqual(logs.status, 403, `processes.logs on a @default token: ${JSON.stringify(logs.body)}`)
         assert.include(JSON.stringify(logs.body), 'server.expose', 'the refusal says how to allow it')
+        // Secret names and where they are used, stale workspace paths and the changes they hold: @admin reads too.
+        for (const operation of ['secrets.list', 'leftovers.list']) {
+          const refused = yield* post(operation)
+          assert.strictEqual(refused.status, 403, `${operation} on a @default token: ${JSON.stringify(refused.body)}`)
+          assert.include(JSON.stringify(refused.body), 'server.expose', 'the refusal says how to allow it')
+        }
         yield* server.stop
       }),
     // `mao serve` boots the whole CLI profile in this process, then two HTTP calls: over 2 s at load 30.

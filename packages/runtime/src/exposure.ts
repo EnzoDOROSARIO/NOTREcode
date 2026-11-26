@@ -20,7 +20,6 @@ export const clientOperations: ReadonlyArray<string> = [
   'config.schema',
   // Effective settings for a thread (references and variable names only, never a secret value).
   'config.resolve',
-  'secrets.list',
   'installation.doctor',
   'threads.create',
   'threads.get',
@@ -62,8 +61,6 @@ export const clientOperations: ReadonlyArray<string> = [
   'runs.fork',
   'runs.prune',
   'runs.storage',
-  // The leftovers preview (leftovers built-in): what the installation no longer needs; removal stays @admin.
-  'leftovers.list',
   'plugins.history',
   'plugins.outcomes',
   // The plugin manager's reads: what the Plugins page and the first-run screen show.
@@ -260,6 +257,10 @@ export const adminOperations: ReadonlyArray<string> = [
   'orgs.remove',
   // It stops processes and deletes workspace folders: only an admin token may run it.
   'leftovers.remove',
+  // Reads that name what a client token must not learn: every secret alias, the variable behind it and where it is
+  // used (secrets.list), and stale workspace roots with the changes they hold (leftovers.list).
+  'secrets.list',
+  'leftovers.list',
 ]
 
 export const adminExposure = '@admin'
