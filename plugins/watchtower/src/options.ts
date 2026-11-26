@@ -6,12 +6,14 @@ const orchestrators = 'Orchestrators'
 const workbenches = 'Workbenches'
 const closed = 'Closed products (docs only)'
 const joelhooks = 'Agent systems (Joel Hooks)'
+const vcsTooling = 'VCS tooling'
 
 /**
- * The projects watched by default, in five cohorts: coding harnesses, agent orchestrators (work graphs, organizations,
+ * The projects watched by default, in six cohorts: coding harnesses, agent orchestrators (work graphs, organizations,
  * issue-driven runs), multi-agent workbenches (parallel workspaces, cross-device control), closed products read from
- * their public docs, and Joel Hooks' Effect agent systems (one contract on every surface, durable plans, run memory). Open-source projects are read from `~/.references/<id>` (`git clone --depth 50`); every path can be
- * overridden through `sources`, and a missing path becomes a warning.
+ * their public docs, Joel Hooks' Effect agent systems (one contract on every surface, durable plans, run memory) and
+ * VCS tooling (jj-musubi, jj history sync across machines). Open-source projects are read from `~/.references/<id>`
+ * (`git clone --depth 50`); every path can be overridden through `sources`, and a missing path becomes a warning.
  */
 export const defaultSources: ReadonlyArray<Source> = [
   {
@@ -222,6 +224,36 @@ export const defaultSources: ReadonlyArray<Source> = [
     docsUrls: ['https://zed.dev/docs/ai/agent-panel', 'https://zed.dev/docs/ai/external-agents'],
   },
   {
+    id: 'amp',
+    name: 'Amp',
+    cohort: closed,
+    // Closed product: its public docs are the source; there is no checkout to scan.
+    docsUrls: [
+      'https://ampcode.com/docs/collaborate/workspaces',
+      'https://ampcode.com/docs/collaborate/multiplayer',
+      'https://ampcode.com/docs/enterprise/workspace-thread-visibility-controls',
+      'https://ampcode.com/docs/threads',
+      'https://ampcode.com/docs/spaces',
+      'https://ampcode.com/docs/orbs/portals',
+      'https://ampcode.com/docs/cli/settings',
+      'https://ampcode.com/docs/github',
+    ],
+  },
+  {
+    id: 'delta',
+    name: 'Delta (Zed)',
+    cohort: closed,
+    // A separate product from the Zed agent panel: a proprietary cloud thread forge over Git.
+    docsUrls: [
+      'https://delta.dev/docs/concepts/delta-and-git',
+      'https://delta.dev/docs/concepts/worktrees',
+      'https://delta.dev/docs/collaboration/collaborate-thread',
+      'https://delta.dev/docs/agents/review-and-sync',
+      'https://delta.dev/docs/cli/build-a-plugin',
+      'https://delta.dev/roadmap',
+    ],
+  },
+  {
     id: 'factory',
     name: 'Factory',
     cohort: closed,
@@ -281,6 +313,14 @@ export const defaultSources: ReadonlyArray<Source> = [
     docs: ['SYSTEM.md', 'BRAIN.md', 'CONTEXT.md'],
     packageDirs: ['apps', 'packages'],
     docsUrls: ['https://joelclaw.com/memory-that-watches-itself'],
+  },
+  {
+    id: 'musubi',
+    name: 'jj-musubi',
+    cohort: vcsTooling,
+    // Not a harness: a daemon per machine syncs jj history through a self-hosted SSH hub. Verdict `watch` (plans/15).
+    repo: 'https://github.com/bos/jj-musubi.git',
+    docs: ['README.md', 'docs/how-it-works.md', 'docs/guides'],
   },
 ]
 

@@ -26,12 +26,15 @@ export const projectIds = [
   'conductor',
   'cursor',
   'zed',
+  'amp',
+  'delta',
   'factory',
   'rat-stack',
   'mischief',
   'peons',
   'rat-king',
   'joelclaw',
+  'musubi',
 ] as const
 export type ProjectId = (typeof projectIds)[number] | 'maocode'
 
@@ -52,7 +55,7 @@ export interface CatalogFeature {
 }
 
 /** When the curated baseline was last checked by hand. The report prints it next to the scan date. */
-export const curatedAt = '2026-11-25'
+export const curatedAt = '2026-11-26'
 
 const yes = (evidence: string): Curated => ['yes', evidence]
 const partial = (evidence: string): Curated => ['partial', evidence]
@@ -65,8 +68,8 @@ const no = (evidence: string): Curated => ['no', evidence]
  * temporal-agent-harness,paseo,cmux,emdash,happier,orca,paradev,rat-stack,mischief,peons,rat-king,joelclaw}, ~/dev/dshfiles,
  * the DSH packages installed with the harness, the changelogs each checkout ships (t3code `docs/user/workflows.md`, opencode
  * `CHANGELOG.md`, claude-code `CHANGELOG.md`, pi `packages/coding-agent/CHANGELOG.md`, codex once its changelog moved to the
- * releases page) and the public docs of Conductor, Cursor, Zed, Factory and boat.dev. plans/15-inspiration.md says what to take
- * from each. A status nobody verified is left out (rendered `?`), never guessed; a cell naming a commit or date was read at
+ * releases page) and the public docs of Conductor, Cursor, Zed, Amp, Delta, Factory, boat.dev and jj-musubi. plans/15-inspiration.md
+ * says what to take from each. A status nobody verified is left out (rendered `?`), never guessed; a cell naming a commit or date was read at
  * that commit or that day, not inferred.
  */
 export const catalog: ReadonlyArray<CatalogFeature> = [
@@ -907,7 +910,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bacp\b/i, /\bagent client protocol\b/i],
     operations: ['acp.'],
     curated: {
-      maocode: no('H23: no ACP'),
+      maocode: yes(
+        'plugins/acp: `mao acp` serves maocode as an ACP agent over stdin/stdout; an editor tool permission is a `runs.approve`/`runs.reject` (I10, 2026-11-26)',
+      ),
       t3code: yes('packages/effect-acp, provider-acp'),
       opencode: yes('`opencode acp`'),
       pi: partial('`--mode rpc` instead'),
@@ -1672,6 +1677,68 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     curated: {
       maocode: yes('packages/docklayout: `docklayout.presets.list/get/save/remove`, layouts per device, phone layout (apps/web)'),
       dshfiles: yes('named layouts (Pane options › Layouts)'),
+    },
+  },
+  // 2026-11-26: the Amp, Delta and jj-musubi rows from plans/15 (team space, commit links, portals, spaces, VCS sync).
+  {
+    id: 'commit-links',
+    group: 'sessions/threads',
+    name: 'Commit → thread link (a trailer that names the thread)',
+    priority: 55,
+    patterns: [/\bcommit trailers?\b/i, /\bthread trailer\b/i, /\bMaocode-Thread\b/, /\bAmp-Thread-ID\b/],
+    curated: {
+      maocode: yes(
+        'plugins/team + plugins/workspace-jj: `Maocode-Thread: mao://…` on `workspaces.snapshot`/`integrate`, `team.commitTrailers` on/off, `mao thread-of <commit>`',
+      ),
+      amp: yes(
+        '`Amp-Thread-ID: <thread-url>` on every agent commit, on by default; `AMP_DISABLE_AMP_THREAD_TRAILER=1` turns it off (ampcode.com/docs/cli/settings, /docs/github)',
+      ),
+    },
+  },
+  {
+    id: 'spaces',
+    group: 'multiplayer',
+    name: 'Spaces: a shared surface where people and agents plan together',
+    priority: 42,
+    patterns: [/^spaces?$/i, /\bteam spaces?\b/i, /\bspaces? (view|panel|tree|sidebar)\b/i, /\b(create|new) a? ?space\b/i],
+    operations: ['spaces.'],
+    curated: {
+      maocode: partial(
+        'plugins/spaces: a titled Markdown page tree on Yjs drafts, revisions and restore; media, pins, search and the web panel are later chunks',
+      ),
+      amp: yes('a Space is the team chat that starts threads as live cards, with contributors, viewers and artifacts (ampcode.com/docs/spaces)'),
+    },
+  },
+  {
+    id: 'portals',
+    group: 'deploy',
+    name: 'Shared dev-server portals: open a thread’s localhost for its viewers',
+    priority: 36,
+    patterns: [/\bportals?\b/i, /\bdev[- ]server\b.*\b(share|expose|open)\b/i],
+    operations: ['portals.'],
+    curated: {
+      maocode: partial(
+        'plugins/portals: loopback portals with thread rights, expiry and audit, served over the relay and a browser gateway; public links, web panel and TUI are later',
+      ),
+      amp: yes(
+        'an authenticated URL to an orb or runner port, one Portal tab per thread, annotate and send to the agent; public for 1 h–7 d (ampcode.com/docs/orbs/portals)',
+      ),
+    },
+  },
+  {
+    id: 'vcs-sync',
+    group: 'deploy',
+    name: 'Sync VCS history (op log, commits, bookmarks) across machines',
+    priority: 78,
+    patterns: [/\bhistory sync\b/i, /\bsync\b.*\b(jj|jujutsu|bookmarks?|operation log)\b/i, /\bcommit cloud\b/i],
+    curated: {
+      maocode: no('no cross-machine VCS sync: fleet sends a filtered workspace snapshot to workers and team shares threads, not jj history'),
+      delta: partial(
+        'DeltaDB syncs file edits and moves Git commits between machines; Git remotes stay the source and the op log is not replicated (delta.dev/docs/concepts/delta-and-git)',
+      ),
+      musubi: yes(
+        'a daemon per machine syncs the op log, commits, bookmarks, tags and machine-prefixed workspaces over SSH to a self-hosted hub; checkouts, untracked files and remotes stay local (github.com/bos/jj-musubi)',
+      ),
     },
   },
 ]
