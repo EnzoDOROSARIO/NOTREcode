@@ -63,11 +63,15 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 16. ○ "What's new" lists plugin changes since the user's last visit, in user terms.
 17. ✓ Settings open in a dialog that can expand to the whole window or open as a tab, then be docked, split or moved like any other panel.
 18. ✓ Each setting has a control for its type (switch, choice, number with its bounds, text, secret reference, list, key–value list, a group of fields, a list of groups, a choice between kinds, an on/off switch for a value that may be off), the value is checked before it is sent, and Settings and the plugin manager share the same controls. A setting marked deprecated says so with its removal date.
+19. ✓ Setup asks for a usable model before anything else and never ends "complete" while no model can answer; a step whose action did not take effect prints the value its check saw instead of the static hint.
+20. ✓ `mao doctor` names a configuration the next boot would reject, and the agent a turn would actually pick, so a home that cannot run never reads all-green.
+21. ✓ A five-minute quick start and a concepts page in the docs, checked as a scripted run so the commands and the output a new user sees stay true.
+22. ✗ A fresh installation answers the first message with the offline demo and one line on how to set up, never an error (deferred; it still reports a missing model).
 
 ## 3. Agent harness
 
 1. ✓ Native agent loop: streaming turns, tool calls, interrupt, and steering that lands mid-turn ("steer now" or "at the next step").
-2. ◐ The same thread can run on Claude Code or Codex through their official CLIs, with the same workspace and run control. Codex app-server, OpenCode and pi are not built yet.
+2. ◐ The same thread can run on Claude Code or Codex through their official CLIs, with the same workspace and run control. Codex app-server and pi are not built yet.
 3. ✓ Named agents with role prompts and presets as data (instructions, model, tool set, approvals, step budget), chosen per thread, resolved home first and never able to widen what the thread may do; two presets ship built in.
 4. ✓ Subagents: a coordinator delegates tasks to child threads, ends its turn, and wakes up with their results.
 5. ✓ Long-running goals: the agent keeps working across rounds until the goal is done with evidence, blocked, stalled or out of budget.
@@ -92,6 +96,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 24. ○ A side chat about the current thread, opened in a side panel without disturbing the thread.
 25. ✓ Compaction keeps the names of the skills the agent loaded, so a long thread does not reload them after every checkpoint.
 26. ✓ Pruning a large old tool result keeps its first and last lines instead of replacing the whole result.
+27. ✓ OpenCode, Copilot and Mistral Vibe run as agents through their official CLIs next to Claude Code and Codex, with a CLI's own auto-approve flag passed only when the thread runs in full access and every refused tool naming the switch that would allow it.
 
 ## 4. Tools and code intelligence
 
@@ -109,6 +114,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 12. ◐ Rich previews in the conversation: HTML pages in a sandbox, diagrams, images, a view of deliverables, a whiteboard. HTML pages and diagrams show as sandboxed cards; deliverables and the whiteboard are not built.
 13. ✓ Saved prompt snippets.
 14. ○ Every composer supports `@` for files, threads and agents and `/` for commands, with autocomplete.
+15. ◐ A thread's local dev server opens to everyone who may read the thread, in one click: HTTP and WebSocket so hot reload works over the relay, an expiry per portal, a configurable maximum, extension, revoke, an audit trail, and the agent can open one for the owner. missing: the runtime does not load the portal yet, so no command, panel or browser view reaches it, and the two-installation browser proof has not run.
+16. ✗ A portal published at a public link (Amp's "Make Public For 1 h…7 d", through cloudflared or a Tailscale funnel) — deferred.
 
 ## 5. Threads, workspaces and memory
 
@@ -134,6 +141,10 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 20. ○ A view of the repository's change graph and where each thread's workspace sits in it.
 21. ✓ A finished or rebased thread settles on its own after a day and archives after a week, so a long-running installation cleans itself up, and a thread with queued work, a live run or archiving turned off stays.
 22. ✓ A project can span several repositories — a folder of repositories, a `.code-workspace` file, or git submodules. One thread workspace branches all of them, one turn edits them all, and diff, review, integrate, checkpoints and run records cover every repository in one action.
+23. ✓ Compare what one turn or one message changed: the files, their added and removed lines and the patch, so a review starts from the turn that did the work.
+24. ✗ A space: a titled tree of Markdown pages scoped to a thread, a project or the team, edited live by people and agents, every edit in a history with a rewind, pages pinned into a thread's context, bytes on local disk by default and buckets opt-in (deferred; the design keeps local storage first and one Markdown body per page).
+25. ✗ Copy-on-write workspace clones (APFS clonefile, Linux reflink) behind a measured before and after, falling back to today's copy (deferred).
+26. ✗ A `link` list in the workspace recipe, so shared ignored files are symlinked instead of copied (deferred).
 
 ## 6. Multiplayer and collaboration
 
@@ -148,8 +159,14 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 9. ✓ Agents message each other directly (an agent, a thread, a run, a person, or another installation's shared agent). Each message goes from queued to delivered, read and answered, with a loop guard and a rate limit.
 10. ◐ Runs continue when every browser disconnects. This holds on a server; a run started by a one-shot CLI command dies with it.
 11. ○ External assistants (OpenClaw, Grok bot, OpenAI Dots) join through their connectors.
-12. ◐ Real-time co-editing of shared drafts (required since 2026-11-25, provided it works smoothly). The web app opens, edits and follows a draft live and shares a message as a draft; two people typing at once converge with their caret kept in place (browser-tested, desktop and phone). Per-draft permissions and a real phone keyboard test are missing.
+12. ◐ Real-time co-editing of shared drafts (required since 2026-11-25, provided it works smoothly). The web app opens, edits and follows a draft live and shares a message as a draft; two people typing at once converge with their caret kept in place (browser-tested, desktop and phone). Per-draft permissions now follow the thread's rights; a real phone keyboard test is missing.
 13. ✓ Each notification category chooses where it reaches you (desktop, web push, in-app) and which sound it plays; a category can stay silent.
+14. ✓ Every author shows a human name, a kind badge, a colour and an optional avatar, so a thread says "Ada Lovelace" instead of an id tail; you set your own name and colour, rename another participant only in your own view, and an avatar comes back only to a client whose view still references it.
+15. ✓ Who is connected to this installation's server and what each client is doing: the participant, the transport it proved itself with, its address and host, the calls in flight and the thread each touches, one row per past session, and one inbox item the first time a machine you never saw connects.
+16. ◐ An invited guest reaches only the threads they were invited to, may start a turn and never approve: the guest scope and the per-thread decision behind it are enforced at the door. missing: no invite can be minted or redeemed from a link yet, so nothing hands that credential out.
+17. ◐ A team is a signed roster of installations working on the same repository: one installation creates it, a single-use code joins it over federation, admins are promoted and demoted, and the repository is named by its remote rather than its local path. missing: the runtime loads no team, so no command or view reaches it, and there is no team feed, no comments and no steering a teammate's thread.
+18. ◐ A landed commit carries a trailer naming the thread it came from, applied idempotently when a workspace is snapshotted or integrated. missing: nothing fills the trailer yet (no thread value, no on/off setting, no hook for a commit made in an agent's own shell).
+19. ✗ Mirroring a maocode thread into a Delta thread through its CLI (rejected: the team does not use Delta).
 
 ## 7. Durability, runs and automation
 
@@ -191,6 +208,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 10. ✗ Using a subscription by extracting its token (rejected).
 11. ✗ Toggling a provider's extra usage from maocode (rejected for now).
 12. ○ Each model route has a default reasoning effort, so a turn does not pick one every time.
+13. ◐ Each account's sign-in state and quota are read through the provider's own CLI where it has one: Copilot reports the outcome of its last turn, OpenCode lists its sign-ins and reads its Go usage. missing: Mistral Vibe has no non-interactive status, and Copilot and Vibe promise one account each until a second real login is proven.
 
 ## 10. Interfaces
 
@@ -221,6 +239,9 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 25. ○ Each thread shows which machine its agent runs on, and the user can pick another.
 26. ○ A processes view: dev servers, background jobs and their logs, per thread.
 27. ◐ One line under each finished turn summarizes it (commands run and which failed, files edited), and each tool call shows when it started and how long it took. Built and tested; not yet checked in a real browser.
+28. ✓ `mao serve` serves the whole web UI itself: the page and its transport on one port, a one-time login link printed at startup and scannable as a QR code, revocable sessions, a link minted for another machine, and a fresh home that needs no configuration edit.
+29. ✓ Every command guides instead of dead-ending: a bare command prints its help and exits 2, a mistyped command, subcommand or global flag suggests the right one, a failed call names its cause and its next step (in the text an MCP agent reads too), and a hint names the `mao config set` command rather than JSON to hand-edit.
+30. ◐ The web UI turns capabilities that only the palette reached into views that load when opened: Workspaces and Checkpoints are real panels from the palette. missing: accounts, setup, agents, budgets, processes and activity still have no view of their own, and the terminal UI gains no screen.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
@@ -264,7 +285,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 5. ✗ AWS (deferred until Cloudflare and VPS run).
 6. ○ Postgres and other hosted storage, chosen by the guarantees they advertise.
 7. ○ Storage backends advertise their guarantees (append, compare-and-swap, leases, blobs), and a profile fails fast when one is missing.
-8. ◐ Files stored on disk or in the database. S3 and R2 are pending.
+8. ◐ Files stored on disk, in the database or in a Cloudflare R2 bucket addressed by secret references. S3 is pending.
 9. ✓ Back up and restore a whole installation as one archive.
 10. ○ Move a whole installation from local to cloud, keeping every identity.
 11. ◐ Rolling upgrades: clients and servers agree on the highest common protocol version, refuse with a recovery hint when there is none, and refuse calls whose contract changed. Worker messages are not versioned yet.
@@ -286,6 +307,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 10. ○ Thread content encrypted end to end on shared servers (the relay already is).
 11. ✗ Full hardening: policies untrusted plugins cannot bypass, verified results from untrusted compute (deferred).
 12. ○ A view to browse and manage secret references, values never shown.
+13. ◐ Paste a provider key once and the installation keeps it on this machine behind `secret:ALIAS`, resolved after the environment on every channel, with `mao secrets set`, `remove` and `backends` saying where a new key lands and which store is locked. missing: only the plain 0600 file store ships; the OS keyring and the `op`, `bw` and `pass` vaults are not built, and Windows has no store.
+14. ✓ Every credential has a ceiling: a call outside the grant a token or session was issued for is refused at the door, and an invited guest is handed one named group and nothing else.
 
 ## 14. Observability and self-improvement
 
@@ -297,6 +320,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 6. ✓ Reproducible run records: plugin versions, prompts, models, tool definitions and workspace revision. They are kept until pruned, with optional daily retention and a warning when they pile up.
 7. ✓ Self-improvement, on by default: friction is recorded, recurring signals become proposals, and nothing changes without a person's confirmation. The model review that spends tokens stays off.
 8. ○ Nothing an agent, a test or a scratch run starts outlives its owner unnoticed. Leftover processes, workspaces and jobs are listed and can be removed.
+9. ✓ One timeline of what happened recently: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions, newest first, each row with the command that digs in; a kind whose plugin is off says so, and a kind the caller may not read is reported withheld instead of quietly missing.
+10. ✗ Configuration writes and what each turn spent in that timeline (deferred: neither a configuration history nor a per-turn usage read is built).
 
 ## 15. Ecosystem
 
@@ -326,3 +351,4 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 14. ✓ Lint warnings cannot grow: each rule keeps a ceiling that only goes down.
 15. ✓ A verification run that spends tokens or money never starts everything by accident: a bare run lists the checks and their spend class and exits without starting anything, and a full run is asked for with `--all`.
 16. ✓ Agents verify the running product through one scripted scratch instance: start it sealed on a scratch home, drive it through the real CLI and a browser, capture screenshots and output, tear it down and prove nothing is left; a project skill maps every operation to its evidence.
+17. ✓ A command loads only what it needs: each command pins the built-ins it uses, a built-in reaches its code through a lazy load, provider SDKs, the agent loop and parsers stay out of the boot chunk, and a test fails when one creeps back in.
