@@ -324,6 +324,8 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               revoked,
               sessions,
               rekeyEvery: options.rekeyEvery,
+              linkRecordsPerSecond: options.linkRecordsPerSecond,
+              linkBurst: options.linkBurst,
               revocationCheck: Duration.seconds(options.revocationCheckSeconds ?? 30),
               requestDecisionCheck: options.requestDecisionCheck,
               peerApp: yield* peerApp,

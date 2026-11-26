@@ -12,6 +12,7 @@ import { acceptClient, Bytes, channelError, ClientAuth, ChannelMessages, HostAut
 import type { Device, RelayEvent } from './contracts.ts'
 import { type PeerApp, serveHttpTunnel } from './peer.ts'
 import { decodeRelayFrame, encodeHostFrame, type HostToRelay, Rendezvous, rendezvousOf } from './hub.ts'
+import { defaultLinkPacing, makeRelayPacer } from './pace.ts'
 import type { DeviceStore } from './store.ts'
 import { deviceRefusal } from './store.ts'
 
@@ -66,6 +67,10 @@ export interface RelayHostOptions {
   readonly connected?: ((device: Device, path: CarrierPath) => Effect.Effect<void>) | undefined
   /** The peer-facing app (federation's) a paired installation reaches over an `http` channel; none refuses such channels. */
   readonly peerApp?: Option.Option<PeerApp> | undefined
+  /** Records per second the outbound relay socket may send before its records queue on this side. Default 150. */
+  readonly linkRecordsPerSecond?: number | undefined
+  /** Records the outbound relay socket may send at once before it queues. Default 300. */
+  readonly linkBurst?: number | undefined
 }
 
 class LinkDropped extends Data.TaggedError('LinkDropped')<{ readonly message: string }> {}
@@ -97,7 +102,12 @@ export const runRelayHost = (options: RelayHostOptions, emit: (event: RelayEvent
       )
       const pull = yield* Socket.readerString(socket)
       const writer = yield* socket.writer
-      const send = (frame: HostToRelay) => writer.write(encodeHostFrame(frame))
+      // Every frame of this connection shares one bucket: a page load's burst queues here instead of tripping the hub's limit.
+      const linkPacer = yield* makeRelayPacer({
+        recordsPerSecond: options.linkRecordsPerSecond ?? defaultLinkPacing.recordsPerSecond,
+        burst: options.linkBurst ?? defaultLinkPacing.burst,
+      })
+      const send = (frame: HostToRelay) => linkPacer.acquire.pipe(Effect.andThen(writer.write(encodeHostFrame(frame))))
       const frames = pull.pipe(Effect.map(texts => texts.flatMap(text => Option.toArray(decodeRelayFrame(text)))))
 
       const [challenge] = yield* frames

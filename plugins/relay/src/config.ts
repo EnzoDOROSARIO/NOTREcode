@@ -26,5 +26,13 @@ export const RelayOptions = Schema.Struct({
   rekeyEvery: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 2 ** 32 }))),
   /** How often an open device session re-reads its revocation written by another process. Default 30. */
   revocationCheckSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_600 }))),
+  /**
+   * Records per second the installation's relay socket may send before the rest queue on its side. Keep it under the relay
+   * hub's `messagesPerSecond` (200 by default): a burst that trips that limit used to close the socket with 4108, dropping
+   * every paired device and peer. Default 150.
+   */
+  linkRecordsPerSecond: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
+  /** Records the installation's relay socket may send at once before it queues. Default 300, under the hub's burst of 400. */
+  linkBurst: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
 })
 export type RelayOptions = typeof RelayOptions.Type

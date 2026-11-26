@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Schema } from 'effect'
+import { Clock, Duration, Effect, Option, Schema } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 
@@ -39,7 +39,7 @@ export const decodeRelayFrame = Schema.decodeUnknownOption(Schema.fromJsonString
 export const RelayCloseCodes = {
   /** The host left or was replaced; reconnect with backoff. */
   hostGone: 4100,
-  /** A frame larger than `maxFrameBytes`, or messages faster than the rate limit. */
+  /** A frame larger than `maxFrameBytes`, or one that does not decode. */
   policy: 4108,
   /** The room already holds `maxClientsPerRoom` clients. */
   full: 4129,
@@ -56,7 +56,7 @@ export interface RelayLimits {
   readonly maxClientsPerRoom: number
   /** Bytes a client may send before the host is there to receive them. */
   readonly maxBufferedBytes: number
-  /** Sustained messages per second per connection, with `burst` on top. */
+  /** Sustained messages per second per connection, with `burst` on top; faster senders are paced, never closed. */
   readonly messagesPerSecond: number
   readonly burst: number
 }
@@ -127,14 +127,21 @@ export interface RelayHub {
   readonly rooms: Effect.Effect<number>
 }
 
-/** True when the message fits the bucket; refills at `messagesPerSecond`, capped at `burst`. */
-const take = (bucket: Bucket, limits: RelayLimits, now: number) => {
-  bucket.tokens = Math.min(limits.burst, bucket.tokens + ((now - bucket.at) / 1_000) * limits.messagesPerSecond)
-  bucket.at = now
-  if (bucket.tokens < 1) return false
-  bucket.tokens -= 1
-  return true
-}
+/** One token per frame, refilled at `messagesPerSecond` and capped at `burst`; waits for the next token instead of dropping. */
+const waitForTurn = (bucket: Bucket, limits: RelayLimits) =>
+  Effect.gen(function* () {
+    const rate = Math.max(1, limits.messagesPerSecond)
+    for (;;) {
+      const now = yield* Clock.currentTimeMillis
+      bucket.tokens = Math.min(limits.burst, bucket.tokens + ((now - bucket.at) / 1_000) * rate)
+      bucket.at = now
+      if (bucket.tokens >= 1) {
+        bucket.tokens -= 1
+        return
+      }
+      yield* Effect.sleep(Duration.millis(Math.max(1, Math.ceil(((1 - bucket.tokens) / rate) * 1_000))))
+    }
+  })
 
 /**
  * The relay state for one process (Node) or one Durable Object (a single room). Not tied to a socket library: an
@@ -154,17 +161,18 @@ export const makeRelayHub = (limits: RelayLimits = defaultRelayLimits): RelayHub
   }
   const newBucket = Effect.map(Clock.currentTimeMillis, at => ({ tokens: limits.burst, at }) satisfies Bucket)
 
-  /** A frame too large or too fast closes the connection: the relay never queues unbounded work for one peer. */
+  /**
+   * A frame too large closes the connection, since nothing can be done with it. A frame that comes too fast waits for its
+   * token: the peer's reader fiber is the one that waits, so the socket applies backpressure to that sender alone, and the
+   * connection (for the installation, every paired device and peer) survives the burst.
+   */
   const admit = (peer: RelayPeer, bucket: Bucket, text: string) =>
-    Effect.map(Clock.currentTimeMillis, now => {
+    Effect.gen(function* () {
       if (text.length > limits.maxFrameBytes) {
         peer.close(RelayCloseCodes.policy, 'frame too large')
         return false
       }
-      if (!take(bucket, limits, now)) {
-        peer.close(RelayCloseCodes.policy, 'rate limit')
-        return false
-      }
+      yield* waitForTurn(bucket, limits)
       return true
     })
 

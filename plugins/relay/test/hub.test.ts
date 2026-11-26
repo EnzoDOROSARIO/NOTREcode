@@ -76,16 +76,25 @@ describe('relay hub', () => {
     }).pipe(Effect.provide(relayCryptoLayer)),
   )
 
-  it.effect('closes a peer past the rate limit or the frame size, and refuses a full room', () =>
+  it.live('paces a peer past the rate limit instead of closing it, and closes a frame over the size cap', () =>
     Effect.gen(function* () {
-      const hub = makeRelayHub(limits)
+      // 3 records in a burst, then 20/s: the fourth waits for its token on the loaded machine, but it always arrives.
+      const hub = makeRelayHub({ ...limits, messagesPerSecond: 20 })
       const owner = yield* keyPair
-      yield* connectHost(hub, owner)
+      const { host } = yield* connectHost(hub, owner)
       const chatty = recordingPeer()
       const client = yield* hub.connectClient(owner.rendezvous, chatty.peer)
       if (Option.isNone(client)) throw new Error('refused')
       for (const text of ['a', 'b', 'c', 'd']) yield* client.value.receive(text)
-      assert.deepStrictEqual(chatty.closed, [{ code: RelayCloseCodes.policy, reason: 'rate limit' }])
+      assert.deepStrictEqual(chatty.closed, [], 'a burst is paced, never closed')
+      assert.deepStrictEqual(
+        host.sent.flatMap(text => {
+          const frame = decodeRelayFrame(text)
+          return Option.isSome(frame) && frame.value._tag === 'Data' ? [frame.value.data] : []
+        }),
+        ['a', 'b', 'c', 'd'],
+        'every record of the burst reaches the host, in order',
+      )
 
       const large = recordingPeer()
       const second = yield* hub.connectClient(owner.rendezvous, large.peer)
