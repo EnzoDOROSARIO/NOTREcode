@@ -98,7 +98,9 @@ or the CLI requires the bucket, so it can go away once the repository is public.
 
 ## Checks
 
-`pnpm run check` (typecheck, lint, format, unit + system tests) and `pnpm run test:acceptance`.
+`pnpm run check` (typecheck, lint, format, unit + system tests) and `pnpm run test:acceptance`. Every unit and system run
+also ends with a leak check: a process still naming a test temporary home the run deleted fails it with the pid and a
+recovery hint ([tooling/test-leaks](tooling/test-leaks/leaks.ts)), never a kill.
 
 ## Toolchain
 
