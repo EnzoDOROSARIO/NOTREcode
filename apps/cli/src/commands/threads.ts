@@ -53,7 +53,7 @@ const show = (target: RemoteTarget, thread: string) =>
     Effect.gen(function* () {
       const out = yield* Output
       const found = yield* caller.invoke(threadsGet, { thread })
-      const page = yield* caller.invoke(messagesList, { thread, limit: 50 })
+      const page = yield* caller.invoke(messagesList, { thread: found.id, limit: 50 })
       yield* render(
         { thread: found, messages: page.messages, next: page.next },
         Effect.gen(function* () {

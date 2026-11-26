@@ -7,7 +7,9 @@ export { CompensationState, PendingApproval, PendingWait, RunState }
 export class RunNotFound extends Schema.TaggedError<RunNotFound>()('RunNotFound', {
   runId: Schema.String,
   message: Schema.String,
-  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('List runs with runs.list and pass an existing runId.'))),
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed('List runs with runs.list and pass an existing runId.')),
+  ),
 }) {}
 
 export class UnknownRunKind extends Schema.TaggedError<UnknownRunKind>()('UnknownRunKind', {
@@ -24,7 +26,9 @@ export class RunStateConflict extends Schema.TaggedError<RunStateConflict>()('Ru
   runId: Schema.String,
   state: RunState,
   message: Schema.String,
-  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Read the run with runs.get and send a request its current state accepts.'))),
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed('Read the run with runs.get and send a request its current state accepts.')),
+  ),
 }) {}
 
 export class JournalError extends Schema.TaggedError<JournalError>()('JournalError', {
@@ -50,7 +54,9 @@ export class StaleEpoch extends Schema.TaggedError<StaleEpoch>()('StaleEpoch', {
 /** A run body failed outside the engine's control flow; the run moves to `failed` with this as its reason. */
 export class RunBodyFailed extends Schema.TaggedError<RunBodyFailed>()('RunBodyFailed', {
   message: Schema.String,
-  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("Read the run's reason (runs.get), fix the cause, then retry it with runs.retry."))),
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed("Read the run's reason (runs.get), fix the cause, then retry it with runs.retry.")),
+  ),
 }) {}
 
 /**
@@ -222,8 +228,8 @@ export const runsApprove = defineOperation({
   kind: 'mutation',
   approval: true,
   description:
-    'Approves the approval a run waits for and resumes it. Recorded once per wait, so a repeated delivery returns `recorded: false`. The approver is the calling participant. Runs only when the user asked.',
-  input: Schema.Struct({ runId: Schema.String, approval: approvalKey }),
+    'Approves the approval a run waits for and resumes it. Recorded once per wait, so a repeated delivery returns `recorded: false`. Without `runId`, answers the only run waiting for approval. The approver is the calling participant. Runs only when the user asked.',
+  input: Schema.Struct({ runId: Schema.optionalKey(Schema.String), approval: approvalKey }),
   output: Signalled,
   error: RunError,
 })

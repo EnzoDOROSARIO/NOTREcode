@@ -247,7 +247,11 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
           : sql.or([sql`project = ${scope.project}`, sql.in('run_id', [...scope.inherited])])
 
     const stale = (runId: string, epoch: number) =>
-      new StaleEpoch({ runId, epoch, message: `run ${runId} was claimed by a newer driver; read it with runs.get and resume it if it is not running` })
+      new StaleEpoch({
+        runId,
+        epoch,
+        message: `run ${runId} was claimed by a newer driver; read it with runs.get and resume it if it is not running`,
+      })
 
     /** A fenced write that returned no row hit a superseded epoch. */
     const fenced = (runId: string, epoch: number) => (rows: ReadonlyArray<unknown>) => (rows.length === 0 ? Effect.fail(stale(runId, epoch)) : Effect.void)
@@ -282,6 +286,14 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
 
       loadRun: (runId: string) =>
         query('loadRun')(Effect.map(Effect.flatMap(sql`SELECT * FROM runs WHERE run_id = ${runId}`, decodeRuns), rows => Option.fromUndefinedOr(rows[0]))),
+
+      /** The run ids starting with `prefix`, for resolving the short id a list prints (`resolveIdPrefix`). */
+      matchingRunIds: (prefix: string) =>
+        query('matchingRunIds')(
+          Effect.map(Effect.flatMap(sql`SELECT run_id FROM runs WHERE run_id >= ${prefix} AND run_id < ${prefix + '\uffff'}`, decodeRunIds), rows =>
+            rows.map(row => row.run_id),
+          ),
+        ),
 
       listRuns: (filter: {
         readonly states?: ReadonlyArray<string> | undefined

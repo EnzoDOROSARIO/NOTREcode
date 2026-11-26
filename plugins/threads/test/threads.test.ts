@@ -37,7 +37,7 @@ describe('threads', () => {
       assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('threads.create', { title: '' })))._tag, 'InvalidInput')
       assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('threads.create', { title: ' padded ' })))._tag, 'InvalidInput')
       const missing = yield* Effect.flip(kernel.invoke(threadsGet, { thread: 'nope' }))
-      assert.isTrue(missing._tag === 'ThreadNotFound' && missing.hint.includes('threads.list'))
+      assert.isTrue(missing._tag === 'ThreadNotFound' && missing.hint.includes('at least 8'), 'a short id says how long a prefix must be')
       const encoded = yield* Effect.flip(kernel.invokeEncoded('messages.send', { thread: 'nope', parts: [{ _tag: 'Text', text: 'hi' }] }))
       assert.deepInclude(encoded, { _tag: 'OperationFailed', operationId: 'messages.send' })
     }).pipe(Effect.provide(database)),
@@ -107,6 +107,26 @@ describe('threads', () => {
       const kernel = yield* makeKernel([threadsPlugin])
       assert.strictEqual((yield* kernel.generation).diagnostics.length, 0)
       assert.strictEqual((yield* send(kernel, thread.id, 'two')).seq, 2)
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+describe('a thread id read accepts the prefix a list prints', () => {
+  it.live('threads.get finds the thread from the first 8 characters of its id', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([threadsPlugin])
+      const thread = yield* createThread(kernel, { title: 'Prefix me' })
+      const found = yield* kernel.invoke(threadsGet, { thread: thread.id.slice(0, 8) })
+      assert.strictEqual(found.id, thread.id)
+      assert.strictEqual(found.title, 'Prefix me')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('threads.get on an unknown prefix names the id it was given and the command that lists every one', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([threadsPlugin])
+      const missing = yield* Effect.flip(kernel.invoke(threadsGet, { thread: 'deadbeef' }))
+      assert.isTrue(missing._tag === 'ThreadNotFound' && missing.thread === 'deadbeef')
     }).pipe(Effect.provide(database)),
   )
 })

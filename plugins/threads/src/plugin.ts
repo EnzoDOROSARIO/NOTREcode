@@ -147,7 +147,7 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
               )
             }),
         }),
-        contribute(threadsGet).impl({ name: 'sqlite', strength: 'default', run: input => store.getThread(input.thread) }),
+        contribute(threadsGet).impl({ name: 'sqlite', strength: 'default', run: input => store.resolveThread(input.thread) }),
         contribute(threadsList).impl({
           name: 'sqlite',
           strength: 'default',

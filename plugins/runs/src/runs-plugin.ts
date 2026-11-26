@@ -7,9 +7,11 @@ import {
   Kernel,
   KernelHandle,
   type KernelShape,
+  minIdPrefix,
   OperationDenied,
   type Pin,
   type PinRef,
+  resolveIdPrefix,
   Verdict,
   withInvocation,
 } from '@maocode/kernel'
@@ -1585,6 +1587,69 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           const refusal = yield* startRefusal(kind)
           return refusal === undefined ? undefined : { kind, refusal }
         })
+      /**
+       * Resolves the id a caller typed: the full id, or the unique prefix of at least 8 characters that `runs list`
+       * prints. An id that matches no run keeps the RunNotFound the implementation would have failed with.
+       */
+      const resolveRunId = (raw: string): Effect.Effect<string, RunNotFound | RunStateConflict | JournalError> =>
+        Effect.gen(function* () {
+          const direct = yield* journal.loadRun(raw)
+          if (Option.isSome(direct)) return direct.value.run_id
+          const resolution = yield* resolveIdPrefix({ raw, candidates: prefix => journal.matchingRunIds(prefix) })
+          switch (resolution._tag) {
+            case 'Found':
+              return resolution.id
+            case 'TooShort':
+              return yield* Effect.fail(
+                new RunNotFound({
+                  runId: resolution.prefix,
+                  message: `run id ${resolution.prefix} is shorter than ${minIdPrefix} characters`,
+                  hint: 'Pass at least the first 8 characters `mao runs list` prints, or the whole run id.',
+                }),
+              )
+            case 'Ambiguous':
+              return yield* Effect.fail(
+                new RunStateConflict({
+                  runId: resolution.prefix,
+                  state: 'waitingApproval',
+                  message: `${resolution.candidates.length} runs start with ${resolution.prefix}: ${resolution.candidates.slice(0, 3).join(', ')}`,
+                  hint: 'Pass more characters of the run id you meant.',
+                }),
+              )
+            case 'None':
+              return yield* Effect.fail(
+                new RunNotFound({ runId: resolution.prefix, message: `no run ${resolution.prefix}; \`mao runs list\` shows the runs this installation holds` }),
+              )
+          }
+        })
+      /** `runs approve` without a run id: the one run waiting for approval, when exactly one is. */
+      const oneWaitingApproval: Effect.Effect<string, RunNotFound | RunStateConflict | JournalError> = Effect.gen(function* () {
+        const waiting = yield* journal.listRuns({ states: ['waitingApproval'], limit: 2 })
+        const [first, second] = waiting
+        if (first === undefined)
+          return yield* Effect.fail(
+            new RunNotFound({
+              runId: '(none)',
+              message: 'no run is waiting for approval',
+              hint: '`mao inbox` lists what needs your decision; a run that already passed its approval is no longer waiting.',
+            }),
+          )
+        if (second !== undefined)
+          return yield* Effect.fail(
+            new RunStateConflict({
+              runId: first.run_id,
+              state: 'waitingApproval',
+              message: `${waiting.length} runs are waiting for approval`,
+              hint: `Name one of them: \`mao runs approve ${first.run_id}\` (\`mao inbox\` lists them all).`,
+            }),
+          )
+        return first.run_id
+      })
+      /** Runs `use` on the full id a caller typed, so the prefix a list prints works everywhere a run id is taken. */
+      const withRunId = <A, E, R>(
+        raw: string,
+        use: (runId: string) => Effect.Effect<A, E, R>,
+      ): Effect.Effect<A, E | RunNotFound | RunStateConflict | JournalError, R> => Effect.flatMap(resolveRunId(raw), use)
       const engine = makeEngine({
         journal,
         wake,
@@ -1635,47 +1700,62 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsCompensate).admit({ name: 'granted-kind', guard: input => runGranted('compensating', input) }),
         contribute(runsResume).impl({
           name: 'journal',
-          run: input => engine.exclusiveAdvance(input.runId, { event: 'resume', rePin: input.rePin ?? false, steal: true }),
+          run: input => withRunId(input.runId, runId => engine.exclusiveAdvance(runId, { event: 'resume', rePin: input.rePin ?? false, steal: true })),
         }),
         contribute(runsRetry).impl({
           name: 'journal',
-          run: input => engine.exclusiveAdvance(input.runId, { event: 'retry', rePin: input.rePin ?? false, steal: true }),
+          run: input => withRunId(input.runId, runId => engine.exclusiveAdvance(runId, { event: 'retry', rePin: input.rePin ?? false, steal: true })),
         }),
         contribute(runsPause).impl({
           name: 'journal',
           run: input =>
-            Effect.gen(function* () {
-              const row = yield* engine.load(input.runId)
-              const state = RunLifecycle.read(row.snapshot).state
-              if (state === 'paused') return { recorded: false, run: summary(row) }
-              if (state !== 'running') return yield* conflict(input.runId, state, `run ${input.runId} is ${state}; only a running run can be paused`)
-              const recorded = yield* journal.recordSignal({
-                runId: input.runId,
-                signalId: `pause:${crypto.randomUUID()}`,
-                kind: 'pause',
-                payload: { key: null, by: yield* engine.caller, reason: 'paused' },
-              })
-              return { recorded, run: summary(row) }
-            }),
+            withRunId(input.runId, runId =>
+              Effect.gen(function* () {
+                const row = yield* engine.load(runId)
+                const state = RunLifecycle.read(row.snapshot).state
+                if (state === 'paused') return { recorded: false, run: summary(row) }
+                if (state !== 'running') return yield* conflict(runId, state, `run ${runId} is ${state}; only a running run can be paused`)
+                const recorded = yield* journal.recordSignal({
+                  runId,
+                  signalId: `pause:${crypto.randomUUID()}`,
+                  kind: 'pause',
+                  payload: { key: null, by: yield* engine.caller, reason: 'paused' },
+                })
+                return { recorded, run: summary(row) }
+              }),
+            ),
         }),
         contribute(runsCancel).impl({
           name: 'journal',
           run: input =>
+            withRunId(input.runId, runId =>
+              Effect.gen(function* () {
+                const row = yield* engine.load(runId)
+                if (RunLifecycle.isFinal(RunLifecycle.read(row.snapshot).state)) return { recorded: false, run: summary(row) }
+                const recorded = yield* journal.recordSignal({
+                  runId,
+                  signalId: 'cancel',
+                  kind: 'cancel',
+                  payload: { key: null, by: yield* engine.caller, reason: input.reason ?? 'cancelled' },
+                })
+                return { recorded, run: yield* engine.kick(runId) }
+              }),
+            ),
+        }),
+        contribute(runsApprove).impl({
+          name: 'journal',
+          run: input =>
             Effect.gen(function* () {
-              const row = yield* engine.load(input.runId)
-              if (RunLifecycle.isFinal(RunLifecycle.read(row.snapshot).state)) return { recorded: false, run: summary(row) }
-              const recorded = yield* journal.recordSignal({
-                runId: input.runId,
-                signalId: 'cancel',
-                kind: 'cancel',
-                payload: { key: null, by: yield* engine.caller, reason: input.reason ?? 'cancelled' },
-              })
-              return { recorded, run: yield* engine.kick(input.runId) }
+              const raw = input.runId ?? (yield* oneWaitingApproval)
+              const runId = yield* resolveRunId(raw)
+              return yield* engine.answer({ ...input, runId, kind: 'approve', reason: 'approved' })
             }),
         }),
-        contribute(runsApprove).impl({ name: 'journal', run: input => engine.answer({ ...input, kind: 'approve', reason: 'approved' }) }),
-        contribute(runsReject).impl({ name: 'journal', run: input => engine.answer({ ...input, kind: 'reject' }) }),
-        contribute(runsGet).impl({ name: 'journal', run: input => engine.get(input.runId) }),
+        contribute(runsReject).impl({
+          name: 'journal',
+          run: input => withRunId(input.runId, runId => engine.answer({ ...input, runId, kind: 'reject' })),
+        }),
+        contribute(runsGet).impl({ name: 'journal', run: input => withRunId(input.runId, engine.get) }),
         contribute(runsList).impl({
           name: 'journal',
           run: input =>
@@ -1688,14 +1768,17 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsRecover).impl({ name: 'journal', run: engine.recover }),
         contribute(runsDriving).impl({ name: 'journal', run: engine.driving }),
         contribute(runsSignal).impl({ name: 'journal', run: engine.signal }),
-        contribute(runsCompensate).impl({ name: 'journal', run: input => engine.compensateRun(input.runId, { rePin: input.rePin ?? false }) }),
-        contribute(runsSkip).impl({ name: 'journal', run: engine.skip }),
-        contribute(runsChildren).impl({ name: 'journal', run: input => engine.childrenOf(input.runId) }),
-        contribute(runsTimeline).impl({ name: 'journal', run: input => engine.timeline(input.runId) }),
-        contribute(runsRecord).impl({ name: 'journal', run: input => engine.recordOf(input.runId) }),
+        contribute(runsCompensate).impl({
+          name: 'journal',
+          run: input => withRunId(input.runId, runId => engine.compensateRun(runId, { rePin: input.rePin ?? false })),
+        }),
+        contribute(runsSkip).impl({ name: 'journal', run: input => withRunId(input.runId, runId => engine.skip({ ...input, runId })) }),
+        contribute(runsChildren).impl({ name: 'journal', run: input => withRunId(input.runId, engine.childrenOf) }),
+        contribute(runsTimeline).impl({ name: 'journal', run: input => withRunId(input.runId, engine.timeline) }),
+        contribute(runsRecord).impl({ name: 'journal', run: input => withRunId(input.runId, engine.recordOf) }),
         contribute(runsDiffRecords).impl({ name: 'journal', run: engine.diff }),
-        contribute(runsReplay).impl({ name: 'journal', run: engine.replay }),
-        contribute(runsFork).impl({ name: 'journal', run: engine.fork }),
+        contribute(runsReplay).impl({ name: 'journal', run: input => withRunId(input.runId, runId => engine.replay({ ...input, runId })) }),
+        contribute(runsFork).impl({ name: 'journal', run: input => withRunId(input.runId, runId => engine.fork({ ...input, runId })) }),
         contribute(runsPrune).impl({ name: 'journal', run: engine.prune }),
         contribute(runsStorage).impl({
           name: 'journal',

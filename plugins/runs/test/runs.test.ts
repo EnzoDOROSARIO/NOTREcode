@@ -610,3 +610,56 @@ describe.concurrent('runs operations', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })
+
+describe('a run id read accepts the prefix a list prints', () => {
+  it.live('runs.get finds the run from the first 8 characters, and runs.approve without an id answers the one waiting', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const runId = crypto.randomUUID()
+      yield* restart({
+        db,
+        use: session =>
+          Effect.gen(function* () {
+            const parked = yield* session.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['deploy'] }, runId })
+            assert.strictEqual(parked.state, 'waitingApproval')
+
+            const found = yield* session.kernel.invoke(runsGet, { runId: runId.slice(0, 8) })
+            assert.strictEqual(found.runId, runId, 'the prefix a list prints reads the run')
+
+            const approved = yield* session.kernel.invoke(runsApprove, {})
+            assert.isTrue(approved.recorded)
+            assert.strictEqual(approved.run.state, 'completed')
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a prefix that names two runs is refused with both ids; approving without an id names the waiting runs', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const first = 'deadbeef-1111-4000-8000-000000000001'
+      const second = 'deadbeef-2222-4000-8000-000000000002'
+      yield* restart({
+        db,
+        use: session =>
+          Effect.gen(function* () {
+            for (const runId of [first, second])
+              yield* session.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['deploy'] }, runId })
+
+            const ambiguous = yield* Effect.flip(session.kernel.invoke(runsGet, { runId: 'deadbeef' }))
+            assert.strictEqual(ambiguous._tag, 'RunStateConflict')
+            assert.include(ambiguous.message, first)
+            assert.include(ambiguous.message, second)
+
+            const unnamed = yield* Effect.flip(session.kernel.invoke(runsApprove, {}))
+            assert.strictEqual(unnamed._tag, 'RunStateConflict')
+            assert.include(unnamed.hint, 'mao runs approve')
+
+            const answered = yield* session.kernel.invoke(runsApprove, { runId: first.slice(0, 10) })
+            assert.strictEqual(answered.run.runId, first)
+            assert.isTrue(answered.recorded)
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+})

@@ -168,7 +168,7 @@ describe.concurrent('threads', () => {
         const dirs = yield* scratch
         const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', 'nope'] })
         assert.isFalse(result.success)
-        assert.include(result.failure?.hint ?? '', 'threads.list')
+        assert.include(result.failure?.hint ?? '', 'mao threads list --all')
       }),
     10_000,
   )

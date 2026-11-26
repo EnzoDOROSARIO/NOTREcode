@@ -1,3 +1,4 @@
+import { minIdPrefix, resolveIdPrefix } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Migration } from '@maocode/storage-sqlite'
@@ -156,6 +157,7 @@ const LinkedRowDb = Schema.Struct({
 const CountRow = Schema.Struct({ thread_id: Schema.String, messages: Schema.Number, last_seq: Schema.Number })
 
 const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(ThreadRow))
+const decodeThreadIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
 const decodeMessages = Schema.decodeUnknownEffect(Schema.Array(MessageRow))
 const decodeSearchRows = Schema.decodeUnknownEffect(Schema.Array(SearchRowDb))
 const decodeLinkedRows = Schema.decodeUnknownEffect(Schema.Array(LinkedRowDb))
@@ -200,7 +202,8 @@ const storageFailure = (cause: { readonly message: string }) =>
 
 const failStorage = (cause: { readonly message: string }) => Effect.fail(storageFailure(cause))
 
-const threadNotFound = (thread: string) => new ThreadNotFound({ thread, hint: 'check the id; `threads.list` with `includeArchived: true` lists every thread' })
+const threadNotFound = (thread: string) =>
+  new ThreadNotFound({ thread, hint: 'check the id; `threads.list` with `includeArchived: true` lists every thread' })
 
 const threadArchived = (thread: string) => new ThreadArchived({ thread, hint: 'archived threads are read-only; `threads.unarchive` restores it' })
 
@@ -286,6 +289,47 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
 
   const getThread = (thread: string) => Effect.flatMap(threads(sql`SELECT ${threadFields} FROM threads WHERE id = ${thread}`), oneThread(thread))
 
+  /** The ids starting with `prefix`, for resolving the short id a list prints (`resolveIdPrefix`). */
+  const threadIdsStartingWith = (prefix: string) =>
+    sql`SELECT id FROM threads WHERE id >= ${prefix} AND id < ${prefix + '\uffff'}`.pipe(
+      Effect.flatMap(decodeThreadIds),
+      Effect.mapError(storageFailure),
+      Effect.map(rows => rows.map(row => row.id)),
+    )
+
+  /**
+   * One thread by the id a person can copy out of a list: the full id, or the unique prefix of at least
+   * `minIdPrefix` characters. Reads take this; writes keep the exact id.
+   */
+  const resolveThread = (raw: string): Effect.Effect<Thread, ThreadNotFound | ThreadsStorageFailure> =>
+    getThread(raw).pipe(
+      Effect.catchTag('ThreadNotFound', () =>
+        Effect.gen(function* () {
+          const resolution = yield* resolveIdPrefix({ raw, candidates: threadIdsStartingWith })
+          switch (resolution._tag) {
+            case 'Found':
+              return yield* getThread(resolution.id)
+            case 'TooShort':
+              return yield* Effect.fail(
+                new ThreadNotFound({
+                  thread: resolution.prefix,
+                  hint: `pass at least ${minIdPrefix} characters the thread id, or the whole id \`mao threads list --all\` prints`,
+                }),
+              )
+            case 'Ambiguous':
+              return yield* Effect.fail(
+                new ThreadNotFound({
+                  thread: resolution.prefix,
+                  hint: `${resolution.candidates.length} threads start with ${resolution.prefix} (${resolution.candidates.slice(0, 3).join(', ')}); pass more characters`,
+                }),
+              )
+            case 'None':
+              return yield* Effect.fail(threadNotFound(resolution.prefix))
+          }
+        }),
+      ),
+    )
+
   const filter = (input: { readonly project?: string | undefined; readonly includeArchived?: boolean | undefined }) =>
     sql.and([
       ...(input.project === undefined ? [] : [sql`threads.project = ${input.project}`]),
@@ -332,6 +376,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     fullTextSearch: options.fullTextSearch,
 
     getThread,
+
+    resolveThread,
 
     createThread: (thread: Thread) =>
       Effect.gen(function* () {

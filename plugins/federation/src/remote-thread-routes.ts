@@ -412,7 +412,7 @@ export const remoteThreadContributions = (options: {
       band: 'outermost',
       wrap: next => input =>
         Effect.gen(function* () {
-          const remote = RemoteRunIds.parse(input.runId)
+          const remote = input.runId === undefined ? undefined : RemoteRunIds.parse(input.runId)
           if (remote === undefined || (yield* routeOf(remote.resource)) !== 'remote') return yield* next(input)
           return yield* runsApproveRemote({ resource: remote.resource, input: { ...input, runId: remote.runId } })
         }),
@@ -423,7 +423,7 @@ export const remoteThreadContributions = (options: {
       band: 'outermost',
       wrap: next => input =>
         Effect.gen(function* () {
-          const remote = RemoteRunIds.parse(input.runId)
+          const remote = input.runId === undefined ? undefined : RemoteRunIds.parse(input.runId)
           if (remote === undefined || (yield* routeOf(remote.resource)) !== 'remote') return yield* next(input)
           return yield* runsRejectRemote({ resource: remote.resource, input: { ...input, runId: remote.runId } })
         }),
