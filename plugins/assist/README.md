@@ -42,6 +42,11 @@ is a read without touching this plugin. The guard is contributed only for the op
 the whole registry. Process logs print environment dumps and tokens, so only `shell` grants them, and the consent screen lists every
 operation the chosen scope grants.
 
+**The default is `files`.** `mao get-help` without `--scope` lets the helper read and change files under the workspace
+root, and every change still waits for your y. `shell` is never a default: it is used only when asked for explicitly
+(`--scope shell`), and the consent screen prints a caution line saying the helper's commands run as you, not only edits
+in this project. A stranger's one-liner should not hand over a shell.
+
 ## The helper's side (`mao assist`)
 
 The same plugin holds the helper's half of the reverse direction: someone helps on a machine where nothing is installed.

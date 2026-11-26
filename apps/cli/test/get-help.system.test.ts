@@ -72,6 +72,23 @@ describe('mao get-help: the host side of a help session', () => {
   )
 
   live(
+    'scope defaults to files, and shell is only used when asked for, with the consent screen saying so',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // No relay: the consent screen prints first, then the relay requirement fails the run, which is all this checks.
+        const implicit = yield* settle(dirs.home, dirs.project, ['get-help', '--yes'])
+        assert.include(implicit.stderr, 'scope       files:')
+        assert.notInclude(implicit.stderr, 'scope       shell:')
+        assert.notInclude(implicit.stderr, 'caution')
+        const explicit = yield* settle(dirs.home, dirs.project, ['get-help', '--yes', '--scope', 'shell'])
+        assert.include(explicit.stderr, 'scope       shell:')
+        assert.include(explicit.stderr, 'caution     shell was asked for explicitly')
+      }),
+    20_000,
+  )
+
+  live(
     '--method code runs the real pairing method, and --minutes bounds are checked before anything starts',
     () =>
       Effect.gen(function* () {

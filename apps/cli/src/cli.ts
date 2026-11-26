@@ -1122,7 +1122,7 @@ const getHelpCommand = () =>
     {
       scope: Flag.optional(Flag.Literals('scope', assistScopes)).pipe(
         Flag.withDescription(
-          'What the helper may reach: read (reads only), files (reads and file changes), shell (the whole account: commands too). Default shell, or the invite’s request with --join (never wider than it).',
+          'What the helper may reach: read (reads only), files (reads and file changes), shell (the whole account: commands too). Default files, or the invite’s request with --join (never wider than it). shell is only used when asked for: it runs commands as you.',
         ),
       ),
       minutes: Flag.Int('minutes').pipe(

@@ -87,6 +87,12 @@ const requireRelay = (runtime: Parameters<typeof relaySettings>[0]) =>
 const consentLines = (options: SessionOptions, auditPath: string) => [
   'Help session on this machine',
   `  scope       ${options.scope}: ${AssistScopes.describe(options.scope)}`,
+  // `shell` is never the default: the screen says the person asked for it, and what it costs beyond editing code.
+  ...(options.scope === 'shell'
+    ? [
+        '  caution     shell was asked for explicitly (--scope shell): the helper runs commands as you, not only edits in this project. --scope files covers working on code.',
+      ]
+    : []),
   '  approvals   reads run without asking and are logged; every change waits for your y / a / n (120 s, then refused)',
   `  lifetime    ${options.minutes} minute(s), then the helper’s device expires by itself`,
   `  joining     ${
@@ -555,7 +561,7 @@ export const getHelp = (requested: GetHelpOptions) =>
     // A join decides the scope and lifetime: the host may narrow them on the command line, never widen what it was asked.
     const options: SessionOptions = {
       ...requested,
-      scope: invite === undefined ? (requested.scope ?? 'shell') : AssistScopes.narrow(invite.scope, requested.scope),
+      scope: invite === undefined ? (requested.scope ?? 'files') : AssistScopes.narrow(invite.scope, requested.scope),
       minutes: invite === undefined ? requested.minutes : Math.min(requested.minutes, invite.minutes),
     }
     const path = yield* Path.Path
