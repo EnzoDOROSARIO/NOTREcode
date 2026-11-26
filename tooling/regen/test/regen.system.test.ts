@@ -1,0 +1,87 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Host } from '@maocode/host'
+import { Effect, FileSystem, Path, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+
+/** `node tooling/regen/main.ts [...args]`: its exit code and its output. */
+const regen = (args: ReadonlyArray<string>) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const host = yield* Host
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const repo = path.resolve(import.meta.dirname, '..', '..', '..')
+      const main = path.join(repo, 'tooling', 'regen', 'main.ts')
+      const handle = yield* spawner.spawn(ChildProcess.make(host.execPath, [main, ...args], { cwd: repo, stdin: 'ignore' }))
+      const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
+        concurrency: 2,
+      })
+      return { code: yield* handle.exitCode, output: `${stdout}${stderr}` }
+    }),
+  )
+
+describe('regen', () => {
+  // A full registry collection boots the real `mao` ten times: seconds, not the 2 s a pure test gets.
+  it.live(
+    'replaces a file holding jj conflict markers with the page generated from source',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const reference = path.join(path.resolve(import.meta.dirname, '..', '..', '..'), 'docs', 'reference')
+        const expected = yield* fs.readFileString(path.join(reference, 'operations.md'))
+        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-regen-conflict-' })
+        const target = path.join(scratch, 'docs', 'reference', 'operations.md')
+        yield* fs.makeDirectory(path.dirname(target), { recursive: true })
+        yield* fs.writeFileString(
+          target,
+          [
+            '# Operations',
+            '',
+            '<<<<<<< Conflict 1 of 1',
+            '%%%%%%% Changes from base to side #1',
+            '-604 operations; 480 exposed on every channel.',
+            '+++++++ Contents of side #2',
+            '+606 operations; 482 exposed on every channel.',
+            '>>>>>>> Conflict 1 of 1 ends',
+            '',
+          ].join('\n'),
+        )
+        const result = yield* regen(['--root', scratch, '--only', 'docs/reference/operations.md'])
+        assert.strictEqual(result.code, 0, result.output)
+        assert.match(result.output, /docs\/reference: regenerated .*docs\/reference\/operations\.md/u)
+        assert.strictEqual(yield* fs.readFileString(target), expected, 'the page is regenerated from the registry, not merged')
+        for (const file of ['commands.md', 'config.md'])
+          assert.strictEqual(
+            yield* fs.readFileString(path.join(scratch, 'docs', 'reference', file)),
+            yield* fs.readFileString(path.join(reference, file)),
+            file,
+          )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    120_000,
+  )
+
+  // The same registry boots as above, in check mode: the stale file is named, and so is the fix.
+  it.live(
+    '--check fails on a stale file and names it with the command that regenerates it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const reference = path.join(path.resolve(import.meta.dirname, '..', '..', '..'), 'docs', 'reference')
+        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-regen-stale-' })
+        const copied = path.join(scratch, 'docs', 'reference')
+        yield* fs.makeDirectory(copied, { recursive: true })
+        for (const file of yield* fs.readDirectory(reference)) if (file.endsWith('.md')) yield* fs.copyFile(path.join(reference, file), path.join(copied, file))
+        const operations = path.join(copied, 'operations.md')
+        yield* fs.writeFileString(operations, `${yield* fs.readFileString(operations)}\nhand edit\n`)
+
+        const result = yield* regen(['--root', scratch, '--only', 'docs/reference', '--check'])
+        assert.strictEqual(result.code, 1, result.output)
+        assert.match(result.output, /docs\/reference\/operations\.md/u)
+        assert.include(result.output, 'node --run regen')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    120_000,
+  )
+})

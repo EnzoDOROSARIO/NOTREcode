@@ -12,8 +12,9 @@ import { ReferencePages } from './reference.ts'
 import { Site } from './site.ts'
 import { type PathKind, type SitePage, Starlight } from './starlight.ts'
 
-const usage = `pnpm run docs:build   regenerate docs/reference/ from the registry, then build the Starlight site into docs/site/dist/
-pnpm run docs:check   fail when docs/reference/ is stale, a built-in has no catalog page or a page links to a missing file (CI)
+const usage = `node docs/src/main.ts build      regenerate docs/reference/ from the registry, then build the Starlight site into docs/site/dist/
+node docs/src/main.ts reference  regenerate docs/reference/ from the registry, without the Astro build
+node docs/src/main.ts check      fail when docs/reference/ is stale, a built-in has no catalog page or a page links to a missing file (CI)
   --reference-dir <d>   compare against <d> instead of docs/reference (tests)`
 
 class DocsFailed extends Schema.TaggedError<DocsFailed>()('DocsFailed', { message: Schema.String, hint: Schema.String }) {}
@@ -206,10 +207,35 @@ const writeTree = (options: { readonly root: string; readonly files: ReadonlyArr
 const parseArguments = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const [mode, ...rest] = args
-    if (mode !== 'build' && mode !== 'check') return yield* new DocsFailed({ message: `unknown mode ${mode ?? '(none)'}`, hint: usage })
+    if (mode !== 'build' && mode !== 'check' && mode !== 'reference') return yield* new DocsFailed({ message: `unknown mode ${mode ?? '(none)'}`, hint: usage })
     if (rest.length === 0) return { mode, referenceDirectory: undefined }
     if (rest[0] === '--reference-dir' && rest[1] !== undefined && rest.length === 2) return { mode, referenceDirectory: rest[1] }
     return yield* new DocsFailed({ message: `unknown arguments ${rest.join(' ')}`, hint: usage })
+  })
+
+const staleFiles = (options: { readonly reference: ReadonlyArray<readonly [string, string]>; readonly directory: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const currentOf = (file: string) =>
+      Effect.gen(function* () {
+        const target = path.join(options.directory, file)
+        return (yield* fs.exists(target)) ? yield* fs.readFileString(target) : ''
+      })
+    return yield* Effect.filter(options.reference, ([file, text]) => Effect.map(currentOf(file), current => current !== text))
+  })
+
+/** Write the reference pages the registry changed, naming them: `node docs/src/main.ts reference`, the regen step. */
+const refreshReference = (options: { readonly repo: string; readonly directory: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const installation = yield* collectInstallation(options.repo)
+    const reference = ReferencePages.all(installation.registry)
+    const stale = yield* staleFiles({ reference, directory: options.directory })
+    yield* fs.makeDirectory(options.directory, { recursive: true })
+    yield* Effect.forEach(stale, ([file, text]) => fs.writeFileString(path.join(options.directory, file), text), { discard: true })
+    return yield* Console.log(`docs/reference: ${stale.length === 0 ? 'unchanged' : `updated ${stale.map(([file]) => file).join(', ')}`}`)
   })
 
 /** Build the site (and refresh the reference) or check that the committed reference, the catalog and every link are current. */
@@ -219,16 +245,15 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     const path = yield* Path.Path
     const options = yield* parseArguments(args)
     const repo = path.resolve(yield* path.fromFileUrl(new URL('../..', import.meta.url)))
+    const referenceDirectory = options.referenceDirectory ?? path.join(repo, 'docs', 'reference')
+    if (options.mode === 'reference') return yield* refreshReference({ repo, directory: referenceDirectory })
     const [installation, entries] = yield* Effect.all([collectInstallation(repo), readEntries(repo)], {
       concurrency: 'unbounded',
     })
     const { registry, catalog: catalogRegistry } = installation
     const catalog = Catalog.data({ registry, catalog: catalogRegistry })
     const reference = [...ReferencePages.all(registry), ['catalog.json', Catalog.json(catalog)] as const]
-    const referenceDirectory = options.referenceDirectory ?? path.join(repo, 'docs', 'reference')
-    const stale = yield* Effect.filter(reference, ([file, text]) =>
-      Effect.map(fs.readFileString(path.join(referenceDirectory, file)).pipe(Effect.orElseSucceed(() => '')), current => current !== text),
-    )
+    const stale = yield* staleFiles({ reference, directory: referenceDirectory })
 
     const pages = [...(yield* sourcePages({ repo, reference })), ...(yield* catalogPages({ repo, catalog, entries }))]
     const schemas = ReferencePages.schemaFiles(registry)

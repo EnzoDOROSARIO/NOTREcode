@@ -314,6 +314,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/host':
+        specifier: workspace:*
+        version: link:packages/host
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.1

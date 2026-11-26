@@ -1,0 +1,42 @@
+# @maocode/regen
+
+One command that rewrites every generated file from its source, and one list that says which files those are. Nobody
+merges a generated file: it is regenerated.
+
+## Use it
+
+1. `node --run regen` runs every generator. Each rewrites its files from source, leaves a current file alone, and prints
+   one line: `docs/reference: updated docs/reference/operations.md, …` or `unchanged`.
+2. `node --run regen -- --check` is the gate (`pnpm run docs:check` runs it, and so does CI): it runs each generator's
+   own check and fails naming the stale files, with the fix (`run node --run regen, then commit the regenerated files`).
+3. `node --run regen -- --only docs/reference` runs one generator (a path or a directory of it, or its name; repeatable).
+4. `node --run regen -- --root <dir>` regenerates a scratch tree instead of this checkout (the tests use it).
+
+## The list
+
+[`generated.ts`](generated.ts) is the only place a generated path is declared. It is data: `generatedPaths` is what the
+land tool restores from `main` before rebasing a stack, and what a lint or a test can read.
+
+| Generator        | Files                                                      | Source                                           |
+| ---------------- | ---------------------------------------------------------- | ------------------------------------------------ |
+| `pnpm-lock`      | `pnpm-lock.yaml`                                           | `pnpm install --lockfile-only`                   |
+| `packages/sdk`   | `packages/sdk/src/generated/operations.ts`                 | `tools.list` (`packages/sdk/src/bin/sdk-gen.ts`) |
+| `docs/reference` | `docs/reference/commands.md`, `config.md`, `operations.md` | the registry (`node docs/src/main.ts reference`) |
+
+The order matters: the lockfile first, then the SDK, then the docs (the docs boot the CLI).
+
+## Conflict markers
+
+A file that holds a jj or git conflict writes its content as markers, not as a result, so `regen` ignores it and
+regenerates from source: the way pnpm rebuilds a lockfile it cannot parse. After a generator runs, a file that still
+holds markers fails `regen` with the generator that left it, rather than passing the markers on.
+
+That is also why the reference pages carry no aggregate count line and `exposedOperationIds` is one id per line: a line
+every stack rewrites is a conflict every stack resolves by hand.
+
+## Tests
+
+1. `test/regen.test.ts`: the marker detection (jj diff and snapshot styles, git diff3) and the list itself (every
+   generated path, which generators have a check, the root redirection).
+2. `test/regen.system.test.ts`: a scratch tree whose `operations.md` holds jj markers is replaced with the page generated
+   from the registry, and `--check` fails on a stale page naming it with the fix.

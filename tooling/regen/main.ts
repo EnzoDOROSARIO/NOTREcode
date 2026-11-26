@@ -1,0 +1,183 @@
+#!/usr/bin/env node
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Host } from '@maocode/host'
+import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { type Generated, generated, isConflicted } from './generated.ts'
+
+const usage = `node tooling/regen/main.ts [--check] [--only <file|generator>]... [--root <dir>]
+
+Without a flag: run every generator. Each rewrites its files from source, leaves a current file alone, and replaces a
+file holding conflict markers (git's <<<<<<< or jj's %%%%%%%/+++++++): a generated file is never merged by hand.
+--check            run each generator's own check and, when one is out of date, fail naming the stale files (CI)
+--only <file|gen>  only the generators owning <file> (or a directory of it), or named <gen>; repeatable
+--root <dir>       regenerate into <dir> instead of this checkout (tests)`
+
+class RegenFailed extends Schema.TaggedError<RegenFailed>()('RegenFailed', { message: Schema.String, hint: Schema.String }) {}
+
+interface Arguments {
+  readonly check: boolean
+  readonly only: ReadonlyArray<string>
+  readonly root: string | undefined
+}
+
+const parse = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const only: Array<string> = []
+    let check = false
+    let root: string | undefined
+    for (let index = 0; index < args.length; index++) {
+      const flag = args[index]
+      const value = () => {
+        const next = args[++index]
+        return next === undefined ? Effect.fail(new RegenFailed({ message: `${flag ?? ''} needs a value`, hint: usage })) : Effect.succeed(next)
+      }
+      switch (flag) {
+        case '--':
+          break
+        case '--check':
+          check = true
+          break
+        case '--only':
+          only.push(yield* value())
+          break
+        case '--root':
+          root = yield* value()
+          break
+        default:
+          return yield* new RegenFailed({ message: `unknown argument ${flag ?? ''}`, hint: usage })
+      }
+    }
+    return { check, only, root } satisfies Arguments
+  })
+
+interface PathText {
+  readonly file: string
+  readonly text: string | undefined
+  readonly conflicted: boolean
+}
+
+/** One generated tree as it is on disk: a missing file is `undefined`, and content holding markers is not a result. */
+const readPaths = (options: { readonly root: string; readonly paths: ReadonlyArray<string> }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    return yield* Effect.forEach(options.paths, file =>
+      Effect.gen(function* () {
+        const target = path.join(options.root, file)
+        const text = (yield* fs.exists(target)) ? yield* fs.readFileString(target) : undefined
+        return { file, text, conflicted: text !== undefined && isConflicted(text) } satisfies PathText
+      }),
+    )
+  })
+
+/** Run a generator's argv: its own check or its rewrite, from the directory its files live in or from this checkout. */
+const runCommand = (options: { readonly root: string; readonly checkout: string; readonly entry: Generated; readonly argv: ReadonlyArray<string> }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const host = yield* Host
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const [program = '', ...args] = options.argv
+      // A Node generator runs through the interpreter running this tool: a PATH lookup can stall under Nix shims.
+      const executable = program === 'node' ? host.execPath : program
+      const cwd = options.entry.cwd === 'root' ? options.root : options.checkout
+      const handle = yield* spawner.spawn(ChildProcess.make(executable, args, { cwd, stdin: 'ignore' }))
+      const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
+        concurrency: 2,
+      })
+      return { code: yield* handle.exitCode, output: `${stdout}${stderr}`.trim() }
+    }),
+  ).pipe(Effect.withSpan('regen command', { attributes: { generator: options.entry.name } }))
+
+const selects = (value: string, entry: Generated) => {
+  const trimmed = value.replace(/\/+$/u, '')
+  return entry.name === trimmed || entry.paths.some(file => file === trimmed || file.startsWith(`${trimmed}/`))
+}
+
+/** The changed files of one generator, and the ones that still hold conflict markers after it ran. */
+const changedOf = (before: ReadonlyArray<PathText>, after: ReadonlyArray<PathText>) =>
+  after.filter(entry => before.find(previous => previous.file === entry.file)?.text !== entry.text)
+
+const regenerate = (options: { readonly root: string; readonly checkout: string; readonly entries: ReadonlyArray<Generated> }) =>
+  Effect.gen(function* () {
+    const failures: Array<{ readonly name: string; readonly detail: string }> = []
+    yield* Effect.forEach(
+      options.entries,
+      entry =>
+        Effect.gen(function* () {
+          const before = yield* readPaths({ root: options.root, paths: entry.paths })
+          const result = yield* runCommand({ root: options.root, checkout: options.checkout, entry, argv: entry.regenerate(options.root) })
+          const after = yield* readPaths({ root: options.root, paths: entry.paths })
+          const conflicted = after.filter(state => state.conflicted)
+          const changed = changedOf(before, after)
+          const wasConflicted = before.some(state => state.conflicted)
+          if (result.code !== 0) failures.push({ name: entry.name, detail: `exited ${result.code}:\n${result.output}` })
+          if (conflicted.length > 0)
+            failures.push({
+              name: entry.name,
+              detail: `still holds conflict markers in ${conflicted.map(state => state.file).join(', ')}`,
+            })
+          yield* Console.log(
+            `${entry.name}: ${changed.length === 0 ? 'unchanged' : `${wasConflicted ? 'regenerated' : 'updated'} ${changed.map(state => state.file).join(', ')}`}`,
+          )
+        }),
+      { concurrency: 1, discard: true },
+    )
+    if (failures.length === 0) return
+    for (const failure of failures) yield* Console.error(`${failure.name}: ${failure.detail}`)
+    return yield* new RegenFailed({
+      message: `${failures.length} generator(s) could not produce their files: ${failures.map(failure => failure.name).join(', ')}`,
+      hint: 'Fix what its own error names, then run node --run regen again. A file that still holds conflict markers is regenerated, never merged by hand.',
+    })
+  })
+
+const check = (options: { readonly root: string; readonly checkout: string; readonly entries: ReadonlyArray<Generated> }) =>
+  Effect.gen(function* () {
+    const failed: Array<{ readonly name: string; readonly paths: ReadonlyArray<string>; readonly output: string }> = []
+    yield* Effect.forEach(
+      options.entries,
+      entry =>
+        Effect.gen(function* () {
+          const states = yield* readPaths({ root: options.root, paths: entry.paths })
+          const conflicted = states.filter(state => state.conflicted).map(state => state.file)
+          if (entry.verify === undefined) {
+            if (conflicted.length === 0)
+              return yield* Console.log(`${entry.name}: no check; CI's pnpm install --frozen-lockfile proves the lockfile is current`)
+            failed.push({ name: entry.name, paths: entry.paths, output: `holds conflict markers in ${conflicted.join(', ')}` })
+            return
+          }
+          const result = yield* runCommand({ root: options.root, checkout: options.checkout, entry, argv: entry.verify(options.root) })
+          if (result.code !== 0 || conflicted.length > 0) {
+            failed.push({ name: entry.name, paths: entry.paths, output: [result.output, conflicted.length === 0 ? '' : `holds conflict markers.`].join('\n') })
+            return
+          }
+          yield* Console.log(`${entry.name}: current`)
+        }),
+      { concurrency: 1, discard: true },
+    )
+    if (failed.length === 0) return yield* Console.log('regen: every generated file is current')
+    for (const failure of failed) yield* Console.error(`${failure.name}:\n${failure.output}`)
+    return yield* new RegenFailed({
+      message: `stale: ${failed.flatMap(failure => failure.paths).join(', ')}`,
+      hint: 'Run node --run regen, then commit the regenerated files.',
+    })
+  })
+
+const program = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const args = (yield* (yield* Stdio.Stdio).args).filter(arg => arg !== '--')
+  const options = yield* parse(args)
+  const checkout = path.resolve(import.meta.dirname, '..', '..')
+  const root = options.root === undefined ? checkout : path.resolve(options.root)
+  const unknown = options.only.filter(value => !generated.some(entry => selects(value, entry)))
+  if (unknown.length > 0)
+    return yield* new RegenFailed({
+      message: `--only names no generated file or generator: ${unknown.join(', ')}`,
+      hint: `Use one of: ${generated.map(entry => entry.name).join(', ')}; or a path such as ${generated[1]?.paths[0] ?? 'docs/reference/operations.md'}.`,
+    })
+  const entries = options.only.length === 0 ? generated : generated.filter(entry => options.only.some(value => selects(value, entry)))
+  return yield* options.check ? check({ root, checkout, entries }) : regenerate({ root, checkout, entries })
+}).pipe(Effect.catchTag('RegenFailed', error => Console.error(`${error.message}\n${error.hint}`).pipe(Effect.andThen(Effect.fail(error)))))
+
+if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
