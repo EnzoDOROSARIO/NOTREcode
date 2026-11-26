@@ -2802,6 +2802,18 @@ importers:
         specifier: workspace:*
         version: link:../runs
 
+  plugins/pairing:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
   plugins/plugin-manager:
     dependencies:
       '@effect/platform-node':

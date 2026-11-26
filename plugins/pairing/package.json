@@ -1,0 +1,16 @@
+{
+  "name": "@maocode/pairing",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts"
+  },
+  "dependencies": {
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "effect": "catalog:"
+  }
+}
