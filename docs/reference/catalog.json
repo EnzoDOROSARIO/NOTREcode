@@ -2015,7 +2015,7 @@
         {
           "id": "backlog.list",
           "kind": "query",
-          "description": "The board: configured columns and the items, highest priority then most recently updated first. Filters: `status` (column ids), `tag`, `assignee` (participant id), `attention` (true: only items asking for a person), `ready` (true: open items whose `depends-on` items are all done and nobody claims), `search` (title and body, case-insensitive). Read-only.",
+          "description": "The board: configured columns and the items, highest priority then most recently updated first. Filters: `status` (column ids), `tag`, `assignee` (participant id), `attention` (true: only items asking for a person), `ready` (true: open items nobody claims, whose blockers — `depends-on` links, and `blocks` links other items hold on them — are all done, and whose children are all closed; backlog.ready says why an item is not), `search` (title and body, case-insensitive). Read-only.",
           "destructive": false,
           "readOnly": true,
           "commands": [
@@ -2030,6 +2030,16 @@
           "readOnly": false,
           "commands": [
             "mao backlog move"
+          ]
+        },
+        {
+          "id": "backlog.ready",
+          "kind": "query",
+          "description": "Readiness: for one item (`id`) or every open item, whether an agent can start it now and, if not, why (closed, in progress, claimed, blocked by an open item, open children). Ready items first, by priority. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao backlog ready"
           ]
         },
         {
@@ -2073,9 +2083,19 @@
           ]
         },
         {
+          "id": "backlog.split",
+          "kind": "mutation",
+          "description": "Decompose an item into child items (parent link set). Runs only when the user asked. Children default to the parent's priority and tags and land in the todo column; `sequential: true` makes each child depend on the previous one. When every child is closed and one is done, the parent moves to review (config `parentWhenChildrenDone`). A parent with open children is not ready.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao backlog split"
+          ]
+        },
+        {
           "id": "backlog.start",
           "kind": "mutation",
-          "description": "Start work on an item: claim it for the agent, create a thread (and a JJ workspace when `project` is given and workspace-jj is loaded), post the item as the prompt (the project's WORKFLOW.md body is the template when present), run the agent, and move the item to the doing column. Runs only when the user asked. Spends model tokens. The run ends in a review gate; accepting the review moves the item to done.",
+          "description": "Start work on an item: claim it for the agent, create a thread (and a JJ workspace when `project` is given and workspace-jj is loaded), post the item as the prompt (the project's WORKFLOW.md body is the template when present), run the agent, and move the item to the doing column. Runs only when the user asked. Spends model tokens. The run ends in a review gate; accepting the review moves the item to done. Refused while the item is blocked or has open children (backlog.ready says why) unless `ignoreReadiness: true`.",
           "destructive": false,
           "readOnly": false,
           "commands": [
@@ -2204,6 +2224,33 @@
             "integer": true,
             "minimum": 1,
             "maximum": 10080
+          }
+        },
+        {
+          "key": "backlog.parentWhenChildrenDone",
+          "path": [
+            "plugins",
+            "builtin",
+            "backlog",
+            "config",
+            "parentWhenChildrenDone"
+          ],
+          "description": "backlog parentWhenChildrenDone.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Choice",
+            "choices": [
+              "review",
+              "done",
+              "off"
+            ]
           }
         },
         {

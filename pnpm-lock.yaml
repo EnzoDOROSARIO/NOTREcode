@@ -1711,6 +1711,9 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
+      '@maocode/docklayout':
+        specifier: workspace:*
+        version: link:../../packages/docklayout
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

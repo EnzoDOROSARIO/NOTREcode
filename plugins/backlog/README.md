@@ -147,7 +147,7 @@ run, its review gate. It is off unless configured, because it spends tokens on o
 ```
 
 An open issue starts when it carries `label`, or when a mirrored comment by one of `mention.authors` contains
-`mention.text` (case-insensitive). An item that already has an attempt is never started twice; a `not ready` item and
+`mention.text` (case-insensitive); the author allowlist keeps a stranger's mention from spending tokens. An item that already has an attempt is never started twice; a `not ready` item and
 one over `maxActive` (default 1) are reported in the sync's `deferred`, with why, and never fail the sync. `project` is
 required: a sync run by an automation has no project scope, so without it the start would get no workspace. The
 `budgetMicros` of the source caps a start whose item has no budget of its own.
