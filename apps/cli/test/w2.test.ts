@@ -230,7 +230,7 @@ describe.concurrent('decisions', () => {
           env: { MAOCODE_SCRIPTED_MODEL: script },
         })
         assert.isTrue(repl.success, repl.output)
-        assert.include(repl.output, 'approval needed: fs.write')
+        assert.include(repl.output, 'approval needed: default — fs.write writes a.txt: +hi (approval mode ask)')
         assert.include(repl.output, 'Ask: fs.write')
         assert.include(repl.output, '\tfs.write\t')
 

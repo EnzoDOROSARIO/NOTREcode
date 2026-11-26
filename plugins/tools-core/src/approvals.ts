@@ -1,5 +1,5 @@
 import { contribute, contributeEach, CurrentInvocation, definePlugin, type Invocation, type Kernel, type ParticipantKind, Verdict } from '@maocode/kernel'
-import { Effect, Option } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import {
   type ApprovalMode,
   ApprovalModeChangeDenied,
@@ -34,8 +34,47 @@ export interface ApprovalsOptions {
   readonly threadMode?: (thread: string) => Effect.Effect<Option.Option<ApprovalMode>, never, Kernel>
 }
 
-const advice =
-  'Approve this call, or ask the user to change the approval mode with approvals.setMode (or `mao config set approvals.mode full-access --thread <id>` for this thread, without --thread for the whole installation).'
+/** A command line, a path or a snippet on one line: the approved call is what the person reads, so keep it short. */
+const preview = (text: string, max = 160) => {
+  const flat = text.replaceAll(/\s+/gu, ' ').trim()
+  return flat.length > max ? `${flat.slice(0, max)}…` : flat
+}
+
+/** Everything the approval sentence reads, decoded once at the guard: the fields of every guarded operation's input. */
+const CallDescription = Schema.Struct({
+  command: Schema.optionalKey(Schema.String),
+  jobId: Schema.optionalKey(Schema.String),
+  name: Schema.optionalKey(Schema.String),
+  path: Schema.optionalKey(Schema.String),
+  content: Schema.optionalKey(Schema.String),
+  edits: Schema.optionalKey(Schema.Array(Schema.Struct({ old: Schema.String, new: Schema.String }))),
+  patch: Schema.optionalKey(Schema.String),
+})
+type CallDescription = typeof CallDescription.Type
+
+/**
+ * What the parked call would do, in the user's words: the command line, the edit or the patch it applies. This is what
+ * the person at the terminal approves, so it never describes the call as an abstract "workspace change".
+ */
+const describeCall = (operationId: string, call: CallDescription): string => {
+  if (operationId === 'shell.run' && call.command !== undefined) return `shell.run runs: ${preview(call.command)}`
+  if (operationId === 'shell.kill' && call.jobId !== undefined) return `shell.kill stops job ${preview(call.jobId, 80)}`
+  if (operationId.startsWith('processes.')) {
+    if (call.command !== undefined) return `${operationId} runs: ${preview(call.command)}${call.name === undefined ? '' : ` (process ${call.name})`}`
+    if (call.name !== undefined) return `${operationId}: process ${call.name}`
+  }
+  if (operationId === 'fs.write' && call.path !== undefined && call.content !== undefined) return `fs.write writes ${call.path}: +${preview(call.content)}`
+  if (operationId === 'fs.edit' && call.path !== undefined && call.edits !== undefined) {
+    const [first] = call.edits
+    if (first !== undefined)
+      return `fs.edit ${call.path}: - ${preview(first.old)} → + ${preview(first.new)}${call.edits.length > 1 ? ` (+${call.edits.length - 1} more)` : ''}`
+  }
+  if (operationId === 'fs.applyPatch' && call.patch !== undefined) {
+    const files = [...call.patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gmu)].map(match => match[1]?.trim() ?? '')
+    return `fs.applyPatch patches ${files.length > 0 ? files.join(', ') : 'the workspace'}`
+  }
+  return `${operationId} wants to run`
+}
 
 /** Starting or stopping a long-running process is a command like `shell.run`. */
 const processCommands = ['processes.start', 'processes.stop', 'processes.restart']
@@ -72,13 +111,13 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
           return { mode: options.defaultMode ?? 'ask', source: 'default' } as const
         })
 
-      const verdictFor = (operationId: string, invocation: Invocation) =>
+      const verdictFor = (operationId: string, call: CallDescription, invocation: Invocation) =>
         Effect.gen(function* () {
           if (exempt.has(invocation.participant.kind)) return Verdict.allow
           const mode = (yield* modeOf(invocation.scope)).mode
           if (isFullAccess(mode)) return Verdict.allow
           if (mode === 'auto-edit' && edits.has(operationId)) return Verdict.allow
-          return Verdict.ask(`${operationId} changes the workspace and the approval mode is ${mode}. ${advice}`)
+          return Verdict.ask(`${describeCall(operationId, call)} (approval mode ${mode})`)
         })
 
       const guard = contributeEach({
@@ -86,7 +125,13 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
         build: operation => ({
           phase: 'admit',
           name: `mode:${operation.id}`,
-          guard: () => Effect.flatMap(Effect.service(CurrentInvocation), invocation => verdictFor(operation.id, invocation)),
+          guard: input =>
+            Effect.gen(function* () {
+              const invocation = yield* Effect.service(CurrentInvocation)
+              // Each guarded operation's input is decoded once here, so the sentence reads typed fields.
+              const call = Schema.decodeUnknownOption(CallDescription)(input).pipe(Option.getOrElse(() => ({})))
+              return yield* verdictFor(operation.id, call, invocation)
+            }),
         }),
       })
 

@@ -1,5 +1,5 @@
 $ mao runs list
 run                                   state            kind        thread                                updated                   approval
-<id>  waitingApproval  agent.turn  <id>  <time>  default wants to run fs.edit: fs.edit changes the workspace and the approval mode is ask. Approve this call, or ask the user to change the approval mode with approvals.setMode (or `mao config set approvals.mode full-access --thread <id>` for this thread, without --thread for the whole installation).
+<id>  waitingApproval  agent.turn  <id>  <time>  default — fs.edit notes.txt: - hello → + goodbye (approval mode ask)
 <id>  completed        agent.turn  <id>  <time>
 

@@ -28,10 +28,7 @@ const activity: TurnEvent = { type: 'run_activity', name: 'step:1:model', status
 describe('turn rendering', () => {
   it.live('a normal turn carries no run trace: activity steps and queued/running stay out of stderr', () =>
     Effect.gen(function* () {
-      const stderr = yield* rendered(
-        [activity, { type: 'run', state: 'queued', reason: null }, { type: 'run', state: 'running', reason: null }],
-        false,
-      )
+      const stderr = yield* rendered([activity, { type: 'run', state: 'queued', reason: null }, { type: 'run', state: 'running', reason: null }], false)
       assert.strictEqual(stderr, '')
     }),
   )

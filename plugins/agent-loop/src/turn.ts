@@ -394,7 +394,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             output: { error: `unknown tool ${call.toolName}; call one of the offered tools` },
             isError: true,
           } satisfies ToolOutcome
-        const approval = yield* awaitApproval(`${agent.id} wants to run ${operation.id}: ${first.reason}`, { key: name, onReject: 'return' })
+        const approval = yield* awaitApproval(`${agent.id} — ${first.reason}`, { key: name, onReject: 'return' })
         if (approval._tag === 'Rejected') {
           // The rejection is an answer to the model, not the end of the turn: an error result it can read and react to.
           const reason = approval.reason === undefined ? '' : `: ${approval.reason}`

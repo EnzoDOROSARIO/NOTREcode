@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
 import { Effect, Option, Schema } from 'effect'
-import { type ApprovalMode, approvalsGetMode, approvalsSetMode, fsRead, fsWrite, shellKill } from '../src/contracts.ts'
+import { type ApprovalMode, approvalsGetMode, approvalsSetMode, fsEdit, fsRead, fsWrite, shellKill, shellRun } from '../src/contracts.ts'
 import { approvalsPlugin } from '../src/index.ts'
 import { agentIn, alice, workspace } from './harness.ts'
 
@@ -25,7 +25,8 @@ describe('approvals', () => {
       const { kernel } = yield* workspace({ approvals: {}, files: { 'a.txt': 'a\n' } })
       const agent = agentIn('t1')
       const asked = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'b.txt', content: 'b' }).pipe(withInvocation(agent)))
-      assert.isTrue(asked._tag === 'ApprovalRequired' && asked.reason.includes('approvals.setMode'))
+      assert.isTrue(asked._tag === 'ApprovalRequired' && asked.reason.includes('fs.write writes b.txt'))
+      assert.isTrue(asked._tag === 'ApprovalRequired' && asked.reason.includes('approval mode ask'))
       assert.strictEqual((yield* kernel.invoke(fsRead, { path: 'a.txt' }).pipe(withInvocation(agent))).content, '1: a')
       assert.isTrue((yield* kernel.invoke(fsWrite, { path: 'b.txt', content: 'b' }).pipe(withInvocation(alice))).created)
     }),
@@ -58,7 +59,28 @@ describe('approvals', () => {
       assert.isTrue((yield* open.invoke(processesStart, { command: 'serve' }).pipe(withInvocation(agent))).started)
       const guarded = yield* makeKernel([processes, approvalsPlugin({ projects: { web: 'auto-edit' } })])
       const asked = yield* Effect.flip(guarded.invoke(processesStart, { command: 'serve' }).pipe(withInvocation(agentIn('t1', 'web'))))
-      assert.isTrue(asked._tag === 'ApprovalRequired' && asked.reason.includes('full-access'), 'starting a process is a command, not an edit')
+      assert.isTrue(asked._tag === 'ApprovalRequired' && asked.reason.includes('processes.start runs: serve'), 'starting a process is a command, not an edit')
+      assert.isTrue(asked._tag === 'ApprovalRequired' && asked.reason.includes('approval mode auto-edit'))
+    }),
+  )
+
+  it.live('an approval names what the call would do: the command line or the edit, never "changes the workspace"', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* workspace({ approvals: {}, files: { 'a.txt': 'a\n' } })
+      const agent = agentIn('t1')
+
+      const shell = yield* Effect.flip(kernel.invoke(shellRun, { command: 'node add.test.js' }).pipe(withInvocation(agent)))
+      assert.isTrue(shell._tag === 'ApprovalRequired')
+      if (shell._tag !== 'ApprovalRequired') return
+      assert.include(shell.reason, 'node add.test.js')
+      assert.include(shell.reason, 'approval mode ask')
+      assert.notInclude(shell.reason, 'changes the workspace')
+
+      const edited = yield* Effect.flip(kernel.invoke(fsEdit, { path: 'a.txt', edits: [{ old: 'a', new: 'b' }] }).pipe(withInvocation(agent)))
+      assert.isTrue(edited._tag === 'ApprovalRequired')
+      if (edited._tag !== 'ApprovalRequired') return
+      assert.include(edited.reason, 'fs.edit a.txt: - a → + b')
+      assert.notInclude(edited.reason, 'changes the workspace')
     }),
   )
 
