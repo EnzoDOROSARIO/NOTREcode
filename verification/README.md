@@ -97,6 +97,7 @@ a fixed sleep: wait on a line, a signal or a reading.
 | `src/requirements.ts` | Why a check would skip: one line per missing variable, binary or platform                                        |
 | `src/report.ts`       | The `Report`, `results/<date>.json` and its markdown summary                                                     |
 | `src/checks/*`        | One module per topic; `index.ts` holds the order the report lists                                                |
+| `artifacts/*/`        | Screenshots and captured output next to the claim they prove; a README per topic                                 |
 
 ## Scratch instance (`verify-maocode` skill)
 
