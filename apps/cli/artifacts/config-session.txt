@@ -5,11 +5,11 @@ A running `mao serve` rebinds to it now; connected clients reconnect.
 
 $ mao config set server.tokens '[{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]'
 server.tokens = [{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]  [installation: <source>/home/config.json]
-A running `mao serve` or web app applies it now, without a restart.
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 
 $ mao config set runs.pollIntervalMillis 250
 runs.pollIntervalMillis = 250  [installation: <source>/home/config.json]
-A running `mao serve` or web app applies it now, without a restart.
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 
 $ mao config set plugins.load once --scope project
 plugins.load = once  [project: <source>/project/.maocode/config.json]
@@ -81,7 +81,7 @@ Wrote 4 changes; a running runtime applies them now. Restart `mao serve` or the 
 
 $ mao config edit
 set    server.port = 9090  [installation]  was 8080
-A running `mao serve` or web app applies these now, without a restart.
+A running `mao serve` or web app re-reads the config and applies these without a restart; its log names any plugin in the new set that fails to load.
 
 $ mao config edit
 error: invalid: Expected number

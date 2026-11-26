@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { pluginPackageRoot } from './package-root.ts'
 
 /**
  * The layout (`docklayout.*`, `docklayout.presets.*`) and the UI plugins contribute (`ui.contributions`,
@@ -18,16 +19,13 @@ const uiPackages = {
 } as const
 
 /** A package whose entry cannot be resolved (a bundled CLI without it) has no root: `ui.module` then says so. */
-const packageRoot = (specifier: string): ReadonlyArray<string> => {
-  try {
-    return [decodeURIComponent(new URL('..', import.meta.resolve(specifier)).pathname).replace(/\/$/u, '')]
-  } catch {
-    return []
-  }
-}
-
-const builtinUiRoots = (): Record<string, string> =>
-  Object.fromEntries(Object.entries(uiPackages).flatMap(([id, specifier]) => packageRoot(specifier).map(root => [id, root])))
+const builtinUiRoots = () =>
+  Object.fromEntries(
+    Object.entries(uiPackages).flatMap(([id, specifier]) => {
+      const root = pluginPackageRoot(specifier)
+      return root === undefined ? [] : [[id, root] as const]
+    }),
+  )
 
 export const layoutBuiltin = (): BuiltinPlugin =>
   builtin({

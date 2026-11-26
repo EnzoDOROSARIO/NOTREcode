@@ -32,7 +32,12 @@ describe('mao config', () => {
         assert.include(set.stdout, 'server.port = 8080  [installation:')
         assert.include(set.stderr, 'rebinds to it now')
         yield* mao(source, ['config', 'set', 'server.tokens', '[{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]'])
-        yield* mao(source, ['config', 'set', 'runs.pollIntervalMillis', '250'])
+        // The one-shot command cannot see whether a running `mao serve` applied the edit, so it must not claim it did: a
+        // bundled plugin that failed to load left the previous plugin set serving while the message said "applies now".
+        const poll = yield* mao(source, ['config', 'set', 'runs.pollIntervalMillis', '250'])
+        assert.isTrue(poll.success, poll.output)
+        assert.notInclude(poll.stderr, 'applies it now')
+        assert.include(poll.stderr, 're-reads the config and applies it')
         yield* mao(source, ['config', 'set', 'plugins.load', 'once', '--scope', 'project'])
 
         const get = yield* mao(source, ['config', 'get', 'server.port'])

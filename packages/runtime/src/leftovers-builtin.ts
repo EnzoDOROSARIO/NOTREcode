@@ -4,6 +4,7 @@ import { definePlugin } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { pluginPackageRoot } from './package-root.ts'
 import { PluginControl } from './plugin-control.ts'
 
 /** The kinds the settings registry shows. */
@@ -45,12 +46,13 @@ export const leftoversBuiltin = (): BuiltinPlugin =>
           operations: plugin.operations ?? [],
           setup: Effect.gen(function* () {
             const active = yield* (yield* PluginControl).active
-            const packageRoot = decodeURIComponent(new URL('..', import.meta.resolve('@maocode/leftovers')).pathname).replace(/\/$/u, '')
+            const packageRoot = pluginPackageRoot('@maocode/leftovers')
             return [
               ...(yield* plugin.setup),
               // `tools.exposed` belongs to the mcp built-in; the layout's two operations to the layout built-in.
               ...(active.builtin.includes('mcp') ? [exposures] : []),
-              ...(active.builtin.includes('docklayout')
+              // A compiled `mao` has no package folder to serve `ui/` from: the operations load, the Settings page does not.
+              ...(active.builtin.includes('docklayout') && packageRoot !== undefined
                 ? [yield* serveUiFolder({ plugin: 'leftovers', root: packageRoot }), contributeUi({ plugin: 'leftovers', entries: [leftoversSettingsSection] })]
                 : []),
             ]

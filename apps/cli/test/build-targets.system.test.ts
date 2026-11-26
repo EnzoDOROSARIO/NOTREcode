@@ -36,6 +36,14 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
     }),
   )
 
+/** One row of `plugins list --json`: `status` and `diagnostics` are how an excluded built-in reports itself. */
+const BuiltinRow = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.String,
+  status: Schema.String,
+  diagnostics: Schema.Array(Schema.String),
+})
+
 const SumsLine = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{64}  mao-(darwin-(arm64|x64)|linux-(x64|arm64))$/u, { message: 'a `shasum -a 256` line for one release asset' }),
 )
@@ -135,6 +143,39 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
           assert.strictEqual(remote.exitCode, 0, remote.stderr)
           const listed = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ threads: Schema.Array(Schema.Unknown) })))(remote.stdout)
           assert.lengthOf(listed.threads, 0)
+
+          // Every lazily imported workspace package must be inside the bundle: a compiled `mao` embeds its modules in
+          // `$bunfs` and cannot resolve one at run time. `@maocode/leftovers` was missing, so its setup died on
+          // `import.meta.resolve` and the built-in was excluded: every live config edit of a running `mao serve` then
+          // failed with "the new plugin set was not loaded", while the previous plugin set kept serving.
+          const binary = path.join(dist, asset)
+          const env = (home: string) => ({ MAOCODE_HOME: home, MAOCODE_PROJECT: home })
+          const plugins = (home: string) =>
+            Effect.gen(function* () {
+              const result = yield* run(binary, ['plugins', 'list', '--json'], { cwd: path.dirname(dist), env: env(home) })
+              assert.strictEqual(result.exitCode, 0, result.stderr)
+              return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(BuiltinRow)))(result.stdout)
+            })
+          const allHome = path.join(path.dirname(dist), 'all-builtins')
+          yield* fs.makeDirectory(allHome, { recursive: true })
+          const builtins = (yield* plugins(serverHome)).filter(row => row.kind === 'builtin').map(row => row.id)
+          yield* fs.writeFileString(
+            path.join(allHome, 'config.json'),
+            JSON.stringify({ plugins: { builtin: Object.fromEntries(builtins.map(id => [id, { enabled: true }])) } }),
+          )
+          // Every entry's own `load` runs when it is enabled: a module the bundle dropped shows up as a resolution failure.
+          const unresolvable = (yield* plugins(allHome)).filter(row => row.diagnostics.some(diagnostic => /Cannot find package '@maocode\//u.test(diagnostic)))
+          assert.deepStrictEqual(
+            unresolvable.map(row => row.id),
+            [],
+            'the bundle is missing a lazily imported workspace package',
+          )
+          // The built-in that failed is reachable: its operation answers instead of the command being unknown.
+          const leftovers = yield* run(binary, ['leftovers', '--json'], { cwd: path.dirname(dist), env: env(allHome) })
+          assert.strictEqual(leftovers.exitCode, 0, leftovers.stderr)
+          yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ items: Schema.Array(Schema.Unknown), kinds: Schema.Array(Schema.Unknown) })))(
+            leftovers.stdout,
+          )
         }),
       ).pipe(Effect.provide(Digest.layerWebCrypto), Effect.provide(NodeServices.layer)),
     // A rolldown build plus one Bun cross-compile (~130 MiB, plus the runtime download on a cold cache).

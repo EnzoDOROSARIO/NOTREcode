@@ -40,6 +40,7 @@ import { membersBuiltin } from './members-builtin.ts'
 import { shareLinksBuiltin } from './share-links-builtin.ts'
 import { PresenceOptions } from '@maocode/presence/settings'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
+import { pluginPackageRoot } from './package-root.ts'
 import { compositionsBuiltin } from './compositions-builtin.ts'
 import { externalHooksBuiltin } from './external-hooks-builtin.ts'
 import { layoutBuiltin } from './layout-builtin.ts'
@@ -349,11 +350,16 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
                     // may not (the layout reaches it back through tools-core). Loaded only when Web Push is configured.
                     const { contributeUi } = yield* Effect.promise(() => import('@maocode/docklayout/contracts'))
                     const { serveUiFolder } = yield* Effect.promise(() => import('@maocode/docklayout/serve-ui'))
-                    const packageRoot = decodeURIComponent(new URL('..', import.meta.resolve('@maocode/inbox')).pathname).replace(/\/$/u, '')
+                    const packageRoot = pluginPackageRoot('@maocode/inbox')
                     return [
                       ...(yield* plugin.setup),
-                      yield* serveUiFolder({ plugin: 'web-push', root: packageRoot }),
-                      contributeUi({ plugin: 'web-push', entries: [inbox.pushSettingsSection] }),
+                      // A compiled `mao` has no package folder to serve `ui/` from: pushes work, the Settings page does not.
+                      ...(packageRoot === undefined
+                        ? []
+                        : [
+                            yield* serveUiFolder({ plugin: 'web-push', root: packageRoot }),
+                            contributeUi({ plugin: 'web-push', entries: [inbox.pushSettingsSection] }),
+                          ]),
                     ]
                   }),
                 }),

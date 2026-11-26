@@ -89,7 +89,12 @@ const appliesText = {
   restart: 'at the next start of a running process',
 } as const
 
-/** How a running `mao serve` or web app takes the change: it watches the config, so this is said even from a one-shot command. */
+/**
+ * How a running `mao serve` or web app takes the change: it watches the config, so this is said even from a one-shot
+ * command. The one-shot command cannot see whether the running process applied the edit, so it says what the watcher does
+ * and where a failure shows instead of claiming the change is live: a bundled plugin that failed to load made "applies
+ * now" a lie while the previous plugin set kept serving.
+ */
 const restartLine = (result: SetResult) =>
   result.scope === 'thread'
     ? ' Applies to this thread from its next call.'
@@ -97,7 +102,7 @@ const restartLine = (result: SetResult) =>
       ? ' A running `mao serve` or web app applies it at its next start (`runtime.info` lists it under pendingRestart); one-shot commands see it now.'
       : result.apply === 'reconnect'
         ? ' A running `mao serve` rebinds to it now; connected clients reconnect.'
-        : ' A running `mao serve` or web app applies it now, without a restart.'
+        : ' A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.'
 
 const set = (options: Where & { readonly key: string; readonly value: string; readonly target: RemoteTarget }) =>
   withCaller(options.target, core, caller =>
@@ -443,7 +448,7 @@ const edit = (options: Where) =>
               yield* out.status(
                 written.restartRequired
                   ? 'A running `mao serve` or web app applies the rest now; the restart-only settings at its next start.'
-                  : 'A running `mao serve` or web app applies these now, without a restart.',
+                  : 'A running `mao serve` or web app re-reads the config and applies these without a restart; its log names any plugin in the new set that fails to load.',
               )
             }),
           )
