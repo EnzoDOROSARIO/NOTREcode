@@ -190,13 +190,20 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
         return !expired && found.shareId === shareId
       }
 
+      /**
+       * The thread as the person who created the link reads it. Used for a snapshot, whose stored entries never touch the
+       * thread: a purged thread (or one the creator can no longer read) is the same 404 as a revoked link.
+       */
+      const readableThread = (kernel: KernelShape, share: ShareLink) =>
+        kernel.invoke(threadsGet, { thread: share.thread }).pipe(
+          withInvocation({ participant: share.createdBy, scope: { thread: share.thread }, correlationId: `share:${share.id}` }),
+          Effect.catch(() => Effect.succeed(null)),
+        )
+
       const titleOf = (kernel: KernelShape, thread: string) =>
-        Effect.map(
-          kernel.invoke(threadsGet, { thread }).pipe(
-            Effect.map(thread_ => thread_.title),
-            Effect.catch(() => Effect.succeed('A shared thread')),
-          ),
-          title => title,
+        kernel.invoke(threadsGet, { thread }).pipe(
+          Effect.map(thread_ => thread_.title),
+          Effect.catch(() => Effect.succeed('A shared thread')),
         )
 
       const offer = (kernel: KernelShape, row: StoredShareLink, at: number, token: string, error: string | null, passphraseRequired: boolean) =>
@@ -213,9 +220,14 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
             }
           const entries = share.mode === 'live' ? yield* liveEntries(kernel, share) : yield* storedEntries(row)
           if (entries === null) return unavailable()
+          // A snapshot renders its stored entries without reading the thread, so it checks the thread itself: the page
+          // must not keep publishing a thread `threads.purge` deleted.
+          const snapshotThread = share.mode === 'snapshot' ? yield* readableThread(kernel, share) : undefined
+          if (snapshotThread === null) return unavailable()
+          const title = snapshotThread === undefined ? yield* titleOf(kernel, share.thread) : snapshotThread.title
           return {
             status: 200 as const,
-            html: SharePage.render({ title: yield* titleOf(kernel, share.thread), entries, live: share.mode === 'live', token }),
+            html: SharePage.render({ title, entries, live: share.mode === 'live', token }),
             grant: null,
             grantMaxAgeSeconds: 0,
             retryAfterSeconds: null,

@@ -2,7 +2,7 @@ import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
-import { type MessagePart, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { type MessagePart, messagesSend, threadsArchive, threadsCreate, threadsPurge } from '@maocode/threads/contracts'
 import { threadsPlugin } from '@maocode/threads'
 import { Effect, FileSystem, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -170,6 +170,23 @@ describe('share links', () => {
       assert.include(refused.message, 'no share link no-such-link')
       assert.include(refused.hint, 'shareLinks.list')
       assert.notInclude(refused.hint, 'SQLite')
+    }),
+  )
+
+  scenario('a snapshot link of a purged thread is the same 404 as an unknown token', kernel =>
+    Effect.gen(function* () {
+      const thread = yield* createThread(kernel)
+      yield* post(kernel, thread.id, [text('a message the snapshot froze')])
+      const link = yield* createLink(kernel, { thread: thread.id, mode: 'snapshot' })
+      assert.strictEqual((yield* open(kernel, { token: link.token })).status, 200)
+
+      yield* kernel.invoke(threadsArchive, { thread: thread.id }).pipe(withInvocation(alice))
+      const purged = yield* kernel.invoke(threadsPurge, { threads: [thread.id], confirm: true }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(purged.purged, [thread.id])
+
+      const after = yield* open(kernel, { token: link.token })
+      assert.strictEqual(after.status, 404, 'a purge ends the snapshot too: it must not keep publishing a deleted thread')
+      assert.strictEqual(after.html, (yield* open(kernel, { token: 'msl_unknown' })).html)
     }),
   )
 
