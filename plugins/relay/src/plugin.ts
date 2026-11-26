@@ -33,6 +33,8 @@ import { deviceRefusal, makeDeviceStore, migrations } from './store.ts'
 export interface RelayPluginOptions extends RelayOptions {
   /** Expands exposure entries (`@default`, `@admin`) into operation ids; the runtime passes its `exposureOf`. */
   readonly expandExposure?: ((entries: ReadonlyArray<string>) => ReadonlyArray<string>) | undefined
+  /** How often a parked `code` joiner re-reads its request for the owner's decision, made in this or another process. */
+  readonly requestDecisionCheck?: Duration.Input | undefined
 }
 
 /** How long a self-revoking device keeps its session so the answer is delivered; reconnects are refused from the start. */
@@ -305,6 +307,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 sessions,
                 rekeyEvery: options.rekeyEvery,
                 revocationCheck: Duration.seconds(options.revocationCheckSeconds ?? 30),
+                requestDecisionCheck: options.requestDecisionCheck,
                 peerApp: yield* peerApp,
                 paired: (device, path) =>
                   device.confirmedAt === null && device.sas !== null

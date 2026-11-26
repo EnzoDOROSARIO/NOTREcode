@@ -53,10 +53,52 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Appended: the `code` method's doors and the requests they park. A door is a pairing row with no secret (`kind`
+    // `code`), so its grant is the one place exposure, lifetime and approval already live; a request is one joiner
+    // waiting for the owner's decision, and `device_id`/`token` are what the owner's approval created for it.
+    id: '004-pairing-code',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(
+        [
+          "ALTER TABLE relay_pairings ADD COLUMN kind TEXT NOT NULL DEFAULT 'link'",
+          // Which pairing minted a device, so a client can follow one link to the device it became (`pairing.watch`).
+          'ALTER TABLE relay_devices ADD COLUMN pairing TEXT',
+          'CREATE TABLE IF NOT EXISTS relay_requests (id TEXT PRIMARY KEY, door TEXT NOT NULL, did TEXT NOT NULL, name TEXT NOT NULL, code TEXT NOT NULL, status TEXT NOT NULL, device_id TEXT, token TEXT, created_at INTEGER NOT NULL)',
+          'CREATE INDEX IF NOT EXISTS relay_requests_door ON relay_requests (door)',
+        ],
+        statement => sql.unsafe(statement),
+        { discard: true, concurrency: 1 },
+      ),
+    ),
+  },
 ]
 
 /** A pairing whose secret failed this many handshakes is burned: a relay guessing secrets gets nowhere. */
 const maxPairingAttempts = 5
+
+/** A door the owner refused this many times is burned: a code that keeps being declined stops being a way in. */
+const maxRefusedRequests = 5
+
+/** Joiners one door parks at once. Beyond it the door answers nothing until the owner decides. */
+const maxPendingRequests = 5
+
+/** A request the owner has not decided yet, and what their decision made of it. */
+export interface PairingRequestRow {
+  readonly id: string
+  /** The door (a `code` offer) it asked at. */
+  readonly door: string
+  readonly did: string
+  readonly name: string
+  /** The 8-character code both sides show; what the owner compares before deciding. */
+  readonly code: string
+  readonly status: 'pending' | 'allowed' | 'refused' | 'expired'
+  /** The device an approval created for it. */
+  readonly deviceId: string | null
+  /** The token the approval created, until the serving channel handed it to the joiner and cleared it. */
+  readonly token: string | null
+  readonly createdAt: number
+}
 
 const DeviceRow = Schema.Struct({
   id: Schema.String,
@@ -83,6 +125,42 @@ const PairingRow = Schema.Struct({
 const decodePairings = Schema.decodeUnknownEffect(Schema.Array(PairingRow))
 const CountRow = Schema.Array(Schema.Struct({ count: Schema.Number }))
 const decodeCount = Schema.decodeUnknownEffect(CountRow)
+
+const DoorRow = Schema.Struct({
+  expose: Schema.fromJsonString(Schema.Array(Schema.String)),
+  expires_at: Schema.Number,
+  device_ttl_ms: Schema.NullOr(Schema.Number),
+  approve: Schema.Number,
+})
+const decodeDoors = Schema.decodeUnknownEffect(Schema.Array(DoorRow))
+
+const RequestRow = Schema.Struct({
+  id: Schema.String,
+  door: Schema.String,
+  did: Schema.String,
+  name: Schema.String,
+  code: Schema.String,
+  /** A row this build does not know is a decode failure, not a request silently treated as pending. */
+  status: Schema.Literals(['pending', 'allowed', 'refused', 'expired']),
+  device_id: Schema.NullOr(Schema.String),
+  token: Schema.NullOr(Schema.String),
+  created_at: Schema.Number,
+  door_expires_at: Schema.Number,
+})
+const decodeRequests = Schema.decodeUnknownEffect(Schema.Array(RequestRow))
+
+/** One parked request as a caller reads it: a pending one whose door expired reads `expired`, not `pending`. */
+const requestOf = (row: typeof RequestRow.Type, now: number): PairingRequestRow => ({
+  id: row.id,
+  door: row.door,
+  did: row.did,
+  name: row.name,
+  code: row.code,
+  status: row.status === 'pending' && row.door_expires_at <= now ? 'expired' : row.status,
+  deviceId: row.device_id,
+  token: row.token,
+  createdAt: row.created_at,
+})
 
 const deviceOf = (row: typeof DeviceRow.Type): Device => ({
   id: row.id,
@@ -123,6 +201,9 @@ const hashToken = (token: string) =>
 export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
   const run = <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) => Effect.mapError(effect, storageFailure)
 
+  /** A parked request with the door it waits at: its expiry decides whether a pending one still counts as waiting. */
+  const requestSelect = sql`SELECT r.id, r.door, r.did, r.name, r.code, r.status, r.device_id, r.token, r.created_at, p.expires_at AS door_expires_at FROM relay_requests r JOIN relay_pairings p ON p.id = r.door`
+
   const createPairing = Effect.fn('relay pairing create')(function* (options: {
     readonly expose: ReadonlyArray<string>
     readonly ttlMs: number
@@ -141,7 +222,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     const deviceTtlMs = options.deviceTtlMs ?? null
     yield* run(sql`DELETE FROM relay_pairings WHERE expires_at < ${now}`)
     yield* run(
-      sql`INSERT INTO relay_pairings (id, secret, expose, expires_at, device_ttl_ms, approve, confirm) VALUES (${id}, ${secret}, ${JSON.stringify(options.expose)}, ${expiresAt}, ${deviceTtlMs}, ${options.approve ? 1 : 0}, ${options.confirm ? 1 : 0})`,
+      sql`INSERT INTO relay_pairings (id, secret, expose, expires_at, device_ttl_ms, approve, confirm, kind) VALUES (${id}, ${secret}, ${JSON.stringify(options.expose)}, ${expiresAt}, ${deviceTtlMs}, ${options.approve ? 1 : 0}, ${options.confirm ? 1 : 0}, 'link')`,
     )
     return {
       id,
@@ -157,7 +238,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
   const pairingSecret = Effect.fn('relay pairing secret')(function* (id: string) {
     const now = yield* Clock.currentTimeMillis
     const rows = yield* run(
-      sql`SELECT secret, expose, expires_at, device_ttl_ms, approve, confirm FROM relay_pairings WHERE id = ${id} AND expires_at >= ${now} AND attempts < ${maxPairingAttempts}`.pipe(
+      sql`SELECT secret, expose, expires_at, device_ttl_ms, approve, confirm FROM relay_pairings WHERE id = ${id} AND kind = 'link' AND expires_at >= ${now} AND attempts < ${maxPairingAttempts}`.pipe(
         Effect.flatMap(decodePairings),
       ),
     )
@@ -165,6 +246,41 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     if (row === undefined) return undefined
     yield* run(sql`UPDATE relay_pairings SET attempts = attempts + 1 WHERE id = ${id}`)
     return row.secret
+  })
+
+  /** One device row, from a grant: the pairing registry every method writes to. The token comes back to its caller only. */
+  const insertDevice = Effect.fn('relay device insert')(function* (options: {
+    readonly did: string
+    readonly name: string
+    readonly grant: { readonly expose: ReadonlyArray<string>; readonly deviceTtlMs: number | null; readonly approve: boolean }
+    readonly confirmedAt: number | null
+    readonly sas: string | null
+    readonly pairing: string | null
+    readonly now: number
+  }) {
+    const random = yield* SecureRandom.SecureRandom
+    const token = `mrt_${Base64Url.encode(yield* random.randomBytes(32))}`
+    const tokenHash = yield* hashToken(token)
+    const id = yield* randomId('dev_', 9)
+    yield* sql`DELETE FROM relay_devices WHERE did = ${options.did}`
+    const expiresAt = options.grant.deviceTtlMs === null ? null : options.now + options.grant.deviceTtlMs
+    yield* sql`INSERT INTO relay_devices (id, did, name, token_hash, expose, expires_at, approve, confirmed_at, sas, created_at, pairing) VALUES (${id}, ${options.did}, ${options.name}, ${tokenHash}, ${JSON.stringify(options.grant.expose)}, ${expiresAt}, ${options.grant.approve ? 1 : 0}, ${options.confirmedAt}, ${options.sas}, ${options.now}, ${options.pairing})`
+    return {
+      device: {
+        id,
+        did: options.did,
+        name: options.name,
+        expose: options.grant.expose,
+        expiresAt,
+        approve: options.grant.approve,
+        confirmedAt: options.confirmedAt,
+        sas: options.sas,
+        createdAt: options.now,
+        lastSeenAt: null,
+        revokedAt: null,
+      } satisfies Device,
+      token,
+    }
   })
 
   /** Consumes the pairing and registers the device in one transaction: a secret pairs exactly one device. */
@@ -175,45 +291,201 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     /** The match code this handshake showed the device; kept only while the device waits for its owner. */
     readonly sas: string
   }) {
-    const random = yield* SecureRandom.SecureRandom
-    const token = `mrt_${Base64Url.encode(yield* random.randomBytes(32))}`
-    const tokenHash = yield* hashToken(token)
-    const id = yield* randomId('dev_', 9)
     const now = yield* Clock.currentTimeMillis
     const device = yield* transaction(
       Effect.gen(function* () {
         const rows =
-          yield* sql`SELECT secret, expose, expires_at, device_ttl_ms, approve, confirm FROM relay_pairings WHERE id = ${options.pairing} AND expires_at >= ${now}`.pipe(
+          yield* sql`SELECT secret, expose, expires_at, device_ttl_ms, approve, confirm FROM relay_pairings WHERE id = ${options.pairing} AND kind = 'link' AND expires_at >= ${now}`.pipe(
             Effect.flatMap(decodePairings),
           )
         const pairing = rows[0]
         if (pairing === undefined) return undefined
         yield* sql`DELETE FROM relay_pairings WHERE id = ${options.pairing}`
-        yield* sql`DELETE FROM relay_devices WHERE did = ${options.did}`
-        const expiresAt = pairing.device_ttl_ms === null ? null : now + pairing.device_ttl_ms
-        const approve = pairing.approve === 1
         // A pairing that asked for confirmation starts unconfirmed: the owner's code check is what admits the device.
         const confirmedAt = pairing.confirm === 1 ? null : now
-        const sas = confirmedAt === null ? options.sas : null
-        yield* sql`INSERT INTO relay_devices (id, did, name, token_hash, expose, expires_at, approve, confirmed_at, sas, created_at) VALUES (${id}, ${options.did}, ${options.name}, ${tokenHash}, ${JSON.stringify(pairing.expose)}, ${expiresAt}, ${approve ? 1 : 0}, ${confirmedAt}, ${sas}, ${now})`
-        const device: Device = {
-          id,
+        return yield* insertDevice({
           did: options.did,
           name: options.name,
-          expose: pairing.expose,
-          expiresAt,
-          approve,
+          grant: { expose: pairing.expose, deviceTtlMs: pairing.device_ttl_ms, approve: pairing.approve === 1 },
           confirmedAt,
-          sas,
-          createdAt: now,
-          lastSeenAt: null,
-          revokedAt: null,
-        }
-        return device
+          sas: confirmedAt === null ? options.sas : null,
+          pairing: options.pairing,
+          now,
+        })
       }),
     ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
-    return device === undefined ? undefined : { device, token }
+    return device
   })
+
+  /**
+   * Mints a `code` door: a reusable offer that carries **no secret**, only the grant a joiner would receive and how long it
+   * answers. It is a pairing row of kind `code`, so the exposure, lifetime and approval a door grants live where every
+   * other pairing keeps them, and the attempt counter that burns a guessed link stays link-only.
+   */
+  const createDoor = Effect.fn('relay door create')(function* (options: {
+    readonly expose: ReadonlyArray<string>
+    readonly ttlMs: number
+    readonly deviceTtlMs?: number | null
+    readonly approve: boolean
+  }) {
+    const id = yield* randomId('d_', 12)
+    const now = yield* Clock.currentTimeMillis
+    const expiresAt = now + options.ttlMs
+    const deviceTtlMs = options.deviceTtlMs ?? null
+    yield* run(sql`DELETE FROM relay_pairings WHERE expires_at < ${now}`)
+    yield* run(sql`DELETE FROM relay_requests WHERE door NOT IN (SELECT id FROM relay_pairings)`)
+    yield* run(
+      sql`INSERT INTO relay_pairings (id, secret, expose, expires_at, device_ttl_ms, approve, confirm, kind) VALUES (${id}, ${new Uint8Array(0)}, ${JSON.stringify(options.expose)}, ${expiresAt}, ${deviceTtlMs}, ${options.approve ? 1 : 0}, 0, 'code')`,
+    )
+    return { id, expiresAt, deviceExpiresAt: deviceTtlMs === null ? null : now + deviceTtlMs, approve: options.approve }
+  })
+
+  /** A live door's grant, or `undefined` when it expired or was never one. */
+  const door = Effect.fn('relay door read')(function* (id: string) {
+    const now = yield* Clock.currentTimeMillis
+    const rows = yield* run(
+      sql`SELECT expose, expires_at, device_ttl_ms, approve FROM relay_pairings WHERE id = ${id} AND kind = 'code' AND expires_at >= ${now}`.pipe(
+        Effect.flatMap(decodeDoors),
+      ),
+    )
+    const row = rows[0]
+    if (row === undefined) return undefined
+    return { expose: row.expose, deviceTtlMs: row.device_ttl_ms, approve: row.approve === 1, expiresAt: row.expires_at }
+  })
+
+  /**
+   * Parks one joiner at a door and returns it, or `undefined` when the door is gone, expired, burned by `maxRefusedRequests`
+   * refusals, or already holds `maxPendingRequests` joiners: a door stops answering instead of queueing unbounded work.
+   */
+  const createRequest = Effect.fn('relay request create')(function* (options: {
+    readonly door: string
+    readonly did: string
+    readonly name: string
+    readonly sas: string
+  }) {
+    const now = yield* Clock.currentTimeMillis
+    const request = yield* transaction(
+      Effect.gen(function* () {
+        const doors =
+          yield* sql`SELECT expose, expires_at, device_ttl_ms, approve FROM relay_pairings WHERE id = ${options.door} AND kind = 'code' AND expires_at >= ${now}`.pipe(
+            Effect.flatMap(decodeDoors),
+          )
+        if (doors[0] === undefined) return undefined
+        const counts =
+          yield* sql`SELECT status, COUNT(*) AS count FROM relay_requests WHERE door = ${options.door} AND status IN ('pending', 'refused') GROUP BY status`.pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ status: Schema.String, count: Schema.Number })))),
+          )
+        const of = (status: string) => counts.find(row => row.status === status)?.count ?? 0
+        if (of('refused') >= maxRefusedRequests) return undefined
+        if (of('pending') >= maxPendingRequests) return undefined
+        const id = yield* randomId('req_', 9)
+        yield* sql`INSERT INTO relay_requests (id, door, did, name, code, status, created_at) VALUES (${id}, ${options.door}, ${options.did}, ${options.name}, ${options.sas}, 'pending', ${now})`
+        return {
+          id,
+          door: options.door,
+          did: options.did,
+          name: options.name,
+          code: options.sas,
+          status: 'pending' as const,
+          deviceId: null,
+          token: null,
+          createdAt: now,
+        } satisfies PairingRequestRow
+      }),
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
+    return request
+  })
+
+  /** One parked request, with `expired` when the door it waits at ran out. */
+  const request = (id: string) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const rows = yield* run(sql`${requestSelect} WHERE r.id = ${id}`.pipe(Effect.flatMap(decodeRequests)))
+      const row = rows[0]
+      return row === undefined ? undefined : requestOf(row, now)
+    })
+
+  /** The requests nobody decided yet, oldest first, optionally only those of one door. */
+  const pendingRequests = (options: { readonly door?: string | undefined } = {}) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const rows = yield* run(
+        (options.door === undefined
+          ? sql`${requestSelect} WHERE r.status = 'pending' ORDER BY r.created_at`
+          : sql`${requestSelect} WHERE r.status = 'pending' AND r.door = ${options.door} ORDER BY r.created_at`
+        ).pipe(Effect.flatMap(decodeRequests)),
+      )
+      return rows.map(row => requestOf(row, now)).filter(row => row.status === 'pending')
+    })
+
+  /**
+   * The owner's approval: the request becomes a device of the door's grant, and the token the joiner needs is written with
+   * it so the channel that holds the handshake can hand it over and clear it. The approval *is* the consent, so the device
+   * starts confirmed. `undefined` when the request is no longer pending (decided twice, or its door expired).
+   */
+  const approveRequest = Effect.fn('relay request approve')(function* (id: string) {
+    const now = yield* Clock.currentTimeMillis
+    const approved = yield* transaction(
+      Effect.gen(function* () {
+        const rows =
+          yield* sql`SELECT r.id, r.door, r.did, r.name, r.code, r.status, r.device_id, r.token, r.created_at, p.expires_at AS door_expires_at, p.expose, p.device_ttl_ms, p.approve FROM relay_requests r JOIN relay_pairings p ON p.id = r.door WHERE r.id = ${id} AND r.status = 'pending'`.pipe(
+            Effect.flatMap(
+              Schema.decodeUnknownEffect(
+                Schema.Array(
+                  Schema.Struct({
+                    id: Schema.String,
+                    door: Schema.String,
+                    did: Schema.String,
+                    name: Schema.String,
+                    code: Schema.String,
+                    status: Schema.Literals(['pending', 'allowed', 'refused', 'expired']),
+                    device_id: Schema.NullOr(Schema.String),
+                    token: Schema.NullOr(Schema.String),
+                    created_at: Schema.Number,
+                    door_expires_at: Schema.Number,
+                    expose: Schema.fromJsonString(Schema.Array(Schema.String)),
+                    device_ttl_ms: Schema.NullOr(Schema.Number),
+                    approve: Schema.Number,
+                  }),
+                ),
+              ),
+            ),
+          )
+        const row = rows[0]
+        if (row === undefined || row.door_expires_at <= now) return undefined
+        const device = yield* insertDevice({
+          did: row.did,
+          name: row.name,
+          grant: { expose: row.expose, deviceTtlMs: row.device_ttl_ms, approve: row.approve === 1 },
+          confirmedAt: now,
+          sas: null,
+          pairing: null,
+          now,
+        })
+        yield* sql`UPDATE relay_requests SET status = 'allowed', device_id = ${device.device.id}, token = ${device.token} WHERE id = ${id}`
+        return { request: { ...requestOf(row, now), status: 'allowed' as const, deviceId: device.device.id }, device: device.device }
+      }),
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
+    return approved
+  })
+
+  /** The owner's refusal: the request stops waiting and counts against the door, so five of them burn it. */
+  const refuseRequest = (id: string) =>
+    Effect.gen(function* () {
+      yield* run(sql`UPDATE relay_requests SET status = 'refused' WHERE id = ${id} AND status = 'pending'`)
+      return yield* request(id)
+    })
+
+  /** The channel took the token to its joiner: the request row keeps only what the owner may read. */
+  const clearRequestToken = (id: string) => run(sql`UPDATE relay_requests SET token = NULL WHERE id = ${id}`)
+
+  /** The device one pairing link produced, for a client that follows an offer to its device. */
+  const deviceByPairing = (pairing: string) =>
+    run(
+      sql`SELECT id, did, name, expose, expires_at, approve, confirmed_at, sas, created_at, last_seen_at, revoked_at FROM relay_devices WHERE pairing = ${pairing}`.pipe(
+        Effect.flatMap(decodeDevices),
+      ),
+    ).pipe(Effect.map(rows => (rows[0] === undefined ? undefined : deviceOf(rows[0]))))
 
   const select = (where: 'did' | 'id' | 'token_hash', value: string) =>
     run(
@@ -224,6 +496,15 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
 
   return {
     createPairing,
+    createDoor,
+    door,
+    createRequest,
+    request,
+    pendingRequests,
+    approveRequest,
+    refuseRequest,
+    clearRequestToken,
+    deviceByPairing,
     pairingSecret,
     completePairing,
     byDid: (did: string) => select('did', did),
@@ -249,7 +530,8 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
       Effect.all({
         devices: sql`SELECT COUNT(*) AS count FROM relay_devices WHERE revoked_at IS NULL`.pipe(Effect.flatMap(decodeCount)),
         pairings: Effect.flatMap(Clock.currentTimeMillis, now =>
-          sql`SELECT COUNT(*) AS count FROM relay_pairings WHERE expires_at >= ${now}`.pipe(Effect.flatMap(decodeCount)),
+          // Only a link is a pending pairing; a code door is the `code` method's, not a single-use link anybody waits on.
+          sql`SELECT COUNT(*) AS count FROM relay_pairings WHERE expires_at >= ${now} AND kind = 'link'`.pipe(Effect.flatMap(decodeCount)),
         ),
       }),
     ).pipe(Effect.map(counts => ({ devices: counts.devices[0]?.count ?? 0, pairings: counts.pairings[0]?.count ?? 0 }))),

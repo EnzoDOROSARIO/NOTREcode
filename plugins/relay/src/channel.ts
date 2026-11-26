@@ -93,7 +93,7 @@ const nonceOf = (direction: number, counter: bigint): Uint8Array => {
   return nonce
 }
 
-export const PairingMode = Schema.Literals(['pair', 'resume'])
+export const PairingMode = Schema.Literals(['pair', 'resume', 'request'])
 export type PairingMode = typeof PairingMode.Type
 
 const ClientHello = Schema.Struct({
@@ -102,7 +102,10 @@ const ClientHello = Schema.Struct({
   /** Ephemeral X25519 public key, base64url. */
   e: Schema.String,
   n: Schema.String,
-  /** Pair mode: which pending pairing the client holds the secret of. */
+  /**
+   * Pair mode: which pending pairing the client holds the secret of. Request mode: which door it asks at (mode `request`
+   * mixes no pairing secret into the keys, so the owner's `pairing.decide` is the admission).
+   */
   pairing: Schema.optional(Schema.String),
 })
 type ClientHello = typeof ClientHello.Type
@@ -363,6 +366,8 @@ export const acceptClient = Effect.fn('relay host handshake')(function* (
 /** The first record a client sends: who the device is, proven by a signature over this session's transcript. */
 export const ClientAuth = Schema.Union([
   Schema.TaggedStruct('Pair', { device: Schema.String, name: Schema.String.check(Schema.isMaxLength(80)), sig: Schema.String }),
+  /** Request mode: the device asks at a door, shows the code its handshake fixed, and waits for the owner's decision. */
+  Schema.TaggedStruct('Request', { device: Schema.String, name: Schema.String.check(Schema.isMaxLength(80)), sig: Schema.String }),
   /** `channel: 'http'` asks for one HTTP exchange with the peer app (an installation peer) instead of transport frames. */
   Schema.TaggedStruct('Resume', { device: Schema.String, sig: Schema.String, channel: Schema.optional(Schema.Literal('http')) }),
 ])

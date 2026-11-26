@@ -56,6 +56,8 @@ export interface RelayHostOptions {
   readonly rekeyEvery?: number | undefined
   /** How often an open session re-reads its device row, to see a revocation made by another process. Default 30 s. */
   readonly revocationCheck?: Duration.Input | undefined
+  /** How often a parked `request`-mode joiner re-reads its request, to see the owner's decision made elsewhere. Default 1 s. */
+  readonly requestDecisionCheck?: Duration.Input | undefined
   readonly helloTimeout?: Duration.Input | undefined
   /** Sees the devices that pair while this host runs, with the path their records take: `mao serve` prints their match code for the owner to confirm. */
   readonly paired?: ((device: Device, path: CarrierPath) => Effect.Effect<void>) | undefined
@@ -248,6 +250,40 @@ const serveDevice = (
       yield* answer({ _tag: 'Paired', deviceId: paired.device.id, token: paired.token, installation: options.identity.did, sas })
       // Before the device is cut off: a device that waits for confirmation is reported so the owner has its code to compare.
       if (options.paired !== undefined) yield* options.paired(paired.device, options.carrier.path)
+      return yield* new DeviceClosed({ code: HostCloseCodes.paired, reason: 'paired; reconnect with the device credentials' })
+    }
+
+    if (auth._tag === 'Request') {
+      // A `code` joiner: no secret was mixed into the keys, so the owner's decision is the only way in, and their approval
+      // is what creates the device. Until then no device exists at all for this request.
+      if (accepted.mode !== 'request' || accepted.pairing === undefined) return yield* refused('a Request needs a request-mode handshake')
+      const parked = yield* options.store
+        .createRequest({ door: accepted.pairing, did: auth.device, name: auth.name, sas })
+        .pipe(Effect.mapError(error => refused(error.message)))
+      if (parked === undefined) return yield* refused('this pairing code expired or was refused too many times; ask for a fresh pairing code with mao get-help')
+      const decided = yield* options.store.request(parked.id).pipe(
+        Effect.repeat({
+          until: row => row === undefined || row.status !== 'pending',
+          schedule: Schedule.spaced(options.requestDecisionCheck ?? Duration.seconds(1)),
+        }),
+        Effect.mapError(error => refused(error.message)),
+      )
+      if (decided === undefined || decided.status !== 'allowed' || decided.deviceId === null || decided.token === null) {
+        yield* options.store
+          .refuseRequest(parked.id)
+          .pipe(Effect.catchTag('RelayFailure', error => Effect.logWarning('relay request could not be refused', error.message)))
+        yield* answer({ _tag: 'Refused', reason: 'the owner did not approve this pairing request' })
+        return yield* new DeviceClosed({ code: HostCloseCodes.refused, reason: 'pairing request not approved' })
+      }
+      const deviceId = decided.deviceId
+      const token = decided.token
+      yield* answer({ _tag: 'Paired', deviceId, token, installation: options.identity.did, sas })
+      // The token reached its joiner: nothing is left for a later reader of the request row to steal.
+      yield* options.store
+        .clearRequestToken(parked.id)
+        .pipe(Effect.catchTag('RelayFailure', error => Effect.logWarning('the request token could not be cleared', error.message)))
+      const device = yield* options.store.byId(deviceId)
+      if (options.paired !== undefined && device !== undefined) yield* options.paired(device, options.carrier.path)
       return yield* new DeviceClosed({ code: HostCloseCodes.paired, reason: 'paired; reconnect with the device credentials' })
     }
 

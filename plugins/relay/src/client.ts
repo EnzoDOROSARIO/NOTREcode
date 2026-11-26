@@ -1,9 +1,21 @@
 import { KeyIdentities, type KeyIdentity } from '@maocode/federation/identity'
-import { Cause, Effect, Exit, Fiber, Layer, Queue, Schema } from 'effect'
+import { Cause, Clock, Duration, Effect, Exit, Fiber, Layer, Option, Queue, Schema } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
 import { type Carrier, type CarrierPath, CarrierClosed, CarrierMalformed, CarrierWriteFailed } from './carrier.ts'
-import { Bytes, channelError, ClientAuth, ChannelMessages, HostAuth, type PairingMode, relayCryptoLayer, type SecureSession, startClient } from './channel.ts'
+import {
+  Bytes,
+  channelError,
+  ClientAuth,
+  ChannelMessages,
+  HostAuth,
+  type PairingMode,
+  relayCryptoLayer,
+  sasOf,
+  type SecureSession,
+  startClient,
+} from './channel.ts'
+import type { PairingDoor } from './door.ts'
 import { type PairingLink, parseRelayUrl, relayUrlOf } from './link.ts'
 
 export { PairingLinks, parseRelayUrl, relayUrlOf, type PairingLink } from './link.ts'
@@ -78,6 +90,8 @@ export const openChannel = Effect.fn('relay channel open')(function* (options: {
   readonly installation: string
   readonly mode: PairingMode
   readonly pairing?: { readonly id: string; readonly secret: Uint8Array } | undefined
+  /** Request mode: the door to ask at. It carries no secret, so the owner's decision is the admission. */
+  readonly door?: string | undefined
   readonly rekeyEvery?: number | undefined
 }) {
   const next = options.carrier.receive.pipe(
@@ -95,7 +109,7 @@ export const openChannel = Effect.fn('relay channel open')(function* (options: {
     rendezvous: options.rendezvous,
     installationDid: options.installation,
     mode: options.mode,
-    pairing: options.pairing,
+    pairing: options.door === undefined ? options.pairing : { id: options.door, secret: new Uint8Array(0) },
     rekeyEvery: options.rekeyEvery,
   })
   yield* sendRaw(start.hello)
@@ -152,6 +166,59 @@ export const pairDevice = Effect.fn('relay device pair')(function* (options: {
   const credentials: PairResult = {
     relay: options.link.relay,
     rendezvous: options.link.rendezvous,
+    installation: answer.installation,
+    deviceId: answer.deviceId,
+    name: options.name,
+    seed: Base64Url.encode(device.seed),
+    token: answer.token,
+    sas: answer.sas,
+    path: channel.path,
+  }
+  return credentials
+}, Effect.scoped)
+
+/**
+ * Joins a `code` offer from its door: a fresh device key, a `request`-mode handshake (the installation's did pinned, no
+ * pairing secret mixed in), the match code read off that handshake for its person to say out loud, then a wait for the
+ * owner's decision. The device exists only once the owner approved, so an unapproved code admits nothing; the wait ends
+ * when the door expires.
+ */
+export const pairByCode = Effect.fn('relay device pair by code')(function* (options: {
+  readonly door: PairingDoor
+  readonly name: string
+  /** Called as soon as the handshake fixed the code, before the owner decides: it is what the joiner reads out. */
+  readonly onCode?: ((sas: string) => Effect.Effect<void>) | undefined
+}) {
+  const identities = yield* KeyIdentities
+  const device = yield* identities.generate
+  const channel = yield* openChannel({
+    carrier: yield* dialRelayCarrier({
+      socketUrl: `${options.door.relay.replace(/\/+$/, '')}/v1/rendezvous/${options.door.rendezvous}?role=client`,
+      via: options.door.relay,
+    }),
+    rendezvous: options.door.rendezvous,
+    installation: options.door.installation,
+    mode: 'request',
+    door: options.door.door,
+  })
+  // Derived from this handshake alone, so a relay that terminates two handshakes makes the two screens read two codes.
+  const sas = yield* sasOf(channel.session.transcriptHash)
+  if (options.onCode !== undefined) yield* options.onCode(sas)
+  const auth: ClientAuth = {
+    _tag: 'Request',
+    device: device.did,
+    name: options.name,
+    sig: yield* device.sign(ChannelMessages.devicePayload(channel.session.transcriptHash)),
+  }
+  yield* channel.send(ChannelMessages.encode(ClientAuth, auth))
+  const left = options.door.expiresAt - (yield* Clock.currentTimeMillis)
+  const answered = yield* Effect.flatMap(channel.next, ChannelMessages.decode(HostAuth)).pipe(Effect.timeoutOption(Duration.millis(Math.max(0, left))))
+  if (Option.isNone(answered)) return yield* channelError('refused', 'the owner did not approve in time; ask for a fresh pairing code')
+  const answer = answered.value
+  if (answer._tag !== 'Paired') return yield* channelError('refused', answer._tag === 'Refused' ? answer.reason : 'unexpected answer')
+  const credentials: PairResult = {
+    relay: options.door.relay,
+    rendezvous: options.door.rendezvous,
     installation: answer.installation,
     deviceId: answer.deviceId,
     name: options.name,
