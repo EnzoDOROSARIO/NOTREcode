@@ -131,9 +131,9 @@ const placements = (generated: Generated): ReadonlyArray<Placement> =>
 const childrenAt = (generated: Generated, path: ReadonlyArray<string>, taken: ReadonlySet<string>): ReadonlyArray<GeneratedCli> =>
   placedAt(placements(generated), path, taken)
 
-const placedAt = (all: ReadonlyArray<Placement>, path: ReadonlyArray<string>, taken: ReadonlySet<string>): ReadonlyArray<GeneratedCli> => {
+const placedAt = (all: ReadonlyArray<Placement>, path: ReadonlyArray<string>, taken: ReadonlySet<string>, only?: string): ReadonlyArray<GeneratedCli> => {
   const below = all.filter(each => each.path.length > path.length && startsWith(each.path, path))
-  const names = [...new Set(below.map(each => each.path[path.length] ?? ''))].filter(name => !taken.has(name)).sort()
+  const names = [...new Set(below.map(each => each.path[path.length] ?? ''))].filter(name => !taken.has(name) && (only === undefined || name === only)).sort()
   return names.map((name): GeneratedCli => {
     const here = [...path, name]
     const exact = below.find(each => each.path.length === here.length && startsWith(each.path, here))
@@ -181,8 +181,8 @@ const attachGenerated = <Name extends string, Input, ContextInput, E, R>(generat
   return Command.withSubcommands(command, [{ group: generatedHeading, commands: extra }])
 }
 
-/** Top-level groups only generated commands live in (`mao agent delegate`, `mao events recent`). */
-const topLevelGenerated = (generated: Generated, taken: ReadonlySet<string>) => childrenAt(generated, [], taken)
+/** Top-level groups only generated commands live in (`mao agent delegate`, `mao events recent`); `only`: just that one. */
+const topLevelGenerated = (generated: Generated, taken: ReadonlySet<string>, only?: string) => placedAt(placements(generated), [], taken, only)
 
 /** Builds the effect/cli commands for the generated table and merges them into the hand-written tree. */
 export const generatedCommands = {

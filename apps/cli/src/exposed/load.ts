@@ -6,7 +6,8 @@ import { exposedPlan } from './plan.ts'
 
 const handWrittenPaths = new Set([...commandTable.map(entry => entry.path), ...Object.keys(commandGroups), 'op'])
 const handWrittenRoots = new Set([...handWrittenPaths].map(path => path.split(' ')[0] ?? ''))
-const leadingSettings = new Set(['--json', '--quiet', '-q', '--no-color'])
+/** The boolean global settings an argv may start with before its command words. */
+export const leadingSettings: ReadonlySet<string> = new Set(['--json', '--quiet', '-q', '--no-color'])
 
 /** The command words: after the leading settings, up to the first flag. */
 const commandWords = (args: ReadonlyArray<string>) => {

@@ -2,7 +2,7 @@ import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } f
 import { Cause, Config, ConfigProvider, Effect, Layer, Logger, Option, Stdio } from 'effect'
 import { commandEntry, describeCommand, visibleCommands } from './command-table.ts'
 import { type Generated, generatedCommands } from './exposed/commands.ts'
-import { generatedFor } from './exposed/load.ts'
+import { generatedFor, leadingSettings } from './exposed/load.ts'
 import { cliErrors, type CliFailure, type ErrorCode, errorCodes } from './errors.ts'
 import { remoteFlags, targetOf } from './remote-flags.ts'
 import type { CliRequirements } from './runtime.ts'
@@ -2090,63 +2090,82 @@ const triggers = (generated: Generated) =>
     ]),
   )
 
+/** Every hand-written top-level command, in help order, by name: a subtree builds only the one an argv names. */
+const builders = [
+  ['status', (generated: Generated) => generatedCommands.attach(generated, status)],
+  ['ops', (generated: Generated) => generatedCommands.attach(generated, ops)],
+  ['threads', (generated: Generated) => threads(generated)],
+  ['chat', (generated: Generated) => generatedCommands.attach(generated, chat)],
+  ['runs', (generated: Generated) => runs(generated)],
+  ['drafts', (generated: Generated) => drafts(generated)],
+  ['wake', (generated: Generated) => generatedCommands.attach(generated, wake)],
+  ['triggers', (generated: Generated) => triggers(generated)],
+  ['usage', (generated: Generated) => usage(generated)],
+  ['decisions', (generated: Generated) => generatedCommands.attach(generated, decisions)],
+  ['repl', (generated: Generated) => generatedCommands.attach(generated, repl)],
+  ['tui', () => tui],
+  ['guide', (generated: Generated) => generatedCommands.attach(generated, guide)],
+  ['completions', (generated: Generated) => generatedCommands.attach(generated, completions)],
+  ['serve', (generated: Generated) => generatedCommands.attach(generated, serve)],
+  ['plugins', (generated: Generated) => plugins(generated)],
+  ['packs', (generated: Generated) => packs(generated)],
+  ['skills', (generated: Generated) => skills(generated)],
+  ['setup', (generated: Generated) => generatedCommands.attach(generated, setup)],
+  ['workspaces', (generated: Generated) => workspaces(generated)],
+  ['trust', (generated: Generated) => trust(generated)],
+  ['checkpoints', (generated: Generated) => checkpoints(generated)],
+  ['processes', (generated: Generated) => processes(generated)],
+  ['inbox', (generated: Generated) => inbox(generated)],
+  ['review', (generated: Generated) => review(generated)],
+  ['envelopes', (generated: Generated) => envelopes(generated)],
+  ['budgets', (generated: Generated) => budgets(generated)],
+  ['mcp', (generated: Generated) => mcp(generated)],
+  ['acp', (generated: Generated) => generatedCommands.attach(generated, acp)],
+  ['page', (generated: Generated) => page(generated)],
+  ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],
+  ['memory', (generated: Generated) => memory(generated)],
+  ['fleet', (generated: Generated) => fleet(generated)],
+  ['compute', (generated: Generated) => compute(generated)],
+  ['worker', (generated: Generated) => worker(generated)],
+  ['tests', (generated: Generated) => tests(generated)],
+  ['federation', (generated: Generated) => federation(generated)],
+  ['share', (generated: Generated) => generatedCommands.attach(generated, share)],
+  ['accept', (generated: Generated) => generatedCommands.attach(generated, accept)],
+  ['pair', (generated: Generated) => generatedCommands.attach(generated, pair)],
+  ['join', () => joinCommand()],
+  ['devices', (generated: Generated) => devices(generated)],
+  ['get-help', () => getHelpCommand()],
+  ['relay', (generated: Generated) => relay(generated)],
+  ['config', (generated: Generated) => configCommand(generated)],
+  ['identity', (generated: Generated) => generatedCommands.attach(generated, identity)],
+  ['lkg', (generated: Generated) => lkg(generated)],
+  ['upgrade', () => upgrade],
+  ['sessions', (generated: Generated) => sessions(generated)],
+] as const
+
+const handWrittenNames: ReadonlySet<string> = new Set(builders.map(([name]) => name))
+
+/**
+ * The top-level command an argv names, after the leading boolean settings: a hand-written name (`op` is `ops`) or the
+ * first word of a generated path or alias. Anything else (a prompt, a flag with a value, `__complete`, nothing) is
+ * `undefined` and gets the whole tree: an unknown first word is the root's prompt, whose help lists every command.
+ */
+const rootWord = (args: ReadonlyArray<string>, generated: Generated): string | undefined => {
+  const word = args.find(arg => !leadingSettings.has(arg))
+  if (word === undefined) return undefined
+  if (word === 'op') return 'ops'
+  if (handWrittenNames.has(word)) return word
+  return generated.commands.some(command => command.path[0] === word || command.aliases.some(alias => alias[0] === word)) ? word : undefined
+}
+
 /**
  * The whole `mao` tree for one set of generated commands: hand-written groups merge the generated verbs under their
  * path, hand-written leaves without arguments take them as subcommands, and groups only exposure fills come last.
+ * `only`: build just that top-level command (`rootWord`); its help and parse are the same as in the whole tree.
  */
-const makeCli = (generated: Generated) => {
-  const handWritten = [
-    generatedCommands.attach(generated, status),
-    generatedCommands.attach(generated, ops),
-    threads(generated),
-    generatedCommands.attach(generated, chat),
-    runs(generated),
-    drafts(generated),
-    generatedCommands.attach(generated, wake),
-    triggers(generated),
-    usage(generated),
-    generatedCommands.attach(generated, decisions),
-    generatedCommands.attach(generated, repl),
-    tui,
-    generatedCommands.attach(generated, guide),
-    generatedCommands.attach(generated, completions),
-    generatedCommands.attach(generated, serve),
-    plugins(generated),
-    packs(generated),
-    skills(generated),
-    generatedCommands.attach(generated, setup),
-    workspaces(generated),
-    trust(generated),
-    checkpoints(generated),
-    processes(generated),
-    inbox(generated),
-    review(generated),
-    envelopes(generated),
-    budgets(generated),
-    mcp(generated),
-    generatedCommands.attach(generated, acp),
-    page(generated),
-    generatedCommands.attach(generated, tool),
-    memory(generated),
-    fleet(generated),
-    compute(generated),
-    worker(generated),
-    tests(generated),
-    federation(generated),
-    generatedCommands.attach(generated, share),
-    generatedCommands.attach(generated, accept),
-    generatedCommands.attach(generated, pair),
-    joinCommand(),
-    devices(generated),
-    getHelpCommand(),
-    relay(generated),
-    configCommand(generated),
-    generatedCommands.attach(generated, identity),
-    lkg(generated),
-    upgrade,
-    sessions(generated),
-  ]
-  const onlyGenerated = generatedCommands.topLevel(generated, new Set(handWritten.map(command => command.name)))
+const makeCli = (generated: Generated, only?: string) => {
+  const handWritten = builders.filter(([name]) => only === undefined || name === only).map(([, build]) => build(generated))
+  const onlyGenerated = only !== undefined && handWrittenNames.has(only) ? [] : generatedCommands.topLevel(generated, handWrittenNames, only)
   // `withHandler` must come before `withSubcommands`: the later combinator owns parsing, and a handler added after the
   // subcommands would be the one that always runs (effect/cli 4.1.5).
   return Command.make('mao', root, rootHandler).pipe(
@@ -2160,7 +2179,7 @@ const makeCli = (generated: Generated) => {
  * `make`: the tree for one set of generated commands; `handWritten`: the tree alone (tests, the table invariants), built
  * on call so importing this module builds no tree.
  */
-export const cliTree = { make: makeCli, handWritten: () => makeCli(generatedCommands.none) }
+export const cliTree = { make: makeCli, handWritten: () => makeCli(generatedCommands.none), rootWord }
 
 const usageCodeOf = (tag: string): ErrorCode | undefined => {
   switch (tag) {
@@ -2230,7 +2249,7 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
   const args = leading.args
   const command = Effect.gen(function* () {
     const generated = yield* generatedFor.args(args)
-    const command = makeCli(generated)
+    const command = makeCli(generated, rootWord(args, generated))
     if (args[0] === '__complete') {
       const words = args[1] === '--' ? args.slice(2) : args.slice(1)
       const module = yield* Effect.promise(() => import('./commands/completions.ts'))
