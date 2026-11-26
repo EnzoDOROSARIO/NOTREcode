@@ -6,6 +6,7 @@ import { formats } from '../format.ts'
 import { Output } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import { readInput } from '../stdin.ts'
+import { closestIds } from './ops.ts'
 
 const JsonValue = Schema.fromJsonString(Schema.Json)
 
@@ -50,12 +51,18 @@ const call = (options: { readonly tool: string; readonly args: ReadonlyArray<str
     Effect.gen(function* () {
       const out = yield* Output
       const catalog = yield* caller.invoke(toolsList, { operations: [options.tool] })
-      if (catalog.tools.length === 0)
+      if (catalog.tools.length === 0) {
+        const all = yield* caller.invoke(toolsList, {})
+        const close = closestIds(
+          options.tool,
+          all.tools.map(tool => tool.operation),
+        )
         return yield* cliErrors.failure(
           `${options.tool} is not an exposed tool`,
-          '`mao tools` lists the exposed tools; `mao ops run <id>` calls any operation.',
+          `${close.length === 0 ? '' : `Did you mean ${close.join(', ')}? `}\`mao tools\` lists the exposed tools; \`mao ops run <id>\` calls any operation.`,
           'not_found',
         )
+      }
       const input: typeof Schema.Json.Type = yield* inputOf(options.args)
       yield* out.line(yield* formats.prettyJson(yield* caller.invokeEncoded(options.tool, input)))
     }),

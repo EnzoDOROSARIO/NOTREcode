@@ -82,21 +82,86 @@ const toolResult = (output: unknown) =>
     ...(typeof output === 'object' && output !== null && !Array.isArray(output) ? { structuredContent: output } : {}),
   })
 
-/** What a refused call tells the model and the user: the error, and what to do next. */
+/** The fields every recovery-carrying error has: a message or a tag, and the next step. */
+const ErrorDetail = Schema.Struct({
+  _tag: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
+  hint: Schema.optionalKey(Schema.String),
+})
+type ErrorDetail = typeof ErrorDetail.Type
+
+/** An operation's own failure crosses the wire as JSON; decode it once at this boundary. */
+const jsonOf = Schema.decodeUnknownOption(Schema.Json)
+
+const detailOf = (value: typeof Schema.Json.Type): ErrorDetail | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(ErrorDetail)(value))
+
+const ScalarFields = Schema.Record(Schema.String, Schema.Unknown)
+
+/** `NoteMissing (note nope)`: a tagged error without a `message` says what went wrong through its tag and fields. */
+const describeTagged = (tag: string, value: typeof Schema.Json.Type): string => {
+  const fields = Option.getOrElse(Schema.decodeUnknownOption(ScalarFields)(value), () => ({}))
+  const parts = Object.entries(fields)
+    .filter(([name, field]) => name !== '_tag' && name !== 'hint' && (Schema.is(Schema.String)(field) || Schema.is(Schema.Number)(field)))
+    .map(([name, field]) => `${name} ${String(field)}`)
+  return parts.length === 0 ? tag : `${tag} (${parts.join(', ')})`
+}
+
+/** An operation's own failure as text: its message, or its tag and fields. Never its encoded JSON. */
+const failureText = (value: typeof Schema.Json.Type): string => {
+  const detail = detailOf(value)
+  if (detail?.message !== undefined && detail.message.length > 0) return detail.message
+  if (detail?._tag !== undefined) return describeTagged(detail._tag, value)
+  return Option.getOrElse(Schema.decodeUnknownOption(Schema.String)(value), () => JSON.stringify(value) ?? '')
+}
+
+const editDistance = (left: string, right: string): number => {
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index)
+  for (let row = 1; row <= left.length; row++) {
+    const current = [row]
+    for (let column = 1; column <= right.length; column++) {
+      const cost = left[row - 1] === right[column - 1] ? 0 : 1
+      current.push(Math.min((previous[column] ?? 0) + 1, (current[column - 1] ?? 0) + 1, (previous[column - 1] ?? 0) + cost))
+    }
+    previous = current
+  }
+  return previous[right.length] ?? left.length
+}
+
+/** The exposed ids a wrong one probably meant: closest first, at most three, within three edits. */
+const closestIds = (wanted: string, ids: Iterable<string>): ReadonlyArray<string> =>
+  [...ids]
+    .map(id => ({ id, distance: editDistance(wanted, id) }))
+    .filter(near => near.distance <= 3)
+    .sort((left, right) => left.distance - right.distance || left.id.localeCompare(right.id))
+    .slice(0, 3)
+    .map(near => near.id)
+
+const FALLBACK_NEXT = 'Read the tool again with tools.describe, or check the harness with `mao status`.'
+
+/** What a failed call tells the model and the user: the cause, then the one next step the error names. */
 const errorResult = (error: WireError) => {
-  const hint =
+  const failed = error._tag === 'OperationFailed' ? Option.getOrUndefined(jsonOf(error.error)) : undefined
+  const detail = failed === undefined ? undefined : detailOf(failed)
+  const what =
     error._tag === 'ApprovalRequired'
-      ? `${error.operationId} needs a human's approval (${error.reason}). Ask the user to run it themselves (\`mao ops run ${error.operationId} '<json>'\`), or connect with an MCP client that supports elicitation so the user can approve it here.`
+      ? `${error.operationId} needs a human's approval (${error.reason}).`
       : error._tag === 'OperationDenied'
         ? `${error.operationId} was denied by ${error.by}: ${error.reason}`
         : error._tag === 'InvalidInput'
-          ? `invalid input for ${error.operationId}: ${error.message}. Check the tool's inputSchema.`
+          ? `invalid input for ${error.operationId}: ${error.message}`
           : error._tag === 'OperationFailed'
-            ? `${error.operationId} failed: ${JSON.stringify(error.error)}`
+            ? `${error.operationId} failed: ${failed === undefined ? 'the failure carries no JSON detail' : failureText(failed)}`
             : error._tag === 'PlanDrift'
               ? 'the harness changed while this call was pinned; call the tool again'
               : `${error.operationId}: ${error.message}`
-  return new McpSchema.CallToolResult({ content: [text(hint)], structuredContent: { error: encodeWireError(error) }, isError: true })
+  const hint =
+    error._tag === 'OperationFailed'
+      ? (detail?.hint ?? error.hint ?? FALLBACK_NEXT)
+      : error._tag === 'ApprovalRequired'
+        ? (error.hint ??
+          `Ask the user to run \`mao ops run ${error.operationId} '<json>'\`, or connect with an MCP client that supports elicitation so they can approve it here.`)
+        : (error.hint ?? FALLBACK_NEXT)
+  return new McpSchema.CallToolResult({ content: [text(`${what}\nnext: ${hint}`)], structuredContent: { error: encodeWireError(error) }, isError: true })
 }
 
 const encodeWireError = Schema.encodeSync(Schema.toCodecJson(WireError))
@@ -154,19 +219,32 @@ const decodeMetaCall = Schema.decodeUnknownOption(MetaCall)
  */
 const metaCall = (options: McpServeOptions, tools: ReadonlyMap<string, ToolDescriptor>, payload: unknown) =>
   Option.match(decodeMetaCall(payload), {
-    onNone: () => Effect.succeed(new McpSchema.CallToolResult({ content: [text('tools.call needs { operation, input }.')], isError: true })),
+    onNone: () =>
+      Effect.succeed(
+        new McpSchema.CallToolResult({
+          content: [text('tools.call needs { operation, input }.\nnext: pass {"operation": "<tool id>", "input": {}}; tools.search finds the id.')],
+          isError: true,
+        }),
+      ),
     onSome: call => {
       const target = tools.get(call.operation)
       return target === undefined || target.operation === toolsCall.id
         ? Effect.succeed(
             new McpSchema.CallToolResult({
-              content: [text(`${call.operation} is not an exposed tool here. Find one with tools.search, read its input with tools.describe.`)],
+              content: [text(missingToolText(call.operation, tools.keys()))],
               isError: true,
             }),
           )
         : callTool(options, target, call.input ?? {})
     },
   })
+
+/** An id that is not exposed: the closest ones that are, then the way to find one. */
+const missingToolText = (wanted: string, exposed: Iterable<string>) => {
+  const close = closestIds(wanted, exposed)
+  const suggestion = close.length === 0 ? '' : ` Did you mean ${close.join(', ')}?`
+  return `${wanted} is not an exposed tool here.${suggestion}\nnext: find one with tools.search, then read its input with tools.describe.`
+}
 
 const isObjectSchema = Schema.is(Schema.Struct({ type: Schema.Literal('object') }))
 

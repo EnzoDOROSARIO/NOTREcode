@@ -2,7 +2,7 @@ import { type AnyOperation, makeKernel } from '@maocode/kernel'
 import { operationsExplain } from '@maocode/runtime'
 import { Effect, Schema, Stream } from 'effect'
 import { withCaller } from '../caller.ts'
-import { cliErrors } from '../errors.ts'
+import { cliErrors, type CliFailure } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
 import { contractsPlugin } from '../registry.ts'
@@ -41,12 +41,36 @@ const list = (options: OpsListOptions) =>
     )
   })
 
-/** Closest ids first, so an unknown id says what was probably meant (BB's nearest-command hint). */
-const nearest = (wanted: string, ids: ReadonlyArray<string>) => {
+/** Edit distance, the typo's own measure: `threads.lst` is one edit from `threads.list`. */
+const editDistance = (left: string, right: string): number => {
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index)
+  for (let row = 1; row <= left.length; row++) {
+    const current = [row]
+    for (let column = 1; column <= right.length; column++) {
+      const cost = left[row - 1] === right[column - 1] ? 0 : 1
+      current.push(Math.min((previous[column] ?? 0) + 1, (current[column - 1] ?? 0) + 1, (previous[column - 1] ?? 0) + cost))
+    }
+    previous = current
+  }
+  return previous[right.length] ?? left.length
+}
+
+/**
+ * Closest ids first, so an unknown id says what was probably meant: at most three edits, then the typo's own group.
+ * One helper for `ops run`, `ops describe` and `mao tool` (BB's nearest-command hint).
+ */
+export const closestIds = (wanted: string, ids: ReadonlyArray<string>, limit = 3): ReadonlyArray<string> => {
+  const near = ids
+    .map(id => ({ id, distance: editDistance(wanted, id) }))
+    .filter(candidate => candidate.distance <= 3)
+    .sort((left, right) => left.distance - right.distance || left.id.localeCompare(right.id))
+    .slice(0, limit)
+    .map(candidate => candidate.id)
+  if (near.length > 0) return near
   const [group] = wanted.split('.')
   const sameGroup = ids.filter(id => id.startsWith(`${group}.`))
   const containing = ids.filter(id => id.includes(wanted) || wanted.includes(id))
-  return [...new Set([...sameGroup, ...containing])].slice(0, 5)
+  return [...new Set([...sameGroup, ...containing])].slice(0, limit)
 }
 
 const findOperation = (id: string) =>
@@ -54,7 +78,7 @@ const findOperation = (id: string) =>
     const operations = yield* registry
     const found = operations.find(operation => operation.id === id)
     if (found !== undefined) return found
-    const close = nearest(
+    const close = closestIds(
       id,
       operations.map(operation => operation.id),
     )
@@ -127,6 +151,16 @@ const parseInput = (options: OpsCallOptions) =>
     )
   })
 
+/** The kernel says `UnknownOperation` when the id names nothing; a typo deserves the ids it probably meant. */
+const unknownOperation = (error: CliFailure) => error.code === 'not_found' && error.message.includes('UnknownOperation')
+
+const suggestOperation = (wanted: string, error: CliFailure) =>
+  Effect.gen(function* () {
+    const close = closestIds(wanted, yield* operationIds)
+    if (close.length === 0) return yield* Effect.fail(error)
+    return yield* Effect.fail(cliErrors.failure(error.message, `Did you mean ${close.join(', ')}? ${error.hint}`, error.code))
+  })
+
 /**
  * `mao ops run`: one encoded call, printed as JSON (the output is already the operation's encoded result). The operation
  * is named at runtime, so it goes by id: on `--remote` the server decodes the same JSON with the same schema and answers
@@ -137,7 +171,10 @@ const run = (options: OpsCallOptions & { readonly target: RemoteTarget }) =>
     Effect.gen(function* () {
       const out = yield* Output
       const input = yield* parseInput(options)
-      yield* out.line(yield* formats.prettyJson(yield* caller.invokeEncoded(options.operation, input)))
+      const output = yield* caller
+        .invokeEncoded(options.operation, input)
+        .pipe(Effect.catchIf(unknownOperation, error => suggestOperation(options.operation, error)))
+      yield* out.line(yield* formats.prettyJson(output))
     }),
   )
 
