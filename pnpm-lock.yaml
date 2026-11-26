@@ -3813,6 +3813,9 @@ importers:
 
   plugins/triggers:
     dependencies:
+      '@maocode/activity':
+        specifier: workspace:*
+        version: link:../activity
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

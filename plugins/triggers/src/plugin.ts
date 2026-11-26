@@ -31,6 +31,7 @@ import {
   wakeMe,
 } from './contracts.ts'
 import { triggerExposures } from './exposures.ts'
+import { triggerActivity } from './activity.ts'
 import { defaultMaxDepth, makePipeline } from './pipeline.ts'
 import { triggerSource } from './source.ts'
 import { commandSources } from './sources/commands.ts'
@@ -614,6 +615,8 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
                 : Effect.void,
           }),
         }),
+        // The activity kind: contributed only when the activity plugin is in the generation too.
+        ...triggerActivity,
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[
           exposeTools({

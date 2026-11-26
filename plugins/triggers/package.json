@@ -9,6 +9,7 @@
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
+    "@maocode/activity": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runs": "workspace:*",
