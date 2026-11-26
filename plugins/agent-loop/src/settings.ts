@@ -191,7 +191,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     return Effect.fail(
       new AgentModelMissing({
         agent: agent.id,
-        hint: `Pass model (e.g. "anthropic/claude-sonnet-4-5"), or set a model on agent ${agent.id} or defaultModel in the agent-loop config.`,
+        hint: `Run \`mao setup\` to connect a model, or \`mao config set agent-loop.defaultModel <provider/model>\` (\`mao models list\` shows the ids); a call may also pass model.`,
       }),
     )
   }
