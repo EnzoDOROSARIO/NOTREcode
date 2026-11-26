@@ -1,6 +1,7 @@
 import { NodeRuntime, NodeServices } from '@effect/platform-node'
 import { Host } from '@maocode/host'
-import { Console, Effect, FileSystem, Path, Runtime, Schema, Stdio } from 'effect'
+import { Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
+import { decodeFile } from '../features/schema.ts'
 import { mao, type Recording, scrub, shoot, type ViewportName, viewports } from './drive.ts'
 import { FeatureMap, FeatureMapDrift } from './feature-map.ts'
 import { Scratch, ScratchFailure, type ScratchState } from './instance.ts'
@@ -18,6 +19,9 @@ One scripted scratch maocode instance: web + kernel on --port 0, its own MAOCODE
                                            [--viewport desktop|phone|both]
                                            full-page screenshots <evidence>/<n>-<viewport>.png;
                                            --phone-tap Threads opens the phone's thread list first
+  shot --dir <dir> --feature <plugin>/<id> [--update]
+                                           walk the feature's \`reach\` (at/expect/phoneTap) at both viewports, name the
+                                           pair <plugin>-<id>; --update copies it onto the feature's screenshot proof
   down --dir <dir> [--dry-run]             stop its process group, delete the scratch dir, prove nothing is left
   map --check [--registry <ops.json>]      fail when the feature map and the operation registry drift (every built-in on:
                                            \`mao ops --json\` + \`tools.list {scope: all}\`; --registry reads a saved listing,
@@ -37,10 +41,29 @@ interface Parsed {
   readonly rest: ReadonlyArray<string>
 }
 
-const valued = new Set(['--dir', '--evidence', '--name', '--at', '--expect', '--phone-tap', '--viewport', '--registry', '--registry-out', '--ready-timeout-ms'])
-const switched = new Set(['--json', '--dry-run', '--check', '--help'])
+const valued = new Set([
+  '--dir',
+  '--evidence',
+  '--name',
+  '--at',
+  '--expect',
+  '--phone-tap',
+  '--viewport',
+  '--feature',
+  '--registry',
+  '--registry-out',
+  '--ready-timeout-ms',
+])
+const switched = new Set(['--json', '--dry-run', '--check', '--update', '--help'])
 
-const parse = (args: ReadonlyArray<string>) =>
+/** `<plugin>/<id>` as `--feature` takes it: the slash is the whole shape, and a bare id is the mistake to name. */
+const splitFeature = (value: string) => {
+  const slash = value.indexOf('/')
+  if (slash <= 0 || slash === value.length - 1) return Option.none<readonly [string, string]>()
+  return Option.some([value.slice(0, slash), value.slice(slash + 1)] as const)
+}
+
+export const parse = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const flags = new Map<string, string>()
     const switches = new Set<string>()
@@ -58,6 +81,12 @@ const parse = (args: ReadonlyArray<string>) =>
       else if (command === undefined && !arg.startsWith('-')) command = arg
       else return yield* new UsageError({ message: `unknown argument ${arg}`, hint: usage })
     }
+    const feature = flags.get('--feature')
+    if (feature !== undefined && Option.isNone(splitFeature(feature)))
+      return yield* new UsageError({
+        message: `--feature ${feature} is not <plugin>/<id>`,
+        hint: 'Pass --feature <plugin>/<id>, like --feature backlog/board: the part before the slash is its features.json `plugin`, the part after is the feature `id`.',
+      })
     return { command, flags, switches, rest } satisfies Parsed
   })
 
@@ -210,6 +239,158 @@ const smoke = (parsed: Parsed) => {
   )
 }
 
+/** One feature `shot --feature` walks: where the scratch browser goes, and the screenshot pair `--update` writes. */
+export interface ShotTarget {
+  readonly plugin: string
+  readonly feature: string
+  /** `<plugin>-<id>`, the base name of the captured pair. */
+  readonly name: string
+  readonly at: string
+  readonly expect: string | undefined
+  readonly phoneTap: string | undefined
+  /** The features.json it came from, relative to the repository root. */
+  readonly file: string
+  readonly screenshots: ReadonlyArray<{ readonly desktop: string; readonly phone: string | undefined }>
+}
+
+/** Every `<package dir>/features.json` a `docs/catalog/<id>.md` points at, once (chunk A's rule, without its checks). */
+const featureFiles = Effect.fn('scratch feature files')(function* (repoRoot: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = path.join(repoRoot, 'docs', 'catalog')
+  if (!(yield* fs.exists(directory))) return []
+  const names = (yield* fs.readDirectory(directory)).filter(name => name.endsWith('.md') && name !== 'README.md').sort()
+  const found = new Set<string>()
+  for (const name of names) {
+    const front = /^---\n([\s\S]*?)\n---\n/u.exec(yield* fs.readFileString(path.join(directory, name)))
+    if (front === null) continue
+    for (const line of (front[1] ?? '').split('\n')) {
+      const separator = line.indexOf(':')
+      if (separator === -1 || line.slice(0, separator).trim() !== 'readme') continue
+      const readme = line.slice(separator + 1).trim()
+      if (readme === '') break
+      const file = path.join(repoRoot, path.dirname(readme), 'features.json')
+      if (yield* fs.exists(file)) found.add(file)
+      break
+    }
+  }
+  return [...found].sort()
+})
+
+/**
+ * `shot --feature <plugin>/<id>`: the catalog pages lead to the feature's features.json, its `reach` becomes the shot
+ * options (`at`/`expect`/`phoneTap`), and its `screenshot` proofs are where `--update` puts the pair.
+ */
+export const resolveFeature = Effect.fn('scratch feature resolve')(function* (options: {
+  readonly repoRoot: string
+  readonly plugin: string
+  readonly feature: string
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const files = yield* featureFiles(options.repoRoot)
+  for (const file of files) {
+    const text = yield* fs.readFileString(file)
+    const decoded = yield* Effect.result(decodeFile(text))
+    if (decoded._tag === 'Failure') continue
+    if (decoded.success.plugin !== options.plugin) continue
+    const relative = path.relative(options.repoRoot, file).split(path.sep).join('/')
+    const found = decoded.success.features.find(feature => feature.id === options.feature)
+    if (found === undefined)
+      return yield* new UsageError({
+        message: `no feature ${options.plugin}/${options.feature} in ${relative}`,
+        hint: `Its ids: ${decoded.success.features.map(feature => feature.id).join(', ')}.`,
+      })
+    if (found.reach === undefined)
+      return yield* new UsageError({
+        message: `${options.plugin}/${options.feature} has no reach in ${relative}`,
+        hint: `Add a "reach" to that feature ({"at": "/", "expect": "Board"}), or shoot it with --name --at --expect.`,
+      })
+    const screenshots = found.proof.flatMap(proof => (proof.kind === 'screenshot' ? [{ desktop: proof.desktop, phone: proof.phone }] : []))
+    return {
+      plugin: options.plugin,
+      feature: options.feature,
+      name: `${options.plugin}-${options.feature}`,
+      at: found.reach.at,
+      expect: found.reach.expect,
+      phoneTap: found.reach.phoneTap,
+      file: relative,
+      screenshots,
+    } satisfies ShotTarget
+  }
+  return yield* new UsageError({
+    message: `no features.json declares plugin ${options.plugin}`,
+    hint: 'A features.json sits next to the README its docs/catalog page names; run `node --run features:check` to list what it finds.',
+  })
+})
+
+/** A capture `--update` can write: one viewport's file, as `shoot` saved it. */
+export interface Capture {
+  readonly viewport: ViewportName
+  readonly file: string
+}
+
+/**
+ * What `shot --feature … --update` copies. A feature reaches one place, so one screenshot pair is the rule: a feature
+ * naming several pairs, or a run that captured half the pair, is refused rather than half-filled.
+ */
+export const proofWrites = Effect.fn('scratch feature proof writes')(function* (options: {
+  readonly target: ShotTarget
+  readonly captures: ReadonlyArray<Capture>
+}) {
+  const where = `${options.target.plugin}/${options.target.feature}`
+  const pair = options.target.screenshots[0]
+  if (pair === undefined)
+    return yield* new UsageError({
+      message: `${where} has no screenshot proof to update`,
+      hint: `Add a { "kind": "screenshot", "desktop": …, "phone": … } proof to ${options.target.file}, or keep the capture out of the proof paths.`,
+    })
+  if (options.target.screenshots.length > 1)
+    return yield* new UsageError({
+      message: `${where} names ${options.target.screenshots.length} screenshot pairs, but one reach captures one pair`,
+      hint: `Keep one screenshot pair per feature in ${options.target.file}, or shoot the other states by hand with --name --at --expect.`,
+    })
+  const captured = (viewport: ViewportName) => options.captures.find(capture => capture.viewport === viewport)?.file
+  const writes: Array<{ readonly from: string; readonly to: string }> = []
+  for (const [viewport, to] of [
+    ['desktop', pair.desktop],
+    ['phone', pair.phone],
+  ] as const) {
+    if (to === undefined) continue
+    const from = captured(viewport)
+    if (from === undefined)
+      return yield* new UsageError({
+        message: `--update needs the desktop and phone pair; ${viewport} was not captured`,
+        hint: 'Drop --viewport, so both halves are shot (the pair is the proof).',
+      })
+    writes.push({ from, to })
+  }
+  return writes
+})
+
+/** Writes the planned copies under the repository root, making their directories as it goes. */
+export const copyProofs = Effect.fn('scratch feature update')(function* (options: {
+  readonly repoRoot: string
+  readonly writes: ReadonlyArray<{ readonly from: string; readonly to: string }>
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  for (const write of options.writes) {
+    const destination = path.join(options.repoRoot, write.to)
+    yield* fs.makeDirectory(path.dirname(destination), { recursive: true })
+    yield* fs.copyFile(write.from, destination).pipe(
+      Effect.mapError(
+        error =>
+          new ScratchFailure({
+            message: `could not copy ${path.basename(write.from)} to ${write.to}: ${error.message}`,
+            hint: 'Check both paths: the capture is in the evidence dir, the proof path is in the repository.',
+          }),
+      ),
+    )
+  }
+  return options.writes.map(write => write.to)
+})
+
 const program = Effect.gen(function* () {
   const parsed = yield* parse(yield* (yield* Stdio.Stdio).args)
   const json = parsed.switches.has('--json')
@@ -230,8 +411,33 @@ const program = Effect.gen(function* () {
     }
     case 'shot': {
       const state = yield* Scratch.readState(yield* dirOf(parsed))
+      const wanted = parsed.flags.get('--feature')
+      if (wanted !== undefined) {
+        const split = splitFeature(wanted)
+        if (Option.isNone(split)) return yield* new UsageError({ message: `--feature ${wanted} is not <plugin>/<id>`, hint: usage })
+        const [plugin, feature] = split.value
+        const layout = yield* Scratch.layout
+        const target = yield* resolveFeature({ repoRoot: layout.root, plugin, feature })
+        const viewportsShot = yield* viewportsOf(parsed)
+        const files = yield* shoot({
+          state,
+          name: target.name,
+          at: target.at,
+          expect: target.expect,
+          viewports: viewportsShot,
+          phoneTap: target.phoneTap,
+        })
+        const captures = viewportsShot.flatMap((viewport, index): ReadonlyArray<Capture> => {
+          const file = files[index]
+          return file === undefined ? [] : [{ viewport, file }]
+        })
+        yield* Console.log(json ? JSON.stringify(files) : files.join('\n'))
+        if (!parsed.switches.has('--update')) return
+        const written = yield* copyProofs({ repoRoot: layout.root, writes: yield* proofWrites({ target, captures }) })
+        return yield* Console.log(json ? JSON.stringify({ updated: written }) : `→ updated ${written.join(', ')}`)
+      }
       const name = parsed.flags.get('--name')
-      if (name === undefined) return yield* new UsageError({ message: 'shot needs --name', hint: usage })
+      if (name === undefined) return yield* new UsageError({ message: 'shot needs --name or --feature <plugin>/<id>', hint: usage })
       const files = yield* shoot({
         state,
         name,
