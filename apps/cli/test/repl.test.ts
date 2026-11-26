@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, type Scope } from 'effect'
+import { Effect, FileSystem, Option, Path, type Scope } from 'effect'
 import { ReplInput } from '../src/commands/repl.ts'
-import { recordOutput, runCliIn, type Scratch, scratch } from './harness.ts'
+import { recordOutput, runCliIn, type Scratch, scratch, startCli } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -180,5 +180,45 @@ describe('mao repl on a fresh install', () => {
         assert.notInclude(result.output, 'AgentModelMissing')
       }),
     20_000,
+  )
+})
+
+describe('mao repl approvals from another terminal', () => {
+  live(
+    'an approval from another terminal resumes the parked run and this REPL prints its result',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.write('notes.txt', 'hello world\n')
+        const repl = yield* startCli({ home: dirs.home, project: dirs.project, args: ['repl'], env: yield* withScript(dirs, editScript), keepOpen: true })
+        yield* Effect.addFinalizer(() => repl.stop.pipe(Effect.asVoid))
+        const lineWithin = (needle: string, message: string) =>
+          Effect.gen(function* () {
+            for (let seen = 0; seen < 40; seen += 1) {
+              const line = yield* repl.nextLine.pipe(Effect.timeoutOption('30 seconds'))
+              if (Option.isNone(line)) continue
+              if (line.value.includes(needle)) return
+            }
+            return yield* Effect.fail(new Error(message))
+          })
+
+        yield* repl.send('Change hello to goodbye in notes.txt')
+        yield* lineWithin('Reading.', 'the parked turn rendered its first step')
+        const runs = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'list'] })
+        const runId = /^(\S+) +waitingApproval +agent\.turn/m.exec(runs.stdout)?.[1]
+        assert.isString(runId, runs.stdout)
+        const approved = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['runs', 'approve', runId ?? ''],
+          env: yield* withScript(dirs, [{ text: ['Finished elsewhere.'] }]),
+        })
+        assert.isTrue(approved.success, approved.output)
+
+        // The other process drove the resumed run to completion; this terminal says so and shows the answer.
+        yield* lineWithin('Finished elsewhere.', 'the REPL printed the result of the approval made elsewhere')
+        assert.include(yield* repl.stderr, 'approved from another shell')
+      }),
+    90_000,
   )
 })

@@ -4,11 +4,11 @@ import { checkpointsList, checkpointsRewind } from '@maocode/checkpoints/contrac
 import { inboxList } from '@maocode/inbox/contracts'
 import { modelsList } from '@maocode/models/contracts'
 import { usageReport } from '@maocode/observability/contracts'
-import { runsGet } from '@maocode/runs/contracts'
+import { runsGet, runsWatch, type RunState } from '@maocode/runs/contracts'
 import { messagesList, threadsCreate, threadsFork, threadsGet, threadsList } from '@maocode/threads/contracts'
 import { threadsHandoff } from '@maocode/handoff/contracts'
 import { shellRun } from '@maocode/tools-core/contracts'
-import { Cause, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schema, Stdio, Terminal } from 'effect'
+import { Cause, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schema, Stdio, Stream, Terminal } from 'effect'
 import { commandTable, replCommands } from './command-table.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { exposedManifest } from './exposed/manifest.ts'
@@ -30,6 +30,9 @@ import { rewindLines } from './rewind-lines.ts'
  * terminal handling nor the slash commands below know which. Nothing here imports `@maocode/runtime` or
  * `../runtime.ts` (a type-only import aside): a thin client would drag a project runtime into the terminal.
  */
+
+/** A follower stops at a settled run: anything the REPL would report as an outcome. */
+const terminalRunStates: ReadonlyArray<RunState> = ['completed', 'failed', 'cancelled']
 
 export interface ReplOptions {
   readonly agent: string | undefined
@@ -165,6 +168,11 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
         model: options.options.model,
         runId: null,
       })
+      /** Whether a turn is being driven here: a follower never reprints a result this terminal already renders. */
+      const turnActive = yield* Ref.make(false)
+      /** Runs this REPL answered itself: an approval from another shell is the only case the follower reports. */
+      const handledLocally = yield* Ref.make<ReadonlySet<string>>(new Set())
+      const followed = yield* Ref.make<ReadonlySet<string>>(new Set())
       const opened = (thread: { readonly id: string; readonly project: string | null }, runId: string | null = null) =>
         options.onThread?.({ threadId: thread.id, project: thread.project ?? options.project, runId }) ?? Effect.void
       // Nothing configured yet: every turn runs on the offline demo, and the banner says how to connect a real model.
@@ -323,12 +331,54 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           return result
         })
 
-      const report = (outcome: TurnOutcome) =>
+      /**
+       * A parked turn can be approved from another shell; the driver then lives there, so this terminal would print nothing.
+       * Follow the run's journal and, once it settles, print the thread's last agent reply and the state it ended in.
+       */
+      const followElsewhere = (runId: string, threadId: string) =>
+        Effect.gen(function* () {
+          const seen = yield* Ref.get(followed)
+          if (seen.has(runId)) return
+          yield* Ref.update(followed, current => new Set(current).add(runId))
+          let resumed = false
+          const settled = yield* calls.stream(runsWatch, { runId, fromNow: true }).pipe(
+            Stream.tap(entry =>
+              Effect.sync(() => {
+                if (entry.event._tag === 'Lifecycle' && entry.event.state === 'running') resumed = true
+              }),
+            ),
+            Stream.filter(entry => resumed && entry.event._tag === 'Lifecycle' && terminalRunStates.includes(entry.event.state)),
+            Stream.runHead,
+          )
+          if (Option.isNone(settled)) return
+          if ((yield* Ref.get(handledLocally)).has(runId)) return
+          if (yield* Ref.get(turnActive)) return
+          const state = Option.match(settled, {
+            onNone: () => 'completed',
+            onSome: entry => (entry.event._tag === 'Lifecycle' ? entry.event.state : 'completed'),
+          })
+          yield* out.status(`▶ run ${runId} was approved from another shell; it ${state === 'completed' ? 'completed' : state} there.`)
+          if (state === 'completed') {
+            const page = yield* calls.invoke(messagesList, { thread: threadId, order: 'desc', limit: 5 }).pipe(Effect.option)
+            if (Option.isSome(page)) {
+              const reply = page.value.messages
+                .filter(message => message.author.kind === 'agent')
+                .flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
+                .join(' ')
+                .trim()
+              if (reply.length > 0) yield* out.line(reply)
+            }
+          }
+        }).pipe(Effect.forkChild({ startImmediately: true }), Effect.ignore)
+
+      const report = (outcome: TurnOutcome, threadId: string) =>
         Effect.gen(function* () {
           const run = outcome.run
           yield* Ref.update(session, current => ({ ...current, runId: run.runId }))
-          if (run.state === 'waitingApproval' && run.pendingApproval !== null)
-            return yield* out.status(`⏸ approval needed: ${run.pendingApproval.reason}\n  /approve to run it, /reject [reason] to refuse (run ${run.runId})`)
+          if (run.state === 'waitingApproval' && run.pendingApproval !== null) {
+            yield* out.status(`⏸ approval needed: ${run.pendingApproval.reason}\n  /approve to run it, /reject [reason] to refuse (run ${run.runId})`)
+            return yield* followElsewhere(run.runId, threadId)
+          }
           if (run.state === 'failed') return yield* out.status(`✗ the turn failed: ${run.reason ?? 'no reason recorded'} (mao runs show ${run.runId})`)
           if (run.state === 'cancelled') return yield* out.status(`■ the turn was cancelled (run ${run.runId})`)
         })
@@ -336,6 +386,8 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
       /** Follows a turn and prints it; returns true when the user asked to leave during it. */
       const drive = (start: Parameters<typeof turns.run>[0]['start'], threadId: string) =>
         Effect.gen(function* () {
+          if (start._tag === 'answer') yield* Ref.update(handledLocally, current => new Set(current).add(start.runId))
+          yield* Ref.set(turnActive, true)
           const current = yield* Ref.get(session)
           const transcript = turns.transcript()
           const result = yield* foreground(
@@ -353,9 +405,9 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                   options.onThread?.({ threadId, project: current.project, runId }) ?? Effect.void,
                 ),
             }),
-          )
+          ).pipe(Effect.ensuring(Ref.set(turnActive, false)))
           if (result.exit !== undefined) {
-            if (result.exit._tag === 'Success') yield* report(result.exit.value)
+            if (result.exit._tag === 'Success') yield* report(result.exit.value, threadId)
             else {
               const failure = Cause.findErrorOption(result.exit.cause)
               if (Option.isSome(failure)) yield* out.status(`error: ${failure.value.message}\nhint: ${failure.value.hint}`)

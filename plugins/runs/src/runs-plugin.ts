@@ -734,10 +734,9 @@ const makeEngine = (options: {
       if (cursor.view().state === 'queued') yield* cursor.transition({ type: 'start' })
       const pin = request.rePin ? yield* Effect.acquireRelease(kernel.pin, held => held.release) : pinOf(row)
       const pinRef = { identity: pin.identity, plugins: pin.plugins }
-      if (cursor.view().state === 'running') {
-        if (pin.identity !== row.pin_identity) yield* journal.repin({ runId, epoch, pin })
-        yield* kernel.invoke(runsDrive, { runId, epoch }, { pin: pinRef })
-      }
+      // A parked run takes the new pin too: its approval is refused on drifted plugins, so rePin is how it moves.
+      if (pin.identity !== row.pin_identity) yield* journal.repin({ runId, epoch, pin })
+      if (cursor.view().state === 'running') yield* kernel.invoke(runsDrive, { runId, epoch }, { pin: pinRef })
       const settled = yield* load(runId)
       yield* afterSettled(settled, epoch, pinRef)
       const after = yield* load(runId)
@@ -886,6 +885,7 @@ const makeEngine = (options: {
   /** Approve and reject target the pending wait; the signal id names the wait, so a redelivery is recorded once. */
   const answer = (input: { readonly runId: string; readonly approval?: string; readonly kind: 'approve' | 'reject'; readonly reason?: string }) =>
     Effect.gen(function* () {
+      const kernel = yield* Kernel
       const row = yield* load(input.runId)
       const view = RunLifecycle.read(row.snapshot)
       const key = input.approval ?? view.pendingApproval?.key
@@ -899,6 +899,18 @@ const makeEngine = (options: {
           `run ${input.runId} is not waiting for approval ${key ?? '(none)'}; read the pending approval with runs.get`,
         )
       }
+      // An approval resumes the run on its pinned plugins. A terminal whose plugin files differ (another shell, another
+      // env) would record the signal and then fail mid-drive, leaving a live-looking run nobody drives: check first, so a
+      // refusal changes nothing and names where to approve it.
+      const pinned = yield* Effect.result(kernel.invoke(runsKinds, {}, { pin: pinOf(row) }))
+      if (pinned._tag === 'Failure' && pinned.failure._tag === 'PlanDrift')
+        return yield* new RunStateConflict({
+          runId: input.runId,
+          state: view.state,
+          message: `run ${input.runId} was started on different plugins in another process, so this one cannot resume it (expected ${pinned.failure.expected}, found ${pinned.failure.actual})`,
+          hint: 'Approve it in the terminal that started it (its /approve, or a shell with the same environment and plugin files), or cancel it there with `mao runs cancel <id>`; nothing was changed here.',
+        })
+      if (pinned._tag === 'Failure') return yield* pinned.failure
       const by = yield* caller
       const payload = input.reason === undefined ? { key, by } : { key, by, reason: input.reason }
       const recorded = yield* journal.recordSignal({

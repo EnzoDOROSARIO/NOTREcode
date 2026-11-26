@@ -277,25 +277,55 @@ describe.concurrent('durable runs across in-process restarts', () => {
       yield* restart({ db, use: session => session.kernel.invoke(runsStart, lines(file, 'deploy')) })
 
       const drift = yield* restart({ db, version: '2.0.0', use: session => Effect.flip(session.kernel.invoke(runsResume, { runId: 'run-1' })) })
-      if (drift._tag !== 'PlanDrift') return assert.fail(`expected PlanDrift, got ${drift._tag}`)
-      assert.deepStrictEqual([drift.added, drift.removed], [['fixture-lines@2.0.0'], ['fixture-lines@1.0.0']])
-
-      const approvedOnDrift = yield* restart({ db, version: '2.0.0', use: session => Effect.flip(session.kernel.invoke(runsApprove, { runId: 'run-1' })) })
-      assert.strictEqual(approvedOnDrift._tag, 'PlanDrift', 'the approval is recorded, the drive refuses')
-      assert.deepStrictEqual(yield* fileLines(file), [])
+      assert.strictEqual(drift._tag, 'PlanDrift')
 
       const repinned = yield* restart({
         db,
         version: '2.0.0',
         use: session =>
           Effect.gen(function* () {
-            const run = yield* session.kernel.invoke(runsResume, { runId: 'run-1', rePin: true })
+            yield* session.kernel.invoke(runsResume, { runId: 'run-1', rePin: true })
+            const signalled = yield* session.kernel.invoke(runsApprove, { runId: 'run-1' })
             const detail = yield* session.kernel.invoke(runsGet, { runId: 'run-1' })
-            return { run, plugins: detail.pin.plugins }
+            return { run: signalled.run, plugins: detail.pin.plugins }
           }),
       })
       assert.strictEqual(repinned.run.state, 'completed')
       assert.include(repinned.plugins, 'fixture-lines@2.0.0')
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a run pinned to plugin versions refuses to resume or approve on others, and the owning generation still answers it', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* restart({ db, use: session => session.kernel.invoke(runsStart, lines(file, 'deploy')) })
+
+      const drift = yield* restart({ db, version: '2.0.0', use: session => Effect.flip(session.kernel.invoke(runsResume, { runId: 'run-1' })) })
+      if (drift._tag !== 'PlanDrift') return assert.fail(`expected PlanDrift, got ${drift._tag}`)
+      assert.deepStrictEqual([drift.added, drift.removed], [['fixture-lines@2.0.0'], ['fixture-lines@1.0.0']])
+
+      const approvedOnDrift = yield* restart({ db, version: '2.0.0', use: session => Effect.flip(session.kernel.invoke(runsApprove, { runId: 'run-1' })) })
+      if (approvedOnDrift._tag !== 'RunStateConflict') return assert.fail(`expected RunStateConflict, got ${approvedOnDrift._tag}`)
+      assert.include(approvedOnDrift.message, 'different plugins in another process', 'the refusal says why it cannot drive the run')
+      assert.include(approvedOnDrift.hint, 'terminal that started it', 'the hint names where to approve it')
+      const waiting = yield* restart({ db, version: '2.0.0', use: session => session.kernel.invoke(runsGet, { runId: 'run-1' }) })
+      assert.strictEqual(waiting.state, 'waitingApproval', 'the refused approval changed nothing')
+      assert.deepStrictEqual(yield* fileLines(file), [])
+
+      // The generation the run pinned is still the one that may answer it: the refusal left the decision open.
+      const owned = yield* restart({
+        db,
+        version: '1.0.0',
+        use: session =>
+          Effect.gen(function* () {
+            const signalled = yield* session.kernel.invoke(runsApprove, { runId: 'run-1' })
+            const detail = yield* session.kernel.invoke(runsGet, { runId: 'run-1' })
+            return { run: signalled.run, plugins: detail.pin.plugins }
+          }),
+      })
+      assert.strictEqual(owned.run.state, 'completed', 'the owning generation approves and completes it')
+      assert.include(owned.plugins, 'fixture-lines@1.0.0')
+      assert.isAbove((yield* fileLines(file)).length, 0, 'the approved run performed its side effect')
     }).pipe(Effect.provide(platform)),
   )
 

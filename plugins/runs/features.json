@@ -334,7 +334,7 @@
     {
       "id": "pinned-plan",
       "title": "A run keeps the plugins it started with",
-      "summary": "A run pins the plan it started on: a parked run approval drives it on the generation it pinned even after a hot reload, a run pinned to other plugin versions refuses to resume with PlanDrift until rePin: true, a superseded driver cannot commit, and a snapshot from an older machine version still applies.",
+      "summary": "A run pins the plan it started on: a parked run approval drives it on the generation it pinned even after a hot reload, a run pinned to other plugin versions refuses to resume with PlanDrift until rePin: true, an approval from other plugin versions is refused before it records anything, a superseded driver cannot commit, and a snapshot from an older machine version still applies.",
       "surfaces": ["agent", "server"],
       "operations": ["runs.resume", "runs.drive", "runs.body"],
       "proof": [
@@ -342,6 +342,11 @@
           "kind": "unit",
           "file": "plugins/runs/test/runs.test.ts",
           "test": "a run pinned to plugin versions refuses to resume on others (PlanDrift) until rePin is explicit"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/runs.test.ts",
+          "test": "a run pinned to plugin versions refuses to resume or approve on others, and the owning generation still answers it"
         },
         {
           "kind": "unit",
