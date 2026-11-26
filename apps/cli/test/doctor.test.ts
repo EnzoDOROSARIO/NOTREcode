@@ -97,6 +97,42 @@ describe('mao doctor', () => {
   )
 
   live(
+    'the model check follows agent-loop.defaultAgent: a served runtime agent answers, an unloaded one is a fail with the fix',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const configWith = (runtimes: boolean) =>
+          JSON.stringify({
+            plugins: { builtin: { 'agent-loop': { config: { defaultAgent: 'codex' } }, 'agent-runtimes': { enabled: runtimes } } },
+          })
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), configWith(false))
+        const missing = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['doctor', '--json'] })
+        assert.isTrue(missing.success, missing.output)
+        const model = reportOf(missing.stdout).findings.find(finding => finding.check === 'model')
+        assert.strictEqual(model?.status, 'fail', 'a default agent nothing serves cannot answer a turn')
+        assert.include(model?.summary ?? '', 'codex')
+        assert.include(model?.hint ?? '', 'mao plugins enable agent-runtimes')
+
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), configWith(true))
+        const served = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['doctor', '--json'] })
+        assert.isTrue(served.success, served.output)
+        assert.deepStrictEqual(
+          reportOf(served.stdout).findings.find(finding => finding.check === 'model'),
+          {
+            check: 'model',
+            status: 'ok',
+            summary: 'agent codex answers turns',
+            hint: null,
+          },
+        )
+      }),
+    // Two full CLI profiles in this process (SQLite, every capability): over 2 s at load 30.
+    60_000,
+  )
+
+  live(
     'with --remote-url it asks the running serve for every check instead of inspecting the client home',
     () =>
       Effect.gen(function* () {

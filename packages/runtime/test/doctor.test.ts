@@ -70,6 +70,43 @@ const brokenPluginListPlugin = definePlugin({
 /** The built-in checks a plugin may only append to; `secrets` is what the secret-stores plugin appends. */
 const builtinChecks = ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'model', 'health', 'disk', 'secrets'] as const
 
+/** `config.get` for `agent-loop.defaultAgent`, as the config plugin answers it, in a profile that leaves that plugin off. */
+const configGetFixture = defineOperation({
+  id: 'config.get',
+  kind: 'query',
+  description: 'A fixture settings store serving the default agent. Read-only.',
+  input: Schema.Struct({ key: Schema.String }),
+  output: Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) }),
+})
+
+/** `agents.get` for the agent a runtime would serve, or a failure when no plugin serves it. */
+const agentsGetFixture = defineOperation({
+  id: 'agents.get',
+  kind: 'query',
+  description: 'A fixture agent registry. Read-only.',
+  input: Schema.Struct({ id: Schema.String }),
+  output: Schema.Struct({ id: Schema.String }),
+  error: FixtureAccountsFailure,
+})
+
+/** `agent-loop.defaultAgent: <id>`, with an agent registry that answers it only when `served`. */
+const selectedAgentPlugin = (options: { readonly agent: string; readonly served: boolean }) =>
+  definePlugin({
+    id: 'fixture-selected-agent',
+    version: '1.0.0',
+    operations: [configGetFixture, agentsGetFixture],
+    setup: Effect.succeed([
+      contribute(configGetFixture).impl({ name: 'fixture', run: () => Effect.succeed({ settings: [{ value: options.agent }] }) }),
+      contribute(agentsGetFixture).impl({
+        name: 'fixture',
+        run: input =>
+          options.served && input.id === options.agent
+            ? Effect.succeed({ id: input.id })
+            : Effect.fail(new FixtureAccountsFailure({ message: `no plugin serves agent ${input.id}`, hint: 'Load its runtime.' })),
+      }),
+    ]),
+  })
+
 /** One process lifetime on `home`, as an entry point runs it: `use` runs inside the runtime layer, closed when it ends. */
 const session = <A, E>(options: {
   readonly home: string
@@ -246,6 +283,77 @@ describe('installation.doctor', () => {
             assert.include(disk?.summary ?? '', 'MB')
             assert.include(disk?.hint ?? '', 'mao runs prune')
             assert.strictEqual(report.worst, 'warn')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+
+  it.live(
+    'a saved config the next boot would reject is a fail finding naming the file and what it holds',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            // The running process keeps what it booted with; a hand-edited file is what the next boot reads.
+            yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ server: { port: 'nope' } }))
+            const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
+            const config = report.findings.find(finding => finding.check === 'config')
+            assert.strictEqual(config?.status, 'fail', 'a config the next boot rejects is never "every saved setting applies"')
+            assert.include(config?.summary ?? '', 'config.json')
+            assert.include(config?.summary ?? '', 'port')
+            assert.include(config?.hint ?? '', 'next restart')
+            assert.strictEqual(report.worst, 'fail')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+
+  it.live(
+    'the model check fails when agent-loop.defaultAgent names an agent no loaded plugin serves',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off', plugins: [selectedAgentPlugin({ agent: 'codex', served: false })] },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
+            const model = report.findings.find(finding => finding.check === 'model')
+            assert.strictEqual(model?.status, 'fail', 'a default agent nothing serves cannot answer a turn')
+            assert.include(model?.summary ?? '', 'codex')
+            assert.include(model?.hint ?? '', 'mao plugins enable agent-runtimes')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+
+  it.live(
+    'the model check reports the default agent a plugin serves, before the model recommendation',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off', plugins: [selectedAgentPlugin({ agent: 'codex', served: true })] },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
+            const model = report.findings.find(finding => finding.check === 'model')
+            assert.strictEqual(model?.status, 'ok')
+            assert.strictEqual(model?.summary, 'agent codex answers turns')
           }),
         })
       }).pipe(Effect.provide(platform)),

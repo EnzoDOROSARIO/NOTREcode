@@ -4,7 +4,7 @@ import { healthList } from '@maocode/observability'
 import { pluginsHistory } from '@maocode/plugin-host/contracts'
 import { Cause, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { RuntimeConfig, RuntimeProfile } from './config.ts'
+import { InvalidConfig, loadConfig, RuntimeConfig, RuntimeProfile } from './config.ts'
 import { type DoctorFinding, installationDoctor } from './doctor-contracts.ts'
 import { PluginControl } from './plugin-control.ts'
 import { runtimeInfo } from './runtime-plugin.ts'
@@ -54,6 +54,9 @@ const AccountsView = Schema.Array(
   }),
 )
 
+/** What `config.get` answers for a setting: the first value, by scope precedence. */
+const SelectedAgent = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Unknown })) })
+
 /** `models.recommend` as much as this check needs: whether any route can answer a turn, and which one. */
 const ModelView = Schema.Struct({
   recommended: Schema.String,
@@ -61,6 +64,7 @@ const ModelView = Schema.Struct({
   /** Absent from an older models plugin: a non-fallback recommendation answers either way. */
   usable: Schema.optionalKey(Schema.Boolean),
 })
+type ModelView = typeof ModelView.Type
 
 /** What `plugins.list` reports of each plugin's unmet requirements, decoded locally so the check needs no manager dependency. */
 const RequirementsView = Schema.Array(
@@ -140,6 +144,16 @@ export const doctorPlugin = definePlugin({
 
     const configCheck = Effect.fn('doctor config')(function* () {
       const runtime = yield* runtimeOf
+      // A hand-edited file is not applied to the running process: the settings it booted with stay, so the next boot is
+      // the first to see the edit. Load the saved documents the way a boot does and report what would fail there.
+      const saved = yield* Effect.result(loadConfig({ project: config.project, includeProject: runtime.trust?.status === 'trusted' }))
+      if (saved._tag === 'Failure') {
+        const error = saved.failure
+        const hint = Schema.is(InvalidConfig)(error)
+          ? `${error.hint} This process keeps the settings it booted with: fix the file before the next restart, then run \`mao doctor\` again.`
+          : 'Check that the home and project config files are readable, then run `mao doctor` again.'
+        return fail('config', `the saved config would not boot: ${failureText(error)}`, hint)
+      }
       const keys = runtime.pendingRestart.map(each => each.key)
       if (keys.length === 0) return ok('config', `every saved setting applies (${config.home} config decoded)`)
       return warn('config', `${keys.length} saved setting(s) wait for a restart: ${keys.join(', ')}`, `Restart \`mao serve\` so ${keys.join(', ')} apply.`)
@@ -249,11 +263,43 @@ export const doctorPlugin = definePlugin({
 
     const modelCheck = Effect.fn('doctor model')(function* () {
       const kernel = yield* Kernel
+      // The agent a turn runs without one: `agent-loop.defaultAgent` names it, and an agent another plugin serves (a
+      // runtime CLI) answers only when that plugin is loaded. Checked first: `models.recommend` says nothing about it.
+      type Read<T> = { readonly _tag: 'read'; readonly value: T } | { readonly _tag: 'off' } | { readonly _tag: 'failed'; readonly detail: string }
+      const selected: Read<string> = yield* kernel.invokeEncoded('config.get', { key: 'agent-loop.defaultAgent' }).pipe(
+        Effect.flatMap(encoded => Schema.decodeUnknownEffect(SelectedAgent)(encoded)),
+        Effect.map(view => ({
+          _tag: 'read' as const,
+          value: typeof view.settings[0]?.value === 'string' ? view.settings[0].value : 'default',
+        })),
+        // No config plugin: the native loop is the default, and `models.recommend` below decides.
+        Effect.catchTag('ResolutionError', () => Effect.succeed({ _tag: 'off' as const })),
+        Effect.catch(error => Effect.succeed({ _tag: 'failed' as const, detail: failureText(error) })),
+      )
+      if (selected._tag === 'failed')
+        return fail(
+          'model',
+          `the default agent could not be read: ${selected.detail}`,
+          'Run `mao config get agent-loop.defaultAgent`; if that fails too, fix the config file, then run `mao doctor` again.',
+        )
+      if (selected._tag === 'read' && selected.value !== 'default') {
+        const served: Read<boolean> = yield* kernel.invokeEncoded('agents.get', { id: selected.value }).pipe(
+          Effect.map(() => ({ _tag: 'read' as const, value: true })),
+          Effect.catchTag('ResolutionError', () => Effect.succeed({ _tag: 'off' as const })),
+          Effect.catch(error => Effect.succeed({ _tag: 'failed' as const, detail: failureText(error) })),
+        )
+        if (served._tag === 'read') return ok('model', `agent ${selected.value} answers turns`)
+        return fail(
+          'model',
+          `agent-loop.defaultAgent is ${selected.value}, but no loaded plugin serves that agent`,
+          `Run \`mao plugins enable agent-runtimes\` (it serves claude-code and codex), or \`mao config set agent-loop.defaultAgent default\` for the built-in loop.`,
+        )
+      }
       // Only a missing operation means the plugin is off. A recommendation that cannot be read is a real failure: calling
       // it "off" would hide every model problem behind a skipped check.
-      const picked = yield* kernel.invokeEncoded('models.recommend', {}).pipe(
+      const picked: Read<ModelView> = yield* kernel.invokeEncoded('models.recommend', {}).pipe(
         Effect.flatMap(encoded => Schema.decodeUnknownEffect(ModelView)(encoded)),
-        Effect.map(view => ({ _tag: 'read' as const, view })),
+        Effect.map(view => ({ _tag: 'read' as const, value: view })),
         Effect.catchTag('ResolutionError', () => Effect.succeed({ _tag: 'off' as const })),
         Effect.catch(error => Effect.succeed({ _tag: 'failed' as const, detail: failureText(error) })),
       )
@@ -264,9 +310,9 @@ export const doctorPlugin = definePlugin({
           `models.recommend could not be read: ${picked.detail}`,
           'Run `mao models list`; if that fails too, fix the models plugin config in config.json, then run `mao doctor` again.',
         )
-      const usable = picked.view.usable ?? !picked.view.fallback
+      const usable = picked.value.usable ?? !picked.value.fallback
       if (!usable) return warn('model', 'nothing answers but the offline demo', 'mao setup (adopt a login) or mao accounts adopt')
-      return ok('model', picked.view.fallback ? 'a signed-in subscription agent answers turns' : `${picked.view.recommended} answers turns`)
+      return ok('model', picked.value.fallback ? 'a signed-in subscription agent answers turns' : `${picked.value.recommended} answers turns`)
     })
 
     const healthCheck = Effect.fn('doctor health')(function* () {
