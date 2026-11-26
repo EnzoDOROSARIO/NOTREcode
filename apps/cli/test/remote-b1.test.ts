@@ -104,7 +104,7 @@ describe('B1 config and usage commands print the same with --remote-url', () => 
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* writeHomeConfig(dirs)
-        const parity = yield* remoteParity(dirs, { expose: ['@default', '@admin'] })
+        const parity = yield* remoteParity(dirs, { expose: ['@default', '@admin', '@ui'] })
         // The identity command's did:key is this home's own: both calls read that one home.
         for (const each of [...parityCases, { name: 'b1-federation-id', args: ['federation', 'id'] }]) yield* parity.check(each.name, each.args)
         assert.deepStrictEqual(parity.mismatches, [])

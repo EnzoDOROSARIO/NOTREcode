@@ -236,6 +236,8 @@ export const adminOperations: ReadonlyArray<string> = [
   // provider's command. An interactive login stays local (`accounts.login` refuses it to a transport caller).
   'accounts.add',
   'accounts.login',
+  // Reconciling the accounts an active profile declares creates or adopts accounts: an owner write like add.
+  'accounts.declare',
   'plugins.allowNetwork',
   'trust.grant',
   'config.set',

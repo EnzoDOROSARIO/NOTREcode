@@ -161,7 +161,7 @@
         {
           "kind": "unit",
           "file": "plugins/relay/test/hub.test.ts",
-          "test": "closes a peer past the rate limit or the frame size, and refuses a full room"
+          "test": "paces a peer past the rate limit instead of closing it, and closes a frame over the size cap"
         },
         {
           "kind": "system",

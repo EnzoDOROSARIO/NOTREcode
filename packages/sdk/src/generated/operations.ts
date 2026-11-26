@@ -38,7 +38,7 @@ export type Layout = { readonly root: Leaf | Branch | null; readonly groups: { r
 export type Document2 = { readonly version: 2; readonly layout: Layout; readonly states: { readonly [key: string]: unknown } }
 export type PresetsItem = { readonly name: string; readonly panels: number; readonly updatedAt: number }
 export type DocklayoutPresetsRemoveInput = { readonly name: string; readonly confirm: true }
-export type Draft = { readonly id: string; readonly title: string; readonly thread: string | null; readonly message: string | null; readonly createdBy: string; readonly createdAt: number; readonly updatedAt: number; readonly characters: number; readonly seq: number; readonly compactedThrough: number }
+export type Draft = { readonly id: string; readonly title: string; readonly thread: string | null; readonly message: string | null; readonly owner: string | null; readonly project: string | null; readonly createdBy: string; readonly createdAt: number; readonly updatedAt: number; readonly characters: number; readonly seq: number; readonly compactedThrough: number }
 export type DraftsCreateOutput = { readonly draft: Draft; readonly text: string; readonly state: string; readonly seq: number }
 export type Scope2 = { readonly operations: ReadonlyArray<string>; readonly paths?: ReadonlyArray<string>; readonly commands?: ReadonlyArray<string>; readonly maxCalls?: number; readonly budget?: string }
 export type UsesItem = { readonly operationId: string; readonly runId: string; readonly at: number | "Infinity" | "-Infinity" | "NaN" }
@@ -235,7 +235,7 @@ export interface ExposedOperations {
   readonly "docklayout.presets.save": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly document: Document2 }; readonly output: PresetsItem }
   readonly "docklayout.reset": { readonly kind: "mutation"; readonly input: { readonly device: string; readonly confirm: true }; readonly output: { readonly removed: boolean } }
   readonly "docklayout.set": { readonly kind: "mutation"; readonly input: { readonly device: string; readonly document: Document2 }; readonly output: { readonly updatedAt: number } }
-  readonly "drafts.create": { readonly kind: "mutation"; readonly input: { readonly title?: string; readonly text?: string; readonly thread?: string; readonly message?: string }; readonly output: DraftsCreateOutput }
+  readonly "drafts.create": { readonly kind: "mutation"; readonly input: { readonly title?: string; readonly text?: string; readonly thread?: string; readonly message?: string; readonly owner?: string; readonly project?: string }; readonly output: DraftsCreateOutput }
   readonly "drafts.cursor": { readonly kind: "mutation"; readonly input: { readonly draftId: string; readonly session: string; readonly anchor: string | null; readonly head: string | null }; readonly output: null }
   readonly "drafts.get": { readonly kind: "query"; readonly input: { readonly draftId: string }; readonly output: DraftsCreateOutput }
   readonly "drafts.list": { readonly kind: "query"; readonly input: { readonly search?: string; readonly thread?: string; readonly limit?: number }; readonly output: { readonly drafts: ReadonlyArray<Draft> } }

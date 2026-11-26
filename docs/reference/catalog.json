@@ -9293,6 +9293,56 @@
           }
         },
         {
+          "key": "relay.linkBurst",
+          "path": [
+            "plugins",
+            "builtin",
+            "relay",
+            "config",
+            "linkBurst"
+          ],
+          "description": "relay linkBurst.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 10000
+          }
+        },
+        {
+          "key": "relay.linkRecordsPerSecond",
+          "path": [
+            "plugins",
+            "builtin",
+            "relay",
+            "config",
+            "linkRecordsPerSecond"
+          ],
+          "description": "relay linkRecordsPerSecond.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 10000
+          }
+        },
+        {
           "key": "relay.pairingTtlSeconds",
           "path": [
             "plugins",
@@ -9315,6 +9365,56 @@
             "integer": true,
             "minimum": 30,
             "maximum": 86400
+          }
+        },
+        {
+          "key": "relay.portalBurst",
+          "path": [
+            "plugins",
+            "builtin",
+            "relay",
+            "config",
+            "portalBurst"
+          ],
+          "description": "relay portalBurst.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 10000
+          }
+        },
+        {
+          "key": "relay.portalRecordsPerSecond",
+          "path": [
+            "plugins",
+            "builtin",
+            "relay",
+            "config",
+            "portalRecordsPerSecond"
+          ],
+          "description": "relay portalRecordsPerSecond.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 10000
           }
         },
         {
