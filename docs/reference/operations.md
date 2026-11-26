@@ -644,7 +644,7 @@ Metadata of one artifact and a short-lived read handle. The bytes are included o
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `id` | `--id` | string | yes |  |
+| `id` | `--id` | string | yes | The full artifact id, or any unique prefix of at least 8 characters that `mao artifacts list` prints. |
 | `include` | `--include` | none \| text \| base64 |  |  |
 | `maxChars` | `--max-chars` | integer |  | (1–10000000) |
 
@@ -718,7 +718,7 @@ Delete one artifact and its bytes; messages that point at it then show it as mis
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `id` | `--id` | string | yes |  |
+| `id` | `--id` | string | yes | The full artifact id, or any unique prefix of at least 8 characters that `mao artifacts list` prints. |
 | `confirm` | `--yes` | boolean | yes | Set by --yes. |
 
 Schemas: [input](schemas/artifacts.remove.input.json) · [output](schemas/artifacts.remove.output.json)
@@ -1240,7 +1240,7 @@ One check receipt in full, by `runId`, or the receipt a `checks.run` tool call o
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `runId` | `--run-id` | string |  |  |
+| `runId` | `--run-id` | string |  | The full receipt id, or any unique prefix of at least 8 characters that `mao checks runs` prints. |
 | `threadId` | `--thread-id` | string |  | Thread whose workspace the checks run in; defaults to the calling thread. |
 | `callId` | `--call-id` | string |  |  |
 
@@ -2427,7 +2427,7 @@ Reports that the goal cannot progress, with the concrete blocking `reason`. A pe
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `id` | `--id` | string |  |  |
+| `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao goals list` prints. |
 | `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
 | `reason` | `--reason` | string | yes | The concrete condition that blocks progress. |
 
@@ -2441,7 +2441,7 @@ Marks the goal complete. Call it only when every requirement of the objective is
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `id` | `--id` | string |  |  |
+| `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao goals list` prints. |
 | `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
 | `evidence` | `--evidence` | string | yes | Concrete evidence that every requirement is met and verified. |
 
@@ -2469,7 +2469,7 @@ Creates a long-running goal on a thread: whenever a turn of the thread ends with
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `id` | `--id` | string |  |  |
+| `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao goals list` prints. |
 | `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
 | `objective` | `--objective` | string | yes | The concrete completion objective. |
 | `maxRounds` | `--max-rounds` | integer |  | (1–256) |
@@ -2486,7 +2486,7 @@ Adds 1–32 rounds to a goal (never past 256), never changing its objective. An 
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `id` | `--id` | string |  |  |
+| `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao goals list` prints. |
 | `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
 | `rounds` | `--rounds` | integer | yes | (1–32) |
 | `justification` | `--justification` | string | yes | Progress so far, remaining work, and why more rounds are justified. |
@@ -2501,7 +2501,7 @@ The current goal of a thread (or one goal by id) with its phase, rounds, why it 
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `id` | `--id` | string |  |  |
+| `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao goals list` prints. |
 | `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
 
 Schemas: [input](schemas/goals.get.input.json) · [output](schemas/goals.get.output.json)
@@ -2528,7 +2528,7 @@ Pauses an active goal: no more rounds until goals.resume; its rounds and budget 
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `id` | `--id` | string |  |  |
+| `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao goals list` prints. |
 | `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
 | `reason` | `--reason` | string |  |  |
 
@@ -2556,7 +2556,7 @@ Resumes a paused or blocked goal (a stall, a budget refusal, an interrupted turn
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `id` | `--id` | string |  |  |
+| `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao goals list` prints. |
 | `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
 
 Schemas: [input](schemas/goals.resume.input.json) · [output](schemas/goals.resume.output.json)
@@ -2569,7 +2569,7 @@ Edits an open goal’s objective or round limit. Only a person may edit; an agen
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `id` | `--id` | string |  |  |
+| `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao goals list` prints. |
 | `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
 | `objective` | `--objective` | string |  |  |
 | `maxRounds` | `--max-rounds` | integer |  | (1–256) |
@@ -4834,7 +4834,7 @@ Answer a pending question: `selected` option labels and/or a `custom` text; neit
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `id` | `--id` | string | yes |  |
+| `id` | `--id` | string | yes | The full question id, or any unique prefix of at least 8 characters that `mao questions list` prints. |
 | `selected` | `--selected` | string[] |  | Repeat the flag for each value. |
 | `custom` | `--custom` | string |  |  |
 
@@ -4866,7 +4866,7 @@ One question with its choices, preview and answer: by `id`, or the question a `q
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `id` | `--id` | string |  |  |
+| `id` | `--id` | string |  | The full question id, or any unique prefix of at least 8 characters that `mao questions list` prints. |
 | `threadId` | `--thread-id` | string |  |  |
 | `callId` | `--call-id` | string |  |  |
 
