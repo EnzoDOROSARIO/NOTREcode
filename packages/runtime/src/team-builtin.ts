@@ -1,0 +1,47 @@
+import { definePlugin } from '@maocode/kernel'
+import { TeamOptions } from '@maocode/team/settings'
+import { Effect, Layer } from 'effect'
+import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { RuntimeConfig } from './config.ts'
+
+/**
+ * Team space (`team.*`): a signed roster of installations working on the same repository, the commit trailer that links
+ * a landed commit back to its thread, and resolving a commit or a link to that thread. Off by default: being seen by
+ * teammates, and putting the owner key into a git history that may be pushed, is opt-in.
+ *
+ * The team plugin signs with the installation key federation already stores, so the built-in builds the same
+ * `layerFederatedInstallation` the federation entry does (same sqlite row, same did) and hands its services to the
+ * plugin's setup. Loading it therefore costs nothing until the entry is enabled.
+ */
+export const teamBuiltin = (): BuiltinPlugin =>
+  builtin({
+    id: 'team',
+    description:
+      'Team space: a signed roster of installations on the same repository, commit trailers back to a thread, and resolving a commit or link to its thread.',
+    enabledByDefault: false,
+    config: TeamOptions,
+    // A thread may switch its own commit trailer off: Settings writes it, config.resolve reads it.
+    threadSettings: ['commitTrailers'],
+    manifest: {
+      name: 'Team',
+      requires: { plugins: ['threads'] },
+      capabilities: { operations: ['team.*'] },
+    },
+    // Imported only when the entry is enabled, so a boot that leaves it off never evaluates the plugin.
+    load: async () => {
+      const [{ teamPlugin }, node] = await Promise.all([import('@maocode/team'), import('@maocode/federation/node')])
+      return [
+        definePlugin({
+          id: teamPlugin.id,
+          version: teamPlugin.version,
+          operations: teamPlugin.operations ?? [],
+          setup: Effect.gen(function* () {
+            const config = yield* RuntimeConfig
+            const url = config.federation.publicUrl ?? `http://${config.server.host}:${config.server.port}`
+            const services = yield* Layer.build(node.layerFederatedInstallation({ url }))
+            return yield* Effect.provideContext(teamPlugin.setup, services)
+          }),
+        }),
+      ]
+    },
+  })

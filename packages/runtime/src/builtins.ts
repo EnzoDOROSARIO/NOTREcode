@@ -42,6 +42,7 @@ import { poolsBuiltin } from './pools-builtin.ts'
 import { discoveryBuiltin } from './discovery-builtin.ts'
 import { membersBuiltin } from './members-builtin.ts'
 import { shareLinksBuiltin } from './share-links-builtin.ts'
+import { teamBuiltin } from './team-builtin.ts'
 import { ParticipantsOptions } from '@maocode/participants/settings'
 import { PresenceOptions } from '@maocode/presence/settings'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
@@ -458,6 +459,10 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   artifactsBuiltin(),
   // Off by default: publishing a thread through /share/<token> is an opt-in; the route itself is always mounted.
   shareLinksBuiltin(),
+  // Off by default: a roster makes this installation visible to teammates, and a commit trailer writes its owner key
+  // into a git history that may be pushed. Its `team.commitTrailers` setting is switchable per installation, project and
+  // thread, and shows in `mao config` / Settings exactly like any built-in's config field.
+  teamBuiltin(),
   backupBuiltin(),
   doctorBuiltin(),
   secretsBuiltin(),

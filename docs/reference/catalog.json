@@ -11583,6 +11583,167 @@
       ]
     },
     {
+      "id": "team",
+      "description": "Team space: a signed roster of installations on the same repository, commit trailers back to a thread, and resolving a commit or link to its thread.",
+      "version": "0.1.0",
+      "enabledByDefault": false,
+      "permissions": [],
+      "operations": [
+        {
+          "id": "team.create",
+          "kind": "mutation",
+          "description": "Creates a team for the repository at `project`: reads its git/jj remote, normalises it into the shared repo key and signs the first roster with this installation’s Ed25519 key. This installation owns the roster. A project without a remote cannot join a team. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao team create"
+          ]
+        },
+        {
+          "id": "team.demote",
+          "kind": "mutation",
+          "description": "Makes one admin of a team this installation owns a plain member, bumps the roster version and re-signs it. The last admin cannot be demoted: a team always has one. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao team demote"
+          ]
+        },
+        {
+          "id": "team.invite",
+          "kind": "mutation",
+          "description": "Mints a single-use invite code for a team the caller’s installation owns. The code is shown once, stored hashed, and expires (7 days by default). Whoever joins with it becomes a member; a code that was used or expired joins nothing. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao team invite"
+          ]
+        },
+        {
+          "id": "team.join",
+          "kind": "mutation",
+          "description": "Joins the team owned by the installation at `url` with an invite code: the request is signed by this installation, the owner adds the member and answers with the signed roster, which this installation verifies and stores. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao team join"
+          ]
+        },
+        {
+          "id": "team.leave",
+          "kind": "mutation",
+          "description": "Leaves a team on this installation: forgets the joined team and its roster. Only the installation that created a team may end it, and only once it is the only member left. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao team leave"
+          ]
+        },
+        {
+          "id": "team.list",
+          "kind": "query",
+          "description": "The teams this installation created or joined, each with its signed roster and whether that signature verifies here.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao team list"
+          ]
+        },
+        {
+          "id": "team.peer.join",
+          "kind": "mutation",
+          "description": "Answers a peer joining a team this installation owns: checks the invite code (valid, unexpired, single use), adds the member, bumps the roster version and answers with the signed roster. Internal: people join with team.join, which calls this.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": []
+        },
+        {
+          "id": "team.peer.roster",
+          "kind": "query",
+          "description": "Answers a member installation with the signed roster of its team. Internal: peers call it through the signed federation channel; a caller that is not in the roster gets `forbidden`.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": []
+        },
+        {
+          "id": "team.promote",
+          "kind": "mutation",
+          "description": "Makes one member of a team this installation owns an admin, bumps the roster version and re-signs it. Only the installation that created the team changes roles. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao team promote"
+          ]
+        },
+        {
+          "id": "team.remove",
+          "kind": "mutation",
+          "description": "Removes one member from a team this installation owns, bumps the roster version and re-signs it. Destructive: takes `confirm: true`. The owner cannot remove itself, and the last admin cannot be removed. Runs only when the user asked.",
+          "destructive": true,
+          "readOnly": false,
+          "commands": [
+            "mao team remove"
+          ]
+        },
+        {
+          "id": "team.resolve",
+          "kind": "query",
+          "description": "Resolves a commit (`mao thread-of <commit>`) or a maocode thread link (pass the link instead of a commit) to the thread it names: reads the commit description with `jj log -r <ref> -T description`, falling back to `git log -1 --format=%B`, parses the `Maocode-Thread` trailer the team plugin stamps, and answers whether this installation holds the thread, a peer does, or nothing matches, with the next step. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao thread-of"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "team.commitTrailers",
+          "path": [
+            "plugins",
+            "builtin",
+            "team",
+            "config",
+            "commitTrailers"
+          ],
+          "description": "Stamp `Maocode-Thread: mao://<installation key>/thread/<id>` on the commit a workspace snapshot or integrate writes, so a landed commit links back to its thread. Set false — or run with MAOCODE_NO_TRAILERS=1 — to leave commits untagged.",
+          "scopes": [
+            "installation",
+            "project",
+            "thread"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": true,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "team.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "team",
+            "enabled"
+          ],
+          "description": "Load the team plugin. Team space: a signed roster of installations on the same repository, commit trailers back to a thread, and resolving a commit or link to its thread.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": false,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        }
+      ]
+    },
+    {
       "id": "threads",
       "description": "Threads, messages and presence.",
       "version": "0.3.0",

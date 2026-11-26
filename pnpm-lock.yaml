@@ -1311,6 +1311,9 @@ importers:
       '@maocode/task-collab':
         specifier: workspace:*
         version: link:../../plugins/task-collab
+      '@maocode/team':
+        specifier: workspace:*
+        version: link:../../plugins/team
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../plugins/threads
@@ -3889,12 +3892,18 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/config':
+        specifier: workspace:*
+        version: link:../../config
       '@maocode/federation':
         specifier: workspace:*
         version: link:../../federation
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts

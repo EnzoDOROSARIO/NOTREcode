@@ -68,6 +68,7 @@
     "@maocode/skills": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/task-collab": "workspace:*",
+    "@maocode/team": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/transport": "workspace:*",
     "@maocode/triggers": "workspace:*",
