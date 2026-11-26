@@ -1,13 +1,15 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, contribute, definePlugin, makeKernel, whenLoaded } from '@maocode/kernel'
+import { CallerGrant, CallerOwner, contribute, definePlugin, makeKernel, whenLoaded } from '@maocode/kernel'
 import { Effect, Ref } from 'effect'
 import { type ActivityEntry, activityHostOnlyKinds, activityList, activityScan } from '../src/contracts.ts'
 import { activityPlugin } from '../src/index.ts'
 
 /**
  * `decision` and `trace` name other participants' operations and carry no participant of their own, so a caller that
- * reached the kernel through a server cannot prove an entry is its own: the fan-out withholds both kinds for any caller
- * with a `CallerGrant` and never scans them, while the person at the keyboard still reads them.
+ * reached the kernel through a server cannot prove an entry is its own: the fan-out withholds both kinds for a caller
+ * with a `CallerGrant` and never scans them, while the person at the keyboard still reads them. The installation owner's
+ * own session carries the grant too, but the server marks it `CallerOwner`: it is the person at their machine over a
+ * transport, so it reads them as the host does.
  */
 
 const entries = (kind: string): ReadonlyArray<ActivityEntry> => [
@@ -54,6 +56,24 @@ describe('activity host-only kinds', () => {
       )
       for (const kind of listed.kinds) assert.match(kind.message ?? '', /Ask an admin, or run `mao activity` on the host\./)
       assert.deepStrictEqual(yield* Ref.get(scans), [])
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('lists them for the installation owner’s own session, which the server marks as the person at the machine', () =>
+    Effect.gen(function* () {
+      const scans = yield* Ref.make<ReadonlyArray<string>>([])
+      const kernel = yield* makeKernel([fixture(scans), activityPlugin({ kinds: [...activityHostOnlyKinds] })])
+      const grant = new Set(['activity.list', 'decisions.recent', 'traces.list'])
+
+      const listed = yield* kernel.invoke(activityList, {}).pipe(Effect.provideService(CallerGrant, grant), Effect.provideService(CallerOwner, true))
+      assert.deepStrictEqual(
+        listed.kinds.map(kind => [kind.kind, kind.state, kind.count]),
+        [
+          ['decision', 'ok', 1],
+          ['trace', 'ok', 1],
+        ],
+      )
+      assert.deepStrictEqual((yield* Ref.get(scans)).toSorted(), ['decision', 'trace'])
     }).pipe(Effect.scoped),
   )
 

@@ -1,6 +1,7 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { type Invocation, Kernel, withInvocation } from '@maocode/kernel'
+import { activityList } from '@maocode/activity/contracts'
 import { threadsCreate, threadsList } from '@maocode/threads/contracts'
 import { connect } from '@maocode/transport/client'
 import { webLogin, webRedeem, webRevoke, webSessions } from '@maocode/web-app/contracts'
@@ -286,6 +287,35 @@ describe('the served web UI on the server profile', () => {
             assert.include(
               reached.threads.map(each => each.id),
               ownerThread.id,
+            )
+
+            // Activity's host-only kinds: the owner's own session is the person at this machine over a transport, so it
+            // reads its decisions and traces; another participant's session holds the reads (@default grants them) and
+            // still gets them withheld, because it cannot prove a row is its own.
+            const activityOf = (sessionToken: string) =>
+              Effect.scoped(
+                Effect.gen(function* () {
+                  const client = yield* connect(running.wsUrl, { token: sessionToken })
+                  return yield* client.invoke(activityList, { kinds: ['decision', 'trace'] })
+                }),
+              )
+            const ownerActivity = yield* activityOf(ownerSession.token)
+            assert.deepInclude(
+              ownerActivity.kinds.map(kind => [kind.kind, kind.state]),
+              ['decision', 'ok'],
+            )
+            assert.deepStrictEqual(
+              ownerActivity.kinds.filter(kind => kind.state === 'withheld').map(kind => kind.kind),
+              [],
+              'no kind is withheld from the owner’s own session; an unavailable kind has no loaded owner, not a refusal',
+            )
+            const aliceActivity = yield* activityOf(aliceSession.token)
+            assert.deepStrictEqual(
+              aliceActivity.kinds.map(kind => [kind.kind, kind.state]),
+              [
+                ['decision', 'withheld'],
+                ['trace', 'withheld'],
+              ],
             )
           }).pipe(Effect.provide(serverLayer(dirs.home)))
         }).pipe(Effect.scoped),

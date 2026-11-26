@@ -35,6 +35,7 @@ export { DecisionLog, makeDecisionRing, type Decision, type DecisionLogShape, ty
 export { makePlanCache, type PlanCache, type PlanCachePolicy, type PlanCacheStats } from './plan-cache.ts'
 export {
   CallerGrant,
+  CallerOwner,
   CurrentInvocation,
   localParticipant,
   withInvocation,

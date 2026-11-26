@@ -1,4 +1,4 @@
-import { CallerGrant, contribute, definePlugin, Kernel } from '@maocode/kernel'
+import { CallerGrant, CallerOwner, contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { Clock, Effect } from 'effect'
 import {
   type ActivityEntry,
@@ -63,7 +63,9 @@ const hostOnly = (kind: string): KindBucket => ({
  * A caller that reached this kernel through a server carries a `CallerGrant`; before scanning a kind this plugin checks
  * the read the kind needs (`activityKindReads`). A missing grant, or a kind absent from that table, is `withheld` with a
  * hint and no rows: nested `kernel.invoke` does not re-check exposure, so this is what keeps `activity.list` (a
- * `@default` read) from laundering `server.history` or `traces.list` to a restricted caller.
+ * `@default` read) from laundering `server.history` or `traces.list` to a restricted caller. The one exception is the
+ * installation owner's own session (`CallerOwner`): it is the person at this machine over a transport, so the host-only
+ * kinds stay readable there.
  *
  * This package depends on `@maocode/kernel` and `effect` only: the exposure entries and the Activity panel are data in
  * `src/exposures.ts`, and the runtime built-in (`packages/runtime/src/activity-builtin.ts`) turns them into contributions.
@@ -85,7 +87,9 @@ export const activityPlugin = (options: ActivityOptions = {}) =>
           if (grant !== undefined) {
             const read = activityKindRead(kind)
             if (read === undefined || !grant.has(read)) return withheld(kind, read)
-            if (activityHostOnlyKinds.has(kind)) return hostOnly(kind)
+            // The owner at their own machine is not a restricted caller: decisions and traces stay visible there.
+            const owner = yield* CallerOwner
+            if (activityHostOnlyKinds.has(kind) && !owner) return hostOnly(kind)
           }
           const kernel = yield* Kernel
           return yield* kernel.invoke(activityScan, { kind, since, limit }).pipe(

@@ -174,6 +174,8 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       ...authenticated,
       granted: live.served,
       ceiling: authenticated.ceiling === undefined ? ceiling : new Set([...authenticated.ceiling].filter(id => ceiling.has(id))),
+      // The owner credential and the browser sessions speaking for it: the person at this machine, over a transport.
+      owner: live.owner !== undefined && live.owner.participantId === authenticated.participant.id,
     }
   }
   const authenticate = Layer.succeed(Authenticate, {

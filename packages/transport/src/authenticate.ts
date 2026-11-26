@@ -23,6 +23,12 @@ export interface Authenticated {
    * then refused on its very next call, whatever operation it names. Absent: the token is checked once, at `Hello`.
    */
   readonly recheck?: Effect.Effect<void, Unauthenticated>
+  /**
+   * This credential is the installation owner's own (the token `mao serve` minted, or a browser session speaking for
+   * that participant). The transport passes it as the kernel's `CallerOwner`, so a read that withholds other
+   * participants' rows from a restricted caller still shows them to the owner at their own machine.
+   */
+  readonly owner?: boolean
 }
 
 /** Maps a bearer token to a participant and its scope. Replace the layer to plug in sessions, API keys or signed tokens. */

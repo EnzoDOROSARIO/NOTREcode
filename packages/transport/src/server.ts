@@ -1,6 +1,7 @@
 import {
   type AnyOperation,
   CallerGrant,
+  CallerOwner,
   CurrentInvocation,
   InvalidInput,
   type Invocation,
@@ -175,6 +176,13 @@ const grantStream = <A, E, R>(dispatch: Dispatch, stream: Stream.Stream<A, E, R>
   return grant === undefined ? stream : Stream.provideService(stream, CallerGrant, grant)
 }
 
+/** The owner flag, for the reads that only the installation owner at their own machine may have. */
+const ownerEffect = <A, E, R>(dispatch: Dispatch, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  dispatch.authenticated.owner === true ? Effect.provideService(effect, CallerOwner, true) : effect
+
+const ownerStream = <A, E, R>(dispatch: Dispatch, stream: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> =>
+  dispatch.authenticated.owner === true ? Stream.provideService(stream, CallerOwner, true) : stream
+
 const invalidResume = (operationId: string, step: 'decode' | 'encode', message: string) =>
   new InvalidInput({
     operationId,
@@ -205,12 +213,15 @@ const inputAt = (operation: AnyOperation, input: unknown, cursor: string | undef
 }
 
 const invoke = (dispatch: Dispatch, request: Request) =>
-  grantEffect(
+  ownerEffect(
     dispatch,
-    exposed(dispatch, request.operation).pipe(
-      Effect.andThen(dispatch.kernel.invokeEncoded(request.operation, request.input)),
-      Effect.provideService(CurrentInvocation, invocationOf(dispatch, request)),
-      Effect.withSpan('operation invoke', { attributes: { operation: request.operation, participant: dispatch.authenticated.participant.id } }),
+    grantEffect(
+      dispatch,
+      exposed(dispatch, request.operation).pipe(
+        Effect.andThen(dispatch.kernel.invokeEncoded(request.operation, request.input)),
+        Effect.provideService(CurrentInvocation, invocationOf(dispatch, request)),
+        Effect.withSpan('operation invoke', { attributes: { operation: request.operation, participant: dispatch.authenticated.participant.id } }),
+      ),
     ),
   )
 
@@ -229,7 +240,7 @@ const stream = (dispatch: Dispatch, request: Request, cursor: string | undefined
         .pipe(Stream.mapEffect(output => Effect.map(Cursor.ofElement(operation, output), elementCursor => ({ output, cursor: elementCursor })))),
     ),
     Stream.provideService(CurrentInvocation, invocationOf(dispatch, request)),
-    stream => grantStream(dispatch, stream),
+    stream => ownerStream(dispatch, grantStream(dispatch, stream)),
   )
 
 const isSocketClosed = (error: Socket.SocketError) => error.reason._tag === 'SocketCloseError'
