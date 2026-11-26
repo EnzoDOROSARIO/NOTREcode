@@ -41,6 +41,7 @@ import { poolsBuiltin } from './pools-builtin.ts'
 import { discoveryBuiltin } from './discovery-builtin.ts'
 import { membersBuiltin } from './members-builtin.ts'
 import { shareLinksBuiltin } from './share-links-builtin.ts'
+import { ParticipantsOptions } from '@maocode/participants/settings'
 import { PresenceOptions } from '@maocode/presence/settings'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import { pluginPackageRoot } from './package-root.ts'
@@ -475,6 +476,30 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
     config: PresenceOptions,
     manifest: { name: 'Presence', capabilities: { operations: ['presence.watch', 'presence.list', 'presence.leave', 'presence.changed'] } },
     load: async config => [(await import('@maocode/presence')).makePresencePlugin(config)],
+  }),
+  // On by default: setup does no I/O and scans nothing; `$USER` is read once and the tables appear with the first
+  // profile read (plugins/participants/README.md).
+  builtin({
+    id: 'participants',
+    description: 'Display names, kind badges, colors and avatars for every participant, with a nickname each viewer picks.',
+    enabledByDefault: true,
+    config: ParticipantsOptions,
+    manifest: {
+      name: 'Participants',
+      capabilities: {
+        operations: [
+          'participants.get',
+          'participants.resolve',
+          'participants.set',
+          'participants.setFor',
+          'participants.nickname',
+          'participants.list',
+          'participants.avatar',
+          'participants.announce',
+        ],
+      },
+    },
+    load: async config => [(await import('@maocode/participants')).makeParticipantsPlugin(config)],
   }),
   // On by default: setup does no I/O and starts no fiber in a process that serves nothing; a serving process keeps one
   // registry, one row per session and a bounded queue drained by one fiber (plugins/server-clients/README.md).

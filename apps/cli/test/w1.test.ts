@@ -44,6 +44,7 @@ describe.concurrent('W1 wiring', () => {
           'doctor',
           'secrets',
           'presence',
+          'participants',
           'server-clients',
           'docklayout',
           'webmcp',

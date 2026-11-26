@@ -1236,6 +1236,9 @@ importers:
       '@maocode/pairing':
         specifier: workspace:*
         version: link:../../plugins/pairing
+      '@maocode/participants':
+        specifier: workspace:*
+        version: link:../../plugins/participants
       '@maocode/plugin-host':
         specifier: workspace:*
         version: link:../plugin-host

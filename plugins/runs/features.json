@@ -6,7 +6,7 @@
       "title": "A run survives a crash",
       "summary": "runs.start drives a run until it completes, fails or parks, journaling each activity result before the next step. At the next boot runs.recover resumes every interrupted run and skips what was committed; a crash between a side effect and its commit re-runs it with the same idempotency key, so the effect reconciles instead of duplicating. A cross-process lease keeps two processes from driving one run.",
       "surfaces": ["agent", "server"],
-      "operations": ["runs.start", "runs.recover", "runs.get", "runs.list"],
+      "operations": ["runs.start", "runs.recover", "runs.get", "runs.list", "runs.driving"],
       "settings": ["runs.pollIntervalMillis", "runs.leaseMillis"],
       "proof": [
         {

@@ -315,7 +315,7 @@ const exposures = exposeTools({
       operation: participantsSet.id,
       title: 'Edit your display name, color or avatar',
       cli: { positional: [], capabilities: [] },
-      render: { _tag: 'Text', lines: ['{name} · {kind}:{participant}{nickname|yes: · nicknamed {nickname}}'] },
+      render: { _tag: 'Text', lines: ['{name} · {kind}:{participant}[[ · nicknamed {nickname}]]'] },
     },
     {
       _tag: 'Tool',
@@ -329,7 +329,7 @@ const exposures = exposeTools({
       operation: participantsNickname.id,
       title: 'Nickname a participant in your view',
       cli: { positional: ['participant', 'name'], capabilities: [] },
-      render: { _tag: 'Text', lines: ['{name} · {kind}:{participant}{nickname|yes: · nicknamed {nickname}}'] },
+      render: { _tag: 'Text', lines: ['{name} · {kind}:{participant}[[ · nicknamed {nickname}]]'] },
     },
     {
       _tag: 'Tool',

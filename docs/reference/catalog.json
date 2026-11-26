@@ -6976,6 +6976,188 @@
       ]
     },
     {
+      "id": "participants",
+      "description": "Display names, kind badges, colors and avatars for every participant, with a nickname each viewer picks.",
+      "version": "0.1.0",
+      "enabledByDefault": true,
+      "permissions": [],
+      "operations": [
+        {
+          "id": "participants.announce",
+          "kind": "mutation",
+          "description": "Another installation announces the signed caller’s own profile after it accepts a capability on a thread here. The caller is the authenticated peer, never a field; a local caller is refused, and so is a peer without the capability the federation allowlist checks. Runs only when that capability is accepted.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": []
+        },
+        {
+          "id": "participants.avatar",
+          "kind": "query",
+          "description": "An avatar’s bytes as base64, by the hash a profile carries. Only a hash some stored profile references is served, so the operation is no blob oracle; an unused hash fails as not found. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao participants avatar"
+          ]
+        },
+        {
+          "id": "participants.get",
+          "kind": "query",
+          "description": "One participant’s profile: display name, kind badge, color, initials and optional avatar, plus where its name came from and the default it falls back to. Omitting `participant` answers the caller’s own profile. Read-only; a client reads the ids it already holds.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao participants get"
+          ]
+        },
+        {
+          "id": "participants.list",
+          "kind": "query",
+          "description": "Every participant with a stored profile row, with the caller’s nicknames applied. This is installation-wide data (who exists here, and what other installations announced), so the server exposes it to an `@admin` token only. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao participants list"
+          ]
+        },
+        {
+          "id": "participants.nickname",
+          "kind": "mutation",
+          "description": "Nickname a participant in the caller’s own view: only the caller sees it, and `null` removes it. Useful for two agents or two people whose default names collide. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao participants nickname"
+          ]
+        },
+        {
+          "id": "participants.resolve",
+          "kind": "query",
+          "description": "Profiles for a page of participant ids, in the same order (at most 200): one call names every author of a thread page. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao participants resolve"
+          ]
+        },
+        {
+          "id": "participants.set",
+          "kind": "mutation",
+          "description": "Edit the caller’s own profile: display name, color and avatar. The participant is the authenticated caller, never a field; `null` clears a field back to its default. A peer edits its profile at its home installation instead. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao participants set"
+          ]
+        },
+        {
+          "id": "participants.setFor",
+          "kind": "mutation",
+          "description": "Edit a local identity’s profile for it (a token participant, a paired device, an agent), for the owner of the installation. A target that belongs to another installation is refused: it edits its own profile at home. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao participants set-for"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "participants.acceptPeerAvatars",
+          "path": [
+            "plugins",
+            "builtin",
+            "participants",
+            "config",
+            "acceptPeerAvatars"
+          ],
+          "description": "participants acceptPeerAvatars.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "participants.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "participants",
+            "enabled"
+          ],
+          "description": "Load the participants plugin. Display names, kind badges, colors and avatars for every participant, with a nickname each viewer picks.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": true,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "participants.maxAvatarBytes",
+          "path": [
+            "plugins",
+            "builtin",
+            "participants",
+            "config",
+            "maxAvatarBytes"
+          ],
+          "description": "participants maxAvatarBytes.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1024,
+            "maximum": 262144
+          }
+        },
+        {
+          "key": "participants.maxPeerProfiles",
+          "path": [
+            "plugins",
+            "builtin",
+            "participants",
+            "config",
+            "maxPeerProfiles"
+          ],
+          "description": "participants maxPeerProfiles.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 10000
+          }
+        }
+      ]
+    },
+    {
       "id": "plugin-manager",
       "description": "Install, update, remove, enable, disable and configure plugins and packs, with a lockfile and guided onboarding.",
       "version": "0.1.0",
@@ -12336,6 +12518,194 @@
           "env": null,
           "control": {
             "_tag": "Json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "web-app",
+      "description": "The web UI this installation serves: `mao serve` answers / with its own build, and single-use login links sign a browser in.",
+      "version": "0.1.0",
+      "enabledByDefault": true,
+      "permissions": [
+        "net"
+      ],
+      "operations": [
+        {
+          "id": "web.login",
+          "kind": "mutation",
+          "description": "Mint a single-use browser login link for this server's web UI: the code lives 10 minutes and is stored only as a hash. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao web login"
+          ]
+        },
+        {
+          "id": "web.redeem",
+          "kind": "mutation",
+          "description": "Exchange a one-time login code for a browser session token. The /web/login route calls it; a code works once, expires in ten minutes and is rate limited per address.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": []
+        },
+        {
+          "id": "web.revoke",
+          "kind": "mutation",
+          "description": "End a browser session: its next call is refused and it can no longer list threads. Cannot be undone (mint a new link). Runs only when the user asked.",
+          "destructive": true,
+          "readOnly": false,
+          "commands": [
+            "mao web revoke"
+          ]
+        },
+        {
+          "id": "web.sessions",
+          "kind": "query",
+          "description": "The browser sessions minted from login links: who, from where, when last seen, revoked or not. Never returns a token. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao web sessions"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "web-app.allowInsecureOrigins",
+          "path": [
+            "plugins",
+            "builtin",
+            "web-app",
+            "config",
+            "allowInsecureOrigins"
+          ],
+          "description": "web-app allowInsecureOrigins.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        },
+        {
+          "key": "web-app.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "web-app",
+            "enabled"
+          ],
+          "description": "Load the web-app plugin. The web UI this installation serves: `mao serve` answers / with its own build, and single-use login links sign a browser in.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": true,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "web-app.loginTtlSeconds",
+          "path": [
+            "plugins",
+            "builtin",
+            "web-app",
+            "config",
+            "loginTtlSeconds"
+          ],
+          "description": "web-app loginTtlSeconds.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 30,
+            "maximum": 3600
+          }
+        },
+        {
+          "key": "web-app.publicUrl",
+          "path": [
+            "plugins",
+            "builtin",
+            "web-app",
+            "config",
+            "publicUrl"
+          ],
+          "description": "web-app publicUrl.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Text"
+          }
+        },
+        {
+          "key": "web-app.servers",
+          "path": [
+            "plugins",
+            "builtin",
+            "web-app",
+            "config",
+            "servers"
+          ],
+          "description": "web-app servers.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        },
+        {
+          "key": "web-app.sessionDays",
+          "path": [
+            "plugins",
+            "builtin",
+            "web-app",
+            "config",
+            "sessionDays"
+          ],
+          "description": "web-app sessionDays.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 365
           }
         }
       ]

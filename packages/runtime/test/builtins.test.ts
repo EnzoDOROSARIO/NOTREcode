@@ -49,6 +49,7 @@ describe('built-in plugins', () => {
             'doctor',
             'secrets',
             'presence',
+            'participants',
             'server-clients',
             'docklayout',
             'webmcp',

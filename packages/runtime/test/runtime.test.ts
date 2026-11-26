@@ -102,6 +102,7 @@ describe('local profile', () => {
               'doctor',
               'secrets',
               'presence',
+              'participants',
               'server-clients',
               'docklayout',
               'webmcp',

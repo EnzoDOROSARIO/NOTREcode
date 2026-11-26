@@ -1,0 +1,86 @@
+{
+  "plugin": "participants",
+  "features": [
+    {
+      "id": "names",
+      "title": "Names and kind badges for every author",
+      "summary": "Every identity shows a display name, a kind badge, initials and a stable color instead of a raw id, with a default per kind and one call naming a whole page of authors.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["participants.get", "participants.resolve"],
+      "settings": ["participants.maxAvatarBytes", "participants.maxPeerProfiles", "participants.acceptPeerAvatars"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/participants/test/participants.test.ts",
+          "test": "get with no stored row answers the default name, kind, initials and a stable color"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/participants/test/participants.test.ts",
+          "test": "resolve keeps the order of the ids it was given and refuses more than 200, with a recovery hint"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/participants/test/defaults.test.ts",
+          "test": "names an agent after its preset, a run as an agent run, a device and a peer after their ids"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/participants/test/defaults.test.ts",
+          "test": "takes initials from the first two words, else the first two characters"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/participants-session.txt" }
+      ]
+    },
+    {
+      "id": "edit",
+      "title": "Edit your own profile",
+      "summary": "Your own name, color and avatar, editable by you only; a nickname each viewer keeps for itself; an owner can edit a local identity but never a peer's.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["participants.set", "participants.setFor", "participants.nickname"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/participants/test/participants.test.ts",
+          "test": "set stores the caller’s own name, get reads it back, and null clears it to the default"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/participants/test/participants.test.ts",
+          "test": "a nickname changes only the caller’s view, and removing it restores the other participant’s own name"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/participants/test/participants.test.ts",
+          "test": "a peer cannot edit a profile here, a peer announce stores the signed caller, and setFor refuses a peer target"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/participants-session.txt" }
+      ]
+    },
+    {
+      "id": "avatars",
+      "title": "Avatars and stored profile rows",
+      "summary": "An avatar is content-addressed image bytes sniffed from the magic bytes and served only while a profile references it; the owner-only list shows every stored profile.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["participants.avatar", "participants.list", "participants.announce"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/participants/test/participants.test.ts",
+          "test": "an avatar is content-addressed, served back as base64, refused when it is not an image, and collected when unused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/participants/test/defaults.test.ts",
+          "test": "picks one stable color per id and sniffs magic bytes instead of trusting a declared type"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/participants/test/participants.test.ts",
+          "test": "every operation ships one exposure entry: seven tools with a CLI and the peer-only announce internal"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/participants-session.txt" }
+      ]
+    }
+  ]
+}

@@ -47,6 +47,7 @@
     "@maocode/members": "workspace:*",
     "@maocode/observability": "workspace:*",
     "@maocode/pairing": "workspace:*",
+    "@maocode/participants": "workspace:*",
     "@maocode/plugin-host": "workspace:*",
     "@maocode/policies": "workspace:*",
     "@maocode/pools": "workspace:*",
