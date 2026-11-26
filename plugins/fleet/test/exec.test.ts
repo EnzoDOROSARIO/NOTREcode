@@ -228,4 +228,32 @@ describe('fleet.exec', () => {
       ),
     deadline,
   )
+
+  // 15 s: a real worker over a loopback WebSocket plus a real `node` process at an empty workspace root.
+  it.live(
+    'an empty workspace is a valid snapshot: the program runs at its root and exits 0',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1 })
+          const fs = yield* FileSystem.FileSystem
+          const empty = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-empty-workspace-' })
+          const collected = Array.from(
+            yield* Stream.runCollect(
+              cluster.kernel.stream(fleetExec, {
+                workerId: 'worker-1',
+                binary: process.execPath,
+                args: ['-e', 'console.log("entries:" + require("fs").readdirSync(".").length); console.log("cwd:" + process.cwd())'],
+                workspace: empty,
+              }),
+            ),
+          )
+          const stdout = collected.flatMap(event => (event._tag === 'Stdout' ? [event.text] : [])).join('')
+          assert.include(stdout, 'entries:0', 'the program runs inside the empty snapshot, not a missing directory')
+          assert.match(stdout, /cwd:.*\/runs\/[0-9a-f]+/u, 'the working directory is the materialized snapshot root')
+          assert.deepStrictEqual(collected.at(-1), { _tag: 'Exited', exitCode: 0, signal: null, timedOut: false, ranOn: 'worker-1' })
+        }),
+      ),
+    deadline,
+  )
 })

@@ -111,6 +111,8 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
 
   const materialize = Effect.fn('worker materialize')(function* (snapshotId: string, manifest: ReadonlyArray<FileEntry>) {
     const root = path.join(runDirectory, snapshotId)
+    // An empty workspace is a valid snapshot: its run directory still has to exist, or a command in it fails to start.
+    yield* fs.makeDirectory(root, { recursive: true }).pipe(Effect.mapError(toWorkerError))
     yield* Effect.forEach(
       manifest,
       entry => {

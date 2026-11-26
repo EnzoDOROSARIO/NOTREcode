@@ -1,7 +1,7 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { accountsAdd, accountsObserveRateLimits, aiAccountsPlugin } from '@maocode/ai-accounts'
-import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeApprovalIssuer, makeKernel, withApproval, withInvocation } from '@maocode/kernel'
 import { envSecrets } from '@maocode/models'
 import { memoryUsageStore, usagePlugin } from '@maocode/observability'
 import { node } from '@maocode/storage-sqlite/node'
@@ -33,18 +33,21 @@ const missingCli = {
 }
 
 /** A kernel over a fresh SQLite file, with ai-accounts (no CLI ever runs) and the budgets guard on `echo.run`. */
-const kernelWith = (budgets: ReadonlyArray<Budget>) =>
+const kernelWith = (budgets: ReadonlyArray<Budget>, options: { readonly approvalIssuer?: ReturnType<typeof makeApprovalIssuer> } = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-budgets-unit-' })
     const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, node({ filename: path.join(root, 'budgets.db') }), envSecrets, memoryUsageStore))
-    return yield* makeKernel([
-      aiAccountsPlugin({ profilesRoot: path.join(root, 'profiles'), cli: missingCli }),
-      usagePlugin,
-      echoPlugin,
-      budgetsPlugin({ operations: ['echo.run'], budgets }),
-    ]).pipe(Effect.provideContext(services))
+    return yield* makeKernel(
+      [
+        aiAccountsPlugin({ profilesRoot: path.join(root, 'profiles'), cli: missingCli }),
+        usagePlugin,
+        echoPlugin,
+        budgetsPlugin({ operations: ['echo.run'], budgets }),
+      ],
+      options.approvalIssuer === undefined ? {} : { approvalIssuer: options.approvalIssuer },
+    ).pipe(Effect.provideContext(services))
   }).pipe(Effect.provide(NodeServices.layer))
 
 const decode = Schema.decodeUnknownResult(Budget)
@@ -129,6 +132,25 @@ describe('budget definitions', () => {
         const refused = yield* Effect.flip(kernel.invoke(echo, { text: 'over' }))
         assert.strictEqual(refused._tag, 'OperationDenied')
         assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', 'budget claude-plan (installation): 92% of 90% spent')
+      }).pipe(Effect.scoped),
+    5_000,
+  )
+
+  it.live(
+    'onExceed ask holds the call for a person: it asks without a grant, and an issued grant admits it',
+    () =>
+      Effect.gen(function* () {
+        const issuer = makeApprovalIssuer()
+        const kernel = yield* kernelWith([{ id: 'ask-over', scope: 'installation', metric: 'calls', window: 'day', limit: 0, onExceed: 'ask' }], {
+          approvalIssuer: issuer,
+        })
+        const asked = yield* Effect.flip(kernel.invoke(echo, { text: 'held' }))
+        assert.strictEqual(asked._tag, 'ApprovalRequired', 'onExceed ask parks the call instead of denying it')
+        assert.include(asked._tag === 'ApprovalRequired' ? asked.reason : '', 'budget ask-over (installation)')
+
+        // A person approves this exact call: the kernel's own issuer mints the grant, so the call runs.
+        const grant = issuer.issue({ operationId: echo.id, input: { text: 'held' }, by: 'human:alice' })
+        assert.strictEqual(yield* kernel.invoke(echo, { text: 'held' }).pipe(withApproval(grant)), 'held')
       }).pipe(Effect.scoped),
     5_000,
   )

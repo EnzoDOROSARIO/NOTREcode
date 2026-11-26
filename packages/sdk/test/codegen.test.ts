@@ -52,6 +52,25 @@ describe('sdk:gen', () => {
 
   it.layer(NodeServices.layer)(it => {
     it.effect(
+      'the generated registry covers every exposed operation of a configured installation, not only the default one',
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          // `backlog` ships off by default: turning it on makes the live `tools.list` differ from the checked-in registry.
+          yield* dirs.writeInstallation({ plugins: { builtin: { backlog: { enabled: true } } } })
+          const client = yield* scoped(() => connectLocal(firstPartyOptions(dirs.home)))
+          const listed = yield* attempt(() => client.tools.list())
+          const generated = yield* attempt(() => generateFromClient(client))
+          const ids = listed.tools.map(tool => tool.operation)
+          assert.include(ids, 'backlog.list', 'the configured installation exposes more than a fresh one')
+          // Every operation the installation exposes is typed in the module `sdk:gen` writes; a dropped one is a gap.
+          for (const id of ids) assert.include(generated.source, `readonly ${JSON.stringify(id)}:`, id)
+        }).pipe(Effect.scoped),
+      // Boots a configured runtime (backlog on) and renders the whole registry: one bigger boot than the fresh one.
+      20_000,
+    )
+
+    it.effect(
       'the checked-in registry is what the generator produces from a fresh installation, run after run',
       () =>
         Effect.gen(function* () {

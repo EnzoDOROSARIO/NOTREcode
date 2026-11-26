@@ -1,7 +1,7 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@maocode/agent-loop'
-import { budgetsGet } from '@maocode/budgets/contracts'
+import { budgetsGet, budgetsSet } from '@maocode/budgets/contracts'
 import { inboxList } from '@maocode/inbox/contracts'
 import { Kernel, withInvocation } from '@maocode/kernel'
 import type { ScriptedTurn } from '@maocode/models'
@@ -380,6 +380,45 @@ describe('goals', () => {
                 kernel.invoke(goalsCreate, { threadId: 'x', objective: 'Agents cannot budget.', maxCostMicros: 5 }).pipe(withInvocation(agentIn('x'))),
               )
               assert.strictEqual(byAgent._tag, 'GoalsRefused')
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a round refused at triggers.admit (a budget on the fire itself) pauses the goal from the admit observer',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          yield* session({
+            home,
+            budgets: true,
+            script: request => ({ text: [`worked on round ${roundOf(request)}`], usage: { inputTokens: 5, outputTokens: 2 } }),
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* supervise(kernel)
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'one fire' })
+              // An installation budget on call count that only the second fire trips: the first round's model call spends it.
+              // `pausePercent` above 100 keeps the spending turn from being paused at its own boundary, so the goal reaches
+              // the next fire and is refused there.
+              yield* kernel.invoke(budgetsSet, {
+                budget: { id: 'one-fire', scope: 'installation', metric: 'calls', window: 'total', limit: 1, pausePercent: 1_000, alertPercent: 1_000 },
+              })
+              yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Continue until refused.', maxRounds: 5 })
+
+              const paused = yield* goalWhere(kernel, thread.id, goal => goal.phase === 'paused')
+              // This sentence only comes from the triggers.admit observer, not from a refused turn.
+              assert.match(paused.reason?.message ?? '', /^a round was refused: budget one-fire /u)
+              assert.strictEqual(paused.reason?.code, 'budget')
+              assert.strictEqual(paused.rounds, 1, 'the refused fire never started a second round')
+              const { events } = yield* kernel.invoke(goalsGet, { threadId: thread.id })
+              assert.deepStrictEqual(
+                events.map(event => event.kind),
+                ['created', 'round', 'paused'],
+              )
             }),
           })
         }),

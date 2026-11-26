@@ -5,11 +5,14 @@ import { contribute, definePlugin, Kernel, withApproval, withInvocation } from '
 import { decisionsRecent } from '@maocode/observability'
 import { runsGet } from '@maocode/runs'
 import { Effect, Schema, type Scope } from 'effect'
+import { TestClock } from 'effect/testing'
 import { envelopesCreate, envelopesGet, envelopesInvoke, envelopesRevoke, EnvelopeScopes } from '../src/index.ts'
 import { scratch, session, startThread } from './harness.ts'
 
+/** 10 s: every case here boots the local runtime (SQLite, agent loop, tools) before it asserts. */
+const deadline = 10_000
 const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
-  it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)))
+  it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)), deadline)
 
 const asAgent = (threadId: string) =>
   withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: { thread: threadId }, correlationId: 'self-approve' })
@@ -144,5 +147,54 @@ describe('approval envelopes', () => {
         }),
       )
     }),
+  )
+
+  // TestClock: the expiry is the only clock-dependent part, so the test drives time instead of sleeping.
+  it.effect(
+    'maxCalls, the run binding and the expiry each refuse a call past them, and the same call is admitted again inside',
+    () =>
+      Effect.scoped(
+        Effect.provide(
+          Effect.gen(function* () {
+            const dirs = yield* scratch
+            yield* session(
+              { home: dirs.home, workspace: dirs.workspace, approvals: { defaultMode: 'ask' }, turns: [{ text: ['done'] }] },
+              Effect.gen(function* () {
+                const kernel = yield* Kernel
+                const threadId = yield* startThread('envelope limits')
+                const call = (path: string) => kernel.invoke(envelopesInvoke, { operationId: 'fs.write', input: { path, content: 'x' } })
+
+                // maxCalls: one admitted call, the next one asks again.
+                yield* kernel.invoke(envelopesCreate, { threadId, scope: { operations: ['fs.write'], maxCalls: 1 } })
+                const admitted = yield* call('src/first.txt').pipe(asAgent(threadId))
+                assert.strictEqual(admitted._tag, 'Admitted')
+                const spent = yield* call('src/second.txt').pipe(asAgent(threadId))
+                assert.strictEqual(spent._tag, 'Outside')
+                assert.include(spent._tag === 'Outside' ? spent.reason : '', 'no active envelope covers thread')
+
+                // The run binding: another run on the same thread is outside even with an open envelope.
+                yield* kernel.invoke(envelopesCreate, { threadId, scope: { operations: ['fs.write'] }, runId: 'run-bound' })
+                const otherRun = yield* call('src/other-run.txt').pipe(
+                  withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: { thread: threadId }, correlationId: 'run-other' }),
+                )
+                assert.strictEqual(otherRun._tag, 'Outside', 'an envelope bound to one run admits no other run of the thread')
+                const sameRun = yield* call('src/same-run.txt').pipe(
+                  withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: { thread: threadId }, correlationId: 'run-bound' }),
+                )
+                assert.strictEqual(sameRun._tag, 'Admitted')
+
+                // The expiry: a one-second envelope admits nothing after the clock passed it.
+                yield* kernel.invoke(envelopesCreate, { threadId, scope: { operations: ['fs.write'] }, maxDuration: '1 second' })
+                yield* TestClock.adjust('2 seconds')
+                const expired = yield* call('src/expired.txt').pipe(asAgent(threadId))
+                assert.strictEqual(expired._tag, 'Outside')
+              }),
+            )
+          }),
+          NodeServices.layer,
+        ),
+      ),
+    // 10 s: boots the local runtime and a SQLite home.
+    deadline,
   )
 })
