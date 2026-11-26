@@ -2,13 +2,13 @@ import { Clock, Context, Effect, HashMap, Option, Ref } from 'effect'
 import { daemonEnvironment } from './environment.ts'
 
 /** What a terminal reported about itself when it opened a session: shown by `server.info`, never used to authenticate. */
-export interface SessionClient {
+interface SessionClient {
   readonly pid: number
   readonly build: string
 }
 
 /** One attached terminal. Its environment lives in memory only: never in SQLite, never in a log (plan §2.6). */
-export interface Session {
+interface Session {
   readonly sessionId: string
   readonly cwd: string
   /** The project this session attached for, canonical (the router resolved it before any runtime booted). */
@@ -74,8 +74,6 @@ export interface SessionRegistryShape {
   /** The runs a session started and has not detached from: what its end interrupts. */
   readonly startedRuns: (sessionId: string) => ReadonlyArray<string>
 }
-
-export class SessionRegistry extends Context.Service<SessionRegistry, SessionRegistryShape>()('maocode/shared-server/SessionRegistry') {}
 
 const empty = (): SessionState => ({ sessions: HashMap.empty(), bindings: HashMap.empty(), projectEnvs: HashMap.empty() })
 

@@ -19,7 +19,7 @@ export const ProjectRuntimeInfo = Schema.Struct({
 })
 export type ProjectRuntimeInfo = typeof ProjectRuntimeInfo.Type
 
-export const ServerInfo = Schema.Struct({
+const ServerInfo = Schema.Struct({
   pid: Schema.Int,
   build: Schema.String,
   sessions: Schema.Int,
@@ -27,7 +27,7 @@ export const ServerInfo = Schema.Struct({
   /** The daemon takes no new sessions and exits as soon as it is idle. */
   draining: Schema.Boolean,
 })
-export type ServerInfo = typeof ServerInfo.Type
+type ServerInfo = typeof ServerInfo.Type
 
 /** The daemon refused something a caller asked for: a project it does not host, or a session while it drains. */
 export class SharedServerRefused extends Schema.TaggedError<SharedServerRefused>()('SharedServerRefused', {
@@ -36,8 +36,8 @@ export class SharedServerRefused extends Schema.TaggedError<SharedServerRefused>
 }) {}
 
 /** What a held `server.session` emits: attached once, then draining when the daemon stops taking sessions. */
-export const SessionEvent = Schema.Union([Schema.TaggedStruct('Attached', { sessionId: Schema.String }), Schema.TaggedStruct('Draining', {})])
-export type SessionEvent = typeof SessionEvent.Type
+const SessionEvent = Schema.Union([Schema.TaggedStruct('Attached', { sessionId: Schema.String }), Schema.TaggedStruct('Draining', {})])
+type SessionEvent = typeof SessionEvent.Type
 
 export const serverSession = defineOperation({
   id: 'server.session',
@@ -65,7 +65,7 @@ export const serverBind = defineOperation({
   error: SharedServerRefused,
 })
 
-export const serverDetach = defineOperation({
+const serverDetach = defineOperation({
   id: 'server.detach',
   kind: 'mutation',
   description: 'Keeps the runs this terminal started running after it closes; without it, closing the terminal interrupts them. Runs only when the user asked.',
@@ -74,7 +74,7 @@ export const serverDetach = defineOperation({
   error: SharedServerRefused,
 })
 
-export const serverDrain = defineOperation({
+const serverDrain = defineOperation({
   id: 'server.drain',
   kind: 'mutation',
   description: 'Stops the shared server from taking new sessions and makes it exit as soon as it is idle: no new turn. Runs only when the user asked.',
@@ -83,7 +83,7 @@ export const serverDrain = defineOperation({
   error: SharedServerRefused,
 })
 
-export const serverReload = defineOperation({
+const serverReload = defineOperation({
   id: 'server.reload',
   kind: 'mutation',
   description:
@@ -97,7 +97,7 @@ export const serverReload = defineOperation({
   error: SharedServerRefused,
 })
 
-export const serverUnload = defineOperation({
+const serverUnload = defineOperation({
   id: 'server.unload',
   kind: 'mutation',
   description:
@@ -117,7 +117,7 @@ export const serverInfo = defineOperation({
   error: SharedServerRefused,
 })
 
-export const serverOperations = [serverSession, serverBind, serverDetach, serverDrain, serverReload, serverUnload, serverInfo] as const
+const serverOperations = [serverSession, serverBind, serverDetach, serverDrain, serverReload, serverUnload, serverInfo] as const
 
 /** What the per-project plugin reaches on the daemon it runs in. Plain closures: one daemon owns one of each. */
 export interface SharedServerHost {

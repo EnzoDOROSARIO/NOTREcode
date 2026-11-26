@@ -26,7 +26,7 @@ interface Entry {
 }
 
 /** A project a caller may now use: `release` when the connection that acquired it ends. */
-export interface ProjectRuntimeHandle {
+interface ProjectRuntimeHandle {
   readonly project: string
   readonly kernel: KernelShape
   readonly runtime: RuntimeShape
@@ -54,8 +54,6 @@ export interface ProjectRuntimesShape {
   /** Closes every project that is idle and drives no run; called by the daemon's maintenance tick. */
   readonly unloadIdle: Effect.Effect<void, never, ProjectRuntimeServices>
 }
-
-export class ProjectRuntimes extends Context.Service<ProjectRuntimes, ProjectRuntimesShape>()('maocode/shared-server/ProjectRuntimes') {}
 
 export interface ProjectRuntimesOptions {
   readonly pid: number
