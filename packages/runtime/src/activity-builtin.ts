@@ -24,6 +24,19 @@ const ActivityConfig = Schema.Struct({
 type ActivityModule = typeof import('@maocode/activity')
 type PluginHostContracts = typeof import('@maocode/plugin-host/contracts')
 
+/** The plugin ids one generation holds, from its file keys (`installation/hello.plugin.ts` → `hello`): never its hash. */
+const pluginIdsOf = (entry: { readonly files: Readonly<Record<string, string>>; readonly changed?: ReadonlyArray<string> | undefined }): string => {
+  const keyed = [...new Set([...(entry.changed ?? []), ...Object.keys(entry.files)])]
+  const ids = keyed.map(
+    key =>
+      key
+        .split('/')
+        .at(-1)
+        ?.replace(/\.plugin\.ts$/u, '') ?? key,
+  )
+  return ids.length === 0 ? 'plugin set' : ids.join(', ')
+}
+
 /** A plugin generation as the timeline shows it: a rejected or reverted one is a warning, every other an info row. */
 const scanPlugins = (activity: ActivityModule) => {
   // Imported on the first scan, never at boot: a process that does not load plugin files (`plugins.load: off`) must not
@@ -44,7 +57,7 @@ const scanPlugins = (activity: ActivityModule) => {
             kind: 'plugin',
             at: entry.at,
             level: entry.status === 'rejected' || entry.status === 'reverted' ? ('warn' as const) : ('info' as const),
-            title: `${entry.manifest} ${entry.status}`,
+            title: `${pluginIdsOf(entry)} ${entry.status}`,
             detail: entry.reason ?? null,
             thread: null,
             project: null,

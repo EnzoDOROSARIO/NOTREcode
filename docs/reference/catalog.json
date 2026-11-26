@@ -9879,7 +9879,7 @@
         {
           "id": "runs.approve",
           "kind": "mutation",
-          "description": "Approves the approval a run waits for and resumes it. Recorded once per wait, so a repeated delivery returns `recorded: false`. The approver is the calling participant. Runs only when the user asked.",
+          "description": "Approves the approval a run waits for and resumes it. Recorded once per wait, so a repeated delivery returns `recorded: false`. Without `runId`, answers the only run waiting for approval. The approver is the calling participant. Runs only when the user asked.",
           "destructive": false,
           "readOnly": false,
           "commands": [

@@ -5356,11 +5356,11 @@ Apply an owner-signed revocation on this host; the owner pushes it here when it 
 
 mutation · exposed · `mao runs approve` · `mao ` · render: Text
 
-Approves the approval a run waits for and resumes it. Recorded once per wait, so a repeated delivery returns `recorded: false`. The approver is the calling participant. Runs only when the user asked.
+Approves the approval a run waits for and resumes it. Recorded once per wait, so a repeated delivery returns `recorded: false`. Without `runId`, answers the only run waiting for approval. The approver is the calling participant. Runs only when the user asked.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `runId` | `--run-id` | string | yes |  |
+| `runId` | `--run-id` | string |  |  |
 | `approval` | `--approval` | string |  | The pending approval key from runs.get; defaults to the one pending now. |
 
 Schemas: [input](schemas/runs.approve.input.json) · [output](schemas/runs.approve.output.json)
@@ -5523,7 +5523,7 @@ Runs, most recently updated first, filtered by state, kind, thread or project.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `states` | `--states` | queued \| running \| waitingApproval \| waiting \| paused \| completed \| failed \| cancelled |  | Repeat the flag for each value. |
+| `states` | `--states` | queued \| running \| waitingApproval \| waiting \| paused \| completed \| failed \| cancelled \| parked |  | The states to include; `parked` means waitingApproval or paused. Repeat the flag for each value. |
 | `kind` | `--kind` | string |  |  |
 | `threadId` | `--thread-id` | string |  |  |
 | `project` | `--project` | string |  |  |

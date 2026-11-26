@@ -72,6 +72,29 @@ const projectRepo = (dirs: Scratch) =>
     yield* git(['commit', '-qm', 'base'], dirs.project)
   })
 
+describe('mao leftovers on a clean installation', () => {
+  live(
+    'prints `No leftovers.` first, with no blank lines from the kinds that have nothing to report',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const empty = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['leftovers'] })
+        assert.isTrue(empty.success, empty.output)
+        // The kind lines' dimmed message goes to stderr; a terminal shows both streams in order.
+        const lines = empty.output.split('\n')
+        assert.strictEqual(lines[0], 'No leftovers.', empty.output)
+        // A kind with a null message used to render its `  {message}` status template as two spaces: one blank line each.
+        assert.deepStrictEqual(
+          lines.filter(line => line.trim() === '' && line !== ''),
+          [],
+          `no whitespace-only line: ${JSON.stringify(empty.output)}`,
+        )
+      }).pipe(Effect.orDie),
+    // One CLI boot on a fresh home.
+    60_000,
+  )
+})
+
 describe('mao leftovers: preview and removal', () => {
   live(
     'lists a workspace whose thread was archived (not before its grace period), removes it, then answers a stale id',

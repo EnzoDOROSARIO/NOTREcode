@@ -80,7 +80,7 @@ describe('the activity built-in', () => {
             assert.deepStrictEqual(timeline.kinds, [{ kind: 'plugin', state: 'ok', count: 1, message: null }])
             assert.lengthOf(timeline.entries, 1)
             assert.deepInclude(timeline.entries[0], { id: 'plugin:3', kind: 'plugin', level: 'warn', inspect: 'mao plugins history' })
-            assert.strictEqual(timeline.entries[0]?.title, `${historyRow.manifest} rejected`)
+            assert.strictEqual(timeline.entries[0]?.title, 'hello rejected', 'the row names the plugin, not its content address')
             assert.strictEqual(timeline.entries[0]?.detail, 'the file threw while loading')
           }),
         })

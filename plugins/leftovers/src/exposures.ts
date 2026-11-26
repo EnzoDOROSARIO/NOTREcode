@@ -32,10 +32,11 @@ export const leftoversExposureEntries = [
       lines: [
         {
           each: 'items',
-          lines: ['{id}\t{title}', { status: '  {detail}' }, { status: '[[  blocked: {blocker}]]' }],
+          lines: ['{id}\t{title}', { status: '[[  {detail}]]' }, { status: '[[  blocked: {blocker}]]' }],
           empty: 'No leftovers.',
         },
-        { each: 'kinds', lines: ['{kind|pad:16}{state|pad:12}{count}', { status: '  {message}' }] },
+        // The message is null for an `ok` kind: `[[…]]` drops the whole line instead of printing its two spaces.
+        { each: 'kinds', lines: ['{kind|pad:16}{state|pad:12}{count}', { status: '[[  {message}]]' }] },
       ],
     },
   },

@@ -86,7 +86,8 @@ describe('mao activity', () => {
           assert.strictEqual(entry.inspect, 'mao plugins history')
           assert.match(entry.id, /^plugin:\d+$/u)
         }
-        assert.include(decoded.entries.map(entry => entry.title).join('\n'), 'active')
+        // The row names the plugin that loaded, not the content address of its files (QA 2026-11-26, B17).
+        assert.strictEqual(decoded.entries[0]?.title, 'timekeeper active')
 
         transcript.lines.length = 0
         const recorded = yield* at(['activity', '--since', '2h', '--kinds', 'plugin'])
