@@ -1,7 +1,7 @@
 # Builds the macOS and Linux `mao` binaries and attaches them to a GitHub Release on a `cli-v*` tag.
 # The build itself is `apps/cli/build.ts --targets …` (one rolldown bundle, then one `bun build --compile` per target):
 # Bun cross-compiles, so this single Linux job produces every asset and each one is verified locally first.
-# Signing is `SHA256SUMS` only for v1; minisign is an open item in `apps/cli/README.md`.
+# Signing is `SHA256SUMS` plus GitHub build attestations for v1; minisign is an open item in `apps/cli/README.md`.
 name: release-cli
 
 on:
@@ -14,9 +14,12 @@ on:
         description: 'Existing tag to release, e.g. cli-v0.0.1'
         required: true
 
-# Only the release itself writes to the repository (creating it and uploading assets).
+# Only the release itself writes to the repository (creating it and uploading assets); the attestation step mints an
+# OIDC token and stores a provenance attestation for the five assets.
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 # Two releases must never interleave their uploads; a rerun of the same tag replaces its assets in place.
 concurrency:
@@ -68,6 +71,19 @@ jobs:
         run: |
           ls -l mao-darwin-arm64 mao-darwin-x64 mao-linux-x64 mao-linux-arm64
           sha256sum -c SHA256SUMS
+
+      # The morning decision: SHA256SUMS for a hash check, plus a GitHub build attestation per asset so
+      # `gh attestation verify <file> --repo <owner>/<repo>` proves which run and workflow produced it. Subjects are the
+      # same bytes uploaded below, attested before the release exists; a failed attestation fails the release.
+      - name: Attest the build provenance of the five assets
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            apps/cli/dist/mao-darwin-arm64
+            apps/cli/dist/mao-darwin-x64
+            apps/cli/dist/mao-linux-x64
+            apps/cli/dist/mao-linux-arm64
+            apps/cli/dist/SHA256SUMS
 
       # The runner's own asset is the one it can execute: a hash-verified download is only worth shipping if it boots, and
       # the tag has to name this build's version or the release would advertise the wrong one.
