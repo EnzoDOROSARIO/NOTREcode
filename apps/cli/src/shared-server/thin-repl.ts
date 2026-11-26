@@ -168,43 +168,46 @@ export const runThinRepl = (options: ReplOptions): Effect.Effect<boolean, CliFai
       Effect.gen(function* () {
         const scope = yield* Scope.make()
         const close = Scope.close(scope, Exit.void)
-        const client = yield* connect(`${server.server.url.replace(/^http/u, 'ws')}?project=${encodeURIComponent(project)}`, {
-          token: server.token,
-          client: { kind: 'cli', name: 'mao' },
+        return yield* Effect.gen(function* () {
+          const client = yield* connect(`${server.server.url.replace(/^http/u, 'ws')}?project=${encodeURIComponent(project)}`, {
+            token: server.token,
+            client: { kind: 'cli', name: 'mao' },
+          }).pipe(
+            Effect.provideService(Scope.Scope, scope),
+            Effect.provide(Socket.layerWebSocketConstructorGlobal),
+            Effect.mapError(error => unreachable(server, error)),
+          )
+          const sessionId = yield* Deferred.make<string>()
+          const dropped = yield* Ref.make(false)
+          const connected = yield* Ref.make(false)
+          // Held for this connection's lifetime: it carries this terminal's environment and owns the runs it starts, so the
+          // daemon interrupts exactly those when it ends (plans/03-harness.md §2.6).
+          yield* client.stream(serverSession, { cwd: project, project, env: sessionEnv, client: { pid: host.pid, build } }).pipe(
+            Stream.tap(event => (event._tag === 'Attached' ? Effect.asVoid(Deferred.succeed(sessionId, event.sessionId)) : Ref.set(dropped, true))),
+            Stream.runDrain,
+            Effect.onError(() => Ref.set(dropped, true)),
+            Effect.forkIn(scope),
+          )
+          // A drop is how a killed daemon shows up: the transport retries its own dead URL forever, so the next call
+          // re-resolves the slot instead of waiting on it (§2.9, opencode `service.ts` reconnect).
+          yield* client.status.pipe(
+            Stream.runForEach(status =>
+              status === 'connected'
+                ? Ref.set(connected, true)
+                : status === 'closed'
+                  ? Ref.set(dropped, true)
+                  : Effect.flatMap(Ref.get(connected), seen => (seen ? Ref.set(dropped, true) : Effect.void)),
+            ),
+            Effect.forkIn(scope),
+          )
+          const ready = yield* Deferred.await(sessionId).pipe(Effect.timeoutOption('10 seconds'))
+          if (Option.isNone(ready)) return yield* Effect.fail(unreachable(server, 'the shared server did not answer the attach'))
+          return { attached: server, client, sessionId: ready.value, dropped, close }
         }).pipe(
-          Effect.provideService(Scope.Scope, scope),
-          Effect.provide(Socket.layerWebSocketConstructorGlobal),
-          Effect.mapError(error => unreachable(server, error)),
+          // A terminal interrupted or failed while attaching owns no other way to close this connection: the caller's
+          // cleanup covers only the connections it received.
+          Effect.onError(() => close),
         )
-        const sessionId = yield* Deferred.make<string>()
-        const dropped = yield* Ref.make(false)
-        const connected = yield* Ref.make(false)
-        // Held for this connection's lifetime: it carries this terminal's environment and owns the runs it starts, so the
-        // daemon interrupts exactly those when it ends (plans/03-harness.md §2.6).
-        yield* client.stream(serverSession, { cwd: project, project, env: sessionEnv, client: { pid: host.pid, build } }).pipe(
-          Stream.tap(event => (event._tag === 'Attached' ? Effect.asVoid(Deferred.succeed(sessionId, event.sessionId)) : Ref.set(dropped, true))),
-          Stream.runDrain,
-          Effect.onError(() => Ref.set(dropped, true)),
-          Effect.forkIn(scope),
-        )
-        // A drop is how a killed daemon shows up: the transport retries its own dead URL forever, so the next call
-        // re-resolves the slot instead of waiting on it (§2.9, opencode `service.ts` reconnect).
-        yield* client.status.pipe(
-          Stream.runForEach(status =>
-            status === 'connected'
-              ? Ref.set(connected, true)
-              : status === 'closed'
-                ? Ref.set(dropped, true)
-                : Effect.flatMap(Ref.get(connected), seen => (seen ? Ref.set(dropped, true) : Effect.void)),
-          ),
-          Effect.forkIn(scope),
-        )
-        const ready = yield* Deferred.await(sessionId).pipe(Effect.timeoutOption('10 seconds'))
-        if (Option.isNone(ready)) {
-          yield* close
-          return yield* Effect.fail(unreachable(server, 'the shared server did not answer the attach'))
-        }
-        return { attached: server, client, sessionId: ready.value, dropped, close }
       })
 
     const initial = yield* Effect.exit(provided(openInner(resolved.value, attached)))
@@ -314,6 +317,16 @@ export const runThinRepl = (options: ReplOptions): Effect.Effect<boolean, CliFai
         Stream.unwrap(Effect.map(liveNow, live => live.client.stream(encodedOperation(operationId, 'subscription'), input))),
     }
 
+    /**
+     * Ends every connection this terminal opened, on the REPL's return (`/exit`, Ctrl-D, Ctrl-C twice) and on an
+     * interrupt (SIGTERM): closing the scope stops the session and status streams and closes the socket, so the process
+     * can exit. The daemon is untouched: it keeps serving every other terminal.
+     */
+    const closeAll = Effect.gen(function* () {
+      const current = yield* Ref.get(state)
+      yield* Effect.forEach(new Set([...current.links.values(), current.live]), live => live.close, { discard: true, concurrency: 'unbounded' })
+    }).pipe(Effect.ignore)
+
     yield* replLoop({
       calls,
       home: sharedServerSlots.homeOf(env, path) ?? cwd,
@@ -382,6 +395,6 @@ export const runThinRepl = (options: ReplOptions): Effect.Effect<boolean, CliFai
         yield* current.live.client.invoke(serverDetach, { sessionId: current.live.sessionId })
         return true
       }).pipe(Effect.orElseSucceed(() => false)),
-    })
+    }).pipe(Effect.ensuring(closeAll))
     return true
   }).pipe(Effect.mapError(cliErrors.renderError))
