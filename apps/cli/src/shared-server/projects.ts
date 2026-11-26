@@ -71,6 +71,21 @@ export interface ProjectRuntimesOptions {
   readonly drain: Effect.Effect<void>
 }
 
+/**
+ * Why a project must stay loaded although idle (`undefined` when it may unload): a run this runtime drives right now, or
+ * one of its runs waiting for an approval or a question. Reads that fail count as busy: an unreadable journal is no proof
+ * that nothing runs. The approval read is scoped to the project, so another project's wait does not hold this one.
+ */
+export const blockingReason = (options: { readonly kernel: KernelShape; readonly project: string }): Effect.Effect<string | undefined> =>
+  Effect.gen(function* () {
+    const driving = yield* Effect.result(options.kernel.invoke(runsDriving, {}))
+    if (driving._tag === 'Failure') return 'its driving runs cannot be read'
+    if (driving.success.runIds.length > 0) return `it drives run ${driving.success.runIds[0]}`
+    const waiting = yield* Effect.result(options.kernel.invoke(runsList, { states: ['waitingApproval'], project: options.project, limit: 1 }))
+    if (waiting._tag === 'Failure') return 'its waiting approvals cannot be read'
+    return waiting.success.length === 0 ? undefined : 'a run waits for an approval'
+  })
+
 const idlePollInterval = '200 millis'
 
 /**
@@ -129,22 +144,15 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
       })
 
     /**
-     * Whether the project runs work the daemon must not cut: a live run lease (`runs.driving`), or a run waiting for an
-     * approval (it parked, so it holds no lease). Reads that fail count as busy: an unreadable journal is no proof that
-     * nothing runs.
+     * Whether the project runs work the daemon must not cut: a live run lease (`runs.driving`), or one of its runs
+     * waiting for an approval (it parked, so it holds no lease). Reads that fail count as busy: an unreadable journal is
+     * no proof that nothing runs.
      */
     const busyWith = (project: string) =>
       Effect.gen(function* () {
         const entry = (yield* Ref.get(entries)).get(project)
         if (entry === undefined) return undefined
-        const driving = yield* Effect.result(entry.kernel.invoke(runsDriving, {}))
-        if (driving._tag === 'Failure') return 'its driving runs cannot be read' as const
-        if (driving.success.runIds.length > 0) return `it drives run ${driving.success.runIds[0]}` as const
-        // Not project-filtered until runs record their project (chunk H): another project's approval wait keeps this one
-        // loaded, which is the safe direction: an approval nobody answers must not lose its turn.
-        const waiting = yield* Effect.result(entry.kernel.invoke(runsList, { states: ['waitingApproval'], limit: 1 }))
-        if (waiting._tag === 'Failure') return 'its waiting approvals cannot be read' as const
-        return waiting.success.length === 0 ? undefined : ('a run waits for an approval' as const)
+        return yield* blockingReason({ kernel: entry.kernel, project })
       })
 
     /**
