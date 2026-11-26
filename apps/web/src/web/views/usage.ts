@@ -1,70 +1,51 @@
-import { agentEvents } from '@maocode/agent-loop/contracts'
-import { UsageGroup, usageReport } from '@maocode/observability/contracts'
-import { Effect, Schema, Stream } from 'effect'
-import { Command, Subscription } from 'foldkit'
+import { Schema } from 'effect'
 import { defineMessageUnion } from 'foldkit/message'
+import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
-import { describeError } from '../errors.ts'
-import { KernelClient } from '../kernel-client.ts'
 import { placeable } from './lazy-bundle.ts'
 
-export const Model = Schema.Struct({ byThread: Schema.Array(UsageGroup), byModel: Schema.Array(UsageGroup), error: Schema.String })
+/**
+ * The shell's side of Settings › Usage: an empty Model and one message, because the view is an Effect UI island that
+ * reads its own data (`usage-component.ts`). Its update and view still load with the settings chunk (`usage-body.ts`).
+ */
+export const Model = Schema.Struct({})
 export type Model = typeof Model.Type
 
-export const Message = defineMessageUnion({
-  Refresh: {},
-  ReceivedUsage: { byThread: Schema.Array(UsageGroup), byModel: Schema.Array(UsageGroup) },
-  StartThread: {},
-  Failed: { message: Schema.String },
-})
+export const Message = defineMessageUnion({ StartThread: {} })
 export type Message = typeof Message.Type
 
 /** What Settings › Usage tells the shell: its empty tables' "Start a thread" opens a new-thread page. */
 export const StartedThread = Schema.TaggedStruct('StartedThread', {})
 export type UsageOut = typeof StartedThread.Type
 
-export const LoadUsage = Command.define('LoadUsage', {
-  messages: [Message.ReceivedUsage, Message.Failed],
-  execute: Effect.gen(function* () {
-    const client = yield* KernelClient
-    const byThread = yield* client.invoke(usageReport, { groupBy: 'thread' })
-    const byModel = yield* client.invoke(usageReport, { groupBy: 'model' })
-    return Message.ReceivedUsage({ byThread: byThread.groups, byModel: byModel.groups })
-  }).pipe(Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) })))),
-})
-
-const subscriptions = () =>
-  Subscription.make<Model, Message, KernelClient>()(entry => ({
-    // Usage is recorded by the models plugin; a turn that finished is the signal to read the report again.
-    turns: entry(
-      {},
-      {
-        modelToDependencies: () => ({}),
-        dependenciesToStream: () =>
-          Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, {})))).pipe(
-            Stream.filter(event => event._tag === 'TurnFinished'),
-            Stream.map(() => Message.Refresh()),
-            Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
-          ),
-      },
-    ),
-  }))
+export interface Inputs {
+  /**
+   * Thread titles by id, which the shell still passes: the island reads its own titles through `threads.list`, and the
+   * shell stops handing this over when `main.ts` migrates (plans/30-effect-ui.md, phase 3).
+   */
+  readonly titles: Readonly<Record<string, string>>
+}
 
 /**
- * Usage as a UI contribution: `usage.report` grouped per thread and per model, read again after every finished turn. Its
- * update and view load with the settings chunk (`usage-body.ts`).
+ * The island's chunk loads the first time the shell draws this view (the Settings tab or a Usage panel), never at boot:
+ * `Bundle.lazy` otherwise waits for a Message inside the bundle, and this bundle sends none before its island exists.
  */
-export const Usage = placeable(
-  Bundle.lazy(
-    {
-      name: 'Usage',
-      Model,
-      Message,
-      init: () => ({ model: { byThread: [], byModel: [], error: '' }, commands: [LoadUsage()] }),
-      subscriptions,
-    },
-    () => import('./usage-body.ts').then(chunk => chunk.body),
-  ),
+let loadUsage: () => void = () => {}
+
+const usage = Bundle.lazy(
+  {
+    name: 'Usage',
+    Model,
+    Message,
+    init: () => ({ model: {}, commands: [] }),
+    while: defineView<Model, Message, Inputs>((_model, _inputs, h) => {
+      loadUsage()
+      return h.div([], [])
+    }),
+  },
+  () => import('./usage-body.ts').then(chunk => chunk.body),
 )
 
-export type UsageModel = Model
+export const Usage = placeable(usage)
+
+loadUsage = usage.load

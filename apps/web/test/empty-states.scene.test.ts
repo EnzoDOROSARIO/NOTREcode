@@ -1,8 +1,8 @@
 import { describe, it } from '@effect/vitest'
 import type { Column } from '@maocode/backlog/contracts'
 import type { HtmlBuilder } from 'foldkit/html'
-import { Effect, Option } from 'effect'
-import { Command } from 'foldkit'
+import { Effect, Option, Stream } from 'effect'
+import { Command, Mount } from 'foldkit'
 import { Scene } from 'foldkit/test'
 import { body as backlogBody } from '../src/web/views/backlog-body.ts'
 import { Message as BacklogMessage, type Model as BacklogModel } from '../src/web/views/backlog.ts'
@@ -15,9 +15,8 @@ import { ThreadList } from '../src/web/views/thread-list.ts'
 import { body as tracesBody } from '../src/web/views/traces-body.ts'
 import { type Model as TracesModel } from '../src/web/views/traces.ts'
 import { body as usageBody } from '../src/web/views/usage-body.ts'
-import { type Model as UsageModel } from '../src/web/views/usage.ts'
+import { Message as UsageMessage, StartedThread as UsageStartedThread } from '../src/web/views/usage.ts'
 import { StartedThread as TracesStartedThread } from '../src/web/views/traces.ts'
-import { StartedThread as UsageStartedThread } from '../src/web/views/usage.ts'
 import { OpenedInstall as PluginsOpenedInstall } from '../src/web/views/plugins.ts'
 
 /**
@@ -30,6 +29,8 @@ import { OpenedInstall as PluginsOpenedInstall } from '../src/web/views/plugins.
 const focusBudgetForm = Command.define('FocusBudgetForm', { messages: [BudgetsMessage.FormFocused], execute: Effect.die('scene') })
 const focusNewItem = Command.define('FocusNewItem', { messages: [BacklogMessage.AddFocused], execute: Effect.die('scene') })
 const createDraft = Command.define('CreateDraft', { messages: [DraftPanelMessage.Failed], execute: Effect.die('scene') })
+/** The Usage island's Mount, by name: its own definition lives in a module the island loads lazily. */
+const usageIsland = Mount.defineStream('UsageIsland', { messages: [UsageMessage.StartThread], execute: () => Stream.never })
 
 /** A body's view, refused when a body that must have one lost it: Scene renders through it. */
 const viewOf = <View>(body: { readonly view?: View }): View => {
@@ -39,7 +40,6 @@ const viewOf = <View>(body: { readonly view?: View }): View => {
 
 const column = (id: string, name: string, category: Column['category']): Column => ({ id, name, category })
 
-const usageModel = (fields: Partial<UsageModel> = {}): UsageModel => ({ byThread: [], byModel: [], error: '', ...fields })
 const pluginsModel = (fields: Partial<PluginsModel> = {}): PluginsModel => ({
   entries: [],
   restoreFiles: false,
@@ -107,13 +107,15 @@ const budgetsView = viewOf(budgetsBody)
 const backlogView = viewOf(backlogBody)
 
 describe('web: every empty view offers one next action (Scene)', () => {
-  it('usage with no call recorded offers Start a thread, which the shell turns into a new thread', () => {
+  // Usage's own next action lives inside the island now: `usage.effect.test.ts` clicks its Start a thread. The page's
+  // half is the host element the Foldkit view renders for the Mount.
+  it('usage is an Effect UI island whose Start a thread the shell turns into a new thread', () => {
     Scene.scene(
-      { update: usageBody.update, view: (model: UsageModel, h) => usageView(model, { titles: {} }, h) },
-      Scene.given(usageModel()),
-      Scene.expect(Scene.text('No model calls recorded per thread yet.')).toExist(),
-      Scene.expect(Scene.role('button', { name: 'Start a thread' })).toExist(),
-      Scene.click(Scene.role('button', { name: 'Start a thread' })),
+      { update: usageBody.update, view: (_model, h) => usageView({}, { titles: {} }, h) },
+      Scene.given({}),
+      Scene.expect(Scene.selector('#usage-island')).toExist(),
+      Scene.Mount.expectHas(usageIsland),
+      Scene.Mount.resolve(usageIsland, UsageMessage.StartThread()),
       Scene.expectOutMessage(UsageStartedThread.make({})),
     )
   })
