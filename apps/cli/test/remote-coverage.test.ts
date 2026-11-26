@@ -80,6 +80,7 @@ const gaps = [
   'config set',
   'config unset',
   'decisions',
+  'devices confirm',
   'devices list',
   'devices revoke',
   'devices self',

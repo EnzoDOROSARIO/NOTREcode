@@ -8342,6 +8342,16 @@
       ],
       "operations": [
         {
+          "id": "devices.confirm",
+          "kind": "mutation",
+          "description": "Confirm the match code the phone and this installation both showed when it paired, so the device it belongs to starts reaching this installation. Runs only when the user asked, after comparing the two screens: a device paired with `confirm: true` is refused until then. The code is derived from the session handshake and never stored, so the installation re-reads it from the device's next attempt; `mao devices list` prints it. `code` is Crockford base32, 8 characters (`XXXX-XXXX`); its dash, spaces and case do not matter.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao devices confirm"
+          ]
+        },
+        {
           "id": "devices.list",
           "kind": "query",
           "description": "List the devices paired through the relay, newest first, with their exposure, expiry, approval capability, last use and revocation. Read-only.",
@@ -8354,7 +8364,7 @@
         {
           "id": "devices.pair",
           "kind": "mutation",
-          "description": "Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default [\"@default\"]; \"@admin\" only when listed here) and lasts `deviceTtlSeconds` (default: forever). `approve: true` grants the device the approval capability: without it a device can start runs but a person on this installation must answer the approvals they park. Needs relay.url and relay.appUrl. With `peer: true` the link is for another installation (`relay.pair` there): it reaches this installation's federation app over the relay and gets no operations through the transport unless `expose` lists some; relay.appUrl is not needed.",
+          "description": "Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default [\"@default\"]; \"@admin\" only when listed here) and lasts `deviceTtlSeconds` (default: forever). `approve: true` grants the device the approval capability: without it a device can start runs but a person on this installation must answer the approvals they park. `confirm: true` holds the device until the owner compares the 8-character match code both screens show and runs `devices.confirm`. Needs relay.url and relay.appUrl. With `peer: true` the link is for another installation (`relay.pair` there): it reaches this installation's federation app over the relay and gets no operations through the transport unless `expose` lists some; relay.appUrl is not needed.",
           "destructive": false,
           "readOnly": false,
           "commands": [
