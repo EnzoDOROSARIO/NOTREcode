@@ -211,12 +211,12 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 15. ✓ Light and dark mode follow the system by default, with a switch (rail, palette, Settings, `web.theme` on every channel) and three built-in themes (graphite, warm, high contrast). Plugin frames repaint with the page. The Foldkit widgets keep the graphite accent in the warm theme.
 16. ✓ Drag and drop almost anything anywhere. A new tab, a running thread or a plugin panel goes into either sidebar and back; the sidebars are layout areas like the main one, with a keyboard path (the group menu) for every move.
 17. ◐ A double left sidebar: an icon rail plus the list beside it, both layout areas (Threads, Usage and Traces by default; any panel can join), collapsible and resizable, one area at a time on a phone. Threads are not grouped by project yet, and the rail has no Inbox, Work, Agents or Knowledge views to hold.
-18. ○ On a phone, every tab can be closed and every view has a way back.
+18. ◐ On a phone, every tab can be closed and closing one goes back to the view shown before. The hardware Back button does not navigate yet.
 19. ○ Buttons only show for features that are available. A button for a disabled plugin is hidden, or enables the plugin in one step.
 20. ◐ Starting the web dev server or the docs server opens a browser tab (`pnpm run docs:serve`, `mao setup --web`; `MAOCODE_OPEN=0` never, `=1` always, never from a pipe or CI). Only the decision and the `BROWSER` hand-off are tested, not a real browser window.
 21. ✓ In the terminal UI, Escape closes dialogs, `/` commands autocomplete, and mouse clicks and scrolling work (on by default, `tui.mouse`). Real terminals are not driven in CI yet.
-22. ○ Opening a panel that is already open focuses it, and never crashes the app.
-23. ○ Zen mode hides everything but the thread and the composer, and leaving restores the same layout.
+22. ✓ Opening a panel that is already open focuses it, and never crashes the app.
+23. ✓ Zen mode hides everything but the thread and the composer, and leaving restores the same layout.
 24. ○ A keyboard shortcut sheet, with layered shortcuts (chords and sequences).
 25. ○ Each thread shows which machine its agent runs on, and the user can pick another.
 26. ○ A processes view: dev servers, background jobs and their logs, per thread.
