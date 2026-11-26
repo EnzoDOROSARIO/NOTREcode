@@ -5,11 +5,14 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { fill, openSession, openSettings, openThreads, platform, pressKey, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
- * The registry islands on the real app, on real capability data: the dev profile composes the same capability built-ins
- * as the CLI (`@maocode/capability-builtins`), so a scratch JJ repository with one thread, one thread workspace and one
- * checkpoint draws rows in the Workspaces and Checkpoints panels, each panel's diff, and each write behind its
- * confirmation — at 1280 and 390 px, with the phone's buttons measured at the 44 px touch target. Screenshots under
- * `apps/web/artifacts/` (desktop 1280 and phone 390) with `MAOCODE_SCREENSHOTS=1`.
+ * The registry islands on the real app, on real data: the dev profile composes the same capability built-ins as the CLI
+ * (`@maocode/capability-builtins`), so a scratch JJ repository with one thread, one thread workspace and one checkpoint
+ * draws rows in the Workspaces and Checkpoints panels, each panel's diff, and each write behind its confirmation. The
+ * Processes panel starts a real `sleep` under the installation's supervisor and shows its output; the Health Settings
+ * tab lists a real background failure (a trace export to an endpoint nothing listens on), dismisses it and runs the
+ * doctor; the Backup Settings tab writes an archive, previews its restore and cancels the confirm — at 1280 and 390 px,
+ * with the phone's buttons measured at the 44 px touch target. Screenshots under `apps/web/artifacts/` (desktop 1280 and
+ * phone 390) with `MAOCODE_SCREENSHOTS=1`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -158,6 +161,56 @@ const checkpointActions = [
   '[data-confirm-rewind] [data-action="confirm"]',
   '[data-confirm-rewind] [data-action="cancel"]',
 ]
+const processActions = ['[data-action="start"]', '[data-process-action="logs"]', '[data-process-action="stop"]', '[data-action="close-logs"]']
+const healthActions = ['[data-health-action="dismiss"]', '[data-action="doctor"]']
+const backupActions = ['[data-action="backup"]', '[data-action="preview"]']
+const restoreConfirmActions = [
+  '[data-restore-plan] [data-action="restore"]',
+  '[data-confirm="restore"] [data-action="confirm"]',
+  '[data-confirm="restore"] [data-action="cancel"]',
+]
+
+/** The Health state a background failure leaves behind, decoded from `health.list` as the panel reads it. */
+const HealthAnswer = Schema.Struct({
+  entries: Schema.Array(Schema.Struct({ key: Schema.String, source: Schema.String, state: Schema.String })),
+})
+
+/**
+ * A real background failure for the Health tab: spans go to an OTLP endpoint nothing listens on, so the export fails
+ * and reports `tracing.otlp` through `health.report` — no fixture, no direct database write.
+ */
+type DoorCall = (operation: string, input: Schema.Json) => ReturnType<typeof invoke>
+
+const failTraceExport = (call: DoorCall) =>
+  Effect.gen(function* () {
+    yield* call('config.set', { key: 'tracing.enabled', value: true })
+    // The exporter batches on its own clock: ask often, so the failure lands while this test waits for it.
+    yield* call('config.set', {
+      key: 'tracing.otlp',
+      value: { endpoint: 'http://127.0.0.1:1', retries: 0, exportIntervalMillis: 500 },
+    })
+  })
+
+/** Waits on the reported failure itself (not a timer): `health.list` over the app's own door, bounded. */
+const waitForHealthEntry = (call: DoorCall) =>
+  Effect.gen(function* () {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const answer = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(HealthAnswer))(yield* call('health.list', {}))
+      if (answer.entries.length > 0) return
+      yield* Effect.sleep('250 millis')
+    }
+    return yield* Effect.die(new Error('no background failure reached health.list: the trace export reported nothing'))
+  })
+
+/** The dev server's door as the page's own connection calls it, for the fixture writes and the waits above. */
+const door = (page: Page) =>
+  Effect.gen(function* () {
+    const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    assert.isNotNull(server, 'the page carries its transport URL')
+    assert.isNotNull(token, 'the page carries its token')
+    return (operation: string, input: Schema.Json) => invoke({ server, token, operation, input })
+  })
 
 /** The Activity filter chips: every one is a 44 px target on a phone. */
 const activityChips = ['[data-filter-since="2h"]', '[data-filter-level="warn"]', '[data-filter-kind="run"]']
@@ -165,7 +218,7 @@ const activityChips = ['[data-filter-since="2h"]', '[data-filter-level="warn"]',
 describe('web: registry islands', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws the Workspaces and Checkpoints panels on a real workspace and checkpoint, with their diffs and confirmations',
+      'draws the Workspaces, Checkpoints, Activity, Processes, Health and Backup panels on real data, with their diffs and confirmations',
       () =>
         Effect.gen(function* () {
           const project = yield* makeProject
@@ -240,14 +293,77 @@ describe('web: registry islands', () => {
               assert.isAtMost(overflow, 0, `the Activity filter bar wraps at 390 px (the page overflows by ${overflow} px)`)
             }
             yield* shoot('activity-01-panel')
+
+            // Processes: a real `sleep` the installation's supervisor owns, stopped again before this session's home goes.
+            yield* openFromPalette(page, 'Open Processes')
+            yield* seeAttached(page, '#processes-panel')
+            yield* seeAttached(page, '[data-start-form]')
+            yield* fill(page, '#process-name', 'island-sleep')
+            yield* fill(page, '#process-command', 'echo island-log-line; sleep 60')
+            yield* shoot('processes-01-panel')
+            yield* clickSelector(page, '[data-action="start"]')
+            yield* seeText(page, '#processes-notice', 'Started island-sleep.')
+            yield* seeText(page, '[data-process="island-sleep"]', 'running')
+            yield* clickSelector(page, '[data-process="island-sleep"] [data-process-action="logs"]')
+            yield* seeText(page, '[data-logs="island-sleep"]', 'island-log-line')
+            yield* shoot('processes-02-logs')
+            if (phone(viewport)) yield* Effect.forEach(processActions, selector => seeTouchTarget(page, selector), { discard: true })
+            yield* clickSelector(page, '[data-process="island-sleep"] [data-process-action="stop"]')
+            yield* seeText(page, '[data-process="island-sleep"]', 'stopped')
+            yield* clickSelector(page, '[data-action="close-logs"]')
+            yield* seeGone(page, '[data-logs="island-sleep"]')
+
+            // Health: a real failed trace export is listed, dismissed, and the doctor runs (its own Settings tab).
+            const call = yield* door(page)
+            if (!phone(viewport)) yield* failTraceExport(call)
+            yield* waitForHealthEntry(call)
+            yield* openSettings(page, viewport)
+            yield* settingsTab(page, 'Health')
+            yield* seeAttached(page, '#health-list')
+            yield* seeText(page, '#health-list', 'spans could not be posted')
+            yield* shoot('health-01-panel')
+            if (phone(viewport)) yield* Effect.forEach(healthActions, selector => seeTouchTarget(page, selector), { discard: true })
+            yield* clickSelector(page, '[data-health-action="dismiss"]')
+            yield* seeText(page, '#health-notice', 'Dismissed')
+            yield* seeGone(page, '#health-list')
+            yield* clickSelector(page, '[data-action="doctor"]')
+            yield* seeAttached(page, '[data-doctor]')
+            yield* seeAttached(page, '[data-doctor-checks]')
+            yield* seeAttached(page, '[data-doctor-worst]')
+            yield* shoot('health-02-doctor')
+
+            // Backup: an archive of this installation, its restore preview, and the confirm cancelled (same dialog).
+            yield* settingsTab(page, 'Backup')
+            yield* seeAttached(page, '#backup-panel')
+            yield* shoot('backup-01-panel')
+            yield* clickSelector(page, '[data-action="backup"]')
+            yield* seeAttached(page, '[data-backup-result]')
+            yield* seeText(page, '[data-backup-result]', 'file(s)')
+            yield* shoot('backup-02-result')
+            if (phone(viewport)) yield* Effect.forEach(backupActions, selector => seeTouchTarget(page, selector), { discard: true })
+            yield* clickSelector(page, '[data-action="preview"]')
+            yield* seeAttached(page, '[data-restore-plan]')
+            yield* seeText(page, '[data-restore-plan]', 'checksums verified')
+            yield* shoot('backup-03-preview')
+            yield* clickSelector(page, '[data-restore-plan] [data-action="restore"]')
+            yield* seeAttached(page, '[data-confirm="restore"]')
+            yield* seeText(page, '[data-confirm="restore"]', 'overwritten and its database replaces this one')
+            // The dialog body scrolls: the confirm below the preview is what the screenshot is for.
+            yield* Effect.promise(() => page.locator('[data-confirm="restore"]').scrollIntoViewIfNeeded())
+            if (phone(viewport)) yield* Effect.forEach(restoreConfirmActions, selector => seeTouchTarget(page, selector), { discard: true })
+            yield* shoot('backup-04-confirm')
+            yield* clickSelector(page, '[data-confirm="restore"] [data-action="cancel"]')
+            yield* seeGone(page, '[data-confirm="restore"]')
+
+            yield* pressKey(page, 'Escape')
             yield* Effect.promise(() => page.close())
           }
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors: each island mounts, reads and draws its own state')
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, creates a JJ repository and runs two viewports of reads:
-      // measured ~30 s.
-      120_000,
+      // Boots the dev server (Vite + runtime) and Chromium, creates a JJ repository, starts a process, fails a trace
+      // export and writes a backup for each of two viewports: measured ~70 s.
+      240_000,
     )
   })
 })
