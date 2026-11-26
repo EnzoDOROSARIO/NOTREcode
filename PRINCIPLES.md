@@ -72,6 +72,7 @@ How we think when building maocode. [plans/00-charter.md](plans/00-charter.md) s
 6. **Interoperability over lock-in.** Open, versioned contracts and portable data formats.
 7. **No artificial limitations.** A restriction needs a technical, security or policy reason.
 8. **Simple to use, powerful to extend.** The simplest installation is trivial; advanced compositions need no change to the foundation.
+9. **Obvious by default, guided otherwise.** The first thing a person or agent tries works; where setup is needed, the surface says the next step in the user's words, not the config schema's.
 
 ## Shared vocabulary
 
@@ -105,3 +106,4 @@ Ask before adding a feature or making an architectural decision:
 9. Does it preserve or improve performance, and cost nothing when unused?
 10. Does its complexity solve a real problem?
 11. Does it create avoidable architectural debt?
+12. Would a first-time user or agent succeed on instinct, and where not, does it say the one next step?

@@ -50,13 +50,14 @@ Read [PRINCIPLES.md](PRINCIPLES.md): the five axioms, their corollaries and the 
 8. **Know the competition.** The watchtower plugin tracks the harnesses, orchestrators and workbenches listed in its sources (t3code, opencode, DSH, pi, Claude Code, Codex, dshfiles, Orca, Paradev, and others); [plans/15-inspiration.md](plans/15-inspiration.md) records what we adopt, adapt or reject and why; [COMPARISON.md](COMPARISON.md) says what they do that we do not and the reverse.
 9. **Proof per feature.** Every plugin and user-visible feature ships with automated tests and, when it has UI or CLI output, verification evidence: screenshots (desktop and phone) or recorded CLI output, refreshed with `MAOCODE_SCREENSHOTS=1`, kept next to the feature. A claim no test proves is not dropped: unproven claims go to [plans/17-verification-debt.md](plans/17-verification-debt.md) and get a test or a periodic check (`pnpm run verify:periodic`, [verification/README.md](verification/README.md)).
 10. **Fast and lean.** The CLI boots under the budget in [plans/03-harness.md](plans/03-harness.md#performance-budgets); unused features cost nothing at startup.
+11. **Obvious or guided.** Every surface (CLI, MCP, web, TUI, setup) does what a first-time user or agent expects. Where it cannot, it names the one next step, a command to copy or a setup step: never a dead end and never "edit this JSON". A bare command group prints its help, an unknown command, flag or operation gets a did-you-mean, and normal output carries no logs.
 
 ## Writing plugins
 
 1. Make every significant or opinionated feature configurable or independently switchable, with sensible defaults. A feature that spends tokens, money or machine time on its own ships off by default until a measurement shows it pays for itself.
 2. **A capability the user has, the agent gets.** Because every behavior is an operation, agents discover it through the registry. Reads are queries. Write operations say in their description that they run only when the user asked. A destructive operation takes an explicit opt-in field with no default. Each new user-visible state transition has a way to see the result and, where meaningful, reverse it.
 3. Work that fetches, opens a socket, spawns a process or runs a long job leaves one span per unit (`<subject> <verb>`, identities and counts only, no payloads).
-4. Every user-facing warning or error gives a recovery path: what to change or do next. Never a dead-end message.
+4. Every user-facing warning or error gives a recovery path: what to change or do next. Never a dead-end message. The hint is a command or a setting in the user's words, not a JSON file edit or a Schema error.
 5. Every UI works on a phone: 390 px width, 44 px touch targets, keyboard-only use.
 6. Credentials are stored as references (`secret:ALIAS`), resolved server-side, never sent to a client or a remote worker by default.
 7. Repeated panel instances keep their own presentation state: two panels of the same view have independent filters, sort, layout and scroll. A new panel kind ships with a test that opens two instances and changes one without touching the other.
