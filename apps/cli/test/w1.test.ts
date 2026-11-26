@@ -223,7 +223,7 @@ describe.concurrent('W1 wiring', () => {
         const checkpoint = checkpoints[0]?.id ?? ''
         assert.strictEqual(checkpoints[0]?.kind, 'blobs', 'no JJ workspace: the content-addressed fallback')
 
-        const diff = yield* run(['checkpoints', 'diff', checkpoint])
+        const diff = yield* run(['checkpoints', 'diff', '--checkpoint', checkpoint])
         assert.include(diff.stdout, 'modified notes.txt')
 
         const unattended = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['checkpoints', 'rewind', checkpoint] })
