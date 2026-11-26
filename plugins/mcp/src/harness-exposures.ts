@@ -794,12 +794,22 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'checkpoints.diff',
-    cli: { capabilities: ['tools', 'workspace', 'checkpoints'], flags: { checkpointId: 'checkpoint' } },
+    cli: {
+      capabilities: ['tools', 'workspace', 'checkpoints'],
+      flags: { checkpointId: 'checkpoint', 'since.message': 'since-message', 'since.turn': 'since-turn', threadId: 'thread' },
+      positional: [threadArgument('threadId')],
+    },
     render: {
       _tag: 'Text',
       lines: [
-        { each: 'files', lines: ['{change|pad:9}{path}'], empty: 'no file changed since this checkpoint.' },
+        {
+          each: 'files',
+          lines: ['{change|pad:9}{path|pad:32}\t+{additions|default:?}\t-{deletions|default:?}'],
+          empty: 'no file changed since this checkpoint.',
+        },
         { status: '{truncated|yes:more files changed than one page shows.}' },
+        { status: '{patchTruncated|yes:the patch hit the maxBytes bound; raise --max-bytes or narrow the range.}' },
+        '{patch}',
         '{conversation.newMessages}{conversation.truncated|yes:+} message(s) after seq {messageSeq}',
       ],
     },

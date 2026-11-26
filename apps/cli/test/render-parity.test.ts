@@ -153,7 +153,9 @@ describe('the second wave of retired commands prints what the hand-written ones 
         const checkpoint = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String }))))(listed.stdout)[0]?.id ?? '<none>'
         yield* check('checkpoints-list', ['checkpoints', 'list', turn.threadId])
         yield* check('checkpoints-list-env', ['checkpoints', 'list'], { MAO_THREAD_ID: thread })
-        yield* check('checkpoints-diff', ['checkpoints', 'diff', checkpoint])
+        // The baseline starts from a checkpoint id flag: the thread is the command's positional now, so `since` can
+        // resolve the same way (`mao checkpoints diff <thread> --since-message <id>`).
+        yield* check('checkpoints-diff', ['checkpoints', 'diff', '--checkpoint', checkpoint])
 
         yield* check('agents-show', ['agents', 'show', 'default'])
         yield* check('agents-show-missing', ['agents', 'show', 'nobody'])

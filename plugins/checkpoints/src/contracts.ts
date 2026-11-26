@@ -35,6 +35,8 @@ export const Checkpoint = Schema.Struct({
   threadId: Schema.String,
   /** Seq of the last message in the thread before the turn: a conversation rewind forks the thread at this point. */
   messageSeq: Count,
+  /** The `agent.turn` run whose start recorded this checkpoint; null for a manual `checkpoints.create`. */
+  runId: Schema.NullOr(Schema.String),
   kind: CheckpointKind,
   /** The project repository the workspace belongs to (`null` for the blob fallback). */
   project: Schema.NullOr(Schema.String),
@@ -65,8 +67,35 @@ export const FileChange = Schema.Struct({
 })
 export type FileChange = typeof FileChange.Type
 
+/** One file of a `checkpoints.diff`: how it changed and, from the unified patch, its line counts. */
+export const DiffFile = Schema.Struct({
+  path: Schema.String,
+  change: Schema.Literals(['added', 'modified', 'removed']),
+  /** Lines the patch adds; null when it has no section for this file (a blob checkpoint, a binary file, or a patch cut before it). */
+  additions: Schema.NullOr(Count),
+  /** Lines the patch removes; null under the same conditions as `additions`. */
+  deletions: Schema.NullOr(Count),
+})
+export type DiffFile = typeof DiffFile.Type
+
 export class CheckpointNotFound extends Schema.TaggedError<CheckpointNotFound>()('CheckpointNotFound', {
   checkpointId: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** `checkpoints.diff` got no baseline, two baselines, or a `since` naming neither or both of message and turn. */
+export class CheckpointDiffInvalid extends Schema.TaggedError<CheckpointDiffInvalid>()('CheckpointDiffInvalid', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** Nothing was checkpointed at or before the message or turn asked for. */
+export class CheckpointSinceUnavailable extends Schema.TaggedError<CheckpointSinceUnavailable>()('CheckpointSinceUnavailable', {
+  /** Which kind of reference could not be resolved. */
+  since: Schema.Literals(['message', 'turn']),
+  /** The message id or run id that was given. */
+  reference: Schema.String,
+  message: Schema.String,
   hint: Schema.String,
 }) {}
 
@@ -145,6 +174,8 @@ const RewindError = Schema.Union([
 ])
 
 const DiffError = Schema.Union([
+  CheckpointDiffInvalid,
+  CheckpointSinceUnavailable,
   CheckpointNotFound,
   CheckpointStorageFailure,
   CheckpointWorkspaceUnavailable,
@@ -178,11 +209,16 @@ export const checkpointsList = defineOperation({
 export const CheckpointDiffResult = Schema.Struct({
   checkpointId: Schema.String,
   threadId: Schema.String,
+  /** Seq of the baseline checkpoint's last message. */
   messageSeq: Count,
-  /** Files whose content differs from the checkpoint, with how they changed. */
-  files: Schema.Array(FileChange),
+  /** Files whose content differs from the checkpoint, with how they changed and their line counts. */
+  files: Schema.Array(DiffFile),
   /** More files changed than one page reports (500); narrow the work or rewind. */
   truncated: Schema.Boolean,
+  /** The unified (`--git`) patch from the baseline to now, cut at a file boundary past `maxBytes`; empty for a blob checkpoint. */
+  patch: Schema.String,
+  /** The patch hit the byte bound (or the runner's output bound); the files past it carry no patch section. */
+  patchTruncated: Schema.Boolean,
   conversation: Schema.Struct({
     /** Messages posted after the checkpoint, capped at 500; `truncated` says more exist. */
     newMessages: Count,
@@ -193,12 +229,30 @@ export const CheckpointDiffResult = Schema.Struct({
 })
 export type CheckpointDiffResult = typeof CheckpointDiffResult.Type
 
+/** The baseline of a diff: the checkpoint taken at or before one message, or at the start of one agent turn. */
+export const DiffSince = Schema.Struct({
+  /** A message id in `threadId`: resolves to the checkpoint taken at or before its seq (the turn it started). */
+  message: Schema.optionalKey(Schema.String).annotate({
+    description: 'Message id: start from the checkpoint taken at or before its seq (the turn it started). Needs threadId.',
+  }),
+  /** An `agent.turn` run id: resolves to the checkpoint recorded at its start. */
+  turn: Schema.optionalKey(Schema.String).annotate({ description: 'agent.turn run id: start from the checkpoint recorded at its start.' }),
+}).annotate({ description: 'Exactly one of message or turn.' })
+
 export const checkpointsDiff = defineOperation({
   id: 'checkpoints.diff',
   kind: 'query',
   description:
-    'What changed since a checkpoint: the changed files, per member repository in a multi-repo workspace, and the messages posted after it. Read-only.',
-  input: Schema.Struct({ checkpointId: CheckpointId }),
+    'What changed since a checkpoint, a message or an agent turn: the changed files with line counts, the bounded unified patch, and the messages posted after it. `since` resolves to the checkpoint taken at or before that message (the turn it started) or turn; `maxBytes` bounds the patch. Read-only.',
+  input: Schema.Struct({
+    checkpointId: Schema.optionalKey(CheckpointId),
+    /** The thread a `since.message` belongs to; required with `since.message` (the CLI falls back to MAO_THREAD_ID). */
+    threadId: Schema.optionalKey(ThreadId),
+    since: Schema.optionalKey(DiffSince),
+    maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 5_000_000 }))).annotate({
+      description: 'Bound of the returned patch in bytes; default 60000. The jj/git runner keeps at most 64 KiB of output.',
+    }),
+  }),
   output: CheckpointDiffResult,
   error: DiffError,
 })

@@ -94,7 +94,7 @@ const operationsOf = (services: { readonly recorder: Recorder; readonly rewinder
   }),
   contribute(checkpointsDiff).impl({
     name: 'diff',
-    run: input => services.rewinder.diff(input.checkpointId),
+    run: input => services.rewinder.diff(input),
   }),
   contribute(checkpointsRewind).impl({
     name: 'rewind',
@@ -118,10 +118,12 @@ const turnContribution = (recorder: Recorder) =>
       if (input.kind !== turnRunKind) return next(input)
       const fromInput = Option.map(decodeTurnStart(input.input), decoded => decoded.threadId)
       const threadId = input.threadId ?? Option.getOrUndefined(fromInput)
+      // The caller may name the run id (`agent.run` does), and then the checkpoint is the source of `since: { turn }`.
+      const runId = input.runId
       if (threadId === undefined) return next(input)
       return Effect.gen(function* () {
         yield* recorder
-          .recordAtTurnStart(threadId)
+          .recordAtTurnStart(threadId, runId)
           .pipe(Effect.catchCause(cause => Effect.logWarning('checkpoints: could not record the turn checkpoint; the turn continues', cause)))
         return yield* next(input)
       })

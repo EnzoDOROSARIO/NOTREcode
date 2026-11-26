@@ -55,6 +55,8 @@ export interface Jj {
   readonly state: (cwd: string) => Effect.Effect<JjCheckpointState, CheckpointRepoFailed>
   /** Files that differ from `fromCommit` in the working copy, with how they changed. */
   readonly diff: (cwd: string, fromCommit: string) => Effect.Effect<ReadonlyArray<FileChange>, CheckpointRepoFailed>
+  /** The unified (`--git`) patch from `fromCommit` to the working copy, bounded by the runner's output cap. */
+  readonly patch: (cwd: string, fromCommit: string) => Effect.Effect<string, CheckpointRepoFailed>
   /** Restores every path of the working copy to `commit` (JJ keeps the old commits, so this is exact). */
   readonly restore: (cwd: string, commit: string) => Effect.Effect<void, CheckpointRepoFailed>
   /** Whether the working copy holds a conflict after a restore. */
@@ -148,6 +150,7 @@ export const makeJj = (options: JjOptions = {}) =>
           return { operationId, changeId, commitId }
         }),
       diff: (cwd: string, fromCommit: string) => Effect.map(text(['diff', '--from', fromCommit, '--to', '@', '--summary'], cwd), parseSummary),
+      patch: (cwd: string, fromCommit: string) => text(['diff', '--git', '--from', fromCommit, '--to', '@'], cwd),
       restore: (cwd: string, commit: string) => Effect.asVoid(text(['restore', '--from', commit], cwd)),
       conflicted: (cwd: string) => Effect.map(revset('if(conflict, "conflict", "clear")', cwd, '@'), value => value === 'conflict'),
     } satisfies Jj

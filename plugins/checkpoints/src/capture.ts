@@ -36,6 +36,8 @@ export interface RecorderDeps {
 export interface RecordInput {
   readonly threadId: string
   readonly label: string | undefined
+  /** The `agent.turn` run whose start is being recorded; undefined for a manual checkpoint. */
+  readonly runId?: string | undefined
 }
 
 /** Existence check with the plugin's error type: a raw `PlatformError` never leaks out of a checkpoint operation. */
@@ -104,7 +106,7 @@ export const makeRecorder = (deps: RecorderDeps) => {
       const page = yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 1 })
       const messageSeq = page.messages[0]?.seq ?? 0
       const createdAt = Date.now()
-      const base = { id: crypto.randomUUID(), threadId: input.threadId, messageSeq, label: input.label ?? null, createdAt } as const
+      const base = { id: crypto.randomUUID(), threadId: input.threadId, messageSeq, runId: input.runId ?? null, label: input.label ?? null, createdAt } as const
       const workspace = yield* Effect.option(kernel.invoke(workspacesGet, { thread: input.threadId }))
 
       if (Option.isSome(workspace)) {
@@ -173,13 +175,13 @@ export const makeRecorder = (deps: RecorderDeps) => {
     })
 
   /** A turn's checkpoint: skipped when the thread already has one at its newest seq (a resumed turn adds nothing). */
-  const recordAtTurnStart = (threadId: string): Effect.Effect<Option.Option<Checkpoint>, CheckpointCaptureError, Kernel> =>
+  const recordAtTurnStart = (threadId: string, runId?: string): Effect.Effect<Option.Option<Checkpoint>, CheckpointCaptureError, Kernel> =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 1 })
       const messageSeq = page.messages[0]?.seq ?? 0
       if (yield* deps.store.has(threadId, messageSeq)) return Option.none()
-      return Option.some(yield* record({ threadId, label: undefined }))
+      return Option.some(yield* record({ threadId, label: undefined, runId }))
     })
 
   return { record, recordAtTurnStart }

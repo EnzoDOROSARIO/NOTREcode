@@ -26,12 +26,36 @@ Load it with:
 | -------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `checkpoints.create` | mutation | Manual save point: the newest message seq plus JJ metadata (one commit id per repository when the workspace spans several), or a content-addressed file snapshot. Reads the tree, so it says "runs only when the user asked". |
 | `checkpoints.list`   | query    | A thread's checkpoints, newest first (`limit` 1–500, default 50).                                                                                                                                                             |
-| `checkpoints.diff`   | query    | Files changed since a checkpoint (added/modified/removed) plus how many messages arrived after its seq (capped at 500, `truncated` says so).                                                                                  |
+| `checkpoints.diff`   | query    | What changed since a checkpoint, a message or a turn: added/modified/removed files with `+`/`-` line counts, the bounded unified patch, plus how many messages arrived after its seq (capped at 500, `truncated` says so).    |
 | `checkpoints.rewind` | mutation | `files` restores the workspace (every repository of a multi-repo workspace in one call), `conversation` forks the thread at the checkpoint's seq, or both in one transition. Requires `confirm: true`.                        |
 
-Every failure is typed with a `hint`: `CheckpointNotFound`, `CheckpointNothingToRewind`,
-`CheckpointTreeTruncated`, `CheckpointWorkspaceUnavailable`, `CheckpointRepoFailed`, `CheckpointIoFailure`,
-`CheckpointStorageFailure`, `CheckpointForkUnavailable`, `CheckpointForkFailed`. A destructive call without `confirm: true` is rejected by the kernel as `InvalidInput` (the field is `Schema.Literal(true)`).
+Every failure is typed with a `hint`: `CheckpointDiffInvalid`, `CheckpointSinceUnavailable`, `CheckpointNotFound`,
+`CheckpointNothingToRewind`, `CheckpointTreeTruncated`, `CheckpointWorkspaceUnavailable`, `CheckpointRepoFailed`,
+`CheckpointIoFailure`, `CheckpointStorageFailure`, `CheckpointForkUnavailable`, `CheckpointForkFailed`. A destructive call
+without `confirm: true` is rejected by the kernel as `InvalidInput` (the field is `Schema.Literal(true)`).
+
+## Diff since a turn or a message
+
+`checkpoints.diff` reads from one baseline. `checkpointId` is a checkpoint from `checkpoints.list`; `since` resolves one
+instead:
+
+1. `since.turn` is an `agent.turn` run id. A turn's checkpoint stores that run id, so the diff starts exactly at the
+   content the turn found (the `runId` `agent.run`/`runs.start` was given). A turn whose capture failed falls back to the
+   newest checkpoint taken before the run started (`runs.get` gives the thread and start time); one with no checkpoint at
+   or before it is refused.
+2. `since.message` is a message id **plus `threadId`**. It resolves to the newest checkpoint whose `messageSeq` is at or
+   before the message: the turn that message started, for a request posted before its turn.
+
+No checkpoint at or before the reference is refused (`CheckpointSinceUnavailable`, with the recovery: run a turn, or pass
+a checkpoint id); an unknown reference is refused the same way. The result carries the baseline it resolved
+(`checkpointId`, `messageSeq`), the files with `additions`/`deletions` (null when the patch has no section for that file:
+a blob checkpoint, a binary file, an untracked file of a git member, or a patch cut before it), the unified `--git` patch,
+and `patchTruncated`. The patch is bounded by `maxBytes` (default 60 000, cut at a file boundary); the jj/git runner
+itself keeps at most 64 KiB of output. A blob checkpoint has no patch: its file list is all it can answer.
+
+The CLI is generated from the contract: `mao checkpoints diff <thread> --since-message <message>`, or
+`--since-turn <run>`, adds `--max-bytes` and `--json`. The recorded session is
+[checkpoints-diff.txt](../../apps/cli/artifacts/checkpoints-diff.txt).
 
 ## Use
 
@@ -69,8 +93,9 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
 1. **Seam.** An `around` contribution on `runs.start`, acting only when `kind === 'agent.turn'`, runs before the run body
    starts: the same call @maocode/agent-loop's `follow` loop makes for every turn. A joined run (`agent.run` returning an
    already-active turn) starts nothing new and correctly records nothing.
-2. **Message seq.** The thread's newest message seq, read with `messages.list { order: 'desc', limit: 1 }`. A
-   conversation rewind forks the thread at exactly that seq.
+2. **Message seq and turn id.** The thread's newest message seq, read with `messages.list { order: 'desc', limit: 1 }`. A
+   conversation rewind forks the thread at exactly that seq. When the caller named the run id (`runs.start { runId }`, as
+   `agent.run` does), the checkpoint stores it too, so `checkpoints.diff { since: { turn } }` can start from that turn.
 3. **Workspace.**
    - **Single JJ workspace** (`workspaces.get` returns one with no member repositories): record `jj op log -n1
      --no-graph -T id`, the working-copy change id and the working-copy **commit id**. JJ keeps every version, so the
@@ -137,17 +162,25 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
   total byte limits mark the capture truncated.
 - `test/checkpoints.test.ts` — kernel with `runs`, `threads`, `tools-core`, a real `agent.turn` run kind and the plugin
   (blob fallback): a checkpoint per turn start at the newest message seq, manual `checkpoints.create`, `checkpoints.list`
-  ordering and limit, `checkpoints.diff` files and conversation counts, rewind requires confirm, nothing-to-rewind,
-  unknown id, restore of the turn-start content, dedupe on a resumed turn, `CheckpointForkUnavailable`, and the
-  truncated-checkpoint refusal.
+  ordering and limit, `checkpoints.diff` files and conversation counts (a blob checkpoint has no patch), rewind requires
+  confirm, nothing-to-rewind, unknown id, restore of the turn-start content, dedupe on a resumed turn,
+  `CheckpointForkUnavailable`, and the truncated-checkpoint refusal.
 - `test/checkpoints.system.test.ts` — a **real JJ repository and workspace** (`workspace-jj` auto-provisioned): turn 1
   edits `work.txt`, turn 2 edits it again, `checkpoints.diff` reports it modified, rewind restores the turn-start content,
   the first checkpoint's rewind removes the file, and `conversation: true` creates a real fork through `threads.fork`
-  with exactly the messages up to the checkpoint while the source thread keeps its history. Second case: a broken `jj`
-  command makes the capture fail as a warning without failing the turn (the run completes; no checkpoint is recorded).
-  Third case: a **multi-repo workspace** (a folder of two JJ repositories and one git repository) records a `repos`
-  checkpoint with one commit per repository, `checkpoints.diff` reports all of them with the repository name as the path
-  prefix, and one `checkpoints.rewind { files }` restores all three (`restored`/`removed` per repository).
+  with exactly the messages up to the checkpoint while the source thread keeps its history. **Diff since a turn or a
+  message**: since turn 2 only turn 2's edit (`+1`/`-1`, the patch shows `-turn one`/`+turn two`), since turn 1 both
+  (the file is added), a message resolves to the same checkpoints as the turn it started, a large file and
+  `maxBytes: 1000` cut the patch with `patchTruncated`, and a message no checkpoint was taken at or before refuses with
+  `CheckpointSinceUnavailable`. Next case: a broken `jj` command makes the capture fail as a warning without failing the
+  turn (the run completes; no checkpoint is recorded). Last case: a **multi-repo workspace** (a folder of two JJ
+  repositories and one git repository) records a `repos` checkpoint with one commit per repository, `checkpoints.diff`
+  reports all of them with the repository name as the path prefix (a git member's untracked file has null counts and no
+  patch section), and one `checkpoints.rewind { files }` restores all three (`restored`/`removed` per repository).
+- `apps/cli/test/checkpoints.system.test.ts` — the generated `mao checkpoints diff` over two real scripted turns in a
+  real JJ project (`MAOCODE_SCREENSHOTS=1` records
+  [checkpoints-diff.txt](../../apps/cli/artifacts/checkpoints-diff.txt)): `--since-message` and `--since-turn` show the
+  second turn's `+1`/`-1` patch, and the first message reaches back to the first turn.
 
 ## Open
 

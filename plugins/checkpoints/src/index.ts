@@ -1,6 +1,7 @@
 export { checkpointsPlugin, type CheckpointsOptions } from './plugin.ts'
 export {
   Checkpoint,
+  CheckpointDiffInvalid,
   CheckpointDiffResult,
   CheckpointForkFailed,
   CheckpointForkUnavailable,
@@ -9,6 +10,7 @@ export {
   CheckpointNotFound,
   CheckpointNothingToRewind,
   CheckpointRepoFailed,
+  CheckpointSinceUnavailable,
   CheckpointStorageFailure,
   CheckpointTreeTruncated,
   CheckpointWorkspaceUnavailable,
@@ -18,6 +20,8 @@ export {
   checkpointsRewind,
   checkpointOperations,
   ConversationRewind,
+  DiffFile,
+  DiffSince,
   FileChange,
   FileRewind,
   RewindResult,

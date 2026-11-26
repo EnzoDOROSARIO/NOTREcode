@@ -1226,11 +1226,15 @@ Schemas: [input](schemas/checkpoints.create.input.json) · [output](schemas/chec
 
 query · exposed · `mao checkpoints diff` · render: Text
 
-What changed since a checkpoint: the changed files, per member repository in a multi-repo workspace, and the messages posted after it. Read-only.
+What changed since a checkpoint, a message or an agent turn: the changed files with line counts, the bounded unified patch, and the messages posted after it. `since` resolves to the checkpoint taken at or before that message (the turn it started) or turn; `maxBytes` bounds the patch. Read-only.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `checkpointId` | `--checkpoint-id` | string | yes | A checkpoint id from checkpoints.list or checkpoints.create. |
+| `checkpointId` | `--checkpoint-id` | string |  | A checkpoint id from checkpoints.list or checkpoints.create. |
+| `threadId` | `--thread-id` | string |  | The thread the checkpoint belongs to. |
+| `since.message` | `--since.message` | string |  | Message id: start from the checkpoint taken at or before its seq (the turn it started). Needs threadId. |
+| `since.turn` | `--since.turn` | string |  | agent.turn run id: start from the checkpoint recorded at its start. |
+| `maxBytes` | `--max-bytes` | integer |  | Bound of the returned patch in bytes; default 60000. The jj/git runner keeps at most 64 KiB of output. (1000–5000000) |
 
 Schemas: [input](schemas/checkpoints.diff.input.json) · [output](schemas/checkpoints.diff.output.json)
 

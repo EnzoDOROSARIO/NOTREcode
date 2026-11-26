@@ -1,0 +1,21 @@
+$ mao checkpoints diff <thread> --since-message <message>
+modified work.txt                        	+1	-1
+diff --git a/work.txt b/work.txt
+index c700771ab0..017034771a 100644
+--- a/work.txt
++++ b/work.txt
+@@ -1,1 +1,1 @@
+-turn one
++turn two
+5 message(s) after seq 5
+
+$ mao checkpoints diff <thread> --since-turn <turn>
+modified work.txt                        	+1	-1
+diff --git a/work.txt b/work.txt
+index c700771ab0..017034771a 100644
+--- a/work.txt
++++ b/work.txt
+@@ -1,1 +1,1 @@
+-turn one
++turn two
+5 message(s) after seq 5

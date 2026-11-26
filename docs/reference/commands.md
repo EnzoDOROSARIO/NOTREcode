@@ -149,7 +149,7 @@
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
 | `mao checkpoints create` (generated) | Records a manual checkpoint of a thread: the last message seq and the workspace it runs in (JJ metadata when the thread has a JJ workspace, one commit id per repository when it spans several, a bounded content-addressed file snapshot otherwise). | `checkpoints.create` | the operation's encoded output (`mao ops describe checkpoints.create` has its schema) |
-| `mao checkpoints diff` (generated) | What changed since a checkpoint: the changed files, per member repository in a multi-repo workspace, and the messages posted after it. | `checkpoints.diff` | the operation's encoded output (`mao ops describe checkpoints.diff` has its schema) |
+| `mao checkpoints diff` (generated) | What changed since a checkpoint, a message or an agent turn: the changed files with line counts, the bounded unified patch, and the messages posted after it. | `checkpoints.diff` | the operation's encoded output (`mao ops describe checkpoints.diff` has its schema) |
 | `mao checkpoints list` (generated) | A thread's checkpoints, newest first: the rewind points the thread can return to. | `checkpoints.list` | the operation's encoded output (`mao ops describe checkpoints.list` has its schema) |
 | `mao checkpoints rewind` | Restore the files and fork the conversation at a checkpoint (--files / --conversation for one half); asks unless --yes. | `checkpoints.rewind` | RewindResult {checkpointId, files, conversation} |
 

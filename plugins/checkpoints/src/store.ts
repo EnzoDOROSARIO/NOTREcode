@@ -60,12 +60,18 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '002-checkpoint-repos',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE checkpoints ADD COLUMN repos TEXT`)),
   },
+  {
+    // The `agent.turn` run a checkpoint was taken for, so `checkpoints.diff { since: { turn } }` resolves it exactly.
+    id: '003-checkpoint-run',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE checkpoints ADD COLUMN run_id TEXT`)),
+  },
 ]
 
 const CheckpointRow = Schema.Struct({
   id: Schema.String,
   thread_id: Schema.String,
   message_seq: Schema.Number,
+  run_id: Schema.NullOr(Schema.String),
   kind: Schema.String,
   repos: Schema.NullOr(Schema.String),
   project: Schema.NullOr(Schema.String),
@@ -106,6 +112,7 @@ const toCheckpoint = (row: typeof CheckpointRow.Type): Checkpoint => ({
   id: row.id,
   threadId: row.thread_id,
   messageSeq: row.message_seq,
+  runId: row.run_id,
   kind: kindOf(row.kind),
   repos: reposOf(row.repos),
   project: row.project,
@@ -122,7 +129,7 @@ const toCheckpoint = (row: typeof CheckpointRow.Type): Checkpoint => ({
 
 const fields = (sql: SqlClient.SqlClient) =>
   sql.literal(
-    'id, thread_id, message_seq, kind, repos, project, workspace_path, jj_operation_id, jj_change_id, jj_commit_id, file_count, byte_count, truncated, label, created_at',
+    'id, thread_id, message_seq, run_id, kind, repos, project, workspace_path, jj_operation_id, jj_change_id, jj_commit_id, file_count, byte_count, truncated, label, created_at',
   )
 
 /** Checkpoints a thread keeps by default; an insert past it drops the oldest with the blobs no other checkpoint uses. */
@@ -149,7 +156,7 @@ export const makeStore = (sql: SqlClient.SqlClient, retention: { readonly maxPer
           Effect.gen(function* () {
             const repos = input.checkpoint.repos.length === 0 ? null : JSON.stringify(input.checkpoint.repos)
             yield* sql`INSERT INTO checkpoints (${columns})
-              VALUES (${input.checkpoint.id}, ${input.checkpoint.threadId}, ${input.checkpoint.messageSeq}, ${input.checkpoint.kind}, ${repos}, ${input.checkpoint.project}, ${input.checkpoint.workspacePath}, ${input.checkpoint.jjOperationId}, ${input.checkpoint.jjChangeId}, ${input.checkpoint.jjCommitId}, ${input.checkpoint.fileCount}, ${input.checkpoint.byteCount}, ${input.checkpoint.truncated ? 1 : 0}, ${input.checkpoint.label}, ${input.checkpoint.createdAt})`
+              VALUES (${input.checkpoint.id}, ${input.checkpoint.threadId}, ${input.checkpoint.messageSeq}, ${input.checkpoint.runId}, ${input.checkpoint.kind}, ${repos}, ${input.checkpoint.project}, ${input.checkpoint.workspacePath}, ${input.checkpoint.jjOperationId}, ${input.checkpoint.jjChangeId}, ${input.checkpoint.jjCommitId}, ${input.checkpoint.fileCount}, ${input.checkpoint.byteCount}, ${input.checkpoint.truncated ? 1 : 0}, ${input.checkpoint.label}, ${input.checkpoint.createdAt})`
             // Blobs first: the file rows reference content that must already be stored.
             yield* Effect.forEach(
               input.blobs,
@@ -196,6 +203,24 @@ export const makeStore = (sql: SqlClient.SqlClient, retention: { readonly maxPer
         Effect.map(rows => (rows[0]?.count ?? 0) > 0),
         Effect.catchTag('SqlError', failStorage),
       ),
+
+    /** The newest checkpoint taken at or before a message seq: the baseline of a diff since that message. */
+    latestAtOrBefore: (threadId: string, messageSeq: number) =>
+      checkpointRows(
+        sql`SELECT ${columns} FROM checkpoints WHERE thread_id = ${threadId} AND message_seq <= ${messageSeq} ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      ).pipe(Effect.map(rows => Option.fromIterable(rows))),
+
+    /** The checkpoint recorded at the start of an agent turn. */
+    findByRun: (runId: string) =>
+      checkpointRows(sql`SELECT ${columns} FROM checkpoints WHERE run_id = ${runId} ORDER BY created_at DESC, rowid DESC LIMIT 1`).pipe(
+        Effect.map(rows => Option.fromIterable(rows)),
+      ),
+
+    /** The newest checkpoint taken at or before an instant: the fallback of a diff since a turn whose capture failed. */
+    latestBefore: (threadId: string, at: number) =>
+      checkpointRows(
+        sql`SELECT ${columns} FROM checkpoints WHERE thread_id = ${threadId} AND created_at <= ${at} ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      ).pipe(Effect.map(rows => Option.fromIterable(rows))),
 
     files: (checkpointId: string) =>
       sql`SELECT path, hash, size FROM checkpoint_files WHERE checkpoint_id = ${checkpointId} ORDER BY path`.pipe(

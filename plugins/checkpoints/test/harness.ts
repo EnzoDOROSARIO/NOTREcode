@@ -66,7 +66,7 @@ export const turnPlugin = definePlugin({
 })
 
 export const runTurn = (kernel: KernelShape, input: { readonly threadId: string; readonly path: string; readonly content: string }) =>
-  kernel.invoke(runsStart, { kind: 'agent.turn', threadId: input.threadId, input }).pipe(withInvocation(asThread(input.threadId)))
+  kernel.invoke(runsStart, { kind: 'agent.turn', threadId: input.threadId, runId: crypto.randomUUID(), input }).pipe(withInvocation(asThread(input.threadId)))
 
 export const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
 

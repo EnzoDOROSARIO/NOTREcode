@@ -82,7 +82,8 @@ describe.concurrent('per-turn checkpoints and rewind (JJ workspace)', () => {
           assert.strictEqual(second.fileCount, 0)
 
           const diff = yield* kernel.invoke(checkpointsDiff, { checkpointId: second.id })
-          assert.deepStrictEqual(diff.files, [{ path: 'work.txt', change: 'modified' }])
+          assert.deepStrictEqual(diff.files, [{ path: 'work.txt', change: 'modified', additions: 1, deletions: 1 }])
+          assert.include(diff.patch, '+turn two')
 
           const refused = yield* Effect.flip(kernel.invokeEncoded(checkpointsRewind.id, { checkpointId: second.id, files: true, confirm: false }))
           assert.strictEqual(refused._tag, 'InvalidInput')
@@ -107,6 +108,82 @@ describe.concurrent('per-turn checkpoints and rewind (JJ workspace)', () => {
           if (toStart.conversation === null) return yield* Effect.die('missing fork')
           assert.strictEqual(toStart.conversation.messageSeq, 1)
           assert.deepStrictEqual(textsOf(yield* messagesOf(kernel, toStart.conversation.threadId)), ['write the file'])
+        }),
+      ),
+    90_000,
+  )
+
+  it.live(
+    'diff since a turn or a message: the checkpoint taken at or before it bounds the file list, counts and patch; a message with none refuses with a hint',
+    () =>
+      withRepo({}, repo =>
+        Effect.gen(function* () {
+          const { kernel, fs, path } = repo
+          const thread = yield* createThread(kernel, 'diff since', repo.root)
+          const workspace = yield* kernel.invoke(workspacesGet, { thread: thread.id })
+          const file = path.join(workspace.path, 'work.txt')
+
+          yield* send(kernel, thread.id, 'write the file')
+          const turnOne = yield* runTurn(kernel, { threadId: thread.id, path: 'work.txt', content: 'turn one\n' })
+          assert.strictEqual(turnOne.state, 'completed')
+          yield* send(kernel, thread.id, 'edit it again')
+          const turnTwo = yield* runTurn(kernel, { threadId: thread.id, path: 'work.txt', content: 'turn two\n' })
+          assert.strictEqual(turnTwo.state, 'completed')
+          assert.strictEqual(yield* fs.readFileString(file), 'turn two\n')
+
+          const [firstRequest, secondRequest] = yield* messagesOf(kernel, thread.id)
+          if (firstRequest === undefined || secondRequest === undefined) return yield* Effect.die('missing messages')
+
+          // Since turn 2: only the second turn's edit, from the checkpoint recorded at its start.
+          const sinceTurnTwo = yield* kernel.invoke(checkpointsDiff, { since: { turn: turnTwo.runId } })
+          assert.deepStrictEqual(sinceTurnTwo.files, [{ path: 'work.txt', change: 'modified', additions: 1, deletions: 1 }])
+          assert.include(sinceTurnTwo.patch, '-turn one')
+          assert.include(sinceTurnTwo.patch, '+turn two')
+          assert.isFalse(sinceTurnTwo.patchTruncated)
+          const [newest, oldest] = yield* list(kernel, thread.id)
+          assert.strictEqual(sinceTurnTwo.checkpointId, newest?.id)
+
+          // Since turn 1: both turns, because the file did not exist when it started.
+          const sinceTurnOne = yield* kernel.invoke(checkpointsDiff, { since: { turn: turnOne.runId } })
+          assert.strictEqual(sinceTurnOne.checkpointId, oldest?.id)
+          assert.deepStrictEqual(sinceTurnOne.files, [{ path: 'work.txt', change: 'added', additions: 1, deletions: 0 }])
+          assert.include(sinceTurnOne.patch, '+turn two')
+
+          // A message resolves to the checkpoint of the turn it started: same baseline as that turn.
+          const sinceMessage = yield* kernel.invoke(checkpointsDiff, { threadId: thread.id, since: { message: secondRequest.id } })
+          assert.strictEqual(sinceMessage.checkpointId, sinceTurnTwo.checkpointId)
+          assert.deepStrictEqual(sinceMessage.files, sinceTurnTwo.files)
+          const sinceFirst = yield* kernel.invoke(checkpointsDiff, { threadId: thread.id, since: { message: firstRequest.id } })
+          assert.strictEqual(sinceFirst.checkpointId, sinceTurnOne.checkpointId)
+
+          // The patch is bounded: past maxBytes it keeps whole files up to the cut and says it was cut.
+          yield* fs.writeFileString(path.join(workspace.path, 'big.txt'), 'line\n'.repeat(200))
+          const bounded = yield* kernel.invoke(checkpointsDiff, { since: { turn: turnOne.runId }, maxBytes: 1_000 })
+          assert.isTrue(bounded.patchTruncated)
+          assert.isAtMost(bounded.patch.length, 1_000)
+          assert.include(
+            bounded.files.map(file => file.path),
+            'big.txt',
+          )
+
+          // A message no checkpoint was taken at or before refuses, naming the recovery.
+          const unanswered = yield* createThread(kernel, 'no turn yet', repo.root)
+          yield* send(kernel, unanswered.id, 'not answered yet')
+          const [lonely] = yield* messagesOf(kernel, unanswered.id)
+          if (lonely === undefined) return yield* Effect.die('missing message')
+          const refused = yield* Effect.flip(kernel.invoke(checkpointsDiff, { threadId: unanswered.id, since: { message: lonely.id } }))
+          assert.strictEqual(refused._tag, 'CheckpointSinceUnavailable')
+          if (refused._tag === 'CheckpointSinceUnavailable') {
+            assert.strictEqual(refused.since, 'message')
+            assert.strictEqual(refused.reference, lonely.id)
+            assert.include(refused.hint.toLowerCase(), 'checkpoint')
+          }
+
+          // An unknown turn refuses the same way, and an input naming no target is refused by the contract.
+          const unknownTurn = yield* Effect.flip(kernel.invoke(checkpointsDiff, { since: { turn: 'no-such-turn' } }))
+          assert.strictEqual(unknownTurn._tag, 'CheckpointSinceUnavailable')
+          const noTarget = yield* Effect.flip(kernel.invoke(checkpointsDiff, {}))
+          assert.strictEqual(noTarget._tag, 'CheckpointDiffInvalid')
         }),
       ),
     90_000,
@@ -206,13 +283,16 @@ describe.concurrent('per-turn checkpoints and rewind (multi-repo workspace)', ()
 
           const diff = yield* kernel.invoke(checkpointsDiff, { checkpointId: checkpoint.id })
           assert.deepStrictEqual(diff.files, [
-            { path: 'api/a.txt', change: 'added' },
-            { path: 'api/README.md', change: 'modified' },
-            { path: 'cli/c.txt', change: 'added' },
-            { path: 'cli/README.md', change: 'modified' },
-            { path: 'web/README.md', change: 'modified' },
-            { path: 'web/w.txt', change: 'added' },
+            { path: 'api/a.txt', change: 'added', additions: 1, deletions: 0 },
+            { path: 'api/README.md', change: 'modified', additions: 1, deletions: 1 },
+            // An untracked file of a git member: listed, but `git diff` has no section for it.
+            { path: 'cli/c.txt', change: 'added', additions: null, deletions: null },
+            { path: 'cli/README.md', change: 'modified', additions: 1, deletions: 1 },
+            { path: 'web/README.md', change: 'modified', additions: 1, deletions: 1 },
+            { path: 'web/w.txt', change: 'added', additions: 1, deletions: 0 },
           ])
+          assert.include(diff.patch, 'diff --git a/a.txt b/a.txt')
+          assert.include(diff.patch, '# web')
 
           const rewound = yield* kernel.invoke(checkpointsRewind, { checkpointId: checkpoint.id, files: true, confirm: true })
           assert.isDefined(rewound.files)

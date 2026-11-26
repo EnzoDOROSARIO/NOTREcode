@@ -55,6 +55,8 @@ export interface Git {
   readonly state: (cwd: string) => Effect.Effect<GitCheckpointState, CheckpointRepoFailed>
   /** Files that differ from `fromCommit` in the working copy, untracked and deleted ones included. */
   readonly diff: (cwd: string, fromCommit: string) => Effect.Effect<ReadonlyArray<FileChange>, CheckpointRepoFailed>
+  /** The unified patch of the tracked changes since `fromCommit`; untracked files are listed but absent from it. */
+  readonly patch: (cwd: string, fromCommit: string) => Effect.Effect<string, CheckpointRepoFailed>
   /** Puts every tracked file back at `commit` and removes files that appeared after it. */
   readonly restore: (cwd: string, commit: string) => Effect.Effect<void, CheckpointRepoFailed>
   /** Whether the working copy holds an unresolved merge or rebase. */
@@ -151,6 +153,7 @@ export const makeGit = (options: GitOptions = {}) =>
             changes.push({ path, change: 'added' })
           return changes.sort((left, right) => left.path.localeCompare(right.path))
         }),
+      patch: (cwd: string, fromCommit: string) => text(['diff', fromCommit, '--'], cwd),
       restore: (cwd: string, commit: string) =>
         Effect.asVoid(
           Effect.gen(function* () {

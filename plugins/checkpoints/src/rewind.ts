@@ -1,20 +1,25 @@
+import { turnRunKind } from '@maocode/agent-loop'
 import { type InvokeError, Kernel } from '@maocode/kernel'
+import { runsGet } from '@maocode/runs/contracts'
 import { messagesList, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { type BlobDeps, captureTree, restoreTree } from './blobs.ts'
 import {
   type Checkpoint,
   type CheckpointDiffResult,
+  CheckpointDiffInvalid,
   CheckpointForkFailed,
   CheckpointForkUnavailable,
   CheckpointIoFailure,
   CheckpointNotFound,
   CheckpointNothingToRewind,
   CheckpointRepoFailed,
+  CheckpointSinceUnavailable,
   CheckpointStorageFailure,
   CheckpointTreeTruncated,
   CheckpointWorkspaceUnavailable,
   type ConversationRewind,
+  type DiffFile,
   type FileChange,
   type FileRewind,
   RepoRewind,
@@ -22,10 +27,13 @@ import {
 } from './contracts.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
+import { clipPatch, defaultMaxPatchBytes, diffFiles } from './patch.ts'
 import type { CheckpointStore } from './store.ts'
 
 /** Every failure `checkpoints.diff` can produce. */
 export type CheckpointDiffError =
+  | CheckpointDiffInvalid
+  | CheckpointSinceUnavailable
   | CheckpointNotFound
   | CheckpointStorageFailure
   | CheckpointWorkspaceUnavailable
@@ -35,9 +43,9 @@ export type CheckpointDiffError =
   | ThreadsStorageFailure
   | InvokeError
 
-/** Every failure `checkpoints.rewind` can produce. */
+/** Every failure `checkpoints.rewind` can produce: the diff-side failures that restoring the files can hit. */
 export type CheckpointRewindError =
-  | CheckpointDiffError
+  | Exclude<CheckpointDiffError, CheckpointDiffInvalid | CheckpointSinceUnavailable>
   | CheckpointNotFound
   | CheckpointNothingToRewind
   | CheckpointTreeTruncated
@@ -58,6 +66,18 @@ export interface RewindInput {
   readonly files: boolean
   readonly conversation: boolean
 }
+
+/** What a `checkpoints.diff` call reads: one baseline (a checkpoint id, or a `since` reference) and a patch bound. */
+interface DiffInput {
+  readonly checkpointId?: string | undefined
+  /** The thread a `since.message` belongs to. */
+  readonly threadId?: string | undefined
+  readonly since?: { readonly message?: string | undefined; readonly turn?: string | undefined } | undefined
+  readonly maxBytes?: number | undefined
+}
+
+/** One page of messages, for `messagesAfter` and the bounded message-id lookup. */
+const messagePages = 20
 
 const pageLimit = 500
 
@@ -102,11 +122,52 @@ const changedFiles = (
   return changes.sort((left, right) => left.path.localeCompare(right.path))
 }
 
+/**
+ * A message's seq in its thread. No operation reads a message by id, so this pages newest first over a bounded number of
+ * pages; a message older than that is refused with the recovery rather than guessed.
+ */
+const messageSeq = (threadId: string, messageId: string): Effect.Effect<number, CheckpointDiffError, Kernel> =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    let cursor: number | undefined
+    for (let page = 0; page < messagePages; page += 1) {
+      const next = { thread: threadId, order: 'desc' as const, limit: pageLimit }
+      const result = yield* kernel.invoke(messagesList, cursor === undefined ? next : { ...next, cursor })
+      const found = result.messages.find(message => message.id === messageId)
+      if (found !== undefined) return found.seq
+      if (result.next === null) break
+      cursor = result.next
+    }
+    return yield* new CheckpointSinceUnavailable({
+      since: 'message',
+      reference: messageId,
+      message: `message ${messageId} is not in thread ${threadId}`,
+      hint: 'Check the id (`mao threads export <thread>` lists message ids), or pass a checkpoint id from `checkpoints.list`.',
+    })
+  })
+
+const noBaseline = () =>
+  new CheckpointDiffInvalid({
+    message: 'checkpoints.diff has no baseline',
+    hint: 'Pass `checkpointId`, `since: { message }` (with `threadId`), or `since: { turn }`; `checkpoints.list` has the ids.',
+  })
+
 const forkOutput = Schema.Struct({ id: Schema.String })
 const decodeForkOutput = Schema.decodeUnknownEffect(forkOutput)
 
+/** The parts of a run a `since.turn` fallback needs: which turn it was, on which thread, and when it started. */
+const TurnReference = Schema.Struct({ kind: Schema.String, threadId: Schema.NullOr(Schema.String), createdAt: Schema.Number })
+const decodeTurnReference = Schema.decodeUnknownEffect(TurnReference)
+
 const describeFailure = (error: { readonly _tag: string }) =>
   'message' in error && typeof error.message === 'string' ? `${error._tag}: ${error.message}` : error._tag
+
+/** The changed files plus the bounded unified patch a diff reports. */
+interface ContentDiff {
+  readonly files: ReadonlyArray<DiffFile>
+  readonly patch: string
+  readonly patchTruncated: boolean
+}
 
 /**
  * Reads what changed since a checkpoint and rewinds a thread to one. Files are restored through JJ when the thread has
@@ -114,72 +175,188 @@ const describeFailure = (error: { readonly _tag: string }) =>
  * thread at the checkpoint's seq, so nothing is ever deleted from the source thread.
  */
 export const makeRewinder = (deps: RewinderDeps) => {
-  const diff = (checkpointId: string): Effect.Effect<CheckpointDiffResult, CheckpointDiffError, Kernel> =>
+  /** The checkpoint a diff starts from: the id given, the one at or before a message, or the one a turn's start recorded. */
+  const resolveBaseline = (input: DiffInput): Effect.Effect<Checkpoint, CheckpointDiffError, Kernel> =>
     Effect.gen(function* () {
-      const checkpoint = yield* deps.store.get(checkpointId)
-      const current: ReadonlyArray<FileChange> =
-        checkpoint.kind === 'repos'
-          ? yield* Effect.gen(function* () {
-              const path = checkpoint.workspacePath
-              if (path === null) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
-              const exists = yield* fileExists(deps.blobs, path)
-              if (!exists) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
-              const prefixed = checkpoint.repos.length > 1
-              const changes = yield* Effect.forEach(
-                checkpoint.repos,
-                repo =>
-                  Effect.gen(function* () {
-                    const commit = repo.commitId
-                    if (commit === null)
-                      return yield* new CheckpointStorageFailure({
-                        message: `checkpoint ${checkpointId} records repository ${repo.name} without a commit id`,
-                        hint: 'Take a new checkpoint; this row was written by an older or broken version.',
-                      })
-                    const changed = repo.vcs === 'git' ? yield* deps.git.diff(repo.workspacePath, commit) : yield* deps.jj.diff(repo.workspacePath, commit)
-                    return changed.map(change => ({ ...change, path: prefixed ? `${repo.name}/${change.path}` : change.path }))
-                  }),
-                { concurrency: 1 },
-              )
-              return changes.flat().sort((left, right) => left.path.localeCompare(right.path))
-            })
-          : checkpoint.kind === 'blobs'
-            ? yield* Effect.gen(function* () {
-                const root = checkpoint.workspacePath
-                if (root === null) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
-                const exists = yield* fileExists(deps.blobs, root)
-                if (!exists) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
-                const tree = yield* captureTree(deps.blobs, root)
-                const recorded = yield* deps.store.files(checkpointId)
-                return changedFiles(
-                  recorded,
-                  tree.files.map(file => ({ path: file.path, hash: file.hash })),
-                )
-              })
-            : yield* Effect.gen(function* () {
-                const path = checkpoint.workspacePath
-                const commit = checkpoint.jjCommitId
-                if (path === null || commit === null)
-                  return yield* new CheckpointStorageFailure({
-                    message: `checkpoint ${checkpointId} is a JJ checkpoint without a workspace path or commit id`,
-                    hint: 'Take a new checkpoint; this row was written by an older or broken version.',
-                  })
-                const exists = yield* fileExists(deps.blobs, path)
-                if (!exists) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
-                return yield* deps.jj.diff(path, commit)
-              })
+      if (input.checkpointId !== undefined && input.since !== undefined)
+        return yield* new CheckpointDiffInvalid({
+          message: 'checkpoints.diff takes a checkpoint id or a since target, not both',
+          hint: 'Pass `checkpointId`, or one of `since.message` / `since.turn`.',
+        })
+      if (input.checkpointId !== undefined) return yield* deps.store.get(input.checkpointId)
+      const since = input.since
+      if (since === undefined) return yield* noBaseline()
+      const asksMessage = since.message !== undefined
+      const asksTurn = since.turn !== undefined
+      if (asksMessage === asksTurn)
+        return yield* new CheckpointDiffInvalid({
+          message: 'a since target names a message or a turn, never both or neither',
+          hint: 'Pass exactly one of `since.message` or `since.turn`.',
+        })
+      if (asksMessage) {
+        const messageId = since.message ?? ''
+        if (input.threadId === undefined)
+          return yield* new CheckpointDiffInvalid({
+            message: 'since.message needs the thread it belongs to',
+            hint: 'Pass `threadId` with the message id; inside an agent turn the CLI reads MAO_THREAD_ID.',
+          })
+        const seq = yield* messageSeq(input.threadId, messageId)
+        const found = yield* deps.store.latestAtOrBefore(input.threadId, seq)
+        if (Option.isNone(found))
+          return yield* new CheckpointSinceUnavailable({
+            since: 'message',
+            reference: messageId,
+            message: `no checkpoint was taken at or before message ${messageId} (seq ${seq})`,
+            hint: 'Checkpoints are recorded at every agent turn start: run a turn after this message, or pass a checkpoint id from `checkpoints.list`.',
+          })
+        return found.value
+      }
+      const turnId = since.turn ?? ''
+      return yield* turnCheckpoint(turnId)
+    })
+
+  /** The file list with line counts and the unified patch: JJ meta or a git member use their own patch; a blob checkpoint has no patch. */
+  const fileDiff = (checkpoint: Checkpoint, maxBytes: number): Effect.Effect<ContentDiff, CheckpointDiffError> =>
+    Effect.gen(function* () {
+      if (checkpoint.kind === 'repos') {
+        const path = checkpoint.workspacePath
+        if (path === null) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
+        const exists = yield* fileExists(deps.blobs, path)
+        if (!exists) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
+        const prefixed = checkpoint.repos.length > 1
+        const perRepo = yield* Effect.forEach(
+          checkpoint.repos,
+          repo =>
+            Effect.gen(function* () {
+              const commit = repo.commitId
+              if (commit === null)
+                return yield* new CheckpointStorageFailure({
+                  message: `checkpoint ${checkpoint.id} records repository ${repo.name} without a commit id`,
+                  hint: 'Take a new checkpoint; this row was written by an older or broken version.',
+                })
+              const changes = repo.vcs === 'git' ? yield* deps.git.diff(repo.workspacePath, commit) : yield* deps.jj.diff(repo.workspacePath, commit)
+              const raw = repo.vcs === 'git' ? yield* deps.git.patch(repo.workspacePath, commit) : yield* deps.jj.patch(repo.workspacePath, commit)
+              const clipped = clipPatch(raw, maxBytes)
+              return { name: repo.name, files: diffFiles(changes, clipped.patch), patch: clipped.patch, truncated: clipped.truncated }
+            }),
+          { concurrency: 1 },
+        )
+        const files = perRepo
+          .flatMap(entry => entry.files.map(file => (prefixed ? { ...file, path: `${entry.name}/${file.path}` } : file)))
+          .sort((left, right) => left.path.localeCompare(right.path))
+        const joined = prefixed ? perRepo.map(entry => `# ${entry.name}\n${entry.patch}`).join('\n') : (perRepo[0]?.patch ?? '')
+        const clipped = clipPatch(joined, maxBytes)
+        return { files, patch: clipped.patch, patchTruncated: clipped.truncated || perRepo.some(entry => entry.truncated) } satisfies ContentDiff
+      }
+
+      if (checkpoint.kind === 'blobs') {
+        const root = checkpoint.workspacePath
+        if (root === null) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
+        const exists = yield* fileExists(deps.blobs, root)
+        if (!exists) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
+        const tree = yield* captureTree(deps.blobs, root)
+        const recorded = yield* deps.store.files(checkpoint.id)
+        const changes = changedFiles(
+          recorded,
+          tree.files.map(file => ({ path: file.path, hash: file.hash })),
+        )
+        return { files: changes.map(change => ({ ...change, additions: null, deletions: null })), patch: '', patchTruncated: false }
+      }
+
+      const path = checkpoint.workspacePath
+      const commit = checkpoint.jjCommitId
+      if (path === null || commit === null)
+        return yield* new CheckpointStorageFailure({
+          message: `checkpoint ${checkpoint.id} is a JJ checkpoint without a workspace path or commit id`,
+          hint: 'Take a new checkpoint; this row was written by an older or broken version.',
+        })
+      const exists = yield* fileExists(deps.blobs, path)
+      if (!exists) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
+      const changes = yield* deps.jj.diff(path, commit)
+      const clipped = clipPatch(yield* deps.jj.patch(path, commit), maxBytes)
+      return { files: diffFiles(changes, clipped.patch), patch: clipped.patch, patchTruncated: clipped.truncated }
+    })
+
+  /** A turn's checkpoint: the row recorded at its start, else the newest checkpoint taken before the run started. */
+  const turnCheckpoint = (turnId: string): Effect.Effect<Checkpoint, CheckpointDiffError, Kernel> =>
+    Effect.gen(function* () {
+      const exact = yield* deps.store.findByRun(turnId)
+      if (Option.isSome(exact)) return exact.value
+      const kernel = yield* Kernel
+      const operation = yield* Effect.option(kernel.operation(runsGet.id))
+      if (Option.isNone(operation))
+        return yield* new CheckpointSinceUnavailable({
+          since: 'turn',
+          reference: turnId,
+          message: `no checkpoint records turn ${turnId}, and no runs plugin can resolve it`,
+          hint: 'Load @maocode/runs (it serves runs.get), or pass the checkpoint id from `checkpoints.list`.',
+        })
+      const detail = yield* kernel.invokeEncoded(runsGet.id, { runId: turnId }).pipe(
+        Effect.mapError(
+          cause =>
+            new CheckpointSinceUnavailable({
+              since: 'turn',
+              reference: turnId,
+              message: `turn ${turnId} cannot be read: ${describeFailure(cause)}`,
+              hint: 'Check the id with `runs.list { kind: "agent.turn", threadId }`, or pass a checkpoint id from `checkpoints.list`.',
+            }),
+        ),
+      )
+      const reference = yield* decodeTurnReference(detail).pipe(
+        Effect.mapError(
+          () =>
+            new CheckpointSinceUnavailable({
+              since: 'turn',
+              reference: turnId,
+              message: `runs.get returned no turn ${turnId} with a thread and start time`,
+              hint: 'Load a @maocode/runs version whose `runs.get` reports `kind`, `threadId` and `createdAt`.',
+            }),
+        ),
+      )
+      if (reference.kind !== turnRunKind)
+        return yield* new CheckpointSinceUnavailable({
+          since: 'turn',
+          reference: turnId,
+          message: `${turnId} is a \`${reference.kind}\` run, not an agent turn`,
+          hint: 'Pass the runId of an `agent.turn` run (runs.list { kind: "agent.turn" }), or a message id with `since.message`.',
+        })
+      if (reference.threadId === null)
+        return yield* new CheckpointSinceUnavailable({
+          since: 'turn',
+          reference: turnId,
+          message: `turn ${turnId} records no thread`,
+          hint: 'Diff from a checkpoint id (`checkpoints.list`) or a message (`since.message`).',
+        })
+      const fallback = yield* deps.store.latestBefore(reference.threadId, reference.createdAt)
+      if (Option.isNone(fallback))
+        return yield* new CheckpointSinceUnavailable({
+          since: 'turn',
+          reference: turnId,
+          message: `no checkpoint was taken at or before turn ${turnId}`,
+          hint: 'Checkpoints begin at the first agent turn start: run one, or pass a checkpoint id from `checkpoints.list`.',
+        })
+      return fallback.value
+    })
+
+  const diff = (input: DiffInput): Effect.Effect<CheckpointDiffResult, CheckpointDiffError, Kernel> =>
+    Effect.gen(function* () {
+      const checkpoint = yield* resolveBaseline(input)
+      const content = yield* fileDiff(checkpoint, input.maxBytes ?? defaultMaxPatchBytes)
       const page = yield* messagesAfter(checkpoint.threadId, checkpoint.messageSeq)
       return {
-        checkpointId,
+        checkpointId: checkpoint.id,
         threadId: checkpoint.threadId,
         messageSeq: checkpoint.messageSeq,
-        files: current.slice(0, pageLimit),
-        truncated: current.length > pageLimit,
+        files: content.files.slice(0, pageLimit),
+        truncated: content.files.length > pageLimit,
+        patch: content.patch,
+        patchTruncated: content.patchTruncated,
         conversation: {
           newMessages: page.messages.length,
           latestSeq: page.messages.at(-1)?.seq ?? null,
           truncated: page.next !== null,
         },
-      }
+      } satisfies CheckpointDiffResult
     })
 
   const rewind = (input: RewindInput): Effect.Effect<RewindResult, CheckpointRewindError, Kernel> =>
