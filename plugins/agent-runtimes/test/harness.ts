@@ -4,7 +4,7 @@ import { contribute, CurrentInvocation, definePlugin, type Kernel, type Plugin }
 import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@maocode/runtime'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { claudeCodeRuntime, codexRuntime, opencodeRuntime } from '../src/index.ts'
+import { claudeCodeRuntime, codexRuntime, copilotRuntime, opencodeRuntime } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -53,16 +53,18 @@ export const scratch = Effect.gen(function* () {
     home,
     workspace,
     fakeCli: yield* path.fromFileUrl(new URL('./fixtures/fake-cli.mjs', import.meta.url)),
+    fakeCopilot: yield* path.fromFileUrl(new URL('./fixtures/fake-copilot.mjs', import.meta.url)),
     fakeOpencode: yield* path.fromFileUrl(new URL('./fixtures/fake-opencode.mjs', import.meta.url)),
   }
 })
 
-export type RuntimeMode = 'claude' | 'claude-fresh' | 'codex' | 'both' | 'hang' | 'hang-with-codex' | 'opencode' | 'opencode-hang'
+export type RuntimeMode = 'claude' | 'claude-fresh' | 'codex' | 'both' | 'hang' | 'hang-with-codex' | 'opencode' | 'opencode-hang' | 'copilot' | 'copilot-hang'
 
 export interface SessionOptions {
   readonly home: string
   readonly workspace: string
   readonly fakeCli: string
+  readonly fakeCopilot: string
   readonly fakeOpencode: string
   readonly mode: RuntimeMode
   /** Extra plugins next to the runtimes (an account router, …). */
@@ -90,6 +92,10 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   if (options.mode === 'opencode' || options.mode === 'opencode-hang') {
     const opencode = { binary: process.execPath, args: [options.fakeOpencode, ...(options.mode === 'opencode-hang' ? ['--fake-hang'] : [])] }
     runtimes.push(withSpawner(opencodeRuntime(opencode), NodeServices.layer))
+  }
+  if (options.mode === 'copilot' || options.mode === 'copilot-hang') {
+    const copilot = { binary: process.execPath, args: [options.fakeCopilot, ...(options.mode === 'copilot-hang' ? ['--fake-hang'] : [])] }
+    runtimes.push(withSpawner(copilotRuntime(copilot), NodeServices.layer))
   }
   const runtime = local({
     project: null,

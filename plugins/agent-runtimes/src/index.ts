@@ -3,6 +3,8 @@ import {
   claudeCodeProtocolId,
   codexAgentId,
   codexProtocolId,
+  copilotAgentId,
+  copilotProtocolId,
   opencodeAgentId,
   opencodeProtocolId,
   type ExternalRuntimeOptions,
@@ -17,6 +19,8 @@ export {
   claudeCodeProtocolId,
   codexAgentId,
   codexProtocolId,
+  copilotAgentId,
+  copilotProtocolId,
   opencodeAgentId,
   opencodeProtocolId,
   ExternalAccountLease,
@@ -35,7 +39,7 @@ export {
 } from './contracts.ts'
 export type { ExternalProtocol } from './contracts.ts'
 export { externalAgentPlugin } from './plugin.ts'
-export { claudeCodeProtocol, codexProtocol, opencodeProtocol, protocolOf } from './protocols.ts'
+export { claudeCodeProtocol, codexProtocol, copilotProtocol, opencodeProtocol, protocolOf } from './protocols.ts'
 
 /** Claude Code headless (`claude -p --output-format stream-json --input-format stream-json --verbose`). */
 export const claudeCodeRuntime = (options: ExternalRuntimeOptions = {}) =>
@@ -61,5 +65,14 @@ export const opencodeRuntime = (options: ExternalRuntimeOptions = {}) =>
     id: opencodeAgentId,
     description: 'OpenCode through `opencode run --format json --standalone`, resuming its session per thread and running in the thread workspace.',
     protocol: opencodeProtocolId,
+    ...options,
+  })
+
+/** GitHub Copilot non-interactive (`copilot -p --output-format json`), resuming its own session per maocode thread. */
+export const copilotRuntime = (options: ExternalRuntimeOptions = {}) =>
+  externalAgentPlugin({
+    id: copilotAgentId,
+    description: 'GitHub Copilot through `copilot -p --output-format json`, resuming its session per thread and running in the thread workspace.',
+    protocol: copilotProtocolId,
     ...options,
   })
