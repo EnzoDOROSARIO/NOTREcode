@@ -1,3 +1,3 @@
 $ mao agents list
-default	(no model)	inherit	24/24 tools	The default coding agent.	(default)
+default	(no model)	inherit	28/28 tools	The default coding agent.	(default)
 
