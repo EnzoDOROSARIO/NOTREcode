@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, MessagePart, ParticipantRef } from '@maocode/threads/contracts'
+import { Scene } from 'foldkit/test'
 import { Format } from '../src/web/format.ts'
 import { parseBlocks } from '../src/web/markdown.ts'
+import { authorChip, type AuthorName } from '../src/web/participant-chip.ts'
 import { timelineItems, timelinePage, windowItems, type TimelineInput } from '../src/web/timeline.ts'
 
 const message = (seq: number, author: ThreadMessage['author'], parts: ReadonlyArray<MessagePart>, chain?: ReadonlyArray<ParticipantRef>): ThreadMessage => {
@@ -131,6 +133,46 @@ describe('timeline', () => {
     assert.deepStrictEqual(labels([message(1, auditor, said, [bob])]), ['auditor for bob'], 'the nearest-to-principal hop is not the label')
   })
 
+  it('draws the resolved display name instead of the id, and the same label when the two agree', () => {
+    const librarian = { id: 'agent:librarian', kind: 'agent', installation: null } as const
+    const names = new Map<string, AuthorName>([
+      ['agent:librarian', { name: 'Librarian', kind: 'agent', initials: 'LI', color: 'cobalt' }],
+      ['agent:reviewer', { name: 'reviewer', kind: 'agent', initials: 'RE', color: 'green' }],
+    ])
+    const items = (mapped: ReadonlyMap<string, AuthorName> | undefined) => {
+      const base = input({ messages: [message(1, librarian, [{ _tag: 'Text', text: 'Reading.' }])] })
+      return timelineItems(mapped === undefined ? base : { ...base, names: mapped })
+    }
+    const label = (item: ReturnType<typeof items>[number]) => (item._tag === 'Prose' ? (item.author ?? '') : item._tag)
+    const authorName = (item: ReturnType<typeof items>[number]) => (item._tag === 'Prose' || item._tag === 'User' ? item.authorName : undefined)
+
+    assert.deepStrictEqual(items(undefined).map(label), ['librarian'], 'no map: the id the timeline always printed')
+    assert.deepStrictEqual(items(names).map(label), ['Librarian'], 'a resolved name replaces it')
+    assert.deepStrictEqual(
+      items(new Map([['agent:librarian', { name: 'reviewer', kind: 'agent', initials: 'RE', color: 'green' } as const]])).map(label),
+      ['reviewer'],
+      'the map decides the label, not the id shape',
+    )
+    const [withoutNames] = items(undefined)
+    assert.isTrue(withoutNames?._tag === 'Prose' && withoutNames.authorName === undefined, 'no map, no chip: the view keeps its text author line')
+    assert.deepStrictEqual(
+      authorName(items(names)[0] ?? withoutNames ?? { _tag: 'Notice', key: '', text: '' }),
+      names.get('agent:librarian'),
+      'the chip draws the resolved author',
+    )
+  })
+
+  it('names the principal of a delegation chain too, so a chip shows the display name at both ends', () => {
+    const auditor = { id: 'agent:auditor', kind: 'agent', installation: null } as const
+    const alice = { id: 'alice', kind: 'human', installation: null } as const
+    const names = new Map<string, AuthorName>([
+      ['agent:auditor', { name: 'Auditor', kind: 'agent', initials: 'AU', color: 'cobalt' }],
+      ['alice', { name: 'Alex', kind: 'human', initials: 'AL', color: 'ink' }],
+    ])
+    const [item] = timelineItems(input({ messages: [message(1, auditor, [{ _tag: 'Text', text: 'Checked.' }], [alice])], names }))
+    assert.strictEqual(item?._tag === 'Prose' ? item.author : undefined, 'Auditor for Alex')
+  })
+
   it('marks the call a run waits on', () => {
     const items = timelineItems(
       input({ messages: [message(1, agent, [{ _tag: 'ToolCall', callId: 'c1', tool: 'demo.write', input: {} }])], toolStatus: { c1: 'approval' }, busy: true }),
@@ -148,6 +190,38 @@ describe('timeline', () => {
     const short = windowItems({ items: timelineItems(input({ messages: many.slice(0, 10) })), shown: timelinePage })
     assert.strictEqual(short.items.length, 10)
     assert.strictEqual(short.earlier, 0)
+  })
+})
+
+describe('author chip', () => {
+  const librarian: AuthorName = { name: 'Librarian', kind: 'agent', initials: 'LI', color: 'cobalt' }
+
+  /** The chip alone in a view: the Scene reads the same VNode the thread view will draw. */
+  const chipScene = (author: AuthorName, ...steps: ReadonlyArray<Scene.SceneStep<Record<string, never>, never, undefined>>) =>
+    Scene.scene<Record<string, never>, never>(
+      { update: model => ({ model }), view: (_model, h) => authorChip(h, { author, label: author.name }) },
+      Scene.given({}),
+      ...steps,
+    )
+
+  it('circles the initials and badges a non-human kind, with the name as the accessible label', () => {
+    chipScene(
+      librarian,
+      Scene.expect(Scene.text('LI')).toExist(),
+      Scene.expect(Scene.selector('[data-kind="agent"]')).toHaveAttr('aria-label', 'Librarian'),
+      Scene.expect(Scene.text('agent')).toExist(),
+      Scene.expect(Scene.text('Librarian')).toExist(),
+    )
+  })
+
+  it('draws no kind badge for a human, and the cached avatar instead of the initials', () => {
+    chipScene(
+      { name: 'Alex', kind: 'human', initials: 'AL', color: 'ink', avatar: 'data:image/png;base64,AA==' },
+      Scene.expect(Scene.selector('img')).toHaveAttr('src', 'data:image/png;base64,AA=='),
+      Scene.expect(Scene.text('AL')).not.toExist(),
+      Scene.expect(Scene.text('human')).not.toExist(),
+      Scene.expect(Scene.selector('[data-kind="human"]')).toHaveAttr('aria-label', 'Alex'),
+    )
   })
 })
 

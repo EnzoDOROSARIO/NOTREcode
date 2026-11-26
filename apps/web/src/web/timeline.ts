@@ -1,6 +1,7 @@
 import type { Message as ThreadMessage } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
 import type { Json } from 'effect/Schema'
+import type { AuthorName } from './participant-chip.ts'
 
 /** Where a tool call stands, from its result part or the live `agent.events` of the running turn. */
 type ToolStatus = 'running' | 'approval' | 'done' | 'failed' | 'idle'
@@ -34,6 +35,8 @@ export type Item =
       readonly key: string
       readonly messageId: string
       readonly author: string | undefined
+      /** The resolved author behind `author`, when the caller passed `names`: the chip draws it. */
+      readonly authorName: AuthorName | undefined
       readonly text: string
       readonly steer: SteerStatus | undefined
       readonly files: ReadonlyArray<FileRef>
@@ -44,6 +47,8 @@ export type Item =
       /** The posted message it is part of; `''` for the streamed preview. */
       readonly messageId: string
       readonly author: string | undefined
+      /** The resolved author behind `author`, when the caller passed `names`: the chip draws it. */
+      readonly authorName: AuthorName | undefined
       readonly text: string
       readonly live: boolean
     }
@@ -70,6 +75,12 @@ export interface TimelineInput {
   readonly busy: boolean
   /** Steering messages by message id. */
   readonly steers?: Readonly<Record<string, SteerStatus>>
+  /**
+   * Display names by participant id, from `participants.resolve` (at most 200 ids per call). Optional: a caller that
+   * passes nothing renders exactly the labels it rendered before the participants plugin existed, and the chip only
+   * draws where a name resolved.
+   */
+  readonly names?: ReadonlyMap<string, AuthorName>
 }
 
 /** The loop stamps each step's message with `{ runId, step }` under this extension kind. */
@@ -90,16 +101,16 @@ const livePosted = (messages: ReadonlyArray<ThreadMessage>, live: LiveStep): boo
     return stamp !== undefined && stamp.runId === live.runId && stamp.step === live.step
   })
 
-const nameOf = (id: string): string => id.replace(/^agent:/, '')
+const nameOf = (id: string, names: ReadonlyMap<string, AuthorName> | undefined): string => names?.get(id)?.name ?? id.replace(/^agent:/, '')
 
 /**
  * Who the author acts for, when that is someone else: the last hop of its message chain, the person at the root. A
  * chain that ends at the author or at me names nobody.
  */
-const principalNameOf = (message: ThreadMessage, me: string): string | undefined => {
+const principalNameOf = (message: ThreadMessage, me: string, names: ReadonlyMap<string, AuthorName> | undefined): string | undefined => {
   const principal = message.chain?.at(-1)
   if (principal === undefined || principal.id === message.author.id || principal.id === me) return undefined
-  return nameOf(principal.id)
+  return nameOf(principal.id, names)
 }
 
 /**
@@ -130,8 +141,9 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     if (runId !== turn) endTurn()
     turn = runId
     const named = isHuman ? message.author.id !== input.me : message.author.id !== input.defaultAuthor
-    const principal = principalNameOf(message, input.me)
-    let author: string | undefined = named ? nameOf(message.author.id) : undefined
+    const principal = principalNameOf(message, input.me, input.names)
+    let author: string | undefined = named ? nameOf(message.author.id, input.names) : undefined
+    let authorName: AuthorName | undefined = named ? input.names?.get(message.author.id) : undefined
     if (author !== undefined && principal !== undefined) author = `${author} for ${principal}`
     if (isHuman) {
       const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
@@ -139,14 +151,15 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
         part._tag === 'AttachmentRef' ? [{ uri: part.uri, name: part.name ?? part.uri, mediaType: part.mediaType, size: part.size }] : [],
       )
       if (text.trim() !== '' || files.length > 0)
-        items.push({ _tag: 'User', key: message.id, messageId: message.id, author, text, steer: input.steers?.[message.id], files })
+        items.push({ _tag: 'User', key: message.id, messageId: message.id, author, authorName, text, steer: input.steers?.[message.id], files })
       continue
     }
     message.parts.forEach((part, index) => {
       const key = `${message.id}:${index}`
       if (part._tag === 'Text' && part.text.trim() !== '') {
-        items.push({ _tag: 'Prose', key, messageId: message.id, author, text: part.text, live: false })
+        items.push({ _tag: 'Prose', key, messageId: message.id, author, authorName, text: part.text, live: false })
         author = undefined
+        authorName = undefined
       }
       if (part._tag === 'ToolCall')
         items.push({
@@ -173,7 +186,8 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   })
   const shown = items.filter((item, index) => item._tag !== 'TurnEnd' || (item.runId !== running && lastEnd.get(item.runId) === index))
   if (input.live.runId !== '' && !livePosted(input.messages, input.live)) {
-    if (input.live.text !== '') shown.push({ _tag: 'Prose', key: 'live', messageId: '', author: undefined, text: input.live.text, live: true })
+    if (input.live.text !== '')
+      shown.push({ _tag: 'Prose', key: 'live', messageId: '', author: undefined, authorName: undefined, text: input.live.text, live: true })
     for (const call of input.live.calls)
       shown.push({
         _tag: 'Tool',
