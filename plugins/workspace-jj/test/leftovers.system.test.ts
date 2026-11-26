@@ -27,9 +27,9 @@ const executable = (name: string) =>
 const environment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
 
 /** Threads and workspaces in one kernel, plus the leftovers plugin that fans out over kind `workspace`. */
-const kernelWith = () =>
+const kernelWith = (options: { readonly jj?: string } = {}) =>
   Effect.gen(function* () {
-    const jj = yield* executable('jj')
+    const jj = options.jj ?? (yield* executable('jj'))
     const git = yield* executable('git')
     return yield* makeKernel([
       threadsPlugin,
@@ -92,6 +92,139 @@ describe.concurrent('leftovers kind workspace', () => {
         assert.isFalse(yield* fs.exists(archived.workspace.path))
         assert.isFalse(yield* fs.exists(purged.workspace.path))
         assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { kinds: ['workspace'], olderThanDays: 0 })).items, [])
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+})
+
+/**
+ * The real `jj` behind a shell script that injects one fault while `<dir>/mode` names it: `fail-log` makes every
+ * `jj log` fail (the read of what a workspace holds), `bad-date` replaces the `@` timestamp `jj workspace list` prints.
+ */
+const faultyJj = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const real = yield* executable('jj')
+  const sh = yield* executable('sh')
+  const sed = yield* executable('sed')
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-faulty-jj-' })
+  const command = path.join(directory, 'jj')
+  const mode = path.join(directory, 'mode')
+  yield* fs.writeFileString(
+    command,
+    [
+      `#!${sh}`,
+      `mode=$(cat '${mode}' 2>/dev/null)`,
+      `if [ "$mode" = fail-log ] && [ "$1" = log ]; then echo 'injected: jj log failed' >&2; exit 1; fi`,
+      `if [ "$mode" = bad-date ] && [ "$1" = workspace ] && [ "$2" = list ]; then '${real}' "$@" | '${sed}' 's/\x1f[^\x1f]*$/\x1fnot-a-date/'; exit 0; fi`,
+      `exec '${real}' "$@"`,
+      '',
+    ].join('\n'),
+  )
+  yield* fs.chmod(command, 0o755)
+  return { command, inject: (fault: 'fail-log' | 'bad-date') => fs.writeFileString(mode, fault) }
+})
+
+/** An agent workspace as `tooling/agent-workspace` creates it: a worktree beside the project, off `main`. */
+const addAgentWorkspace = (jj: Effect.Success<typeof initRepo>['jj'], root: string, name: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const owner = path.join(root, '..', `${path.basename(root)}-threads`)
+    yield* fs.makeDirectory(owner, { recursive: true })
+    const directory = path.join(owner, name)
+    yield* jj.text(['workspace', 'add', '--name', name, '--revision', 'main', directory], { cwd: root })
+    return directory
+  })
+
+describe.concurrent('leftovers kind jj-workspace fails closed', () => {
+  it.live(
+    'a workspace whose folder holds an edit jj has not recorded yet is not removable, and removal leaves the edit in place',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* kernel.invoke(workspacesCreate, { thread: 't-known', project: root })
+        const unsaved = yield* addAgentWorkspace(jj, root, 'agent-unsaved')
+        // Written by an editor, never seen by `jj`: the workspace's `@` is still recorded as empty.
+        yield* fs.writeFileString(path.join(unsaved, 'draft.txt'), 'unsaved work\n')
+
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['jj-workspace'], olderThanDays: 0 })
+        assert.deepStrictEqual(
+          listed.items.map(entry => [entry.title, entry.removable]),
+          [['agent-unsaved', false]],
+        )
+        const removed = yield* kernel.invoke(leftoversRemove, { ids: listed.items.map(entry => entry.id), confirm: true, olderThanDays: 0 })
+        assert.isFalse(removed.outcomes[0]?.removed)
+        assert.strictEqual(yield* fs.readFileString(path.join(unsaved, 'draft.txt')), 'unsaved work\n')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a workspace whose name the revset parser would reject unquoted still has its held work read, so it is blocked',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* kernel.invoke(workspacesCreate, { thread: 't-known', project: root })
+        const odd = yield* addAgentWorkspace(jj, root, 'agent old')
+        yield* fs.writeFileString(path.join(odd, 'work.txt'), 'unlanded\n')
+        yield* jj.text(['describe', '-m', 'unlanded work'], { cwd: odd })
+
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['jj-workspace'], olderThanDays: 0 })
+        assert.deepStrictEqual(
+          listed.items.map(entry => [entry.title, entry.removable]),
+          [['agent old', false]],
+        )
+        assert.include(listed.items[0]?.detail ?? '', 'unlanded work')
+        yield* kernel.invoke(leftoversRemove, { ids: listed.items.map(entry => entry.id), confirm: true, olderThanDays: 0 })
+        assert.isTrue(yield* fs.exists(path.join(odd, 'work.txt')))
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a failed read of what a workspace holds is a blocker with the reason, and removal deletes nothing',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const faulty = yield* faultyJj
+        const kernel = yield* kernelWith({ jj: faulty.command })
+        const fs = yield* FileSystem.FileSystem
+        yield* kernel.invoke(workspacesCreate, { thread: 't-known', project: root })
+        const clean = yield* addAgentWorkspace(jj, root, 'agent-clean')
+        yield* faulty.inject('fail-log')
+
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['jj-workspace'], olderThanDays: 0 })
+        assert.deepStrictEqual(
+          listed.items.map(entry => [entry.title, entry.removable]),
+          [['agent-clean', false]],
+        )
+        assert.include(listed.items[0]?.blocker ?? '', 'injected: jj log failed')
+        const removed = yield* kernel.invoke(leftoversRemove, { ids: listed.items.map(entry => entry.id), confirm: true, olderThanDays: 0 })
+        assert.isFalse(removed.outcomes[0]?.removed)
+        assert.isTrue(yield* fs.exists(clean))
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a workspace whose `@` time cannot be parsed is not stale',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const faulty = yield* faultyJj
+        const kernel = yield* kernelWith({ jj: faulty.command })
+        yield* kernel.invoke(workspacesCreate, { thread: 't-known', project: root })
+        yield* addAgentWorkspace(jj, root, 'agent-fresh')
+        yield* faulty.inject('bad-date')
+
+        assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { kinds: ['jj-workspace'] })).items, [])
       }).pipe(Effect.provide(services)),
     30_000,
   )

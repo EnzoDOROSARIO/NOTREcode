@@ -1,7 +1,7 @@
 import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
 import { leftoverFailure, leftoversReap, leftoversScan } from '@maocode/leftovers/contracts'
 import type { Leftover, Outcome } from '@maocode/leftovers/contracts'
-import { Clock, Effect, type FileSystem, type Path } from 'effect'
+import { Clock, Effect, type FileSystem, type Path, Result } from 'effect'
 import type { Workspace } from './contracts.ts'
 import { workspacesList, workspaceRepos } from './contracts.ts'
 import type { Jj } from './jj.ts'
@@ -31,9 +31,10 @@ const ownedNames = (workspaces: ReadonlyArray<Workspace>): ReadonlySet<string> =
 
 /**
  * The list template: name, root, the `@` change id and its commit time. Ported from
- * `tooling/agent-workspace/agent-workspace.ts` (`listTemplate`), which reads the same fields.
+ * `tooling/agent-workspace/agent-workspace.ts` (`listTemplate`), which reads the same fields. `stringify` prints the
+ * name as given: bare `name` prints it in revset syntax, quoted when it holds a space.
  */
-const listTemplate = `name ++ "${field}" ++ root ++ "${field}" ++ target.change_id().short(12) ++ "${field}" ++ target.committer().timestamp() ++ "\\n"`
+const listTemplate = `stringify(name) ++ "${field}" ++ root ++ "${field}" ++ target.change_id().short(12) ++ "${field}" ++ target.committer().timestamp() ++ "\\n"`
 
 /** The held-change template, ported from the same file (`heldTemplate`): change id, commit id and the description. */
 const heldTemplate = `change_id.short(12) ++ "${field}" ++ commit_id.short(12) ++ "${field}" ++ description.first_line() ++ "\\n"`
@@ -43,7 +44,10 @@ const heldTemplate = `change_id.short(12) ++ "${field}" ++ commit_id.short(12) +
  * (`heldChanges`): everything reachable from the workspace's `@` but not from a bookmark or another workspace's `@`, minus
  * empty commits. A fresh workspace holds none, which is what makes it removable.
  */
-const heldRevset = (name: string) => `(::${name}@ ~ ::(bookmarks() | remote_bookmarks() | (working_copies() ~ ${name}@))) ~ empty()`
+const heldRevset = (name: string) => {
+  const workingCopy = `"${name.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"@`
+  return `(::${workingCopy} ~ ::(bookmarks() | remote_bookmarks() | (working_copies() ~ ${workingCopy}))) ~ empty()`
+}
 
 const parseLines = (output: string) =>
   output
@@ -75,17 +79,48 @@ const listIn = (jj: Jj, project: string) =>
         .filter(entry => entry.name !== 'default' && entry.name.length > 0),
     ),
     Effect.catchTag('JjCommandFailed', () => Effect.succeed<ReadonlyArray<JjWorkspaceEntry>>([])),
-    Effect.catch(() => Effect.succeed<ReadonlyArray<JjWorkspaceEntry>>([])),
   )
 
 /** The changes a forgotten workspace would leave unreachable (see `heldRevset`). */
 const heldOf = (jj: Jj, project: string, name: string) =>
-  jj.text(['log', '--no-graph', '-r', heldRevset(name), '-T', heldTemplate], { cwd: project }).pipe(
-    Effect.map(output => parseLines(output).map(([changeId = '', _commitId = '', description = '']) => `${changeId} ${description || '(no description)'}`)),
-    // A repository that no longer holds this workspace reports nothing it can lose.
-    Effect.catchTag('JjCommandFailed', () => Effect.succeed<ReadonlyArray<string>>([])),
-    Effect.catch(() => Effect.succeed<ReadonlyArray<string>>([])),
-  )
+  jj
+    .text(['log', '--no-graph', '-r', heldRevset(name), '-T', heldTemplate], { cwd: project })
+    .pipe(
+      Effect.map(output => parseLines(output).map(([changeId = '', _commitId = '', description = '']) => `${changeId} ${description || '(no description)'}`)),
+    )
+
+/** What a scan could establish about one workspace, or why it could not: any doubt keeps the folder. */
+type Inspection =
+  | { readonly _tag: 'Read'; readonly present: boolean; readonly held: ReadonlyArray<string> }
+  | { readonly _tag: 'Doubt'; readonly reason: string }
+
+const commandText = (error: { readonly stderr: string; readonly hint: string }) => error.stderr.trim() || error.hint
+
+/**
+ * Reads what removing a workspace would lose. Its folder is snapshotted first (`jj status` run inside it): `jj log` from
+ * the project does not see an edit the other working copy has not recorded yet, and would call it empty.
+ */
+const inspect = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem }, project: string, entry: JjWorkspaceEntry) =>
+  Effect.gen(function* () {
+    const present = yield* Effect.result(deps.fs.exists(entry.root))
+    if (Result.isFailure(present))
+      return { _tag: 'Doubt', reason: `Could not check whether ${entry.root} exists: ${present.failure.message}` } satisfies Inspection
+    if (present.success) {
+      const snapshot = yield* Effect.result(deps.jj.text(['status'], { cwd: entry.root }))
+      if (Result.isFailure(snapshot))
+        return {
+          _tag: 'Doubt',
+          reason: `Could not record the edits in ${entry.root}: ${commandText(snapshot.failure)}. Run \`jj status\` in that folder (\`jj workspace update-stale\` first when it says the working copy is stale), then run leftovers.list again.`,
+        } satisfies Inspection
+    }
+    const held = yield* Effect.result(heldOf(deps.jj, project, entry.name))
+    if (Result.isFailure(held))
+      return {
+        _tag: 'Doubt',
+        reason: `Could not read what ${entry.name} holds: ${commandText(held.failure)}. Fix that \`jj log\` error in ${project}, then run leftovers.list again.`,
+      } satisfies Inspection
+    return { _tag: 'Read', present: present.success, held: held.success } satisfies Inspection
+  })
 
 /**
  * The stale-agent-workspace side of the leftovers seam: for each project a thread workspace was recorded in, the JJ
@@ -108,28 +143,27 @@ const scanStale = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem }
       { concurrency: 2 },
     )
     const stale = perProject.flatMap(({ project, entries }) =>
-      entries.filter(entry => entry.at === undefined || entry.at <= cutoff).map(entry => ({ project, entry })),
+      // A time that cannot be parsed says nothing about age: such a workspace is not stale.
+      entries.filter(entry => entry.at !== undefined && entry.at <= cutoff).map(entry => ({ project, entry })),
     )
     return yield* Effect.forEach(
       stale,
       ({ project, entry }): Effect.Effect<StaleWorkspace> =>
         Effect.gen(function* () {
-          const present = yield* deps.fs.exists(entry.root).pipe(Effect.orElseSucceed(() => false))
-          const held = yield* heldOf(deps.jj, project, entry.name)
+          const inspection = yield* inspect(deps, project, entry)
+          const base = { project, name: entry.name, root: entry.root }
+          const leftover = { id: `jj-workspace:${project}|${entry.name}`, kind: 'jj-workspace', title: entry.name, since: entry.at ?? null }
+          if (inspection._tag === 'Doubt') return { ...base, leftover: { ...leftover, detail: entry.root, removable: false, blocker: inspection.reason } }
+          const held = inspection.held
           const detail =
             held.length === 0
-              ? `${entry.root}${present ? '' : ' (its folder is already gone)'}; removing forgets the workspace and deletes the folder`
+              ? `${entry.root}${inspection.present ? '' : ' (its folder is already gone)'}; removing forgets the workspace and deletes the folder`
               : `${entry.root}; it still holds ${held.length} change(s) nothing else keeps: ${held.join('; ')}`
           return {
-            project,
-            name: entry.name,
-            root: entry.root,
+            ...base,
             leftover: {
-              id: `jj-workspace:${project}|${entry.name}`,
-              kind: 'jj-workspace',
-              title: entry.name,
+              ...leftover,
               detail,
-              since: entry.at ?? null,
               removable: held.length === 0,
               blocker: held.length === 0 ? null : 'Land those changes (integrate them onto a bookmark) or abandon them, then run leftovers.list again.',
             },
