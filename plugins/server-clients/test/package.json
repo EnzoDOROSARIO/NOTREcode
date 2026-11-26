@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/activity": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",

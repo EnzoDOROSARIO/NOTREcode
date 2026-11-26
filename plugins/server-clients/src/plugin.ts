@@ -5,6 +5,7 @@ import { exposeTools } from '@maocode/mcp/contracts'
 import type { ConnectionRegistry, SessionRecord } from '@maocode/transport'
 import { Clock, Duration, Effect, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { sessionActivity } from './activity.ts'
 import { type ClientSession, notServingHint, operations, serverActivity, serverClients, serverHistory, turnOperations } from './contracts.ts'
 import { ServerConnections } from './registry-service.ts'
 import { ServerClientsOptions, type ServerClientsSettings, settingsOf } from './settings.ts'
@@ -282,6 +283,7 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
           contribute(serverClients).impl({ name: 'registry', strength: 'default', run: () => Effect.succeed(notServingView) }),
           contribute(serverActivity).impl({ name: 'registry', strength: 'default', run: () => Stream.make(notServingView) }),
           contribute(serverHistory).impl({ name: 'registry', strength: 'default', run: history }),
+          ...sessionActivity,
           whenLoaded(exposures),
           ...ui,
         ]
@@ -319,6 +321,7 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
         }),
         contribute(serverActivity).impl({ name: 'registry', strength: 'default', run: () => activity }),
         contribute(serverHistory).impl({ name: 'registry', strength: 'default', run: history }),
+        ...sessionActivity,
         whenLoaded(exposures),
         ...ui,
       ]
