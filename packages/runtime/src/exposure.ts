@@ -316,6 +316,18 @@ export const adminOperations: ReadonlyArray<string> = [
   // Who joined an invitation, from where and with what client: other people's addresses, so @admin (rule 11). Creating,
   // listing and revoking invitations is the thread header's job and stays in `uiOperations`.
   'invites.audit',
+  // Team space (rule 11): a roster names every teammate's installation key and url, and the threads they see; a commit
+  // link maps a public commit to a thread. Everything a person runs at the CLI, none of it for a paired device.
+  // `team.peer.*` is deliberately absent: only the federation allowlist reaches it.
+  'team.create',
+  'team.list',
+  'team.invite',
+  'team.join',
+  'team.leave',
+  'team.remove',
+  'team.promote',
+  'team.demote',
+  'team.resolve',
 ]
 
 export const adminExposure = '@admin'
