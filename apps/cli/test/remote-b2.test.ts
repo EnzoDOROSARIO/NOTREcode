@@ -158,8 +158,10 @@ describe('batch B2 commands print their recorded baseline', () => {
         yield* check('b2-checkpoints-rewind', ['checkpoints', 'rewind', checkpoints[0]?.id ?? '<none>', '--yes'])
 
         yield* maskedCheck({ dirs, name: 'b2-processes-start', args: ['processes', 'start', 'parity', 'sleep 30'], env })
-        // One case only: every exposed operation is long, and `--include` adds nothing to a full list.
-        yield* check('b2-tools', ['tools'])
+        // Two ids, not the whole exposed list: `tools` prints every operation the loaded plugins expose, so its baseline
+        // moved whenever an unrelated built-in exposed one more tool. These two prove the row format and the resource
+        // rows that follow the operations.
+        yield* check('b2-tools', ['tools', '--operations', 'threads.list', '--operations', 'messages.list'])
 
         assert.deepStrictEqual(parity.mismatches, [])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
