@@ -743,7 +743,7 @@ Team space: a signed roster of installations on the same repository, commit trai
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `team.commitTrailers` | boolean | `true` | installation, project, thread | live |  | Stamp `Maocode-Thread: mao://<installation key>/thread/<id>` on the commit a workspace snapshot or integrate writes, so a landed commit links back to its thread. Set false — or run with MAOCODE_NO_TRAILERS=1 — to leave commits untagged. |
 | `team.enabled` | boolean | `false` | installation, project | live |  | Load the team plugin. Team space: a signed roster of installations on the same repository, commit trailers back to a thread, and resolving a commit or link to its thread. |
-| `team.grantTtlDays` | union |  | installation, project | live |  | team grantTtlDays. |
+| `team.grantTtlDays` | union |  | installation, project | live |  | How many days a capability issued to a teammate lasts before the team reconcile renews it; a downgrade or a removal revokes it at once. |
 
 ## threads
 

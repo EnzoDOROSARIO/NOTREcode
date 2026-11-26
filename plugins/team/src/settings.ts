@@ -42,7 +42,10 @@ export const TeamOptions = Schema.Struct({
         'How many days a capability issued to a teammate lasts before the team reconcile renews it. A grant is renewed inside its last 7 days while the level stays set; a downgrade or a removal revokes it at once.',
       default: defaultGrantTtlDays,
     }),
-  ),
+  ).annotate({
+    description:
+      'How many days a capability issued to a teammate lasts before the team reconcile renews it. A grant is renewed inside its last 7 days while the level stays set; a downgrade or a removal revokes it at once.',
+  }),
 })
 export type TeamOptions = typeof TeamOptions.Type
 

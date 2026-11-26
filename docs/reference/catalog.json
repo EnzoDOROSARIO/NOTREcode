@@ -11798,7 +11798,7 @@
             "config",
             "grantTtlDays"
           ],
-          "description": "team grantTtlDays.",
+          "description": "How many days a capability issued to a teammate lasts before the team reconcile renews it; a downgrade or a removal revokes it at once.",
           "scopes": [
             "installation",
             "project"
