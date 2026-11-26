@@ -124,6 +124,8 @@ describe.concurrent('external agent runtimes', () => {
           // The prompt says its own cwd: the CLI ran in the thread's workspace root, not the harness's.
           const workspace = yield* fs.realPath(dirs.workspace)
           assert.include(text, `cwd:${workspace}`)
+          // PWD names that same directory: a CLI reading it (opencode does) must not start in the terminal's directory.
+          assert.include(text, `pwd:${dirs.workspace}`)
           assert.deepStrictEqual(findPart(messages, 'ToolCall'), { _tag: 'ToolCall', callId: 'toolu-1', tool: 'Read', input: { path: 'README.md' } })
           assert.deepStrictEqual(findPart(messages, 'ToolResult'), {
             _tag: 'ToolResult',

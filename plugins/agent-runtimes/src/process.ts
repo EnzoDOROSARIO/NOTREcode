@@ -63,11 +63,14 @@ export const runExternalProcess = <E>(
         return (yield* kernel.value.invoke(shellEnvironment, {}).pipe(Effect.mapError(environmentUnresolved))).env
       })
       const profile = Object.fromEntries(Object.entries(request.environment).map(([name, value]) => [name, value ?? undefined]))
+      const environment = terminal === undefined ? profile : { ...terminal, ...profile }
       const handle = yield* spawner
         .spawn(
           ChildProcess.make(request.binary, [...request.extraArgs, ...args], {
             cwd: request.cwd,
-            env: terminal === undefined ? profile : { ...terminal, ...profile },
+            // PWD too: a CLI that reads PWD instead of its own cwd (opencode does) would otherwise start in the terminal's
+            // directory. No account profile names it: a profile selects a login, never a directory.
+            env: { ...environment, PWD: request.cwd },
             stdin: stdin === null ? 'ignore' : 'pipe',
             stdout: 'pipe',
             stderr: 'pipe',

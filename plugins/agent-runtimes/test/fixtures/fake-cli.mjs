@@ -56,7 +56,10 @@ const claude = prompt => {
     session_id: session,
     message: {
       content: [
-        { type: 'text', text: `prompt:${prompt} resume:${flag('--resume') ?? 'none'} cwd:${process.cwd()} profile:${profile}` },
+        {
+          type: 'text',
+          text: `prompt:${prompt} resume:${flag('--resume') ?? 'none'} cwd:${process.cwd()} pwd:${process.env.PWD ?? 'none'} profile:${profile}`,
+        },
         { type: 'tool_use', id: 'toolu-1', name: 'Read', input: { path: 'README.md' } },
       ],
     },

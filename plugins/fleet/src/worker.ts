@@ -206,7 +206,9 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
         spawner.spawn(
           ChildProcess.make(message.binary, message.args, {
             cwd: directory,
-            env: Object.fromEntries(Object.entries(message.env).map(([name, value]) => [name, value ?? undefined])),
+            // PWD too: a program that reads it instead of its own cwd (opencode does) would otherwise start in the
+            // worker's own directory, not in the snapshot this run was materialized into.
+            env: { ...Object.fromEntries(Object.entries(message.env).map(([name, value]) => [name, value ?? undefined])), PWD: directory },
             extendEnv: true,
             stdin: message.stdin === null ? 'ignore' : 'pipe',
             stdout: 'pipe',

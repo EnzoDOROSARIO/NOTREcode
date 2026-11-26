@@ -116,6 +116,9 @@ describe.concurrent('turns on the worker that holds the account', () => {
             const realWorkerHome = yield* fs.realPath(workerHome)
             assert.include(text, `cwd:${realWorkerHome}/runs/`)
             assert.notInclude(text, `cwd:${dirs.workspace}`)
+            // PWD names the same directory: a CLI that reads it instead of its own cwd must not start in the worker's own.
+            assert.include(text, `pwd:${workerHome}/runs/`)
+            assert.notInclude(text, `pwd:${dirs.workspace}`)
             // The lease named a profile the CLI on the worker reads; the environment carried it there.
             assert.include(text, `profile:${workerProfile}`)
             assert.deepInclude((yield* kernel.invoke(runsGet, { runId: started.runId })).output, { ranOn: 'w1' })
