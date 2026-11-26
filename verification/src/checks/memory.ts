@@ -18,7 +18,7 @@ type Comparison = typeof Comparison.Type
  * server with 1/3/10 concurrent turns) against a local mock LLM, and records it in `bench/memory/results/ledger.jsonl`
  * keyed by commit and machine. This check measures the current working copy the same way and compares against the last
  * recorded commit on this machine, so a change that costs 20 MB anywhere fails a periodic run instead of going unnoticed
- * (`plans/17-verification-debt.md` MB1).
+ * (`plans/17-verification-debt.md` MEM1).
  *
  * The rule is `compare.ts`'s: a scenario regressed when its footprint median grew by more than 10 % AND more than 5 MB,
  * the noise the reference measurement saw (±3 MB at idle, ±15 MB mid-turn). One pass of every scenario is what fits the
@@ -30,7 +30,7 @@ export const memoryLedger: Check = {
   title: 'Memory per scenario stays within 10 % / 5 MB of the last recorded commit on this machine',
   cost: 'none',
   slow: true,
-  ledger: 'MB1',
+  ledger: 'MEM1',
   requires: {
     platforms: ['darwin'],
     binaries: ['footprint', 'pgrep'],
