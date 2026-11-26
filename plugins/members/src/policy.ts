@@ -92,6 +92,18 @@ export const defaultOperationRights = {
   'threads.unshare': 'manage',
   // Handing a federation capability on a thread to another installation is sharing it.
   'capabilities.grant': 'manage',
+  // Portals: its own operations decide on the portal's thread through `threads.access`, with these rights. The ones whose
+  // input names a portal rather than a thread (close, extend, ticket, link, connect) are also allowed through the
+  // members guard's admit check (access.ts `resolvesOwnThread`), so a guest's ticket or a paired device's channel is
+  // decided by the portal, one lookup later, instead of being refused for naming no thread.
+  'portals.open': 'manage',
+  'portals.close': 'manage',
+  'portals.extend': 'manage',
+  'portals.audit': 'manage',
+  'portals.list': 'read',
+  'portals.ticket': 'read',
+  'portals.link': 'read',
+  'portals.connect': 'read',
 } satisfies Readonly<Record<string, Right>>
 
 /**

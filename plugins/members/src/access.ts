@@ -37,6 +37,14 @@ const factsLimit = 10_000
 /** Feeds and lists that span many threads: without a thread in the input they are filtered per element instead of refused. */
 const filteredWhenUnscoped = new Set(['runs.list', 'runs.watch', 'agent.events'])
 
+/**
+ * Operations whose input names a portal, not a thread. The portals plugin resolves the portal's thread and calls
+ * `threads.access` as the caller itself (the same members decision, one lookup later), so refusing here for a missing
+ * thread input would refuse a guest's gateway ticket or a paired device's channel before the portal could answer. The
+ * thread-naming portal operations (`open`, `list`, `audit`) stay guarded normally.
+ */
+const resolvesOwnThread = new Set(['portals.close', 'portals.extend', 'portals.ticket', 'portals.link', 'portals.connect'])
+
 export interface CachedSnapshot {
   readonly snapshot: Snapshot
   readonly at: number
@@ -250,7 +258,8 @@ export const makeAccess = (options: AccessOptions) => {
       const snapshot = yield* current
       if (exempt(snapshot, invocation)) return Verdict.allow
       const target = yield* targetOf(decoded, invocation)
-      if (target.missing || (target.thread === undefined && filteredWhenUnscoped.has(operation))) return Verdict.allow
+      if (target.missing) return Verdict.allow
+      if (target.thread === undefined && (resolvesOwnThread.has(operation) || filteredWhenUnscoped.has(operation))) return Verdict.allow
       const decision = decide({ snapshot, invocation, operation, right, thread: target.thread, project: target.project })
       return decision.allowed ? Verdict.allow : Verdict.deny(decision.reason)
     }).pipe(

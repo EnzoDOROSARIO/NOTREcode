@@ -299,6 +299,8 @@ export const adminOperations: ReadonlyArray<string> = [
   'server.history',
   // It writes an installation credential and its config entry: an owner decision, @admin like minting a browser login.
   'server.ownerToken',
+  // Portal audit names other viewers' connections and refusals: @admin, like every read of other people's sessions.
+  'portals.audit',
   // Creating an organization turns membership on for everyone; removing one deletes its memberships.
   'orgs.create',
   'orgs.remove',
@@ -387,6 +389,15 @@ export const uiOperations: ReadonlyArray<string> = [
   'invites.list',
   'invites.revoke',
   'invites.accept',
+  // Portals (portals built-in, off by default): the thread header's Portals panel lists a thread's portals, opens one in
+  // a browser through the gateway, and mints the link another installation attaches with. Opening, closing and extending
+  // need the thread's `manage` right, which the plugin itself checks; `portals.connect` and the audit are not here.
+  'portals.open',
+  'portals.list',
+  'portals.close',
+  'portals.extend',
+  'portals.ticket',
+  'portals.link',
   // Layout: this device's panel arrangement, named presets, and the UI plugins contribute (panel kinds, slot items, their files).
   'docklayout.get',
   'docklayout.set',
@@ -442,6 +453,10 @@ export const guestOperations: ReadonlyArray<string> = [
   'agent.steer',
   'agent.interrupt',
   'agent.context',
+  // A thread's portals: the panel lists them, and a ticket opens one in the guest's browser through the gateway (the
+  // portal's own read check decides). Opening, closing, extending, auditing and link minting stay with a full client.
+  'portals.list',
+  'portals.ticket',
   // Co-editing the thread's composer draft (invite-collab §2.8). Listing, creating or removing drafts stays with a full
   // client: a guest only ever opens and follows this thread's shared one.
   'drafts.open',

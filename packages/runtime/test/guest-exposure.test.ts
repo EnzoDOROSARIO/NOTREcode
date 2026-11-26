@@ -34,6 +34,8 @@ const guest = [
   'agent.steer',
   'agent.interrupt',
   'agent.context',
+  'portals.list',
+  'portals.ticket',
   'drafts.open',
   'drafts.get',
   'drafts.watch',
