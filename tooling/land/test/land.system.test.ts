@@ -1,0 +1,320 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Duration, Effect, Exit, Fiber, FileSystem, Path, Stream } from 'effect'
+import { type PlatformError } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Land, trunk } from '../jj.ts'
+import type { Context } from '../jj.ts'
+
+/**
+ * Real jj repositories under a scratch directory, each with a local bare Git remote as `origin` — never the real one.
+ * Every test runs the land pipeline itself (the same code `node --run land` runs) and reads jj back to prove what
+ * happened. A test spawns a dozen jj processes: 60 s leaves room on a loaded machine, a healthy run takes 1–4 s.
+ */
+const timeout = 60_000
+
+const exec = (input: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Record<string, string> }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const handle = yield* spawner.spawn(ChildProcess.make(input.command, [...input.args], { cwd: input.cwd, env: input.env, extendEnv: true }))
+      const [exitCode, output] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.all))], {
+        concurrency: 'unbounded',
+      })
+      return { exitCode: Number(exitCode), output }
+    }),
+  )
+
+interface Scratch {
+  readonly root: string
+  readonly repo: string
+  readonly bare: string
+  readonly env: Record<string, string>
+  readonly jj: (cwd: string, args: ReadonlyArray<string>) => Effect.Effect<string, PlatformError.PlatformError, ChildProcessSpawner.ChildProcessSpawner>
+  readonly git: (cwd: string, args: ReadonlyArray<string>) => Effect.Effect<string, PlatformError.PlatformError, ChildProcessSpawner.ChildProcessSpawner>
+  /** The land tool's context: the land workspace is the scratch repo itself. */
+  readonly context: Context
+}
+
+const run = (
+  input: { readonly command: string; readonly cwd: string; readonly env: Record<string, string>; readonly args: ReadonlyArray<string> },
+  label: string,
+) =>
+  Effect.flatMap(exec({ command: input.command, args: input.args, cwd: input.cwd, env: input.env }), result =>
+    result.exitCode === 0 ? Effect.succeed(result.output) : Effect.die(new Error(`${label} exited ${result.exitCode}: ${result.output}`)),
+  )
+
+/**
+ * A colocated jj repo with `main` pushed to a local bare remote, its `@` an empty child of `main`; the pipeline under
+ * test runs with the repo as its land workspace.
+ */
+const scratch = () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped()
+    const repo = path.join(root, 'repo')
+    const bare = path.join(root, 'origin.git')
+    const configFile = path.join(root, 'jj.toml')
+    yield* fs.writeFileString(configFile, '[user]\nname = "Land Test"\nemail = "land@example.invalid"\n')
+    const env = { JJ_CONFIG: configFile }
+    const jj = (cwd: string, args: ReadonlyArray<string>) =>
+      run({ command: 'jj', args: ['--no-pager', '--color', 'never', ...args], cwd, env }, `jj ${args.join(' ')}`)
+    const git = (cwd: string, args: ReadonlyArray<string>) => run({ command: 'git', args, cwd, env }, `git ${args.join(' ')}`)
+    yield* run({ command: 'git', args: ['init', '--bare', bare], cwd: root, env }, 'git init --bare')
+    yield* jj(root, ['git', 'init', '--colocate', repo])
+    yield* fs.makeDirectory(path.join(repo, 'src'), { recursive: true })
+    yield* fs.makeDirectory(path.join(repo, 'docs/reference'), { recursive: true })
+    yield* fs.writeFileString(path.join(repo, 'src/app.ts'), 'export const app = 1\n')
+    yield* fs.writeFileString(path.join(repo, 'docs/reference/operations.md'), 'ops\n')
+    yield* jj(repo, ['describe', '-m', 'chore: base'])
+    yield* jj(repo, ['bookmark', 'create', 'main'])
+    yield* jj(repo, ['git', 'remote', 'add', 'origin', bare])
+    yield* jj(repo, ['git', 'push', '--bookmark', 'main'])
+    yield* jj(repo, ['git', 'fetch'])
+    yield* jj(repo, ['new'])
+    const context: Context = { cwd: repo, env, retries: 0, retryDelay: Duration.zero }
+    return { root, repo, bare, env, jj, git, context } satisfies Scratch
+  })
+
+/** An agent workspace at `main@origin`, the way the lead's tooling creates one. */
+const agentWorkspace = (repository: Scratch, name = 'alpha') =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const directory = path.join(repository.root, `agent-${name}`)
+    yield* repository.jj(repository.repo, ['workspace', 'add', '--name', name, '--revision', trunk, directory])
+    return directory
+  })
+
+/** Move origin/main forward from main@origin: a described commit, pushed, then fetched back. */
+const moveMain = (repository: Scratch, message: string, changes: ReadonlyArray<{ readonly path: string; readonly content: string }>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* repository.jj(repository.repo, ['new', trunk, '-m', message])
+    for (const change of changes) yield* fs.writeFileString(path.join(repository.repo, change.path), change.content)
+    yield* repository.jj(repository.repo, ['bookmark', 'set', 'main', '-r', '@'])
+    yield* repository.jj(repository.repo, ['git', 'push', '--bookmark', 'main'])
+    yield* repository.jj(repository.repo, ['git', 'fetch'])
+  })
+
+const tipOfWorkspace = (repository: Scratch, name = 'alpha') =>
+  Effect.map(repository.jj(repository.repo, ['log', '-r', `latest(::${name}@ ~ empty())`, '--no-graph', '-T', 'change_id.shortest(12)']), output =>
+    output.trim(),
+  )
+
+const describeFailure = (exit: Exit.Exit<unknown, unknown>) => {
+  if (Exit.isSuccess(exit)) return ''
+  return String(exit.cause)
+}
+
+describe('land', () => {
+  it.live(
+    "resolves the one shared .jj a workspace's relative repo pointer names",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const repository = yield* scratch()
+        const alpha = yield* agentWorkspace(repository)
+        assert.strictEqual(yield* Land.sharedJjDirectory({ cwd: repository.repo }), path.join(repository.repo, '.jj'))
+        // A secondary workspace's pointer is relative to its own .jj directory, and points at the same repository.
+        assert.strictEqual(yield* Land.sharedJjDirectory({ cwd: alpha }), path.join(repository.repo, '.jj'))
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'a describe blocked by .git/index.lock fails loudly, then succeeds once the lock is released',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* scratch()
+        const alpha = yield* agentWorkspace(repository)
+        yield* fs.writeFileString(path.join(alpha, 'src/app.ts'), 'export const app = 2\n')
+        yield* repository.jj(alpha, ['describe', '-m', 'feat: alpha work'])
+        const tip = yield* tipOfWorkspace(repository)
+        const lock = path.join(repository.repo, '.git', 'index.lock')
+        const readDescription = Effect.map(repository.jj(repository.repo, ['log', '-r', tip, '--no-graph', '-T', 'description.first_line()']), output =>
+          output.trim(),
+        )
+        yield* fs.writeFileString(lock, '')
+
+        // The old shell script ran this with stderr and the exit code thrown away.
+        const blocked = yield* Effect.exit(Land.describe(repository.context, tip, 'feat: locked'))
+        assert.isTrue(Exit.isFailure(blocked), 'a blocked describe must not report success')
+        assert.match(describeFailure(blocked), /index\.lock/)
+        assert.strictEqual(yield* readDescription, 'feat: alpha work', 'the blocked describe did not change the description')
+
+        // A transient lock clears: the same write retries and verifies, so the description is really set.
+        const withRetries: Context = { ...repository.context, retries: 3, retryDelay: '100 millis' }
+        const releaser = yield* Effect.forkChild(Effect.andThen(Effect.sleep('150 millis'), fs.remove(lock)))
+        yield* Land.describe(withRetries, tip, 'feat: unlocked')
+        yield* Fiber.await(releaser)
+        assert.strictEqual(yield* readDescription, 'feat: unlocked')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'a rebase that leaves the stack off main@origin is refused, and the honest one lands it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* scratch()
+        const alpha = yield* agentWorkspace(repository)
+        yield* fs.writeFileString(path.join(alpha, 'src/app.ts'), 'export const app = 2\n')
+        yield* repository.jj(alpha, ['describe', '-m', 'feat: alpha work'])
+        const tip = yield* tipOfWorkspace(repository)
+        const otherLine = (yield* repository.jj(repository.repo, ['new', 'root()', '-m', 'chore: unrelated line'])).trim()
+        const other = (yield* repository.jj(repository.repo, ['log', '-r', '@', '--no-graph', '-T', 'change_id.shortest(12)'])).trim()
+        assert.notStrictEqual(other, '')
+        assert.notStrictEqual(otherLine, '')
+
+        const refused = yield* Effect.exit(Land.rebaseStack(repository.context, { tip, destination: other }))
+        assert.isTrue(Exit.isFailure(refused), 'a stack rebased onto another line is not landed')
+        assert.match(describeFailure(refused), /not on main@origin|does not sit on/)
+
+        yield* Land.rebaseStack(repository.context, { tip })
+        assert.notStrictEqual(
+          (yield* repository.jj(repository.repo, ['log', '-r', `${trunk} & ::${tip}`, '--no-graph', '-T', 'commit_id.shortest(12)'])).trim(),
+          '',
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'lands the stack, folds the regenerated output into the tip and proves the push with a fresh fetch',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* scratch()
+        const alpha = yield* agentWorkspace(repository)
+        yield* fs.writeFileString(path.join(alpha, 'src/app.ts'), 'export const app = 2\n')
+        yield* repository.jj(alpha, ['describe', '-m', 'feat: alpha work'])
+
+        const prepared = yield* Land.prepareStack(repository.context, 'alpha')
+        assert.strictEqual(prepared.stack.length, 1)
+        yield* Land.checkoutTip(repository.context, prepared.tip.changeId)
+        yield* fs.writeFileString(path.join(repository.repo, 'docs/reference/operations.md'), '1 operation\n')
+        const folded = yield* Land.foldRegeneratedOutput(repository.context, prepared.tip.changeId)
+        assert.deepStrictEqual(folded, ['docs/reference/operations.md'])
+
+        yield* Land.setBookmark(repository.context, 'main', prepared.tip.changeId)
+        const pushed = yield* Land.pushBookmark(repository.context, 'main')
+        assert.strictEqual(pushed.code, 0, pushed.stderr)
+        yield* Land.verifyPushed(repository.context, { tip: prepared.tip.changeId })
+        assert.strictEqual(yield* Land.gitRemoteMain(repository.context, 'origin'), yield* Land.commitIdOf(repository.context, prepared.tip.changeId))
+
+        // Someone else moved origin/main meanwhile: the push is rejected and the publish check refuses the land.
+        yield* repository.jj(repository.repo, ['new', trunk, '-m', 'feat: second local'])
+        yield* fs.writeFileString(path.join(repository.repo, 'src/second.ts'), 'export const second = 1\n')
+        const second = (yield* repository.jj(repository.repo, ['log', '-r', '@', '--no-graph', '-T', 'change_id.shortest(12)'])).trim()
+        yield* Land.setBookmark(repository.context, 'main', second)
+        const other = path.join(repository.root, 'other')
+        yield* repository.git(repository.root, ['clone', repository.bare, other])
+        yield* repository.git(other, ['config', 'user.email', 'other@example.invalid'])
+        yield* repository.git(other, ['config', 'user.name', 'other'])
+        yield* fs.writeFileString(path.join(other, 'competitor.txt'), 'moved\n')
+        yield* repository.git(other, ['add', '-A'])
+        yield* repository.git(other, ['commit', '-m', 'chore: competitor moves main'])
+        yield* repository.git(other, ['push', 'origin', 'main'])
+        const rejected = yield* Land.pushBookmark(repository.context, 'main')
+        assert.notStrictEqual(rejected.code, 0, 'the remote moved, so the push cannot succeed')
+        const mismatch = yield* Effect.exit(Land.verifyPushed(repository.context, { tip: second }))
+        assert.isTrue(Exit.isFailure(mismatch))
+        assert.match(describeFailure(mismatch), /PUSH_MISMATCH/)
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'refuses a divergent change in the stack before touching main',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* scratch()
+        const alpha = yield* agentWorkspace(repository)
+        yield* fs.writeFileString(path.join(alpha, 'src/divergent.ts'), 'export const divergent = 1\n')
+        yield* repository.jj(alpha, ['describe', '-m', 'feat: divergent one'])
+        const first = (yield* repository.jj(alpha, ['log', '-r', '@', '--no-graph', '-T', 'commit_id'])).trim()
+        yield* fs.writeFileString(path.join(alpha, 'src/divergent.ts'), 'export const divergent = 2\n')
+        yield* repository.jj(alpha, ['describe', '-m', 'feat: divergent two'])
+        // Keep the rewritten copy reachable, so both commits with one change id are visible: a real divergence.
+        yield* repository.git(alpha, ['update-ref', 'refs/heads/pin', first])
+        yield* repository.jj(alpha, ['git', 'import'])
+        assert.notStrictEqual((yield* repository.jj(alpha, ['log', '-r', 'divergent()', '--no-graph', '-T', 'change_id.shortest(12)'])).trim(), '')
+
+        const refused = yield* Effect.exit(Land.prepareStack(repository.context, 'alpha'))
+        assert.isTrue(Exit.isFailure(refused))
+        assert.match(Exit.isFailure(refused) ? String(refused.cause) : '', /divergent/u)
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'resolves a generated-only conflict by taking main@origin’s copy in every commit',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* scratch()
+        const alpha = yield* agentWorkspace(repository)
+        yield* fs.writeFileString(path.join(alpha, 'docs/reference/operations.md'), 'ops\nstack row\n')
+        yield* repository.jj(alpha, ['describe', '-m', 'feat: alpha adds a row'])
+        // main regenerates the same file: any stack conflicts on it, and merging by hand is never the answer.
+        yield* moveMain(repository, 'chore: regenerate', [{ path: 'docs/reference/operations.md', content: 'ops\nmain row\n' }])
+
+        const prepared = yield* Land.prepareStack(repository.context, 'alpha')
+        assert.deepStrictEqual(prepared.restored, ['docs/reference/operations.md'])
+        assert.deepStrictEqual(yield* Land.conflictedCommits(repository.context, `${trunk}..${prepared.tip.changeId}`), [])
+        assert.strictEqual(
+          (yield* repository.jj(repository.repo, ['file', 'show', '-r', prepared.tip.changeId, 'docs/reference/operations.md'])).trim(),
+          'ops\nmain row',
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'stops on a real source conflict and names the file',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* scratch()
+        const alpha = yield* agentWorkspace(repository)
+        yield* fs.writeFileString(path.join(alpha, 'src/app.ts'), 'export const app = 2\n')
+        yield* repository.jj(alpha, ['describe', '-m', 'feat: alpha edits app'])
+        yield* moveMain(repository, 'chore: main edits app', [{ path: 'src/app.ts', content: 'export const app = 3\n' }])
+
+        const refused = yield* Effect.exit(Land.prepareStack(repository.context, 'alpha'))
+        assert.isTrue(Exit.isFailure(refused))
+        assert.match(String(refused), /conflict/u)
+        assert.match(String(refused), /src\/app\.ts/u)
+        assert.strictEqual(Land.changeIdOf(repository.context, 'main') !== undefined, true)
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'refuses a stack whose commit has no Conventional Commit title',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* scratch()
+        const alpha = yield* agentWorkspace(repository)
+        yield* fs.writeFileString(path.join(alpha, 'src/app.ts'), 'export const app = 2\n')
+        yield* repository.jj(alpha, ['describe', '-m', 'wip'])
+        const refused = yield* Effect.exit(Land.prepareStack(repository.context, 'alpha'))
+        assert.isTrue(Exit.isFailure(refused))
+        assert.match(String(refused), /Conventional Commit/u)
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+})
