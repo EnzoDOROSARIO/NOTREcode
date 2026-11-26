@@ -9,6 +9,7 @@ macOS and Linux take a release binary from the public mirror. `cli/latest.txt` n
 `SHA256SUMS` holds the checksums, and the binary is the same one the GitHub Release holds.
 
 <!-- doc-skip: downloads a release binary from the network, and ~/.local/bin must be on PATH -->
+
 ```sh
 BASE="$(curl -fsSL https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/latest.txt)"  # .../cli/<version>/
 case "$(uname -sm)" in
@@ -31,6 +32,7 @@ from nixfiles' [`devClis`](https://github.com/astahmer/nixfiles/blob/main/docs/d
 (moves the checkout to its tracked revision and reinstalls it); anywhere else an alias does the same.
 
 <!-- doc-skip: runs in your own checkout, not on a scratch installation -->
+
 ```sh
 pnpm install
 alias mao="node $PWD/apps/cli/src/main.ts"
@@ -43,6 +45,7 @@ key), pick the default model, choose what agents may do unasked. Each step can b
 stopped, and its last line says what is still missing, if anything.
 
 <!-- doc-run -->
+
 ```sh
 mao setup
 ```
@@ -57,11 +60,13 @@ mao setup
 prints the answer and exits, which is what a script wants.
 
 <!-- doc-run -->
+
 ```sh
 mao -p "What does this project do?"
 ```
 
 <!-- doc-run -->
+
 ```sh
 mao threads list
 ```
@@ -73,19 +78,22 @@ from any terminal. With no model account the offline demo answers instead of fai
 
 `mao serve` serves the page itself: it prints its address, then a one-use login link (a QR code too, on a terminal).
 With no `server.tokens` it mints the owner token on loopback or a tailnet address (stored in `MAOCODE_HOME/secrets`, mode
-`0600`, never printed); a public bind refuses with the one-line fix instead of asking you to edit JSON. `mao web login`
-mints another link whenever one expires. From a checkout the page is one build away, into `apps/web/dist`; a release
-binary carries it already.
+`0600`, never printed); a public bind refuses with the one-line fix instead of asking you to edit JSON. That owner
+credential, and the browser sessions it signs in, carry the owner's own grant (`@default`, `@ui` and `@admin`), so the
+page works on a fresh home without editing `server.expose`; every other token still gets `server.expose` and nothing
+more. `mao web login` mints another link whenever one expires. From a checkout the page is one build away, into
+`apps/web/dist`; a release binary carries it already.
 
 <!-- doc-skip: runs a long-lived server -->
+
 ```sh
-mao config set server.expose '["@default","@ui"]'
 node apps/web/src/build.ts   # a checkout only: builds the served page into apps/web/dist
 mao serve
 ```
 
-Open the printed link (one use, ten minutes) in a browser on this machine. `@ui` in `server.expose` is what lets the page
-call operations; without it `mao serve` prints the command that adds it.
+Open the printed link (one use, ten minutes) in a browser on this machine. A token that is not the owner's (a phone, a
+CI token) reaches the page's operations only when `server.expose` names `@ui`: run
+`mao config set server.expose '["@default","@ui"]'` for that case.
 
 ## 5. Invite someone
 
@@ -101,6 +109,7 @@ Coming: a hosted relay, so this works without running one.
    capability and they run `mao accept '<invitation>'`; `mao federation id` prints yours.
 
 <!-- doc-skip: needs a relay and a running server -->
+
 ```sh
 mao pair
 ```
@@ -115,6 +124,7 @@ Coming: an invite link that adds a person without a relay.
 4. In the terminal: `mao guide start` repeats these five steps, and `mao guide commands` lists every command.
 
 <!-- doc-run -->
+
 ```sh
 mao guide start
 ```

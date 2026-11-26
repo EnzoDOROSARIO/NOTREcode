@@ -4,9 +4,11 @@ readme: plugins/web-app/README.md
 
 A server serves the whole maocode web UI itself: `mao serve` answers `/` with the build it carries, and a browser signs in
 with a one-time link instead of holding a long-lived `server.tokens` value. The page talks to the same server over the
-same port, with the same exposure as any other client. The served page needs `@ui` in `server.expose`, which stays out of
-the default so serving the page never widens what a token may call: the login page and `web.login` print the
-`mao config set` command when it is missing.
+same port, with the same exposure as any other client. A fresh home needs no `server.expose` edit: the owner credential
+`mao serve` mints on loopback or a tailnet address (and the browser sessions it signs in) carries the owner's own grant
+(`@default`, `@ui` and `@admin`). `server.expose` stays every other token's ceiling, so serving the page never widens
+what a client token may call; the login page and `web.login` print the `mao config set` command when a non-owner token
+is the one that needs `@ui`.
 
 ## Use cases
 

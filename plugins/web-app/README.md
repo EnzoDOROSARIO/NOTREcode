@@ -9,7 +9,10 @@ ever holding a `server.tokens` value.
   **browser session** token (`mws_` + 43 base64url, SHA-256 stored, 30 days by default, revocable). The route refuses a
   cross-origin `Origin`, and the token is kept in `localStorage` on that one origin.
 - A session acts as the participant who minted the link, with the server's normal `server.expose`: it never widens
-  exposure. The served page needs `@ui` in `server.expose`; `web.login` says the command when it is missing.
+  exposure. The one exception is the owner credential `mao serve` mints on loopback or a tailnet address with the
+  built-in exposure: its sessions also carry the owner's `@ui` and `@admin` groups, so a fresh home serves a working page
+  without editing `server.expose`. `server.expose` remains every other token's ceiling; `web.login` says the command
+  when a non-owner session is the one missing `@ui`.
 - `web.sessions` lists sessions (never a token), `web.revoke { id, confirm: true }` ends one. The runtime re-reads the
   row on every call of the connection the session opened, so a revoke refuses its very next call.
 - `web.servers` / `web.open <name>`: the servers this installation signs into (`plugins.builtin.web-app.config.servers`), and

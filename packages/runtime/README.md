@@ -121,6 +121,10 @@ The trust store is `<home>/trust.json`: one grant per canonical project path, ea
 
 Local calls (CLI commands, the dev app's own calls, and boot recovery) run as the configured `participant`, scoped to the project, with a fresh correlation id; server calls take their participant from the token that authenticated them. Both are visible in `runtime.info`.
 
+### The owner credential on a fresh home
+
+`mao serve` with no `server.tokens` mints the installation owner token on a loopback or tailnet bind (`secret:SERVER_OWNER`, a 0600 file under `<home>/secrets`). When `server.expose` is still the built-in `["@default"]`, that credential — and the browser sessions it mints — also carries `@ui` and `@admin`, so the served page works with no config edit. Every other token, and a bind anyone else can reach, stays on `server.expose`: a non-owner token or session is refused an `@ui` operation with the usual not-exposed error, and a `server.expose` the owner set remains the ceiling for the owner too. The scope is `ownerAuthorityOf` (`owner-token.ts`), pinned by `packages/runtime/test/owner-token.test.ts`.
+
 ### A grant covers what it starts
 
 `server.expose` decides which operation ids a caller may call, and that is all it says: granting `runs.start` does not grant whatever the started run spends. The server hands every remote caller its grant (the expanded `server.expose`, `@tools` resolved for the current generation) as the kernel's `CallerGrant`; a local process carries none. A run kind that spends the owner's resources therefore declares the operation that starts it (`runKind({ startOperation: 'agent.run' })`), and `runs.start` refuses a caller whose grant lacks it with an `OperationDenied` naming the missing operation and how to grant it (`mao pair --expose agent.run`, or `server.expose`). `agent.turn` and every external-agent kind (`agent-runtimes`) declare `agent.run`, so a phone paired with `@default` — which holds `runs.start` because it is a client operation — cannot run the agent on the owner's model accounts until the owner pairs it with `@ui`/`--expose agent.run`.
