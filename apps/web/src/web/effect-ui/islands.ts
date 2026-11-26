@@ -13,6 +13,8 @@ export interface IslandEntry {
   /** The panel kind in the layout and the palette row's key; also the Settings tab's `island:<id>` value. */
   readonly id: string
   readonly label: string
+  /** The palette row's words, when they are not `Open <label>` (`Invite people to this thread`). */
+  readonly paletteLabel?: string
   readonly icon: <Message>(h: HtmlBuilder<Message>) => Html
   /** `settings` opens as its own Settings tab; `panel` opens in the layout, from the palette or `layout.open`. */
   readonly place: 'settings' | 'panel'
@@ -69,6 +71,16 @@ export const islands: ReadonlyArray<IslandEntry> = [
     icon: h => icon('clock', h, 'sm'),
     place: 'panel',
     load: () => import('../views/islands/activity-component.ts').then(module => ({ component: module.Activity, events: module.ActivityEvents })),
+  },
+  {
+    id: 'invite',
+    label: 'Invite people to this thread',
+    paletteLabel: 'Invite people to this thread',
+    icon: h => icon('users', h, 'sm'),
+    place: 'panel',
+    // One invitation list per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
+    params: ['threadId'],
+    load: () => import('../views/invite-component.ts').then(module => ({ component: module.Invite, events: module.InviteEvents })),
   },
   {
     id: 'checkpoints',

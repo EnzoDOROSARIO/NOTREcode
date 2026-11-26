@@ -724,6 +724,9 @@ importers:
       '@maocode/inbox':
         specifier: workspace:*
         version: link:../../plugins/inbox
+      '@maocode/invites':
+        specifier: workspace:*
+        version: link:../../plugins/invites
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -799,6 +802,9 @@ importers:
       foldkit-surface:
         specifier: 'catalog:'
         version: 0.17.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))
+      uqr:
+        specifier: 0.1.3
+        version: 0.1.3
       yjs:
         specifier: 13.6.33
         version: 13.6.33

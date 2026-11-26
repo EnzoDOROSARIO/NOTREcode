@@ -68,6 +68,8 @@ const lazyOnly = [
   '/zod/',
   '/yjs/',
   '/lib0/',
+  // The invite sheet's QR code (`plugins/invites`' `uqr`, a browser island): its own lazy chunk, never vendor.
+  '/uqr/',
 ]
 const vendorModule = (id: string) => id.includes('/node_modules/') && !lazyOnly.some(path => id.includes(path))
 

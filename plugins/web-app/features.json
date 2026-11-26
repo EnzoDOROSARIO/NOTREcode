@@ -72,6 +72,11 @@
           "kind": "unit",
           "file": "plugins/web-app/test/guests.test.ts",
           "test": "a guest session resolves with its ceiling, and a host that cannot resolve the name refuses it"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/invite-desktop-02-created.png",
+          "phone": "apps/web/artifacts/invite-phone-02-created.png"
         }
       ]
     },

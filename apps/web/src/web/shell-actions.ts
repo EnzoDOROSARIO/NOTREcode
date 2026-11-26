@@ -144,7 +144,7 @@ export const islandActions = (entries: ReadonlyArray<IslandEntry>): ReadonlyArra
           description: `Opens the ${entry.label} panel: its own view, which splits, moves and docks like any other tab.`,
           input: noInput,
           run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: entry.id, params: islandParams(entry, call.model) }) })],
-          palette: () => [{ label: `Open ${entry.label}`, keywords: `${entry.id} panel view`, input: empty }],
+          palette: () => [{ label: entry.paletteLabel ?? `Open ${entry.label}`, keywords: `${entry.id} panel view`, input: empty }],
         })
       : action({
           name: `island.${entry.id}`,

@@ -5,7 +5,7 @@
       "id": "invite",
       "title": "Invite someone into a thread with a browser link",
       "summary": "Pick one person or anyone with the link, as a viewer or a member; the server hands back a link built on the address a guest's browser reaches, expiring in 24 hours by default and 7 days at most.",
-      "surfaces": ["cli", "agent", "mcp"],
+      "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["invites.create"],
       "settings": ["invites.ttlSeconds", "invites.maxUses"],
       "proof": [
@@ -27,6 +27,16 @@
         {
           "kind": "cli",
           "recording": "apps/cli/artifacts/invites-session.txt"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/invite.system.test.ts",
+          "test": "the owner creates an invite at 1280 and 390 px, copies its link and revokes it"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/invite-desktop-02-created.png",
+          "phone": "apps/web/artifacts/invite-phone-02-created.png"
         }
       ]
     },
@@ -140,7 +150,7 @@
         {
           "kind": "unit",
           "file": "packages/runtime/test/invites-exposure.test.ts",
-          "test": "keeps invites.audit on @admin: it names who acted, like every read of other people\u2019s sessions"
+          "test": "keeps invites.audit on @admin: it names who acted, like every read of other people’s sessions"
         }
       ]
     }

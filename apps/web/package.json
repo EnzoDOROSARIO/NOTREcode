@@ -33,6 +33,7 @@
     "@maocode/goals": "workspace:*",
     "@maocode/handoff": "workspace:*",
     "@maocode/inbox": "workspace:*",
+    "@maocode/invites": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/models": "workspace:*",
@@ -58,6 +59,7 @@
     "foldkit-mixins-ui": "catalog:",
     "foldkit-primitives": "catalog:",
     "foldkit-surface": "catalog:",
+    "uqr": "0.1.3",
     "yjs": "13.6.33",
     "yumcss": "catalog:"
   },

@@ -54,6 +54,7 @@ describe('command palette rows', () => {
         'action:island.health',
         'action:island.backup',
         'action:island.activity',
+        'action:island.invite',
         'action:island.checkpoints',
         'action:island.team',
       ],
@@ -99,6 +100,7 @@ describe('command palette rows', () => {
         ['action:island.health', 'Open Health', { _tag: 'Page', name: 'island.health', input: {} }],
         ['action:island.backup', 'Open Backup', { _tag: 'Page', name: 'island.backup', input: {} }],
         ['action:island.activity', 'Open Activity', { _tag: 'Page', name: 'island.activity', input: {} }],
+        ['action:island.invite', 'Invite people to this thread', { _tag: 'Page', name: 'island.invite', input: {} }],
         ['action:island.checkpoints', 'Open Checkpoints', { _tag: 'Page', name: 'island.checkpoints', input: {} }],
         ['action:island.team', 'Open Team', { _tag: 'Page', name: 'island.team', input: {} }],
       ],
@@ -157,7 +159,8 @@ describe('command palette rows', () => {
     assert.strictEqual(Palette.nextKey(rows, 'action:island.workspaces', 1), 'action:island.processes')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.health', 1), 'action:island.backup')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.backup', 1), 'action:island.activity')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.activity', 1), 'action:island.checkpoints')
+    assert.strictEqual(Palette.nextKey(rows, 'action:island.activity', 1), 'action:island.invite')
+    assert.strictEqual(Palette.nextKey(rows, 'action:island.invite', 1), 'action:island.checkpoints')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.checkpoints', 1), 'action:island.team')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.team', 1), 'action:thread.new')
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', -1), 'action:island.team')
