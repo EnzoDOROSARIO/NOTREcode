@@ -79,4 +79,12 @@ export const islands: ReadonlyArray<IslandEntry> = [
     params: ['threadId'],
     load: () => import('../views/islands/checkpoints-component.ts').then(module => ({ component: module.Checkpoints, events: module.CheckpointsEvents })),
   },
+  {
+    id: 'team',
+    label: 'Team',
+    icon: h => icon('users', h, 'sm'),
+    place: 'panel',
+    // One roster and one feed for the installation: the panel needs no param, and two panels keep their own owner filter.
+    load: () => import('../views/islands/team-component.ts').then(module => ({ component: module.Team, events: module.TeamEvents })),
+  },
 ]

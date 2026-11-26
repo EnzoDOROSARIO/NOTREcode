@@ -1,0 +1,628 @@
+import { Command, Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
+import {
+  TeamComment,
+  TeamFeedProblem,
+  TeamFeedRow,
+  TeamMember,
+  TeamView,
+  teamComment,
+  teamComments,
+  teamDemote,
+  teamFeed,
+  teamInvite,
+  teamList,
+  teamPromote,
+  teamRemove,
+  teamVisibility,
+} from '@maocode/team/contracts'
+import { Effect, Schema } from 'effect'
+import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
+import { css } from '../../design/css.ts'
+import { IslandEvents } from '../../effect-ui/island.ts'
+import { describeError } from '../../errors.ts'
+import { KernelClient } from '../../kernel-client.ts'
+import { buttonClasses } from '../../ui/button-classes.ts'
+import { copyText } from '../../ui/clipboard.ts'
+
+/**
+ * The Team panel (`plans/team-space.md`, chunk E): the signed roster with its roles, the threads of every teammate this
+ * installation may see (`team.feed`), their comments, the level that shows a thread or its project, and the invite code
+ * a teammate pastes. An Effect UI island (`effect-ui/island.ts`): it reads and writes through `team.*` on the page's
+ * connection, opens a feed row's thread through the island's one upward event, and never sees a transcript.
+ */
+
+/** The shell's thread panel kind (`layout.ts` `shellKinds.thread`): the panel a feed row opens in. */
+const threadKind = 'thread'
+
+/**
+ * The owner's did a team id carries: `mao://<owner key>/team/<uuid>` holds the key without its `did:key:` prefix
+ * (`federation/resources.ts`), so the creator's row reads as the owner, not a member.
+ */
+const ownerOf = (team: string): string => {
+  const key = team.split('/')[2] ?? ''
+  return key.startsWith('did:key:') ? key : `did:key:${key}`
+}
+
+/** The run state of a feed row, in one phrase: what the owner's installation is doing right now. */
+const runOf = (row: TeamFeedRow): string => (row.run === null ? 'idle' : `running · ${row.run.status}`)
+
+const levelOf = (level: string): string => (level === 'steerable' ? 'steerable' : 'read-only')
+
+const TeamVisibilityLevel = Schema.Literals(['private', 'team', 'steerable'])
+
+const Invite = Schema.Struct({ team: Schema.String, code: Schema.String, expiresAt: Schema.Int })
+
+const PendingRemoval = Schema.Struct({ team: Schema.String, member: Schema.String, name: Schema.String })
+
+export const TeamMessage = UiSchema.TaggedEnum({
+  Loaded: {
+    teams: Schema.Array(TeamView),
+    rows: Schema.Array(TeamFeedRow),
+    problems: Schema.Array(TeamFeedProblem),
+  },
+  Invited: { team: Schema.String, code: Schema.String, expiresAt: Schema.Int },
+  Copied: { code: Schema.String },
+  ClickedInvite: { team: Schema.String },
+  ClickedCopy: { code: Schema.String },
+  ClickedFilter: { owner: Schema.String },
+  ClickedOpen: { thread: Schema.String },
+  ClickedComments: { thread: Schema.String },
+  CommentsLoaded: { thread: Schema.String, comments: Schema.Array(TeamComment) },
+  Drafted: { text: Schema.String },
+  ClickedComment: { thread: Schema.String },
+  Commented: { thread: Schema.String },
+  ClickedLevel: { team: Schema.String, thread: Schema.NullOr(Schema.String), project: Schema.NullOr(Schema.String), level: TeamVisibilityLevel },
+  ClickedRole: { team: Schema.String, member: Schema.String, role: Schema.Literals(['admin', 'member']) },
+  ClickedRemove: { team: Schema.String, member: Schema.String, name: Schema.String },
+  Cancelled: {},
+  Confirmed: {},
+  Changed: {},
+  Failed: { message: Schema.String },
+})
+
+type TeamMessage = typeof TeamMessage.Type
+
+type H = Html.Tags<TeamMessage>
+
+const failed = (error: unknown) => TeamMessage.Failed({ message: describeError(error) })
+
+/** `team.list` for the roster, then `team.feed` for the rows: one read of both, so the panel never shows half a team. */
+export class LoadTeam extends Command.Service<LoadTeam>()('team-island/LoadTeam', {
+  args: {},
+  success: TeamMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        Effect.gen(function* () {
+          const teams = yield* client.invoke(teamList, {})
+          // No team yet: the feed would refuse (`not-found`), and the panel shows how one is created instead.
+          if (teams.length === 0) return TeamMessage.Loaded({ teams: [], rows: [], problems: [] })
+          const feed = yield* client.invoke(teamFeed, {})
+          return TeamMessage.Loaded({ teams: [...teams], rows: [...feed.rows], problems: [...feed.problems] })
+        }).pipe(Effect.match({ onSuccess: loaded => loaded, onFailure: failed }))
+    }),
+  )
+}
+
+/** `team.invite`: a single-use code, shown once, stored hashed on the owner. */
+export class InviteCode extends Command.Service<InviteCode>()('team-island/InviteCode', {
+  args: { team: Schema.String },
+  success: TeamMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ team }: { readonly team: string }) =>
+        client
+          .invoke(teamInvite, { team })
+          .pipe(Effect.match({ onSuccess: invited => TeamMessage.Invited({ team, code: invited.code, expiresAt: invited.expiresAt }), onFailure: failed }))
+    }),
+  )
+}
+
+/** The code onto the clipboard, for pasting in chat. */
+export class CopyCode extends Command.Service<CopyCode>()('team-island/CopyCode', {
+  args: { code: Schema.String },
+  success: TeamMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ code }: { readonly code: string }): Effect.Effect<TeamMessage> =>
+      copyText(code).pipe(
+        Effect.flatMap(copied =>
+          copied
+            ? Effect.succeed<TeamMessage>(TeamMessage.Copied({ code }))
+            : Effect.succeed<TeamMessage>(TeamMessage.Failed({ message: 'Could not copy the invite code — select it and copy it by hand.' })),
+        ),
+      ),
+    ),
+  )
+}
+
+/** `team.comments`: the comments the owner stores on one thread, oldest first. */
+export class LoadComments extends Command.Service<LoadComments>()('team-island/LoadComments', {
+  args: { thread: Schema.String },
+  success: TeamMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ thread }: { readonly thread: string }) =>
+        client
+          .invoke(teamComments, { thread })
+          .pipe(Effect.match({ onSuccess: answer => TeamMessage.CommentsLoaded({ thread, comments: [...answer.comments] }), onFailure: failed }))
+    }),
+  )
+}
+
+/** `team.comment`: a comment on the thread's owner, which the agent loop never reads. */
+export class Comment extends Command.Service<Comment>()('team-island/Comment', {
+  args: { thread: Schema.String, text: Schema.String },
+  success: TeamMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ thread, text }: { readonly thread: string; readonly text: string }) =>
+        client.invoke(teamComment, { thread, text }).pipe(Effect.match({ onSuccess: () => TeamMessage.Commented({ thread }), onFailure: failed }))
+    }),
+  )
+}
+
+/** `team.visibility`: how much of one project or one thread the team sees; grants reconcile at once. */
+export class SetLevel extends Command.Service<SetLevel>()('team-island/SetLevel', {
+  args: { team: Schema.String, thread: Schema.optionalKey(Schema.String), project: Schema.optionalKey(Schema.String), level: TeamVisibilityLevel },
+  success: TeamMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return (input: { readonly team: string; readonly thread?: string; readonly project?: string; readonly level: 'private' | 'team' | 'steerable' }) => {
+        const target = input.thread === undefined ? (input.project === undefined ? undefined : { project: input.project }) : { thread: input.thread }
+        if (target === undefined)
+          return Effect.succeed<TeamMessage>(
+            TeamMessage.Failed({ message: 'Visibility names neither a project nor a thread — set it from the team header or from a row.' }),
+          )
+        return client
+          .invoke(teamVisibility, { team: input.team, level: input.level, ...target })
+          .pipe(Effect.match({ onSuccess: () => TeamMessage.Changed(), onFailure: failed }))
+      }
+    }),
+  )
+}
+
+/** `team.promote` and `team.demote`: the creator moves one member between admin and member. */
+export class SetRole extends Command.Service<SetRole>()('team-island/SetRole', {
+  args: { team: Schema.String, member: Schema.String, role: Schema.Literals(['admin', 'member']) },
+  success: TeamMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ team, member, role }: { readonly team: string; readonly member: string; readonly role: 'admin' | 'member' }) =>
+        (role === 'admin' ? client.invoke(teamPromote, { team, member }) : client.invoke(teamDemote, { team, member })).pipe(
+          Effect.match({ onSuccess: () => TeamMessage.Changed(), onFailure: failed }),
+        )
+    }),
+  )
+}
+
+/** `team.remove`: drops one member and revokes its grants; the user confirmed first. */
+export class RemoveMember extends Command.Service<RemoveMember>()('team-island/RemoveMember', {
+  args: { team: Schema.String, member: Schema.String },
+  success: TeamMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ team, member }: { readonly team: string; readonly member: string }) =>
+        client.invoke(teamRemove, { team, member, confirm: true }).pipe(Effect.match({ onSuccess: () => TeamMessage.Changed(), onFailure: failed }))
+    }),
+  )
+}
+
+const styles = {
+  team: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
+  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
+  name: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
+  facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }),
+  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
+  row: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    paddingBlock: 1.25,
+    paddingInline: 1.75,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+  }),
+  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
+  title: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
+  complete: css.class({ color: 'accent', fontSize: 'sm', fontWeight: 'medium' }),
+  filters: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
+  code: css.class({ fontFamily: 'mono', fontSize: 'sm', width: '100%', paddingInline: 1, paddingBlock: 0.5, borderColor: 'border', borderRadius: 'sm' }),
+  confirm: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 1.5,
+    paddingBlock: 1.25,
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'danger',
+    borderRadius: 'md',
+  }),
+  comments: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
+  comment: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'sm' }),
+  author: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  draft: css.class({
+    fontFamily: 'sans',
+    fontSize: 'sm',
+    width: '100%',
+    minHeight: '44px',
+    paddingInline: 1,
+    paddingBlock: 0.5,
+    borderColor: 'border',
+    borderRadius: 'sm',
+  }),
+}
+
+const TeamModel = Schema.Struct({
+  teams: Schema.Array(TeamView),
+  rows: Schema.Array(TeamFeedRow),
+  problems: Schema.Array(TeamFeedProblem),
+  invite: Schema.NullOr(Invite),
+  commentsOf: Schema.String,
+  comments: Schema.Array(TeamComment),
+  draft: Schema.String,
+  /** The owner whose rows are shown; `''` means every teammate. */
+  filter: Schema.String,
+  pending: Schema.NullOr(PendingRemoval),
+  copied: Schema.String,
+  notice: Schema.String,
+  error: Schema.String,
+  busy: Schema.Boolean,
+})
+
+type TeamModel = typeof TeamModel.Type
+type TeamRow = typeof TeamFeedRow.Type
+type MemberRow = typeof TeamMember.Type
+
+const TeamDef = Html.component({ name: 'Team', model: TeamModel, message: TeamMessage, events: IslandEvents })
+
+/** `2026-12-03 18:02` in UTC: when the invite code stops working. */
+const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
+
+const levelButton = (
+  h: H,
+  options: {
+    readonly team: string
+    readonly thread: string | null
+    readonly project: string | null
+    readonly level: 'private' | 'team' | 'steerable'
+    readonly busy: boolean
+    readonly label: string
+  },
+) =>
+  Button(h, {
+    props: { type: 'button', disabled: options.busy },
+    onPress: TeamMessage.ClickedLevel({ team: options.team, level: options.level, thread: options.thread, project: options.project }),
+  })
+    .attr('data-level', options.level)
+    .class(buttonClasses.secondarySm)
+    .children(options.label)
+
+/** One member: its role, its address, and the role and removal actions the creator may take on it. */
+const memberView = TeamDef.fragment((h, model: TeamModel, team: TeamView, member: MemberRow) => {
+  const owner = team.own && member.installation === ownerOf(team.signed.roster.team)
+  const pending = model.pending !== null && model.pending.member === member.installation ? model.pending : null
+  return h.li
+    .key(member.installation)
+    .class(styles.row)
+    .attr('data-member', member.installation)
+    .children(
+      h.div
+        .class(styles.head)
+        .children(h.span.class(styles.name).children(member.name), h.span.class(styles.facts).children(`${member.role}${owner ? ' · owner' : ''}`)),
+      h.p.class(styles.facts).children(member.url),
+      team.own && !owner
+        ? h.div.class(styles.actions).children(
+            member.role === 'member'
+              ? Button(h, {
+                  props: { type: 'button', disabled: model.busy },
+                  onPress: TeamMessage.ClickedRole({ team: team.signed.roster.team, member: member.installation, role: 'admin' }),
+                })
+                  .attr('data-member-action', 'promote')
+                  .class(buttonClasses.secondarySm)
+                  .children('Make admin')
+              : Button(h, {
+                  props: { type: 'button', disabled: model.busy },
+                  onPress: TeamMessage.ClickedRole({ team: team.signed.roster.team, member: member.installation, role: 'member' }),
+                })
+                  .attr('data-member-action', 'demote')
+                  .class(buttonClasses.secondarySm)
+                  .children('Make member'),
+            Button(h, {
+              props: { type: 'button', disabled: model.busy },
+              onPress: TeamMessage.ClickedRemove({ team: team.signed.roster.team, member: member.installation, name: member.name }),
+            })
+              .attr('data-member-action', 'remove')
+              .class(buttonClasses.danger)
+              .children('Remove'),
+          )
+        : [],
+      pending === null
+        ? []
+        : h.div
+            .attr('data-confirm-remove', pending.member)
+            .attr('role', 'alertdialog')
+            .attr('aria-label', 'Remove the member')
+            .class(styles.confirm)
+            .children(
+              h.p.class(settingsNote).children(`Remove ${pending.name}? Its grants are revoked at once and it stops seeing this team’s threads.`),
+              h.div.class(styles.actions).children(
+                Button(h, { props: { type: 'button' }, onPress: TeamMessage.Confirmed() })
+                  .attr('data-action', 'confirm')
+                  .class(buttonClasses.danger)
+                  .children('Remove'),
+                Button(h, { props: { type: 'button' }, onPress: TeamMessage.Cancelled() })
+                  .attr('data-action', 'cancel')
+                  .class(buttonClasses.secondarySm)
+                  .children('Cancel'),
+              ),
+            ),
+    )
+})
+
+/** One team: its name and repository key, whether the signature verifies here, its roster, and the code to invite with. */
+const teamView = TeamDef.fragment((h, model: TeamModel, team: TeamView) =>
+  h.div
+    .key(team.signed.roster.team)
+    .attr('data-team', team.signed.roster.team)
+    .class(styles.team)
+    .children(
+      h.div
+        .class(styles.head)
+        .children(
+          h.span.class(styles.name).children(team.signed.roster.name),
+          h.span.class(styles.facts).children(`${team.signed.roster.repoKey} · v${team.signed.roster.version} · ${team.verified ? 'verified' : 'unverified'}`),
+        ),
+      h.ul
+        .attr('data-team-roster', team.signed.roster.team)
+        .class(styles.list)
+        .children(...team.signed.roster.members.map(member => memberView(h, model, team, member))),
+      team.project === null
+        ? []
+        : h.div
+            .class(styles.actions)
+            .children(
+              h.span.class(styles.facts).children('Project visibility'),
+              levelButton(h, { team: team.signed.roster.team, project: team.project, thread: null, level: 'private', busy: model.busy, label: 'Private' }),
+              levelButton(h, { team: team.signed.roster.team, project: team.project, thread: null, level: 'team', busy: model.busy, label: 'Team' }),
+              levelButton(h, { team: team.signed.roster.team, project: team.project, thread: null, level: 'steerable', busy: model.busy, label: 'Steerable' }),
+            ),
+      team.own
+        ? h.div.class(styles.actions).children(
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: TeamMessage.ClickedInvite({ team: team.signed.roster.team }) })
+              .attr('data-invite', team.signed.roster.team)
+              .class(buttonClasses.primarySm)
+              .children('Create invite code'),
+          )
+        : [],
+      model.invite !== null && model.invite.team === team.signed.roster.team
+        ? h.div
+            .attr('data-invite-code', model.invite.code)
+            .class(styles.actions)
+            .children(
+              h.span.class(styles.facts).children(`Paste it to your teammate before ${moment(model.invite.expiresAt)}.`),
+              h.input.attr('readonly', '').attr('aria-label', 'Invite code').value(model.invite.code).class(styles.code),
+              Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedCopy({ code: model.invite.code }) })
+                .attr('data-action', 'copy-code')
+                .class(buttonClasses.secondarySm)
+                .children('Copy'),
+            )
+        : [],
+    ),
+)
+
+/** The thread's comments, its one comment box, and the two levels a thread may carry. */
+const commentsView = TeamDef.fragment((h, model: TeamModel, row: TeamRow) =>
+  h.div
+    .attr('data-comments', row.thread)
+    .class(styles.comments)
+    .children(
+      model.commentsOf === row.thread && model.comments.length === 0
+        ? h.p.class(settingsNote).children('No comment yet: a comment stays here, and the agent never reads it.')
+        : [],
+      ...(model.commentsOf === row.thread ? model.comments : []).map(comment =>
+        h.div.key(comment.id).class(styles.comment).children(h.span.class(styles.author).children(comment.author), h.span.children(comment.text)),
+      ),
+      h.label.class(styles.comment).children(
+        'Comment',
+        h.textarea
+          .attr('aria-label', 'Comment')
+          .attr('placeholder', 'Leave a note for the owner')
+          .value(model.commentsOf === row.thread ? model.draft : '')
+          .on('input', ({ value }) => TeamMessage.Drafted({ text: value }))
+          .class(styles.draft),
+      ),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button', disabled: model.busy || model.draft.trim() === '' }, onPress: TeamMessage.ClickedComment({ thread: row.thread }) })
+          .attr('data-action', 'comment')
+          .class(buttonClasses.secondarySm)
+          .children('Comment'),
+      ),
+    ),
+)
+
+/** One teammate's thread: who owns it, its title, what the owner runs, its level, and the actions it offers. */
+const feedRowView = TeamDef.fragment((h, model: TeamModel, row: TeamRow) =>
+  h.li
+    .key(row.thread)
+    .class(styles.row)
+    .attr('data-feed-row', row.thread)
+    .children(
+      h.div.class(styles.head).children(
+        Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedOpen({ thread: row.thread }) })
+          .attr('data-action', 'open')
+          .class(buttonClasses.ghostSm)
+          .children(row.title),
+        h.span.class(styles.facts).children(`${row.owner} · ${levelOf(row.level)}`),
+      ),
+      h.p.class(styles.facts).children(`${row.project} · ${runOf(row)}`),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedComments({ thread: row.thread }) })
+          .attr('data-action', 'comments')
+          .class(buttonClasses.secondarySm)
+          .children(model.commentsOf === row.thread ? 'Hide comments' : 'Comments'),
+        h.span.class(styles.facts).children('This thread'),
+        levelButton(h, { team: row.team, thread: row.thread, project: null, level: 'private', busy: model.busy, label: 'Private' }),
+        levelButton(h, { team: row.team, thread: row.thread, project: null, level: 'team', busy: model.busy, label: 'Team' }),
+        levelButton(h, { team: row.team, thread: row.thread, project: null, level: 'steerable', busy: model.busy, label: 'Steerable' }),
+      ),
+      model.commentsOf === row.thread || model.draft !== '' ? commentsView(h, model, row) : [],
+    ),
+)
+
+/** The owners the visible rows name, in the order they appear: the author filter's buttons. */
+const ownersOf = (rows: ReadonlyArray<TeamRow>): ReadonlyArray<string> => {
+  const owners: Array<string> = []
+  for (const row of rows) if (!owners.includes(row.owner)) owners.push(row.owner)
+  return owners
+}
+
+export const TeamNoDeps = TeamDef.make({
+  init: $ =>
+    $.set({
+      teams: [],
+      rows: [],
+      problems: [],
+      invite: null,
+      commentsOf: '',
+      comments: [],
+      draft: '',
+      filter: '',
+      pending: null,
+      copied: '',
+      notice: '',
+      error: '',
+      busy: false,
+    }).run(LoadTeam.make()),
+  update: {
+    Loaded: ($, { teams, rows, problems }) => $.evolve({ teams, rows, problems, busy: false, error: '' }),
+    Invited: ($, { team, code, expiresAt }) =>
+      $.evolve({ invite: { team, code, expiresAt }, busy: false, error: '', notice: 'Invite code minted: it works once and is shown here only.' }),
+    Copied: ($, { code }) => $.evolve({ copied: code, notice: 'Invite code copied.' }),
+    ClickedInvite: ($, { team }) => $.evolve({ busy: true, error: '', notice: '' }).run(InviteCode.make({ team })),
+    ClickedCopy: ($, { code }) => $.run(CopyCode.make({ code })),
+    ClickedFilter: ($, { owner }) => $.evolve({ filter: owner }),
+    // The one upward event an island has: the shell opens the row's thread in its own panel.
+    ClickedOpen: ($, { thread }) => $.emit(IslandEvents.OpenPanel({ kind: threadKind, params: { threadId: thread } })),
+    ClickedComments: ($, { thread }) => {
+      if ($.model.commentsOf === thread) return $.evolve({ commentsOf: '', comments: [], draft: '' })
+      return $.evolve({ commentsOf: thread, comments: [], draft: '' }).run(LoadComments.make({ thread }))
+    },
+    CommentsLoaded: ($, { thread, comments }) => ($.model.commentsOf === thread ? $.evolve({ comments }) : $.evolve({})),
+    Drafted: ($, { text }) => $.evolve({ draft: text }),
+    ClickedComment: ($, { thread }) => {
+      const text = $.model.draft.trim()
+      if (text === '') return $.evolve({})
+      return $.evolve({ busy: true, error: '' }).run(Comment.make({ thread, text }))
+    },
+    Commented: ($, { thread }) => $.evolve({ busy: false, draft: '', notice: 'Comment left on the owner’s thread.' }).run(LoadComments.make({ thread })),
+    ClickedLevel: ($, { team, thread, project, level }) => {
+      const scope = thread === null ? (project === null ? undefined : { project }) : { thread }
+      if (scope === undefined) return $.evolve({})
+      return $.evolve({ busy: true, error: '', notice: '' }).run(SetLevel.make({ team, level, ...scope }))
+    },
+    ClickedRole: ($, { team, member, role }) => $.evolve({ busy: true, error: '', notice: '' }).run(SetRole.make({ team, member, role })),
+    ClickedRemove: ($, { team, member, name }) => $.evolve({ pending: { team, member, name }, error: '' }),
+    Cancelled: $ => $.evolve({ pending: null }),
+    Confirmed: $ => {
+      const pending = $.model.pending
+      if (pending === null) return $.evolve({})
+      return $.evolve({ pending: null, busy: true, error: '' }).run(RemoveMember.make({ team: pending.team, member: pending.member }))
+    },
+    Changed: $ => $.evolve({ busy: false, error: '', notice: 'Team updated.' }).run(LoadTeam.make()),
+    Failed: ($, { message }) => $.evolve({ busy: false, pending: null, error: message }),
+  },
+  view: (h, model) => {
+    const teams = model.teams
+    const rows = model.filter === '' ? model.rows : model.rows.filter(row => row.owner === model.filter)
+    return h.section
+      .attr('id', 'team-panel')
+      .attr('aria-busy', String(model.busy))
+      .class(classes(settingsPanel, phoneTargets))
+      .children(
+        model.error === '' ? h.p.attr('id', 'team-error') : h.p.attr('id', 'team-error').attr('role', 'alert').class(inlineError).children(model.error),
+        model.notice === '' ? null : h.p.attr('id', 'team-notice').attr('role', 'status').class(settingsNote).children(model.notice),
+        teams.length === 0
+          ? model.error === ''
+            ? h.p
+                .attr('id', 'team-empty')
+                .class(settingsNote)
+                .children('No team yet. `mao team create <project>` makes one for a repository with a remote, then its invite code adds your teammates.')
+            : null
+          : [
+              ...teams.map(team => teamView(h, model, team)),
+              h.h2.class(styles.name).children('Teammates’ threads'),
+              model.rows.length === 0
+                ? h.p
+                    .attr('data-feed-empty', '')
+                    .class(settingsNote)
+                    .children('No thread shared with the team yet: set one to Team or Steerable below, or in a teammate’s panel.')
+                : h.div.class(styles.filters).children(
+                    Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedFilter({ owner: '' }) })
+                      .attr('data-filter', 'everyone')
+                      .class(model.filter === '' ? buttonClasses.primarySm : buttonClasses.secondarySm)
+                      .children('Everyone'),
+                    ...ownersOf(model.rows).map(owner =>
+                      Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedFilter({ owner }) })
+                        .attr('data-filter', owner)
+                        .class(model.filter === owner ? buttonClasses.primarySm : buttonClasses.secondarySm)
+                        .children(owner),
+                    ),
+                  ),
+              model.problems.length === 0
+                ? null
+                : h.ul
+                    .attr('data-feed-problems', '')
+                    .class(styles.list)
+                    .children(
+                      ...model.problems.map(problem =>
+                        h.li
+                          .key(`${problem.member}:${problem.problem}`)
+                          .class(styles.row)
+                          .children(
+                            h.span.class(styles.name).children(`${problem.member} did not answer`),
+                            h.p.class(styles.facts).children(problem.problem),
+                            h.p.class(styles.complete).children(problem.hint),
+                          ),
+                      ),
+                    ),
+              model.rows.length === 0
+                ? null
+                : h.ul
+                    .attr('data-feed', '')
+                    .class(styles.list)
+                    .children(...rows.map(row => feedRowView(h, model, row))),
+              model.rows.length > 0 && rows.length === 0
+                ? h.p.attr('data-feed-filtered-empty', '').class(settingsNote).children(`Nothing from ${model.filter} right now.`)
+                : null,
+            ],
+      )
+  },
+})
+
+/** What the panel tells the shell: the thread a feed row opens, in its own panel. */
+export const TeamEvents = IslandEvents
+
+/** Team on Effect UI: its Commands read and write through the page's connection, provided by the island. */
+export const Team = TeamNoDeps.pipe(
+  Component.provide([LoadTeam.layer, InviteCode.layer, CopyCode.layer, LoadComments.layer, Comment.layer, SetLevel.layer, SetRole.layer, RemoveMember.layer]),
+)

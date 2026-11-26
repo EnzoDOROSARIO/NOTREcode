@@ -754,6 +754,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+      '@maocode/team':
+        specifier: workspace:*
+        version: link:../../plugins/team
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../plugins/threads
