@@ -88,7 +88,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 20. ✓ Search every agent session on the machine (Claude Code, Codex, opencode, pi) together with maocode threads.
 21. ✓ Goals stop on their own when rounds make no progress, and continue only with a stated reason.
 22. ◐ Project checks are trusted project commands whose passing results are recorded as receipts. "Done" means the checks passed, and finished work can land on its own once they pass. Checks, receipts and the done rule work; landing on its own once they pass is not built.
-23. ◐ Test results show as a card: results per file, failures with diffs and code, and an "ask to fix" action. The card shows each check and each failing test with its message and place; diffs, code and "ask to fix" are not built.
+23. ✓ Test results show as a card: results per file, failures with diffs and code, and an "ask to fix" action.
 24. ○ A side chat about the current thread, opened in a side panel without disturbing the thread.
 25. ✓ Compaction keeps the names of the skills the agent loaded, so a long thread does not reload them after every checkpoint.
 26. ✓ Pruning a large old tool result keeps its first and last lines instead of replacing the whole result.
