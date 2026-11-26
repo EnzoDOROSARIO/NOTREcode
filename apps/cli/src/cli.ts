@@ -33,6 +33,8 @@ const outputFormats = ['text', 'json', 'stream-json'] as const
 const permissionModes = ['ask', 'auto-edit', 'full-access', 'full-auto'] as const
 const shells = ['bash', 'zsh', 'fish'] as const
 
+/** Mirrors `assistScopes` in `@maocode/assist`; the contract stays the source of truth. */
+const assistScopes = ['read', 'files', 'shell'] as const
 /** Mirrors `wakeSources` in `@maocode/triggers`. */
 const wakeSources = ['timer', 'cron', 'run', 'thread', 'process', 'tests', 'event', 'poll', 'script', 'pr', 'webhook'] as const
 /** Mirrors `UsageGroupBy` in `@maocode/observability`. */
@@ -1019,6 +1021,48 @@ const pair = Command.make(
     ),
 ).pipe(described('pair'))
 
+const getHelpCommand = () =>
+  Command.make(
+    'get-help',
+    {
+      scope: Flag.optional(Flag.Literals('scope', assistScopes)).pipe(
+        Flag.withDescription(
+          'What the helper may reach: read (reads only), files (reads and file changes), shell (the whole account: commands too). Default shell.',
+        ),
+      ),
+      minutes: Flag.Int('minutes').pipe(
+        Flag.withDefault(60),
+        Flag.withDescription('How long the helper’s device stays admitted, in minutes (1–525600). Default 60.'),
+      ),
+      trustSession: Flag.Boolean('trust-session').pipe(
+        Flag.withDefault(false),
+        Flag.withDescription('Answer "always this session" up front: changes run without asking. Every call is still logged.'),
+      ),
+      yes: Flag.Boolean('yes').pipe(
+        Flag.withDefault(false),
+        Flag.withDescription('Accept the consent screen on the command line (scripts); a piped run without it starts nothing.'),
+      ),
+      method: Flag.Literals('method', ['link', 'code']).pipe(
+        Flag.withDefault('link'),
+        Flag.withDescription(
+          'How the helper joins: link (one-time pairing link, today) or code (the reusable match-code door, with the relay’s pairing method).',
+        ),
+      ),
+    },
+    config =>
+      run(
+        () => import('./commands/get-help.ts'),
+        module =>
+          module.getHelp({
+            scope: Option.getOrElse(config.scope, () => 'shell' as const),
+            minutes: config.minutes,
+            trustSession: config.trustSession,
+            yes: config.yes,
+            method: config.method,
+          }),
+      ),
+  ).pipe(described('get-help'))
+
 const devices = (generated: Generated) =>
   Command.make('devices').pipe(
     described('devices'),
@@ -1977,6 +2021,7 @@ const makeCli = (generated: Generated) => {
     generatedCommands.attach(generated, accept),
     generatedCommands.attach(generated, pair),
     devices(generated),
+    getHelpCommand(),
     relay(generated),
     configCommand(generated),
     generatedCommands.attach(generated, identity),

@@ -743,6 +743,17 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: 'Pairing {id, link, qr, expiresAt, relay, rendezvous, installation, expose, deviceExpiresAt, approve, confirm}',
   },
   {
+    path: 'get-help',
+    summary:
+      'Start a help session on this machine: a scoped, expiring helper device pairs through this installation’s relay, you compare its match code, and every call it makes is logged (reads run, changes wait for your y / a / n). --scope reads|files|shell, --minutes, --trust-session.',
+    target: ops('devices.pair', 'devices.confirm', 'devices.revoke', 'relay.serve'),
+    json: 'nothing on stdout but the pairing link; the session screen and the live log are diagnostics (stderr)',
+    remote: {
+      localOnly:
+        'a help session runs on the machine being helped: it both serves the helper through this installation’s relay and owns the consent, the approvals and the audit log, so it cannot be pointed at another server',
+    },
+  },
+  {
     path: 'devices list',
     summary:
       'Devices paired through the relay, newest first, with their exposure, expiry, approval grant, match code while they wait for you and last use; --all adds revoked ones.',

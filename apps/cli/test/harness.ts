@@ -46,6 +46,8 @@ export interface CliRunOptions {
   readonly lines?: ReadonlyArray<string>
   /** Keep the scripted terminal open after the last line (a REPL that stays up until the test stops it). */
   readonly keepOpen?: boolean
+  /** A live stdin a test writes to: the command's `readLine` takes from it instead of the preset lines. */
+  readonly input?: Queue.Queue<string, Terminal.QuitError> | undefined
 }
 
 export interface CliResult {
@@ -60,14 +62,19 @@ export interface CliResult {
   readonly exitCode: number
 }
 
-/** A line-mode terminal fed from a list: `readLine` returns each line, then fails like a closed stdin. */
-const scriptedTerminal = (lines: ReadonlyArray<string>, keepOpen = false) =>
+/**
+ * A line-mode terminal fed from a list: `readLine` returns each line, then fails like a closed stdin. `live` turns it
+ * into a queue the test writes to, for a command that asks while it runs (a help session's y / a / n and its stop key).
+ */
+const scriptedTerminal = (lines: ReadonlyArray<string>, keepOpen = false, live?: Queue.Queue<string, Terminal.QuitError>) =>
   Layer.effect(
     Terminal.Terminal,
     Effect.gen(function* () {
-      const queue = yield* Queue.unbounded<string, Terminal.QuitError>()
-      for (const line of lines) yield* Queue.offer(queue, line)
-      if (!keepOpen) yield* Queue.fail(queue, new Terminal.QuitError({}))
+      const queue = live ?? (yield* Queue.unbounded<string, Terminal.QuitError>())
+      if (live === undefined) {
+        for (const line of lines) yield* Queue.offer(queue, line)
+        if (!keepOpen) yield* Queue.fail(queue, new Terminal.QuitError({}))
+      }
       return Terminal.make({
         columns: Effect.succeed(80),
         rows: Effect.succeed(24),
@@ -94,7 +101,7 @@ const environment = (options: CliRunOptions) =>
       }),
     ),
     Stdio.layerTest({ stdin: Stream.make(new TextEncoder().encode(options.stdin ?? '')), stdinIsTerminal: Effect.succeed(false) }),
-    scriptedTerminal(options.lines ?? [], options.keepOpen ?? false),
+    scriptedTerminal(options.lines ?? [], options.keepOpen ?? false, options.input),
   )
 
 /** Drives the real CLI in-process: the same `runMain` the binary uses, with a temp home and a buffered output. */
@@ -154,6 +161,10 @@ export const recordOutput = (options: {
 export interface CliStream {
   /** The next complete stdout line; waits for the command to print it. */
   readonly nextLine: Effect.Effect<string>
+  /** Writes one line to the command's terminal, for a command that asks while it runs. */
+  readonly send: (line: string) => Effect.Effect<void>
+  /** What the command wrote on stderr so far, for a test that drives a command still running. */
+  readonly stderr: Effect.Effect<string>
   /** Interrupts the command (what Ctrl-C does through `main`) and returns what it wrote on stderr. */
   readonly stop: Effect.Effect<{ readonly stderr: string }>
 }
@@ -165,6 +176,7 @@ export interface CliStream {
 export const startCli = (options: CliRunOptions): Effect.Effect<CliStream, never, Scope.Scope> =>
   Effect.gen(function* () {
     const lines = yield* Queue.unbounded<string>()
+    const input = yield* Queue.unbounded<string, Terminal.QuitError>()
     const stderr = yield* Ref.make('')
     const partial = yield* Ref.make('')
     const write = (text: string) =>
@@ -180,10 +192,12 @@ export const startCli = (options: CliRunOptions): Effect.Effect<CliStream, never
       diagnostic: text => Ref.update(stderr, current => current + text),
     }
     const fiber = yield* Effect.forkScoped(
-      Effect.exit(runCli(options.args)).pipe(Effect.provide(Layer.mergeAll(Layer.succeed(Output, output), environment(options)))),
+      Effect.exit(runCli(options.args)).pipe(Effect.provide(Layer.mergeAll(Layer.succeed(Output, output), environment({ ...options, input })))),
     )
     return {
       nextLine: Queue.take(lines),
+      send: line => Queue.offer(input, line),
+      stderr: Ref.get(stderr),
       stop: Fiber.interrupt(fiber).pipe(
         Effect.andThen(Ref.get(stderr)),
         Effect.map(text => ({ stderr: text })),
