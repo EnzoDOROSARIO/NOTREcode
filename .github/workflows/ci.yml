@@ -1,0 +1,235 @@
+# The full local gate on every push to main and every pull request: the static checks first, then the unit, system
+# and acceptance suites side by side. Each suite is its own job, so a failure names the suite that broke and the three
+# test suites never share a runner.
+#
+# Toolchain pins: Node from `.node-version`, pnpm from `packageManager` (so pnpm 12 and the lockfile cannot drift apart),
+# Bun from `apps/cli/build.ts`'s compile target, jj from the release the `workspace-jj` and `checkpoints` tests drive.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same ref cancels the previous run: an older commit's green result is not worth a runner.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@v5
+
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node from .node-version and cache the pnpm store
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: node --run typecheck
+
+      - name: Lint (ratchet, workspace cycles, unused code)
+        run: node --run lint
+
+      - name: Check formatting
+        run: node --run fmt:check
+
+      - name: Check the docs
+        run: node --run docs:check
+
+      - name: Check the generated SDK operations are current
+        run: node --run sdk:gen -- --check
+
+      - name: Check the feature map against the operation registry
+        run: node verification/src/scratch/main.ts map --check
+
+      - name: Check the feature map and its proof screenshots
+        run: node --run features:check
+
+  unit:
+    name: unit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@v5
+
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node from .node-version and cache the pnpm store
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      # The unit project still drives the real `jj` binary in the workspace and checkpoint tests; git is on the runner.
+      - name: Install jj
+        env:
+          JJ_VERSION: 0.46.0
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          work=$(mktemp -d)
+          curl -fsSL -o "$work/jj.tar.gz" "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          tar -xzf "$work/jj.tar.gz" -C "$work"
+          install -m 755 "$work/jj" "$HOME/.local/bin/jj"
+          rm -rf "$work"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          jj --version
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run the unit suite
+        run: |
+          set -o pipefail
+          mkdir -p test-reports
+          node --run test:unit -- --reporter=default --reporter=junit --outputFile.junit=test-reports/unit.xml 2>&1 | tee test-reports/unit.log
+
+      - name: Upload the unit report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: test-reports/
+          if-no-files-found: ignore
+
+  system:
+    name: system
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@v5
+
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node from .node-version and cache the pnpm store
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      # The system suite drives real Bun bytecode binaries (`apps/cli/test/bundle-serve.system.test.ts`); the version
+      # matches the one the release workflow compiles with.
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      # The workspace, checkpoint, reviews and integration-queue system tests drive the real `jj` binary.
+      - name: Install jj
+        env:
+          JJ_VERSION: 0.46.0
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          work=$(mktemp -d)
+          curl -fsSL -o "$work/jj.tar.gz" "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          tar -xzf "$work/jj.tar.gz" -C "$work"
+          install -m 755 "$work/jj" "$HOME/.local/bin/jj"
+          rm -rf "$work"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          jj --version
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The web, docs and dock-layout system tests launch Chromium through Playwright; the browser is not on the image.
+      - name: Install Playwright Chromium with its system dependencies
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Give git and jj an identity for the tests that spawn them
+        run: |
+          git config --global user.name "maocode CI"
+          git config --global user.email "ci@maocode.invalid"
+          git config --global init.defaultBranch main
+          git config --global commit.gpgsign false
+          echo "JJ_USER=maocode CI" >> "$GITHUB_ENV"
+          echo "JJ_EMAIL=ci@maocode.invalid" >> "$GITHUB_ENV"
+
+      - name: Run the system suite
+        run: |
+          set -o pipefail
+          mkdir -p test-reports
+          node --run test:system -- --reporter=default --reporter=junit --outputFile.junit=test-reports/system.xml 2>&1 | tee test-reports/system.log
+
+      - name: Upload the system report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: system-test-reports
+          path: test-reports/
+          if-no-files-found: ignore
+
+  acceptance:
+    name: acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@v5
+
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node from .node-version and cache the pnpm store
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      # Every acceptance test builds the CLI bundle; milestone 7 and 12 replay days of work through real jj repositories.
+      - name: Install jj
+        env:
+          JJ_VERSION: 0.46.0
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          work=$(mktemp -d)
+          curl -fsSL -o "$work/jj.tar.gz" "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          tar -xzf "$work/jj.tar.gz" -C "$work"
+          install -m 755 "$work/jj" "$HOME/.local/bin/jj"
+          rm -rf "$work"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          jj --version
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Give git and jj an identity for the tests that spawn them
+        run: |
+          git config --global user.name "maocode CI"
+          git config --global user.email "ci@maocode.invalid"
+          git config --global init.defaultBranch main
+          git config --global commit.gpgsign false
+          echo "JJ_USER=maocode CI" >> "$GITHUB_ENV"
+          echo "JJ_EMAIL=ci@maocode.invalid" >> "$GITHUB_ENV"
+
+      - name: Run the acceptance suite
+        run: |
+          set -o pipefail
+          mkdir -p test-reports
+          node --run test:acceptance -- --reporter=default --reporter=junit --outputFile.junit=test-reports/acceptance.xml 2>&1 | tee test-reports/acceptance.log
+
+      - name: Upload the acceptance report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-test-reports
+          path: test-reports/
+          if-no-files-found: ignore
