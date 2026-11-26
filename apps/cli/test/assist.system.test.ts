@@ -80,7 +80,7 @@ interface Opened {
 }
 
 /** A helper waiting for a host, and the host that ran its line: up to the point where the host compares the code. */
-const openSession = (scope: 'read' | 'files' | 'shell') =>
+const openSession = (scope: 'read' | 'files' | 'shell', options: { readonly temporaryHome: boolean }) =>
   Effect.gen(function* () {
     const helper = yield* scratch
     const host = yield* scratch
@@ -99,7 +99,11 @@ const openSession = (scope: 'read' | 'files' | 'shell') =>
     yield* awaitStatus(assisting, 'Waiting for them to run it')
 
     // The host has no relay of its own: the invite's line decides, from the helper's peer link.
-    const helped = yield* startCli({ home: host.home, project: host.project, args: ['get-help', '--join', blob, '--yes'] })
+    const helped = yield* startCli({
+      home: host.home,
+      project: host.project,
+      args: ['get-help', '--join', blob, ...(options.temporaryHome ? ['--temporary-home'] : []), '--yes'],
+    })
     yield* awaitStatus(helped, 'helper alex is joining')
     yield* awaitStatus(assisting, 'session live')
     return { helper, host, assisting, helped, line, blob, invite } satisfies Opened
@@ -110,12 +114,13 @@ describe('mao assist: the helper’s session for a machine with nothing installe
     'the host runs the line, the pairing comes back over the peer link, both screens show one code, and the credentials never outlive the session',
     () =>
       Effect.gen(function* () {
-        const opened = yield* openSession('read')
+        const opened = yield* openSession('read', { temporaryHome: true })
         const { assisting, helped, line, invite } = opened
         assert.strictEqual(invite.helper, 'alex')
         assert.strictEqual(invite.scope, 'read')
         assert.include(line, 'get-help --join')
         assert.include(line, 'shasum -a 256 -c')
+        assert.include(line, `--join '${opened.blob}' --temporary-home`, 'the line runs the host side in a temporary home')
 
         const hostCode = codeOf(yield* helped.stderr)
         const helperCode = codeOf(yield* assisting.stderr)
@@ -144,6 +149,12 @@ describe('mao assist: the helper’s session for a machine with nothing installe
         // Host stops: its device is revoked and the session ends there; the helper's q removes the credentials here.
         yield* helped.send('q')
         yield* awaitStatus(helped, 'session ended')
+        const temporaryHome = /temporary installation at (\S+);/u.exec(yield* helped.stderr)?.[1] ?? ''
+        assert.notStrictEqual(temporaryHome, '', 'the host says where its temporary installation lives')
+        // Awaits the host command's finalizers, the temporary home's removal among them.
+        yield* helped.stop
+        assert.isFalse(yield* fs.exists(temporaryHome), 'the one-liner’s installation is deleted when the session ends')
+        assert.deepStrictEqual(yield* fs.readDirectory(opened.host.home), [], 'the host’s own home is never written')
         assert.isTrue(yield* fs.exists(file), 'the helper keeps what it needs while its own side still runs')
         yield* assisting.send('q')
         yield* awaitStatus(assisting, 'credentials are removed')
@@ -163,6 +174,9 @@ describe('mao assist: the helper’s session for a machine with nothing installe
         const bogus = yield* settle(dirs.home, dirs.project, ['get-help', '--join', 'mao-invite-1:not-base64url', '--yes'])
         assert.isFalse(bogus.success)
         assert.include(bogus.failure?.message ?? '', 'not a `mao-invite-1:` line')
+        const homeless = yield* settle(dirs.home, dirs.project, ['get-help', '--temporary-home', '--yes'])
+        assert.include(homeless.failure?.message ?? '', '--temporary-home needs --join')
+        assert.include(homeless.failure?.hint ?? '', '--join')
         const missing = yield* settle(dirs.home, dirs.project, ['assist', 'mcp', 'sess_00000000-0000-0000-0000-000000000000'])
         assert.isFalse(missing.success)
         assert.include(missing.failure?.message ?? '', 'no live help session')
@@ -175,11 +189,14 @@ describe('mao assist: the helper’s session for a machine with nothing installe
     'mao assist mcp lists exactly the granted operations, runs a read on the host, and turns the host’s refusal into an MCP error',
     () =>
       Effect.gen(function* () {
-        const opened = yield* openSession('files')
+        // A host with maocode installed runs `get-help --join` itself: no --temporary-home, so it keeps its own home.
+        const opened = yield* openSession('files', { temporaryHome: false })
         yield* opened.helped.send('y')
         yield* awaitStatus(opened.helped, 'session live for alex')
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
+        assert.notInclude(yield* opened.helped.stderr, 'temporary installation')
+        assert.isNotEmpty(yield* fs.readDirectory(opened.host.home), 'the installed host’s session lives in its own home')
         const files = yield* fs.readDirectory(path.join(opened.helper.home, 'assist'))
         const sessionId = path.basename(files[0] ?? '', '.json')
 
@@ -202,7 +219,11 @@ describe('mao assist: the helper’s session for a machine with nothing installe
         assert.notInclude(listed, 'mcp.assist.shell.run', 'the bridge lists what the host granted, not what a scope could')
         const granted = new Set([...AssistScopes.operations('files')].map(id => `mcp.assist.${id}`))
         const bridged = new Set(listed.match(/mcp\.assist\.[\w.]+/gu) ?? [])
-        assert.deepStrictEqual([...bridged].filter(id => !granted.has(id)), [], 'no tool the host did not grant is listed')
+        assert.deepStrictEqual(
+          [...bridged].filter(id => !granted.has(id)),
+          [],
+          'no tool the host did not grant is listed',
+        )
 
         const target = path.join(opened.host.project, 'helped.txt')
         yield* fs.writeFileString(target, 'the host let this be read\n')

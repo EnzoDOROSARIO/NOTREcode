@@ -23,7 +23,7 @@ import { RelayOptions } from '@maocode/relay/config'
 import { type Device, devicesConfirm, devicesList, devicesPair, devicesRevoke, relayServe, relayStatus } from '@maocode/relay/contracts'
 import { ConfigStores, type JsonObject, runtimePaths } from '@maocode/runtime'
 import { connect } from '@maocode/transport/client'
-import { Clock, Deferred, Duration, Effect, Layer, Option, Path, Ref, Schedule, Schema, Stdio, Stream } from 'effect'
+import { Clock, ConfigProvider, Deferred, Duration, Effect, FileSystem, Layer, Option, Path, Ref, Schedule, Schema, Stdio, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { cliErrors } from '../errors.ts'
 import { readTerminalLine } from '../line.ts'
@@ -44,6 +44,11 @@ export interface GetHelpOptions {
   readonly method: 'link' | 'code'
   /** The `mao-invite-1:` line a helper printed: join through its peer link and deliver this host's pairing over it. */
   readonly join?: string | undefined
+  /**
+   * With `join`: keep this session's installation in a temporary directory deleted when it ends, never the machine's own
+   * home. The no-install one-liner passes it; a host with maocode installed that runs `get-help --join` keeps its home.
+   */
+  readonly temporaryHome?: boolean | undefined
 }
 
 /** The effective options: a join decides the scope and lifetime from the invite, and the host may only narrow them. */
@@ -542,6 +547,11 @@ export const getHelp = (requested: GetHelpOptions) =>
             'this is not a `mao-invite-1:` line `mao assist` printed',
             'Ask the helper to run `mao assist` and send the whole line: it starts with `d=$(mktemp -d)` and ends with `get-help --join mao-invite-1:…`. The blob cannot be repaired by hand.',
           )))
+    if (requested.temporaryHome === true && invite === undefined)
+      return yield* cliErrors.failure(
+        '--temporary-home needs --join',
+        'A temporary installation has no relay of its own: pass the line a helper printed with `mao assist` (--join), or drop --temporary-home to use this installation.',
+      )
     // A join decides the scope and lifetime: the host may narrow them on the command line, never widen what it was asked.
     const options: SessionOptions = {
       ...requested,
@@ -563,10 +573,22 @@ export const getHelp = (requested: GetHelpOptions) =>
       yield* out.status('nothing started: no pairing link was minted and the helper’s access stays closed')
       return
     }
-    // Before the runtime boots: the relay the peer link names must be in the config the profile reads.
-    if (invite !== undefined) yield* prepareJoinRelay(invite)
-    yield* withCliRuntime(({ kernel, runtime }) => runSession({ kernel, runtime, session, options, auditPath, invite }), {
-      capabilities: ['tools', 'processes'],
-      plugins: [assistPlugin({ session })],
+    const started = Effect.gen(function* () {
+      // Before the runtime boots: the relay the peer link names must be in the config the profile reads.
+      if (invite !== undefined) yield* prepareJoinRelay(invite)
+      yield* withCliRuntime(({ kernel, runtime }) => runSession({ kernel, runtime, session, options, auditPath, invite }), {
+        capabilities: ['tools', 'processes'],
+        plugins: [assistPlugin({ session })],
+      })
     })
+    if (requested.temporaryHome !== true) return yield* started
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        // Scoped: the directory (its config, keys and database) is deleted when the session ends, by q, Ctrl-C or a failure.
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-get-help-home-' })
+        yield* out.status(`this session runs in a temporary installation at ${home}; it is deleted when the session ends`)
+        yield* started.pipe(Effect.provide(ConfigProvider.layerAdd(ConfigProvider.fromUnknown({ MAOCODE_HOME: home }), { asPrimary: true })))
+      }),
+    )
   })

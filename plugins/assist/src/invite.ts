@@ -96,7 +96,8 @@ const checksumRefusal =
 /**
  * The one line the host pastes into a terminal: download this platform's release binary into a temporary directory,
  * check it against the hash embedded here (never one fetched from the same server), then run the host's side. No install,
- * no sudo, no file left behind: the trap removes the temporary directory on exit, error or Ctrl-C.
+ * no sudo, no file left behind: the trap removes the temporary directory on exit, error or Ctrl-C, and the host side
+ * keeps its installation in a temporary home of its own (`--temporary-home`).
  */
 export const oneLiner = (options: OneLinerOptions): string => {
   const base = options.baseUrl.replace(/\/+$/u, '')
@@ -115,7 +116,9 @@ export const oneLiner = (options: OneLinerOptions): string => {
       `curl -fsSLo "$d/mao" "${base}/mao-$asset" || { echo "mao: downloading the maocode binary failed; check that this machine is online, then run the whole line again" >&2; exit 1; } ;`,
       `if command -v shasum >/dev/null 2>&1; then echo "$sum  $d/mao" | shasum -a 256 -c - >/dev/null || { echo "${checksumRefusal}" >&2; exit 1; }; elif command -v sha256sum >/dev/null 2>&1; then echo "$sum  $d/mao" | sha256sum -c - >/dev/null || { echo "${checksumRefusal}" >&2; exit 1; }; else echo "mao: this machine has neither shasum nor sha256sum, so the download cannot be verified; refusing to run it" >&2; exit 1; fi ;`,
       `chmod +x "$d/mao" || { echo "mao: could not make the downloaded binary executable" >&2; exit 1; } ;`,
-      `exec "$d/mao" get-help --join '${options.invite}'`,
+      // Not `exec`: the shell must outlive the binary for its trap to delete the directory. --temporary-home keeps the
+      // session's installation out of this machine's home too.
+      `"$d/mao" get-help --join '${options.invite}' --temporary-home`,
     ]
       // One shell line, not a block: the host pastes it whole into any sh, and nothing reflows mid-command.
       .join(' ')

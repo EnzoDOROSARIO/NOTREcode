@@ -31,8 +31,8 @@ const sha256 = (bytes: Uint8Array) =>
 
 const fakeSum = (_name: string) => 'a'.repeat(64)
 
-/** A shell script standing in for the release binary: it records the exact command line it was run with. */
-const stubBinary = '#!/bin/sh\nprintf \'%s\' "$*" > "$MARKER"\n'
+/** A shell script standing in for the release binary: it records the exact command line it was run with, then its directory. */
+const stubBinary = '#!/bin/sh\nprintf \'%s\\n%s\' "$*" "$(dirname "$0")" > "$MARKER"\n'
 
 /** A local file server with the same shape as the GitHub release: one asset plus `SHA256SUMS`. */
 const releaseServer = (initial: Uint8Array) =>
@@ -102,7 +102,9 @@ describe('help-session invite', () => {
 
         const good = yield* runLine(script, marker)
         assert.strictEqual(good.exitCode, 0, `the one-liner should succeed: ${good.stderr}`)
-        assert.strictEqual(yield* fs.readFileString(marker), `get-help --join ${encoded}`)
+        const [ran, binaryDir = ''] = (yield* fs.readFileString(marker)).split('\n')
+        assert.strictEqual(ran, `get-help --join ${encoded} --temporary-home`)
+        assert.isFalse(yield* fs.exists(binaryDir), 'the line deletes its directory once the host side exits')
         yield* fs.remove(marker)
 
         // The release was tampered with after the helper minted the line: the embedded hash no longer matches.

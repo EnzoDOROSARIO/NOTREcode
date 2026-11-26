@@ -50,9 +50,12 @@ The same plugin holds the helper's half of the reverse direction: someone helps 
    produces a single-use peer link (10 minutes); the command wraps it, the helper's name and the requested scope/lifetime
    in a `mao-invite-1:` blob and prints one shell line for the host:
    `curl` the `mao` asset for the host's `uname -s -m` into a temp dir, check it against the SHA256 **embedded in the line**
-   (all four assets, since the helper cannot see the host's platform), run `mao get-help --join <blob>`, remove the temp
-   directory. No install, no sudo, and a tampered download is refused instead of run (`plugins/assist/test/invite.test.ts`
-   proves both outcomes against a local file server).
+   (all four assets, since the helper cannot see the host's platform), run `mao get-help --join <blob> --temporary-home`,
+   remove the temp directory. `--temporary-home` keeps the session's installation (config, keys, database) in a scoped
+   temporary home deleted when the session ends; a host with maocode installed that runs `mao get-help --join` itself
+   keeps its own home. No install, no sudo, and a tampered download is refused instead of run
+   (`plugins/assist/test/invite.test.ts` proves both outcomes against a local file server, and that the line's directory
+   is gone afterwards).
 2. **The host delivers its own pairing back.** `mao get-help --join` joins the peer link, mints the host's scoped
    `devices.pair { confirm: true }` link on whichever relay it has (the invite's when it has none) and calls
    `assist.deliver` on this plugin, which hands the link to the waiting `mao assist`. Both screens then show one match

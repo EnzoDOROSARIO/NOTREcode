@@ -1149,6 +1149,12 @@ const getHelpCommand = () =>
           'The `mao-invite-1:` line a helper printed with `mao assist`: join through its peer link, deliver this machine’s pairing back, and let the helper in (nothing is printed to share).',
         ),
       ),
+      temporaryHome: Flag.Boolean('temporary-home').pipe(
+        Flag.withDefault(false),
+        Flag.withDescription(
+          'With --join: run the session in a temporary installation deleted when it ends, not this machine’s maocode home. The line `mao assist` prints passes it.',
+        ),
+      ),
     },
     config =>
       run(
@@ -1161,6 +1167,7 @@ const getHelpCommand = () =>
             yes: config.yes,
             method: config.method,
             join: Option.getOrUndefined(config.join),
+            temporaryHome: config.temporaryHome,
           }),
       ),
   ).pipe(described('get-help'))
