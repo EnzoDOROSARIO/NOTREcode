@@ -1,10 +1,11 @@
-import { checkpointsRewind, type RewindResult } from '@maocode/checkpoints/contracts'
+import { checkpointsRewind } from '@maocode/checkpoints/contracts'
 import { Effect } from 'effect'
 import { withCaller } from '../caller.ts'
 import { confirm } from '../confirm.ts'
 import { cliErrors } from '../errors.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
+import { rewindLines } from '../rewind-lines.ts'
 
 /** Checkpoints read the thread workspace (workspace-jj) or the project root (tools-core) and fork through threads. */
 const profile = { capabilities: ['tools', 'workspace', 'checkpoints'] } as const
@@ -18,18 +19,7 @@ export interface RewindOptions {
 }
 
 /** One line per half of a rewind, for the CLI and the REPL. */
-export const rewindLines = (result: RewindResult): ReadonlyArray<string> => [
-  ...(result.files === null
-    ? []
-    : [
-        `files restored in ${result.files.workspacePath}: ${result.files.restored} put back, ${result.files.removed} removed${result.files.conflicted ? ' (conflicted: run `jj st` there)' : ''}`,
-      ]),
-  ...(result.conversation === null
-    ? []
-    : [
-        `conversation forked at seq ${result.conversation.messageSeq}: continue in thread ${result.conversation.threadId} (${result.conversation.sourceThreadId} keeps its history)`,
-      ]),
-]
+export { rewindLines }
 
 const rewind = (target: RemoteTarget, options: RewindOptions) =>
   withCaller(target, profile, caller =>

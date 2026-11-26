@@ -5,6 +5,7 @@ import { cliErrors } from '../errors.ts'
 import { expandMentions } from '../mentions.ts'
 import { Output, render } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
+import { titleOf } from '../thread-title.ts'
 import { turns } from '../turn.ts'
 import { turnRender } from '../turn-render.ts'
 
@@ -22,11 +23,7 @@ export interface ChatOptions {
   readonly attach: ReadonlyArray<string>
 }
 
-export const titleOf = (message: string) => {
-  const line = message.trim().split('\n')[0] ?? ''
-  const title = line.length === 0 ? 'untitled' : line
-  return title.length <= 60 ? title : `${title.slice(0, 57)}...`
-}
+export { titleOf }
 
 /** One turn: post the message, run the native loop, stream its text to stdout and its progress to stderr. */
 export const runChat = (options: ChatOptions) => {
