@@ -64,6 +64,7 @@ const tools: ReadonlyArray<ToolDescriptor> = [
   tool('threads.tree', "This thread's branches as one tree.", { type: 'object', properties: { threadId: { type: 'string' } }, required: ['threadId'] }),
   tool('runtime.info', 'Runtime, generation and plugins.'),
   tool('memory.search', 'Ranked search over durable notes.', { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }),
+  tool('team.feed', 'The threads of every teammate this installation may see.'),
 ]
 
 const base = (change: Partial<Model> = {}): Model => ({
@@ -197,6 +198,17 @@ describe('slash commands in the composer', () => {
     tui.press('backspace', 'backspace', 'backspace')
     tui.type('/')
     assert.include(tui.screen, '─ commands', 'a fresh / shows the list again')
+  })
+
+  it('the /team screen shows only when team.feed is exposed', async () => {
+    const tui = drive(base())
+    tui.type('/team')
+    await snapshot('slash-team', tui.screen)
+    assert.include(tui.screen, '› /team ')
+    assert.include(tui.screen, 'Team · team.list')
+    const hidden = drive(base({ tools: tools.filter(entry => entry.operation !== 'team.feed') }))
+    hidden.type('/team')
+    assert.notInclude(hidden.screen, '› /team', 'no row, so the name cannot be run from the list')
   })
 
   it('arrows and tab move, enter runs the picked command', () => {

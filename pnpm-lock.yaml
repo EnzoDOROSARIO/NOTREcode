@@ -636,6 +636,9 @@ importers:
       '@maocode/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
+      '@maocode/team':
+        specifier: workspace:*
+        version: link:../../plugins/team
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../plugins/threads

@@ -8,12 +8,12 @@
 │ │   New thread                     ctrl+n                                  │ │
 │ │   Search threads                 ctrl+f                                  │ │
 │ │   Fix the flaky watcher test     thread                                  │ │
+│ │   team.feed                      The threads of every teammate this ins… │ │
 │ │   Budget alerts for nightly runs thread                                  │ │
 │ │   runs.list                      Runs, most recently updated first, fil… │ │
 │ │   Why is startup slow on Linux?  thread                                  │ │
 │ │   Port the inbox to the TUI      thread                                  │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
-│                      ││ ⏸ Approval needed                                    │
 │                      ││ fs.edit changes the workspace and the approval       │
 │                      ││ mode is ask.                                         │
 │                      ││ [a] approve  [r] reject  [esc] later                 │

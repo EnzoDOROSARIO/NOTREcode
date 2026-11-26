@@ -22,7 +22,7 @@ import {
 } from './model.ts'
 import { Slash, type SlashRow } from './slash.ts'
 import { screenOf } from './screens/index.ts'
-import { ScreenSpecs } from './screens/spec.ts'
+import { ScreenSpecs, type ScreenSpec } from './screens/spec.ts'
 import { emptyLive, timelineItems } from './timeline.ts'
 
 export interface Next {
@@ -193,12 +193,19 @@ const openPicker = (model: Model): Next => {
   return run({ ...model, overlay: { _tag: 'Picker', query: emptyField, index: 0 } }, ...commands)
 }
 
+/** The one or two reads a screen names, with the open thread filled in; a reload after an action reuses it. */
+const screenLoad = (spec: ScreenSpec, model: Model): Command => {
+  const context = { thread: model.selected }
+  const load: Command = { _tag: 'LoadScreen', id: spec.id, operation: spec.load.operation, input: spec.load.input(context) }
+  return spec.also === undefined ? load : { ...load, also: { operation: spec.also.operation, input: spec.also.input(context), when: spec.also.when } }
+}
+
 /** Opens a screen and loads the one operation it names, with the open thread when it takes one. */
 const openScreen = (model: Model, id: string, at?: { readonly index: number; readonly section: number }): Next => {
   const spec = screenOf(id)
   if (spec === undefined) return stay({ ...model, notice: `unknown screen ${id}` })
   const overlay: Overlay = { _tag: 'Screen', id, index: at?.index ?? 0, section: at?.section ?? 0, rows: [], confirming: null, error: '' }
-  return run({ ...model, notice: '', overlay }, { _tag: 'LoadScreen', id, operation: spec.load.operation, input: spec.load.input({ thread: model.selected }) })
+  return run({ ...model, notice: '', overlay }, screenLoad(spec, model))
 }
 
 const startSearch = (model: Model): Model => ({
@@ -447,6 +454,11 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
       }
       const spec = screenOf(overlay.id)
       const row = rows[overlay.index]
+      // Enter opens the thread a row names, when the screen is a list of threads (`/team`'s feed).
+      if (key.id === 'return' && spec?.open !== undefined && row !== undefined) {
+        const thread = spec.open(row)
+        if (thread !== null) return openThread(model, thread)
+      }
       const action = key.id === 'char' && key.text.length === 1 ? spec?.actions.find(entry => entry.key === key.text) : undefined
       if (spec === undefined || row === undefined || action === undefined) return stay(model)
       if (action.confirm && overlay.confirming !== action.key) return stay({ ...model, overlay: { ...overlay, confirming: action.key } })
@@ -920,7 +932,7 @@ const update = (model: Model, msg: Msg): Next => {
       const spec = screenOf(msg.id)
       if (spec === undefined) return stay({ ...model, overlay: { ...overlay, error: `unknown screen ${msg.id}` } })
       try {
-        const rows = spec.rows(msg.output)
+        const rows = spec.rows(msg.output, msg.extra)
         // A reload (after an action) keeps the row and section the user was on, clamped to what came back.
         const section = Math.min(overlay.section, Math.max(0, ScreenSpecs.sections(rows).length - 1))
         return stay({ ...model, overlay: { ...overlay, rows, section, index: Math.min(overlay.index, Math.max(0, rows.length - 1)), error: '' } })
@@ -962,10 +974,7 @@ const update = (model: Model, msg: Msg): Next => {
       if (msg.isError) return stay({ ...model, overlay: { ...overlay, confirming: null, error: msg.text } })
       const spec = screenOf(msg.id)
       if (spec === undefined) return stay({ ...model, overlay: { ...overlay, confirming: null, error: msg.text } })
-      return run(
-        { ...model, overlay: { ...overlay, confirming: null, error: '' } },
-        { _tag: 'LoadScreen', id: msg.id, operation: spec.load.operation, input: spec.load.input({ thread: model.selected }) },
-      )
+      return run({ ...model, overlay: { ...overlay, confirming: null, error: '' } }, screenLoad(spec, model))
     }
     case 'Invoked':
       return stay({

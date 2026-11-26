@@ -73,6 +73,7 @@ const tools: ReadonlyArray<ToolDescriptor> = [
   ['threads.rename', 'mutation', 'Rename a thread. Runs only when the user asked.'],
   ['runs.list', 'query', 'Runs, most recently updated first, filtered by state, kind or thread.'],
   ['memory.search', 'query', 'Ranked search over durable notes.'],
+  ['team.feed', 'query', 'The threads of every teammate this installation may see.'],
 ].map(([operation, kind, description]) => ({
   operation: operation ?? '',
   kind: kind === 'mutation' ? 'mutation' : 'query',

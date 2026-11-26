@@ -1,0 +1,24 @@
+┌─ threads 2 ──────────┐┌─ Fix the flaky watcher test ─────────────────────────┐
+│/ search              ││ you                                                  │
+│● Fix the flaky watch…││  Why does the watcher test flake?                    │
+│  Port the inbox to t…││                                                      │
+│                      ││ default                                              │
+│                      ││  It races its first event with the ready line.       │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │┌─ commands 2 ─────────────────────────────────────────┐
+│                      ││› /team      Team · team.list                         │
+│                      ││  /team.feed The threads of every teammate this insta…│
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││ /team                                                │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  ctrl+k palette · ctrl+o model · ctrl+n new · tab focus

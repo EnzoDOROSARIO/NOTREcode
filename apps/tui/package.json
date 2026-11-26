@@ -27,6 +27,7 @@
     "@maocode/reviews": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/sdk": "workspace:*",
+    "@maocode/team": "workspace:*",
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"
   },

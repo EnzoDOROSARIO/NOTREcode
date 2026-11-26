@@ -215,7 +215,7 @@ export type Msg =
   | { readonly _tag: 'ReviewLoaded'; readonly thread: string; readonly review: ReviewSummary | null }
   | { readonly _tag: 'QuestionsLoaded'; readonly thread: string; readonly question: QuestionCard | null }
   | { readonly _tag: 'QuestionAnswered'; readonly thread: string }
-  | { readonly _tag: 'ScreenLoaded'; readonly id: string; readonly output: Schema.Json }
+  | { readonly _tag: 'ScreenLoaded'; readonly id: string; readonly output: Schema.Json; readonly extra?: Schema.Json | undefined }
   | { readonly _tag: 'ScreenFailed'; readonly id: string; readonly message: string }
   | {
       readonly _tag: 'ScreenActionDone'
@@ -255,7 +255,13 @@ export type Command =
   | { readonly _tag: 'DecideReview'; readonly reviewId: string; readonly decision: 'accept' | 'changes' | 'reject' }
   | { readonly _tag: 'LoadQuestions'; readonly thread: string; readonly attempts: number }
   | { readonly _tag: 'AnswerQuestion'; readonly thread: string; readonly id: string; readonly selected: ReadonlyArray<string>; readonly custom: string }
-  | { readonly _tag: 'LoadScreen'; readonly id: string; readonly operation: string; readonly input: Schema.Json }
+  | {
+      readonly _tag: 'LoadScreen'
+      readonly id: string
+      readonly operation: string
+      readonly input: Schema.Json
+      readonly also?: { readonly operation: string; readonly input: Schema.Json; readonly when?: ((primary: Schema.Json) => boolean) | undefined } | undefined
+    }
   | {
       readonly _tag: 'ScreenAction'
       readonly id: string

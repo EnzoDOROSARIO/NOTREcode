@@ -1,5 +1,5 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
-│/┌─ Plugins · enabled · 60 ─────────────────────────────────────────────────┐ │
+│/┌─ Plugins · enabled · 61 ─────────────────────────────────────────────────┐ │
 │ │   ● threads              builtin · 0.3.0 · 21 ops                        │ │
 │ │   ● runs                 builtin · 0.2.0 · 25 ops                        │ │
 │ │   ○ inbox                builtin · no version · 3 ops                    │ │

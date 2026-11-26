@@ -113,14 +113,16 @@ const allRows = (model: Model): ReadonlyArray<SlashRow> => {
       },
     ]
   })
-  const screenRows: ReadonlyArray<SlashRow> = screens.map(spec => ({
-    key: `slash:${spec.slash}`,
-    name: spec.slash,
-    label: `/${spec.slash}`,
-    detail: `${spec.title} · ${spec.load.operation}`,
-    argument: 'none',
-    action: { _tag: 'Screen', id: spec.id },
-  }))
+  const screenRows: ReadonlyArray<SlashRow> = screens
+    .filter(spec => spec.when === undefined || spec.when(model))
+    .map(spec => ({
+      key: `slash:${spec.slash}`,
+      name: spec.slash,
+      label: `/${spec.slash}`,
+      detail: `${spec.title} · ${spec.load.operation}`,
+      argument: 'none',
+      action: { _tag: 'Screen', id: spec.id },
+    }))
   const operations = tools.filter(usable).map((tool): SlashRow => ({
     key: `slash-op:${tool.operation}`,
     name: tool.operation,

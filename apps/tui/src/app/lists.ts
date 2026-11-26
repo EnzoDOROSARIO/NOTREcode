@@ -62,12 +62,14 @@ const paletteRows = (model: Model, query: string): ReadonlyArray<Row<PaletteActi
     })
   actions.push({ key: 'help', label: 'Keys', detail: 'f1', action: { _tag: 'Help' } })
   actions.push({ key: 'quit', label: 'Quit', detail: 'ctrl+q', action: { _tag: 'Quit' } })
-  const screenRows: ReadonlyArray<Row<PaletteAction>> = screens.map(spec => ({
-    key: `screen:${spec.id}`,
-    label: `Open ${spec.title}`,
-    detail: `/${spec.slash} · ${spec.load.operation}`,
-    action: { _tag: 'Screen', id: spec.id },
-  }))
+  const screenRows: ReadonlyArray<Row<PaletteAction>> = screens
+    .filter(spec => spec.when === undefined || spec.when(model))
+    .map(spec => ({
+      key: `screen:${spec.id}`,
+      label: `Open ${spec.title}`,
+      detail: `/${spec.slash} · ${spec.load.operation}`,
+      action: { _tag: 'Screen', id: spec.id },
+    }))
 
   const operations: ReadonlyArray<Row<PaletteAction>> = (model.tools ?? []).map(tool => ({
     key: `op:${tool.operation}`,

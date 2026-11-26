@@ -1,8 +1,17 @@
 import { Result, Schema } from 'effect'
+import type { Model } from '../model.ts'
 
 /** What a screen's load receives: the open thread id, for the operations scoped to a thread. */
 interface ScreenContext {
   readonly thread: string | null
+}
+
+/** One operation a screen loads: its id, and the input the open thread fills. */
+interface ScreenLoad {
+  readonly operation: string
+  readonly input: (context: ScreenContext) => Schema.Json
+  /** The second read runs only when this holds of the first's output (`team.feed` needs a team to list). */
+  readonly when?: ((primary: Schema.Json) => boolean) | undefined
 }
 
 /** One row of a screen: what it shows, the section Tab moves through, and the output its actions read. */
@@ -41,10 +50,19 @@ export interface ScreenSpec {
   readonly title: string
   /** The `/slash` name and the palette row that open the screen. */
   readonly slash: string
-  readonly load: { readonly operation: string; readonly input: (context: ScreenContext) => Schema.Json }
+  readonly load: ScreenLoad
+  /**
+   * A second read whose rows join the first's, in the order its rows name their sections: `team.list` gives the roster
+   * and `team.feed` the threads of a teammate (`plans/team-space.md`, chunk F).
+   */
+  readonly also?: ScreenLoad | undefined
+  /** The screen shows only while this holds: one whose operation this installation does not expose stays out of the palette. */
+  readonly when?: ((model: Model) => boolean) | undefined
   /** Decodes the operation's output with Effect Schema; a shape mismatch becomes the screen's error line. */
-  readonly rows: (output: Schema.Json) => ReadonlyArray<ScreenRow>
+  readonly rows: (output: Schema.Json, also?: Schema.Json) => ReadonlyArray<ScreenRow>
   readonly actions: ReadonlyArray<ScreenAction>
+  /** The thread a row names, which Enter opens; `null` on a row that names none, such as a roster row. */
+  readonly open?: ((row: ScreenRow) => string | null) | undefined
 }
 
 const sectionOf = (row: ScreenRow | undefined) => row?.section ?? ''

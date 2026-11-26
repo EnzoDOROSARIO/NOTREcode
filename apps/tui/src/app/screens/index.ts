@@ -3,6 +3,7 @@ import { budgetsScreen } from './budgets.ts'
 import { checkpointsScreen } from './checkpoints.ts'
 import { healthScreen } from './health.ts'
 import { pluginsScreen } from './plugins.ts'
+import { teamScreen } from './team.ts'
 import { processesScreen } from './processes.ts'
 import { usageScreen } from './usage.ts'
 import { workspacesScreen } from './workspaces.ts'
@@ -21,6 +22,7 @@ export const screens: ReadonlyArray<ScreenSpec> = [
   budgetsScreen,
   pluginsScreen,
   accountsScreen,
+  teamScreen,
 ]
 
 export const screenOf = (id: string): ScreenSpec | undefined => screens.find(screen => screen.id === id)
