@@ -9739,7 +9739,7 @@
         {
           "id": "secrets.list",
           "kind": "query",
-          "description": "Every secret:ALIAS the configuration and plugins reference, where, and whether its variable is set on the server. Never returns a value, its length or a hash. Read-only.",
+          "description": "Every secret:ALIAS the configuration and plugins reference, where, and whether its variable is set on the server, plus every place that could not be read with how to fix it. Never returns a value, its length or a hash. Read-only.",
           "destructive": false,
           "readOnly": true,
           "commands": [
@@ -9749,7 +9749,7 @@
         {
           "id": "secrets.references",
           "kind": "query",
-          "description": "Every secret:ALIAS reference the configuration documents and the loaded plugins hold, with where it is written. A plugin-to-plugin seam: a plugin that stores references outside the configuration appends its own with a finalize contribution. Read-only.",
+          "description": "Every secret:ALIAS reference the configuration documents and the loaded plugins hold, with where it is written, and every place that could not be read. A plugin-to-plugin seam: a plugin that stores references outside the configuration appends its own with a finalize contribution. Read-only.",
           "destructive": false,
           "readOnly": true,
           "commands": []

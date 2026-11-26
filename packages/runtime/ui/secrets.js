@@ -10,16 +10,18 @@ export default api => {
     state: Schema.Literals(['set', 'missing']),
     uses: Schema.Array(Place),
   })
-  const Report = Schema.Struct({ secrets: Schema.Array(Entry) })
+  const Problem = Schema.Struct({ source: Schema.String, problem: Schema.String, hint: Schema.String })
+  const Report = Schema.Struct({ secrets: Schema.Array(Entry), problems: Schema.Array(Problem) })
   const decodeReport = Schema.decodeUnknownOption(Report)
   const State = Schema.Struct({
     entries: Schema.NullOr(Schema.Array(Entry)),
+    problems: Schema.Array(Problem),
     busy: Schema.Boolean,
     error: Schema.NullOr(Schema.String),
   })
   const Input = Schema.Struct({})
   const Message = api.defineMessageUnion({
-    Loaded: { entries: Schema.Array(Entry) },
+    Loaded: { entries: Schema.Array(Entry), problems: Schema.Array(Problem) },
     Failed: { error: Schema.String },
     Refreshed: {},
   })
@@ -32,7 +34,7 @@ export default api => {
         onSuccess: output => {
           const report = decodeReport(output)
           return report._tag === 'Some'
-            ? Message.Loaded({ entries: report.value.secrets })
+            ? Message.Loaded({ entries: report.value.secrets, problems: report.value.problems })
             : Message.Failed({ error: 'secrets.list answered an unexpected shape; reload the page.' })
         },
         onFailure: error => Message.Failed({ error: `${error?.message ?? 'The secrets could not be read'}. ${error?.hint ?? 'Retry in a moment.'}` }),
@@ -64,6 +66,7 @@ export default api => {
   const nameStyle = { display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }
   const muted = { color: 'var(--mao-color-fg-muted)' }
   const small = { ...muted, fontSize: '0.875em' }
+  const alert = { margin: '4px 0', color: 'var(--mao-color-danger, var(--mao-color-fg))' }
   const tone = {
     set: 'var(--mao-color-success, var(--mao-color-fg))',
     missing: 'var(--mao-color-warning, var(--mao-color-fg))',
@@ -106,12 +109,16 @@ export default api => {
             ),
           ],
         ),
-        state.error === null
-          ? null
-          : h.p([h.Role('alert'), h.Style({ margin: '4px 0', color: 'var(--mao-color-danger, var(--mao-color-fg))' })], [state.error]),
+        state.error === null ? null : h.p([h.Role('alert'), h.Style(alert)], [state.error]),
+        ...state.problems.map(problem =>
+          h.p(
+            [h.Role('alert'), h.DataAttribute('secret-problem', problem.source), h.Style(alert)],
+            [`${problem.source} could not be read: ${problem.problem}. ${problem.hint}`],
+          ),
+        ),
         entries === null
           ? null
-          : entries.length === 0
+          : entries.length === 0 && state.problems.length === 0
             ? h.p([h.Style(small)], ['No secret references yet: nothing in this installation writes secret:ALIAS.'])
             : h.ul(
                 [h.Style({ listStyle: 'none', margin: '0', padding: '0' })],
@@ -125,11 +132,11 @@ export default api => {
     State,
     Message,
     Input,
-    init: () => [{ entries: null, busy: true, error: null }, [Load({})]],
+    init: () => [{ entries: null, problems: [], busy: true, error: null }, [Load({})]],
     update: (state, message) => {
       switch (message._tag) {
         case 'Loaded':
-          return { model: { ...state, entries: message.entries, busy: false, error: null } }
+          return { model: { ...state, entries: message.entries, problems: message.problems, busy: false, error: null } }
         case 'Failed':
           return { model: { ...state, busy: false, error: message.error } }
         case 'Refreshed':

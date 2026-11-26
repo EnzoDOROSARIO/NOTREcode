@@ -5,7 +5,7 @@ import { RuntimeConfig } from './config.ts'
 import { ConfigStore, type ConfigStoreShape, type ConfigTarget } from './config-store.ts'
 import { LiveConfig } from './live-config.ts'
 import { PluginControl } from './plugin-control.ts'
-import { Secrets, secretsList, secretsReferences, type SecretUse, secretVariable } from './secrets.ts'
+import { type SecretReferences, Secrets, type SecretSourceProblem, secretsList, secretsReferences, type SecretUse, secretVariable } from './secrets.ts'
 
 /** A written reference: the alias is the whole string, so an empty or decorated one is not a reference at all. */
 const referenceAt = /^secret:([A-Za-z0-9_]+)$/
@@ -33,15 +33,27 @@ const collectUses = (value: Schema.Json, where: string, source: string, into: Ar
   for (const [key, each] of Object.entries(value)) collectUses(each, where === '' ? key : `${where}.${key}`, source, into)
 }
 
-/** One config layer's references. An unreadable document is skipped: one broken file never hides the others. */
+const noReferences: SecretReferences = { uses: [], problems: [] }
+
+const problemAt = (source: string, error: { readonly message: string; readonly hint: string }): SecretReferences => ({
+  uses: [],
+  problems: [{ source, problem: error.message, hint: error.hint }],
+})
+
+/** One config layer's references. An unreadable document is a problem of its own: one broken file never hides the others. */
 const documentUses = (store: ConfigStoreShape, target: ConfigTarget, source: string) =>
   Effect.gen(function* () {
     const document = yield* store.read(target)
-    if (Option.isNone(document)) return []
+    if (Option.isNone(document)) return noReferences
     const uses: Array<SecretUse> = []
     collectUses(document.value, '', source, uses)
-    return uses
-  }).pipe(Effect.orElseSucceed((): ReadonlyArray<SecretUse> => []))
+    return { uses, problems: [] }
+  }).pipe(Effect.catchTag('ConfigStoreFailure', error => Effect.succeed(problemAt(source, error))))
+
+const merge = (all: ReadonlyArray<SecretReferences>): SecretReferences => ({
+  uses: all.flatMap(each => each.uses),
+  problems: all.flatMap(each => each.problems),
+})
 
 /** The installation, the project when one is open, and every home profile: the documents the runtime boots from. */
 const configUses = Effect.gen(function* () {
@@ -49,10 +61,13 @@ const configUses = Effect.gen(function* () {
   const store = yield* ConfigStore
   const documents: Array<{ target: ConfigTarget; source: string }> = [{ target: { scope: 'installation' }, source: 'installation' }]
   if (config.project !== null) documents.push({ target: { scope: 'project', project: config.project }, source: 'project' })
-  const profiles = yield* store.listProfiles({ project: null }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-  for (const name of profiles) documents.push({ target: { scope: 'profile', name, project: null }, source: `profile:${name}` })
+  const profiles = yield* store.listProfiles({ project: null }).pipe(
+    Effect.map(names => ({ names, references: noReferences })),
+    Effect.catchTag('ConfigStoreFailure', error => Effect.succeed({ names: [], references: problemAt('profiles', error) })),
+  )
+  for (const name of profiles.names) documents.push({ target: { scope: 'profile', name, project: null }, source: `profile:${name}` })
   const perDocument = yield* Effect.forEach(documents, document => documentUses(store, document.target, document.source), { concurrency: 4 })
-  return perDocument.flat()
+  return merge([profiles.references, ...perDocument])
 })
 
 /** The account rows a secret reference: decoded locally, so this seam needs no ai-accounts dependency. */
@@ -62,22 +77,39 @@ const AccountsView = Schema.Array(
   }),
 )
 
-/** AI accounts store `secret:ALIAS` outside the configuration: appended when ai-accounts is loaded, nothing without it. */
+/** An operation's own failure crosses the encoded boundary inside `error`; its message is the one worth showing. */
+const FailedCallMessage = Schema.Struct({ error: Schema.Struct({ message: Schema.NonEmptyString }) })
+
+const accountsHint =
+  'Run `mao accounts list`; if that fails too, fix the ai-accounts store (dataDir in config.json) or disable the plugin with `mao plugins disable ai-accounts`.'
+
+/**
+ * AI accounts store `secret:ALIAS` outside the configuration: appended when ai-accounts is loaded, nothing without it.
+ * Only a missing operation means "off"; a store that fails is a problem, or every account alias would vanish silently.
+ */
 const accountUses = Effect.gen(function* () {
   const kernel = yield* Kernel
-  const accounts = yield* kernel.invokeEncoded('accounts.list', {}).pipe(
+  const unlisted = (problems: ReadonlyArray<SecretSourceProblem>) => ({ accounts: [], problems })
+  const listed = yield* kernel.invokeEncoded('accounts.list', {}).pipe(
     Effect.flatMap(encoded => Schema.decodeUnknownEffect(AccountsView)(encoded)),
-    Effect.orElseSucceed((): ReadonlyArray<(typeof AccountsView.Type)[number]> => []),
+    Effect.map(accounts => ({ accounts, problems: [] })),
+    Effect.catchTag('ResolutionError', () => Effect.succeed(unlisted([]))),
+    Effect.catch(error => {
+      const inner = Option.getOrUndefined(Schema.decodeUnknownOption(FailedCallMessage)(error))
+      const problem = inner?.error.message ?? (error.message === '' ? error._tag : error.message)
+      const hint = 'hint' in error && error.hint !== undefined && error.hint !== '' ? error.hint : accountsHint
+      return Effect.succeed(unlisted([{ source: 'accounts', problem: `the accounts could not be listed: ${problem}`, hint }]))
+    }),
   )
   const uses: Array<SecretUse> = []
-  for (const view of accounts) {
+  for (const view of listed.accounts) {
     const secret = view.account.secret
     if (secret === null) continue
     const alias = aliasOf(secret)
     if (alias === undefined) continue
     uses.push({ alias, source: 'accounts', where: `accounts.${view.account.id}` })
   }
-  return uses
+  return { uses, problems: listed.problems }
 })
 
 const byPlace = (left: { source: string; where: string }, right: { source: string; where: string }) =>
@@ -89,7 +121,8 @@ const listSecrets = Effect.gen(function* () {
   const secrets = yield* Secrets
   const kernel = yield* Kernel
   const mapping = (yield* live.current).secrets
-  const uses = yield* kernel.invoke(secretsReferences, {})
+  const references = yield* kernel.invoke(secretsReferences, {})
+  const uses = references.uses
   const aliases = [...new Set([...uses.map(use => use.alias), ...Object.keys(mapping)])].sort()
   const entries = yield* Effect.forEach(
     aliases,
@@ -99,7 +132,7 @@ const listSecrets = Effect.gen(function* () {
         // The resolved value is dropped inside `Effect.as`: binding it would let a later edit leak it.
         const state = yield* secrets.resolve(reference).pipe(
           Effect.as('set' as const),
-          Effect.orElseSucceed(() => 'missing' as const),
+          Effect.catchTag('SecretNotFound', () => Effect.succeed('missing' as const)),
         )
         return {
           alias,
@@ -113,7 +146,8 @@ const listSecrets = Effect.gen(function* () {
       }),
     { concurrency: 4 },
   )
-  return { secrets: entries }
+  const problems = references.problems.toSorted((left, right) => left.source.localeCompare(right.source))
+  return { secrets: entries, problems }
 })
 
 const exposures = exposeTools({
@@ -131,6 +165,7 @@ const exposures = exposeTools({
             each: 'secrets',
             lines: ['{alias|pad:24}{state|pad:9}{variable}', { each: 'uses', lines: ['  {source}: {where}'] }],
           },
+          { each: 'problems', lines: ['{source|pad:24}unread   {problem}', '  → {hint}'] },
         ],
       },
     },
@@ -172,7 +207,7 @@ export const secretsPlugin = definePlugin({
       contribute(secretsReferences).impl({ name: 'config', run: () => configUses.pipe(Effect.provideContext(services)) }),
       contribute(secretsReferences).finalize({
         name: 'accounts',
-        map: (uses: ReadonlyArray<SecretUse>) => Effect.map(accountUses, accounts => [...uses, ...accounts]),
+        map: (references: SecretReferences) => Effect.map(accountUses, accounts => merge([references, accounts])),
       }),
       contribute(secretsList).impl({ name: 'env', run: () => listSecrets.pipe(Effect.provideContext(services)) }),
     ]

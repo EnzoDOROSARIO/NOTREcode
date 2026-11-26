@@ -5520,7 +5520,7 @@ Schemas: [input](schemas/runtime.info.input.json) · [output](schemas/runtime.in
 
 query · exposed · `mao secrets` · render: Text
 
-Every secret:ALIAS the configuration and plugins reference, where, and whether its variable is set on the server. Never returns a value, its length or a hash. Read-only.
+Every secret:ALIAS the configuration and plugins reference, where, and whether its variable is set on the server, plus every place that could not be read with how to fix it. Never returns a value, its length or a hash. Read-only.
 
 Schemas: [input](schemas/secrets.list.input.json) · [output](schemas/secrets.list.output.json)
 
@@ -5528,7 +5528,7 @@ Schemas: [input](schemas/secrets.list.input.json) · [output](schemas/secrets.li
 
 query · internal: plugin seam: plugins append the references they store outside config
 
-Every secret:ALIAS reference the configuration documents and the loaded plugins hold, with where it is written. A plugin-to-plugin seam: a plugin that stores references outside the configuration appends its own with a finalize contribution. Read-only.
+Every secret:ALIAS reference the configuration documents and the loaded plugins hold, with where it is written, and every place that could not be read. A plugin-to-plugin seam: a plugin that stores references outside the configuration appends its own with a finalize contribution. Read-only.
 
 Schemas: [input](schemas/secrets.references.input.json) · [output](schemas/secrets.references.output.json)
 

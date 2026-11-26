@@ -72,6 +72,22 @@ export const SecretUse = Schema.Struct({
 export type SecretUse = typeof SecretUse.Type
 
 /**
+ * A place that could not be read, so its references are unknown: a broken config document, an unreadable profile
+ * directory, an accounts store that failed. Reported next to the references, never folded into "nothing referenced".
+ */
+export const SecretSourceProblem = Schema.Struct({
+  /** `installation`, `project`, `profile:<name>`, `profiles` or `accounts`. */
+  source: Schema.NonEmptyString,
+  problem: Schema.NonEmptyString,
+  /** What to change or run so the place can be read again. */
+  hint: Schema.NonEmptyString,
+})
+export type SecretSourceProblem = typeof SecretSourceProblem.Type
+
+export const SecretReferences = Schema.Struct({ uses: Schema.Array(SecretUse), problems: Schema.Array(SecretSourceProblem) })
+export type SecretReferences = typeof SecretReferences.Type
+
+/**
  * `secrets.references`: every reference the configuration and the loaded plugins hold, flattened. Internal: it is the
  * seam other plugins append to, while people and agents read the answer through `secrets.list`.
  */
@@ -79,9 +95,9 @@ export const secretsReferences = defineOperation({
   id: 'secrets.references',
   kind: 'query',
   description:
-    'Every secret:ALIAS reference the configuration documents and the loaded plugins hold, with where it is written. A plugin-to-plugin seam: a plugin that stores references outside the configuration appends its own with a finalize contribution. Read-only.',
+    'Every secret:ALIAS reference the configuration documents and the loaded plugins hold, with where it is written, and every place that could not be read. A plugin-to-plugin seam: a plugin that stores references outside the configuration appends its own with a finalize contribution. Read-only.',
   input: Schema.Struct({}),
-  output: Schema.Array(SecretUse),
+  output: SecretReferences,
 })
 
 /** Whether the server's environment can resolve an alias's variable right now. */
@@ -104,7 +120,7 @@ export const SecretEntry = Schema.Struct({
 })
 export type SecretEntry = typeof SecretEntry.Type
 
-export const SecretsReport = Schema.Struct({ secrets: Schema.Array(SecretEntry) })
+export const SecretsReport = Schema.Struct({ secrets: Schema.Array(SecretEntry), problems: Schema.Array(SecretSourceProblem) })
 export type SecretsReport = typeof SecretsReport.Type
 
 /**
@@ -115,7 +131,7 @@ export const secretsList = defineOperation({
   id: 'secrets.list',
   kind: 'query',
   description:
-    'Every secret:ALIAS the configuration and plugins reference, where, and whether its variable is set on the server. Never returns a value, its length or a hash. Read-only.',
+    'Every secret:ALIAS the configuration and plugins reference, where, and whether its variable is set on the server, plus every place that could not be read with how to fix it. Never returns a value, its length or a hash. Read-only.',
   input: Schema.Struct({}),
   output: SecretsReport,
 })

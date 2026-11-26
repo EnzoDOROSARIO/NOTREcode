@@ -2,10 +2,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { createRegistry, slotItemKey } from '@maocode/docklayout'
 import { uiContributions } from '@maocode/docklayout/contracts'
 import { PluginUi } from '@maocode/docklayout/sources'
-import { Kernel } from '@maocode/kernel'
+import { Kernel, contribute, defineOperation, definePlugin } from '@maocode/kernel'
 import { toolsList } from '@maocode/mcp/contracts'
 import { renderOutput } from '@maocode/mcp/render'
-import { Effect, Layer, Option } from 'effect'
+import { Effect, Layer, Option, Schema } from 'effect'
 import { local, type ProfileOptions, Runtime } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
@@ -17,6 +17,33 @@ const installation = {
   secrets: { UNUSED: 'NOPE_VAR' },
   plugins: { builtin: { inbox: { config: { webPush: { vapidKey: 'secret:VAPID', subject: 'mailto:n@maocode.test' } } } } },
 }
+
+/** A broken accounts store: `accounts.list` fails with a real error, which `secrets.list` must report, not hide. */
+class FixtureAccountsFailure extends Schema.TaggedError<FixtureAccountsFailure>()('FixtureAccountsFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const accountsListFixture = defineOperation({
+  id: 'accounts.list',
+  kind: 'query',
+  description: 'A fixture accounts store that cannot be read. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Unknown),
+  error: FixtureAccountsFailure,
+})
+
+const brokenAccountsPlugin = definePlugin({
+  id: 'fixture-broken-accounts',
+  version: '1.0.0',
+  operations: [accountsListFixture],
+  setup: Effect.succeed([
+    contribute(accountsListFixture).impl({
+      name: 'broken',
+      run: () => Effect.fail(new FixtureAccountsFailure({ message: 'the account store is unreadable', hint: 'Repair or replace the store.' })),
+    }),
+  ]),
+})
 
 /** One process lifetime on `home`, as an entry point runs it: `use` runs inside the runtime layer, closed when it ends. */
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
@@ -36,6 +63,7 @@ describe('secrets.list', () => {
             const kernel = yield* Kernel
             const output = yield* kernel.invokeEncoded('secrets.list', {})
             assert.deepStrictEqual(output, {
+              problems: [],
               secrets: [
                 { alias: 'UNUSED', variable: 'NOPE_VAR', state: 'missing', uses: [] },
                 {
@@ -61,6 +89,46 @@ describe('secrets.list', () => {
             const text = rendered.lines.map(line => line.text).join('\n')
             assert.include(text, 'VAPID')
             assert.include(text, '  installation: plugins.builtin.inbox.config.webPush.vapidKey')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+
+  it.live(
+    'reports a config document it cannot read and an accounts store that fails as problems, never as nothing referenced',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, installation)
+        yield* dirs.writeText(`${dirs.home}/profiles/broken.json`, '{ not json')
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off', plugins: [brokenAccountsPlugin] },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const output = yield* kernel.invokeEncoded('secrets.list', {})
+            const report = Schema.decodeUnknownSync(
+              Schema.Struct({
+                secrets: Schema.Array(Schema.Struct({ alias: Schema.String })),
+                problems: Schema.Array(Schema.Struct({ source: Schema.String, problem: Schema.String, hint: Schema.String })),
+              }),
+            )(output)
+            // One broken place never hides the others: the installation's alias is still listed.
+            assert.deepStrictEqual(
+              report.secrets.map(entry => entry.alias),
+              ['UNUSED', 'VAPID'],
+            )
+            assert.deepStrictEqual(
+              report.problems.map(problem => problem.source),
+              ['accounts', 'profile:broken'],
+            )
+            const [accounts, profile] = report.problems
+            assert.include(accounts?.problem, 'the account store is unreadable')
+            assert.strictEqual(accounts?.hint, 'Repair or replace the store.')
+            assert.include(profile?.problem, 'not a JSON object')
+            assert.include(profile?.hint, 'Fix the JSON syntax')
           }),
         })
       }).pipe(Effect.provide(platform)),
