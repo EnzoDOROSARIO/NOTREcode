@@ -10,7 +10,8 @@
     "./settings": "./src/settings.ts",
     "./store": "./src/store.ts",
     "./wire": "./src/wire.ts",
-    "./mux": "./src/mux.ts"
+    "./mux": "./src/mux.ts",
+    "./forward": "./src/forward.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
