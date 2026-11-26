@@ -57,12 +57,12 @@ counted as views.
 
 ## Operations
 
-| Operation           | Kind     | CLI (generated)                                                                            | What it does                                                                                                               |
-| ------------------- | -------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `shareLinks.create` | mutation | `mao share-links create <thread> [--mode] [--include] [--passphrase] [--expires-in-hours]` | Makes a link; prints `/share/<token>` and says it is shown once.                                                           |
-| `shareLinks.list`   | query    | `mao share-links list [--thread <id>] [--all]`                                             | The links, active only unless `--all`; never a token.                                                                      |
-| `shareLinks.revoke` | mutation | `mao share-links revoke <id> --yes`                                                        | Turns the link off at once for every viewer and deletes its snapshot; needs `confirm: true`.                               |
-| `shareLinks.open`   | mutation | — (`Internal`)                                                                             | The `/share/` route's seam: renders one page, or the same 404, or a 429. The token is the credential, so it is not a tool. |
+| Operation           | Kind     | CLI (generated)                                                                            | What it does                                                                                                                                                                        |
+| ------------------- | -------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shareLinks.create` | mutation | `mao share-links create <thread> [--mode] [--include] [--passphrase] [--expires-in-hours]` | Makes a link; prints `/share/<token>` and says it is shown once.                                                                                                                    |
+| `shareLinks.list`   | query    | `mao share-links list [--thread <id>] [--all]`                                             | The caller's own links (every link for the installation owner), active only unless `--all`; never a token.                                                                          |
+| `shareLinks.revoke` | mutation | `mao share-links revoke <id> --yes`                                                        | Turns a link off at once for every viewer and deletes its snapshot; needs `confirm: true`. Only the link's creator or the installation owner may revoke it (`forbidden` otherwise). |
+| `shareLinks.open`   | mutation | — (`Internal`)                                                                             | The `/share/` route's seam: renders one page, or the same 404, or a 429. The token is the credential, so it is not a tool.                                                          |
 
 Recorded output: [apps/cli/artifacts/share-links-create.txt](../../apps/cli/artifacts/share-links-create.txt),
 [share-links-list.txt](../../apps/cli/artifacts/share-links-list.txt),
@@ -92,7 +92,8 @@ Tests pass `passphraseIterations: 1_000`: 600 000 rounds per hash is over 100 ms
    `X-Forwarded-For` (which a client could forge), so behind a reverse proxy every viewer shares the proxy's budget. Wire
    a trusted-proxy address only with a server setting that names the proxies.
 5. **No observer that purges the links of a deleted thread**: `threads.purge` leaves them; a purge of a thread drops its
-   links' usefulness (their live pages 404 as the creator loses access), but the rows stay.
+   links' usefulness (their live pages 404 as the creator loses access), but the rows stay. A snapshot link is the gap:
+   its page renders the stored entries without reading the thread, so it keeps publishing a purged thread until revoked.
 
 ## Tests
 

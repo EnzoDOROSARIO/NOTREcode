@@ -1,4 +1,14 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, type ParticipantKind, whenLoaded, withInvocation } from '@maocode/kernel'
+import {
+  contribute,
+  CurrentInvocation,
+  definePlugin,
+  Kernel,
+  type KernelShape,
+  type Participant,
+  type ParticipantKind,
+  whenLoaded,
+  withInvocation,
+} from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { type Message, messagesList, threadsGet } from '@maocode/threads/contracts'
@@ -25,6 +35,11 @@ import { makeShareLinksStore, migrations, type StoredShareLink } from './store.t
 export interface ShareLinksPluginOptions extends ShareLinksOptions {
   /** Test and host injection: a smaller PBKDF2 cost or a fixed clock. Omitted uses `effect/crypto`. */
   readonly now?: Effect.Effect<number> | undefined
+  /**
+   * The installation owner (the runtime's configured participant): it lists and revokes every link. Everyone else sees
+   * and revokes only the links they created. Omitted: only a link's creator manages it.
+   */
+  readonly owner?: Participant | undefined
 }
 
 const tokenPrefix = 'msl_'
@@ -126,6 +141,9 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
       const hashToken = (token: string) => digest.digestHex(Digest.sha256, new TextEncoder().encode(token))
 
       const creatorOf = (participant: { readonly id: string; readonly kind: ParticipantKind }) => ({ id: participant.id, kind: participant.kind })
+
+      /** The installation owner manages every link; nobody else manages one it did not create. */
+      const isOwner = (participantId: string): boolean => options.owner !== undefined && options.owner.id === participantId
 
       const shareOfToken = (token: string) =>
         Effect.gen(function* () {
@@ -273,9 +291,29 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
         }).pipe(Effect.withSpan('share-link create'))
 
       const list = (input: { readonly thread?: string; readonly includeInactive?: boolean }) =>
-        Effect.flatMap(now, at => store.list({ thread: input.thread, includeInactive: input.includeInactive, now: at }))
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const at = yield* now
+          const links = yield* store.list({ thread: input.thread, includeInactive: input.includeInactive, now: at })
+          // A link is its creator's to see: the same list serves every participant, so an unscoped view would hand one
+          // callers every thread id another published. The installation owner sees all of them.
+          return isOwner(invocation.participant.id) ? links : links.filter(link => link.createdBy.id === invocation.participant.id)
+        })
 
-      const revoke = (input: { readonly id: string; readonly confirm: true }) => Effect.flatMap(now, at => store.revoke({ id: input.id, at }))
+      const revoke = (input: { readonly id: string; readonly confirm: true }) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const at = yield* now
+          const share = yield* store.byId(input.id)
+          // An unknown id is the store's own not-found: the same refusal a revoke of a missing link has always given.
+          if (share !== null && !isOwner(invocation.participant.id) && share.createdBy.id !== invocation.participant.id)
+            return yield* failure(
+              'forbidden',
+              `the link ${input.id} was created by ${share.createdBy.id}, not by this caller`,
+              'Only the participant who created a link may revoke it (shareLinks.list shows who did), or the installation owner.',
+            )
+          return yield* store.revoke({ id: input.id, at })
+        })
 
       /** The span records which link and which status a page got; the token never enters it. */
       const answer = (shareId: string, result: ShareOpenResult): Effect.Effect<ShareOpenResult> =>

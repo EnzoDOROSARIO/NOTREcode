@@ -7,10 +7,11 @@ import { threadsPlugin } from '@maocode/threads'
 import { Effect, FileSystem, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { shareLinksCreate, shareLinksList, shareLinksOpen, shareLinksRevoke, shareLinksPlugin } from '../src/index.ts'
+import { shareLinksCreate, shareLinksList, shareLinksOpen, shareLinksRevoke, shareLinksPlugin, type ShareLinksPluginOptions } from '../src/index.ts'
 
-/** Alice owns the thread; the share page reads it as her, so the tests need no second participant. */
+/** Alice owns the thread; the share page reads it as her. Bob is a second participant, and optionally the installation owner. */
 const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
+const bob: Invocation = { participant: { id: 'bob', kind: 'human' }, scope: {}, correlationId: 'corr-bob' }
 const client = '203.0.113.9'
 
 const databaseFile = Effect.gen(function* () {
@@ -37,13 +38,17 @@ const open = (
   input: { readonly token: string; readonly passphrase?: string; readonly grant?: string; readonly refresh?: boolean; readonly client?: string },
 ) => kernel.invoke(shareLinksOpen, { client, ...input })
 
-const scenario = (title: string, body: (kernel: KernelShape) => Effect.Effect<void, unknown, SqlClient.SqlClient>) =>
+const scenario = (
+  title: string,
+  body: (kernel: KernelShape) => Effect.Effect<void, unknown, SqlClient.SqlClient>,
+  options: ShareLinksPluginOptions = { passphraseIterations: 1_000 },
+) =>
   it.effect(title, () =>
     Effect.gen(function* () {
       const filename = yield* databaseFile
       yield* TestClock.setTime(1_000_000)
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([threadsPlugin, shareLinksPlugin({ passphraseIterations: 1_000 })])
+        const kernel = yield* makeKernel([threadsPlugin, shareLinksPlugin(options)])
         yield* body(kernel)
       }).pipe(Effect.provide(node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -115,7 +120,7 @@ describe('share links', () => {
       assert.strictEqual(unknown.status, 404)
       assert.strictEqual(after.html, unknown.html, 'unknown, revoked and expired links are indistinguishable')
 
-      const listed = yield* kernel.invoke(shareLinksList, { includeInactive: true })
+      const listed = yield* kernel.invoke(shareLinksList, { includeInactive: true }).pipe(withInvocation(alice))
       assert.isTrue(
         listed.some(share => share.id === link.share.id && share.revokedAt !== null),
         'the revoked link is listed with its revocation time',
@@ -123,6 +128,38 @@ describe('share links', () => {
       const unconfirmed = yield* Effect.flip(kernel.invokeEncoded(shareLinksRevoke.id, { id: link.share.id }))
       assert.strictEqual(unconfirmed._tag, 'InvalidInput', 'revoking needs the explicit confirm: true opt-in')
     }),
+  )
+
+  scenario('another participant cannot list or revoke a link it did not create', kernel =>
+    Effect.gen(function* () {
+      const link = yield* createLink(kernel, { thread: (yield* createThread(kernel)).id })
+      const listed = yield* kernel.invoke(shareLinksList, {}).pipe(withInvocation(bob))
+      assert.deepStrictEqual(listed, [], "bob sees none of alice's links")
+      const refused = yield* Effect.flip(kernel.invoke(shareLinksRevoke, { id: link.share.id, confirm: true }).pipe(withInvocation(bob)))
+      if (refused._tag !== 'ShareLinksFailure') throw new Error(`expected ShareLinksFailure, got ${refused._tag}`)
+      assert.strictEqual(refused.reason, 'forbidden')
+      assert.include(refused.hint, 'installation owner')
+      // Alice's link still works: refusing bob changed nothing.
+      assert.strictEqual((yield* open(kernel, { token: link.token })).status, 200)
+      assert.strictEqual((yield* kernel.invoke(shareLinksList, {}).pipe(withInvocation(alice))).length, 1)
+    }),
+  )
+
+  scenario(
+    'the installation owner may list and revoke a link another participant created',
+    kernel =>
+      Effect.gen(function* () {
+        const link = yield* createLink(kernel, { thread: (yield* createThread(kernel)).id })
+        assert.deepStrictEqual(
+          yield* kernel.invoke(shareLinksList, {}).pipe(withInvocation(bob)),
+          [link.share],
+          'the configured installation owner sees every link',
+        )
+        const revoked = yield* kernel.invoke(shareLinksRevoke, { id: link.share.id, confirm: true }).pipe(withInvocation(bob))
+        assert.notStrictEqual(revoked.revokedAt, null)
+        assert.strictEqual((yield* open(kernel, { token: link.token })).status, 404)
+      }),
+    { passphraseIterations: 1_000, owner: { id: 'bob', kind: 'human' } },
   )
 
   scenario('an expired link is a 404', kernel =>
@@ -190,11 +227,11 @@ describe('share links', () => {
       const link = yield* createLink(kernel, { thread: (yield* createThread(kernel)).id })
       yield* open(kernel, { token: link.token })
       yield* open(kernel, { token: link.token, refresh: true })
-      const listed = yield* kernel.invoke(shareLinksList, {})
+      const listed = yield* kernel.invoke(shareLinksList, {}).pipe(withInvocation(alice))
       assert.strictEqual(listed[0]?.views, 1)
       assert.notStrictEqual(listed[0]?.lastViewedAt, null)
       assert.notInclude(JSON.stringify(listed), link.token)
-      assert.notInclude(JSON.stringify(yield* kernel.invoke(shareLinksList, { includeInactive: true })), 'token')
+      assert.notInclude(JSON.stringify(yield* kernel.invoke(shareLinksList, { includeInactive: true }).pipe(withInvocation(alice))), 'token')
     }),
   )
 

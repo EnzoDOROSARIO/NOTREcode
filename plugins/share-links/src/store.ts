@@ -134,6 +134,14 @@ export const makeShareLinksStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(storageFailure),
     )
 
+  /** The public record of one link, `null` when no row has that id: the ownership check before a revoke. */
+  const byId = (id: string) =>
+    sql`SELECT ${columns} FROM share_links WHERE id = ${id}`.pipe(
+      Effect.flatMap(decodeRows),
+      Effect.flatMap(rows => (rows[0] === undefined ? Effect.succeed(null) : publicLink(rows[0]))),
+      Effect.mapError(storageFailure),
+    )
+
   const list = (input: { readonly thread?: string | undefined; readonly includeInactive?: boolean | undefined; readonly now: number }) =>
     Effect.gen(function* () {
       const filter = sql.and([
@@ -163,5 +171,5 @@ export const makeShareLinksStore = (sql: SqlClient.SqlClient) => {
   const countView = (input: { readonly id: string; readonly at: number }) =>
     sql`UPDATE share_links SET views = views + 1, last_viewed_at = ${input.at} WHERE id = ${input.id}`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
-  return { insert, byTokenHash, list, revoke, countView }
+  return { insert, byTokenHash, byId, list, revoke, countView }
 }
