@@ -59,7 +59,21 @@ export class QuestionStorageFailure extends Schema.TaggedError<QuestionStorageFa
   hint: Schema.String,
 }) {}
 
-const QuestionError = Schema.Union([QuestionNotFound, QuestionRefused, QuestionStorageFailure])
+/**
+ * The id cannot name one question: shorter than the prefix `mao questions list` prints, or a prefix several questions
+ * share. `questions.answer` and `questions.get` accept the first 8+ characters of a question id.
+ */
+export class QuestionIdInvalid extends Schema.TaggedError<QuestionIdInvalid>()('QuestionIdInvalid', {
+  /** What the caller passed, trimmed. */
+  id: Schema.String,
+  reason: Schema.Literals(['too-short', 'ambiguous']),
+  /** The questions the prefix matches, newest first; empty when the prefix is too short to look one up. */
+  matches: Schema.Array(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const QuestionError = Schema.Union([QuestionNotFound, QuestionRefused, QuestionIdInvalid, QuestionStorageFailure])
 
 export const AskOutcome = Schema.Struct({
   questionId: Schema.String,
@@ -97,7 +111,9 @@ export const questionsAnswer = defineOperation({
   description:
     'Answer a pending question: `selected` option labels and/or a `custom` text; neither skips it. The waiting agent continues with the answer. Only a person answers. Runs only when the user answers.',
   input: Schema.Struct({
-    id: Schema.NonEmptyString,
+    id: Schema.NonEmptyString.annotate({
+      description: 'The full question id, or any unique prefix of at least 8 characters that `mao questions list` prints.',
+    }),
     selected: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(maxOptions))),
     custom: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(4_000))),
   }),
@@ -110,7 +126,13 @@ export const questionsGet = defineOperation({
   kind: 'query',
   description:
     'One question with its choices, preview and answer: by `id`, or the question a `questions.ask` tool call of a thread asked (`threadId` + `callId`, as the timeline card asks). Read-only.',
-  input: Schema.Struct({ id: Schema.optionalKey(Schema.String), threadId: Schema.optionalKey(Schema.String), callId: Schema.optionalKey(Schema.String) }),
+  input: Schema.Struct({
+    id: Schema.optionalKey(
+      Schema.String.annotate({ description: 'The full question id, or any unique prefix of at least 8 characters that `mao questions list` prints.' }),
+    ),
+    threadId: Schema.optionalKey(Schema.String),
+    callId: Schema.optionalKey(Schema.String),
+  }),
   output: Question,
   error: QuestionError,
 })

@@ -10,6 +10,7 @@ import { runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
 import { messagesList, messagesSend, threadsLink } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, type Scope } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { inboxPlugin } from '@maocode/inbox'
 import { inboxList } from '@maocode/inbox/contracts'
 import { node } from '@maocode/storage-sqlite/node'
@@ -49,7 +50,7 @@ const agentIn = (thread: string, runId = 'run-1'): Invocation => ({
   correlationId: runId,
 })
 
-const withQuestions = <A, E>(options: QuestionsOptions, body: (kernel: KernelShape) => Effect.Effect<A, E, Scope.Scope>) =>
+const withQuestions = <A, E>(options: QuestionsOptions, body: (kernel: KernelShape) => Effect.Effect<A, E, Scope.Scope | SqlClient.SqlClient>) =>
   Effect.gen(function* () {
     const kernel = yield* makeKernel([exposureBase, layoutPlugin(), threadsPlugin, runsPlugin(), inboxPlugin, questionsUnderTest(options)])
     return yield* body(kernel)
@@ -244,6 +245,62 @@ describe('questions (ask the user)', () => {
         assert.deepStrictEqual(yield* kernel.invoke(messagesList, { thread: parent.id }).pipe(withInvocation(alice)), { messages: [], next: null })
         yield* kernel.invoke(questionsAnswer, { id: pending.id, selected: ['Yes'] }).pipe(withInvocation(alice))
         assert.deepStrictEqual((yield* Fiber.join(asking)).selected, ['Yes'])
+      }),
+    ),
+  )
+
+  it.live('a question id works by any unique prefix of at least 8 characters, and a short or shared one is refused with its candidates', () =>
+    withQuestions({ pollMillis: 10 }, kernel =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const at = Date.now()
+        const firstId = 'aaaaaaaa-1111-4111-8111-111111111111'
+        const secondId = 'aaaaaaaa-2222-4222-8222-222222222222'
+        const seeded = (id: string) =>
+          JSON.stringify({
+            id,
+            askedBy: 'agent:coder',
+            recipient: 'alice',
+            threadId: null,
+            question: 'Seeded question.',
+            options: [],
+            multiSelect: false,
+            allowCustom: true,
+            preview: null,
+            status: 'pending',
+            answer: null,
+            createdAt: at,
+            expiresAt: at + 60_000,
+          })
+        // Two random uuids practically never share eight characters, so the shared prefix is seeded.
+        for (const id of [firstId, secondId])
+          yield* sql`INSERT INTO inbox_questions (id, call_key, recipient, thread_id, status, created_at, question)
+              VALUES (${id}, ${`seeded:${id}`}, 'alice', NULL, 'pending', ${at}, ${seeded(id)})`
+
+        const short = yield* Effect.flip(kernel.invoke(questionsAnswer, { id: 'aaaa' }).pipe(withInvocation(alice)))
+        assert.strictEqual(short._tag, 'QuestionIdInvalid')
+        if (short._tag === 'QuestionIdInvalid') {
+          assert.strictEqual(short.reason, 'too-short')
+          assert.deepStrictEqual([...short.matches], [])
+          assert.include(short.hint, 'at least the first 8 characters')
+        }
+
+        const ambiguous = yield* Effect.flip(kernel.invoke(questionsAnswer, { id: 'aaaaaaaa' }).pipe(withInvocation(alice)))
+        assert.strictEqual(ambiguous._tag, 'QuestionIdInvalid')
+        if (ambiguous._tag === 'QuestionIdInvalid') {
+          assert.strictEqual(ambiguous.reason, 'ambiguous')
+          assert.deepStrictEqual([...ambiguous.matches].sort(), [firstId, secondId].sort(), 'the refusal names every candidate')
+          assert.include(ambiguous.hint, firstId)
+          assert.include(ambiguous.hint, secondId)
+        }
+
+        const answered = yield* kernel.invoke(questionsAnswer, { id: 'aaaaaaaa-2', custom: 'seeded answer' }).pipe(withInvocation(alice))
+        assert.strictEqual(answered.id, secondId)
+        assert.strictEqual(answered.status, 'answered')
+        assert.strictEqual((yield* kernel.invoke(questionsGet, { id: firstId }).pipe(withInvocation(alice))).id, firstId, 'the full id still works')
+
+        const missing = yield* Effect.flip(kernel.invoke(questionsGet, { id: 'deadbeef' }).pipe(withInvocation(alice)))
+        assert.strictEqual(missing._tag, 'QuestionNotFound')
       }),
     ),
   )

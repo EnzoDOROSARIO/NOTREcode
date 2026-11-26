@@ -1,6 +1,6 @@
 import { contributeUi } from '@maocode/docklayout/contracts'
 import { serveUiFolder } from '@maocode/docklayout/serve-ui'
-import { contribute, CurrentInvocation, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
+import { contribute, CurrentInvocation, Kernel, minIdPrefix, type Participant, resolveIdPrefix, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type Migration, migrate } from '@maocode/storage-sqlite'
 import { type MessagePart, messagesList, messagesSend, threadsTree } from '@maocode/threads/contracts'
@@ -9,6 +9,7 @@ import { SqlClient } from 'effect/sql'
 import {
   type AskOutcome,
   Question,
+  QuestionIdInvalid,
   QuestionNotFound,
   QuestionRefused,
   questionsAnswer,
@@ -148,6 +149,14 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
       )
     const byId = (id: string) =>
       Effect.map(rows(sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE id = ${id}`), found => Option.fromUndefinedOr(found[0]))
+    /** The question ids starting with `prefix`, newest first: what a copied question id is resolved against. */
+    const matching = (prefix: string) =>
+      sql<{ readonly id: string }>`SELECT id FROM inbox_questions WHERE id >= ${prefix} AND id < ${`${prefix}\uffff`}
+        ORDER BY created_at DESC, rowid DESC LIMIT 10`.pipe(
+        Effect.flatMap(found => Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))(found)),
+        Effect.map(found => found.map(row => row.id)),
+        Effect.mapError(storageFailure),
+      )
     const byKey = (key: string) =>
       Effect.map(
         rows(sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE call_key = ${key} ORDER BY created_at DESC LIMIT 1`),
@@ -173,6 +182,30 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
       )
 
     const notFound = (what: string) => new QuestionNotFound({ message: `no question ${what}`, hint: 'List pending questions with `mao questions list`.' })
+
+    /** The question a copied id names: the full id, or any unique prefix of at least `minIdPrefix` characters. */
+    const resolveId = (raw: string) =>
+      Effect.gen(function* () {
+        const resolution = yield* resolveIdPrefix({ raw, candidates: matching })
+        if (resolution._tag === 'TooShort')
+          return yield* new QuestionIdInvalid({
+            id: resolution.prefix,
+            reason: 'too-short',
+            matches: [],
+            message: `question id ${resolution.prefix} is too short to name one question`,
+            hint: `Pass at least the first ${minIdPrefix} characters \`mao questions list\` prints, or the full id.`,
+          })
+        if (resolution._tag === 'Ambiguous')
+          return yield* new QuestionIdInvalid({
+            id: resolution.prefix,
+            reason: 'ambiguous',
+            matches: resolution.candidates,
+            message: `question id ${resolution.prefix} matches ${resolution.candidates.length} questions`,
+            hint: `Pass a longer prefix or the full id: ${resolution.candidates.join(', ')}.`,
+          })
+        if (resolution._tag === 'None') return yield* notFound(resolution.prefix)
+        return resolution.id
+      })
 
     const outcomeOf = (question: Question): AskOutcome => {
       const selected = question.answer?.selected ?? []
@@ -318,7 +351,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         const invocation = yield* CurrentInvocation
         if (invocation.participant.kind === 'agent')
           return yield* new QuestionRefused({ message: 'an agent cannot answer a question meant for the user', hint: 'Wait for the user’s answer.' })
-        const found = yield* byId(input.id)
+        const found = yield* byId(yield* resolveId(input.id))
         if (Option.isNone(found)) return yield* notFound(input.id)
         const question = found.value
         if (question.status !== 'pending')
@@ -376,7 +409,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
     const get = (input: typeof questionsGet.input.Type) =>
       Effect.gen(function* () {
         if (input.id !== undefined) {
-          const found = yield* byId(input.id)
+          const found = yield* byId(yield* resolveId(input.id))
           if (Option.isSome(found)) return found.value
           return yield* notFound(input.id)
         }
