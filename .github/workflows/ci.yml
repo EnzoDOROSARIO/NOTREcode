@@ -226,7 +226,11 @@ jobs:
       # 4-vCPU runner that oversubscribed the box and the heavyweight files hit their per-test timeouts (02, 09, 10 and 11
       # in run 45801832094). Serially, the same suite measured 80 s on a 4-vCPU Linux box against 100-134 s at 6/2
       # workers, so CI runs one file at a time; `vitest.config.ts` keeps the 6-worker default for a many-core laptop.
+      # The 200 ms cold-boot budget (criterion 1) is a developer-hardware claim the shared runner cannot meet: the test
+      # keeps its functional checks and logs the samples instead (acceptance/README.md, plans/17 T14).
       - name: Run the acceptance suite
+        env:
+          MAOCODE_BOOT_BUDGET: off
         run: |
           set -o pipefail
           mkdir -p test-reports
