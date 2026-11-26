@@ -97,6 +97,31 @@ describe('secrets.list', () => {
   )
 
   it.live(
+    'an installation that references no secret says so, with the way to add one, instead of printing nothing',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const output = yield* kernel.invokeEncoded('secrets.list', {})
+            assert.deepStrictEqual(output, { secrets: [], problems: [] })
+            const listed = yield* kernel.invoke(toolsList, {})
+            const spec = listed.tools.find(tool => tool.operation === 'secrets.list')?.render
+            if (spec === undefined) throw new Error('secrets.list carries a render spec')
+            const text = (renderOutput({ spec, output })?.lines ?? []).map(line => line.text).join('\n')
+            assert.include(text, 'no secret references')
+            assert.include(text, 'secret:ALIAS')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+
+  it.live(
     'reports a config document it cannot read and an accounts store that fails as problems, never as nothing referenced',
     () =>
       Effect.gen(function* () {

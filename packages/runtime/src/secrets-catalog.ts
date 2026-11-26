@@ -163,6 +163,8 @@ const exposures = exposeTools({
         lines: [
           {
             each: 'secrets',
+            empty:
+              'no secret references; a config value `secret:ALIAS` reads $MAOCODE_SECRET_ALIAS (or the variable `secrets.ALIAS` names), e.g. `mao config set <key> secret:ALIAS`.',
             lines: ['{alias|pad:24}{state|pad:9}{variable}', { each: 'uses', lines: ['  {source}: {where}'] }],
           },
           { each: 'problems', lines: ['{source|pad:24}unread   {problem}', '  → {hint}'] },
