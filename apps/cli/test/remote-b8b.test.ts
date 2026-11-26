@@ -138,7 +138,7 @@ describe('B8b prints the same text locally and over --remote-url', () => {
         // `config.export` and `capabilities.grant` are in no exposure group: a server answers them only when its
         // `server.expose` names them, which a controlled client may do.
         const parity = yield* remoteParity(dirs, {
-          expose: ['@default', '@admin', 'config.export', 'capabilities.grant', 'capabilities.accept'],
+          expose: ['@default', '@admin', '@ui', 'config.export', 'capabilities.grant', 'capabilities.accept'],
         })
         const check = parity.check
 
