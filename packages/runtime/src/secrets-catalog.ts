@@ -1,5 +1,5 @@
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
-import { secretsLookup } from '@maocode/runtime-contracts/secret-backends'
+import { secretBackends, secretsBackendNames, secretsLookup } from '@maocode/runtime-contracts/secret-backends'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect, Option, Path, Schema } from 'effect'
 import { RuntimeConfig } from './config.ts'
@@ -124,7 +124,23 @@ const listSecrets = Effect.gen(function* () {
   const mapping = (yield* live.current).secrets
   const references = yield* kernel.invoke(secretsReferences, {})
   const uses = references.uses
-  const aliases = [...new Set([...uses.map(use => use.alias), ...Object.keys(mapping)])].sort()
+  // Aliases a store holds but nothing references yet: a stored key is visible here even before it is configured.
+  const stored = yield* kernel.invoke(secretBackends, {}).pipe(
+    Effect.map(report => report.backends.filter(row => row.state === 'ready')),
+    // No secret-stores plugin: no store, no extra alias, exactly as before.
+    Effect.catchTag('ResolutionError', () => Effect.succeed([])),
+    Effect.flatMap(rows =>
+      Effect.forEach(rows, row =>
+        kernel.invoke(secretsBackendNames, { backend: row.id }).pipe(
+          Effect.map(named => named.names),
+          // A store that read once but fails now stays out of the list; doctor names its problem.
+          Effect.catchTag('SecretBackendFailure', () => Effect.succeed([])),
+        ),
+      ),
+    ),
+    Effect.map(names => names.flat()),
+  )
+  const aliases = [...new Set([...uses.map(use => use.alias), ...Object.keys(mapping), ...stored])].sort()
   const entries = yield* Effect.forEach(
     aliases,
     alias =>

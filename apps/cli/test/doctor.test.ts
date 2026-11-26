@@ -36,7 +36,8 @@ describe('mao doctor', () => {
         const report = reportOf(json.stdout)
         assert.deepStrictEqual(
           report.findings.map(finding => finding.check),
-          ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'model', 'health', 'disk'],
+          // `secrets` is what the secret-stores built-in appends: the store a new key would land in.
+          ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'model', 'health', 'disk', 'secrets'],
         )
         // A fresh home has no last known good build; a generated command boots every capability, so ai-accounts runs
         // and finds no account (it is `skipped` only in a profile that leaves the plugin off, e.g. the runtime tests).

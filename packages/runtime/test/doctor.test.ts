@@ -67,8 +67,8 @@ const brokenPluginListPlugin = definePlugin({
   ]),
 })
 
-/** The nine built-in checks a plugin may only append to. */
-const builtinChecks = ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'model', 'health', 'disk'] as const
+/** The built-in checks a plugin may only append to; `secrets` is what the secret-stores plugin appends. */
+const builtinChecks = ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'model', 'health', 'disk', 'secrets'] as const
 
 /** One process lifetime on `home`, as an entry point runs it: `use` runs inside the runtime layer, closed when it ends. */
 const session = <A, E>(options: {

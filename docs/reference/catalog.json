@@ -10318,6 +10318,123 @@
       ]
     },
     {
+      "id": "secret-stores",
+      "description": "Store a pasted key on this machine and resolve secret:ALIAS from it after the environment: the plain 0600 file on every platform, the OS keyring and other vaults as their plugins load.",
+      "version": "0.1.0",
+      "enabledByDefault": true,
+      "permissions": [
+        "fs",
+        "secrets"
+      ],
+      "operations": [
+        {
+          "id": "secrets.backends",
+          "kind": "query",
+          "description": "Where a pasted key can be stored on this machine: every backend with whether it is ready, where it keeps values and the one command that makes it usable, the order a key is looked up in, and the backend secrets.set writes to. Reveals file paths, so it is @admin. Reads only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao secrets backends"
+          ]
+        },
+        {
+          "id": "secrets.lookup",
+          "kind": "query",
+          "description": "Backend seam: the value a ready backend holds for an alias, which backend it came from, and every backend that could not be read with the command that fixes it. Called only by the runtime resolution chain; a value never leaves the server.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": []
+        },
+        {
+          "id": "secrets.remove",
+          "kind": "mutation",
+          "description": "Deletes a stored credential from the first backend that holds it, and says which. Fails closed: an unreadable backend aborts the removal rather than guess that nothing holds the alias. Destructive: requires confirm: true. Runs only when the user asked.",
+          "destructive": true,
+          "readOnly": false,
+          "commands": [
+            "mao secrets remove"
+          ]
+        },
+        {
+          "id": "secrets.set",
+          "kind": "mutation",
+          "description": "Stores a pasted credential in the first ready backend (or the one secret-stores.writeTo names) and answers the secret:ALIAS reference to configure in its place. The value never comes back: not to the caller, a log or a span. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao secrets set"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "secret-stores.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "secret-stores",
+            "enabled"
+          ],
+          "description": "Load the secret-stores plugin. Store a pasted key on this machine and resolve secret:ALIAS from it after the environment: the plain 0600 file on every platform, the OS keyring and other vaults as their plugins load.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": true,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "secret-stores.order",
+          "path": [
+            "plugins",
+            "builtin",
+            "secret-stores",
+            "config",
+            "order"
+          ],
+          "description": "secret-stores order.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        },
+        {
+          "key": "secret-stores.writeTo",
+          "path": [
+            "plugins",
+            "builtin",
+            "secret-stores",
+            "config",
+            "writeTo"
+          ],
+          "description": "secret-stores writeTo.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Text"
+          }
+        }
+      ]
+    },
+    {
       "id": "secrets",
       "description": "List the secret references the configuration and plugins use and whether each is set; values never leave the server.",
       "version": "0.1.0",

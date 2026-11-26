@@ -5,7 +5,8 @@ import { PluginUi } from '@maocode/docklayout/sources'
 import { Kernel, contribute, defineOperation, definePlugin } from '@maocode/kernel'
 import { toolsList } from '@maocode/mcp/contracts'
 import { renderOutput } from '@maocode/mcp/render'
-import { Effect, Layer, Option, Schema } from 'effect'
+import { secretsSet } from '@maocode/runtime-contracts/secret-backends'
+import { Effect, Layer, Option, Redacted, Schema } from 'effect'
 import { local, type ProfileOptions, Runtime } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
@@ -194,6 +195,70 @@ describe('secrets.list', () => {
             const wire = JSON.stringify(loaded)
             assert.notInclude(wire, value, 'the settings section never shows a secret value')
             assert.include(wire, 'VAPID')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+})
+
+describe('secrets.list with the secret-stores plugin loaded', () => {
+  it.live(
+    'a key stored in a backend resolves, the row names that store, and doctor says where new keys land',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // Only named, never referenced: the alias is what `secrets.set` stores and the list reports.
+        yield* dirs.writeJson(dirs.installationFile, { secrets: { STORED: 'MAOCODE_SECRET_STORED' } })
+        yield* session({
+          home: dirs.home,
+          // The bundled secret-stores built-in is on by default: this is the runtime a user gets.
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const stored = yield* kernel.invoke(secretsSet, { value: Redacted.make(value), alias: 'STORED' })
+            assert.deepInclude(stored, { alias: 'STORED', reference: 'secret:STORED', store: 'file' })
+            // A key stored before anything references it is still visible, so it can be rotated or removed.
+            yield* kernel.invoke(secretsSet, { value: Redacted.make(value), alias: 'ORPHAN' })
+            const listed = Schema.decodeUnknownSync(
+              Schema.Struct({
+                secrets: Schema.Array(
+                  Schema.Struct({
+                    alias: Schema.String,
+                    variable: Schema.String,
+                    state: Schema.Literals(['set', 'missing']),
+                    store: Schema.NullOr(Schema.String),
+                    uses: Schema.Array(Schema.Struct({ source: Schema.String, where: Schema.String })),
+                  }),
+                ),
+              }),
+            )(yield* kernel.invokeEncoded('secrets.list', {}))
+            const row = listed.secrets.find(entry => entry.alias === 'STORED')
+            assert.deepStrictEqual(row, { alias: 'STORED', variable: 'MAOCODE_SECRET_STORED', state: 'set', store: 'file', uses: [] })
+            assert.deepStrictEqual(
+              listed.secrets.find(entry => entry.alias === 'ORPHAN'),
+              { alias: 'ORPHAN', variable: 'MAOCODE_SECRET_ORPHAN', state: 'set', store: 'file', uses: [] },
+            )
+            assert.notInclude(JSON.stringify(listed), value)
+            // The doctor names the store a pasted key would land in, and warns while that is a plain file.
+            const reported = Schema.decodeUnknownSync(
+              Schema.Struct({
+                findings: Schema.Array(
+                  Schema.Struct({
+                    check: Schema.String,
+                    status: Schema.String,
+                    summary: Schema.String,
+                    hint: Schema.NullOr(Schema.String),
+                  }),
+                ),
+              }),
+            )(yield* kernel.invokeEncoded('installation.doctor', {}))
+            const finding = reported.findings.find(each => each.check === 'secrets')
+            assert.isDefined(finding, 'doctor reports a secrets finding')
+            assert.strictEqual(finding.status, 'warn')
+            assert.include(finding.summary, 'plain text')
+            assert.include(finding.hint, 'keyring')
           }),
         })
       }).pipe(Effect.provide(platform)),

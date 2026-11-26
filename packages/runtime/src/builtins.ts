@@ -36,6 +36,7 @@ import { artifactsBuiltin } from './artifacts-builtin.ts'
 import { backupBuiltin } from './backup-builtin.ts'
 import { doctorBuiltin } from './doctor-builtin.ts'
 import { secretsBuiltin } from './secrets-builtin.ts'
+import { secretStoresBuiltin } from './secret-stores-builtin.ts'
 import { prStewardBuiltin } from './pr-steward-builtin.ts'
 import { poolsBuiltin } from './pools-builtin.ts'
 import { discoveryBuiltin } from './discovery-builtin.ts'
@@ -460,6 +461,8 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   backupBuiltin(),
   doctorBuiltin(),
   secretsBuiltin(),
+  // After secrets: the stores `secret:ALIAS` resolves from when the environment does not have it.
+  secretStoresBuiltin(),
   prStewardBuiltin(),
   // Bounds calls made under a lease (models.invoke, fleet.run) through contributions that apply only when those load.
   poolsBuiltin(),
