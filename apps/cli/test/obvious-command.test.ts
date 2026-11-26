@@ -46,7 +46,8 @@ describe('mao refuses an obvious command typo before booting', () => {
         const before = yield* fs.readDirectory(dirs.home)
         const result = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['seerve'], terminal: true })
         assert.strictEqual(result.exitCode, 2)
-        assert.include(result.stderr, 'unknown command "seerve". Did you mean mao serve?')
+        assert.include(result.stderr, 'unknown command "seerve"')
+        assert.include(result.stderr, 'Did you mean mao serve?')
         assert.include(result.stderr, 'mao -- seerve')
         // Booted no runtime: no manifest cache, SQLite, plugin directory or thread was written.
         assert.deepStrictEqual(yield* fs.readDirectory(dirs.home), before)
@@ -62,7 +63,8 @@ describe('mao refuses an obvious command typo before booting', () => {
         const dirs = yield* scratch
         const result = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['threds', 'list'], terminal: true })
         assert.strictEqual(result.exitCode, 2)
-        assert.include(result.stderr, 'unknown command "threds". Did you mean mao threads?')
+        assert.include(result.stderr, 'unknown command "threds"')
+        assert.include(result.stderr, 'Did you mean mao threads?')
       }),
     10_000,
   )

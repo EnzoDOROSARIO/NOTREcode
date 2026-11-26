@@ -2760,7 +2760,7 @@ const cachedGeneratedPaths = Effect.gen(function* () {
 
 /**
  * A bare `mao` that names no command starts a thread with the word as its prompt; a typo must not cost a runtime boot.
- * The refusal is a usage failure (exit 2) and names both the command that was meant and how to send the word as a prompt.
+ * The refusal is a usage failure (exit 2), its hint names the command that was meant and how to send the word as a prompt.
  */
 const refuseMistypedCommand = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -2773,8 +2773,8 @@ const refuseMistypedCommand = (args: ReadonlyArray<string>) =>
     const asPrompt = `${words.join(' ')}`
     return yield* Effect.fail(
       cliErrors.failure(
-        `unknown command "${mistyped.word}". Did you mean mao ${mistyped.suggestion}?`,
-        `To send it as a prompt anyway: mao -- ${asPrompt} (or quote it: mao "${asPrompt}"). Run mao --help for every command.`,
+        `unknown command "${mistyped.word}"`,
+        `Did you mean mao ${mistyped.suggestion}? To send it as a prompt anyway: mao -- ${asPrompt} (or quote it: mao "${asPrompt}"). Run mao --help for every command.`,
         'unknown_command',
       ),
     )
