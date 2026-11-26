@@ -79,3 +79,25 @@ periodic check `memory/growth` runs the same command (`verification/src/checks/m
 
 `plans/mem-compare.md` §1 holds the cross-harness table measured with these scenarios' reference implementation
 (`/tmp/mem-compare`), and `plans/03-harness.md` "Performance budgets" the budgets that follow from it.
+
+## Thin terminals vs in-process (plans/03 §9, 2026-11-26)
+
+One terminal costs more with a shared server, several cost less: the daemon's own footprint is paid once per `MAOCODE_HOME`
+and build, and each extra terminal adds a thin client instead of a second kernel, plugin host and SQLite connection.
+Measured on the Apple M4 24 GB (Node 24.11.1, `phys_footprint` from `footprint -p`, 20 s after the last terminal started,
+one project, bundled build: `node apps/cli/build.ts --out-dir /tmp/thin-build`, `node /tmp/thin-build/mao.mjs repl`):
+
+| Terminals | In-process (`MAOCODE_SHARED_SERVER=off`) | Thin (`auto`: terminal + daemon) | Difference |
+| --------- | ---------------------------------------- | -------------------------------- | ---------- |
+| 1         | 107 MB                                   | 38 + 97 = 135 MB                 | +28 MB     |
+| 2         | 208 MB                                   | 76 + 96 = 172 MB                 | −36 MB     |
+| 3         | 304 MB                                   | 116 + 100 = 216 MB               | −88 MB     |
+
+A thin terminal idles at 38–39 MB (the plan estimated 30–35 MB); the daemon at 96–100 MB while it hosts that project
+(`mao serve` idle alone measured 77–79 MB, so ~20 MB of it is the project runtime and its plugins). From sources
+(`node apps/cli/src/main.ts repl`) the same shape, larger: 300 / 594 / 804 MB in-process against 109 / 237 / 285 MB of
+terminals plus a 268–273 MB daemon, so a bundle saves about two thirds of a terminal's footprint.
+
+Reproduce with a scratch home and project per row, one `repl` ideal per terminal (stdin kept open), `footprint -p` on each
+pid and on the daemon's `server.json` pid, then subtract. The `thin-repl.system.test.ts` reports the two numbers its own
+processes leave behind (`Effect.logInfo`), never asserts on them.
