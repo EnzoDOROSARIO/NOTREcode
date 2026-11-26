@@ -64,6 +64,13 @@ export const islands: ReadonlyArray<IslandEntry> = [
     load: () => import('../views/islands/backup-component.ts').then(module => ({ component: module.Backup, events: module.BackupEvents })),
   },
   {
+    id: 'activity',
+    label: 'Activity',
+    icon: h => icon('clock', h, 'sm'),
+    place: 'panel',
+    load: () => import('../views/islands/activity-component.ts').then(module => ({ component: module.Activity, events: module.ActivityEvents })),
+  },
+  {
     id: 'checkpoints',
     label: 'Checkpoints',
     icon: h => icon('clock', h, 'sm'),

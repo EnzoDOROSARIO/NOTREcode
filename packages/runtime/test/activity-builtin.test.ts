@@ -1,6 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
 import { activityList, activityScan } from '@maocode/activity/contracts'
-import { uiContributions } from '@maocode/docklayout/contracts'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { type HistoryEntry, pluginsHistory } from '@maocode/plugin-host/contracts'
@@ -40,13 +39,13 @@ const readableKindFixture = definePlugin({
 })
 
 /**
- * The activity built-in's channels: the exposure the mcp seam gets, the Activity panel the layout serves, and the
- * `plugin` kind the runtime contributes because it owns the plugin host. The plugin package holds the operation and its
- * UI folder; the wiring lives in the runtime because `@maocode/activity` may only depend on the kernel and Effect.
+ * The activity built-in's channels: the exposure the mcp seam gets, and the `plugin` kind the runtime contributes because
+ * it owns the plugin host. The plugin package holds the operation and its rendering; the wiring lives in the runtime
+ * because `@maocode/activity` may only depend on the kernel and Effect.
  */
 describe('the activity built-in', () => {
   it.live(
-    'exposes the timeline, contributes the Activity panel and lists plugin generations',
+    'exposes the timeline and lists plugin generations',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -62,18 +61,6 @@ describe('the activity built-in', () => {
             assert.deepInclude(entry('activity.list'), { _tag: 'Tool', title: 'Activity', cli: { path: ['activity'] } })
             assert.include(JSON.stringify(entry('activity.list')), '"each":"entries"')
             assert.deepInclude(entry('activity.scan'), { _tag: 'Internal' })
-
-            // The Activity panel is a dockable view whose module lives in the plugin's own `ui/` folder.
-            const contributions = yield* kernel.invoke(uiContributions, {})
-            assert.deepInclude(contributions, {
-              _tag: 'PanelKind',
-              plugin: 'activity',
-              id: 'activity',
-              title: 'Activity',
-              icon: 'clock',
-              multiple: true,
-              source: { _tag: 'Module', path: 'ui/activity.js' },
-            })
 
             // One kind only: the plugin host's history, through the adapter the built-in contributes.
             const timeline = yield* kernel.invoke(activityList, { kinds: ['plugin'] })

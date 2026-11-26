@@ -1,8 +1,9 @@
 /**
- * What `activity.list` offers each channel, as data: the exposure entries and the Activity panel. They live in this
- * package so the timeline and its view are described next to the operation they show, and the runtime built-in (which
- * already depends on mcp and docklayout) turns them into contributions. Nothing here imports those packages, because
- * `@maocode/runtime` wires them and this package may only depend on the kernel and Effect.
+ * What `activity.list` offers each channel, as data. They live in this package so the timeline and its rendering are
+ * described next to the operation they show, and the runtime built-in (which already depends on mcp) turns them into
+ * contributions. Nothing here imports those packages, because `@maocode/runtime` wires them and this package may only
+ * depend on the kernel and Effect. The web panel is an Effect UI island of the page (`apps/web/src/web/effect-ui/
+ * islands.ts`), not a panel module this package serves.
  */
 
 /** One exposure entry: a tool every channel gets, or an internal seam no agent is offered. */
@@ -41,14 +42,3 @@ export const activityExposureEntries = [
   },
   { _tag: 'Internal', operation: 'activity.scan', reason: 'plugin seam: each owner reads the recent entries of its own kind' },
 ] as const satisfies ReadonlyArray<ActivityExposureEntry>
-
-/** The Activity panel: a page module in this plugin's own `ui/` folder, served through `ui.module`. */
-export const activityPanel = {
-  _tag: 'PanelKind',
-  plugin: 'activity',
-  id: 'activity',
-  title: 'Activity',
-  icon: 'clock',
-  multiple: true,
-  source: { _tag: 'Module', path: 'ui/activity.js' },
-} as const

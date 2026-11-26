@@ -19,6 +19,7 @@
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@foldkit/ui": "catalog:",
+    "@maocode/activity": "workspace:*",
     "@maocode/agent-loop": "workspace:*",
     "@maocode/ai-accounts": "workspace:*",
     "@maocode/backlog": "workspace:*",

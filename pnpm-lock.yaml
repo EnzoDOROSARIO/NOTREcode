@@ -679,6 +679,9 @@ importers:
       '@foldkit/ui':
         specifier: 'catalog:'
         version: 0.171.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))
+      '@maocode/activity':
+        specifier: workspace:*
+        version: link:../../plugins/activity
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../../plugins/agent-loop

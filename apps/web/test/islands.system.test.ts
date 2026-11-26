@@ -157,6 +157,9 @@ const checkpointActions = [
   '[data-confirm-rewind] [data-action="cancel"]',
 ]
 
+/** The Activity filter chips: every one is a 44 px target on a phone. */
+const activityChips = ['[data-filter-since="2h"]', '[data-filter-level="warn"]', '[data-filter-kind="run"]']
+
 describe('web: registry islands', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -222,6 +225,19 @@ describe('web: registry islands', () => {
             if (phone(viewport)) yield* Effect.forEach(workspaceActions, selector => seeTouchTarget(page, selector), { discard: true })
             yield* clickSelector(page, '[data-confirm="integrate"] [data-action="cancel"]')
             yield* seeGone(page, '[data-confirm="integrate"]')
+
+            // Activity: one timeline over every kind the installation records, with the kind states beside it. The filter
+            // bar (window, level, kinds) draws chips that wrap on a phone instead of scrolling sideways.
+            yield* openFromPalette(page, 'Open Activity')
+            yield* seeAttached(page, '[data-activity-filters]')
+            yield* Effect.promise(() => page.locator('[data-activity], [data-kind-report]').first().waitFor({ timeout: 0 }))
+            yield* seeAttached(page, '[data-filter-since="7d"]')
+            if (phone(viewport)) {
+              yield* Effect.forEach(activityChips, selector => seeTouchTarget(page, selector), { discard: true })
+              const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+              assert.isAtMost(overflow, 0, `the Activity filter bar wraps at 390 px (the page overflows by ${overflow} px)`)
+            }
+            yield* shoot('activity-01-panel')
             yield* Effect.promise(() => page.close())
           }
 

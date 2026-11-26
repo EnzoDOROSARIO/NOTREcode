@@ -1,0 +1,323 @@
+import { Command, Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
+import { ActivityEntry, activityList, KindReport } from '@maocode/activity/contracts'
+import { Effect, Schema } from 'effect'
+import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
+import { css } from '../../design/css.ts'
+import { IslandEvents } from '../../effect-ui/island.ts'
+import { describeError } from '../../errors.ts'
+import { KernelClient } from '../../kernel-client.ts'
+import { buttonClasses } from '../../ui/button-classes.ts'
+
+/**
+ * The Activity panel (`plans/activity-log.md`): one newest-first timeline over `activity.list` — runs, guard decisions,
+ * traces, background failures, trigger fires, plugin generations and server sessions — with the kinds the caller may
+ * not read or the installation could not read reported beside the rows, never as an empty list. One row per entry; a tap
+ * opens its detail and the command that digs in. An Effect UI island (`effect-ui/island.ts`): it reads through the page's
+ * connection and the shell gives it a palette row and a panel kind (`effect-ui/islands.ts`). Every filter lives on this
+ * instance's model, so two Activity panels never share one (AGENTS writing-plugins rule 7).
+ */
+
+/** What the panel asks the timeline for unless a filter says otherwise. */
+const pageSize = 100
+
+/** An input field present only when this panel's filter names it: the operation takes no explicit `undefined`. */
+const optional = <Key extends keyof Schema.Schema.Type<typeof activityList.input>>(
+  key: Key,
+  value: Schema.Schema.Type<typeof activityList.input>[Key] | undefined,
+) => (value === undefined ? {} : { [key]: value })
+
+/** The window chips, in hours of lookback; `''` asks the kinds for everything they still keep. */
+const sinceWindows = [
+  { value: '', label: 'All' },
+  { value: '30m', label: '30m' },
+  { value: '2h', label: '2h' },
+  { value: '7d', label: '7d' },
+] as const
+
+/** The minimum-level chips: `''` keeps info, warn drops info, error keeps only errors. */
+const levels = [
+  { value: '', label: 'All' },
+  { value: 'warn', label: 'Warn' },
+  { value: 'error', label: 'Error' },
+] as const
+
+export const ActivityMessage = UiSchema.TaggedEnum({
+  Loaded: { entries: Schema.Array(ActivityEntry), kinds: Schema.Array(KindReport) },
+  ClickedSince: { since: Schema.String },
+  ClickedLevel: { level: Schema.String },
+  ToggledKind: { kind: Schema.String },
+  ClickedEntry: { id: Schema.String },
+  Failed: { message: Schema.String },
+})
+
+/** The minimum level the chips name, or `undefined` for "info and up": the operation takes those two words only. */
+const minimumLevel = (level: string): 'warn' | 'error' | undefined => (level === 'warn' ? 'warn' : level === 'error' ? 'error' : undefined)
+
+/** `activity.list`: the merged timeline, narrowed by this panel's one window, level and kind set. */
+export class LoadActivity extends Command.Service<LoadActivity>()('activity-island/LoadActivity', {
+  args: { since: Schema.String, level: Schema.String, kinds: Schema.Array(Schema.String) },
+  success: ActivityMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ since, level, kinds }: { readonly since: string; readonly level: string; readonly kinds: ReadonlyArray<string> }) =>
+        client
+          .invoke(activityList, {
+            limit: pageSize,
+            ...optional('since', since === '' ? undefined : since),
+            ...optional('level', minimumLevel(level)),
+            ...optional('kinds', kinds.length === 0 ? undefined : [...kinds]),
+          })
+          .pipe(
+            Effect.match({
+              onSuccess: result => ActivityMessage.Loaded({ entries: result.entries, kinds: result.kinds }),
+              onFailure: error => ActivityMessage.Failed({ message: describeError(error) }),
+            }),
+          )
+    }),
+  )
+}
+
+const styles = {
+  filters: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
+  group: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
+  groupLabel: css.class({ color: 'fg-muted', fontSize: 'xs', textTransform: 'uppercase', letterSpacing: 'open' }),
+  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
+  row: css.class({ '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
+  /** The whole row is the tap target: 44 px on a phone, and the keyboard reaches it as one button. */
+  rowButton: css.class({
+    display: 'flex',
+    alignItems: 'baseline',
+    gap: 1.5,
+    width: '100%',
+    paddingBlock: 1.25,
+    paddingInline: 1.75,
+    borderWidth: 0,
+    borderStyle: 'none',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    fontFamily: 'sans',
+    textAlign: 'left',
+    cursor: 'pointer',
+    overflowWrap: 'anywhere',
+    _hover: { backgroundColor: 'bg-hover' },
+    phone: { minHeight: '44px' },
+  }),
+  at: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', flexShrink: 0 }),
+  kind: css.class({ color: 'fg-muted', fontSize: 'xs', textTransform: 'uppercase', letterSpacing: 'open', whiteSpace: 'nowrap', flexShrink: 0 }),
+  // A phone puts the title on its own line under the moment and the kind: three nowrap facts do not share 390 px.
+  title: css.class({ flex: '1 1 auto', minWidth: '0px', fontSize: 'md', phone: { flexBasis: '100%' } }),
+  detail: css.class({ margin: 0, paddingInline: 1.75, paddingBottom: 1.25, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  inspect: css.class({
+    margin: 0,
+    marginInline: 1.75,
+    marginBottom: 1.25,
+    paddingBlock: 0.75,
+    paddingInline: 1,
+    backgroundColor: 'bg-code',
+    borderRadius: 'md',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    overflowWrap: 'anywhere',
+  }),
+  reports: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 0.5 }),
+  report: css.class({ color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+}
+
+const ActivityModel = Schema.Struct({
+  entries: Schema.Array(ActivityEntry),
+  /** What each requested kind answered: `ok`, `unavailable`, `failed` or `withheld`, with its message. */
+  kinds: Schema.Array(KindReport),
+  /** Every kind this installation fans out over, from the first unfiltered read: the chips never shrink to the filter. */
+  catalog: Schema.Array(Schema.String),
+  /** `''` (everything the kinds keep), `30m`, `2h` or `7d`. */
+  since: Schema.String,
+  /** `''` (info and up), `warn` or `error`. */
+  level: Schema.String,
+  /** The kinds the panel asks for; empty asks for every configured kind. */
+  kindsFilter: Schema.Array(Schema.String),
+  /** The entry whose detail is open; `''` when every row is collapsed. */
+  expanded: Schema.String,
+  error: Schema.String,
+})
+
+type ActivityModel = typeof ActivityModel.Type
+type ActivityRow = typeof ActivityEntry.Type
+type KindRow = typeof KindReport.Type
+
+const ActivityDef = Html.component({ name: 'Activity', model: ActivityModel, message: ActivityMessage, events: IslandEvents })
+
+/** `2026-11-26 18:02` in UTC: the same moment in every reader's browser, short enough for a phone's one line. */
+const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
+
+const toggle = (values: ReadonlyArray<string>, value: string): ReadonlyArray<string> =>
+  values.includes(value) ? values.filter(each => each !== value) : [...values, value]
+
+/** One chip: pressed when it is this instance's current value. */
+const Chip = ActivityDef.fragment(
+  (
+    h,
+    options: {
+      readonly label: string
+      readonly attribute: string
+      readonly value: string
+      readonly selected: boolean
+      readonly onPress: typeof ActivityMessage.Type
+    },
+  ) =>
+    Button(h, { props: { type: 'button' }, onPress: options.onPress })
+      .attr(options.attribute, options.value)
+      .attr('aria-pressed', String(options.selected))
+      .class(buttonClasses.ghostXs)
+      .children(options.label),
+)
+
+/** One row: the moment, the kind and the title; tapping it opens the detail and the command that digs in. */
+const entryRow = ActivityDef.fragment((h, model: ActivityModel, row: ActivityRow) =>
+  h.li
+    .key(row.id)
+    .attr('data-activity', row.id)
+    .attr('data-activity-level', row.level)
+    .class(styles.row)
+    .children(
+      Button(h, { props: { type: 'button' }, onPress: ActivityMessage.ClickedEntry({ id: model.expanded === row.id ? '' : row.id }) })
+        .attr('data-activity-toggle', row.id)
+        .attr('aria-expanded', String(model.expanded === row.id))
+        .class(styles.rowButton)
+        .children(
+          h.span.class(styles.at).children(moment(row.at)),
+          h.span.attr('data-activity-kind', row.kind).class(styles.kind).children(row.kind),
+          h.span.attr('data-activity-title', '').class(styles.title).children(row.title),
+        ),
+      ...(model.expanded !== row.id
+        ? []
+        : [
+            ...(row.detail === null ? [] : [h.p.attr('data-activity-detail', '').class(styles.detail).children(row.detail)]),
+            ...(row.inspect === null ? [] : [h.code.attr('data-activity-inspect', '').class(styles.inspect).children(row.inspect)]),
+          ]),
+    ),
+)
+
+/** A kind that could not be read, or that the caller may not read: one line with its message, always drawn. */
+const kindReport = ActivityDef.fragment((h, report: KindRow) =>
+  h.li
+    .key(report.kind)
+    .attr('data-kind-report', report.kind)
+    .attr('data-kind-state', report.state)
+    .class(styles.report)
+    .children(`${report.kind}: ${report.state}${report.message === null ? '' : ` — ${report.message}`}`),
+)
+
+/** The filter bar: window, minimum level and kind chips, wrapping to as many lines as 390 px needs. */
+const filterBar = ActivityDef.fragment((h, model: ActivityModel) =>
+  h.div
+    .attr('data-activity-filters', '')
+    .class(styles.filters)
+    .children(
+      h.div
+        .attr('data-filter-group', 'since')
+        .class(styles.group)
+        .children(
+          h.span.class(styles.groupLabel).children('Since'),
+          ...sinceWindows.map(window =>
+            Chip(h, {
+              label: window.label,
+              attribute: 'data-filter-since',
+              value: window.value,
+              selected: model.since === window.value,
+              onPress: ActivityMessage.ClickedSince({ since: window.value }),
+            }),
+          ),
+        ),
+      h.div
+        .attr('data-filter-group', 'level')
+        .class(styles.group)
+        .children(
+          h.span.class(styles.groupLabel).children('Level'),
+          ...levels.map(level =>
+            Chip(h, {
+              label: level.label,
+              attribute: 'data-filter-level',
+              value: level.value,
+              selected: model.level === level.value,
+              onPress: ActivityMessage.ClickedLevel({ level: level.value }),
+            }),
+          ),
+        ),
+      h.div
+        .attr('data-filter-group', 'kinds')
+        .class(styles.group)
+        .children(
+          h.span.class(styles.groupLabel).children('Kinds'),
+          ...model.catalog.map(kind =>
+            Chip(h, {
+              label: kind,
+              attribute: 'data-filter-kind',
+              value: kind,
+              selected: model.kindsFilter.includes(kind),
+              onPress: ActivityMessage.ToggledKind({ kind }),
+            }),
+          ),
+        ),
+    ),
+)
+
+const load = (model: ActivityModel) => LoadActivity.make({ since: model.since, level: model.level, kinds: [...model.kindsFilter] })
+
+export const ActivityNoDeps = ActivityDef.make({
+  init: $ =>
+    $.set({ entries: [], kinds: [], catalog: [], since: '', level: '', kindsFilter: [], expanded: '', error: '' }).run(
+      LoadActivity.make({ since: '', level: '', kinds: [] }),
+    ),
+  update: {
+    // A filter change asks again from this instance's own model: the answer carries the kinds' states for it.
+    Loaded: ($, { entries, kinds }) =>
+      $.evolve({ entries, kinds, error: '', catalog: $.model.kindsFilter.length === 0 ? kinds.map(kind => kind.kind) : $.model.catalog }),
+    ClickedSince: ($, { since }) => $.evolve({ since, expanded: '', error: '' }).run(load({ ...$.model, since })),
+    ClickedLevel: ($, { level }) => $.evolve({ level, expanded: '', error: '' }).run(load({ ...$.model, level })),
+    ToggledKind: ($, { kind }) => {
+      const kindsFilter = toggle($.model.kindsFilter, kind)
+      return $.evolve({ kindsFilter: [...kindsFilter], expanded: '', error: '' }).run(load({ ...$.model, kindsFilter }))
+    },
+    ClickedEntry: ($, { id }) => $.evolve({ expanded: id }),
+    Failed: ($, { message }) => $.evolve({ error: message }),
+  },
+  view: (h, model) =>
+    h.section
+      .attr('id', 'activity-panel')
+      .class(settingsPanel)
+      .children(
+        model.error === '' ? h.p.attr('id', 'activity-error') : h.p.attr('id', 'activity-error').attr('role', 'alert').class(inlineError).children(model.error),
+        filterBar(h, model),
+        // A kind that is unavailable, failed or withheld says so in one line: a reader never mistakes it for "nothing happened".
+        model.kinds.some(kind => kind.state !== 'ok')
+          ? h.ul
+              .attr('data-kind-reports', '')
+              .class(styles.reports)
+              .children(...model.kinds.filter(kind => kind.state !== 'ok').map(kind => kindReport(h, kind)))
+          : [],
+        model.entries.length === 0
+          ? // A failed read, or a kind that could not be read, knows nothing about the timeline: the alert or the kind line says
+            // why, and no empty state claims there is none.
+            model.error !== '' || model.kinds.some(kind => kind.state !== 'ok')
+            ? []
+            : h.p
+                .attr('id', 'activity-empty')
+                .class(settingsNote)
+                .children('No activity in this window: widen the window, lower the level, or clear the kind filter.')
+          : h.ul
+              .attr('id', 'activity-list')
+              .class(styles.list)
+              .children(...model.entries.map(row => entryRow(h, model, row))),
+      ),
+})
+
+/** What the panel tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
+export const ActivityEvents = IslandEvents
+
+/** Activity on Effect UI: its one Command reads the timeline through the page's connection. */
+export const Activity = ActivityNoDeps.pipe(Component.provide([LoadActivity.layer]))

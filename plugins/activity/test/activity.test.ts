@@ -3,7 +3,7 @@ import { CallerGrant, contribute, definePlugin, makeKernel, whenLoaded } from '@
 import { Effect, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
 import { ActivityFailure, type ActivityEntry, type ActivityLevel, activityList, activityScan } from '../src/contracts.ts'
-import { activityExposureEntries, activityPanel } from '../src/exposures.ts'
+import { activityExposureEntries } from '../src/exposures.ts'
 import { activityPlugin } from '../src/index.ts'
 import { parseSince } from '../src/since.ts'
 
@@ -225,19 +225,10 @@ describe('activity.since', () => {
 })
 
 describe('activity exposures', () => {
-  it('offers activity.list as a tool, keeps the scan internal, and declares the Activity panel', () => {
+  it('offers activity.list as a tool and keeps the scan internal', () => {
     assert.deepStrictEqual(
       activityExposureEntries.map(entry => `${entry._tag}:${entry.operation}`),
       ['Tool:activity.list', 'Internal:activity.scan'],
     )
-    assert.deepStrictEqual(activityPanel, {
-      _tag: 'PanelKind',
-      plugin: 'activity',
-      id: 'activity',
-      title: 'Activity',
-      icon: 'clock',
-      multiple: true,
-      source: { _tag: 'Module', path: 'ui/activity.js' },
-    })
   })
 })

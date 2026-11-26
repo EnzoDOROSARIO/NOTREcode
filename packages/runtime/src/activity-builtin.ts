@@ -1,9 +1,7 @@
-import { contributeUi } from '@maocode/docklayout/contracts'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { pluginPackageRoot } from './package-root.ts'
 import { PluginControl } from './plugin-control.ts'
 
 /** The kinds the settings registry shows. */
@@ -88,8 +86,9 @@ const scanPlugins = (activity: ActivityModule) => {
  * default: nothing runs until it is called, no persistence of its own, and its module is imported only when enabled.
  *
  * The `plugin` kind is contributed here rather than in a plugin package: the runtime owns the plugin host, so the
- * plugin-history read has no package of its own. The exposure entries, the Activity panel and the fan-out live in
- * `@maocode/activity`; this built-in turns them into contributions.
+ * plugin-history read has no package of its own. The exposure entries live in `@maocode/activity`, and the web panel is an
+ * Effect UI island of the page (`apps/web/src/web/effect-ui/islands.ts`); this built-in turns the entries into
+ * contributions.
  */
 export const activityBuiltin = (): BuiltinPlugin =>
   builtin({
@@ -112,21 +111,12 @@ export const activityBuiltin = (): BuiltinPlugin =>
           operations: plugin.operations ?? [],
           setup: Effect.gen(function* () {
             const active = yield* (yield* PluginControl).active
-            const packageRoot = pluginPackageRoot('@maocode/activity')
             return [
               ...(yield* plugin.setup),
               // The plugin host has no package of its own to own this kind, and this built-in is what loads it.
               contribute(activity.activityScan).impl({ name: 'plugin-host', match: { keys: ['plugin'] }, run: plugins.run }),
-              // `tools.exposed` belongs to the mcp built-in; the layout's operations to the layout built-in.
+              // `tools.exposed` belongs to the mcp built-in: without it the entry has no tool channel to land in.
               ...(active.builtin.includes('mcp') ? [tools] : []),
-              // A compiled `mao` has no package folder: the embedded UI map serves the Activity panel instead (`root` may be
-              // undefined, and `ui.module` answers from the bundle).
-              ...(active.builtin.includes('docklayout')
-                ? [
-                    yield* (yield* Effect.promise(() => import('@maocode/docklayout/serve-ui'))).serveUiFolder({ plugin: 'activity', root: packageRoot }),
-                    contributeUi({ plugin: 'activity', entries: [exposures.activityPanel] }),
-                  ]
-                : []),
             ]
           }),
         }),
