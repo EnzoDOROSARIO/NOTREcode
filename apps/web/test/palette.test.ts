@@ -49,6 +49,7 @@ describe('command palette rows', () => {
         'action:approval.reject',
         'action:wake.open',
         'action:run.interrupt',
+        'action:shortcuts.open',
         'action:island.workspaces',
         'action:island.processes',
         'action:island.activity',
@@ -93,6 +94,7 @@ describe('command palette rows', () => {
         ['action:review.reject', 'Reject review', { _tag: 'Page', name: 'review.reject', input: { confirm: true } }],
         ['action:budget.resume:daily', 'Resume runs held by daily', { _tag: 'Page', name: 'budget.resume', input: { budgetId: 'daily' } }],
         ['action:wake.open', 'Wake me when…', { _tag: 'Page', name: 'wake.open', input: {} }],
+        ['action:shortcuts.open', 'Keyboard shortcuts', { _tag: 'Page', name: 'shortcuts.open', input: {} }],
         ['action:island.workspaces', 'Open Workspaces', { _tag: 'Page', name: 'island.workspaces', input: {} }],
         ['action:island.processes', 'Open Processes', { _tag: 'Page', name: 'island.processes', input: {} }],
         ['action:island.activity', 'Open Activity', { _tag: 'Page', name: 'island.activity', input: {} }],
@@ -129,7 +131,15 @@ describe('command palette rows', () => {
     const settings = rowsOf({ query: 'sett', hits: [], context })
     assert.deepStrictEqual(
       settings.map(row => row.key),
-      ['action:settings.open', 'action:settings.tab', 'action:island.health', 'action:island.backup', 'action:island.skills', 'action:island.memory', 'action:island.instructions'],
+      [
+        'action:settings.open',
+        'action:settings.tab',
+        'action:island.health',
+        'action:island.backup',
+        'action:island.skills',
+        'action:island.memory',
+        'action:island.instructions',
+      ],
     )
     // A registered Settings island is listed for a query naming it, and never at rest: the strip has enough tabs.
     assert.deepStrictEqual(
@@ -160,7 +170,8 @@ describe('command palette rows', () => {
     const rows = rowsOf({ query: '', hits: [], context: { ...context, busy: false, pendingApproval: null } })
     assert.strictEqual(Palette.nextKey(rows, '', 1), 'action:thread.new')
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', 1), 'action:picker.open')
-    assert.strictEqual(Palette.nextKey(rows, 'action:wake.open', 1), 'action:island.workspaces')
+    assert.strictEqual(Palette.nextKey(rows, 'action:wake.open', 1), 'action:shortcuts.open')
+    assert.strictEqual(Palette.nextKey(rows, 'action:shortcuts.open', 1), 'action:island.workspaces')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.workspaces', 1), 'action:island.processes')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.processes', 1), 'action:island.activity')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.activity', 1), 'action:island.invite')

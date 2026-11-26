@@ -8,6 +8,7 @@ import { themeModes, themeNames } from './theme.ts'
 import { ThreadPanelMessage, type ThreadPanelModel } from './thread-panel.ts'
 import type { PaletteContext } from './views/palette.ts'
 import { Message as ReviewMessage } from './views/review-card.ts'
+import { Message as ShortcutsMessage } from './views/shortcuts.ts'
 import { Message as ThemeMessage } from './views/theme.ts'
 import { ThreadViewMessage } from './views/thread-view.ts'
 import { openWakeMenu } from './views/wake-menu.ts'
@@ -438,6 +439,14 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       'Opens or closes the app menu (Settings, theme, connection) on a phone-sized page; a wide page shows them at the foot of the left rail. The sidebars themselves are layout areas (layout actions toggleLeft / toggleRight).',
     input: noInput,
     run: call => [call.m.ToggledSidebar()],
+  }),
+  action({
+    name: 'shortcuts.open',
+    title: 'Keyboard shortcuts',
+    description: 'Opens the keyboard shortcuts sheet, as ? does: every key the shell answers, grouped by where it applies, with a filter.',
+    input: noInput,
+    run: call => [call.m.GotShortcutsMessage({ message: ShortcutsMessage.Opened() })],
+    palette: () => [{ label: 'Keyboard shortcuts', keywords: 'keys help sheet bindings ?', input: empty }],
   }),
   ...islandActions(islands),
 ]

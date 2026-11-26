@@ -43,6 +43,7 @@ import { placeable } from './views/lazy-bundle.ts'
 import { Panels, registry, shellKinds, threadHeaderSlot, threadOf } from './layout.ts'
 import { Message as ThemeMessage, painted, Theme } from './views/theme.ts'
 import { Message as ProfilesMessage, ProfileLook, Profiles } from './views/profiles.ts'
+import { Shortcuts } from './views/shortcuts.ts'
 import { modeLabels, PageTheme } from './theme.ts'
 
 /** The key the per-thread agent choices use for a thread that does not exist yet. */
@@ -182,6 +183,8 @@ const ShellBase = Bundle.compose({
       onOut: () => model => ({ model: openPluginInstall(model) }),
     }),
     Bundle.withChild('onboarding', Onboarding, { memo: false }),
+    // The `?` sheet: its own chunk, drawn over the page while open (`views/shortcuts.ts`).
+    Bundle.withChild('shortcuts', Shortcuts, { memo: false }),
     Bundle.withChild('usage', Usage, {
       // Its empty tables' "Start a thread" opens the new-thread page, as the sidebar's New thread does; Settings, which
       // may hold this view as a tab, closes over the page instead of covering it.
@@ -1390,6 +1393,7 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
           },
           h,
         ),
+        children.shortcuts.view(model, h),
       ],
     ),
   }
