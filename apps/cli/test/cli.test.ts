@@ -305,3 +305,17 @@ describe.concurrent('fleet and federation commands', () => {
     15_000,
   )
 })
+
+describe('help', () => {
+  live(
+    'the model flag names the offline demo as the no-account route, not only a scripted model',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['--help'] })
+        assert.isTrue(result.success, result.output)
+        assert.include(result.stdout, 'or offline/default to try without an account')
+      }),
+    20_000,
+  )
+})
