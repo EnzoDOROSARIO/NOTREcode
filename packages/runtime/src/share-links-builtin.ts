@@ -23,12 +23,14 @@ export const shareLinksBuiltin = (): BuiltinPlugin =>
     },
     // Imported only when the entry is enabled, so a boot that leaves it off never evaluates the plugin.
     load: async config => {
-      const [{ shareLinksPlugin }, contracts] = await Promise.all([import('@maocode/share-links'), import('@maocode/share-links/contracts')])
+      const { shareLinksPlugin } = await import('@maocode/share-links')
+      // The owner is the runtime's participant, known only at setup: keep the plugin's own identity and defer its setup.
+      const plugin = shareLinksPlugin(config)
       return [
         definePlugin({
-          id: 'share-links',
-          version: '0.1.0',
-          operations: contracts.operations,
+          id: plugin.id,
+          version: plugin.version,
+          operations: plugin.operations ?? [],
           setup: Effect.gen(function* () {
             const owner = (yield* RuntimeConfig).participant
             return yield* shareLinksPlugin({ ...config, owner }).setup
