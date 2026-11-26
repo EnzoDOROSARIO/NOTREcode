@@ -29,9 +29,9 @@ const syncDraftKind = (on: boolean) => {
 /**
  * Registers the panel kinds and slot items plugins declare (`ui.contributions`) on the shell's registry, replacing
  * what an earlier connection registered (a plugin may have been disabled meanwhile). A frame may call the operations
- * its plugin exposes (`plugins.list` → `exposes`); the kernel still checks every call as for any client. The contract
- * modules load here, after the first paint, not with the page. The enabled plugin ids come back too: the shell offers
- * a plugin's launcher (the backlog's Board) only while that plugin is on.
+ * its plugin serves or declares it calls (`plugins.list` → `exposes` and `calls`); the kernel still checks every call as
+ * for any client. The contract modules load here, after the first paint, not with the page. The enabled plugin ids come
+ * back too: the shell offers a plugin's launcher (the backlog's Board) only while that plugin is on.
  */
 export const loadPluginUi = Effect.gen(function* () {
   const client = yield* KernelClient
@@ -49,7 +49,7 @@ export const loadPluginUi = Effect.gen(function* () {
     invoke: client.invoke,
     invokeById: client.invokeById,
     icons: iconByName,
-    grants: Object.fromEntries(plugins.map(plugin => [plugin.id, plugin.exposes])),
+    grants: PluginUi.grantTable(plugins),
   })
   const enabled = plugins.flatMap(plugin => (plugin.status === 'enabled' ? [plugin.id] : []))
   syncDraftKind(enabled.includes('drafts'))

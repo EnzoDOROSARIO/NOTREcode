@@ -6834,7 +6834,7 @@
         {
           "id": "plugins.list",
           "kind": "query",
-          "description": "Every plugin: built-in, installed and hot, with status (enabled, disabled, failed, pending), version, source, the operations it exposes, unmet requirements and diagnostics. `query` filters by id, name or description.",
+          "description": "Every plugin: built-in, installed and hot, with status (enabled, disabled, failed, pending), version, source, the operations it exposes and may call, unmet requirements and diagnostics. `query` filters by id, name or description.",
           "destructive": false,
           "readOnly": true,
           "commands": [

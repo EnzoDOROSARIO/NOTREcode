@@ -87,11 +87,13 @@ The Operations panel, opened from the group menu (`page.layout.open`, the agent'
 | ![](../../apps/web/artifacts/compositions-desktop-01-operations.png) | ![](../../apps/web/artifacts/compositions-phone-01-operations.png) |
 | -------------------------------------------------------------------- | ------------------------------------------------------------------ |
 
-On 2026-11-26 (main@origin after wave 4) the panel opens but its frame is refused on load:
-`operations.list is not granted to this view`. The layout's frame gate grants a plugin only the operations it exposes
-(`plugins.list` → `exposes`), and compositions exposes its own `compositions.*` reads but not the two registry reads its
-panel calls (`operations.list`, `operations.explain`), so the registry never renders. Opened as a gap, not fixed here;
-the pair records the failure rather than the intended list. No horizontal overflow at 390.
+The panel's sandboxed frame reads the live registry: `272 operations` listed with each one's kind, winning implementation
+and contribution count, and a click on a row calls `operations.explain` (`agent.children · generation 2 · direct`, winning
+implementation `delegation/threads`). Both calls need a grant the plugin does not serve itself, so
+`packages/runtime/src/compositions-builtin.ts` declares them under `capabilities.access.operations`; `plugins.list`
+reports them as `calls` and the shell grants a frame what its plugin serves plus calls (`PluginUi.grantTable`). Before
+that (2026-11-26, wave 5) the frame loaded and was refused with `operations.list is not granted to this view`. No
+horizontal overflow at 390.
 
 ## Open
 

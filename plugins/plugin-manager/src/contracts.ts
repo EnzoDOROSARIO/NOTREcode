@@ -97,6 +97,11 @@ export const PluginSummary = Schema.Struct({
   source: Schema.String,
   /** Operation ids the plugin serves in this generation (or declares, when it is not loaded). */
   exposes: Schema.Array(Schema.String),
+  /**
+   * Operation ids it may call beyond the ones it serves: what its manifest declares under `capabilities.access.operations`
+   * (in-process) plus the `operation:` grants the user recorded (isolated). A plugin's own sandboxed frame is granted them.
+   */
+  calls: Schema.Array(Schema.String),
   permissions: Schema.Array(Schema.String),
   /** Requirements that are not met right now. */
   missing: Schema.Array(Requirement),
@@ -227,7 +232,7 @@ export const pluginsList = defineOperation({
   id: 'plugins.list',
   kind: 'query',
   description:
-    'Every plugin: built-in, installed and hot, with status (enabled, disabled, failed, pending), version, source, the operations it exposes, unmet requirements and diagnostics. `query` filters by id, name or description.',
+    'Every plugin: built-in, installed and hot, with status (enabled, disabled, failed, pending), version, source, the operations it exposes and may call, unmet requirements and diagnostics. `query` filters by id, name or description.',
   input: Schema.Struct({ query: Schema.optionalKey(Schema.String) }),
   output: Schema.Array(PluginSummary),
   error: PluginManagerError,

@@ -100,6 +100,13 @@ const importModuleBody = async (options: { readonly source: string; readonly api
 const granted = (allowed: ReadonlyArray<string>, operation: string) =>
   allowed.some(grant => grant === operation || (grant.endsWith('.*') && operation.startsWith(grant.slice(0, -1))))
 
+/**
+ * What each plugin's sandboxed frame may call: the operations it serves plus the cross-plugin ones it declared
+ * (`plugins.list` → `exposes` and `calls`). A plugin that only serves its own operations grants nothing extra.
+ */
+const grantTable = (plugins: ReadonlyArray<{ readonly id: string; readonly exposes: ReadonlyArray<string>; readonly calls: ReadonlyArray<string> }>) =>
+  Object.fromEntries(plugins.map(plugin => [plugin.id, [...new Set([...plugin.exposes, ...plugin.calls])]]))
+
 const FrameRequest = Schema.Struct({ type: Schema.Literal('mao.invoke'), id: Schema.String, operation: Schema.String, input: Schema.Json })
 const decodeRequest = Schema.decodeUnknownOption(FrameRequest)
 const isReady = Schema.is(Schema.Struct({ type: Schema.Literal('mao.ready') }))
@@ -316,4 +323,4 @@ const registerContributions = <R>(options: {
 }
 
 /** Plugin UI sources: the API object modules receive, module and frame bodies, grants, registration from `ui.contributions`. */
-export const PluginUi = { importModuleBody, invokeById, pluginUiApi, granted, frameBody, registerContributions }
+export const PluginUi = { importModuleBody, invokeById, pluginUiApi, granted, grantTable, frameBody, registerContributions }

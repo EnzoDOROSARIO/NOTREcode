@@ -380,7 +380,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     path: 'plugins list',
     summary: 'Every plugin (built-in, installed, hot) with its status, version, source and what it exposes; a query filters.',
     target: ops('plugins.list'),
-    json: 'PluginSummary[] {id, name, description, kind, status, version, source, exposes, permissions, missing, configurable, onboarding, diagnostics}',
+    json: 'PluginSummary[] {id, name, description, kind, status, version, source, exposes, calls, permissions, missing, configurable, onboarding, diagnostics}',
   },
   {
     path: 'plugins info',

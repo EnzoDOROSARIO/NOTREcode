@@ -20,7 +20,13 @@ export const compositionsBuiltin = (): BuiltinPlugin =>
     config: NoConfig,
     manifest: {
       name: 'Compositions',
-      capabilities: { operations: ['operations.configure', 'operations.options', 'compositions.*'], permissions: ['fs', 'process'] },
+      // `operations.list` and `operations.explain` are what its Operations panel reads (the runtime's registry, not this
+      // plugin's): declared so the panel's sandboxed frame is granted them (`plugins.list` → calls).
+      capabilities: {
+        operations: ['operations.configure', 'operations.options', 'compositions.*'],
+        permissions: ['fs', 'process'],
+        access: { operations: ['operations.explain', 'operations.list'] },
+      },
     },
     load: async () => {
       const { compositionsPlugin, operations } = await import('@maocode/compositions')

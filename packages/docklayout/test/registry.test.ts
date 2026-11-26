@@ -116,6 +116,22 @@ describe('plugin UI sources', () => {
     expect(PluginUi.granted([], 'threads.list')).toBe(false)
   })
 
+  it('grants a frame what its plugin serves plus the cross-plugin operations it declares it calls', () => {
+    const table = PluginUi.grantTable([
+      { id: 'compositions', exposes: ['compositions.get'], calls: ['operations.explain', 'operations.list'] },
+      { id: 'backlog', exposes: ['backlog.*'], calls: [] },
+    ])
+    expect(table['compositions']).toEqual(['compositions.get', 'operations.explain', 'operations.list'])
+    expect(table['backlog']).toEqual(['backlog.*'])
+    // A plugin declaring nothing extra gets nothing extra: the panel it ships cannot read another plugin's registry.
+    expect(PluginUi.granted(table['backlog'] ?? [], 'operations.list')).toBe(false)
+  })
+
+  it('names an operation once when a plugin both serves and declares it', () => {
+    const table = PluginUi.grantTable([{ id: 'graph', exposes: ['graph.list'], calls: ['graph.list', 'threads.list'] }])
+    expect(table['graph']).toEqual(['graph.list', 'threads.list'])
+  })
+
   it('refuses a module without the plugin UI factory', async () => {
     const api = PluginUi.pluginUiApi(() => Effect.die('unused'))
     await expect(PluginUi.importModuleBody({ source: 'export const body = 1', api, name: 'graph/ui/a.js' })).rejects.toMatchObject({

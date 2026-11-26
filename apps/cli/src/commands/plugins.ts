@@ -149,6 +149,7 @@ const info = (options: { readonly id: string }) =>
           if (detail.lock !== null)
             yield* out.line(`integrity ${detail.lock.integrity}${detail.lock.resolved.commit === undefined ? '' : ` @ ${detail.lock.resolved.commit}`}`)
           if (detail.exposes.length > 0) yield* out.line(`exposes   ${detail.exposes.join(', ')}`)
+          if (detail.calls.length > 0) yield* out.line(`calls     ${detail.calls.join(', ')}`)
           if (detail.permissions.length > 0) yield* out.line(`uses      ${detail.permissions.join(', ')}`)
           if (detail.requires.length > 0) yield* out.line(`requires  ${detail.requires.join(', ')}`)
           for (const requirement of detail.missing) yield* out.line(`missing   ${describeRequirement(requirement)}`)

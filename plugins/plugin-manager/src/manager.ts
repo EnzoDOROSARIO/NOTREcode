@@ -409,6 +409,11 @@ export const makeManager = (options: ManagerOptions) =>
         const status = statusOf(collected, known)
         const served = known.members.flatMap(member => byPlugin.get(member) ?? [])
         const exposes = served.length > 0 ? served : (known.manifest.capabilities?.operations ?? [])
+        const calls = Grants.callsOf({
+          tier: Grants.tierOf({ kind: known.kind, granted: known.lock?.grant }),
+          declared: known.manifest.capabilities?.access?.operations ?? [],
+          granted: known.lock?.grant ?? [],
+        })
         const versions = collected.generation.plugins.filter(plugin => known.members.includes(plugin.id)).map(plugin => plugin.version)
         const placement = known.lock?.placement ?? known.manifest.placement ?? 'local'
         const loadingDiagnostics =
@@ -436,6 +441,7 @@ export const makeManager = (options: ManagerOptions) =>
           version: known.lock?.version ?? known.manifest.version ?? versions[0] ?? null,
           source: known.source,
           exposes,
+          calls,
           permissions: known.manifest.capabilities?.permissions ?? [],
           missing,
           placement,
@@ -1089,15 +1095,14 @@ export const makeManager = (options: ManagerOptions) =>
                   : 'a plugin file in a trusted source: runs in-process like code you wrote; install it as a plugin to isolate it',
             }
           const granted = Grants.merge(known.lock?.grant)
-          const trusted = Grants.isTrusted(granted)
           return {
             id: known.id,
             kind: known.kind,
-            tier: trusted ? 'in-process' : 'isolated',
+            tier: Grants.tierOf({ kind: known.kind, granted }),
             requested,
             granted,
             missing: Grants.missingOf(requested, granted),
-            note: trusted
+            note: Grants.isTrusted(granted)
               ? `granted trusted: runs in-process with full access; to isolate it, reinstall it without --grant trusted`
               : `runs in its own process with only what is granted; to run it in-process: mao plugins enable ${known.id} --grant trusted`,
           }

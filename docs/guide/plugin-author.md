@@ -149,7 +149,8 @@ export default definePlugin({
 
 4. **An isolated plugin** cannot run code in the page: it ships a `Frame` (`{ _tag: 'Frame', path: 'ui/settings.html' }`),
    a sandboxed iframe that reaches the kernel only through `postMessage` (`mao.invoke` → `mao.result`; it gets its input
-   as `mao.init`, and may ask for it again with `mao.ready`), for the operations its plugin exposes.
+   as `mao.init`, and may ask for it again with `mao.ready`), for the operations its plugin serves plus the cross-plugin
+   reads its manifest declares it calls (`capabilities.access.operations`).
 5. **A frame gets the app's tokens.** It cannot read the page's stylesheet, so `mao.init` also carries
    `theme: { scheme: 'light' | 'dark', tokens: { '--mao-color-fg': '#171717', … } }`: every `--mao-*` variable of the
    styling contract ([apps/web README](../../apps/web/README.md#styling-a-plugin-view)) as it resolves in the page right

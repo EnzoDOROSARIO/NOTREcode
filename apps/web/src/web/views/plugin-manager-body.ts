@@ -942,6 +942,7 @@ const sheetView = (model: Model, h: HtmlBuilder<Message>): ReadonlyArray<Html> =
     ['Source', detail.source],
     ...(detail.lock === null ? [] : [['Integrity', detail.lock.integrity.slice(0, 23)] as const]),
     ...(detail.exposes.length === 0 ? [] : [['Exposes', detail.exposes.join(', ')] as const]),
+    ...(detail.calls.length === 0 ? [] : [['Calls', detail.calls.join(', ')] as const]),
     ...(detail.permissions.length === 0 ? [] : [['Uses', detail.permissions.join(', ')] as const]),
     ...(detail.requires.length === 0 ? [] : [['Requires', detail.requires.join(', ')] as const]),
   ]
@@ -961,7 +962,10 @@ const sheetView = (model: Model, h: HtmlBuilder<Message>): ReadonlyArray<Html> =
         ...(detail.description === '' ? [] : [h.p([h.Class(settingsNote)], [detail.description])]),
         h.dl(
           [h.Class(styles.facts)],
-          facts.flatMap(([term, value]) => [h.dt([], [term]), h.dd([h.Class(term === 'Exposes' || term === 'Integrity' ? styles.mono : '')], [value])]),
+          facts.flatMap(([term, value]) => [
+            h.dt([], [term]),
+            h.dd([h.Class(term === 'Exposes' || term === 'Calls' || term === 'Integrity' ? styles.mono : '')], [value]),
+          ]),
         ),
         ...detail.missing.map(requirement => h.p([h.Class(styles.warning), h.Role('alert')], [`Needs ${requirement.id}: ${requirement.fix}`])),
         ...detail.diagnostics.map(line => h.p([h.Class(styles.warning)], [line])),
