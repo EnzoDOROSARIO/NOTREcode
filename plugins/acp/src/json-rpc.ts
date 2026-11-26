@@ -81,6 +81,9 @@ const isFailure = (value: Envelope) => value.error !== undefined
  */
 export const makePeer = Effect.fn('acp peer')(function* (options: AcpPeerOptions) {
   const pending = new Map<RequestId, Deferred.Deferred<Envelope, AcpRpcError>>()
+  // Methods come from the client: a Map never resolves `__proto__` or `toString` to an inherited member.
+  const requests = new Map(Object.entries(options.requests))
+  const notifications = new Map(Object.entries(options.notifications))
   // Bounded: a client that stops reading its own stdout must make backpressure reach the handlers, not grow memory.
   const outbox = yield* Queue.bounded<string>(256)
   const done = yield* Deferred.make<void>()
@@ -101,7 +104,7 @@ export const makePeer = Effect.fn('acp peer')(function* (options: AcpPeerOptions
 
   const answer = (id: RequestId, method: string, params: Envelope['params']) =>
     Effect.gen(function* () {
-      const handler = options.requests[method]
+      const handler = requests.get(method)
       if (handler === undefined) {
         yield* fail(id, methodNotFoundCode, `Method not found: ${method}`)
         return
@@ -119,7 +122,7 @@ export const makePeer = Effect.fn('acp peer')(function* (options: AcpPeerOptions
 
   const announce = (method: string, params: Envelope['params']) =>
     Effect.gen(function* () {
-      const handler = options.notifications[method]
+      const handler = notifications.get(method)
       if (handler === undefined) {
         yield* Effect.logWarning(`acp: ignoring unknown notification ${method}; the agent answers requests it serves and drops the rest`)
         return

@@ -65,6 +65,28 @@ describe('acp json-rpc peer', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('returns -32601 for a method named after an Object.prototype member, never calling it', () =>
+    Effect.gen(function* () {
+      const stdio = yield* inMemoryStdio
+      yield* makePeer({
+        input: Stream.fromQueue(stdio.input),
+        output: Sink.forEach((line: string) => Queue.offer(stdio.output, line)),
+        requests: {},
+        notifications: {},
+      })
+      for (const [id, method] of [
+        [1, '__proto__'],
+        [2, 'toString'],
+        [3, 'constructor'],
+      ] as const) {
+        yield* stdio.write({ jsonrpc: '2.0', id, method })
+        const frame = yield* stdio.next
+        assert.strictEqual(frame.id, id)
+        assert.strictEqual(frame.error?.code, -32601, `${method} is not a method this peer serves`)
+      }
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('returns -32600 with id null for a garbage line', () =>
     Effect.gen(function* () {
       const stdio = yield* inMemoryStdio
