@@ -56,12 +56,15 @@ const requireRelay = (runtime: Parameters<typeof relaySettings>[0]) =>
     return { url, appUrl }
   })
 
-/** Reads one line from the terminal; a closed stdin counts as the default answer. */
+/**
+ * Reads one line from the terminal. `None` is a closed terminal (Ctrl-D, a stdin that went away), which is not an empty
+ * answer: a caller that read it as `''` would admit on EOF or spin forever, so every caller must stop on it.
+ */
 const readLine = Effect.gen(function* () {
   const terminal = yield* Terminal.Terminal
   return yield* terminal.readLine.pipe(
-    Effect.map(line => line.trim().toLowerCase()),
-    Effect.catchTag('QuitError', () => Effect.succeed('')),
+    Effect.map(line => Option.some(line.trim().toLowerCase())),
+    Effect.catchTag('QuitError', () => Effect.succeed(Option.none())),
   )
 })
 
@@ -84,8 +87,11 @@ const consent = (options: GetHelpOptions, auditPath: string) =>
     // A piped `mao get-help` must never read EOF as "yes": it says which flag starts the session unattended.
     if (!(yield* stdio.stdinIsTerminal)) return 'unattended' as const
     yield* out.status('Allow a helper to join this session? [Y/n]')
-    const answer = yield* readLine
-    return answer === '' || answer === 'y' || answer === 'yes' ? ('allowed' as const) : ('refused' as const)
+    // The prompt's default answers a closed terminal too; nothing is admitted before the match code is compared below.
+    return Option.match(yield* readLine, {
+      onNone: () => 'allowed' as const,
+      onSome: answer => (answer === '' || answer === 'y' || answer === 'yes' ? ('allowed' as const) : ('refused' as const)),
+    })
   })
 
 const promptLine = (prompt: AssistPrompt) =>
@@ -184,10 +190,15 @@ const runSession = (args: {
         yield* out.status(
           `helper ${helper.name} is joining and shows code ${helper.sas}; compare it with their screen, then answer. A different code means someone is between you: answer n.`,
         )
-        const admitted = yield* readLine.pipe(Effect.map(answer => answer === '' || answer === 'y' || answer === 'yes'))
+        const answered = yield* readLine
+        const admitted = Option.match(answered, { onNone: () => false, onSome: answer => answer === '' || answer === 'y' || answer === 'yes' })
         if (!admitted) {
           yield* kernel.invoke(devicesRevoke, { id: helper.deviceId, confirm: true }).pipe(Effect.ignore({ log: 'Debug' }))
-          yield* out.status('refused: the helper’s device is revoked and nothing ran')
+          yield* out.status(
+            Option.isNone(answered)
+              ? 'the terminal closed before you compared the code: the helper’s device is revoked and nothing ran'
+              : 'refused: the helper’s device is revoked and nothing ran',
+          )
           return
         }
         yield* kernel.invoke(devicesConfirm, { id: helper.deviceId, code: helper.sas }).pipe(Effect.mapError(cliErrors.renderError))
@@ -213,7 +224,14 @@ const runSession = (args: {
         )
 
         while (true) {
-          const line = yield* readLine
+          const read = yield* readLine
+          // A closed terminal ends the session exactly like `q`: nobody is left to answer, and the helper’s access must
+          // not outlive the person who granted it. Reading EOF as an empty line here would spin this loop forever.
+          if (Option.isNone(read)) {
+            yield* out.status('the terminal closed: the session stops and the helper’s device is revoked')
+            return
+          }
+          const line = read.value
           if (line === 'q' || line === 'quit' || line === 'stop') return
           const waiting = yield* Ref.getAndSet(pendingPrompt, undefined)
           if (waiting !== undefined) {
