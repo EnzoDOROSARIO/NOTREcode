@@ -1,0 +1,33 @@
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
+import { devicesRevoke, RelayFailure } from '@maocode/relay/contracts'
+import { Effect } from 'effect'
+import { refuseLinkHelper } from '../src/commands/get-help.ts'
+import { bufferedOutput } from '../src/output.ts'
+
+/** A relay whose device store cannot revoke: the refusal must say the device is still paired, never that it is revoked. */
+const stuckRelay = definePlugin({
+  id: 'fixture-stuck-relay',
+  version: '1.0.0',
+  operations: [devicesRevoke],
+  setup: Effect.succeed([
+    contribute(devicesRevoke).impl({
+      name: 'stuck',
+      run: () => Effect.fail(new RelayFailure({ message: 'the device store is locked', hint: 'Retry once the store is free.' })),
+    }),
+  ]),
+})
+
+describe('mao get-help: refusing a helper that paired through a link', () => {
+  it.effect('a revoke that fails says so with the command that revokes by hand, never "revoked"', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([stuckRelay])
+      const output = yield* bufferedOutput
+      yield* refuseLinkHelper({ kernel, deviceId: 'dev_stuck', terminalClosed: false }).pipe(Effect.provide(output.layer))
+      const screen = yield* output.stderr
+      assert.notInclude(screen, 'device is revoked')
+      assert.include(screen, 'the device store is locked')
+      assert.include(screen, 'mao devices revoke dev_stuck --yes')
+    }),
+  )
+})

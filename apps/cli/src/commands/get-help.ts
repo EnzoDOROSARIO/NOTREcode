@@ -135,6 +135,35 @@ const deviceById = (kernel: KernelShape, id: string) =>
   })
 
 /**
+ * Revokes the helper's device. `false` means it is still paired: the failure is printed with the command that revokes it
+ * by hand, and the caller must not claim otherwise. It never fails, so stopping never leaves the terminal in an error.
+ */
+const revokeHelper = (args: { readonly kernel: KernelShape; readonly deviceId: string }) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    return yield* args.kernel.invoke(devicesRevoke, { id: args.deviceId, confirm: true }).pipe(
+      Effect.as(true),
+      Effect.catch(error =>
+        Effect.as(
+          out.status(`the helper’s device could not be revoked: ${cliErrors.renderError(error).message} (run mao devices revoke ${args.deviceId} --yes)`),
+          false,
+        ),
+      ),
+    )
+  })
+
+/** Refuses a helper that paired through a link: its device exists already, so refusing it means revoking it. */
+export const refuseLinkHelper = (args: { readonly kernel: KernelShape; readonly deviceId: string; readonly terminalClosed: boolean }) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    const revoked = yield* revokeHelper(args)
+    const why = args.terminalClosed ? 'the terminal closed before you compared the code' : 'refused'
+    yield* out.status(
+      revoked ? `${why}: the helper’s device is revoked and nothing ran` : `${why}: nothing ran, but the helper’s device stays paired until you revoke it`,
+    )
+  })
+
+/**
  * The `link` method's host side, unchanged behavior: mint a one-time link, wait for the relay to report the device that
  * opened it, compare the code it shows, confirm it.
  */
@@ -178,12 +207,7 @@ const admitLink = (args: {
     const helper = joined.value
     const answer = yield* compareAndAsk(helper.name, helper.sas, args.options.scope)
     if (answer._tag === 'None' || answer.value === false) {
-      yield* args.kernel.invoke(devicesRevoke, { id: helper.deviceId, confirm: true }).pipe(Effect.ignore({ log: 'Debug' }))
-      yield* out.status(
-        answer._tag === 'None'
-          ? 'the terminal closed before you compared the code: the helper’s device is revoked and nothing ran'
-          : 'refused: the helper’s device is revoked and nothing ran',
-      )
+      yield* refuseLinkHelper({ kernel: args.kernel, deviceId: helper.deviceId, terminalClosed: answer._tag === 'None' })
       return Option.none<Device>()
     }
     yield* args.kernel.invoke(devicesConfirm, { id: helper.deviceId, code: helper.sas }).pipe(Effect.mapError(cliErrors.renderError))
@@ -273,15 +297,7 @@ const runSession = (args: {
       const cleanup = Effect.gen(function* () {
         yield* session.end('stopped')
         const id = yield* Ref.get(pairedDevice)
-        if (id !== undefined) {
-          yield* kernel.invoke(devicesRevoke, { id, confirm: true }).pipe(
-            Effect.tapError(error =>
-              out.status(`the helper’s device could not be revoked: ${cliErrors.renderError(error).message} (run mao devices revoke ${id} --yes)`),
-            ),
-            // Stopping must not leave the terminal in an error state: the hint above says how to revoke by hand.
-            Effect.ignore({ log: 'Debug' }),
-          )
-        }
+        if (id !== undefined) yield* revokeHelper({ kernel, deviceId: id })
         yield* out.status(`session ended; audit written to ${auditPath}`)
       })
 
