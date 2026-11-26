@@ -1,4 +1,4 @@
-import { SecretStoresOptions } from '@maocode/secret-stores'
+import { SecretStoresOptions } from '@maocode/secret-stores/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 
 /**

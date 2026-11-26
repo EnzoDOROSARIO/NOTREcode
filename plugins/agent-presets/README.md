@@ -100,10 +100,9 @@ the thread's current one and calls `set`; `picker: false` removes it. Proven in 
 ## Use
 
 ```ts
-import { agentPresetsBuiltin } from '@maocode/agent-presets/builtin'
-import { builtin } from '@maocode/runtime'
+import { builtinPlugins } from '@maocode/runtime'
 
-const entry = agentPresetsBuiltin(builtin) // on by default in builtinPlugins
+const entry = builtinPlugins.find(candidate => candidate.id === 'agent-presets') // on by default
 ```
 
 Config (all optional): `{ preset?: '<id>', presets?: AgentPreset[], picker?: boolean }`.

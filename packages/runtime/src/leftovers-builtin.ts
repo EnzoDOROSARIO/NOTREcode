@@ -1,5 +1,4 @@
 import { contributeUi } from '@maocode/docklayout/contracts'
-import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { definePlugin } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect, Schema } from 'effect'
@@ -57,7 +56,11 @@ export const leftoversBuiltin = (): BuiltinPlugin =>
               ...(active.builtin.includes('mcp') ? [exposures] : []),
               // A compiled `mao` has no package folder to serve `ui/` from: the operations load, the Settings page does not.
               ...(active.builtin.includes('docklayout') && packageRoot !== undefined
-                ? [yield* serveUiFolder({ plugin: 'leftovers', root: packageRoot }), contributeUi({ plugin: 'leftovers', entries: [leftoversSettingsSection] })]
+                ? [
+                    // Loaded here, never at boot: the UI reader is only reachable from a layout generation with a package root.
+                    yield* (yield* Effect.promise(() => import('@maocode/docklayout/serve-ui'))).serveUiFolder({ plugin: 'leftovers', root: packageRoot }),
+                    contributeUi({ plugin: 'leftovers', entries: [leftoversSettingsSection] }),
+                  ]
                 : []),
             ]
           }),

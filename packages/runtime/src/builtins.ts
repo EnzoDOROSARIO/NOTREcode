@@ -2,7 +2,7 @@ import { AlertRecipients, Budget } from '@maocode/budgets/contracts'
 import { definePlugin, type Plugin } from '@maocode/kernel'
 // Contracts only: the inbox plugin itself is imported lazily inside its built-in entry.
 import { NotificationCategory } from '@maocode/inbox/contracts'
-import { type DecisionRing, makeDecisionsPlugin, usagePlugin, type UsageStore } from '@maocode/observability'
+import type { DecisionRing, UsageStore } from '@maocode/observability'
 import { Effect, type FileSystem, type Path, Duration, Option, Redacted, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
@@ -58,7 +58,7 @@ import { dshCompatBuiltin } from './dsh-compat-builtin.ts'
 import { DshPortsRuntime } from './dsh-ports-builtins.ts'
 import { healthBuiltin, tracingBuiltin } from './observability-builtin.ts'
 import { selfImproveBuiltin } from './self-improve-builtin.ts'
-import { agentPresetsBuiltin } from '@maocode/agent-presets/builtin'
+import { agentPresetsBuiltin } from './agent-presets-builtin.ts'
 import { activityBuiltin } from './activity-builtin.ts'
 import { leftoversBuiltin } from './leftovers-builtin.ts'
 
@@ -439,13 +439,26 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
       ]
     },
   }),
-  builtin({ id: 'usage', description: 'usage.record and usage.report over SQLite.', enabledByDefault: true, config: NoConfig, plugins: () => [usagePlugin] }),
+  builtin({
+    id: 'usage',
+    description: 'usage.record and usage.report over SQLite.',
+    enabledByDefault: true,
+    config: NoConfig,
+    // Imported lazily: a boot never evaluates the observability store's module.
+    load: async () => {
+      const { usagePlugin } = await import('@maocode/observability')
+      return [usagePlugin]
+    },
+  }),
   builtin({
     id: 'decisions',
     description: 'decisions.recent: the last guard refusals, and sampled admissions when `allowed` is set.',
     enabledByDefault: true,
     config: DecisionsConfig,
-    plugins: config => [makeDecisionsPlugin(config.allowed === undefined ? {} : { allowed: { sampleRate: config.allowed.sampleRate ?? 1 } })],
+    load: async config => {
+      const { makeDecisionsPlugin } = await import('@maocode/observability')
+      return [makeDecisionsPlugin(config.allowed === undefined ? {} : { allowed: { sampleRate: config.allowed.sampleRate ?? 1 } })]
+    },
   }),
   // `plugin-manager` boots runtimes itself, so hosts append `@maocode/plugin-manager/builtin` (like `@maocode/config`).
   // One span per operation call costs about 5x a direct call (observability bench); off until someone wants traces.
@@ -579,7 +592,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   // After runs and threads: its collectors wrap runs.reject, runs.retry and messages.send when those load.
   selfImproveBuiltin(),
   // Agent presets: the agent loop asks agentPresets.resolve at turn start; a thread without a preset runs unchanged.
-  agentPresetsBuiltin(builtin),
+  agentPresetsBuiltin(),
   // After every owner: leftovers.list fans out over the kinds processes, workspace-jj, runs and artifacts contribute.
   leftoversBuiltin(),
   // After every owner: activity.list fans out over the kinds runs, observability, triggers, server-clients and the

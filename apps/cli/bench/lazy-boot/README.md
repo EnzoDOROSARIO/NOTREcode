@@ -99,6 +99,43 @@ V8 instructions (−1.7 %).
 The behaviour is stronger than the timing: after one `tasks list` on a fresh home, `sqlite_master` holds the 8 federation
 tables and 3 federation migrations before the chunk, and none after it (the unit tests read the same tables).
 
+## 2026-11-26 20:47–20:57, load 18.5–33.3 (D chunk: the runtime's built-in entries import only settings)
+
+"before" is `35a6e644` (the commit before D), "after" the D chunk. `threads list` from source, and from a bundle built
+the same way on both sides (`node apps/cli/build.ts --no-binaries --no-web --out-dir <side>/dist`; `--no-web` keeps the
+build off the device's web step and is identical on both sides). Fresh home and empty project per side, `-h` then one
+`threads list` before measuring.
+
+| Measure                                                  | before        | after         |
+| -------------------------------------------------------- | ------------- | ------------- |
+| Loaded modules, source (3 runs, identical)               | 887           | 889 (+2)      |
+| Retired instructions, source (median of 8, three rounds) | 6.78–7.02 G   | 6.81–7.09 G   |
+| CPU time, source (same rounds)                           | 0.91–1.12 s   | 1.02–1.37 s   |
+| Loaded modules, bundle (3 runs, identical)               | 106           | 107 (+1)      |
+| Retired instructions, bundle (median of 8, two rounds)   | 2.844–2.845 G | 2.813–2.846 G |
+| Static closure of `packages/runtime/src/builtins.ts`     | 433 modules   | 406           |
+| … of which under `plugins/*/src`                         | 74            | 53            |
+| … and not a settings or contracts file                   | 31            | 11            |
+
+The command is flat, and the reason is exact: every entry D moved to `load:` is on by default (`usage`, `decisions`,
+`health`, `agent-presets`, `secret-stores`, and the activity/leftovers docklayout UI reader), so those modules load at
+boot either way, and `profiles.ts` imports the `@maocode/observability` barrel for its store layers. What D shrinks is
+the **static** closure: what a boot that leaves an entry off pays for. `packages/runtime/test/builtin-imports.test.ts`
+pins it (no static value import of a bare package or an implementation subpath), and chunk F's narrowed boot is where it
+shows up.
+
+The closure numbers come from a load hook over the module alone:
+
+    // /tmp/lb-d/closure-list.mjs
+    import { registerHooks } from 'node:module'
+    const loaded = new Set()
+    registerHooks({ load(url, context, nextLoad) { if (url.startsWith('file:')) loaded.add(new URL(url).pathname); return nextLoad(url, context) } })
+    await import(`file://${process.argv[2]}/packages/runtime/src/builtins.ts`)
+    process.stdout.write([...loaded].sort().join('\n') + '\n')
+
+    node closure-list.mjs "$PWD" | wc -l                                    # file modules
+    node closure-list.mjs "$PWD" | grep -c '/plugins/[^/]*/src/'            # plugin modules
+
 ## Reproduce
 
 1. Two jj workspaces on the same base: `main@origin` for "before", the chunk for "after"; `pnpm install --offline

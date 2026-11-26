@@ -6,8 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./builtin": "./src/builtin.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./settings": "./src/plugin-options.ts"
   },
   "dependencies": {
     "@maocode/agent-loop": "workspace:*",

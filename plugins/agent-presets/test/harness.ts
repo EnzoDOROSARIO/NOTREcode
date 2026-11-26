@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@maocode/agent-loop'
-import { type AgentPreset, type AgentPresetsOptions, agentPresetsBuiltin, agentPresetsPlugin, type PresetLocations } from '@maocode/agent-presets'
+import { type AgentPreset, AgentPresetsOptions, agentPresetsPlugin, type PresetLocations } from '@maocode/agent-presets'
 import { withConfigBuiltin } from '@maocode/config/builtin'
 import { instructionsPlugin } from '@maocode/instructions'
 import { contribute, defineOperation, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
@@ -61,13 +61,21 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   const locations = options.locations
   const configured = options.presets === false ? undefined : (options.presets ?? {})
   // The real entry's shape (id, config Schema, thread setting), with the test's presets and file locations passed in.
-  const { load: _load, ...entry } = agentPresetsBuiltin(spec => spec)
+  const entry = builtinPlugins.find(candidate => candidate.id === 'agent-presets')
+  if (entry === undefined) throw new Error('the runtime ships the agent-presets built-in: this harness reads its entry')
+  const { manifest, threadSettings } = entry
+  if (manifest === undefined || threadSettings === undefined) throw new Error('the agent-presets entry declares its manifest and thread setting')
   const presets =
     configured === undefined
       ? []
       : [
           builtin({
-            ...entry,
+            id: entry.id,
+            description: entry.description,
+            enabledByDefault: entry.enabledByDefault,
+            config: AgentPresetsOptions,
+            threadSettings,
+            manifest,
             plugins: config => [agentPresetsPlugin({ ...configured, ...config }, locations === undefined ? {} : { locations: Effect.succeed(locations) })],
           }),
         ]

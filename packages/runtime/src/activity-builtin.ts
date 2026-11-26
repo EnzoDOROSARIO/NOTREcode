@@ -1,5 +1,4 @@
 import { contributeUi } from '@maocode/docklayout/contracts'
-import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect, Schema } from 'effect'
@@ -109,7 +108,11 @@ export const activityBuiltin = (): BuiltinPlugin =>
               ...(active.builtin.includes('mcp') ? [tools] : []),
               // A compiled `mao` has no package folder to serve `ui/` from: the operations load, the Activity panel does not.
               ...(active.builtin.includes('docklayout') && packageRoot !== undefined
-                ? [yield* serveUiFolder({ plugin: 'activity', root: packageRoot }), contributeUi({ plugin: 'activity', entries: [exposures.activityPanel] })]
+                ? [
+                    // Loaded here, never at boot: the UI reader is only reachable from a layout generation with a package root.
+                    yield* (yield* Effect.promise(() => import('@maocode/docklayout/serve-ui'))).serveUiFolder({ plugin: 'activity', root: packageRoot }),
+                    contributeUi({ plugin: 'activity', entries: [exposures.activityPanel] }),
+                  ]
                 : []),
             ]
           }),

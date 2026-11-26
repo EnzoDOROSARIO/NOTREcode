@@ -1,5 +1,4 @@
 import { definePlugin } from '@maocode/kernel'
-import { healthPlugin } from '@maocode/observability'
 import { Effect, Redacted, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig, SecretRef } from './config.ts'
@@ -139,7 +138,9 @@ export const healthBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: HealthConfig,
     manifest: { capabilities: { operations: ['health.*'] } },
-    plugins: config => {
+    // Imported lazily: a boot never evaluates the health plugin's module.
+    load: async config => {
+      const { healthPlugin } = await import('@maocode/observability')
       const declared = healthPlugin()
       return [
         definePlugin({
