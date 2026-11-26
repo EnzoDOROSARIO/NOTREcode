@@ -2,6 +2,7 @@ import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, Kernel } from '@maocode/kernel'
 import type { ModelRequest } from '@maocode/models/contracts'
+import { scriptedModels } from '@maocode/models'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, Option, type Scope, Schema } from 'effect'
 import { Conversation } from '../src/history.ts'
@@ -184,6 +185,40 @@ describe('context compaction', () => {
     }),
   )
 
+  live('the same prompt compacts on a model the catalog does not name, at the 200 000 default', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const long = `LONG-TURN ${'a'.repeat(120_000)}`
+      const summarised: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: [] }], compaction: { keepRecentTurns: 1, threshold: 0.05 } },
+          turns: [
+            { text: ['answer one'] },
+            request => {
+              summarised.push(request)
+              return { text: ['SUMMARY-WINDOW'] }
+            },
+            { text: ['answer two'] },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'narrow window' })
+          yield* say(thread.id, long)
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
+          yield* say(thread.id, 'next')
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
+          assert.strictEqual(summarised.length, 1, 'the 200 000 default puts this prompt over the threshold')
+          const context = yield* kernel.invoke(agentContext, { threadId: thread.id })
+          assert.strictEqual(context.window.size, 200_000)
+        }),
+      )
+    }),
+  )
+
   live('keeps a five-kilobyte old tool result: the default pruning floor is 8 KB, so it is summarized, never pruned', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
@@ -227,6 +262,36 @@ describe('context compaction', () => {
           assert.deepStrictEqual(answered[0]?.messages, [
             { role: 'user', content: 'Summary of the earlier conversation (older messages were compacted):\n\nSUMMARY-KEEP\n\nnext' },
           ])
+        }),
+      )
+    }),
+  )
+
+  live('compaction sizes the prompt by the catalog context window, not by the 200 000 default', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      // 120 000 characters is about 30 000 tokens: over 200 000 × 0.05 = 10 000, under 1 000 000 × 0.05 = 50 000.
+      const long = `LONG-TURN ${'a'.repeat(120_000)}`
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model: 'opencode-go/deepseek-v4.1-flash', tools: [] }], compaction: { keepRecentTurns: 1, threshold: 0.05 } },
+          // The snapshot knows opencode-go/deepseek-v4.1-flash as a 1 000 000-token model; no `contextWindows` setting.
+          plugins: [scriptedModels({ provider: 'opencode-go', models: ['deepseek-v4.1-flash'], turns: [{ text: ['answer one'] }, { text: ['answer two'] }] })],
+          turns: [],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'wide window' })
+          yield* say(thread.id, long)
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
+          yield* say(thread.id, 'next')
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
+
+          const context = yield* kernel.invoke(agentContext, { threadId: thread.id })
+          assert.strictEqual(context.window.size, 1_000_000, 'the window comes from the model catalog')
+          assert.isFalse(context.compaction.wouldRun, '30 000 tokens fit a 1 000 000-token window')
         }),
       )
     }),

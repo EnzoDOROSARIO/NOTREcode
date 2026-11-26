@@ -113,7 +113,7 @@ export interface ResolvedCompaction {
   readonly pruneTailChars: number
   readonly keepLoadedSkills: boolean
   readonly model: string | undefined
-  readonly windowOf: (model: string) => number
+  readonly windowOf: (model: string, catalogWindow: number | null) => number
 }
 
 export const participantIdOf = (agentId: string) => `agent:${agentId}`
@@ -130,7 +130,8 @@ const compactionOf = (compactionSettings: CompactionSettings = {}): ResolvedComp
     pruneTailChars: compactionSettings.pruneTailChars ?? 1_024,
     keepLoadedSkills: compactionSettings.keepLoadedSkills ?? true,
     model: compactionSettings.model,
-    windowOf: model => compactionSettings.contextWindows?.[model] ?? contextWindow,
+    // Precedence: what `agent-loop.compaction.contextWindows` says, then the model catalog, then the hand default.
+    windowOf: (model, catalogWindow) => compactionSettings.contextWindows?.[model] ?? catalogWindow ?? contextWindow,
   }
 }
 

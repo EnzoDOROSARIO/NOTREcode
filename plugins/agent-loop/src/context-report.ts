@@ -1,4 +1,5 @@
 import { Kernel } from '@maocode/kernel'
+import { modelsLimits } from '@maocode/models'
 import { usageReport } from '@maocode/observability/contracts'
 import type { Message } from '@maocode/threads/contracts'
 import { Effect } from 'effect'
@@ -49,7 +50,9 @@ export const contextReport = (input: {
 }) =>
   Effect.gen(function* () {
     const { prompt, compaction } = input
-    const window = compaction.windowOf(prompt.model)
+    const kernel = yield* Kernel
+    const limits = yield* kernel.invoke(modelsLimits, { model: prompt.model })
+    const window = compaction.windowOf(prompt.model, limits?.contextWindow ?? null)
     const compactAt = Math.floor(window * compaction.threshold)
     const attachments = attachmentTokens(input.messages, prompt)
     const historyTokens = tokensOf(JSON.stringify(prompt.messages))

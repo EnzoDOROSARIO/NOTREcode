@@ -1,4 +1,5 @@
-import { CurrentInvocation, type Invocation } from '@maocode/kernel'
+import { CurrentInvocation, invoke, type Invocation } from '@maocode/kernel'
+import { modelsLimits } from '@maocode/models'
 import type { ModelMessage } from '@maocode/models/contracts'
 import { Effect } from 'effect'
 import { assemblePrompt, threadMessages } from './context.ts'
@@ -70,7 +71,9 @@ export const compactThread = (input: CompactInput) =>
       dropTools: input.dropTools,
       frozen: input.frozen,
     })
-    const limit = Math.floor(input.settings.windowOf(input.model) * input.settings.threshold)
+    const limit = Math.floor(
+      input.settings.windowOf(input.model, (yield* invoke(modelsLimits, { model: input.model }))?.contextWindow ?? null) * input.settings.threshold,
+    )
     const tokensBefore = prompt.estimatedTokens
     const unchanged: CompactResult = { compacted: false, pruned: [], summarizedThrough: null, tokensBefore, tokensAfter: tokensBefore, markerSeq: null }
     if (!input.force && tokensBefore <= limit) return unchanged

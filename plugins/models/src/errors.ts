@@ -1,5 +1,6 @@
-import { Redacted } from 'effect'
+import { Duration, Redacted, Result } from 'effect'
 import { AiError } from 'effect/ai'
+import { Headers } from 'effect/http'
 import { ModelError, type ModelErrorReason } from './contracts.ts'
 
 interface Target {
@@ -7,6 +8,8 @@ interface Target {
   readonly provider: string
   /** Resolved credentials of this call: any occurrence in a provider message is replaced before it leaves the plugin. */
   readonly secrets: ReadonlyArray<Redacted.Redacted<string>>
+  /** The wall clock at the failure, so an absolute `retry-after` date becomes a delay. */
+  readonly now: number
 }
 
 const scrub = (text: string, secrets: ReadonlyArray<Redacted.Redacted<string>>): string =>
@@ -16,6 +19,31 @@ const scrub = (text: string, secrets: ReadonlyArray<Redacted.Redacted<string>>):
   }, text)
 
 const statusOf = (reason: AiError.AiErrorReason): number | undefined => ('http' in reason ? reason.http?.response?.status : undefined)
+
+/** The header value a provider's `HttpContext` carries, whether it was decoded as text or redacted. */
+const headerOf = (reason: AiError.AiErrorReason, name: string): string | undefined => {
+  const headers = 'http' in reason ? reason.http?.response?.headers : undefined
+  const raw = headers?.[name]
+  return raw === undefined ? undefined : typeof raw === 'string' ? raw : Redacted.value(raw)
+}
+
+const millisOf = (duration: Duration.Duration): number => Math.max(0, Math.round(Duration.toMillis(duration)))
+
+/**
+ * What the provider asked to wait. A `RateLimitError` already carries the parsed delay; a 503/529 keeps the raw header
+ * on its HTTP context, so it is parsed here against the failure instant.
+ */
+const retryAfterOf = (reason: AiError.AiErrorReason, target: Target): number | undefined => {
+  if (reason._tag === 'RateLimitError') return reason.retryAfter === undefined ? undefined : millisOf(reason.retryAfter)
+  if (reason._tag !== 'InternalProviderError') return undefined
+  const status = statusOf(reason)
+  if (status !== 503 && status !== 529) return undefined
+  const raw = headerOf(reason, 'retry-after')
+  if (raw === undefined) return undefined
+  const parsed = Headers.parseRetryAfter(raw)
+  // An unparseable Retry-After is treated as absent, as the provider SDKs do.
+  return Result.isSuccess(parsed) ? millisOf(Headers.retryAfterDelay(parsed.success, target.now)) : undefined
+}
 
 interface Classified {
   readonly kind: ModelErrorReason
@@ -76,6 +104,7 @@ const classify = (reason: AiError.AiErrorReason, target: Target): Classified => 
 export const fromAiError = (error: AiError.AiError, target: Target): ModelError => {
   const classified = classify(error.reason, target)
   const status = statusOf(error.reason)
+  const retryAfterMillis = retryAfterOf(error.reason, target)
   const fields = {
     model: target.model,
     provider: target.provider,
@@ -83,5 +112,6 @@ export const fromAiError = (error: AiError.AiError, target: Target): ModelError 
     message: scrub(classified.message, target.secrets),
     hint: scrub(classified.hint, target.secrets),
   }
-  return status === undefined ? new ModelError(fields) : new ModelError({ ...fields, status })
+  const withStatus = status === undefined ? fields : { ...fields, status }
+  return new ModelError(retryAfterMillis === undefined ? withStatus : { ...withStatus, retryAfterMillis })
 }

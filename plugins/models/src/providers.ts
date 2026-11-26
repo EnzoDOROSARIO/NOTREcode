@@ -2,6 +2,7 @@ import { definePlugin, type Plugin } from '@maocode/kernel'
 import { Effect, Layer } from 'effect'
 import type { HttpClient } from 'effect/http/HttpClient'
 import { anthropicProvider } from './anthropic.ts'
+import { ModelCatalog } from './catalog.ts'
 import { ModelsConfig, type ModelsSettings } from './config.ts'
 import { deepseekProvider } from './deepseek.ts'
 import { modelsPlugin } from './models-plugin.ts'
@@ -10,8 +11,8 @@ import { openAiCompatibleProvider } from './openai-compatible.ts'
 import { openAiProvider } from './openai.ts'
 import { openRouterProvider } from './openrouter.ts'
 
-/** Providers with a plugin of their own; any other account provider gets a chat-completions client from its `baseUrl`. */
-export const knownProviderIds: ReadonlySet<string> = new Set(['anthropic', 'openai', 'deepseek', 'openrouter', 'opencode-go'])
+/** The providers this package ships: the catalog and the provider wiring agree on this set. */
+export const knownProviderIds = ModelCatalog.knownProviderIds
 
 /** Provides a plugin's setup with services the runtime does not own; they live and die with the plugin's generation. */
 const withSetupServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.Layer<A>): Plugin<Rest> =>
@@ -43,9 +44,10 @@ export const modelProviderPlugins = (settings: ModelsSettings, fetchClient: Laye
 
 /**
  * The models plugin and every provider, wired to one settings value: `models.accounts` picks who pays, the known
- * providers keep their catalogs, and a provider this package does not know uses its account's `baseUrl`.
+ * providers keep their catalogs, and a provider this package does not know uses its account's `baseUrl`. The models
+ * plugin gets the fetch client too: `models.catalog.refresh` reads models.dev with it.
  */
 export const modelsPlugins = (settings: ModelsSettings, fetchClient: Layer.Layer<HttpClient>): ReadonlyArray<Plugin<never>> => [
-  withSetupServices(modelsPlugin(), Layer.succeed(ModelsConfig, settings)),
+  withSetupServices(modelsPlugin(), Layer.merge(fetchClient, Layer.succeed(ModelsConfig, settings))),
   ...modelProviderPlugins(settings, fetchClient),
 ]

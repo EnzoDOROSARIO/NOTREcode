@@ -159,6 +159,8 @@ export class ModelError extends Schema.TaggedError<ModelError>()('ModelError', {
   /** What to change or do next. */
   hint: Schema.String,
   status: Schema.optionalKey(Schema.Int),
+  /** What the provider asked to wait before the next attempt, when it said (a `retry-after` header or a rate-limit reason). */
+  retryAfterMillis: Schema.optionalKey(Count),
 }) {
   get retryable(): boolean {
     return retryableReasons.has(this.reason)
@@ -174,6 +176,14 @@ export const Price = Schema.Struct({
 })
 export type Price = typeof Price.Type
 
+/** What one call may take and give back; the model catalog knows it, a hand-written provider catalog usually does not. */
+export const ModelLimits = Schema.Struct({
+  contextWindow: PositiveCount,
+  /** `null` when the catalog lists no output limit for the model. */
+  maxOutputTokens: Schema.NullOr(PositiveCount),
+})
+export type ModelLimits = typeof ModelLimits.Type
+
 export const ModelInfo = Schema.Struct({
   id: Schema.String,
   provider: Schema.String,
@@ -183,6 +193,10 @@ export const ModelInfo = Schema.Struct({
   price: Schema.NullOr(Price),
   /** True when the model reads image attachments; others get a text description of each image instead. */
   vision: Schema.optionalKey(Schema.Boolean),
+  /** The model's context window, when the model catalog knows it (`models.limits`). */
+  contextWindow: Schema.optionalKey(PositiveCount),
+  /** The model's maximum output, when the model catalog lists one. */
+  maxOutputTokens: Schema.optionalKey(PositiveCount),
 })
 export type ModelInfo = typeof ModelInfo.Type
 
@@ -249,4 +263,42 @@ export const modelsInvoke = defineOperation({
   output: ModelPart,
   error: ModelError,
   matchKey: input => providerOf(input.model),
+})
+
+export const modelsLimits = defineOperation({
+  id: 'models.limits',
+  kind: 'query',
+  description:
+    'Context window and maximum output of a model from the model catalog (models.dev snapshot, or the last models.catalog.refresh). Null when the catalog does not know it.',
+  input: Schema.Struct({ model: Schema.String }),
+  output: Schema.NullOr(ModelLimits),
+})
+
+/** Fails the refresh, never a call: a catalog nothing could read leaves the previous one in place. */
+export class CatalogRefreshFailed extends Schema.TaggedError<CatalogRefreshFailed>()('CatalogRefreshFailed', {
+  message: Schema.String,
+  /** What to change or do next. */
+  hint: Schema.String,
+}) {}
+
+export const CatalogRefresh = Schema.Struct({
+  /** Models the fetched document listed for the known providers. */
+  models: Count,
+  /** Model entries the document carried that this catalog cannot read. */
+  skipped: Count,
+  /** When the document was read (epoch milliseconds). */
+  fetchedAt: Schema.Int,
+  /** Where the rows went: the SQLite database, or memory only without one. */
+  source: Schema.String,
+})
+export type CatalogRefresh = typeof CatalogRefresh.Type
+
+export const modelsCatalogRefresh = defineOperation({
+  id: 'models.catalog.refresh',
+  kind: 'mutation',
+  description:
+    'Read the model catalog (models.dev JSON) and remember every context window, maximum output and price it lists, over the bundled snapshot. Fetches over the network; runs only when the user asked.',
+  input: Schema.Struct({}),
+  output: CatalogRefresh,
+  error: CatalogRefreshFailed,
 })

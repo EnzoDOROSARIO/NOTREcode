@@ -1,8 +1,11 @@
 import { contribute, definePlugin, invoke, type InvokeError, Kernel } from '@maocode/kernel'
 import { usageRecord } from '@maocode/observability'
 import { reportHealth } from '@maocode/observability/health'
-import { Context, Effect, ExecutionPlan, Stream } from 'effect'
-import { currentSettings } from './config.ts'
+import { Context, Duration, Effect, ExecutionPlan, Stream } from 'effect'
+import { HttpClient } from 'effect/http'
+import { SqlClient } from 'effect/sql'
+import { ModelCatalog } from './catalog.ts'
+import { currentSettings, retrySettings } from './config.ts'
 import {
   fallbackProviders,
   ModelError,
@@ -11,7 +14,9 @@ import {
   type ModelRecommendation,
   type ModelRequest,
   modelsAccount,
+  modelsCatalogRefresh,
   modelsInvoke,
+  modelsLimits,
   modelsList,
   modelsRecommend,
   providerOf,
@@ -81,18 +86,24 @@ const recommend = (models: ReadonlyArray<ModelInfo>): ModelRecommendation => {
  *
  * Contributions: `usage` records each Finish through `usage.record` (on by default, `usage: false` turns it off);
  * `fallback` runs the configured chains, contributed only when `models.fallbacks` has one; `reasoning-default` fills the
- * reasoning effort a request leaves out from `models.reasoningEfforts`, only when that setting lists one.
+ * reasoning effort a request leaves out from `models.reasoningEfforts`, only when that setting lists one; `retry`
+ * waits out a rate limit (on by default, `models.retry.retries: 0` turns it off); `catalog-limits` adds the context
+ * window, maximum output and (when no provider or `models.prices` knows it) the price from the model catalog.
  */
 export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
   definePlugin({
     id: 'models',
     version: '1.0.0',
-    operations: [modelsList, modelsInvoke, modelsAccount, modelsRecommend],
+    operations: [modelsList, modelsInvoke, modelsAccount, modelsRecommend, modelsLimits, modelsCatalogRefresh],
     setup: Effect.gen(function* () {
       const settings = yield* currentSettings
       const chains = new Map((settings.fallbacks ?? []).map(chain => [chain[0], chain]))
       const attempts = settings.attemptsPerModel ?? 1
       const efforts = settings.reasoningEfforts ?? {}
+      const retry = retrySettings(settings)
+      const sql = yield* Effect.serviceOption(SqlClient.SqlClient)
+      const http = yield* Effect.serviceOption(HttpClient.HttpClient)
+      const catalog = yield* ModelCatalog.make({ url: settings.catalog?.url ?? ModelCatalog.defaultUrl, sql, http })
 
       const fallback = contribute(modelsInvoke).around({
         name: 'fallback',
@@ -138,6 +149,44 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
         },
       })
 
+      /**
+       * Waits out a rate limit or an overload before giving up: the delay the provider asked for, else exponential
+       * backoff. Never replays a stream that already emitted a part (two answers would mix), never waits longer than
+       * `maxDelayMillis` (the fallback chain moves on instead), and runs inside `fallback` so each chain step retries
+       * first. `Stream.retry` cannot do this: it would restart a partial stream.
+       */
+      // Inside `fallback` when a chain is configured, so each chain step retries before the next model runs. Ordered
+      // against a contribution that is only registered with a chain: naming it without one is a resolution error.
+      const ordering: { readonly after?: ReadonlyArray<string> } = chains.size > 0 ? { after: ['fallback'] } : {}
+      const retryAround = contribute(modelsInvoke).around({
+        name: 'retry',
+        band: 'resilience',
+        ...ordering,
+        wrap: next => request => {
+          const attempt = (number: number): Stream.Stream<ModelPart, ModelError | InvokeError, Kernel> =>
+            Stream.suspend(() => {
+              let emitted = false
+              return next(request).pipe(
+                Stream.tap(() => Effect.sync(() => (emitted = true))),
+                Stream.catchIf(
+                  (error): error is ModelError => error instanceof ModelError,
+                  error => {
+                    const delay = error.retryAfterMillis ?? retry.baseDelayMillis * 2 ** number
+                    if (!error.retryable || emitted || number >= retry.retries || delay > retry.maxDelayMillis) return Stream.fail(error)
+                    return Stream.fromEffect(
+                      Effect.andThen(
+                        Effect.annotateCurrentSpan({ 'retry.attempt': number + 1, 'retry.delay_ms': delay }),
+                        Effect.sleep(Duration.millis(delay)),
+                      ),
+                    ).pipe(Stream.drain, Stream.concat(attempt(number + 1)))
+                  },
+                ),
+              )
+            })
+          return attempt(0)
+        },
+      })
+
       const usage = contribute(modelsInvoke).around({
         name: 'usage',
         band: 'innermost',
@@ -152,6 +201,26 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
           const effort = efforts[request.model] ?? efforts[providerOf(request.model)]
           return next(effort === undefined ? request : { ...request, reasoningEffort: effort })
         },
+      })
+
+      /** A database that cannot be read is a defect, not an unknown model: `models.list` and `models.limits` say so loudly. */
+      const catalogRows = Effect.orDie(catalog.rows)
+
+      const catalogLimits = contribute(modelsList).finalize({
+        name: 'catalog-limits',
+        // Finalizers run in reverse band order, so `outermost` lands after every provider's own catalog: the fields it
+        // fills sit next to the hand prices, and it only fills a price the providers left null.
+        band: 'outermost',
+        map: models =>
+          Effect.map(catalogRows, rows =>
+            models.map((model): ModelInfo => {
+              const row = rows.get(model.id)
+              if (row === undefined) return model
+              const filled: ModelInfo = { ...model, contextWindow: row.limits.contextWindow, price: model.price ?? row.price }
+              // `null` means the catalog lists no output limit: omit the field rather than report one.
+              return row.limits.maxOutputTokens === null ? filled : { ...filled, maxOutputTokens: row.limits.maxOutputTokens }
+            }),
+          ),
       })
 
       return [
@@ -175,7 +244,22 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
               ) ?? null,
             ),
         }),
+        contribute(modelsLimits).impl({
+          name: 'catalog',
+          strength: 'default',
+          run: input => Effect.map(catalogRows, rows => rows.get(input.model)?.limits ?? null),
+        }),
+        contribute(modelsCatalogRefresh).impl({
+          name: 'refresh',
+          run: () =>
+            catalog.refresh.pipe(
+              Effect.tap(result => Effect.annotateCurrentSpan({ 'catalog.models': result.models, 'catalog.skipped': result.skipped })),
+              Effect.withSpan('models catalog refresh'),
+            ),
+        }),
+        catalogLimits,
         ...(options.usage === false ? [] : [usage]),
+        ...(retry.retries > 0 ? [retryAround] : []),
         ...(chains.size > 0 ? [fallback] : []),
         ...(Object.keys(efforts).length > 0 ? [reasoningDefault] : []),
       ]

@@ -217,6 +217,11 @@ const builtinFieldNotes: Readonly<Record<string, { readonly description: string;
   'models.fallbacks': { description: 'Fallback chains: each starts with the model callers ask for; retryable failures move to the next.' },
   'models.prices': { description: "Overrides a provider's default price for a model id." },
   'models.attemptsPerModel': { description: 'Tries per model before falling back; 1 falls back on the first retryable failure.' },
+  'models.catalog': { description: 'Where models.catalog.refresh reads context windows and prices (models.dev JSON).' },
+  'models.retry': {
+    description:
+      'Retry a rate-limited or overloaded call: waits retry-after (else exponential), never longer than maxDelayMillis. On by default (2 retries); retries: 0 turns it off.',
+  },
   'agent-loop.agents': { description: 'Agent presets: model, system prompt, tools, approval mode, steps.' },
   'agent-loop.defaultAgent': { description: 'The agent agent.run uses without one.', default: 'default' },
   'agent-loop.defaultModel': { description: 'Model for agents that name none.' },

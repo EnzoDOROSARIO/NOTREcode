@@ -1,15 +1,20 @@
-export { Account, ModelsConfig, modelsConfig, ModelsSettings } from './config.ts'
+export { Account, ModelsConfig, modelsConfig, ModelsSettings, defaultRetry, type RetrySettings, retrySettings } from './config.ts'
 export {
+  CatalogRefresh,
+  CatalogRefreshFailed,
   Finish,
   ModelError,
   ModelId,
   ModelInfo,
+  ModelLimits,
   ModelMessage,
   modelNameOf,
   ModelPart,
   ModelRequest,
   modelsAccount,
+  modelsCatalogRefresh,
   modelsInvoke,
+  modelsLimits,
   modelsList,
   ModelRecommendation,
   modelsRecommend,
@@ -20,6 +25,7 @@ export {
   TokenUsage,
   ToolSpec,
 } from './contracts.ts'
+export { type CatalogRow, ModelCatalog, type SnapshotRow } from './catalog.ts'
 export { modelsPlugin } from './models-plugin.ts'
 export { type CatalogEntry, defineProvider, type ProviderCall, type ProviderSpec } from './provider.ts'
 export { anthropicProvider } from './anthropic.ts'

@@ -14,8 +14,36 @@ export const ModelsSettings = Schema.Struct({
   }),
   /** Tries per model before falling back; 1 means fall back on the first retryable failure. */
   attemptsPerModel: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /** Where `models.catalog.refresh` reads: the models.dev JSON document. */
+  catalog: Schema.optionalKey(Schema.Struct({ url: Schema.optionalKey(Schema.String) })),
+  /**
+   * Retry a rate-limited or overloaded call before giving up. On by default (2 retries, 1 s base, 30 s cap): a 429 that
+   * fails outright is worse, and a failed attempt costs no tokens. `retries: 0` turns it off.
+   */
+  retry: Schema.optionalKey(
+    Schema.Struct({
+      retries: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10 }))),
+      baseDelayMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+      maxDelayMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+    }),
+  ),
 })
 export type ModelsSettings = typeof ModelsSettings.Type
+
+/** What `models.retry` does when the settings leave it out: two more tries, never waiting past 30 s. */
+export interface RetrySettings {
+  readonly retries: number
+  readonly baseDelayMillis: number
+  readonly maxDelayMillis: number
+}
+
+export const defaultRetry: RetrySettings = { retries: 2, baseDelayMillis: 1_000, maxDelayMillis: 30_000 }
+
+export const retrySettings = (settings: ModelsSettings): RetrySettings => ({
+  retries: settings.retry?.retries ?? defaultRetry.retries,
+  baseDelayMillis: settings.retry?.baseDelayMillis ?? defaultRetry.baseDelayMillis,
+  maxDelayMillis: settings.retry?.maxDelayMillis ?? defaultRetry.maxDelayMillis,
+})
 
 /** `models.*` settings, provided once at the entry point and shared by every generation. */
 export class ModelsConfig extends Context.Service<ModelsConfig, ModelsSettings>()('maocode/models/ModelsConfig') {}

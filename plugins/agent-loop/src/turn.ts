@@ -9,7 +9,9 @@ import {
   withApproval,
   withInvocation,
 } from '@maocode/kernel'
+import { invoke } from '@maocode/kernel'
 import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@maocode/runs/authoring'
+import { modelsLimits } from '@maocode/models'
 import { type MessagePart, messagesList } from '@maocode/threads/contracts'
 import { Deferred, Effect, Ref, Schema } from 'effect'
 import { toolsSearch } from '@maocode/mcp/contracts'
@@ -289,7 +291,8 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       Effect.gen(function* () {
         yield* deps.publish({ _tag: 'StepStarted', ...base, step })
         let assembled = yield* assemblePrompt(promptOptions)
-        const limit = Math.floor(compaction.windowOf(input.model) * compaction.threshold)
+        const window = yield* invoke(modelsLimits, { model: input.model })
+        const limit = Math.floor(compaction.windowOf(input.model, window?.contextWindow ?? null) * compaction.threshold)
         if (compaction.enabled && assembled.prompt.estimatedTokens > limit) {
           const result = yield* kernel
             .invoke(contextCompact, { threadId: input.threadId, agent: agent.id, model: input.model, idempotencyKey: `${key}/compact` })

@@ -19,11 +19,21 @@ export const recordingTracer = () => {
   return { spans, tracer }
 }
 
-/** A kernel with usage metering, the models contracts and the given providers, over in-memory usage storage. */
-export const modelsKernel = (providers: ReadonlyArray<Plugin<HttpClient.HttpClient>>, settings: ModelsSettings = {}) =>
+/**
+ * The models plugin and providers over the named services: the real defaults, including the retry wrapper the settings
+ * turn on. Tests that must not wait use `modelsKernel` below.
+ */
+export const modelsKernelWith = (providers: ReadonlyArray<Plugin<HttpClient.HttpClient>>, settings: ModelsSettings = {}) =>
   makeKernel([usagePlugin, modelsPlugin(), ...providers]).pipe(
     Effect.provide(Layer.mergeAll(memoryUsageStore, modelsConfig(settings), envSecrets, FetchHttpClient.layer)),
   )
+
+/**
+ * The shared kernel: the same plugin and providers, with `models.retry` off. A retry sleeps, and these tests run on the
+ * real clock, so a test that exercises one opts in through `modelsKernelWith` and `TestClock` (`retry.test.ts`).
+ */
+export const modelsKernel = (providers: ReadonlyArray<Plugin<HttpClient.HttpClient>>, settings: ModelsSettings = {}) =>
+  modelsKernelWith(providers, { retry: { retries: 0 }, ...settings })
 
 export const collect = (kernel: KernelShape, request: ModelRequest) =>
   Effect.map(Stream.runCollect(kernel.stream(modelsInvoke, request)), Array.from<ModelPart>)

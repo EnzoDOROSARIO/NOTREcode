@@ -1,4 +1,4 @@
-import { Effect, Schema, Stream } from 'effect'
+import { Duration, Effect, Schema, Stream } from 'effect'
 import { AiError, LanguageModel, type Prompt, type Response } from 'effect/ai'
 import type { ModelRequest, Price } from './contracts.ts'
 import { defineProvider } from './provider.ts'
@@ -17,6 +17,11 @@ export interface ScriptedTurn {
   readonly fail?: ScriptedFailure
   /** Fail after streaming the parts above, to exercise partial streams. */
   readonly failAfterParts?: ScriptedFailure
+  /**
+   * What a `rate-limited` or `overloaded` failure says to wait: a `retry-after` the retry wrapper honors (in the
+   * `RateLimitError` reason, or as a 529/503 header). Omitted: no wait is asked for.
+   */
+  readonly retryAfterSeconds?: number
 }
 
 /** A turn, or a function of the request for scripts that answer what they were asked (an agent loop's tool results). */
@@ -37,12 +42,17 @@ export interface ScriptedOptions {
   readonly onPrompt?: (prompt: Prompt.Prompt) => void
 }
 
-const reasonFor = (failure: ScriptedFailure): AiError.AiErrorReason => {
+const retryAfterHeader = (seconds: number | undefined) => (seconds === undefined ? {} : { 'retry-after': String(seconds) })
+
+const reasonFor = (turn: ScriptedTurn, failure: ScriptedFailure): AiError.AiErrorReason => {
   switch (failure) {
     case 'rate-limited':
-      return new AiError.RateLimitError({})
+      return new AiError.RateLimitError(turn.retryAfterSeconds === undefined ? {} : { retryAfter: Duration.seconds(turn.retryAfterSeconds) })
     case 'overloaded':
-      return new AiError.InternalProviderError({ description: 'Overloaded', http: { response: { status: 529, headers: {} } } })
+      return new AiError.InternalProviderError({
+        description: 'Overloaded',
+        http: { response: { status: 529, headers: retryAfterHeader(turn.retryAfterSeconds) } },
+      })
     case 'server':
       return new AiError.InternalProviderError({ description: 'Internal server error', http: { response: { status: 500, headers: {} } } })
     case 'auth':
@@ -52,7 +62,8 @@ const reasonFor = (failure: ScriptedFailure): AiError.AiErrorReason => {
   }
 }
 
-const providerError = (failure: ScriptedFailure) => AiError.make({ module: 'ScriptedModels', method: 'streamText', reason: reasonFor(failure) })
+const providerError = (turn: ScriptedTurn, failure: ScriptedFailure) =>
+  AiError.make({ module: 'ScriptedModels', method: 'streamText', reason: reasonFor(turn, failure) })
 
 const partsOf = (turn: ScriptedTurn, index: number): Array<Response.StreamPartEncoded> => {
   const parts: Array<Response.StreamPartEncoded> = []
@@ -126,9 +137,9 @@ export const scriptedModels = (options: ScriptedOptions) => {
                     reason: new AiError.InvalidUserInputError({ description: `script exhausted after ${index} turns; add a turn for this call` }),
                   }),
                 )
-              if (turn.fail) return Stream.fail(providerError(turn.fail))
+              if (turn.fail) return Stream.fail(providerError(turn, turn.fail))
               const parts = Stream.fromIterable(partsOf(turn, index))
-              if (turn.failAfterParts) return Stream.concat(parts, Stream.fail(providerError(turn.failAfterParts)))
+              if (turn.failAfterParts) return Stream.concat(parts, Stream.fail(providerError(turn, turn.failAfterParts)))
               return Stream.concat(parts, Stream.make(finishOf(turn)))
             }),
           ),

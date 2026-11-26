@@ -581,6 +581,10 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'models.recommend' },
+  // The context window and maximum output the model catalog knows: the agent loop sizes compaction with it.
+  { _tag: 'Tool', operation: 'models.limits' },
+  // Admin-only over a client token (`@admin`), and the local owner's `mao models catalog refresh` reads models.dev.
+  { _tag: 'Tool', operation: 'models.catalog.refresh' },
   {
     _tag: 'Tool',
     operation: 'accounts.list',

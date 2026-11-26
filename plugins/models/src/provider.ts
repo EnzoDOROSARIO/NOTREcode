@@ -1,5 +1,5 @@
 import { contribute, definePlugin, invoke, type Kernel } from '@maocode/kernel'
-import { Effect, Option, type Redacted, Result, Schema, Stream } from 'effect'
+import { Clock, Effect, Option, type Redacted, Result, Schema, Stream } from 'effect'
 import { type AiError, LanguageModel, type Prompt, type Response, Tool, type Toolkit } from 'effect/ai'
 import { type Account, currentSettings } from './config.ts'
 import {
@@ -271,7 +271,12 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
             if (account) yield* Effect.annotateCurrentSpan({ 'model.account': account.id })
             const apiKey = yield* resolveKey(request, account)
             const where = { model: request.model, provider: spec.id }
-            const target = { ...where, secrets: apiKey ? [apiKey] : [] }
+            // Read once per call, before the request: `fromAiError` turns an absolute `retry-after` date into a delay
+            // against the failure instant, and the call start keeps that delay a little longer, never shorter. It cannot
+            // be read at failure time inside the stream: catching there would carry the provider's raw error (and any
+            // key it echoed) into the span cause.
+            const now = yield* Clock.currentTimeMillis
+            const target = { ...where, secrets: apiKey ? [apiKey] : [], now }
             const model = yield* spec.languageModel({ model: modelNameOf(request.model), request, account, apiKey }).pipe(Effect.provideContext(services))
             const estimate = { input: estimateTokens(promptCharacters(request)), outputCharacters: 0 }
             const toolkit = toToolkit(request)

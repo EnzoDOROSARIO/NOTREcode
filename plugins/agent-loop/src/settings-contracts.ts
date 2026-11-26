@@ -66,7 +66,7 @@ export type AgentDefinition = typeof AgentDefinition.Type
 export const CompactionSettings = Schema.Struct({
   /** Compact automatically before a model call whose prompt passes the threshold. On by default: without it a long thread fails once it outgrows the window. */
   enabled: Schema.optionalKey(Schema.Boolean),
-  /** Context window in tokens for models not listed in `contextWindows`. */
+  /** Context window in tokens for models neither `contextWindows` nor the model catalog (`models.limits`) knows. Default 200 000. */
   contextWindow: Schema.optionalKey(PositiveCount),
   contextWindows: Schema.optionalKey(Schema.Record(Schema.String, PositiveCount)),
   /** Fraction of the window the estimated prompt may fill before compaction runs. */

@@ -18,6 +18,7 @@
     "test:acceptance": "vitest run --project acceptance",
     "eval": "node evals/src/main.ts",
     "sdk:gen": "node packages/sdk/src/bin/sdk-gen.ts",
+    "models:snapshot": "node plugins/models/scripts/catalog-snapshot.ts",
     "audit": "node tooling/audit/main.ts",
     "agent:workspace": "node tooling/agent-workspace/main.ts",
     "audit:self-test": "node tooling/audit/self-test.ts",

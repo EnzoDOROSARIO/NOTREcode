@@ -1,0 +1,272 @@
+import { Clock, Effect, Option, Ref, Schema } from 'effect'
+import { HttpClient, HttpClientResponse } from 'effect/http'
+import type { SqlClient } from 'effect/sql'
+import type { SqlError } from 'effect/sql/SqlError'
+import { type CatalogRefresh, CatalogRefreshFailed, type ModelLimits, type Price } from './contracts.ts'
+import { dollarsPerMillion } from './provider.ts'
+
+/** One model the catalog knows: what a call may take and give back, and what it costs. */
+export interface CatalogRow {
+  readonly id: string
+  readonly limits: ModelLimits
+  readonly price: Price | null
+}
+
+const ModelsDevDocument = Schema.Record(Schema.String, Schema.Json)
+const ModelsDevProvider = Schema.Struct({ models: Schema.Record(Schema.String, Schema.Unknown) })
+const ModelsDevModel = Schema.Struct({
+  limit: Schema.optionalKey(
+    Schema.Struct({
+      context: Schema.Number,
+      output: Schema.optionalKey(Schema.Number),
+    }),
+  ),
+  cost: Schema.optionalKey(
+    Schema.Struct({
+      input: Schema.Number,
+      output: Schema.Number,
+      cache_read: Schema.optionalKey(Schema.Number),
+    }),
+  ),
+})
+
+const positiveInteger = (value: number | undefined): number | null => (value !== undefined && Number.isInteger(value) && value > 0 ? value : null)
+
+/** What one models.dev document yielded: the rows this build understood, and how many entries it skipped. */
+interface ModelsDevCatalog {
+  readonly rows: ReadonlyArray<CatalogRow>
+  readonly skipped: number
+}
+
+/**
+ * Reads a models.dev document for the given providers. Each model is decoded on its own: the document gains fields all
+ * the time and one entry this build cannot read must never hide the rest. `skipped` counts those entries, so a refresh
+ * can say how much it understood.
+ */
+const fromModelsDev = (input: { readonly document: Schema.Json; readonly providers: Iterable<string> }): ModelsDevCatalog => {
+  const document = Schema.decodeUnknownOption(ModelsDevDocument)(input.document)
+  if (Option.isNone(document)) return { rows: [], skipped: 0 }
+  const rows: Array<CatalogRow> = []
+  let skipped = 0
+  for (const provider of input.providers) {
+    const decoded = Schema.decodeUnknownOption(ModelsDevProvider)(document.value[provider])
+    // Without a model list there is nothing to count: the provider is simply absent from the catalog.
+    if (Option.isNone(decoded)) continue
+    for (const [name, entry] of Object.entries(decoded.value.models)) {
+      const model = Schema.decodeUnknownOption(ModelsDevModel)(entry)
+      if (Option.isNone(model)) {
+        skipped++
+        continue
+      }
+      const contextWindow = positiveInteger(model.value.limit?.context)
+      if (contextWindow === null) {
+        skipped++
+        continue
+      }
+      const maxOutputTokens = positiveInteger(model.value.limit?.output)
+      const cost = model.value.cost
+      rows.push({
+        id: `${provider}/${name}`,
+        limits: { contextWindow, maxOutputTokens },
+        price: cost === undefined ? null : dollarsPerMillion(cost.input, cost.output, cost.cache_read ?? cost.input),
+      })
+    }
+  }
+  return { rows, skipped }
+}
+
+/** One row of the generated snapshot: id, context window, max output, then the three prices (micro-dollars per million). */
+export type SnapshotRow = readonly [
+  id: string,
+  contextWindow: number,
+  maxOutputTokens: number | null,
+  inputPerMillion: number | null,
+  outputPerMillion: number | null,
+  cachedInputPerMillion: number | null,
+]
+
+/** The bundled rows as a catalog. The generator writes all three prices or none. */
+const rowsOfSnapshot = (rows: ReadonlyArray<SnapshotRow>): ReadonlyMap<string, CatalogRow> =>
+  new Map(
+    rows.map(([id, contextWindow, maxOutputTokens, inputPerMillion, outputPerMillion, cachedInputPerMillion]) => [
+      id,
+      {
+        id,
+        limits: { contextWindow, maxOutputTokens },
+        price:
+          inputPerMillion === null || outputPerMillion === null
+            ? null
+            : cachedInputPerMillion === null
+              ? { inputPerMillion, outputPerMillion }
+              : { inputPerMillion, outputPerMillion, cachedInputPerMillion },
+      },
+    ]),
+  )
+
+interface StoredRow {
+  readonly id: string
+  readonly context_window: number
+  readonly max_output: number | null
+  readonly input_pm: number | null
+  readonly output_pm: number | null
+  readonly cached_pm: number | null
+}
+
+const StoredRow = Schema.Struct({
+  id: Schema.String,
+  context_window: Schema.Number,
+  max_output: Schema.NullOr(Schema.Number),
+  input_pm: Schema.NullOr(Schema.Number),
+  output_pm: Schema.NullOr(Schema.Number),
+  cached_pm: Schema.NullOr(Schema.Number),
+})
+
+const createTable = (sql: SqlClient.SqlClient) =>
+  sql`CREATE TABLE IF NOT EXISTS models_catalog (
+    id TEXT PRIMARY KEY,
+    context_window INTEGER NOT NULL,
+    max_output INTEGER,
+    input_pm INTEGER,
+    output_pm INTEGER,
+    cached_pm INTEGER,
+    fetched_at INTEGER NOT NULL
+  )`
+
+/**
+ * What the last refresh stored. The table is created on the first read or refresh, never at boot: an installation that
+ * never asks about a model writes nothing.
+ */
+const storedRows = (sql: SqlClient.SqlClient) =>
+  Effect.gen(function* () {
+    yield* createTable(sql)
+    const rows = yield* sql<StoredRow>`SELECT id, context_window, max_output, input_pm, output_pm, cached_pm FROM models_catalog`
+    const catalog = new Map<string, CatalogRow>()
+    for (const raw of rows) {
+      const row = Schema.decodeUnknownOption(StoredRow)(raw)
+      if (Option.isNone(row)) continue
+      const contextWindow = positiveInteger(row.value.context_window)
+      if (contextWindow === null) continue
+      catalog.set(row.value.id, {
+        id: row.value.id,
+        limits: { contextWindow, maxOutputTokens: positiveInteger(row.value.max_output ?? undefined) },
+        price:
+          row.value.input_pm === null || row.value.output_pm === null
+            ? null
+            : row.value.cached_pm === null
+              ? { inputPerMillion: row.value.input_pm, outputPerMillion: row.value.output_pm }
+              : { inputPerMillion: row.value.input_pm, outputPerMillion: row.value.output_pm, cachedInputPerMillion: row.value.cached_pm },
+      })
+    }
+    return catalog
+  })
+
+const storeRows = (sql: SqlClient.SqlClient, rows: ReadonlyArray<CatalogRow>, fetchedAt: number) =>
+  Effect.gen(function* () {
+    yield* createTable(sql)
+    yield* Effect.forEach(
+      rows,
+      row =>
+        sql`INSERT INTO models_catalog (id, context_window, max_output, input_pm, output_pm, cached_pm, fetched_at)
+          VALUES (${row.id}, ${row.limits.contextWindow}, ${row.limits.maxOutputTokens}, ${row.price?.inputPerMillion ?? null},
+            ${row.price?.outputPerMillion ?? null}, ${row.price?.cachedInputPerMillion ?? null}, ${fetchedAt})
+          ON CONFLICT(id) DO UPDATE SET context_window = excluded.context_window, max_output = excluded.max_output,
+            input_pm = excluded.input_pm, output_pm = excluded.output_pm, cached_pm = excluded.cached_pm, fetched_at = excluded.fetched_at`,
+      { discard: true },
+    )
+  })
+
+interface CatalogShape {
+  /** Every model the snapshot or the last refresh knows; the two reads happen once, then the map is kept. */
+  readonly rows: Effect.Effect<ReadonlyMap<string, CatalogRow>, SqlError>
+  readonly refresh: Effect.Effect<CatalogRefresh, CatalogRefreshFailed | SqlError>
+}
+
+interface CatalogOptions {
+  readonly url: string
+  /** Absent in a kernel without storage: the refresh then lives until the plugin generation ends. */
+  readonly sql: Option.Option<SqlClient.SqlClient>
+  /** Absent in a kernel without an HTTP client: only reading the bundled snapshot works. */
+  readonly http: Option.Option<HttpClient.HttpClient>
+}
+
+const corruptStoreHint = 'Check that the database under MAOCODE_HOME is writable, or keep using the bundled snapshot.'
+
+/**
+ * The model catalog: the bundled models.dev snapshot, overridden by whatever the last `models.catalog.refresh` stored.
+ * Neither read happens in setup (golden rule 10): the snapshot module loads on first use, the table is created on the
+ * first read or refresh.
+ */
+const create = (options: CatalogOptions) =>
+  Effect.gen(function* () {
+    const load = yield* Effect.cached(
+      Effect.gen(function* () {
+        const snapshot = rowsOfSnapshot((yield* Effect.promise(() => import('./catalog-snapshot.ts'))).catalogSnapshot.rows)
+        if (Option.isNone(options.sql)) return snapshot
+        const stored = yield* storedRows(options.sql.value)
+        return stored.size === 0 ? snapshot : new Map([...snapshot, ...stored])
+      }),
+    )
+    const cache = yield* Ref.make(load)
+
+    const refresh = Effect.gen(function* () {
+      const http = options.http
+      if (Option.isNone(http)) {
+        return yield* new CatalogRefreshFailed({
+          message: `no HTTP client is available to read ${options.url}`,
+          hint: 'Provide an HttpClient (the CLI and web profiles do).',
+        })
+      }
+      const unreachable = (error: unknown) =>
+        new CatalogRefreshFailed({
+          message: `could not read ${options.url}: ${String(error)}`,
+          hint: 'Check models.catalog.url, or keep using the bundled snapshot.',
+        })
+      const fetched = yield* Effect.gen(function* () {
+        const response = yield* HttpClient.filterStatusOk(http.value).get(options.url)
+        return yield* HttpClientResponse.schemaBodyJson(ModelsDevDocument)(response)
+      }).pipe(
+        Effect.catchTag('HttpClientError', error => Effect.fail(unreachable(error.reason._tag))),
+        Effect.catchTag('SchemaError', error => Effect.fail(unreachable(error.message))),
+      )
+      const decoded = fromModelsDev({ document: fetched, providers: ModelCatalog.knownProviderIds })
+      const fetchedAt = yield* Clock.currentTimeMillis
+      if (Option.isSome(options.sql)) {
+        yield* storeRows(options.sql.value, decoded.rows, fetchedAt).pipe(
+          Effect.catchTag('SqlError', error =>
+            Effect.fail(new CatalogRefreshFailed({ message: `could not store the catalog: ${error.message}`, hint: corruptStoreHint })),
+          ),
+        )
+        // The next read merges the stored rows over the snapshot again, so a second refresh never stacks.
+        yield* Ref.set(cache, load)
+      }
+      return {
+        models: decoded.rows.length,
+        skipped: decoded.skipped,
+        fetchedAt,
+        source: Option.isNone(options.sql) ? 'models.dev (memory only)' : 'models.dev (sqlite)',
+      } satisfies CatalogRefresh
+    })
+
+    return {
+      rows: Effect.flatMap(Ref.get(cache), load => load),
+      refresh,
+    } satisfies CatalogShape
+  })
+
+/**
+ * The model catalog of an installation: the bundled models.dev snapshot, overridden by whatever the last
+ * `models.catalog.refresh` stored. A namespace class because every member is a cohesive catalog helper, not a seam
+ * (`ModelCatalog.make` is the one to call; the rest exist for the generator and the refresh).
+ */
+export class ModelCatalog {
+  /**
+   * The providers this package ships a plugin for, and the only ones whose models.dev entries the bundled snapshot
+   * keeps: any other provider's models reach `models.list` through its own catalog, or not at all.
+   */
+  static readonly knownProviderIds: ReadonlySet<string> = new Set(['anthropic', 'openai', 'deepseek', 'openrouter', 'opencode-go'])
+  /** Where `models.catalog.refresh` reads by default: models.dev publishes its catalog as one MIT-licensed document. */
+  static readonly defaultUrl = 'https://models.dev/api.json'
+  static readonly fromModelsDev = fromModelsDev
+  static readonly rowsOfSnapshot = rowsOfSnapshot
+  static readonly make = create
+}
