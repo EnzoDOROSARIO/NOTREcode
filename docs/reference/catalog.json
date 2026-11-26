@@ -5313,6 +5313,28 @@
           "control": {
             "_tag": "Boolean"
           }
+        },
+        {
+          "key": "inbox.webPush",
+          "path": [
+            "plugins",
+            "builtin",
+            "inbox",
+            "config",
+            "webPush"
+          ],
+          "description": "Web Push to browsers and installed phones: vapidKey is a secret:ALIAS holding the private VAPID JWK; subject is mailto: or https:.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
         }
       ]
     },
