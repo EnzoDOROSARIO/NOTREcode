@@ -1477,6 +1477,28 @@
           }
         },
         {
+          "key": "ai-accounts.remoteTurns",
+          "path": [
+            "plugins",
+            "builtin",
+            "ai-accounts",
+            "config",
+            "remoteTurns"
+          ],
+          "description": "ai-accounts remoteTurns.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
           "key": "ai-accounts.statusTtlMs",
           "path": [
             "plugins",
