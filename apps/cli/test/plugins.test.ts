@@ -120,6 +120,9 @@ describe('mao plugins, packs and setup', () => {
         const listed = yield* mao(...listArgs)
         assert.match(listed.stdout, /● greeter\s+installed\s+1\.0\.0\s+Greets people\./u)
         assert.match(listed.stdout, /○ tracing\s+builtin/u)
+        // `web` holds settings only: a neutral row with its label, never a red failure.
+        assert.match(listed.stdout, /· web\s+builtin.*\[settings only\]/u)
+        assert.notMatch(listed.stdout, /✕ web\s+builtin/u)
         yield* record('plugins-list', listArgs, listed)
         const json = JSON.parse((yield* mao('--json', 'plugins', 'list', 'greet')).stdout)
         assert.deepStrictEqual(

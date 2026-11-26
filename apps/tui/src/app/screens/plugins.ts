@@ -13,7 +13,7 @@ const PluginSummary = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   kind: Schema.Literals(['builtin', 'installed', 'hot']),
-  status: Schema.Literals(['enabled', 'disabled', 'failed', 'pending']),
+  status: Schema.Literals(['enabled', 'settings-only', 'disabled', 'failed', 'pending']),
   version: Schema.NullOr(Schema.String),
   source: Schema.String,
   exposes: Schema.Array(Schema.String),
@@ -23,7 +23,7 @@ const PluginSummary = Schema.Struct({
 
 const PluginDetail = Schema.Struct({
   description: Schema.String,
-  status: Schema.Literals(['enabled', 'disabled', 'failed', 'pending']),
+  status: Schema.Literals(['enabled', 'settings-only', 'disabled', 'failed', 'pending']),
   kind: Schema.Literals(['builtin', 'installed', 'hot']),
   version: Schema.NullOr(Schema.String),
   source: Schema.String,
@@ -43,19 +43,30 @@ const RowKey = Schema.Struct({ id: Schema.String })
 
 const idOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).id
 
-/** A plugin at a glance: serving, configured off, broken, or waiting for a host that loads plugin files. */
-const glyphs = { enabled: '●', disabled: '○', failed: '✗', pending: '◌' } satisfies Record<Schema.Schema.Type<typeof PluginSummary>['status'], string>
+/** A plugin at a glance: serving, settings only, configured off, broken, or waiting for a host that loads plugin files. */
+const glyphs = {
+  enabled: '●',
+  'settings-only': '·',
+  disabled: '○',
+  failed: '✗',
+  pending: '◌',
+} satisfies Record<Schema.Schema.Type<typeof PluginSummary>['status'], string>
 
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
   ScreenSpecs.decode(Schema.Array(PluginSummary), output).map(plugin => ({
     key: plugin.id,
     label: `${glyphs[plugin.status]} ${plugin.name}`,
     detail: `${plugin.kind} · ${plugin.version ?? 'no version'} · ${plugin.exposes.length} ${plugin.exposes.length === 1 ? 'op' : 'ops'}${
-      plugin.missing.length === 0 ? '' : ` · ${plugin.missing.length} missing`
+      plugin.status === 'settings-only' ? ' · settings only' : ''
+    }${plugin.missing.length === 0 ? '' : ` · ${plugin.missing.length} missing`}${
+      plugin.status === 'failed' ? ` · ${plugin.diagnostics[0] ?? 'not serving'}` : ''
     }`,
     section: plugin.status,
     data: { id: plugin.id },
   }))
+
+/** A status as a person reads it: `settings-only` is a neutral state, not a hyphenated identifier. */
+const statusText = (status: Schema.Schema.Type<typeof PluginSummary>['status']) => (status === 'settings-only' ? 'settings only' : status)
 
 /** What a scope's settings say: unset (the plugin's defaults), on, or off, with its own config. */
 const scopeText = (scope: { readonly enabled: boolean | null; readonly config: Schema.Json }) => {
@@ -70,7 +81,7 @@ const infoText = (output: Schema.Json): string => {
   return [
     detail.description,
     '',
-    `${detail.status} · ${detail.kind} · ${detail.version ?? 'no version'}`,
+    `${statusText(detail.status)} · ${detail.kind} · ${detail.version ?? 'no version'}`,
     `source: ${detail.source}`,
     `serves: ${exposes}${detail.exposes.length === 0 ? '' : ` (${detail.exposes.slice(0, 5).join(', ')}${detail.exposes.length > 5 ? ', …' : ''})`}`,
     `config: ${detail.config === null ? 'the defaults' : JSON.stringify(detail.config)}`,

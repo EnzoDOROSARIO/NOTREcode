@@ -207,6 +207,8 @@ export const makeManager = (options: ManagerOptions) =>
     const statusOf = (collected: Collected, known: Known): PluginStatus => {
       if (!known.configured) return 'disabled'
       if (known.kind === 'installed' && !collected.active.hosting) return 'pending'
+      // A built-in entry that resolves no plugin holds settings only (its config). It loads no code, so it cannot fail.
+      if (known.kind === 'builtin' && known.members.length === 0) return 'settings-only'
       const loaded = known.members.length > 0 && known.members.every(member => collected.loadedIds.has(member))
       return loaded ? 'enabled' : 'failed'
     }
@@ -419,8 +421,13 @@ export const makeManager = (options: ManagerOptions) =>
         const loadingDiagnostics =
           status === 'failed'
             ? [
+                known.members.length === 0
+                  ? `${known.id} is enabled but serves nothing`
+                  : `${known.members.join(', ')} ${known.members.length === 1 ? 'is' : 'are'} enabled but not serving`,
                 ...collected.generation.diagnostics.filter(line => known.members.some(member => line.includes(member))),
-                ...(known.kind === 'installed' ? [`${known.id} is enabled but not serving; mao plugins history shows why its file did not load`] : []),
+                known.kind === 'builtin'
+                  ? `run \`mao plugins info ${known.id}\` for its setup steps, or \`mao plugins disable ${known.id}\` to stop it loading`
+                  : `run \`mao plugins history\` to see why its file did not load, then \`mao plugins revert\` to serve the version that did`,
               ]
             : status === 'pending'
               ? ['this process does not load plugin files (plugins.load is off); it loads in `mao serve` and plugin commands']

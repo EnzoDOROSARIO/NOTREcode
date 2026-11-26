@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
+import { definePlugin, Kernel } from '@maocode/kernel'
+import { builtin } from '@maocode/runtime'
 import { toolsList } from '@maocode/mcp/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import {
@@ -22,7 +23,7 @@ import {
   pluginsRemove,
   pluginsSync,
 } from '../src/contracts.ts'
-import { scratch, session, writeGreeter } from './harness.ts'
+import { managerBuiltins, scratch, session, writeGreeter } from './harness.ts'
 
 const registered = Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.operations, operations => operations.map(operation => operation.id)))
 const greet = (name: string) => Effect.flatMap(Effect.service(Kernel), kernel => kernel.invokeEncoded('greet.say', { name }))
@@ -76,6 +77,17 @@ describe('plugin manager', () => {
               listed.find(plugin => plugin.id === 'tracing'),
               { kind: 'builtin', status: 'disabled' },
             )
+            // `web` holds the theme and loads no plugin code: a neutral state, never `failed` with nothing loaded.
+            assert.deepInclude(
+              listed.find(plugin => plugin.id === 'web'),
+              { kind: 'builtin', status: 'settings-only' },
+            )
+            assert.deepStrictEqual(listed.find(plugin => plugin.id === 'web')?.diagnostics, [])
+            assert.deepStrictEqual(
+              listed.filter(plugin => plugin.kind === 'builtin' && plugin.status === 'failed').map(plugin => plugin.id),
+              [],
+              'no built-in reads failed on a fresh boot',
+            )
             assert.deepStrictEqual(
               (yield* kernel.invoke(pluginsList, { query: 'greets' })).map(plugin => plugin.id),
               ['greeter'],
@@ -88,6 +100,42 @@ describe('plugin manager', () => {
         })
         // A new process serves the installed plugin from its lockfile and shim.
         assert.strictEqual(yield* session({ home: dirs.home, use: greet('bob') }), 'hello bob')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'a built-in whose plugin fails to set up reads failed, with the member and the next step in its diagnostics',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const broken = builtin({
+          id: 'broken',
+          description: 'A built-in whose plugin never sets up.',
+          enabledByDefault: true,
+          config: Schema.Struct({}),
+          plugins: () => [
+            definePlugin({
+              id: 'broken',
+              version: '1.0.0',
+              setup: Effect.die('broken on purpose'),
+            }),
+          ],
+        })
+        yield* session({
+          home: dirs.home,
+          profile: { builtins: [...managerBuiltins, broken] },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const failed = (yield* kernel.invoke(pluginsList, {})).find(plugin => plugin.id === 'broken')
+            assert.deepInclude(failed, { kind: 'builtin', status: 'failed' })
+            const diagnostics = failed?.diagnostics.join('\n') ?? ''
+            assert.include(diagnostics, 'broken is enabled but not serving', 'the diagnostic names the member that did not load')
+            assert.include(diagnostics, 'broken on purpose', 'the generation diagnostic carries the reason')
+            assert.include(diagnostics, 'mao plugins info broken', 'the diagnostic names the next step')
+            assert.include(diagnostics, 'mao plugins disable broken')
+          }),
+        })
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )

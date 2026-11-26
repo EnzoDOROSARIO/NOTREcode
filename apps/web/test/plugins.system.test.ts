@@ -88,6 +88,9 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* settingsTab(page, 'Plugins')
             yield* seeAttached(page, '#plugin-list li[data-plugin="threads"][data-status="enabled"]')
             yield* seeAttached(page, '#plugin-list li[data-plugin="tracing"][data-status="disabled"]')
+            // `web` holds settings only: a neutral state with a label, never a red Failed dot.
+            yield* seeAttached(page, '#plugin-list li[data-plugin="web"][data-status="settings-only"]')
+            yield* seeText(page, '#plugin-list li[data-plugin="web"]', 'Settings only')
             yield* shoot('02-plugins')
 
             // Search, then a switch: disabling inbox applies live and says what it wrote.

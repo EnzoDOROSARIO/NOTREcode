@@ -49,7 +49,15 @@ export const runPluginsRevert = (options: { readonly id: number; readonly restor
     }),
   )
 
-const glyphs: Readonly<Record<PluginSummary['status'], string>> = { enabled: '●', disabled: '○', failed: '✕', pending: '◌' }
+const glyphs: Readonly<Record<PluginSummary['status'], string>> = {
+  enabled: '●',
+  'settings-only': '·',
+  disabled: '○',
+  failed: '✕',
+  pending: '◌',
+}
+/** A configured built-in that loads no code reads neutral, never as a failure. */
+const statusNote = (status: PluginSummary['status']) => (status === 'settings-only' ? '  [settings only]' : '')
 
 const pad = (text: string, width: number) => (text.length >= width ? `${text} ` : text.padEnd(width))
 
@@ -84,13 +92,13 @@ const list = (options: { readonly query: string | undefined; readonly target: Re
           for (const plugin of plugins) {
             const setup = plugin.onboarding === 0 ? '' : `  [${plugin.onboarding} setup step${plugin.onboarding === 1 ? '' : 's'}: mao setup]`
             yield* out.line(
-              `${glyphs[plugin.status]} ${pad(plugin.id, width)}${pad(plugin.kind, 10)}${pad(plugin.version ?? '-', versionWidth)}${plugin.description}${setup}`,
+              `${glyphs[plugin.status]} ${pad(plugin.id, width)}${pad(plugin.kind, 10)}${pad(plugin.version ?? '-', versionWidth)}${plugin.description}${statusNote(plugin.status)}${setup}`,
             )
             for (const requirement of plugin.missing) yield* out.line(`    needs ${describeRequirement(requirement)}`)
             for (const line of plugin.diagnostics) yield* out.line(`    ${line}`)
           }
           yield* out.status(
-            `${plugins.filter(plugin => plugin.status === 'enabled').length} of ${plugins.length} enabled; \`mao plugins info <id>\` for details`,
+            `${plugins.filter(plugin => plugin.status === 'enabled' || plugin.status === 'settings-only').length} of ${plugins.length} enabled; \`mao plugins info <id>\` for details`,
           )
         }),
       )

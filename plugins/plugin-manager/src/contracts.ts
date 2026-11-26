@@ -65,10 +65,11 @@ export const PluginKind = Schema.Literals(['builtin', 'installed', 'hot'])
 export type PluginKind = typeof PluginKind.Type
 
 /**
- * `enabled`: configured on and serving. `disabled`: configured off. `failed`: configured on but not serving (see
- * `diagnostics`). `pending`: configured on, but this process does not load plugin files (`plugins.load: off`).
+ * `enabled`: configured on and serving. `settings-only`: configured on but built from config alone, so it loads no plugin
+ * code (`web` holds the theme). `disabled`: configured off. `failed`: configured on but not serving (see `diagnostics`).
+ * `pending`: configured on, but this process does not load plugin files (`plugins.load: off`).
  */
-export const PluginStatus = Schema.Literals(['enabled', 'disabled', 'failed', 'pending'])
+export const PluginStatus = Schema.Literals(['enabled', 'settings-only', 'disabled', 'failed', 'pending'])
 export type PluginStatus = typeof PluginStatus.Type
 
 export const ConfigScope = Schema.Literals(['installation', 'project'])
@@ -237,7 +238,7 @@ export const pluginsList = defineOperation({
   id: 'plugins.list',
   kind: 'query',
   description:
-    'Every plugin: built-in, installed and hot, with status (enabled, disabled, failed, pending), version, source, the operations it exposes and may call, unmet requirements and diagnostics. `query` filters by id, name or description.',
+    'Every plugin: built-in, installed and hot, with status (enabled, settings-only, disabled, failed, pending), version, source, the operations it exposes and may call, unmet requirements and diagnostics. `query` filters by id, name or description.',
   input: Schema.Struct({ query: Schema.optionalKey(Schema.String) }),
   output: Schema.Array(PluginSummary),
   error: PluginManagerError,

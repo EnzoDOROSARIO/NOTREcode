@@ -354,6 +354,7 @@ const dotBase = { flex: 'none', width: '8px', height: '8px', borderRadius: 'roun
 
 const dots = {
   enabled: css.class(dotBase, { backgroundColor: 'success' }),
+  'settings-only': css.class(dotBase, { backgroundColor: 'border-strong' }),
   disabled: css.class(dotBase, { backgroundColor: 'border-strong' }),
   failed: css.class(dotBase, { backgroundColor: 'danger' }),
   pending: css.class(dotBase, { backgroundColor: 'warning' }),
@@ -457,7 +458,13 @@ const ActionStyle = ButtonStyles.secondarySm
 const PrimaryStyle = ButtonStyles.primarySm
 const BackStyle = ButtonStyles.iconSm
 
-const statusWords: Readonly<Record<PluginSummary['status'], string>> = { enabled: 'On', disabled: 'Off', failed: 'Failed', pending: 'Pending' }
+const statusWords: Readonly<Record<PluginSummary['status'], string>> = {
+  enabled: 'On',
+  'settings-only': 'Settings only',
+  disabled: 'Off',
+  failed: 'Failed',
+  pending: 'Pending',
+}
 
 /** Hot plugins are files, and the manager cannot turn itself off: their switch is read-only. */
 const canToggle = (plugin: PluginSummary) => plugin.kind !== 'hot' && plugin.id !== 'plugin-manager'
@@ -502,7 +509,9 @@ const rowView = (model: Model, plugin: PluginSummary, h: HtmlBuilder<Message>) =
                   [
                     plugin.kind,
                     plugin.version ?? '',
+                    statusWords[plugin.status],
                     plugin.missing.length > 0 ? `needs ${plugin.missing.map(each => each.id).join(', ')}` : '',
+                    plugin.status === 'failed' ? (plugin.diagnostics[0] ?? 'not serving') : '',
                     plugin.onboarding > 0 ? 'setup pending' : '',
                     plugin.description,
                   ]
@@ -807,7 +816,7 @@ const listView = (model: Model, h: HtmlBuilder<Message>): ReadonlyArray<Html> =>
     h.p(
       [h.Id('plugin-count'), h.Class(settingsNote), h.AriaLive('polite')],
       [
-        `${model.plugins.filter(plugin => plugin.status === 'enabled').length} of ${model.plugins.length} enabled${visible.length === model.plugins.length ? '' : ` · ${visible.length} shown`}`,
+        `${model.plugins.filter(plugin => plugin.status === 'enabled' || plugin.status === 'settings-only').length} of ${model.plugins.length} enabled${visible.length === model.plugins.length ? '' : ` · ${visible.length} shown`}`,
       ],
     ),
     visible.length === 0 && model.plugins.length > 0

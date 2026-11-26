@@ -4311,7 +4311,7 @@ Schemas: [input](schemas/plugins.isolation.input.json) · [output](schemas/plugi
 
 query · exposed · `mao plugins list`
 
-Every plugin: built-in, installed and hot, with status (enabled, disabled, failed, pending), version, source, the operations it exposes and may call, unmet requirements and diagnostics. `query` filters by id, name or description.
+Every plugin: built-in, installed and hot, with status (enabled, settings-only, disabled, failed, pending), version, source, the operations it exposes and may call, unmet requirements and diagnostics. `query` filters by id, name or description.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
