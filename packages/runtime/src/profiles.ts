@@ -185,7 +185,7 @@ export interface ProfileOptions {
   readonly pluginLoad?: PluginLoad
   /** Overrides `server.host` / `server.port` for this process (the server profile and `mao serve --port` use it). */
   readonly server?: { readonly host?: string; readonly port?: number }
-  /** The SQLite driver. Default: `@maocode/storage-sqlite/node`, imported on demand so a Bun entry never loads it. */
+  /** The SQLite driver. Default: `platformSqlite`, the one this runtime's platform opens (`bun:sqlite` on Bun). */
   readonly sqlite?: (filename: string) => Layer.Layer<SqlClient.SqlClient, unknown>
   /**
    * Where configuration documents live. Default: the files under the home and the project (`ConfigStores.file`). A
@@ -226,13 +226,35 @@ export interface RuntimeShape {
 
 export class Runtime extends Context.Service<Runtime, RuntimeShape>()('maocode/runtime/Runtime') {}
 
-const nodeSqlite = (filename: string) =>
+const nodeSqlite = (options: SqliteDriverOptions) =>
   Layer.unwrap(
     Effect.map(
       Effect.promise(() => import('@maocode/storage-sqlite/node')),
-      driver => driver.node({ filename }),
+      driver => driver.node(options),
     ),
   )
+
+const bunSqlite = (options: SqliteDriverOptions) =>
+  Layer.unwrap(
+    Effect.map(
+      Effect.promise(() => import('@maocode/storage-sqlite/bun')),
+      driver => driver.bun(options),
+    ),
+  )
+
+interface SqliteDriverOptions {
+  readonly filename: string
+  readonly readonly?: boolean
+}
+
+/**
+ * The SQLite driver this runtime runs on, imported on demand so neither platform loads the other's driver: `bun:sqlite`
+ * under Bun, `node:sqlite` under Node. Bun's `node:sqlite` is built with `SQLITE_OMIT_LOAD_EXTENSION`, so it refuses the
+ * `allowExtension` option the Node driver always passes: a Bun entry that opened through it died with `Failed to open
+ * database` before its first query (a compiled `mao`'s remote calls, whose core profile had no driver of its own).
+ */
+export const platformSqlite = (options: SqliteDriverOptions): Layer.Layer<SqlClient.SqlClient, unknown> =>
+  'Bun' in globalThis ? bunSqlite(options) : nodeSqlite(options)
 
 const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 
@@ -426,7 +448,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       }
 
       // Storage is provided to the kernel layer, so one connection lives exactly as long as the runtime.
-      const storage = (options.sqlite ?? nodeSqlite)(config.sqlite)
+      const storage = (options.sqlite ?? (filename => platformSqlite({ filename })))(config.sqlite)
       const services = Layer.mergeAll(
         Layer.succeed(RuntimeConfig, config),
         Layer.succeed(TrustStore, trust),

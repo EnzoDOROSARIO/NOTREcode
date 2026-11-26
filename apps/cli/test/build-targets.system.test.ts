@@ -1,6 +1,6 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path, PlatformError, Schema, Stream } from 'effect'
+import { Deferred, Effect, FileSystem, Option, Path, PlatformError, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -39,6 +39,33 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
 const SumsLine = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{64}  mao-(darwin-(arm64|x64)|linux-(x64|arm64))$/u, { message: 'a `shasum -a 256` line for one release asset' }),
 )
+
+/**
+ * Starts the source CLI's `mao serve` on an ephemeral port and answers the address it printed; leaving the scope kills it.
+ * The built binary's `--remote` path needs a real server to reach, not a stub.
+ */
+const serveFromSource = (options: { readonly project: string; readonly home: string; readonly secret: string }) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const child = yield* spawner.spawn(
+      ChildProcess.make('node', [path.join(options.project, 'apps/cli/src/main.ts'), 'serve', '--port', '0'], {
+        env: { MAOCODE_HOME: options.home, MAOCODE_PROJECT: options.home, MAOCODE_SECRET_TRIAL: options.secret },
+        extendEnv: true,
+        stdin: 'ignore',
+        killSignal: 'SIGKILL',
+      }),
+    )
+    const printed = yield* Deferred.make<string>()
+    yield* Effect.forkScoped(
+      child.stdout.pipe(
+        Stream.decodeText,
+        Stream.splitLines,
+        Stream.runForEach(line => (line.startsWith('http://') ? Deferred.succeed(printed, line).pipe(Effect.asVoid) : Effect.void)),
+      ),
+    )
+    return { url: yield* Deferred.await(printed) }
+  })
 
 describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release assets', () => {
   it.live(
@@ -89,6 +116,25 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
           const version = yield* run(path.join(dist, asset), ['--version'], { cwd: path.dirname(dist), env: { MAOCODE_HOME: home } })
           assert.strictEqual(version.exitCode, 0, version.stderr)
           assert.match(version.stdout, /^mao \d+\.\d+\.\d+\n$/u)
+
+          // `--remote` boots the core profile, which must open SQLite through this platform's driver: a Bun binary that
+          // used the Node driver died with `Failed to open database` (Bun's `node:sqlite` refuses `allowExtension`), so
+          // every remote call failed before the first byte of network I/O.
+          const serverHome = path.join(path.dirname(dist), 'server-home')
+          yield* fs.makeDirectory(serverHome, { recursive: true })
+          yield* fs.writeFileString(
+            path.join(serverHome, 'config.json'),
+            JSON.stringify({ server: { tokens: [{ token: 'secret:TRIAL', participant: { id: 'release-test', kind: 'human' } }] } }),
+          )
+          const secret = 'release-token'
+          const server = yield* serveFromSource({ project, home: serverHome, secret })
+          const remote = yield* run(path.join(dist, asset), ['threads', 'list', '--remote-url', server.url, '--json'], {
+            cwd: path.dirname(dist),
+            env: { MAOCODE_HOME: serverHome, MAOCODE_SECRET_TRIAL: secret },
+          })
+          assert.strictEqual(remote.exitCode, 0, remote.stderr)
+          const listed = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ threads: Schema.Array(Schema.Unknown) })))(remote.stdout)
+          assert.lengthOf(listed.threads, 0)
         }),
       ).pipe(Effect.provide(Digest.layerWebCrypto), Effect.provide(NodeServices.layer)),
     // A rolldown build plus one Bun cross-compile (~130 MiB, plus the runtime download on a cold cache).

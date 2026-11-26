@@ -1,15 +1,10 @@
-import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { platformSqlite } from '@maocode/runtime'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { LkgManifest, MigrationRef } from './store.ts'
 
-/** The same driver choice as the profile: Bun's `node:sqlite` refuses an option the Node driver passes. */
-const sqliteLayer = (options: { readonly filename: string; readonly readonly: boolean }): Layer.Layer<SqlClient.SqlClient, unknown> =>
-  'Bun' in globalThis
-    ? Layer.unwrap(Effect.promise(() => import('@maocode/storage-sqlite/bun')).pipe(Effect.map(module => module.bun(options))))
-    : Layer.unwrap(Effect.promise(() => import('@maocode/storage-sqlite/node')).pipe(Effect.map(module => module.node(options))))
-
 const withDatabase = <A, E>(options: { readonly filename: string; readonly use: (sql: SqlClient.SqlClient) => Effect.Effect<A, E> }) =>
-  Effect.service(SqlClient.SqlClient).pipe(Effect.flatMap(options.use), Effect.provide(sqliteLayer({ filename: options.filename, readonly: true })))
+  Effect.service(SqlClient.SqlClient).pipe(Effect.flatMap(options.use), Effect.provide(platformSqlite({ filename: options.filename, readonly: true })))
 
 const noMigrations: ReadonlyArray<MigrationRef> = []
 

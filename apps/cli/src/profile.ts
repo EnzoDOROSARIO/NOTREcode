@@ -41,13 +41,6 @@ export type Capability = (typeof capabilities)[number]
 
 const NoConfig = Schema.Struct({})
 
-/** Bun's `node:sqlite` refuses the option the Node driver always passes, so a Bun runtime gets the bun:sqlite driver. */
-const bunSqlite = (filename: string) =>
-  Layer.unwrap(Effect.promise(() => import('@maocode/storage-sqlite/bun')).pipe(Effect.map(module => module.bun({ filename }))))
-
-// Bun defines its `Bun` global in `bun run` and in a compiled binary alike; Node never does.
-const platformSqlite: ((filename: string) => Layer.Layer<SqlClient.SqlClient, unknown>) | undefined = 'Bun' in globalThis ? bunSqlite : undefined
-
 /** The platform services the entry point provides once (`NodeServices.layer`); plugins that spawn or read files need them. */
 export type PlatformServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 
@@ -517,7 +510,6 @@ export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
       ...(options.pluginLoad === 'config' ? {} : { pluginLoad: options.pluginLoad ?? 'off' }),
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
       ...(options.server === undefined ? {} : { server: options.server }),
-      ...(platformSqlite === undefined ? {} : { sqlite: platformSqlite }),
     }
     return options.mode === 'server' ? server(profileOptions) : local(profileOptions)
   })

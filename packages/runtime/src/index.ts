@@ -94,7 +94,7 @@ export {
 export { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from './secrets.ts'
 export { BackupFailed, BackupManifest, installationBackup, installationRestore, installationRestorePreview, RestorePlan } from './backup-contracts.ts'
 export { ArchiveInvalid } from './backup-archive-error.ts'
-export { Runtime, runtimeLayer, type ProfileOptions, type RuntimeShape } from './profiles.ts'
+export { Runtime, runtimeLayer, platformSqlite, type ProfileOptions, type RuntimeShape } from './profiles.ts'
 
 /**
  * In-process: kernel, SQLite storage, the built-ins, the plugin host on the plugin directories, and boot recovery of
