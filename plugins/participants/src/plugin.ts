@@ -24,6 +24,7 @@ import {
   type ProfileSource,
 } from './contracts.ts'
 import { ProfileDefaults } from './defaults.ts'
+import { participantsPeer } from './peer.ts'
 import { ParticipantsOptions, type ParticipantsSettings, settingsOf } from './settings.ts'
 import { makeParticipantsStore, type ParticipantsStore, type ProfileRow } from './store.ts'
 
@@ -412,6 +413,7 @@ export const makeParticipantsPlugin = (options: ParticipantsOptions = {}) =>
         contribute(participantsAvatar).impl({ name: 'sqlite', strength: 'default', run: participants.avatar }),
         contribute(participantsAnnounce).impl({ name: 'sqlite', strength: 'default', run: participants.announce }),
         whenLoaded(exposures),
+        ...participantsPeer,
         keepDeviceNames(store),
       ]
     }),

@@ -3006,6 +3006,9 @@ importers:
 
   plugins/participants:
     dependencies:
+      '@maocode/federation':
+        specifier: workspace:*
+        version: link:../federation
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -3024,6 +3027,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/federation':
+        specifier: workspace:*
+        version: link:../../federation
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -3036,6 +3042,9 @@ importers:
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../../threads
       effect:
         specifier: 'catalog:'
         version: 4.1.5
