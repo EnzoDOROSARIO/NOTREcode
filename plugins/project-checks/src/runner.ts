@@ -1,5 +1,6 @@
 import { Clock, Duration, Effect, Option, type PlatformError, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { redactText } from '@maocode/memory/redaction'
 import type { CheckDefinition, CheckResult } from './contracts.ts'
 import { TestReport } from './report.ts'
 
@@ -59,7 +60,7 @@ export const runCheck = (input: { readonly check: CheckDefinition; readonly cwd:
         exitCode: fields.exitCode,
         startedAt,
         durationMs: Math.max(0, now - startedAt),
-        output: input.outputTail === 0 ? '' : fields.output.slice(-input.outputTail),
+        output: input.outputTail === 0 ? '' : redactText(fields.output).text.slice(-input.outputTail),
         tests: TestReport.parse(fields.output),
       }))
     const ran = yield* Effect.scoped(

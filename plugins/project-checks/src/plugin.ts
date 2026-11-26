@@ -75,7 +75,24 @@ const exposures = exposeTools({
         _tag: 'Text',
         lines: [
           '{status} · {summary} · {trigger} by {by} · {startedAt|time}[[ · revision {revision|head:12}]]',
-          { each: 'results', lines: [resultLine, { each: 'tests.failures', lines: ['    ✗ {file} > {name}: {message|firstLine|head:120}'] }] },
+          {
+            each: 'results',
+            lines: [
+              resultLine,
+              {
+                each: 'tests.byFile',
+                lines: ['    {status|map:passed=✓,failed=✗,skipped=↓} {file} ({tests} tests[[ · {failed|unless:0} failed]])[[ {durationMs}ms]]'],
+              },
+              {
+                each: 'tests.failures',
+                lines: [
+                  '    ✗ {file} > {name}: {message|firstLine|head:120}[[ ({location})]]',
+                  { each: 'diff', lines: ['      {kind|map:expected=-,actual=+,context=·} {text}'] },
+                  { each: 'excerpt', lines: ['      {failing|map:true=❯,false=·} {line}| {text}'] },
+                ],
+              },
+            ],
+          },
         ],
       },
     },

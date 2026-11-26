@@ -11,7 +11,7 @@ import { node } from '@maocode/storage-sqlite/node'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { workspacesRevision } from '@maocode/workspace-jj/contracts'
 import { Effect, FileSystem, Option, Path, Ref, Schema, type Scope } from 'effect'
-import type { CheckDefinition, CheckRun } from '../src/contracts.ts'
+import { CheckRun, type CheckDefinition } from '../src/contracts.ts'
 import { checksDone, checksGet, checksList, checksRun, checksRuns, operations, projectChecksPlugin, ProjectChecksOptions } from '../src/index.ts'
 import { ChecksModel } from '../src/model.ts'
 import { TestReport } from '../src/report.ts'
@@ -101,19 +101,148 @@ const withChecks = <A, E>(
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 describe('test report (adapted from @dshfiles/test-runs)', () => {
+  /** dshfiles `src/fixtures/vitest-default.txt` (Vitest 4.1.11), byte for byte. */
+  const vitestDefault = [
+  "",
+  " RUN  v4.1.11 /repo/shop",
+  "",
+  " ❯ src/cart/pricing.test.ts (4 tests | 1 failed | 1 skipped) 33ms",
+  "     × applies a coupon only once 26ms",
+  " ❯ src/cart/sync.test.ts (2 tests | 1 failed) 533ms",
+  "   × syncs the cart across tabs 524ms",
+  "",
+  "⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯",
+  "",
+  " FAIL  src/cart/pricing.test.ts > applyCoupon > applies a coupon only once",
+  "AssertionError: expected { subtotal: 4200, discount: 840, …(1) } to deeply equal { subtotal: 4200, discount: 420, …(1) }",
+  "",
+  "- Expected",
+  "+ Received",
+  "",
+  "  {",
+  "-   \"discount\": 420,",
+  "+   \"discount\": 840,",
+  "    \"subtotal\": 4200,",
+  "-   \"total\": 3780,",
+  "+   \"total\": 3360,",
+  "  }",
+  "",
+  " ❯ src/cart/pricing.test.ts:9:75",
+  "      7|   it('applies a coupon only once', () => {",
+  "      8|     const repriced = applyCoupon(applyCoupon({ subtotal: 4200, discoun…",
+  "      9|     expect({ ...repriced, total: repriced.subtotal - repriced.discount…",
+  "       |                                                                           ^",
+  "     10|   })",
+  "     11|   it.skip('stacks with gift cards', () => {})",
+  "",
+  "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯",
+  "",
+  " FAIL  src/cart/sync.test.ts > syncs the cart across tabs",
+  "Error: Test timed out in 500ms.",
+  "If this is a long-running test, pass a timeout value as the last argument or configure it globally with \"testTimeout\".",
+  " ❯ src/cart/sync.test.ts:3:1",
+  "      1| import { expect, it } from 'vitest'",
+  "      2| it('loads the cart from storage', () => { expect(1).toBe(1) })",
+  "      3| it('syncs the cart across tabs', async () => {",
+  "       | ^",
+  "      4|   await new Promise(() => {})",
+  "      5| })",
+  "",
+  "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯",
+  "",
+  "",
+  " Test Files  2 failed | 1 passed (3)",
+  "      Tests  2 failed | 5 passed | 1 skipped (8)",
+  "   Start at  18:28:54",
+  "   Duration  4.67s (transform 1.23s, setup 0ms, import 2.22s, tests 1.00s, environment 0ms)",
+  "",
+  "",
+  ].join('\n')
+
   it('reads the tallies and each failure with its message and location', () => {
     const report = TestReport.parse(vitestFailure)
     assert.deepStrictEqual(report?.files, { passed: 0, failed: 1, skipped: 0, total: 1 })
     assert.deepStrictEqual(report?.tests, { passed: 1, failed: 1, skipped: 0, total: 2 })
+    assert.deepStrictEqual(report?.byFile, [{ file: 'src/math.test.ts', status: 'failed', tests: 2, failed: 1, skipped: 0, durationMs: 4 }])
     assert.deepStrictEqual(report?.failures, [
       {
         file: 'src/math.test.ts',
         name: 'math > rounds half up',
         message: 'AssertionError: expected 2 to be 3 // Object.is equality',
         location: 'src/math.test.ts:7:20',
+        diff: [],
+        excerpt: [],
       },
     ])
     assert.isNull(TestReport.parse('tsc: 0 errors'))
+  })
+
+  it('reads per-file results, the expected/actual diff and the code excerpt', () => {
+    const report = TestReport.parse(vitestDefault)
+    assert.deepStrictEqual(report?.byFile, [
+      { file: 'src/cart/pricing.test.ts', status: 'failed', tests: 4, failed: 1, skipped: 1, durationMs: 33 },
+      { file: 'src/cart/sync.test.ts', status: 'failed', tests: 2, failed: 1, skipped: 0, durationMs: 533 },
+    ])
+    const [pricing, sync] = report?.failures ?? []
+    assert.strictEqual(pricing?.diff.length, 7)
+    assert.deepStrictEqual(pricing?.diff.slice(0, 3), [
+      { kind: 'context', text: '{' },
+      { kind: 'expected', text: '  "discount": 420,' },
+      { kind: 'actual', text: '  "discount": 840,' },
+    ])
+    assert.deepStrictEqual(
+      pricing?.excerpt.map(line => [line.line, line.failing]),
+      [
+        [7, false],
+        [8, false],
+        [9, true],
+        [10, false],
+        [11, false],
+      ],
+    )
+    assert.deepStrictEqual(sync?.diff, [])
+    assert.deepStrictEqual(
+      sync?.excerpt.map(line => [line.line, line.failing]),
+      [
+        [1, false],
+        [2, false],
+        [3, true],
+        [4, false],
+        [5, false],
+      ],
+    )
+
+    const leaky = [
+      ' ❯ src/leaky.test.ts (1 test | 1 failed) 5ms',
+      '',
+      ' FAIL  src/leaky.test.ts > leaks the key',
+      'AssertionError: sk-ant-abcdefghijklmnopqrstuv',
+      ' ❯ src/leaky.test.ts:12:3',
+      '     12| const password=hunter22',
+      '',
+      ' Test Files  1 failed (1)',
+      '      Tests  1 failed (1)',
+    ].join('\n')
+    const [leak] = TestReport.parse(leaky)?.failures ?? []
+    assert.strictEqual(leak?.message, 'AssertionError: [REDACTED:api-key]')
+    assert.strictEqual(leak?.excerpt[0]?.text, 'const password=[REDACTED:secret]')
+
+    const bounded = [
+      ' FAIL  src/big.test.ts > big',
+      'AssertionError: nope',
+      '- Expected',
+      '+ Received',
+      '',
+      ...Array.from({ length: 100 }, (_, index) => `- line ${index}`),
+      ' ❯ src/big.test.ts:2:1',
+      `      2| ${'x'.repeat(500)}`,
+      '',
+      ' Test Files  1 failed (1)',
+      '      Tests  1 failed (1)',
+    ].join('\n')
+    const [big] = TestReport.parse(bounded)?.failures ?? []
+    assert.strictEqual(big?.diff.length, 40)
+    assert.strictEqual(big?.excerpt[0]?.text.length, 200)
   })
 })
 
@@ -293,5 +422,48 @@ describe('contracts', () => {
     const decode = Schema.decodeUnknownExit(ProjectChecksOptions)
     assert.strictEqual(decode({ checks: [sh('test', 'true'), sh('test', 'false')] })._tag, 'Failure', 'check ids are unique')
     assert.strictEqual(decode({ checks: [sh('test', 'true')], afterTurn: 'verify' })._tag, 'Success')
+  })
+
+  it('decodes a receipt stored before diffs, excerpts and per-file results existed', () => {
+    const stored = JSON.stringify({
+      id: 'r1',
+      threadId: null,
+      root: '/repo',
+      revision: null,
+      trigger: 'manual',
+      by: 'human:alice',
+      startedAt: 0,
+      durationMs: 0,
+      status: 'failed',
+      summary: '0/1 passed · Unit tests failed (exit 1)',
+      results: [
+        {
+          checkId: 'test',
+          label: 'Unit tests',
+          status: 'failed',
+          required: true,
+          exitCode: 1,
+          startedAt: 0,
+          durationMs: 0,
+          output: '',
+          tests: {
+            reporter: 'vitest',
+            files: { passed: 0, failed: 1, skipped: 0, total: 1 },
+            tests: { passed: 0, failed: 1, skipped: 0, total: 1 },
+            failures: [{ file: 'src/x.test.ts', name: 'x', message: 'boom', location: null }],
+          },
+        },
+      ],
+    })
+    const decoded = Schema.decodeUnknownSync(CheckRun)(JSON.parse(stored))
+    assert.deepStrictEqual(decoded.results[0]?.tests?.failures[0], {
+      file: 'src/x.test.ts',
+      name: 'x',
+      message: 'boom',
+      location: null,
+      diff: [],
+      excerpt: [],
+    })
+    assert.deepStrictEqual(decoded.results[0]?.tests?.byFile, [])
   })
 })

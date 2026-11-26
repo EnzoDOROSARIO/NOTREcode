@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 
 /**
  * Declared project checks (typecheck, lint, test…) run on demand or after an agent turn, each run stored as a receipt:
@@ -79,12 +79,44 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 export const CheckStatus = Schema.Literals(['passed', 'failed', 'timed-out', 'error'])
 export type CheckStatus = typeof CheckStatus.Type
 
+/** Most diff lines one failure keeps. */
+export const maxDiffLines = 40
+/** Most code-excerpt lines one failure keeps. */
+export const maxExcerptLines = 7
+/** Most characters one kept line has (a message keeps its 500). */
+export const maxLineChars = 200
+/** Most per-file result lines one summary keeps. */
+export const maxFileResults = 200
+
+/** One line of an expected/actual diff: `expected` (`-`), `actual` (`+`) or unchanged `context`. */
+export const DiffLine = Schema.Struct({ kind: Schema.Literals(['expected', 'actual', 'context']), text: Schema.String })
+export type DiffLine = typeof DiffLine.Type
+
+/** One line of the code excerpt around the failing line; `failing` is the line the reporter's location pointed at. */
+export const ExcerptLine = Schema.Struct({ line: Count, text: Schema.String, failing: Schema.Boolean })
+export type ExcerptLine = typeof ExcerptLine.Type
+
+/** One file line the reporter printed (`✓ src/x.test.ts (4 tests | 1 failed) 33ms`), with its own tallies and duration. */
+export const TestFileResult = Schema.Struct({
+  file: Schema.String,
+  status: Schema.Literals(['passed', 'failed', 'skipped']),
+  tests: Count,
+  failed: Count,
+  skipped: Count,
+  durationMs: Schema.NullOr(Count),
+})
+export type TestFileResult = typeof TestFileResult.Type
+
 /** One failing test as the reporter printed it. */
 export const TestFailure = Schema.Struct({
   file: Schema.String,
   name: Schema.String,
   message: Schema.String,
   location: Schema.NullOr(Schema.String),
+  /** The expected/actual diff, redacted and cut to `maxDiffLines`; a receipt stored before this field decodes as none. */
+  diff: Schema.Array(DiffLine).pipe(Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<DiffLine>>([]))),
+  /** The code excerpt around the failing line, redacted and cut to `maxExcerptLines`; older receipts decode as none. */
+  excerpt: Schema.Array(ExcerptLine).pipe(Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<ExcerptLine>>([]))),
 })
 export type TestFailure = typeof TestFailure.Type
 
@@ -94,6 +126,8 @@ export const TestSummary = Schema.Struct({
   files: Schema.Struct({ passed: Count, failed: Count, skipped: Count, total: Count }),
   tests: Schema.Struct({ passed: Count, failed: Count, skipped: Count, total: Count }),
   failures: Schema.Array(TestFailure),
+  /** Every file the reporter printed a line for, cut to `maxFileResults`; older receipts decode as none. */
+  byFile: Schema.Array(TestFileResult).pipe(Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<TestFileResult>>([]))),
 })
 export type TestSummary = typeof TestSummary.Type
 

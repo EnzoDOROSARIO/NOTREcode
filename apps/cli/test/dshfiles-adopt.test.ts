@@ -1,15 +1,43 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
 
+/** The dshfiles `vitest-default.txt` fixture's file lines, first failure block, and summary. */
 const vitestReport = [
-  ' FAIL  |unit| src/math.test.ts > math > rounds half up',
-  'AssertionError: expected 2 to be 3 // Object.is equality',
-  ' ❯ src/math.test.ts:7:20',
+  ' RUN  v4.1.11 /repo/shop',
   '',
-  ' Test Files  1 failed (1)',
-  '      Tests  1 failed | 1 passed (2)',
+  ' ❯ src/cart/pricing.test.ts (4 tests | 1 failed | 1 skipped) 33ms',
+  ' ❯ src/cart/sync.test.ts (2 tests | 1 failed) 533ms',
+  '',
+  '⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯',
+  '',
+  ' FAIL  src/cart/pricing.test.ts > applyCoupon > applies a coupon only once',
+  'AssertionError: expected { subtotal: 4200, discount: 840, …(1) } to deeply equal { subtotal: 4200, discount: 420, …(1) }',
+  '',
+  '- Expected',
+  '+ Received',
+  '',
+  '  {',
+  '-   "discount": 420,',
+  '+   "discount": 840,',
+  '    "subtotal": 4200,',
+  '-   "total": 3780,',
+  '+   "total": 3360,',
+  '  }',
+  '',
+  ' ❯ src/cart/pricing.test.ts:9:75',
+  "      7|   it('applies a coupon only once', () => {",
+  '      8|     const repriced = applyCoupon(applyCoupon({ subtotal: 4200, discoun…',
+  '      9|     expect({ ...repriced, total: repriced.subtotal - repriced.discount…',
+  '       |                                                                           ^',
+  '     10|   })',
+  "     11|   it.skip('stacks with gift cards', () => {})",
+  '',
+  '⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯',
+  '',
+  ' Test Files  2 failed | 1 passed (3)',
+  '      Tests  2 failed | 5 passed | 1 skipped (8)',
 ].join('\n')
 
 /**
@@ -56,10 +84,20 @@ describe('mao checks, questions, turns: adopted from dshfiles', () => {
         assert.include(listed.output, 'typecheck')
         const ran = yield* step('checks-run', 'checks', 'run', '--thread', 't1')
         assert.include(ran.output, 'failed · 1/2 passed · Unit tests failed (exit 1)')
-        assert.include(ran.output, 'tests 1/2 passed')
+        assert.include(ran.output, 'tests 5/8 passed')
         const done = yield* step('checks-done', 'checks', 'done', '--thread', 't1')
         assert.include(done.output, 'not done')
         yield* step('checks-runs', 'checks', 'runs', '--thread', 't1')
+        const runs = yield* mao('checks', 'runs', '--thread', 't1', '--json')
+        assert.isTrue(runs.success, runs.output)
+        const [firstRun] = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ id: Schema.String })))(JSON.parse(runs.output))
+        const id = firstRun?.id ?? ''
+        assert.isNotEmpty(id, 'checks runs --json lists the receipt')
+        const got = yield* step('checks-get', 'checks', 'get', id, '--thread', 't1')
+        assert.include(got.output, '- ')
+        assert.include(got.output, '+ ')
+        assert.include(got.output, '❯ 9|')
+        assert.include(got.output, 'src/cart/pricing.test.ts (4 tests')
 
         const asked = yield* step('questions-ask-expired', 'questions', 'ask', 'Ship the release today?', '--timeout-seconds', '1', '--thread', 't1')
         assert.include(asked.output, 'expired')
