@@ -459,7 +459,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         // every process on this home (a CLI sees what `mao serve` publishes).
         layerFromSettings(eventSettings(config, options.eventsBackend ?? 'sqlite')),
       ).pipe(Layer.provideMerge(storage))
-      const kernel = kernelLayer(base, {
+      // With plugin loading on, the host composes `base`, its own plugin and the plugin files as soon as boot starts.
+      // Composing `base` here as well ran every built-in's setup twice per boot (60 setups, both generations).
+      const kernel = kernelLayer(load === 'off' ? base : [ownPlugin], {
         planCacheCapacity: config.planCacheCapacity,
         scopes: coreScopeModel,
         approvalIssuers,
@@ -504,7 +506,11 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               : { ...hostOptions, probation: { window: `${probation.windowSeconds} seconds`, maxDefects: probation.maxDefects } },
           ).pipe(Effect.provide(Digest.layerWebCrypto))
           yield* Ref.set(hostRef, Option.some(host))
+          const bootstrap = (yield* shape.generation).id
           const outcome = yield* host.reload
+          // The host kept the bootstrap generation (no generation with its plugin could be built): serve `base` as a boot
+          // without the host does, so a base that cannot compose fails the boot instead of leaving only runtime.info.
+          if ((yield* shape.generation).id === bootstrap) yield* shape.reload(base)
           if (outcome._tag === 'Kept')
             yield* Effect.logWarning(`plugin files were not loaded: ${outcome.reason}. Fix the plugin file, or inspect plugins.history and use plugins.revert.`)
           if (load === 'watch') yield* Effect.forkScoped(host.watch)
