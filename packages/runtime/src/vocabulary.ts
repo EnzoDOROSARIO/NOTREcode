@@ -7,9 +7,10 @@ export { coreScopeModel, participantKinds, scopeLevels, type CoreParticipantKind
 /**
  * Plugins whose setup may claim the kernel's approval issuer: the agent loop re-runs an approved tool call, code mode
  * resumes an approved program's pending call, the MCP server re-runs an elicited approval, the envelopes plugin admits a
- * call inside a scope a human approved once. Any other plugin's grant is ignored, so it cannot approve its own calls.
+ * call inside a scope a human approved once, and code intel applies an approved rename or code action through
+ * fs.applyPatch. Any other plugin's grant is ignored, so it cannot approve its own calls.
  */
-export const approvalIssuers: ReadonlyArray<string> = ['agent-loop', 'codemode', 'mcp', 'envelopes']
+export const approvalIssuers: ReadonlyArray<string> = ['agent-loop', 'codemode', 'mcp', 'envelopes', 'code-intel']
 
 /**
  * Plugins whose setup may rearrange other plugins' contributions (`arrangeContributions`): the compositions plugin applies

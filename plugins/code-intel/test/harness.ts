@@ -1,6 +1,6 @@
 import { NodeServices } from '@effect/platform-node'
-import { type KernelShape, makeKernel } from '@maocode/kernel'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
+import { type ApprovalIssuerShape, type Invocation, type KernelShape, makeApprovalIssuer, makeKernel } from '@maocode/kernel'
+import { type ApprovalsOptions, approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { type CodeIntelSettings, codeIntelPlugin } from '../src/index.ts'
 
@@ -13,8 +13,17 @@ export const formatterSource = fixtureShim('tiny-formatter.mjs')
 /** A language server that speaks just enough LSP; see `fixtures/fake-lsp.mjs` for its env switches. */
 export const fakeLspSource = fixtureShim('fake-lsp.mjs')
 
+/** An agent on whose behalf a tool call runs: approvals ask it, and an approved call re-runs under its grant. */
+export const agentIn = (thread: string, project?: string): Invocation => ({
+  participant: { id: 'claude', kind: 'agent', onBehalfOf: { id: 'alice', kind: 'human' } },
+  scope: project === undefined ? { thread } : { thread, project },
+  correlationId: `run-${thread}`,
+})
+
 interface TestWorkspace {
   readonly kernel: KernelShape
+  /** The issuer the kernel trusts; a test mints a grant for exactly one call with `issuer.issue({...})`. */
+  readonly issuer: ApprovalIssuerShape
   readonly root: string
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
@@ -37,6 +46,10 @@ export interface TestWorkspaceOptions {
   readonly codeIntel?: CodeIntelOption
   /** A code-intel-only kernel: no tools-core, so a stray edit fails instead of hiding a wiring bug. */
   readonly tools?: boolean
+  /** Adds the approval policy; `{}` means ask for every workspace change. */
+  readonly approvals?: ApprovalsOptions
+  /** Overrides the trusted approval issuers; `['code-intel']` by default. */
+  readonly issuers?: ReadonlyArray<string>
 }
 
 /**
@@ -60,8 +73,13 @@ export const testWorkspace = (options: TestWorkspaceOptions = {}) =>
         Effect.andThen(fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true }), fs.writeFileString(path.join(root, file), content)),
       { concurrency: 'unbounded', discard: true },
     )
-    const plugins = options.tools === false ? [codeIntelPlugin(settings)] : [toolsCorePlugin(), codeIntelPlugin(settings)]
+    const plugins = [
+      ...(options.tools === false ? [] : [toolsCorePlugin()]),
+      ...(options.approvals === undefined ? [] : [approvalsPlugin(options.approvals)]),
+      codeIntelPlugin(settings),
+    ]
     const services = yield* Layer.build(Layer.merge(Workspace.layer(root), ShellJobs.layer))
-    const kernel = yield* makeKernel(plugins).pipe(Effect.provide(services))
-    return { kernel, root, fs, path, formatter, lsp, execPath } satisfies TestWorkspace
+    const issuer = makeApprovalIssuer()
+    const kernel = yield* makeKernel(plugins, { approvalIssuer: issuer, approvalIssuers: options.issuers ?? ['code-intel'] }).pipe(Effect.provide(services))
+    return { kernel, issuer, root, fs, path, formatter, lsp, execPath } satisfies TestWorkspace
   }).pipe(Effect.provide(NodeServices.layer))

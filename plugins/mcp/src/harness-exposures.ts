@@ -754,6 +754,10 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'code.symbols' },
+  { _tag: 'Tool', operation: 'code.renamePreview' },
+  { _tag: 'Tool', operation: 'code.rename' },
+  { _tag: 'Tool', operation: 'code.actions' },
+  { _tag: 'Tool', operation: 'code.applyAction' },
 
   // Session archive.
   {

@@ -1,17 +1,23 @@
 # @maocode/code-intel
 
 Code intelligence as decorations, never forks: format-on-write and language-server diagnostics arrive in the result of
-the file mutation that caused them, so the agent sees the errors it just introduced without a separate typecheck. Two
-query operations expose the same machinery to any caller.
+the file mutation that caused them, so the agent sees the errors it just introduced without a separate typecheck.
+Preview-first rename and code actions apply the server's edit through `fs.applyPatch`, so an approved rename is an
+ordinary file change with the same approvals, checkpoints and diff. Four query and mutation pairs expose the same
+machinery to any caller.
 
 ## What it provides
 
 ### Operations (`@maocode/code-intel`)
 
-| Operation          | Kind  | What it does                                                                                                                                                                                                                                        |
-| ------------------ | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `code.diagnostics` | query | Language-server diagnostics for workspace files: starts the matching server lazily, opens the files, changes nothing and waits a bounded time per file. Sorted errors first, capped; `unchecked` says which files no server answered for and why.   |
-| `code.symbols`     | query | Workspace symbol search through the server (`workspace/symbol`): `{ name, kind, file, line, col, container }`, 1-based, capped. `servers` names the servers asked; `note` explains an empty result (usually no server for the configured language). |
+| Operation            | Kind     | What it does                                                                                                                                                                                                                                        |
+| -------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code.diagnostics`   | query    | Language-server diagnostics for workspace files: starts the matching server lazily, opens the files, changes nothing and waits a bounded time per file. Sorted errors first, capped; `unchecked` says which files no server answered for and why.   |
+| `code.symbols`       | query    | Workspace symbol search through the server (`workspace/symbol`): `{ name, kind, file, line, col, container }`, 1-based, capped. `servers` names the servers asked; `note` explains an empty result (usually no server for the configured language). |
+| `code.renamePreview` | query    | `textDocument/rename` for the symbol at a 1-based line/col (UTF-16 `col`), answered as a per-file diff with an `editHash` and `refused` instead of writing. Changes nothing.                                                                        |
+| `code.rename`        | mutation | Applies the previewed rename through `fs.applyPatch`, passing the preview's `editHash`; a drifted workspace is refused as `stale`, a deletion needs `allowDelete: true`.                                                                            |
+| `code.actions`       | query    | `textDocument/codeAction` for a position (or a selection), optionally filtered by `only` kinds, each action with its preview or the reason it cannot run. Changes nothing.                                                                          |
+| `code.applyAction`   | mutation | Applies one listed action by `title` through `fs.applyPatch`, with that action's `editHash`; same refusals as `code.rename`.                                                                                                                        |
 
 ### Plugin
 
@@ -22,7 +28,8 @@ query operations expose the same machinery to any caller.
 2. `finalize` on the same three mutations that appends `diagnostics: [{ file, line, col, severity, message }]`, errors
    first and capped, so the model sees what it just broke. Formatting runs first (band `innermost`), diagnostics read
    the formatted file (band `default`).
-3. The two query operations above, on the same lazy server pool.
+3. The six operations above, on the same lazy server pool. Formatting and diagnostics are the two query operations the
+   README used to name; rename and code actions are the four refactor operations.
 
 Setup needs `FileSystem`, `Path` and `ChildProcessSpawner` (all in `NodeServices.layer`), provided once at the entry
 point. Servers are started lazily, kept per workspace root and plugin scope, and stopped when that scope closes.
@@ -99,7 +106,60 @@ codeIntelPlugin({
 - `diagnostics.timeoutMs` (default 3 s) bounds one file's diagnostic wait, pull or push.
 - `diagnostics.startTimeoutMs` (default 5 s) bounds `initialize`.
 - `diagnostics.limit` (20) caps each tool result; `maxFiles` (5) bounds how many files one patch is checked for.
-- `fileMutations: false` loads no `finalize` contribution; the two operations still work when called directly.
+- `fileMutations: false` loads no `finalize` contribution; every operation still works when called directly.
+- `diagnostics.timeoutMs` also bounds the diagnostics a `code.actions` call pulls for quickfix context, and
+  `refactorTimeoutMs` (10 s) bounds one rename, code-action or resolve request.
+- `diffLines` (200) caps each file's diff in a preview; the rest is cut with `… N more lines`.
+
+## Rename and code actions
+
+A refactor previews first and applies through a tool. `code.renamePreview` and `code.actions` change nothing: they ask
+the server, plan the answer into per-file changes, prove the patch reproduces each file byte for byte and answer a diff
+with an `editHash`. `code.rename` and `code.applyAction` re-run the same flow with the caller's `editHash` and write
+through `fs.applyPatch`, so the approval mode, checkpoints, the format and diagnostics finalizers, read receipts and
+the workspace diff all see one ordinary file change.
+
+1. **Positions are 1-based** `line` and `col`, and `col` counts UTF-16 units, so it equals the JavaScript string index
+   - 1. The operations convert them to the server's 0-based positions; the LSP engine reads ranges as a server sends
+        them.
+2. **Three stale guards, because a server answers about the text it has.** The target document and every file the
+   answer names are synced with the current disk text (`didOpen`/`didChange`); when the answer names files that were
+   not open, they are synced and the request is repeated **once** (a measured tsrs rename named an unopened `b.ts`),
+   and a file still unsynced after that is refused. A `TextDocumentEdit` whose `version` differs from the one maocode
+   sent is refused. `editHash` is the sha256 of the planned changes including every file's **before** text, so an apply
+   refuses a workspace that moved on as `stale` instead of writing a plan computed for other text.
+3. **Resource operations become patch hunks**: `create` is `*** Add File`, `rename` is `*** Update File` + `*** Move
+   to`, `delete` is `*** Delete File` and needs `allowDelete: true` (an explicit field with no default). Deleting a
+   directory, renaming onto an existing file, a file renamed and then recreated, a path outside the workspace and a
+   file over 1 MiB are refused with a reason.
+4. **Exactness is checked locally.** The generated patch runs through tools-core's own `parsePatch` and `applyChunks`;
+   a file that does not come back byte-equal is regenerated as one full-file chunk and checked again, and a file that
+   still differs (CRLF line endings, no final newline) is refused with the hint to use `fs.edit` instead. Any refusal
+   makes the whole edit unappliable (`editHash: null`): a partial rename would break code.
+5. **Actions that cannot be applied are listed, never run**: a bare `Command`, an action with both `edit` and `command`
+   ("runs a server command maocode does not execute"), a `disabled.reason`, or no edit after `codeAction/resolve`.
+6. **Server-initiated `workspace/applyEdit` is refused** with `{ applied: false, failureReason }`: edits come back to
+   the caller, never to the server.
+7. **The approval bridge is a grant for the exact patch.** With the `approvals` plugin in `ask` mode, the nested
+   `fs.applyPatch` call asks, code-intel re-raises it as `ApprovalRequired` on `code.rename` (or `code.applyAction`),
+   the agent loop approves the outer call and re-runs it, and code-intel mints a grant for exactly that
+   `fs.applyPatch` input. That needs `'code-intel'` in the kernel's `approvalIssuers`; without it the re-run asks
+   again, which the tests prove.
+8. **The server is told what changed.** After a successful apply, `workspace/didChangeWatchedFiles` reports the add,
+   update and delete (a move is a delete plus an add), so the next answer is computed against the disk.
+
+```ts
+// Preview, review the diff, then apply the hash.
+const preview = await kernel.invoke(codeRenamePreview, { path: 'src/a.ts', line: 1, col: 14, newName: 'hello' })
+// preview.preview.files[0].diff: --- a/src/a.ts / +++ b/src/a.ts / -const a = greet / +const a = hello
+const applied = await kernel.invoke(codeRename, {
+  path: 'src/a.ts',
+  line: 1,
+  col: 14,
+  newName: 'hello',
+  editHash: preview.preview.editHash ?? '',
+})
+```
 
 ## Design decisions
 
@@ -136,13 +196,25 @@ codeIntelPlugin({
 - `test/encoded.test.ts`: `formatted`, `formatError` and `diagnostics` survive `kernel.invokeEncoded`.
 - `test/lsp.system.test.ts`: the real JSON-RPC client against a tiny fake LSP server process: initialize, id-matched
   responses, out-of-order responses, request timeout, push diagnostics (cached for unchanged text, freshly pulled for
-  changed text), pull diagnostics when `diagnosticProvider` is advertised, initialize timeout, shutdown killing the
-  child on scope close.
+  changed text), pull diagnostics when `diagnosticProvider` is advertised, rename and code-action features decoded from
+  `initialize`, `sync` versions and `versionOf`, the raw diagnostics JSON a quickfix needs, initialize timeout, shutdown
+  killing the child on scope close.
 - `test/diagnostics.system.test.ts`: diagnostics in `fs.write` / `fs.applyPatch` results (errors first, 1-based,
   workspace-relative), empty answer vs no answer, `code.diagnostics` checked/unchecked/caps/timeouts, `code.symbols`
   mapping and caps, the symbol search with no server.
+- `test/workspace-edit.test.ts`: the pure edit engine: 0-based LSP positions on LF, CRLF and past-the-end ranges,
+  overlapping edits, `changes` vs `documentChanges` planning (create, rename, delete, rename onto an existing file,
+  stale version, outside the root), hunks with two distant runs, the full-file fallback, a CRLF refusal, and the hash
+  changing with one before text.
+- `test/refactor.system.test.ts`: rename and code actions against the fake server: preview diff and hash with the disk
+  untouched, apply through `fs.applyPatch` with a read receipt, a file the server names but never opened, a stale hash,
+  a stale document version, a null answer, the action list (applicable, command, disabled, edit-and-command),
+  `code.applyAction` create/rename/delete, `allowDelete`, an unknown title, the approval ask and the granted re-run, the
+  same flow with no trusted issuer, a CRLF file and a path outside the workspace.
 - `test/tsrs.system.test.ts`: optional, real `tsrs --lsp` from this checkout: a type error introduced by the edit comes
   back as a diagnostic. Skips when the binary is absent.
+- `test/tsrs-refactor.system.test.ts`: optional, real `tsrs --lsp`: a rename across three files, including one the
+  client never opened, and `source.organizeImports` listed and applied. Skips when the binary is absent.
 - `test/typescript-server.system.test.ts`: optional, real `typescript-language-server`; skips when not installed.
 
 ## Open
@@ -157,5 +229,7 @@ codeIntelPlugin({
 4. Detection walks only up to the workspace root: a monorepo package above the root's parent is not consulted.
 5. Formatting runs every matching file of a patch sequentially; a large generated patch can add one process per file.
    Capping formatting per patch is a deliberate non-goal for now.
-6. The LSP client has no `didClose`, no workspace symbol resolve, no code actions and no rename; it is scoped to
-   diagnostics and symbol search on purpose.
+6. Rename and code actions are covered, with these remaining gaps: `textDocument/prepareRename` is not called (the
+   preview reports a caret that names no symbol instead), server `Command`s and server-initiated `workspace/applyEdit`
+   are refused rather than executed, the client never sends `didClose`, and a file the hunk form cannot reproduce is
+   refused rather than written as one full-file chunk outside the preview's own fallback.

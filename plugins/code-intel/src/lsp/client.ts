@@ -282,12 +282,14 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
     const diagnostics: LspClient['diagnostics'] = input =>
       Effect.gen(function* () {
         const previous = open.get(input.uri)
-        const version = previous === undefined ? 1 : previous.version + 1
         const unchanged = previous !== undefined && previous.text === input.text
         if (!pullDiagnostics && unchanged) {
           const known = latest.get(input.uri)
           if (known !== undefined) return { diagnostics: known, answered: true, reason: undefined }
         }
+        // Unchanged text keeps the version it was opened with: a publish sent for that document still answers, where a
+        // bumped version would wait for a report the server has no reason to send again.
+        const version = unchanged && previous !== undefined ? previous.version : previous === undefined ? 1 : previous.version + 1
         const deferred = yield* Deferred.make<ReadonlyArray<PublishedDiagnostic>>()
         const waiter: Waiter = { version, deferred }
         const set = waiters.get(input.uri) ?? new Set<Waiter>()

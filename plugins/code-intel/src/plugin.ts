@@ -1,16 +1,28 @@
-import { contribute, definePlugin } from '@maocode/kernel'
+import { claimApprovalIssuer, contribute, definePlugin } from '@maocode/kernel'
+import { Digest } from 'effect/crypto'
 import { ChildProcessSpawner } from 'effect/process'
-import { Effect, FileSystem, Path, Schema } from 'effect'
-import { CodeIntelSettings, codeDiagnostics, codeIntelOperations, codeSymbols } from './contracts.ts'
+import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
+import {
+  CodeIntelSettings,
+  codeActions,
+  codeApplyAction,
+  codeDiagnostics,
+  codeIntelOperations,
+  codeRename,
+  codeRenamePreview,
+  codeSymbols,
+} from './contracts.ts'
 import { Diagnostics } from './diagnostics.ts'
 import { codeIntelFinalizers } from './finalize.ts'
 import { Formatting } from './format.ts'
 import { makeServerPool } from './lsp/servers.ts'
+import { Refactor } from './refactor.ts'
 
 /**
- * Format-on-write (`finalize` on the tools-core file mutations) and LSP diagnostics (`finalize` plus `code.diagnostics`
- * and `code.symbols`). Needs `FileSystem`, `Path` and `ChildProcessSpawner` (all in `NodeServices.layer`) from the entry
- * point; language servers start lazily on the first matching edit and stop with the plugin scope.
+ * Format-on-write (`finalize` on the tools-core file mutations), LSP diagnostics (`code.diagnostics`, `code.symbols`) and
+ * preview-first refactors (`code.renamePreview`, `code.rename`, `code.actions`, `code.applyAction`). Needs `FileSystem`,
+ * `Path` and `ChildProcessSpawner` (all in `NodeServices.layer`) from the entry point; language servers start lazily on
+ * the first matching edit and stop with the plugin scope.
  */
 export const codeIntelPlugin = (options: CodeIntelSettings = {}) =>
   definePlugin({
@@ -18,6 +30,8 @@ export const codeIntelPlugin = (options: CodeIntelSettings = {}) =>
     version: '0.1.0',
     operations: codeIntelOperations,
     setup: Effect.gen(function* () {
+      // First statement: the claim closes when setup ends, and an approved rename resumes only with its issuer.
+      const approvals = Option.getOrUndefined(yield* claimApprovalIssuer)
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -26,6 +40,7 @@ export const codeIntelPlugin = (options: CodeIntelSettings = {}) =>
       )
       const scope = yield* Effect.scope
       const pool = makeServerPool({ fs, path, spawner, settings, scope })
+      const digest = Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
       const deps = {
         fs,
         path,
@@ -35,6 +50,14 @@ export const codeIntelPlugin = (options: CodeIntelSettings = {}) =>
         pool,
         formatters: (settings.formatting?.formatters ?? []).map(Formatting.resolveConfigured),
         detect: settings.formatting?.detect ?? true,
+      }
+      const refactor = {
+        pool,
+        fs,
+        path,
+        settings,
+        digestHex: (data: Uint8Array) => digest.digestHex(Digest.sha256, data),
+        approvals,
       }
       const diagnostics = contribute(codeDiagnostics).impl({
         name: 'diagnostics',
@@ -46,6 +69,26 @@ export const codeIntelPlugin = (options: CodeIntelSettings = {}) =>
         strength: 'default',
         run: input => Diagnostics.symbols(deps, input),
       })
-      return [...(deps.mutations ? codeIntelFinalizers(deps) : []), diagnostics, symbols]
+      const renamePreview = contribute(codeRenamePreview).impl({
+        name: 'rename-preview',
+        strength: 'default',
+        run: input => Refactor.renamePreview(refactor, input),
+      })
+      const rename = contribute(codeRename).impl({
+        name: 'rename',
+        strength: 'default',
+        run: input => Refactor.rename(refactor, input),
+      })
+      const actions = contribute(codeActions).impl({
+        name: 'actions',
+        strength: 'default',
+        run: input => Refactor.actions(refactor, input),
+      })
+      const applyAction = contribute(codeApplyAction).impl({
+        name: 'apply-action',
+        strength: 'default',
+        run: input => Refactor.applyAction(refactor, input),
+      })
+      return [...(deps.mutations ? codeIntelFinalizers(deps) : []), diagnostics, symbols, renamePreview, rename, actions, applyAction]
     }),
   })
