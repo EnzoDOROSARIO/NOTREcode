@@ -163,10 +163,23 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
    * reaches `served`; every other one stays on the ordinary grant, so `server.expose` remains its ceiling.
    */
   const ceilingOf = (participant: Participant) => (live.owner !== undefined && live.owner.participantId === participant.id ? live.served : live.granted)
+  /**
+   * The credential the door returns: the grant is what the server serves, but a credential that brought its own ceiling
+   * (an invitation's browser guest) keeps it, narrowed to what this server serves. Replacing it with the server's grant
+   * would widen a guest to every exposed operation instead of the `@guest` family.
+   */
+  const credentialOf = (authenticated: Authenticated): Authenticated => {
+    const ceiling = ceilingOf(authenticated.participant)
+    return {
+      ...authenticated,
+      granted: live.served,
+      ceiling: authenticated.ceiling === undefined ? ceiling : new Set([...authenticated.ceiling].filter(id => ceiling.has(id))),
+    }
+  }
   const authenticate = Layer.succeed(Authenticate, {
     authenticate: (token: string) => {
       const found = live.tokens.get(token)
-      if (found !== undefined) return Effect.succeed({ ...found, granted: live.served, ceiling: ceilingOf(found.participant) })
+      if (found !== undefined) return Effect.succeed(credentialOf(found))
       const credentials = live.web?.credentials
       if (credentials === undefined) return unknownToken()
       return Effect.flatMap(Ref.get(credentials), current =>
@@ -176,7 +189,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
             Effect.flatMap(resolve(token), session =>
               Option.match(session, {
                 onNone: unknownToken,
-                onSome: authenticated => Effect.succeed({ ...authenticated, granted: live.served, ceiling: ceilingOf(authenticated.participant) }),
+                onSome: authenticated => Effect.succeed(credentialOf(authenticated)),
               }),
             ),
         }),
