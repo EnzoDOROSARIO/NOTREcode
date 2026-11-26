@@ -1,4 +1,6 @@
 import {
+  type AssistDelivery,
+  assistDeliver,
   type AssistDevice,
   type AssistEvent,
   assistPlugin,
@@ -6,22 +8,32 @@ import {
   AssistScopes,
   type AssistScope,
   type AssistSessionShape,
+  type AssistTool,
+  Invites,
+  type Invite,
   liveLog,
   makeAssistSession,
 } from '@maocode/assist'
 import type { KernelShape } from '@maocode/kernel'
+import { toolsList } from '@maocode/mcp/contracts'
 import { pairingDecide, pairingOffer, pairingRequests } from '@maocode/pairing/contracts'
 import { describeCarrierPath } from '@maocode/relay/carrier'
+import { PairingLinks, pairDevice, RelaySocket, relayCryptoLayer } from '@maocode/relay/client'
 import { RelayOptions } from '@maocode/relay/config'
 import { type Device, devicesConfirm, devicesList, devicesPair, devicesRevoke, relayServe, relayStatus } from '@maocode/relay/contracts'
-import { Clock, Deferred, Duration, Effect, Option, Path, Ref, Schedule, Schema, Stdio, Stream, Terminal } from 'effect'
+import { ConfigStores, type JsonObject, runtimePaths } from '@maocode/runtime'
+import { connect } from '@maocode/transport/client'
+import { Clock, Deferred, Duration, Effect, Layer, Option, Path, Ref, Schedule, Schema, Stdio, Stream } from 'effect'
+import { Socket } from 'effect/socket'
 import { cliErrors } from '../errors.ts'
+import { readTerminalLine } from '../line.ts'
 import { Output } from '../output.ts'
 import { projectPath } from '../project.ts'
 import { withCliRuntime } from '../runtime.ts'
 
 export interface GetHelpOptions {
-  readonly scope: AssistScope
+  /** The scope asked for; omitted with `--join` takes the invite's request, and `shell` otherwise. Narrowed, never widened, by `--scope`. */
+  readonly scope: AssistScope | undefined
   /** How long the helper's device stays admitted. */
   readonly minutes: number
   /** Answer `a` up front: changes run without asking for the whole session. */
@@ -30,7 +42,12 @@ export interface GetHelpOptions {
   readonly yes: boolean
   /** `link` prints a one-time pairing link; `code` prints a reusable code the helper `mao join`s and reads out. */
   readonly method: 'link' | 'code'
+  /** The `mao-invite-1:` line a helper printed: join through its peer link and deliver this host's pairing over it. */
+  readonly join?: string | undefined
 }
+
+/** The effective options: a join decides the scope and lifetime from the invite, and the host may only narrow them. */
+type SessionOptions = GetHelpOptions & { readonly scope: AssistScope }
 
 /** How long the pairing offer stays acceptable: one session's worth, from the consent screen to the helper joining. */
 const pairingLinkTtlSeconds = 600
@@ -62,30 +79,24 @@ const requireRelay = (runtime: Parameters<typeof relaySettings>[0]) =>
     return { url, appUrl }
   })
 
-/**
- * Reads one line from the terminal. `None` is a closed terminal (Ctrl-D, a stdin that went away), which is not an empty
- * answer: a caller that read it as `''` would admit on EOF or spin forever, so every caller must stop on it.
- */
-const readLine = Effect.gen(function* () {
-  const terminal = yield* Terminal.Terminal
-  return yield* terminal.readLine.pipe(
-    Effect.map(line => Option.some(line.trim().toLowerCase())),
-    Effect.catchTag('QuitError', () => Effect.succeed(Option.none())),
-  )
-})
-
-const consentLines = (options: GetHelpOptions, auditPath: string) => [
+const consentLines = (options: SessionOptions, auditPath: string) => [
   'Help session on this machine',
   `  scope       ${options.scope}: ${AssistScopes.describe(options.scope)}`,
   '  approvals   reads run without asking and are logged; every change waits for your y / a / n (120 s, then refused)',
   `  lifetime    ${options.minutes} minute(s), then the helper’s device expires by itself`,
-  `  joining     ${options.method === 'link' ? 'a one-time pairing link it opens' : 'a pairing code it pastes into `mao join`, then the code its screen shows'}`,
+  `  joining     ${
+    options.join === undefined
+      ? options.method === 'link'
+        ? 'a one-time pairing link it opens'
+        : 'a pairing code it pastes into `mao join`, then the code its screen shows'
+      : 'the helper ran `mao assist` for this machine: you are on the delivered path, so nothing is printed to share'
+  }`,
   `  audit       ${auditPath} (one JSONL line per call; the same lines print here)`,
   '  stop        q then Enter, or Ctrl-C: the helper’s device is revoked and the session ends',
 ]
 
 /** The host's consent, asked before anything dials: the whole point is that no link exists until the person agrees. */
-const consent = (options: GetHelpOptions, auditPath: string) =>
+const consent = (options: SessionOptions, auditPath: string) =>
   Effect.gen(function* () {
     const out = yield* Output
     yield* out.status(consentLines(options, auditPath).join('\n'))
@@ -95,7 +106,7 @@ const consent = (options: GetHelpOptions, auditPath: string) =>
     if (!(yield* stdio.stdinIsTerminal)) return 'unattended' as const
     yield* out.status('Allow a helper to join this session? [Y/n]')
     // The prompt's default answers a closed terminal too; nothing is admitted before the match code is compared below.
-    return Option.match(yield* readLine, {
+    return Option.match(yield* readTerminalLine, {
       onNone: () => 'allowed' as const,
       onSome: answer => (answer === '' || answer === 'y' || answer === 'yes' ? ('allowed' as const) : ('refused' as const)),
     })
@@ -118,7 +129,7 @@ const compareAndAsk = (name: string, sas: string, scope: AssistScope) =>
     yield* out.status(
       `helper ${name} is joining (${scope}) and shows code ${sas}; compare it with their screen, then answer. A different code means someone is between you: answer n.`,
     )
-    const answered = yield* readLine
+    const answered = yield* readTerminalLine
     return Option.map(answered, answer => answer === '' || answer === 'y' || answer === 'yes')
   })
 
@@ -165,31 +176,20 @@ export const refuseLinkHelper = (args: { readonly kernel: KernelShape; readonly 
   })
 
 /**
- * The `link` method's host side, unchanged behavior: mint a one-time link, wait for the relay to report the device that
- * opened it, compare the code it shows, confirm it.
+ * Waits for the relay to report a device pairing on this session's offer, then compares its code and admits or revokes it.
+ * Every method ends here: the link `mao join` opened, the code the owner decided, the pairing a helper delivered.
  */
-const admitLink = (args: {
+const awaitHelper = (args: {
   readonly kernel: KernelShape
-  readonly options: GetHelpOptions
+  readonly options: SessionOptions
   readonly paired: Deferred.Deferred<{ readonly deviceId: string; readonly name: string; readonly sas: string }>
   readonly serveFailed: Deferred.Deferred<string>
+  /** What expired without a join, in the host's words (`the pairing link`, `the delivered pairing`). */
+  readonly pending: string
 }) =>
   Effect.gen(function* () {
     const out = yield* Output
-    const pairing = yield* args.kernel
-      .invoke(devicesPair, {
-        expose: [...AssistScopes.operations(args.options.scope)],
-        ttlSeconds: pairingLinkTtlSeconds,
-        deviceTtlSeconds: args.options.minutes * 60,
-        confirm: true,
-      })
-      .pipe(Effect.mapError(cliErrors.renderError))
-    yield* out.status(
-      `pairing link ready for ${args.options.scope} (${args.options.minutes} min, helper admitted only after you compare its code). Send it to the helper: they join with \`mao join <link>\`.`,
-    )
-    yield* out.line(pairing.link)
-
-    // Nothing links the two before a helper joins: the link is what the host handed over, and it expires.
+    // Nothing links the two before a helper joins: the link or the delivery is all there is, and it expires.
     const joined = yield* Effect.raceFirst(
       Effect.timeoutOption(Deferred.await(args.paired), Duration.seconds(pairingLinkTtlSeconds)),
       Effect.flatMap(Deferred.await(args.serveFailed), message =>
@@ -202,7 +202,7 @@ const admitLink = (args: {
       ),
     )
     if (Option.isNone(joined)) {
-      yield* out.status('no helper joined before the pairing link expired; nothing was admitted')
+      yield* out.status(`no helper joined before ${args.pending} expired; nothing was admitted`)
       return Option.none<Device>()
     }
     const helper = joined.value
@@ -215,12 +215,160 @@ const admitLink = (args: {
     return Option.some(yield* deviceById(args.kernel, helper.deviceId))
   })
 
+const mintSessionPairing = (kernel: KernelShape, options: SessionOptions) =>
+  kernel
+    .invoke(devicesPair, {
+      expose: [...AssistScopes.operations(options.scope)],
+      ttlSeconds: pairingLinkTtlSeconds,
+      deviceTtlSeconds: options.minutes * 60,
+      confirm: true,
+    })
+    .pipe(Effect.mapError(cliErrors.renderError))
+
+/**
+ * The `link` method's host side, unchanged behavior: mint a one-time link, wait for the relay to report the device that
+ * opened it, compare the code it shows, confirm it.
+ */
+const admitLink = (args: {
+  readonly kernel: KernelShape
+  readonly options: SessionOptions
+  readonly paired: Deferred.Deferred<{ readonly deviceId: string; readonly name: string; readonly sas: string }>
+  readonly serveFailed: Deferred.Deferred<string>
+}) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    const pairing = yield* mintSessionPairing(args.kernel, args.options)
+    yield* out.status(
+      `pairing link ready for ${args.options.scope} (${args.options.minutes} min, helper admitted only after you compare its code). Send it to the helper: they join with \`mao join <link>\`.`,
+    )
+    yield* out.line(pairing.link)
+    return yield* awaitHelper({ kernel: args.kernel, options: args.options, paired: args.paired, serveFailed: args.serveFailed, pending: 'the pairing link' })
+  })
+
+/** The relay settings a `--join` host needs, from the invite's peer link: a host with nothing installed takes the helper's. */
+const JsonRecord = Schema.Record(Schema.String, Schema.Json)
+const RelaySection = Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean), config: Schema.optionalKey(JsonRecord) })
+type RelaySection = typeof RelaySection.Type
+
+const jsonRecordOf = (value: Schema.Json | undefined): typeof JsonRecord.Type =>
+  Option.getOrElse(Schema.decodeUnknownOption(JsonRecord)(value ?? {}), (): typeof JsonRecord.Type => ({}))
+
+const relaySectionOf = (value: Schema.Json | undefined): RelaySection =>
+  Option.getOrElse(Schema.decodeUnknownOption(RelaySection)(value ?? {}), (): RelaySection => ({}))
+
+const prepareJoinRelay = (invite: Invite) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    const link = PairingLinks.parse(invite.peerLink)
+    if (Option.isNone(link))
+      return yield* cliErrors.failure(
+        'the invite’s peer link is malformed',
+        'Ask the helper for a fresh line: each `mao assist` prints one blob, and a paste that lost characters cannot pair.',
+      )
+    const paths = yield* runtimePaths()
+    const store = yield* ConfigStores.file({ home: paths.home })
+    const current: JsonObject = Option.getOrElse(yield* store.read({ scope: 'installation' }), () => ({}))
+    const plugins = jsonRecordOf(current['plugins'])
+    const builtin = jsonRecordOf(plugins['builtin'])
+    const relay = relaySectionOf(builtin['relay'])
+    // An installation that already runs its own relay keeps it: the helper only needs to reach whichever relay the host
+    // mints on, and the peer link already proved it can reach the helper's.
+    if (relay.enabled === true && relay.config?.['url'] !== undefined && relay.config['appUrl'] !== undefined) return
+    yield* store.write(
+      { scope: 'installation' },
+      {
+        ...current,
+        plugins: {
+          ...plugins,
+          builtin: { ...builtin, relay: { enabled: true, config: { ...relay.config, url: link.value.relay, appUrl: invite.relayAppUrl } } },
+        },
+      },
+    )
+    yield* out.status(
+      `this installation had no relay of its own: using ${link.value.relay} (the helper’s) for this session; nothing else in your config changed`,
+    )
+  })
+
+/**
+ * The delivered path (a host with nothing installed): mint this machine's scoped pairing, hand its link to the helper's
+ * running `mao assist` through the invite's peer pairing, then wait for the helper to join. The link is never printed:
+ * only the host and the helper ever see it.
+ */
+const admitJoined = (args: {
+  readonly kernel: KernelShape
+  readonly options: SessionOptions
+  readonly invite: Invite
+  readonly paired: Deferred.Deferred<{ readonly deviceId: string; readonly name: string; readonly sas: string }>
+  readonly serveFailed: Deferred.Deferred<string>
+}) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    const pairing = yield* mintSessionPairing(args.kernel, args.options)
+    const catalog = yield* args.kernel
+      .invoke(toolsList, { include: [...AssistScopes.operations(args.options.scope)] })
+      .pipe(Effect.mapError(cliErrors.renderError))
+    const tools: ReadonlyArray<AssistTool> = catalog.tools.map(tool => {
+      const base: AssistTool = {
+        operation: tool.operation,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        readOnly: tool.readOnly,
+        destructive: tool.destructive,
+      }
+      return tool.title === undefined ? base : { ...base, title: tool.title }
+    })
+    const peerLink = Option.getOrUndefined(PairingLinks.parse(args.invite.peerLink))
+    if (peerLink === undefined)
+      return yield* cliErrors.failure(
+        'the invite’s peer link is malformed',
+        'Ask the helper for a fresh line: each `mao assist` prints one blob, and a paste that lost characters cannot pair.',
+      )
+    const peer = yield* pairDevice({ link: peerLink, name: 'host' }).pipe(
+      Effect.provide(Layer.mergeAll(relayCryptoLayer, Socket.layerWebSocketConstructorGlobal)),
+      Effect.mapError(error =>
+        cliErrors.failure(
+          `could not reach ${args.invite.helper} through the invite's peer link: ${error.message}`,
+          'The line expires after 10 minutes and works once: ask them to run `mao assist` again and send the new line.',
+        ),
+      ),
+    )
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const client = yield* connect(RelaySocket.url(peer), { token: peer.token })
+        const delivery: AssistDelivery = {
+          invite: args.invite.id,
+          link: pairing.link,
+          scope: args.options.scope,
+          minutes: args.options.minutes,
+          tools,
+        }
+        const encoded = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(assistDeliver.input))(delivery).pipe(Effect.orDie)
+        const delivered = yield* Effect.result(client.invokeById(assistDeliver.id, encoded))
+        if (delivered._tag === 'Failure')
+          return yield* cliErrors.failure(
+            `the helper did not accept the session (${delivered.failure._tag})`,
+            `Ask ${args.invite.helper} for a fresh line: an invite is single use and expires in 10 minutes, and the accept happens on their running \`mao assist\`.`,
+          )
+      }).pipe(Effect.provide(RelaySocket.layer(peer)), Effect.provide(Socket.layerWebSocketConstructorGlobal)),
+    )
+    yield* out.status(
+      `handed the host’s pairing to ${args.invite.helper} (${args.options.scope}, ${args.options.minutes} min); it was not printed and cannot be reused.`,
+    )
+    return yield* awaitHelper({
+      kernel: args.kernel,
+      options: args.options,
+      paired: args.paired,
+      serveFailed: args.serveFailed,
+      pending: 'the delivered pairing',
+    })
+  })
+
 /**
  * The `code` method's host side: a reusable code the helper pastes into `mao join`. The helper's screen then shows the
  * match code its own handshake fixed; this machine shows the same one for the owner to compare, and the decision is what
  * creates the device — nothing exists to admit before it.
  */
-const admitCode = (args: { readonly kernel: KernelShape; readonly options: GetHelpOptions }) =>
+const admitCode = (args: { readonly kernel: KernelShape; readonly options: SessionOptions }) =>
   Effect.gen(function* () {
     const out = yield* Output
     const offer = yield* args.kernel
@@ -283,12 +431,14 @@ const runSession = (args: {
   readonly kernel: KernelShape
   readonly runtime: Parameters<typeof relaySettings>[0]
   readonly session: AssistSessionShape
-  readonly options: GetHelpOptions
+  readonly options: SessionOptions
   readonly auditPath: string
+  /** The delivered path: the invite whose peer link the host's pairing goes back over. */
+  readonly invite?: Invite | undefined
 }) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { kernel, runtime, session, options, auditPath } = args
+      const { kernel, runtime, session, options, auditPath, invite } = args
       const out = yield* Output
       yield* requireRelay(runtime)
       /** The device paired in this session: cleanup revokes it, so stopping leaves no access behind. */
@@ -322,7 +472,12 @@ const runSession = (args: {
           Effect.forkScoped,
         )
 
-        const admittedDevice = options.method === 'link' ? yield* admitLink({ kernel, options, paired, serveFailed }) : yield* admitCode({ kernel, options })
+        const admittedDevice =
+          invite !== undefined
+            ? yield* admitJoined({ kernel, options, invite, paired, serveFailed })
+            : options.method === 'link'
+              ? yield* admitLink({ kernel, options, paired, serveFailed })
+              : yield* admitCode({ kernel, options })
         if (Option.isNone(admittedDevice)) return
         const admitted = admittedDevice.value
         yield* Ref.set(pairedDevice, admitted.id)
@@ -345,7 +500,7 @@ const runSession = (args: {
         )
 
         while (true) {
-          const read = yield* readLine
+          const read = yield* readTerminalLine
           // A closed terminal ends the session exactly like `q`: nobody is left to answer, and the helper's access must
           // not outlive the person who granted it. Reading EOF as an empty line here would spin this loop forever.
           if (Option.isNone(read)) {
@@ -371,14 +526,28 @@ const runSession = (args: {
     }),
   )
 
-export const getHelp = (options: GetHelpOptions) =>
+export const getHelp = (requested: GetHelpOptions) =>
   Effect.gen(function* () {
     const out = yield* Output
-    if (!Number.isInteger(options.minutes) || options.minutes < 1 || options.minutes > 525_600)
+    if (!Number.isInteger(requested.minutes) || requested.minutes < 1 || requested.minutes > 525_600)
       return yield* cliErrors.failure(
-        `--minutes must be between 1 and 525600 (one year), got ${options.minutes}`,
+        `--minutes must be between 1 and 525600 (one year), got ${requested.minutes}`,
         'Pass a whole number of minutes, for example --minutes 60.',
       )
+    const invite =
+      requested.join === undefined
+        ? undefined
+        : (Option.getOrUndefined(Invites.decode(requested.join)) ??
+          (yield* cliErrors.failure(
+            'this is not a `mao-invite-1:` line `mao assist` printed',
+            'Ask the helper to run `mao assist` and send the whole line: it starts with `d=$(mktemp -d)` and ends with `get-help --join mao-invite-1:…`. The blob cannot be repaired by hand.',
+          )))
+    // A join decides the scope and lifetime: the host may narrow them on the command line, never widen what it was asked.
+    const options: SessionOptions = {
+      ...requested,
+      scope: invite === undefined ? (requested.scope ?? 'shell') : AssistScopes.narrow(invite.scope, requested.scope),
+      minutes: invite === undefined ? requested.minutes : Math.min(requested.minutes, invite.minutes),
+    }
     const path = yield* Path.Path
     const project = yield* projectPath
     const now = yield* Clock.currentTimeMillis
@@ -394,7 +563,9 @@ export const getHelp = (options: GetHelpOptions) =>
       yield* out.status('nothing started: no pairing link was minted and the helper’s access stays closed')
       return
     }
-    yield* withCliRuntime(({ kernel, runtime }) => runSession({ kernel, runtime, session, options, auditPath }), {
+    // Before the runtime boots: the relay the peer link names must be in the config the profile reads.
+    if (invite !== undefined) yield* prepareJoinRelay(invite)
+    yield* withCliRuntime(({ kernel, runtime }) => runSession({ kernel, runtime, session, options, auditPath, invite }), {
       capabilities: ['tools', 'processes'],
       plugins: [assistPlugin({ session })],
     })

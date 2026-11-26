@@ -1,0 +1,165 @@
+import { NodeServices, NodeHttpServer } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { Invites, type Invite } from '@maocode/assist'
+import { serveRelay } from '@maocode/relay/node'
+import { Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, type Scope } from 'effect'
+import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { Socket } from 'effect/socket'
+import { type CliResult, type CliStream, runCliIn, scratch, type Scratch, startCli } from './harness.ts'
+
+/**
+ * `mao assist` and `mao get-help --join` together: the helper starts a session for a machine with nothing installed, the
+ * host runs the line, and both sides meet through the helper's relay. No GitHub download happens here: the one-liner is
+ * parsed, not executed (its script is proven against a local file server in `plugins/assist/test/invite.test.ts`), and
+ * the release server only answers `SHA256SUMS`.
+ */
+
+const relayEnvironment = Layer.mergeAll(NodeServices.layer, Socket.layerWebSocketConstructorGlobal)
+
+type TestServices = Layer.Success<typeof relayEnvironment> | Scope.Scope
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, TestServices>, timeout?: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(relayEnvironment), Effect.orDie), timeout)
+
+const settle = (home: string, project: string, args: ReadonlyArray<string>): Effect.Effect<CliResult> => runCliIn({ home, project, args })
+
+/** Points a scratch installation at the loopback relay, the way `mao config set` does for a real one. */
+const installRelay = (dirs: Scratch, relay: { readonly wsUrl: string }) =>
+  Effect.gen(function* () {
+    for (const [key, value] of [
+      ['relay.enabled', 'true'],
+      ['relay.url', relay.wsUrl],
+      ['relay.appUrl', 'https://app.maocode.test/'],
+    ] as const) {
+      const result = yield* settle(dirs.home, dirs.project, ['config', 'set', key, value])
+      if (!result.success) throw new Error(`mao config set ${key} failed: ${result.output}`)
+    }
+  })
+
+const awaitStatus = (stream: CliStream, needle: string, seconds = 20) =>
+  stream.stderr.pipe(Effect.repeat({ until: text => text.includes(needle), schedule: Schedule.spaced('20 millis') }), Effect.timeout(Duration.seconds(seconds)))
+
+/** A local release server: `mao assist` reads only `SHA256SUMS` at mint time; the host never downloads in tests. */
+const releaseServer = () =>
+  Effect.gen(function* () {
+    const context = yield* Layer.build(NodeHttpServer.layerTest)
+    const sums = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'].map(name => `${'a'.repeat(64)}  mao-${name}`).join('\n')
+    const baseUrl = yield* Effect.gen(function* () {
+      yield* HttpServer.serveEffect(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest
+          assert.include(request.url, '/SHA256SUMS')
+          return HttpServerResponse.text(sums)
+        }),
+      )
+      return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
+    }).pipe(Effect.provideContext(context))
+    return { baseUrl }
+  })
+
+const blobOf = (line: string) => /get-help --join '([^']+)'/u.exec(line)?.[1]
+
+const codeOf = (text: string) => /shows? code ([0-9A-Z]{4}-[0-9A-Z]{4})/u.exec(text)?.[1]
+
+const SecretFields = Schema.fromJsonString(
+  Schema.Struct({ credentials: Schema.Struct({ deviceId: Schema.String, seed: Schema.String, token: Schema.String }) }),
+)
+
+interface Opened {
+  readonly helper: Scratch
+  readonly host: Scratch
+  readonly assisting: CliStream
+  readonly helped: CliStream
+  readonly line: string
+  readonly blob: string
+  readonly invite: Invite
+}
+
+/** A helper waiting for a host, and the host that ran its line: up to the point where the host compares the code. */
+const openSession = (scope: 'read' | 'files' | 'shell') =>
+  Effect.gen(function* () {
+    const helper = yield* scratch
+    const host = yield* scratch
+    const relay = yield* serveRelay({})
+    yield* installRelay(helper, relay)
+    const release = yield* releaseServer()
+    const assisting = yield* startCli({
+      home: helper.home,
+      project: helper.project,
+      args: ['assist', '--name', 'alex', '--scope', scope, '--minutes', '5', '--release-url', release.baseUrl],
+    })
+    const line = yield* assisting.nextLine.pipe(Effect.timeout(Duration.seconds(20)))
+    const blob = blobOf(line)
+    if (blob === undefined) return yield* Effect.die(`the helper printed no join blob: ${line}`)
+    const invite = Option.getOrThrow(Invites.decode(blob))
+    yield* awaitStatus(assisting, 'Waiting for them to run it')
+
+    // The host has no relay of its own: the invite's line decides, from the helper's peer link.
+    const helped = yield* startCli({ home: host.home, project: host.project, args: ['get-help', '--join', blob, '--yes'] })
+    yield* awaitStatus(helped, 'helper alex is joining')
+    yield* awaitStatus(assisting, 'session live')
+    return { helper, host, assisting, helped, line, blob, invite } satisfies Opened
+  })
+
+describe('mao assist: the helper’s session for a machine with nothing installed', () => {
+  live(
+    'the host runs the line, the pairing comes back over the peer link, both screens show one code, and the credentials never outlive the session',
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* openSession('read')
+        const { assisting, helped, line, invite } = opened
+        assert.strictEqual(invite.helper, 'alex')
+        assert.strictEqual(invite.scope, 'read')
+        assert.include(line, 'get-help --join')
+        assert.include(line, 'shasum -a 256 -c')
+
+        const hostCode = codeOf(yield* helped.stderr)
+        const helperCode = codeOf(yield* assisting.stderr)
+        assert.match(hostCode ?? '', /^[0-9A-Z]{4}-[0-9A-Z]{4}$/u)
+        assert.strictEqual(helperCode, hostCode, 'the host compares the code the helper’s screen shows: one code, both screens')
+        yield* helped.send('y')
+        yield* awaitStatus(helped, 'session live for alex')
+
+        // `mao assist list` reads the session the helper's process keeps: the same id, without either secret.
+        const listed = yield* runCliIn({ home: opened.helper.home, project: opened.helper.project, args: ['assist', 'list'] })
+        assert.isTrue(listed.success, listed.output)
+        const sessionId = /sess_[0-9a-f-]{36}/u.exec(listed.stdout)?.[0] ?? ''
+        assert.match(sessionId, /^sess_/u)
+        assert.include(listed.stdout, '\tread\t')
+
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const file = path.join(opened.helper.home, 'assist', `${sessionId}.json`)
+        assert.isTrue(yield* fs.exists(file))
+        const record = Schema.decodeUnknownSync(SecretFields)(yield* fs.readFileString(file))
+        assert.strictEqual(Number((yield* fs.stat(file)).mode) & 0o777, 0o600)
+        const outputs = `${line}\n${yield* assisting.stderr}\n${yield* helped.stderr}`
+        assert.notInclude(outputs, record.credentials.token, 'the device token is never printed')
+        assert.notInclude(outputs, record.credentials.seed, 'the device seed is never printed')
+
+        // Host stops: its device is revoked and the session ends there; the helper's q removes the credentials here.
+        yield* helped.send('q')
+        yield* awaitStatus(helped, 'session ended')
+        assert.isTrue(yield* fs.exists(file), 'the helper keeps what it needs while its own side still runs')
+        yield* assisting.send('q')
+        yield* awaitStatus(assisting, 'credentials are removed')
+        assert.isFalse(yield* fs.exists(file), 'nothing credential-shaped outlives the session')
+        const empty = yield* runCliIn({ home: opened.helper.home, project: opened.helper.project, args: ['assist', 'list'] })
+        assert.include(empty.output, 'no live help sessions')
+      }),
+    // Two CLI processes, one relay, one handshake: both sides ask and answer in the same test.
+    60_000,
+  )
+
+  live(
+    'a blob that is not an invite fails while naming what to do',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const bogus = yield* settle(dirs.home, dirs.project, ['get-help', '--join', 'mao-invite-1:not-base64url', '--yes'])
+        assert.isFalse(bogus.success)
+        assert.include(bogus.failure?.message ?? '', 'not a `mao-invite-1:` line')
+      }),
+    20_000,
+  )
+})

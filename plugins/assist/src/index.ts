@@ -1,4 +1,8 @@
 export { AssistAudit, auditLineLimit, type AssistAuditEntry, type AssistAuditVerdict } from './audit.ts'
+export { AssistDelivery, AssistDeliverRefused, AssistTool, assistDeliver, operations } from './contracts.ts'
+export { assistInvitePlugin, type AssistInviteOptions } from './invite-plugin.ts'
+export { Invite, Invites, invitePrefix, oneLiner, type OneLinerOptions, ReleaseSums, type AssetTarget, assetTargets } from './invite.ts'
+export { AssistSessionRecord, AssistSessions, AssistSessionSummary } from './sessions.ts'
 export { assistPlugin, type AssistOptions } from './plugin.ts'
 export { AssistScopes, type AssistScope } from './scopes.ts'
 export {

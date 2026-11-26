@@ -9,10 +9,14 @@
   },
   "dependencies": {
     "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/relay": "workspace:*",
+    "@maocode/transport": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/storage-sqlite": "workspace:*",
     "@maocode/tools-core": "workspace:*"
   }
 }

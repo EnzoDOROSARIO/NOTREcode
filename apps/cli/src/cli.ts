@@ -1122,7 +1122,7 @@ const getHelpCommand = () =>
     {
       scope: Flag.optional(Flag.Literals('scope', assistScopes)).pipe(
         Flag.withDescription(
-          'What the helper may reach: read (reads only), files (reads and file changes), shell (the whole account: commands too). Default shell.',
+          'What the helper may reach: read (reads only), files (reads and file changes), shell (the whole account: commands too). Default shell, or the invite’s request with --join (never wider than it).',
         ),
       ),
       minutes: Flag.Int('minutes').pipe(
@@ -1140,7 +1140,13 @@ const getHelpCommand = () =>
       method: Flag.Literals('method', ['link', 'code']).pipe(
         Flag.withDefault('link'),
         Flag.withDescription(
-          'How the helper joins: link (one-time pairing link, today) or code (the reusable match-code door, with the relay’s pairing method).',
+          'How the helper joins: link (one-time pairing link, today) or code (the reusable match-code door, with the relay’s pairing method). Ignored with --join: the invite decides.',
+        ),
+      ),
+      join: Flag.String('join').pipe(
+        Flag.optional,
+        Flag.withDescription(
+          'The `mao-invite-1:` line a helper printed with `mao assist`: join through its peer link, deliver this machine’s pairing back, and let the helper in (nothing is printed to share).',
         ),
       ),
     },
@@ -1149,14 +1155,61 @@ const getHelpCommand = () =>
         () => import('./commands/get-help.ts'),
         module =>
           module.getHelp({
-            scope: Option.getOrElse(config.scope, () => 'shell' as const),
+            scope: Option.getOrUndefined(config.scope),
             minutes: config.minutes,
             trustSession: config.trustSession,
             yes: config.yes,
             method: config.method,
+            join: Option.getOrUndefined(config.join),
           }),
       ),
   ).pipe(described('get-help'))
+
+const assistCommand = () =>
+  Command.make(
+    'assist',
+    {
+      name: Flag.String('name').pipe(
+        Flag.withDefault('helper'),
+        Flag.withDescription('What the host’s consent screen shows next to the request, so they know who is asking. Default helper.'),
+      ),
+      scope: Flag.Literals('scope', assistScopes).pipe(
+        Flag.withDefault('read'),
+        Flag.withDescription('What the host is asked to allow: read (default), files, or shell. They may narrow it on their screen.'),
+      ),
+      minutes: Flag.Int('minutes').pipe(
+        Flag.withDefault(60),
+        Flag.withDescription('How long the host is asked to admit this session, in minutes (1–525600). Default 60.'),
+      ),
+      releaseUrl: Flag.String('release-url').pipe(
+        Flag.withDefault(`https://github.com/astahmer/maocode/releases/download/cli-v${version}`),
+        Flag.withDescription(
+          'Where the one-liner downloads `mao` and where this command reads SHA256SUMS: this version’s GitHub Release by default, or a mirror.',
+        ),
+      ),
+    },
+    config =>
+      run(
+        () => import('./commands/assist.ts'),
+        module =>
+          module.assist.invite({
+            name: config.name,
+            scope: config.scope,
+            minutes: config.minutes,
+            releaseUrl: config.releaseUrl,
+          }),
+      ),
+  ).pipe(
+    described('assist'),
+    Command.withSubcommands([
+      Command.make('list', {}, () =>
+        run(
+          () => import('./commands/assist.ts'),
+          module => module.assist.list(),
+        ),
+      ).pipe(described('assist list')),
+    ]),
+  )
 
 const devices = (generated: Generated) =>
   Command.make('devices').pipe(
@@ -2133,6 +2186,7 @@ const builders = [
   ['pair', (generated: Generated) => generatedCommands.attach(generated, pair)],
   ['join', () => joinCommand()],
   ['devices', (generated: Generated) => devices(generated)],
+  ['assist', () => assistCommand()],
   ['get-help', () => getHelpCommand()],
   ['relay', (generated: Generated) => relay(generated)],
   ['config', (generated: Generated) => configCommand(generated)],

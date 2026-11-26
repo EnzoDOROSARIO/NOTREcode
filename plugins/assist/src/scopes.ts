@@ -59,6 +59,15 @@ export class AssistScopes {
     return scopeOperationsById.shell
   }
 
+  /**
+   * The scope a host grants knowing what the helper asked for: the same one or a narrower one, never a wider one. The host
+   * of a `get-help --join` session never sees the helper's screen, so the blob is a request and this is the answer.
+   */
+  static narrow(asked: AssistScope, chosen: AssistScope | undefined): AssistScope {
+    if (chosen === undefined) return asked
+    return AssistScopes.all.indexOf(chosen) <= AssistScopes.all.indexOf(asked) ? chosen : asked
+  }
+
   /** Whether an operation only reads. Queries and subscriptions change nothing, so the host never has to answer. */
   static isRead(operation: { readonly kind: string }): boolean {
     return operation.kind !== 'mutation'

@@ -1,0 +1,59 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+import { InviteScope } from './invite.ts'
+
+/**
+ * The one operation the helper's installation exposes to the host of an invite, and nothing else.
+ *
+ * A helper who starts a session for a machine with nothing installed mints a peer pairing on their own installation
+ * (`devices.pair { peer: true, expose: ['assist.deliver'] }`) and prints a one-liner. The host runs that line, joins the
+ * peer pairing, mints its own scoped pairing link and calls this operation with it: the helper then pairs with the
+ * host's link like any `mao join`, compares the match code and is a device of the host for the session.
+ *
+ * Who may call it: only a paired device of the helper's installation (the host, through the peer link). The guard refuses
+ * every other caller, a local agent included, so an invite is never delivered by someone the helper did not hand it to.
+ */
+
+/** One tool the host grants the helper, as the MCP bridge serves it: the operation id and its own JSON Schema. */
+export const AssistTool = Schema.Struct({
+  operation: Schema.NonEmptyString,
+  title: Schema.optionalKey(Schema.String),
+  description: Schema.String,
+  /** JSON Schema 2020-12 of the operation's encoded input, the same document `mao ops describe <id>` prints. */
+  inputSchema: Schema.Json,
+  readOnly: Schema.Boolean,
+  destructive: Schema.Boolean,
+})
+export type AssistTool = typeof AssistTool.Type
+
+/** The host's delivery: its pairing link (single use, scoped, expiring), the scope it narrowed to, and what the helper may call. */
+export const AssistDelivery = Schema.Struct({
+  /** The invite this delivery answers: an invite is single use. */
+  invite: Schema.NonEmptyString,
+  /** The host's `devices.pair { confirm: true }` link; the helper pairs with it and shows its match code. */
+  link: Schema.NonEmptyString,
+  /** The scope the host granted: the invite's request or a narrower one. */
+  scope: InviteScope,
+  /** How long the host admitted the helper. */
+  minutes: Schema.Int.check(Schema.isGreaterThan(0)),
+  /** Exactly what the bridge may list, so it never offers an operation the host did not grant. */
+  tools: Schema.Array(AssistTool),
+})
+export type AssistDelivery = typeof AssistDelivery.Type
+
+export class AssistDeliverRefused extends Schema.TaggedError<AssistDeliverRefused>()('AssistDeliverRefused', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const assistDeliver = defineOperation({
+  id: 'assist.deliver',
+  kind: 'mutation',
+  description:
+    "Hands the host's pairing link to the running `mao assist` of an invite: the helper then joins that link, shows its match code and keeps the session's credentials until the host stops. Only the paired host an invite minted may call it, and an invite delivers once. Runs only when the user asked: the host's consent screen is what starts the session.",
+  input: AssistDelivery,
+  output: Schema.Struct({ accepted: Schema.Boolean }),
+  error: AssistDeliverRefused,
+})
+
+export const operations = [assistDeliver] as const

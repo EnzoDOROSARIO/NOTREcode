@@ -1766,6 +1766,15 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/relay':
+        specifier: workspace:*
+        version: link:../relay
+      '@maocode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -1773,6 +1782,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../tools-core

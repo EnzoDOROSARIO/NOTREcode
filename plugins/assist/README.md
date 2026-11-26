@@ -42,6 +42,29 @@ is a read without touching this plugin. The guard is contributed only for the op
 the whole registry. Process logs print environment dumps and tokens, so only `shell` grants them, and the consent screen lists every
 operation the chosen scope grants.
 
+## The helper's side (`mao assist`)
+
+The same plugin holds the helper's half of the reverse direction: someone helps on a machine where nothing is installed.
+
+1. **`mao assist` mints the invite on the helper's own relay.** `devices.pair { peer: true, expose: ['assist.deliver'] }`
+   produces a single-use peer link (10 minutes); the command wraps it, the helper's name and the requested scope/lifetime
+   in a `mao-invite-1:` blob and prints one shell line for the host:
+   `curl` the `mao` asset for the host's `uname -s -m` into a temp dir, check it against the SHA256 **embedded in the line**
+   (all four assets, since the helper cannot see the host's platform), run `mao get-help --join <blob>`, remove the temp
+   directory. No install, no sudo, and a tampered download is refused instead of run (`plugins/assist/test/invite.test.ts`
+   proves both outcomes against a local file server).
+2. **The host delivers its own pairing back.** `mao get-help --join` joins the peer link, mints the host's scoped
+   `devices.pair { confirm: true }` link on whichever relay it has (the invite's when it has none) and calls
+   `assist.deliver` on this plugin, which hands the link to the waiting `mao assist`. Both screens then show one match
+   code, which the host compares exactly as with `mao join`.
+3. **What the helper keeps is one 0600 file per session**, under `<home>/assist`: the device credentials the pairing handed
+   over, the granted scope, the lifetime and the host's tool list. It is never printed, never in the config, written with
+   mode 0600 in a 0700 directory, and removed when the session process ends (or pruned by `mao assist list` once its
+   device expiry passed). `mao assist list` shows the live sessions without either secret.
+   `assist.deliver` states who may call it: a paired device of this installation (the host an invite was handed to), never a
+   local caller; an invite delivers once. `plugins/assist/test/invite-plugin.test.ts` covers both refusals and
+   `apps/cli/test/assist.system.test.ts` drives the whole flow through two CLI processes and a real relay.
+
 ## What it is not
 
 - **No operation.** There is nothing to expose: `mao get-help` owns the lifecycle, and the helper's agent calls the host's

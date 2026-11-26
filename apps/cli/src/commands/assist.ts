@@ -1,0 +1,256 @@
+import { type AssistScope, AssistSessions, assistInvitePlugin, type AssistDelivery, Invites, type Invite, oneLiner, ReleaseSums } from '@maocode/assist'
+import { PairingLinks, pairDevice, relayCryptoLayer } from '@maocode/relay/client'
+import { RelayOptions } from '@maocode/relay/config'
+import { devicesPair, relayServe } from '@maocode/relay/contracts'
+import { runtimePaths } from '@maocode/runtime'
+import { Clock, Deferred, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
+import { FetchHttpClient, HttpClient, HttpClientResponse } from 'effect/http'
+import { Socket } from 'effect/socket'
+import { cliErrors } from '../errors.ts'
+import { readTerminalLine } from '../line.ts'
+import { Output, render } from '../output.ts'
+import { type CliEnvironment, withCliRuntime } from '../runtime.ts'
+
+/**
+ * `mao assist`: the helper's side of a help session someone else hosts.
+ *
+ * The helper runs it on their own machine when the person who needs help has nothing installed: `assist` mints a peer
+ * pairing, prints one self-verifying line the host pastes into a terminal, waits for the host to deliver its pairing
+ * link, then becomes a device of that host for the session. It keeps what it needs for the session — the device
+ * credentials and the granted tool list — in one 0600 file under the helper's home (never printed, never in config), so
+ * `mao assist list` shows it and `mao assist mcp <session>` serves its tools to any agent. Both go away when it ends.
+ */
+
+export interface AssistInviteOptions {
+  /** What the host sees next to the request, so they know who is asking. */
+  readonly name: string
+  readonly scope: AssistScope
+  readonly minutes: number
+  /** Where the release assets and `SHA256SUMS` live: this version's GitHub Release, or a self-hosted mirror. */
+  readonly releaseUrl: string
+}
+
+const relaySettings = (runtime: {
+  readonly config: {
+    readonly plugins: { readonly builtin: Readonly<Record<string, { readonly enabled?: boolean | undefined; readonly config?: unknown } | undefined>> }
+  }
+}) => Schema.decodeUnknownOption(RelayOptions)(runtime.config.plugins.builtin.relay?.config ?? {})
+
+/** The invite is minted on the helper's own relay: without one, `devices.pair` has nowhere to meet the host. */
+const requireRelay = (runtime: Parameters<typeof relaySettings>[0]) =>
+  Effect.gen(function* () {
+    if (runtime.config.plugins.builtin.relay?.enabled !== true)
+      return yield* cliErrors.failure(
+        'the relay is not enabled in this installation',
+        'A helper mints its invite on its own relay: enable it (`mao plugins enable relay`) and set relay.url (`mao config set relay.url wss://…`), then run mao assist again.',
+      )
+    const settings = relaySettings(runtime)
+    const url = Option.getOrUndefined(Option.flatMap(settings, values => Option.fromUndefinedOr(values.url)))
+    const appUrl = Option.getOrUndefined(Option.flatMap(settings, values => Option.fromUndefinedOr(values.appUrl)))
+    if (url === undefined || appUrl === undefined)
+      return yield* cliErrors.failure(
+        'relay.url and relay.appUrl are not set',
+        'Set them with `mao config set relay.url wss://…` and `mao config set relay.appUrl https://…`, or deploy the relay (deploy/README.md).',
+      )
+    return { url, appUrl }
+  })
+
+/** The four hashes this version's release published: embedded in the one-liner, never fetched by the host's script. */
+const releaseSums = (releaseUrl: string) =>
+  Effect.gen(function* () {
+    const base = releaseUrl.replace(/\/+$/u, '')
+    const response = yield* HttpClient.get(`${base}/SHA256SUMS`).pipe(
+      Effect.mapError(() =>
+        cliErrors.failure(
+          `could not read SHA256SUMS from ${base}`,
+          'The one-liner embeds the hashes, so `mao assist` reads them once: check that this machine is online, or pass the release base with --release-url.',
+        ),
+      ),
+    )
+    yield* HttpClientResponse.filterStatusOk(response).pipe(
+      Effect.mapError(() =>
+        cliErrors.failure(
+          `${base}/SHA256SUMS answered ${response.status}, not 200`,
+          'The release may not be published yet: check the version this build names, or pass the release base with --release-url.',
+        ),
+      ),
+    )
+    const text = yield* Stream.mkString(Stream.decodeText(response.stream))
+    return yield* Option.match(ReleaseSums.parse(text), {
+      onNone: () =>
+        Effect.fail(
+          cliErrors.failure(
+            `${base}/SHA256SUMS does not list the four release binaries`,
+            'Point --release-url at a `mao` release with darwin-arm64, darwin-x64, linux-x64 and linux-arm64 assets and their SHA256SUMS.',
+          ),
+        ),
+      onSome: Effect.succeed,
+    })
+  }).pipe(Effect.provide(FetchHttpClient.layer))
+
+const pairToHost = (link: string, name: string) =>
+  Effect.gen(function* () {
+    const parsed = PairingLinks.parse(link)
+    if (Option.isNone(parsed))
+      return yield* cliErrors.failure(
+        'the host sent a pairing link this installation cannot read',
+        'Ask them to run the line again; the link is minted for this session and cannot be edited by hand.',
+      )
+    return yield* pairDevice({ link: parsed.value, name }).pipe(
+      Effect.provide(Layer.mergeAll(relayCryptoLayer, Socket.layerWebSocketConstructorGlobal)),
+      Effect.mapError(error =>
+        cliErrors.failure(
+          `the host’s pairing refused this installation: ${error.message}`,
+          'The host may have stopped the session or revoked the device: ask them to run the line again.',
+        ),
+      ),
+    )
+  })
+
+/** The user's terminal until they stop the session: `q` or a closed terminal, exactly like the host's own stop key. */
+const waitForStop = Effect.gen(function* () {
+  const out = yield* Output
+  while (true) {
+    const line = yield* readTerminalLine
+    if (Option.isNone(line)) {
+      yield* out.status('the terminal closed: the session ends and its credentials are removed')
+      return
+    }
+    if (line.value === 'q' || line.value === 'quit' || line.value === 'stop') return
+    if (line.value === '') continue
+    yield* out.status('nothing to answer on this side: q then Enter ends the session, and the host may stop it too')
+  }
+})
+
+/**
+ * Mints the invite, prints the one line for the host, waits for its delivery, then joins the host's session and keeps the
+ * credentials for as long as the session runs.
+ */
+const assistInvite = (options: AssistInviteOptions) =>
+  Effect.gen(function* () {
+    const deliveries = yield* Queue.unbounded<AssistDelivery>()
+    yield* withCliRuntime(
+      ({ kernel, runtime }): Effect.Effect<void, unknown, CliEnvironment> =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const out = yield* Output
+            if (!Number.isInteger(options.minutes) || options.minutes < 1 || options.minutes > 525_600)
+              return yield* cliErrors.failure(
+                `--minutes must be between 1 and 525600 (one year), got ${options.minutes}`,
+                'Pass a whole number of minutes, for example --minutes 60.',
+              )
+            const relay = yield* requireRelay(runtime)
+            const sums = yield* releaseSums(options.releaseUrl)
+            const peer = yield* kernel
+              .invoke(devicesPair, { peer: true, expose: ['assist.deliver'], ttlSeconds: 600 })
+              .pipe(Effect.mapError(cliErrors.renderError))
+            const invite: Invite = {
+              id: `inv_${crypto.randomUUID()}`,
+              peerLink: peer.link,
+              helper: options.name,
+              scope: options.scope,
+              minutes: options.minutes,
+              relayAppUrl: relay.appUrl,
+            }
+            const line = oneLiner({ invite: Invites.encode(invite), baseUrl: options.releaseUrl, sums })
+            yield* out.status(
+              `Assist someone: send them this one line. It downloads nothing permanently, needs no sudo, and asks to start the host side of this session. Your name (${options.name}) and the ${options.scope} scope appear on their consent screen; they may narrow the scope and the lifetime.`,
+            )
+            yield* out.line(line)
+            yield* out.status('Waiting for them to run it. Then compare the 8-character code their screen shows before their machine lets this session in.')
+
+            const serveFailed = yield* Deferred.make<string>()
+            yield* kernel.stream(relayServe, {}).pipe(
+              Stream.runForEach(event => (event._tag === 'Connected' ? out.status('relay connected; waiting for the host to run the line') : Effect.void)),
+              Effect.catchTag('RelayFailure', error => Deferred.succeed(serveFailed, error.message)),
+              Effect.forkScoped,
+            )
+            const delivery = yield* Queue.take(deliveries).pipe(
+              Effect.raceFirst(
+                Deferred.await(serveFailed).pipe(
+                  Effect.flatMap(message =>
+                    Effect.fail(
+                      cliErrors.failure(
+                        `the relay host stopped: ${message}`,
+                        'Check that the relay is reachable from here (`mao relay status`), then run mao assist again.',
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            )
+
+            const paired = yield* pairToHost(delivery.link, options.name)
+            const paths = yield* runtimePaths()
+            const now = yield* Clock.currentTimeMillis
+            const sessionId = `sess_${crypto.randomUUID()}`
+            const record = {
+              sessionId,
+              credentials: {
+                relay: paired.relay,
+                rendezvous: paired.rendezvous,
+                installation: paired.installation,
+                deviceId: paired.deviceId,
+                name: paired.name,
+                seed: paired.seed,
+                token: paired.token,
+              },
+              scope: delivery.scope,
+              minutes: delivery.minutes,
+              startedAt: now,
+              expiresAt: now + delivery.minutes * 60_000,
+              tools: delivery.tools,
+            } satisfies Parameters<typeof AssistSessions.write>[0]['record']
+            const file = yield* AssistSessions.write({ home: paths.home, record })
+            yield* Effect.addFinalizer(() =>
+              AssistSessions.remove({ home: paths.home, sessionId }).pipe(
+                Effect.andThen(out.status(`session ${sessionId} ended; its credentials are removed from ${file}`)),
+                Effect.orDie,
+              ),
+            )
+            yield* out.status(
+              `session live on ${paired.installation} (${delivery.scope}, ${delivery.minutes} min). Their screen should show code ${paired.sas}: compare it, then answer on their machine. Every call this session makes is logged there; their changes ask them first.`,
+            )
+            yield* out.status(
+              `\`mao assist mcp ${sessionId}\` serves exactly the ${delivery.tools.length} operations they granted to an MCP client; \`mao assist list\` shows this session; q then Enter ends it here.`,
+            )
+            yield* waitForStop
+          }),
+        ),
+      {
+        capabilities: ['tools', 'processes'],
+        pluginLoad: 'off',
+        plugins: [assistInvitePlugin({ deliveries })],
+      },
+    )
+  })
+
+/** `mao assist list`: the live sessions, from the files their own sessions keep. */
+const assistList = () =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    const paths = yield* runtimePaths()
+    const now = yield* Clock.currentTimeMillis
+    const sessions = yield* AssistSessions.list({ home: paths.home, now })
+    yield* render(
+      sessions,
+      sessions.length === 0
+        ? out.status('no live help sessions: `mao assist` starts one, and each session removes its credentials when it ends')
+        : Effect.gen(function* () {
+            yield* out.line(['session', 'scope', 'lifetime', 'tools', 'state'].join('\t'))
+            for (const session of sessions)
+              yield* out.line(
+                [
+                  session.sessionId,
+                  session.scope,
+                  `${session.minutes} min`,
+                  `${session.tools} tools`,
+                  session.expiresAt === null ? 'no expiry' : `expires ${new Date(session.expiresAt).toISOString()}`,
+                ].join('\t'),
+              )
+          }),
+    )
+  })
+
+/** `mao assist` and `mao assist list`: the helper's side of a help session, from an invite to its live session. */
+export const assist = { invite: assistInvite, list: assistList }
