@@ -147,17 +147,26 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
         return waiting.success.length === 0 ? undefined : ('a run waits for an approval' as const)
       })
 
-    const isIdle = (project: string) =>
+    /**
+     * Nothing to interrupt: no session and no run. A reload caller holds its own connection to the project it reloads,
+     * so connections do not count here the way they do for an idle unload.
+     */
+    const isInterruptible = (project: string) =>
       Effect.gen(function* () {
-        const used = (yield* Ref.get(usage)).get(project)
-        if (used === undefined || used.connections > 0) return false
         if (options.sessions.count(project) > 0) return false
         return (yield* busyWith(project)) === undefined
       })
 
+    const isIdle = (project: string) =>
+      Effect.gen(function* () {
+        const used = (yield* Ref.get(usage)).get(project)
+        if (used === undefined || used.connections > 0) return false
+        return yield* isInterruptible(project)
+      })
+
     const waitIdle = (project: string) =>
       Stream.tick(idlePollInterval).pipe(
-        Stream.mapEffect(() => isIdle(project)),
+        Stream.mapEffect(() => isInterruptible(project)),
         Stream.takeUntil(idle => idle),
         Stream.runDrain,
       )
@@ -325,10 +334,8 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
           Effect.gen(function* () {
             const used = usedNow.get(entry.project)
             if (used === undefined || used.connections > 0) return
-            if (options.sessions.count(entry.project) > 0) return
             if (at - used.lastUsedAt < options.projectIdleMs) return
-            const busy = yield* busyWith(entry.project)
-            if (busy !== undefined) return yield* Effect.logDebug(`shared server: keeping ${entry.project} loaded: ${busy}`)
+            if (!(yield* isIdle(entry.project))) return yield* Effect.logDebug(`shared server: keeping ${entry.project} loaded: it holds a session or a run`)
             yield* closeEntry(entry)
           }),
         { discard: true },
