@@ -23,6 +23,8 @@ const adapters = [
 const processReaders = [
   // The Host adapter itself.
   'packages/host/src/node.ts',
+  // The CLI entry answers `mao --version` from argv before it loads any chunk or Effect runtime (warm start).
+  'apps/cli/src/main.ts',
   // The codemode sandbox child talks to its parent over the raw process channel, before any Effect runtime exists.
   'plugins/codemode/src/sandbox-runner.ts',
   // The DSH compatibility child: reads its spec path from argv and exits after `--describe`, before any Effect runtime exists.
