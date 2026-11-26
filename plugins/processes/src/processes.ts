@@ -35,7 +35,7 @@ const startFailed = (request: { readonly name: string; readonly command: string 
     name: request.name,
     command: request.command,
     message,
-    hint: "Pass `cwd` as an existing directory, or omit it to use the calling thread's workspace root. `processes.list` shows what already runs.",
+    hint: "Pass `cwd` as an existing directory, or omit it to use the calling thread's workspace root. `mao processes list` shows what already runs.",
   })
 
 export interface ProcessDependencies {

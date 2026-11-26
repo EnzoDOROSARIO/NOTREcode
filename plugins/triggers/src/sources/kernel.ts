@@ -322,7 +322,7 @@ export const processSource = triggerSource({
         }
         return Stream.succeed(exited)
       }),
-      Stream.mapError(failed('process', 'The process source follows processes.follow; check the name with processes.list.')),
+      Stream.mapError(failed('process', 'The process source follows `mao processes logs -f`; check the name with `mao processes list`.')),
     )
   },
 })

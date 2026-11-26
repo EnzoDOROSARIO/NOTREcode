@@ -250,7 +250,7 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
       new StaleEpoch({
         runId,
         epoch,
-        message: `run ${runId} was claimed by a newer driver; read it with runs.get and resume it if it is not running`,
+        message: `run ${runId} was claimed by a newer driver; read it with \`mao runs show ${runId}\` and resume it if it is not running`,
       })
 
     /** A fenced write that returned no row hit a superseded epoch. */

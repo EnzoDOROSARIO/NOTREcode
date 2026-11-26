@@ -102,7 +102,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
         return yield* new SupervisorUnavailable({
           home: paths.home,
           message: `this build has no supervisor entry (${daemonFile} does not exist, and this process runs no .mjs script to re-enter)`,
-          hint: 'Run `processes start` from a source checkout (`node apps/cli/src/main.ts processes start …`), from the Node bundle (`node dist/mao.mjs processes start …`), or pass `processesPlugin({ command })` pointing at a built supervisor entry. `processes list` answers the empty table here.',
+          hint: 'Run `mao processes start` from a source checkout (`node apps/cli/src/main.ts processes start …`), from the Node bundle (`node dist/mao.mjs processes start …`), or pass `processesPlugin({ command })` pointing at a built supervisor entry. `processes list` answers the empty table here.',
         })
       const started = yield* Effect.exit(
         Effect.scoped(
@@ -249,7 +249,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
         return yield* new ProcessControlFailure({
           operation: 'shutdown',
           message: `the supervisor answered shutdown but was still running after ${requestTimeoutMs} ms`,
-          hint: 'Check `supervisor.log` under MAOCODE_HOME/processes for a finalizer that does not finish; `processes.list` reattaches to it, or starts a fresh supervisor.',
+          hint: 'Check `supervisor.log` under MAOCODE_HOME/processes for a finalizer that does not finish; `mao processes list` reattaches to it, or starts a fresh supervisor.',
         })
       })
 

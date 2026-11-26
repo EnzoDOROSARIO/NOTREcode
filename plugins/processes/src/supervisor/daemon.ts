@@ -84,7 +84,7 @@ const terminateGroup = (name: string, pid: number, timeoutMs: number): Effect.Ef
                     name,
                     pid,
                     message: error.message,
-                    hint: 'The process group may belong to another user, or it exited while being signalled. `processes.list` shows the record; a process whose group is gone is cleaned up when the supervisor next starts.',
+                    hint: 'The process group may belong to another user, or it exited while being signalled. `mao processes list` shows the record; a process whose group is gone is cleaned up when the supervisor next starts.',
                   }),
                 )
               : Effect.void,
@@ -256,7 +256,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
         if (record === undefined)
           return yield* new ProcessStorageFailure({
             message: `the record for ${request.name} disappeared while starting it`,
-            hint: 'Retry `processes.start`; `processes.list` shows what the supervisor holds.',
+            hint: 'Retry `mao processes start`; `mao processes list` shows what the supervisor holds.',
           })
         const gate = yield* Deferred.make<StartOutcome>()
         const fiber = yield* supervision(request, logFile, gate).pipe(Effect.forkScoped)
@@ -284,7 +284,10 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
       Effect.gen(function* () {
         const record = yield* registry.find(name)
         if (record === undefined)
-          return yield* new ProcessNotFound({ name, hint: '`processes.list` shows the processes this installation knows; `processes.start` starts one.' })
+          return yield* new ProcessNotFound({
+            name,
+            hint: '`mao processes list` shows the processes this installation knows; `mao processes start` starts one.',
+          })
         const fiber = sessions.get(name)
         if (fiber !== undefined) {
           yield* Fiber.interrupt(fiber)
@@ -321,7 +324,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
             Effect.flatMap(input =>
               Effect.flatMap(registry.find(input.name), record =>
                 record === undefined
-                  ? Effect.fail(new ProcessNotFound({ name: input.name, hint: '`processes.list` shows the processes this installation knows.' }))
+                  ? Effect.fail(new ProcessNotFound({ name: input.name, hint: '`mao processes list` shows the processes this installation knows.' }))
                   : Effect.succeed(record),
               ),
             ),

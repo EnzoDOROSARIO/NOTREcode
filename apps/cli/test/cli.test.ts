@@ -95,14 +95,16 @@ describe.concurrent('op run', () => {
   )
 
   live(
-    'rejects input that does not match the operation schema, naming the input schema',
+    'rejects input that does not match the operation schema, naming the command that shows it',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['op', 'run', 'threads.create', '{"nope":1}'] })
         assert.isFalse(result.success)
         assert.include(result.failure?.message ?? '', 'invalid input for threads.create')
-        assert.include(result.failure?.hint ?? '', 'threads.create input schema')
+        // The hint names the command a person types, then the schema for the JSON form (QA 2026-11-26, A17).
+        assert.include(result.failure?.hint ?? '', 'mao threads new --help')
+        assert.include(result.failure?.hint ?? '', 'mao ops describe threads.create')
       }),
     10_000,
   )

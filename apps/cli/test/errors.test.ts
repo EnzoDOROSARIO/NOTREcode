@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { GenerationRejected, generationRejectedMessage, resolutionError } from '@maocode/kernel'
+import { GenerationRejected, generationRejectedMessage, InvalidInput, resolutionError } from '@maocode/kernel'
 import { cliErrors } from '../src/errors.ts'
 
 /**
@@ -31,5 +31,29 @@ describe('a rejected plugin generation', () => {
   it('carries a message on the error itself, so a log line or Cause.pretty names the cause too', () => {
     assert.isAbove(rejected.message.length, 0)
     assert.include(rejected.message, 'UnknownOperation')
+  })
+})
+
+/**
+ * A hint is something a person types. The registry's operation id (`runs.retry`, `threads.list`) is not a command, and
+ * `Pass JSON matching the … input schema` told a reader to hand-write JSON (QA 2026-11-26, A17, B11.8).
+ */
+describe('an input failure names the command, not the operation', () => {
+  const render = (error: InvalidInput) => cliErrors.renderError(error)
+
+  it('names the generated command for an operation the CLI generates', () => {
+    const failure = render(new InvalidInput({ operationId: 'runs.retry', by: 'boundary', message: 'Expected string' }))
+    assert.include(failure.hint, 'mao runs retry')
+    assert.notInclude(failure.hint, 'Pass JSON matching the')
+  })
+
+  it('names the hand-written command that stands in for the operation', () => {
+    const failure = render(new InvalidInput({ operationId: 'threads.get', by: 'boundary', message: 'Expected string' }))
+    assert.include(failure.hint, 'mao threads show')
+  })
+
+  it('keeps a hint the operation wrote itself', () => {
+    const failure = render(new InvalidInput({ operationId: 'runs.retry', by: 'operation', message: 'Expected string', hint: 'Pass a run id and retry it.' }))
+    assert.strictEqual(failure.hint, 'Pass a run id and retry it.')
   })
 })

@@ -203,12 +203,15 @@ const storageFailure = (cause: { readonly message: string }) =>
 const failStorage = (cause: { readonly message: string }) => Effect.fail(storageFailure(cause))
 
 const threadNotFound = (thread: string) =>
-  new ThreadNotFound({ thread, hint: 'check the id; `threads.list` with `includeArchived: true` lists every thread' })
+  new ThreadNotFound({ thread, hint: 'check the id; `mao threads list --all` lists every thread, archived ones included' })
 
 const threadArchived = (thread: string) => new ThreadArchived({ thread, hint: 'archived threads are read-only; `threads.unarchive` restores it' })
 
 const invalidCursor = (cursor: string) =>
-  new ThreadsInvalidCursor({ cursor, hint: 'pass the `next` value of a previous `threads.list` page unchanged, or omit `cursor` to start over' })
+  new ThreadsInvalidCursor({
+    cursor,
+    hint: 'pass `--cursor` the `next` value a previous `mao threads list` printed, unchanged, or omit it to start over',
+  })
 
 const threadColumns = 'id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from'
 const messageColumns = 'id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at'

@@ -1,5 +1,7 @@
-import { GenerationRejected, WireError } from '@maocode/kernel'
+import { GenerationRejected, InvalidInput, WireError } from '@maocode/kernel'
+import { kebab } from '@maocode/mcp/schema-fields'
 import { Option, Schema } from 'effect'
+import { commandTable } from './command-table.ts'
 
 /**
  * Stable error codes. Invocation mistakes exit 2, a missing target 4, a change that was not applied 5, an interrupt 130,
@@ -44,6 +46,26 @@ export class CliFailure extends Schema.TaggedError<CliFailure>()('CliFailure', {
 }) {}
 
 const failure = (message: string, hint: string, code: ErrorCode = 'operation_failed') => new CliFailure({ code, message, hint })
+
+/**
+ * The command a person types for one operation, so a hint never names the operation id: the hand-written command that
+ * stands in for it (`threads.get` → `mao threads show`), else the path the CLI generates from the id (`runs.retry` →
+ * `mao runs retry`).
+ */
+const commandForOperation = (operationId: string): string => {
+  const replaced = commandTable.find(entry => entry.replaces?.includes(operationId) === true)
+  if (replaced !== undefined) return `mao ${replaced.path}`.trim()
+  const handWritten = commandTable.find(entry => entry.target.kind === 'operations' && entry.target.operations.includes(operationId))
+  if (handWritten !== undefined) return `mao ${handWritten.path}`.trim()
+  return `mao ${operationId.split('.').map(kebab).join(' ')}`
+}
+
+/**
+ * A person's recovery path for input the call could not decode: the command with its flags, then the schema for the
+ * JSON form. The operation id alone is the registry's spelling, not something to type.
+ */
+const inputHint = (error: InvalidInput): string =>
+  `Run \`${commandForOperation(error.operationId)} --help\` for the flags it takes; \`mao ops describe ${error.operationId}\` prints the exact input.`
 
 /** Typed operation errors cross the kernel boundary as `OperationFailed`; their hint and message are plain fields. */
 const ErrorDetail = Schema.Struct({
@@ -116,7 +138,7 @@ const renderWireError = (error: WireError): CliFailure => {
         error.message.includes('streamEncoded')
           ? `Use \`mao ops watch ${error.operationId} [json]\` for a streaming operation.`
           : error.by === 'boundary' || error.hint === undefined
-            ? `Pass JSON matching the ${error.operationId} input schema (\`mao ops describe ${error.operationId}\`).`
+            ? inputHint(error)
             : error.hint,
         'invalid_value',
       )

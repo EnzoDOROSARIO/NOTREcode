@@ -8,7 +8,7 @@ export class RunNotFound extends Schema.TaggedError<RunNotFound>()('RunNotFound'
   runId: Schema.String,
   message: Schema.String,
   hint: Schema.String.pipe(
-    Schema.withConstructorDefault(Effect.succeed('List runs with runs.list and pass an existing runId.')),
+    Schema.withConstructorDefault(Effect.succeed('Run `mao runs list` and pass the id it prints (a unique prefix of at least 8 characters works too).')),
   ),
 }) {}
 
@@ -27,7 +27,7 @@ export class RunStateConflict extends Schema.TaggedError<RunStateConflict>()('Ru
   state: RunState,
   message: Schema.String,
   hint: Schema.String.pipe(
-    Schema.withConstructorDefault(Effect.succeed('Read the run with runs.get and send a request its current state accepts.')),
+    Schema.withConstructorDefault(Effect.succeed('Read the run with `mao runs show <id>` and send a request its current state accepts.')),
   ),
 }) {}
 
@@ -55,7 +55,7 @@ export class StaleEpoch extends Schema.TaggedError<StaleEpoch>()('StaleEpoch', {
 export class RunBodyFailed extends Schema.TaggedError<RunBodyFailed>()('RunBodyFailed', {
   message: Schema.String,
   hint: Schema.String.pipe(
-    Schema.withConstructorDefault(Effect.succeed("Read the run's reason (runs.get), fix the cause, then retry it with runs.retry.")),
+    Schema.withConstructorDefault(Effect.succeed('Read the reason with `mao runs show <id>`, fix the cause, then retry it with `mao runs retry <id>`.')),
   ),
 }) {}
 

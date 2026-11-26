@@ -30,6 +30,17 @@ const headerOf = (reason: AiError.AiErrorReason, name: string): string | undefin
 const millisOf = (duration: Duration.Duration): number => Math.max(0, Math.round(Duration.toMillis(duration)))
 
 /**
+ * A Schema error's message is a type expression (`Expected { readonly "~effect/ai/Response/Part"?: …}`), not a
+ * sentence: paste it only when it already reads as words.
+ */
+const causeInWords = (text: string): string | undefined => {
+  const [first] = text.split('\n')
+  const line = first?.trim() ?? ''
+  if (line === '' || /[{}]|"|\breadonly\b|\?:/u.test(line)) return undefined
+  return line.length <= 160 ? line : `${line.slice(0, 157)}…`
+}
+
+/**
  * What the provider asked to wait. A `RateLimitError` already carries the parsed delay; a 503/529 keeps the raw header
  * on its HTTP context, so it is parsed here against the failure instant.
  */
@@ -90,12 +101,38 @@ const classify = (reason: AiError.AiErrorReason, target: Target): Classified => 
     case 'InvalidOutputError':
     case 'InvalidResponseError':
     case 'ToolNotFoundError':
-    case 'ToolParameterValidationError':
-      return {
-        kind: 'invalid-output',
-        message: `${target.model} produced output that does not match the request (${reason.message})`,
-        hint: 'Retry the turn, or offer the tool the model asked for.',
+    case 'ToolParameterValidationError': {
+      // Never paste the Schema error: it is a type expression the model's user cannot act on.
+      const description = 'description' in reason && typeof reason.description === 'string' ? reason.description : ''
+      const detail = causeInWords(description)
+      const suffix = detail === undefined ? '' : ` (${detail})`
+      switch (reason._tag) {
+        case 'ToolNotFoundError':
+          return {
+            kind: 'invalid-output',
+            message: `${target.model} asked for a tool this turn did not offer: ${reason.toolName}`,
+            hint: 'Retry the turn, or enable the tool the model asked for.',
+          }
+        case 'ToolParameterValidationError':
+          return {
+            kind: 'invalid-output',
+            message: `${target.model} called ${reason.toolName} with arguments it could not read${suffix}`,
+            hint: 'Retry the turn; if it repeats, check that the tool definition and the model agree on its parameters.',
+          }
+        case 'InvalidResponseError':
+          return {
+            kind: 'invalid-output',
+            message: `${target.provider} answered in a shape this version cannot read${suffix}`,
+            hint: `Retry the turn; if it repeats, run \`mao upgrade\` so the provider package and the CLI agree.`,
+          }
+        default:
+          return {
+            kind: 'invalid-output',
+            message: `${target.model} produced output that does not match the request${suffix}`,
+            hint: 'Retry the turn: model output varies; if it keeps failing, the request schema and the model disagree.',
+          }
       }
+    }
     default:
       return { kind: 'unknown', message: `${target.provider} failed: ${reason.message}`, hint: `Retry the turn; if it keeps failing, ${fallbackHint}.` }
   }

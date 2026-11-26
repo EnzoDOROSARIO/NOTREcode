@@ -252,7 +252,7 @@ const makeEngine = (options: {
     Effect.flatMap(
       journal.loadRun(runId),
       Option.match({
-        onNone: () => Effect.fail(new RunNotFound({ runId, message: `no run ${runId}; list runs with runs.list` })),
+        onNone: () => Effect.fail(new RunNotFound({ runId, message: `no run ${runId}; \`mao runs list\` shows the runs this installation holds` })),
         onSome: Effect.succeed,
       }),
     )
