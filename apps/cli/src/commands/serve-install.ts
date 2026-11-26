@@ -1,5 +1,5 @@
 import { Host, type HostShape } from '@maocode/host'
-import { ConfigStores, runtimePaths } from '@maocode/runtime'
+import { ConfigStores, OwnerTokens, runtimePaths } from '@maocode/runtime'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
@@ -265,7 +265,12 @@ export const installServe = (options: InstallOptions) =>
       )
     yield* lingerReport({ flavor, host, out })
     const tokens = yield* installationTokens
-    if (tokens === 0) yield* out.status('credentials: server.tokens is empty; run `mao serve` once before starting the unit, or it will refuse the bind')
+    // Loopback and the tailnet mint `secret:SERVER_OWNER` on the first start (`prepareServe`), so warning there that the
+    // unit "will refuse the bind" was false. Only a bind nobody can reach still refuses.
+    if (tokens === 0 && !OwnerTokens.isConnectableHost(resolved.host))
+      yield* out.status(
+        `credentials: server.tokens is empty and ${resolved.host} is neither loopback nor a tailnet address; \`mao serve\` refuses that bind. Run \`mao serve --host 127.0.0.1\` once to mint the owner token, then start the unit.`,
+      )
     if (options.now && options.directory === undefined) yield* start({ flavor, file, home: hints.home, host: resolved.host, port: resolved.port, out })
     if (!options.now && options.directory === undefined)
       yield* out.status(

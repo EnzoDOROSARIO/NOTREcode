@@ -128,6 +128,33 @@ describe('mao serve install', () => {
   })
 
   live(
+    'credentials: only a bind nobody can reach warns about empty server.tokens',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const directory = path.join(dirs.root, 'units')
+        const installed = (host: string) =>
+          runCliIn({ home: dirs.home, project: dirs.project, args: ['serve', 'install', '--dir', directory, '--host', host, '--port', '9000'] })
+
+        // Loopback and the tailnet mint `secret:SERVER_OWNER` on the first start (`prepareServe`), so the warning that the
+        // unit would "refuse the bind" is false there. A public bind does refuse, and the warning names the fix.
+        const loopback = yield* installed('127.0.0.1')
+        assert.isTrue(loopback.success, loopback.output)
+        assert.notInclude(loopback.stderr, 'server.tokens is empty')
+        const tailnet = yield* installed('100.117.188.61')
+        assert.isTrue(tailnet.success, tailnet.output)
+        assert.notInclude(tailnet.stderr, 'server.tokens is empty')
+        assert.match(tailnet.stdout, /(?:unit|agent): wrote/u)
+        const publicBind = yield* installed('203.0.113.5')
+        assert.isTrue(publicBind.success, publicBind.output)
+        assert.include(publicBind.stderr, 'server.tokens is empty')
+        assert.include(publicBind.stderr, 'neither loopback nor a tailnet address')
+      }),
+    60_000,
+  )
+
+  live(
     'writes the unit to a directory and removes it, and --now is what touches the service manager',
     () =>
       Effect.gen(function* () {
