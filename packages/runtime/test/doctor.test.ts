@@ -55,7 +55,7 @@ const brokenPluginListPlugin = definePlugin({
 })
 
 /** The nine built-in checks a plugin may only append to. */
-const builtinChecks = ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'health', 'disk'] as const
+const builtinChecks = ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'model', 'health', 'disk'] as const
 
 /** One process lifetime on `home`, as an entry point runs it: `use` runs inside the runtime layer, closed when it ends. */
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
@@ -63,7 +63,7 @@ const session = <A, E>(options: { readonly home: string; readonly profile?: Prof
 
 describe('installation.doctor', () => {
   it.live(
-    'is an operation: the nine built-in checks, a check set a plugin only appends to, and a hint on every warn or fail',
+    'is an operation: the ten built-in checks, a check set a plugin only appends to, and a hint on every warn or fail',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
