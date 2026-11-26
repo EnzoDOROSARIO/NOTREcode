@@ -27,18 +27,23 @@ a team (`TeamFailure reason: 'no-remote'`).
 
 ## Operations
 
-| operation                                       | what it does                                                                         |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `team.create {project, name?}`                  | reads the project's remote, signs roster v1; this installation owns it               |
-| `team.invite {team, ttlMs?}`                    | mints a single-use code (7 days by default), stored hashed                           |
-| `team.join {url, code, name?}`                  | calls `team.peer.join` on the owner, verifies and stores the signed roster           |
-| `team.list {}`                                  | every team here, with whether its signature verifies against the owner key in its id |
-| `team.leave {team}`                             | forgets a joined team; the owner ends its own once it is the only member             |
-| `team.remove {team, member, confirm: true}`     | drops a member, bumps the version, re-signs                                          |
-| `team.promote` / `team.demote {team, member}`   | several admins; the last admin cannot be demoted                                     |
-| `team.peer.join {code, url, participant, name}` | served to peers: checks the code, adds the member, answers the signed roster         |
-| `team.peer.roster {team}`                       | served to peers: the signed roster, to member installations only                     |
-| `team.resolve {ref, project?}`                  | a commit or a thread link → `{thread, access, title, hint}`; backs `mao thread-of`   |
+| operation                                        | what it does                                                                           |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `team.create {project, name?}`                   | reads the project's remote, signs roster v1; this installation owns it                 |
+| `team.invite {team, ttlMs?}`                     | mints a single-use code (7 days by default), stored hashed                             |
+| `team.join {url, code, name?}`                   | calls `team.peer.join` on the owner, verifies and stores the signed roster             |
+| `team.list {}`                                   | every team here, with whether its signature verifies against the owner key in its id   |
+| `team.leave {team}`                              | forgets a joined team; the owner ends its own once it is the only member               |
+| `team.remove {team, member, confirm: true}`      | drops a member, bumps the version, re-signs                                            |
+| `team.promote` / `team.demote {team, member}`    | several admins; the last admin cannot be demoted                                       |
+| `team.visibility {team, project\|thread, level}` | `private` (default), `team` or `steerable`; reconciles the grants at once              |
+| `team.feed {team?}`                              | one signed call per teammate: the threads the caller may see, plus its invitations     |
+| `team.comment {thread, text}`                    | a comment stored with the thread's owner, never a message the agent reads              |
+| `team.comments {thread}`                         | the comments on one thread, read from its owner where they are stored                  |
+| `team.peer.feed {team}`                          | served to peers: the visible threads of this installation and the caller's invitations |
+| `team.peer.join {code, url, participant, name}`  | served to peers: checks the code, adds the member, answers the signed roster           |
+| `team.peer.roster {team}`                        | served to peers: the signed roster, to member installations only                       |
+| `team.resolve {ref, project?}`                   | a commit or a thread link → `{thread, access, title, hint}`; backs `mao thread-of`     |
 
 ## Commit links
 
@@ -61,6 +66,33 @@ no trailer at all: the plugin adds none, and it never strips a trailer already i
 `mao://…/thread/…` link (or the served UI URL that carries it) resolves the same way with no project. An unknown commit,
 a commit without the trailer and a malformed trailer each get their own refusal with the command that fixes it.
 
+## Visibility, the feed and comments
+
+A thread is `private` until someone says otherwise, and the setting is per project and per thread: a thread's own row
+wins over its project's row, and a scope with no row is `private`.
+
+| level       | what a teammate gets                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------ |
+| `private`   | nothing: the thread never appears in a feed, and no grant exists                           |
+| `team`      | sees it in `team.feed`, reads it (`messages.list`, `messages.watch`) and comments on it    |
+| `steerable` | the same, plus `messages.send`: a prompt goes through directly, gated by the owner's roles |
+
+Approving a run is never part of a level: `peers.thread.approve` needs its own grant, so the owner keeps it.
+
+Grants are reconciled, never hand-issued. Whenever visibility, membership or a level changes, and every time a feed is
+served, the plugin compares what the rows want (each visible thread × each roster member but this installation) with the
+grants it issued: it issues what is missing, renews a grant inside its last 7 days (`team.grantTtlDays`, 30 by default)
+and revokes what is no longer wanted. A downgrade or a removal revokes first, so the wider capability never outlives the
+decision; the narrower invitation reaches the teammate through its next feed, which is also when it accepts it.
+
+`team.feed` calls every member once, signed as this installation. Each answer holds only the threads the caller may see
+(the rows carry the owner-keyed thread id, the title, the shared repository key, the level and the run going on) plus the
+signed invitations the caller still has to accept. A member that does not answer is an entry with its reason and the
+next step, never a silently short list. `private` threads are absent, and no transcript is included.
+
+Comments live in the owner's own table and never become thread messages, so the agent loop, which reads messages, never
+sees one. They travel over federation with the grant a `team` level issues, keyed by the owner-keyed thread id.
+
 ## Authorization
 
 1. `team.create`, `team.invite`, `team.join`, `team.leave`, `team.remove`, `team.promote` and `team.demote` are refused
@@ -73,23 +105,34 @@ a commit without the trailer and a malformed trailer each get their own refusal 
    `invalid`.
 5. `team.peer.roster` needs the caller installation's did in the roster; a non-member gets `forbidden`.
 6. A roster always has at least one admin: demoting or removing the last one is `invalid`.
+7. `team.visibility` and `team.feed` read and change this installation's own threads, so a peer request is refused
+   (`forbidden`) and neither is on the peer allowlist. Only `team.peer.feed` is, and it needs the caller installation in
+   the roster.
+8. `team.comment` and `team.comments` need the grant a `team` level issued: a caller without it is refused on the host,
+   and so is the next call after a downgrade, a hiding or a removal.
+9. `team.visibility` on a project reads its remote: a clone of another repository is `invalid`, so one team's threads
+   never become visible under another repository's key.
 
 The caller's installation did comes from the signed federation request, never from the payload of `team.peer.join`.
 
 ## What leaks
 
 1. The roster: member names, DIDs and URLs, to every member of that team.
-2. Titles, status and run state of team-visible threads, to members (later chunks).
-3. Transcripts only to grant holders, after federation redaction.
-4. Commit trailers carry the owner key and the thread id into git history that may be pushed publicly; they name the
+2. The title, repository key, level, updated time and run state of every thread at `team` or `steerable`, to every
+   member of that team, including a teammate that stopped being able to read it (what it already copied, it keeps).
+3. Comments to every grant holder, stored on the thread's owner.
+4. Transcripts only to grant holders, after federation redaction.
+5. Commit trailers carry the owner key and the thread id into git history that may be pushed publicly; they name the
    thread, not its content.
-5. Revocation cannot erase what a member already copied.
-6. A steerer's prompt runs with the owner's tools and credentials, as with any multiplayer harness; the owner's member
+6. Revocation cannot erase what a member already copied.
+7. A steerer's prompt runs with the owner's tools and credentials, as with any multiplayer harness; the owner's member
    guards and approval policy still decide.
 
 ## Storage
 
-Three tables, created by the first call: `teams` (roster metadata plus the signature over the current version),
-`team_members` (one row per member, ordered by `joined_at`) and `team_invites` (`code_hash`, `team`, `expires_at`,
-`used_at`). A member rebuilds the roster from its rows, so a signature that does not verify is a refusal, never a silent
+Six tables, created by the first call: `teams` (roster metadata plus the signature over the current version),
+`team_members` (one row per member, ordered by `joined_at`), `team_invites` (`code_hash`, `team`, `expires_at`,
+`used_at`), `team_visibility` (one level per `(team, project|thread, key)`), `team_grants` (one capability per
+`(team, thread, grantee)` with its signed invitation) and `team_comments` (one row per comment, keyed by the owner-keyed
+thread id). A member rebuilds the roster from its rows, so a signature that does not verify is a refusal, never a silent
 rewrite.

@@ -11590,6 +11590,26 @@
       "permissions": [],
       "operations": [
         {
+          "id": "team.comment",
+          "kind": "mutation",
+          "description": "Leaves a comment on one of this installation’s threads, or on a teammate’s thread this installation holds a team grant for. The comment is stored on the thread’s owner and never becomes a thread message, so the agent never reads it. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao team comment"
+          ]
+        },
+        {
+          "id": "team.comments",
+          "kind": "query",
+          "description": "The comments on a thread, oldest first: this installation’s own, or a teammate’s thread it holds a team grant for, read from the owner where they are stored. Never a thread message.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao team comments"
+          ]
+        },
+        {
           "id": "team.create",
           "kind": "mutation",
           "description": "Creates a team for the repository at `project`: reads its git/jj remote, normalises it into the shared repo key and signs the first roster with this installation’s Ed25519 key. This installation owns the roster. A project without a remote cannot join a team. Runs only when the user asked.",
@@ -11607,6 +11627,16 @@
           "readOnly": false,
           "commands": [
             "mao team demote"
+          ]
+        },
+        {
+          "id": "team.feed",
+          "kind": "query",
+          "description": "Lists the threads of every teammate’s that this installation may see (team or steerable), newest first, with the run going on in each, plus one entry per teammate that did not answer and the invitations it accepted on the way. Private threads never appear and no transcript is included. Poll it for live updates; open a row with `messages.watch` on its thread id.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao team feed"
           ]
         },
         {
@@ -11648,6 +11678,14 @@
           "commands": [
             "mao team list"
           ]
+        },
+        {
+          "id": "team.peer.feed",
+          "kind": "query",
+          "description": "Answers a member installation with the threads of this installation’s that the member may see, and the signed invitations it needs to read them. Internal: peers call it through the signed federation channel; a caller that is not in the roster gets `forbidden`, and private threads are never listed.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": []
         },
         {
           "id": "team.peer.join",
@@ -11694,6 +11732,16 @@
           "commands": [
             "mao thread-of"
           ]
+        },
+        {
+          "id": "team.visibility",
+          "kind": "mutation",
+          "description": "Sets how much a team sees of one of this installation’s projects or threads: `private` (the default: hidden), `team` (teammates see it, read it and comment on it) or `steerable` (they may also prompt in it, gated by the host’s member roles; approving runs stays the owner’s). Grants are reconciled at once — a raise issues the capability, a downgrade or a private revokes it. Name exactly one of `project` or `thread`. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao team visibility"
+          ]
         }
       ],
       "settings": [
@@ -11739,6 +11787,28 @@
           "env": null,
           "control": {
             "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "team.grantTtlDays",
+          "path": [
+            "plugins",
+            "builtin",
+            "team",
+            "config",
+            "grantTtlDays"
+          ],
+          "description": "team grantTtlDays.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
           }
         }
       ]

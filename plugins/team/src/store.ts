@@ -2,7 +2,14 @@ import { type Migration, migrate } from '@maocode/storage-sqlite'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
-import { type TeamMember, type TeamRole, TeamRole as TeamRoleSchema, TeamFailure } from './contracts.ts'
+import {
+  type TeamMember,
+  type TeamRole,
+  TeamRole as TeamRoleSchema,
+  type TeamVisibilityLevel as TeamVisibilityLevelValue,
+  TeamVisibilityLevel as TeamVisibilityLevelSchema,
+  TeamFailure,
+} from './contracts.ts'
 
 /** One team row: the roster metadata, plus the signature over the roster version it names. */
 export interface TeamRow {
@@ -17,6 +24,40 @@ export interface TeamRow {
   readonly signature: string
   readonly issuedAt: number
   readonly createdAt: number
+}
+
+/** One visibility row: how much a team may see of one project or one thread on this installation. */
+export interface TeamVisibilityRow {
+  readonly team: string
+  readonly scope: 'project' | 'thread'
+  /** The local project path (`project`) or local thread id (`thread`) the row names. */
+  readonly key: string
+  readonly level: TeamVisibilityLevelValue
+  readonly updatedAt: number
+}
+
+/** One reconciled grant: the capability a teammate participant holds for one of this installation's threads. */
+export interface TeamGrantRow {
+  readonly team: string
+  /** The owner-keyed thread resource id the capability covers. */
+  readonly thread: string
+  /** The teammate participant did the capability is signed for. */
+  readonly grantee: string
+  readonly level: TeamVisibilityLevelValue
+  readonly capabilityId: string
+  readonly expiresAt: number
+  /** The signed invitation JSON, handed to the grantee through `team.peer.feed` so it can accept it. */
+  readonly invitation: string
+}
+
+/** One comment a teammate left on a thread this installation hosts; never a thread message, so an agent never reads it. */
+export interface TeamCommentRow {
+  readonly id: string
+  /** The owner-keyed thread resource id the comment belongs to. */
+  readonly thread: string
+  readonly author: string
+  readonly text: string
+  readonly at: number
 }
 
 export interface TeamInviteRow {
@@ -36,11 +77,26 @@ const tables = [
     used_at INTEGER)`,
 ]
 
+/** The team-space tables: visibility rows, the grants they reconcile into, and the comments teammates left here. */
+const teamSpaceTables = [
+  `CREATE TABLE IF NOT EXISTS team_visibility (team TEXT NOT NULL, scope TEXT NOT NULL, key TEXT NOT NULL, level TEXT NOT NULL, updated_at INTEGER NOT NULL,
+    PRIMARY KEY (team, scope, key)) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS team_grants (team TEXT NOT NULL, thread TEXT NOT NULL, grantee TEXT NOT NULL, level TEXT NOT NULL,
+    capability_id TEXT NOT NULL, expires_at INTEGER NOT NULL, invitation TEXT NOT NULL, PRIMARY KEY (team, thread, grantee)) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS team_comments (id TEXT PRIMARY KEY, thread TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL)`,
+]
+
 const migrations: ReadonlyArray<Migration> = [
   {
     id: '001-team',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
       Effect.forEach(tables, statement => sql.unsafe(statement), { discard: true, concurrency: 1 }),
+    ),
+  },
+  {
+    id: '002-team-space',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(teamSpaceTables, statement => sql.unsafe(statement), { discard: true, concurrency: 1 }),
     ),
   },
 ]
@@ -65,6 +121,32 @@ const MemberRowSchema = Schema.Struct({
   name: Schema.String,
   role: Schema.String,
   joined_at: Schema.Number,
+})
+
+const VisibilityRowSchema = Schema.Struct({
+  team: Schema.String,
+  scope: Schema.String,
+  key: Schema.String,
+  level: Schema.String,
+  updated_at: Schema.Number,
+})
+
+const GrantRowSchema = Schema.Struct({
+  team: Schema.String,
+  thread: Schema.String,
+  grantee: Schema.String,
+  level: Schema.String,
+  capability_id: Schema.String,
+  expires_at: Schema.Number,
+  invitation: Schema.String,
+})
+
+const CommentRowSchema = Schema.Struct({
+  id: Schema.String,
+  thread: Schema.String,
+  author: Schema.String,
+  text: Schema.String,
+  at: Schema.Number,
 })
 
 const InviteRowSchema = Schema.Struct({
@@ -100,6 +182,34 @@ const toRow = (row: typeof TeamRowSchema.Type): TeamRow => ({
   signature: row.signature,
   issuedAt: row.issued_at,
   createdAt: row.created_at,
+})
+
+const toVisibility = (row: typeof VisibilityRowSchema.Type): Effect.Effect<TeamVisibilityRow, TeamFailure> =>
+  Effect.map(Schema.decodeUnknownEffect(TeamVisibilityLevelSchema)(row.level).pipe(Effect.mapError(decodeFailure('a visibility level'))), level => ({
+    team: row.team,
+    scope: row.scope === 'project' ? ('project' as const) : ('thread' as const),
+    key: row.key,
+    level,
+    updatedAt: row.updated_at,
+  }))
+
+const toGrant = (row: typeof GrantRowSchema.Type): Effect.Effect<TeamGrantRow, TeamFailure> =>
+  Effect.map(Schema.decodeUnknownEffect(TeamVisibilityLevelSchema)(row.level).pipe(Effect.mapError(decodeFailure('a grant level'))), level => ({
+    team: row.team,
+    thread: row.thread,
+    grantee: row.grantee,
+    level,
+    capabilityId: row.capability_id,
+    expiresAt: row.expires_at,
+    invitation: row.invitation,
+  }))
+
+const toComment = (row: typeof CommentRowSchema.Type): TeamCommentRow => ({
+  id: row.id,
+  thread: row.thread,
+  author: row.author,
+  text: row.text,
+  at: row.at,
 })
 
 const toMember = (row: typeof MemberRowSchema.Type): Effect.Effect<TeamMember, TeamFailure> =>
@@ -208,6 +318,66 @@ export const makeTeamStore = (options: { readonly sql: SqlClient.SqlClient }) =>
       ),
     /** Drops codes past their expiry, so a long-lived installation does not keep dead ones. */
     pruneInvites: (at: number) => sql`DELETE FROM team_invites WHERE expires_at <= ${at}`.pipe(Effect.mapError(failure('prune invites')), Effect.asVoid),
+
+    visibility: (team: string) =>
+      Effect.gen(function* () {
+        const rows = yield* sql`SELECT team, scope, key, level, updated_at FROM team_visibility WHERE team = ${team} ORDER BY scope, key`.pipe(
+          Effect.mapError(failure('be read')),
+        )
+        return yield* Effect.forEach(rows, row =>
+          Effect.flatMap(Schema.decodeUnknownEffect(VisibilityRowSchema)(row).pipe(Effect.mapError(decodeFailure('a visibility row'))), toVisibility),
+        )
+      }),
+    setVisibility: (row: TeamVisibilityRow) =>
+      sql`INSERT INTO team_visibility (team, scope, key, level, updated_at) VALUES (${row.team}, ${row.scope}, ${row.key}, ${row.level}, ${row.updatedAt})
+        ON CONFLICT(team, scope, key) DO UPDATE SET level = excluded.level, updated_at = excluded.updated_at`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('save a visibility row')),
+      ),
+    /** The local project path a joined team adopted, so its own threads become visible without re-joining. */
+    setProject: (options: { readonly team: string; readonly project: string }) =>
+      sql`UPDATE teams SET project = ${options.project} WHERE team = ${options.team}`.pipe(Effect.asVoid, Effect.mapError(failure('record a project'))),
+
+    /** Every grant this installation issued, across teams: the reconciliation compares them with what visibility wants now. */
+    grants: () =>
+      Effect.gen(function* () {
+        const rows =
+          yield* sql`SELECT team, thread, grantee, level, capability_id, expires_at, invitation FROM team_grants ORDER BY team, thread, grantee`.pipe(
+            Effect.mapError(failure('be read')),
+          )
+        return yield* Effect.forEach(rows, row =>
+          Effect.flatMap(Schema.decodeUnknownEffect(GrantRowSchema)(row).pipe(Effect.mapError(decodeFailure('a grant row'))), toGrant),
+        )
+      }),
+    putGrant: (row: TeamGrantRow) =>
+      sql`INSERT OR REPLACE INTO team_grants (team, thread, grantee, level, capability_id, expires_at, invitation)
+        VALUES (${row.team}, ${row.thread}, ${row.grantee}, ${row.level}, ${row.capabilityId}, ${row.expiresAt}, ${row.invitation})`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('save a grant')),
+      ),
+    dropGrant: (options: { readonly team: string; readonly thread: string; readonly grantee: string }) =>
+      sql`DELETE FROM team_grants WHERE team = ${options.team} AND thread = ${options.thread} AND grantee = ${options.grantee}`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('drop a grant')),
+      ),
+    dropGrantsOfTeam: (team: string) =>
+      sql`DELETE FROM team_grants WHERE team = ${team}`.pipe(Effect.asVoid, Effect.mapError(failure('drop the grants of a team'))),
+
+    /** Comments, oldest first: stored here and never turned into thread messages, so no agent reads them. */
+    comments: (thread: string) =>
+      Effect.gen(function* () {
+        const rows = yield* sql`SELECT id, thread, author, text, at FROM team_comments WHERE thread = ${thread} ORDER BY at, id`.pipe(
+          Effect.mapError(failure('be read')),
+        )
+        return yield* Effect.forEach(rows, row =>
+          Effect.map(Schema.decodeUnknownEffect(CommentRowSchema)(row).pipe(Effect.mapError(decodeFailure('a comment row'))), toComment),
+        )
+      }),
+    putComment: (row: TeamCommentRow) =>
+      sql`INSERT INTO team_comments (id, thread, author, text, at) VALUES (${row.id}, ${row.thread}, ${row.author}, ${row.text}, ${row.at})`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('save a comment')),
+      ),
   }
 }
 

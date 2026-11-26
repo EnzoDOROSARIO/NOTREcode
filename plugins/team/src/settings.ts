@@ -8,6 +8,12 @@ import { Schema } from 'effect'
 /** The setting every layer may carry: installation, project, or one thread. */
 export const commitTrailersSetting = 'team.commitTrailers'
 
+/** How long a reconciled grant lasts before the next reconcile renews it (days). */
+export const grantTtlSetting = 'team.grantTtlDays'
+
+/** 30 days: a teammate keeps access while the level stays set, and a removed member loses it at once. */
+export const defaultGrantTtlDays = 30
+
 /** Turns commit trailers off for one shell, whatever the setting says (`MAOCODE_NO_TRAILERS=1`). */
 export const noTrailersEnv = 'MAOCODE_NO_TRAILERS'
 
@@ -24,6 +30,17 @@ export const TeamOptions = Schema.Struct({
       description:
         'Stamp `Maocode-Thread: mao://<installation key>/thread/<id>` on the commit a workspace snapshot or integrate writes, so a landed commit links back to its thread. Set false — or run with MAOCODE_NO_TRAILERS=1 — to leave commits untagged.',
       default: true,
+    }),
+  ),
+  /**
+   * Long enough that a teammate never falls out of a team mid-session, short enough that a leaked capability expires: the
+   * reconcile renews a grant inside its last 7 days, so the setting is the ceiling, not the moment access stops.
+   */
+  grantTtlDays: Schema.optionalKey(
+    Schema.Number.check(Schema.isBetween({ minimum: 1, maximum: 90 })).annotate({
+      description:
+        'How many days a capability issued to a teammate lasts before the team reconcile renews it. A grant is renewed inside its last 7 days while the level stays set; a downgrade or a removal revokes it at once.',
+      default: defaultGrantTtlDays,
     }),
   ),
 })

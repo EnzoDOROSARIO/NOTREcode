@@ -1,4 +1,4 @@
-import { Did, HostUrl, ResourceId } from '@maocode/federation/contracts'
+import { Did, HostUrl, Invitation, ResourceId } from '@maocode/federation/contracts'
 import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
 
@@ -50,6 +50,25 @@ export type TeamRoster = typeof TeamRoster.Type
 
 export const SignedRoster = Schema.Struct({ roster: TeamRoster, signature: Schema.String })
 export type SignedRoster = typeof SignedRoster.Type
+
+/**
+ * How much a team may see of one project or one thread on this installation. `private` is the default: nobody outside sees
+ * it. `team` shows it and lets teammates read it and comment on it. `steerable` also lets them prompt in it, riding the
+ * `messages.send` grant; approving a run never rides a level.
+ */
+export const TeamVisibilityLevel = Schema.Literals(['private', 'team', 'steerable'])
+export type TeamVisibilityLevel = typeof TeamVisibilityLevel.Type
+
+/** One visibility row, as `team.visibility` answers it: the scope it names and the level it now carries. */
+export const TeamVisibilityRow = Schema.Struct({
+  team: ResourceId,
+  scope: Schema.Literals(['project', 'thread']),
+  /** The local project path (`project`) or the local thread id (`thread`). */
+  key: Schema.String,
+  level: TeamVisibilityLevel,
+  updatedAt: Schema.Int,
+})
+export type TeamVisibilityRow = typeof TeamVisibilityRow.Type
 
 /** One team as `team.list` answers it: the signed roster, whether its signature verifies here, and who owns it. */
 export const TeamView = Schema.Struct({
@@ -152,12 +171,148 @@ export const teamDemote = defineOperation({
   error: TeamFailure,
 })
 
+const visibilityTarget = Schema.makeFilter((input: { readonly project?: string | undefined; readonly thread?: string | undefined }) =>
+  input.project === undefined && input.thread === undefined
+    ? 'name one of project or thread'
+    : input.project !== undefined && input.thread !== undefined
+      ? 'name exactly one of project or thread, not both'
+      : true,
+)
+
+/**
+ * Visibility is per project and per thread, and a thread's own row wins. A project row needs a local project path whose
+ * remote normalises to the team's repository key (the joined installation adopts it as its team project); a thread row
+ * needs a thread this installation hosts. Every change reconciles the grants at once.
+ */
+export const teamVisibility = defineOperation({
+  id: 'team.visibility',
+  kind: 'mutation',
+  description:
+    'Sets how much a team sees of one of this installation’s projects or threads: `private` (the default: hidden), `team` (teammates see it, read it and comment on it) or `steerable` (they may also prompt in it, gated by the host’s member roles; approving runs stays the owner’s). Grants are reconciled at once — a raise issues the capability, a downgrade or a private revokes it. Name exactly one of `project` or `thread`. Runs only when the user asked.',
+  input: Schema.Struct({
+    team,
+    project: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description: 'The local project path; its git/jj remote must normalise to the team’s repository key.',
+    }),
+    thread: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description: 'A thread this installation hosts: its id, or its `mao://<this installation>/thread/<id>` link.',
+    }),
+    level: TeamVisibilityLevel.annotate({ description: '`private` hides it, `team` shows it read-only, `steerable` also lets teammates prompt in it.' }),
+  }).check(visibilityTarget),
+  output: TeamVisibilityRow,
+  error: TeamFailure,
+})
+
+/** One thread a teammate may see, as `team.feed` lists it: never a message, never a private thread. */
+export const TeamFeedRow = Schema.Struct({
+  team: ResourceId,
+  /** The owner-keyed thread id, the same one `messages.*` takes. */
+  thread: ResourceId,
+  title: Schema.String,
+  /** The team's normalised repository key, not the owner's local path. */
+  project: Schema.String,
+  /** The owner installation's name in the roster. */
+  owner: Schema.String,
+  level: Schema.Literals(['team', 'steerable']),
+  updatedAt: Schema.Int,
+  /** The run going on right now, if any: id and state, never its input or output. */
+  run: Schema.NullOr(Schema.Struct({ id: Schema.String, status: Schema.String })),
+})
+export type TeamFeedRow = typeof TeamFeedRow.Type
+
+/** One teammate that did not answer, with the reason and the next step: a feed never hides an unreachable member. */
+export const TeamFeedProblem = Schema.Struct({
+  member: Did,
+  /** The address the call was sent to; null when the roster no longer lists the installation. */
+  url: Schema.NullOr(HostUrl),
+  problem: Schema.String,
+  hint: Schema.String,
+})
+export type TeamFeedProblem = typeof TeamFeedProblem.Type
+
+export const TeamFeed = Schema.Struct({
+  /** Newest first, one row per thread, from every member of every selected team. */
+  rows: Schema.Array(TeamFeedRow),
+  problems: Schema.Array(TeamFeedProblem),
+  /** Signed invitations this call accepted, so the next read of those threads works. */
+  accepted: Schema.Int,
+})
+export type TeamFeed = typeof TeamFeed.Type
+
+/**
+ * The activity feed of a team: one signed call per teammate, each answering only the threads the caller may see plus the
+ * invitations it needs. `private` threads never appear, and neither does a transcript.
+ */
+export const teamFeed = defineOperation({
+  id: 'team.feed',
+  kind: 'query',
+  description:
+    'Lists the threads of every teammate’s that this installation may see (team or steerable), newest first, with the run going on in each, plus one entry per teammate that did not answer and the invitations it accepted on the way. Private threads never appear and no transcript is included. Poll it for live updates; open a row with `messages.watch` on its thread id.',
+  input: Schema.Struct({ team: Schema.optionalKey(team).annotate({ description: 'Only this team; every team of this installation when omitted.' }) }),
+  output: TeamFeed,
+  error: TeamFailure,
+})
+
+/** One comment a teammate left on a thread, stored on the thread's owner and never read by an agent. */
+export const TeamComment = Schema.Struct({
+  id: Schema.String,
+  thread: ResourceId,
+  /** The participant id that wrote it, on the installation it came from. */
+  author: Schema.String,
+  text: Schema.String,
+  at: Schema.Int,
+})
+export type TeamComment = typeof TeamComment.Type
+
+const commentText = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(4_000))
+const threadRef = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(500)).annotate({
+  description: 'A thread id, or its `mao://<owner>/thread/<id>` link (the id a commit trailer carries).',
+})
+
+/**
+ * Comments live on the thread's owner and travel over federation with the grant that level `team` issues; they never become
+ * messages, so the agent loop never reads them.
+ */
+export const teamComment = defineOperation({
+  id: 'team.comment',
+  kind: 'mutation',
+  description:
+    'Leaves a comment on one of this installation’s threads, or on a teammate’s thread this installation holds a team grant for. The comment is stored on the thread’s owner and never becomes a thread message, so the agent never reads it. Runs only when the user asked.',
+  input: Schema.Struct({ thread: threadRef, text: commentText }),
+  output: TeamComment,
+  error: TeamFailure,
+})
+
+export const teamComments = defineOperation({
+  id: 'team.comments',
+  kind: 'query',
+  description:
+    'The comments on a thread, oldest first: this installation’s own, or a teammate’s thread it holds a team grant for, read from the owner where they are stored. Never a thread message.',
+  input: Schema.Struct({ thread: threadRef }),
+  output: Schema.Struct({ comments: Schema.Array(TeamComment) }),
+  error: TeamFailure,
+})
+
+/**
+ * Served to peers: the threads of one team this installation hosts that the caller may see, plus the signed invitations the
+ * caller still has to accept. Resource-free and reachable only through the signed federation channel; a caller whose
+ * installation is not in the roster is refused.
+ */
+export const teamPeerFeed = defineOperation({
+  id: 'team.peer.feed',
+  kind: 'query',
+  description:
+    'Answers a member installation with the threads of this installation’s that the member may see, and the signed invitations it needs to read them. Internal: peers call it through the signed federation channel; a caller that is not in the roster gets `forbidden`, and private threads are never listed.',
+  input: Schema.Struct({ team }),
+  output: Schema.Struct({ rows: Schema.Array(TeamFeedRow), invitations: Schema.Array(Invitation) }),
+  error: TeamFailure,
+})
+
 /**
  * Served to peers: a signed join request from the installation at `url`, carrying the code the owner minted. Resource-free
  * and reachable only through the signed federation channel (`peers.ask`). The owner takes the caller's installation did
  * from the verified request, never from this payload.
- */
-export const teamPeerJoin = defineOperation({
+ */ export const teamPeerJoin = defineOperation({
   id: 'team.peer.join',
   kind: 'mutation',
   description:
@@ -225,7 +380,12 @@ export const operations = [
   teamRemove,
   teamPromote,
   teamDemote,
+  teamVisibility,
+  teamFeed,
+  teamComment,
+  teamComments,
   teamPeerJoin,
   teamPeerRoster,
+  teamPeerFeed,
   teamResolve,
 ] as const
