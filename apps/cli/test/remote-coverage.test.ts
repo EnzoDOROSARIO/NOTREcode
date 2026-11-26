@@ -124,6 +124,22 @@ describe('remote coverage', () => {
     }
   })
 
+  /**
+   * The server-clients reads (plans/remote-visibility, chunk B1) name every connected participant, its address and host,
+   * the thread it works on and whether this installation is serving at all. That is other people's data, including the
+   * owner's own Mac seen from a phone, so rule 11 keeps the whole family on `@admin`; a `@default` or `@ui` token is
+   * refused rather than served a shortened list.
+   */
+  it('the server-clients reads reveal who is connected from where, so only @admin serves them', () => {
+    const admin = exposureOf(['@default', '@admin'])
+    const refused = [exposureOf(['@default']), exposureOf(['@default', '@ui'])]
+    for (const operation of ['server.clients', 'server.activity', 'server.history']) {
+      assert.include(admin, operation, `@admin serves ${operation}`)
+      for (const expose of refused)
+        assert.notInclude(expose, operation, `${operation} names other participants and their addresses, so a client or UI token must not reach it`)
+    }
+  })
+
   it('config.export and the capability grants are @admin, the family a client token never reaches', () => {
     const plain = exposureOf(['@default'])
     const admin = exposureOf(['@default', '@admin'])

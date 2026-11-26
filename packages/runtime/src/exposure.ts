@@ -266,6 +266,10 @@ export const adminOperations: ReadonlyArray<string> = [
   'pairing.offer',
   'pairing.requests',
   'pairing.decide',
+  // Who is connected, from which address and host, and which threads they touch: @admin (rule 11).
+  'server.clients',
+  'server.activity',
+  'server.history',
   // Creating an organization turns membership on for everyone; removing one deletes its memberships.
   'orgs.create',
   'orgs.remove',
