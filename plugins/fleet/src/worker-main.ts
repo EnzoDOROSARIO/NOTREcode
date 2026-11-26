@@ -28,6 +28,8 @@ export interface JoinWorkerInput {
   readonly cacheMaxBytes?: number | undefined
   /** Materialized snapshots kept across restarts. Default 20. */
   readonly cacheMaxRuns?: number | undefined
+  /** Keep each run's materialized snapshot after it ends, for debugging. Default false. */
+  readonly keepRunDirectories?: boolean | undefined
 }
 
 /** Effect exposes no OS temporary directory, so this one adapter reads TMPDIR and falls back to /tmp. */
@@ -53,6 +55,7 @@ export const joinWorker = (input: JoinWorkerInput, options: JoinWorkerOptions = 
         labels: input.labels,
         execPath: input.execPath,
         cache: { maxBytes: input.cacheMaxBytes, maxRuns: input.cacheMaxRuns },
+        keepRunDirectories: input.keepRunDirectories ?? false,
         ...(options.onJoined === undefined ? {} : { onJoined: options.onJoined }),
         ...(options.onMessage === undefined ? {} : { onMessage: options.onMessage }),
       }),
@@ -86,6 +89,10 @@ const join = Command.make(
     ),
     cacheMaxBytes: Flag.optional(Flag.Int('cache-max-bytes')).pipe(Flag.withDescription('Blob cache bytes kept across restarts (default 2 GiB).')),
     cacheMaxRuns: Flag.optional(Flag.Int('cache-max-runs')).pipe(Flag.withDescription('Materialized snapshots kept across restarts (default 20).')),
+    keepRunDirectories: Flag.Boolean('keep-run-directories').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Keep each run's materialized snapshot after it ends (debugging; it holds files the run could see)."),
+    ),
     token: Flag.String('token').pipe(
       Flag.withDescription('Enrollment token from fleet.enroll; falls back to MAOCODE_ENROLLMENT_TOKEN.'),
       Flag.withFallbackConfig(Config.String('MAOCODE_ENROLLMENT_TOKEN')),
@@ -100,6 +107,7 @@ const join = Command.make(
       slots: config.slots,
       cacheMaxBytes: Option.getOrUndefined(config.cacheMaxBytes),
       cacheMaxRuns: Option.getOrUndefined(config.cacheMaxRuns),
+      keepRunDirectories: config.keepRunDirectories,
       tools: Option.getOrUndefined(Option.map(config.tools, splitList)),
       labels: Option.getOrUndefined(Option.map(config.labels, splitList)),
     }),

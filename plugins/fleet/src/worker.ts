@@ -1,5 +1,5 @@
 import { Host } from '@maocode/host'
-import { Duration, Effect, Exit, FileSystem, Fiber, Option, Path, Queue, Schedule, Schema, Stream } from 'effect'
+import { Duration, Effect, Exit, FileSystem, Fiber, Option, Path, Queue, Schedule, Schema, Scope, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
@@ -36,6 +36,8 @@ export interface WorkerOptions {
   readonly onMessage?: ((message: CoordinatorMessage) => Effect.Effect<void>) | undefined
   /** Bounds the blob cache and snapshot directories, applied at start (defaults: 2 GiB, 20 snapshots). */
   readonly cache?: { readonly maxBytes?: number | undefined; readonly maxRuns?: number | undefined } | undefined
+  /** Keep each run's materialized snapshot after it ends, for debugging. Default false: the run directory is deleted. */
+  readonly keepRunDirectories?: boolean | undefined
 }
 
 const encodeOutbound = Schema.encodeSync(WorkerMessageJson)
@@ -133,6 +135,101 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
 
   const commandDirectory = (snapshotId: string, cwd: string) => resolveInside(path.join(runDirectory, snapshotId), cwd)
 
+  /**
+   * A run's materialized snapshot is a copy of the coordinator's workspace: it must not stay once the run ends. Commands
+   * and streams that share a snapshot directory are counted, so the last one deletes it; tests.run shards do not (a
+   * sharded run pays for one sync, and its directories stay bounded by the worker cache instead).
+   */
+  const activeRuns = new Map<string, number>()
+  const cleanupPending = new Set<string>()
+  const beginRun = (snapshotId: string) => Effect.sync(() => activeRuns.set(snapshotId, (activeRuns.get(snapshotId) ?? 0) + 1))
+  const endRun = (snapshotId: string, remove: boolean): Effect.Effect<void, WorkerError> =>
+    Effect.gen(function* () {
+      const remaining = (activeRuns.get(snapshotId) ?? 1) - 1
+      const pending = cleanupPending.has(snapshotId)
+      if (remaining > 0) {
+        activeRuns.set(snapshotId, remaining)
+        if (remove && options.keepRunDirectories !== true) cleanupPending.add(snapshotId)
+        return
+      }
+      activeRuns.delete(snapshotId)
+      cleanupPending.delete(snapshotId)
+      if (options.keepRunDirectories === true || (!remove && !pending)) return
+      const directory = resolveInside(runDirectory, snapshotId)
+      if (directory === undefined)
+        return yield* new WorkerError({
+          message: `snapshot id ${snapshotId} escapes the worker's run directory`,
+          hint: 'Re-sync the snapshot and retry; a snapshot id is the content hash of its manifest.',
+        })
+      yield* fs.remove(directory, { recursive: true, force: true }).pipe(
+        Effect.mapError(
+          error =>
+            new WorkerError({
+              message: `the run directory for ${snapshotId} could not be deleted: ${error.message}`,
+              hint: 'Check that the worker home is writable, or start the worker with --keep-run-directories to keep it on purpose.',
+            }),
+        ),
+      )
+    })
+
+  /** One `RunStream` program: streams its output, then answers its exit, or sends `Failed` and answers nothing. */
+  const streamProgram = (
+    message: Extract<CoordinatorMessage, { _tag: 'RunStream' }>,
+  ): Effect.Effect<
+    { readonly exitCode: number | null; readonly timedOut: boolean } | undefined,
+    WorkerError,
+    ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
+  > =>
+    Effect.gen(function* () {
+      const requestId = message.requestId
+      const directory = commandDirectory(message.snapshotId, message.cwd)
+      if (directory === undefined) {
+        yield* send({ _tag: 'Failed', requestId, message: `cwd ${message.cwd} is outside the workspace snapshot; use a relative path inside it` })
+        return undefined
+      }
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const spawned = yield* Effect.result(
+        spawner.spawn(
+          ChildProcess.make(message.binary, message.args, {
+            cwd: directory,
+            env: Object.fromEntries(Object.entries(message.env).map(([name, value]) => [name, value ?? undefined])),
+            extendEnv: true,
+            stdin: message.stdin === null ? 'ignore' : 'pipe',
+            stdout: 'pipe',
+            stderr: 'pipe',
+            forceKillAfter: '1 second',
+          }),
+        ),
+      )
+      if (spawned._tag === 'Failure') {
+        yield* send({ _tag: 'Failed', requestId, message: `could not start ${message.binary}: ${spawned.failure.message}` })
+        return undefined
+      }
+      const handle = spawned.success
+      const forward = (stream: Stream.Stream<Uint8Array, unknown>, name: 'stdout' | 'stderr') =>
+        stream.pipe(
+          Stream.decodeText(),
+          Stream.runForEach(text => send({ _tag: 'Output', requestId, stream: name, text })),
+          Effect.ignore,
+        )
+      // Writing stdin and draining both pipes concurrently: a program that writes before it reads must not fill a pipe.
+      const finished = Effect.all(
+        [
+          Effect.result(handle.exitCode),
+          forward(handle.stdout, 'stdout'),
+          forward(handle.stderr, 'stderr'),
+          message.stdin === null ? Effect.void : Stream.run(Stream.make(new TextEncoder().encode(message.stdin)), handle.stdin).pipe(Effect.ignore),
+        ],
+        { concurrency: 'unbounded' },
+      )
+      const completed =
+        message.timeoutMs === undefined ? Option.some(yield* finished) : yield* Effect.timeoutOption(finished, Duration.millis(message.timeoutMs))
+      return Option.match(completed, {
+        onNone: () => ({ exitCode: null, timedOut: true }),
+        onSome: ([exited]) => ({ exitCode: exited._tag === 'Success' ? Number(exited.success) : null, timedOut: false }),
+      })
+    })
+
   const handleFrame = (message: CoordinatorMessage): Effect.Effect<void, WorkerError, ChildProcessSpawner.ChildProcessSpawner> => {
     switch (message._tag) {
       case 'Prepare':
@@ -159,93 +256,72 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
           yield* send({ _tag: 'Ready', requestId: message.requestId })
         })
       case 'RunShard':
-        return Effect.gen(function* () {
-          const directory = path.join(runDirectory, message.snapshotId)
-          const results = yield* Effect.forEach(
-            message.files,
-            file => runTestFile({ directory, path: file, ranOn: options.workerId, execPath: options.execPath }),
-            { concurrency: options.slots ?? 1 },
-          )
-          yield* send({ _tag: 'ShardDone', requestId: message.requestId, results })
-        })
+        return Effect.acquireUseRelease(
+          beginRun(message.snapshotId),
+          () =>
+            Effect.gen(function* () {
+              const directory = path.join(runDirectory, message.snapshotId)
+              const results = yield* Effect.forEach(
+                message.files,
+                file => runTestFile({ directory, path: file, ranOn: options.workerId, execPath: options.execPath }),
+                { concurrency: options.slots ?? 1 },
+              )
+              yield* send({ _tag: 'ShardDone', requestId: message.requestId, results })
+            }),
+          () => endRun(message.snapshotId, false),
+        )
       case 'RunCommand':
-        return Effect.gen(function* () {
-          const directory = commandDirectory(message.snapshotId, message.cwd)
-          if (directory === undefined)
-            return yield* send({
-              _tag: 'Failed',
-              requestId: message.requestId,
-              message: `cwd ${message.cwd} is outside the workspace snapshot; use a relative path inside it`,
-            })
-          const outcome = yield* runProcess({
-            command: message.command,
-            directory,
-            shell: true,
-            timeoutMs: message.timeoutMs,
-            outputLimit: commandOutputLimit,
-          })
-          const result: CommandResult = {
-            command: message.command,
-            cwd: message.cwd,
-            status: outcome.status,
-            exitCode: outcome.exitCode,
-            stdout: outcome.stdout,
-            stderr: outcome.stderr,
-            durationMs: outcome.durationMs,
-            ranOn: options.workerId,
-          }
-          yield* send({ _tag: 'CommandDone', requestId: message.requestId, result })
-        })
+        return Effect.acquireUseRelease(
+          beginRun(message.snapshotId),
+          () =>
+            Effect.gen(function* () {
+              const directory = commandDirectory(message.snapshotId, message.cwd)
+              if (directory === undefined) {
+                yield* send({
+                  _tag: 'Failed',
+                  requestId: message.requestId,
+                  message: `cwd ${message.cwd} is outside the workspace snapshot; use a relative path inside it`,
+                })
+                return Option.none<CommandResult>()
+              }
+              const outcome = yield* runProcess({
+                command: message.command,
+                directory,
+                shell: true,
+                timeoutMs: message.timeoutMs,
+                outputLimit: commandOutputLimit,
+              })
+              const result: CommandResult = {
+                command: message.command,
+                cwd: message.cwd,
+                status: outcome.status,
+                exitCode: outcome.exitCode,
+                stdout: outcome.stdout,
+                stderr: outcome.stderr,
+                durationMs: outcome.durationMs,
+                ranOn: options.workerId,
+              }
+              return Option.some(result)
+            }),
+          () => endRun(message.snapshotId, true),
+        ).pipe(
+          Effect.flatMap(result =>
+            Option.match(result, {
+              onNone: () => Effect.void,
+              onSome: value => send({ _tag: 'CommandDone', requestId: message.requestId, result: value }),
+            }),
+          ),
+        )
       case 'RunStream':
         return Effect.scoped(
           Effect.gen(function* () {
             const requestId = message.requestId
-            const directory = commandDirectory(message.snapshotId, message.cwd)
-            if (directory === undefined)
-              return yield* send({
-                _tag: 'Failed',
-                requestId,
-                message: `cwd ${message.cwd} is outside the workspace snapshot; use a relative path inside it`,
-              })
-            const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-            const spawned = yield* Effect.result(
-              spawner.spawn(
-                ChildProcess.make(message.binary, message.args, {
-                  cwd: directory,
-                  env: Object.fromEntries(Object.entries(message.env).map(([name, value]) => [name, value ?? undefined])),
-                  extendEnv: true,
-                  stdin: message.stdin === null ? 'ignore' : 'pipe',
-                  stdout: 'pipe',
-                  stderr: 'pipe',
-                  forceKillAfter: '1 second',
-                }),
-              ),
+            const exit = yield* Effect.acquireUseRelease(
+              beginRun(message.snapshotId),
+              () => streamProgram(message),
+              () => endRun(message.snapshotId, true),
             )
-            if (spawned._tag === 'Failure')
-              return yield* send({ _tag: 'Failed', requestId, message: `could not start ${message.binary}: ${spawned.failure.message}` })
-            const handle = spawned.success
-            const forward = (stream: Stream.Stream<Uint8Array, unknown>, name: 'stdout' | 'stderr') =>
-              stream.pipe(
-                Stream.decodeText(),
-                Stream.runForEach(text => send({ _tag: 'Output', requestId, stream: name, text })),
-                Effect.ignore,
-              )
-            // Writing stdin and draining both pipes concurrently: a program that writes before it reads must not fill a pipe.
-            const finished = Effect.all(
-              [
-                Effect.result(handle.exitCode),
-                forward(handle.stdout, 'stdout'),
-                forward(handle.stderr, 'stderr'),
-                message.stdin === null ? Effect.void : Stream.run(Stream.make(new TextEncoder().encode(message.stdin)), handle.stdin).pipe(Effect.ignore),
-              ],
-              { concurrency: 'unbounded' },
-            )
-            const completed =
-              message.timeoutMs === undefined ? Option.some(yield* finished) : yield* Effect.timeoutOption(finished, Duration.millis(message.timeoutMs))
-            const exit = Option.match(completed, {
-              onNone: () => ({ exitCode: null, timedOut: true }),
-              onSome: ([exited]) => ({ exitCode: exited._tag === 'Success' ? Number(exited.success) : null, timedOut: false }),
-            })
+            if (exit === undefined) return
             // `signal` stays null: Effect's process handle reports a killed child as a failed exit code, not a signal name.
             yield* send({ _tag: 'StreamDone', requestId, exitCode: exit.exitCode, signal: null, timedOut: exit.timedOut })
           }),

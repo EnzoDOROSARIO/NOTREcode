@@ -121,8 +121,9 @@ independent of fleet, and `fleet.exec` is absent the run fails with a hint to lo
 `agent.interrupt` interrupts the stream, which sends `fleet.exec`'s cancel and kills the CLI's process group on the
 worker. The turn's output records where it ran (`ranOn`: `local`, or the worker id), and so does its `ExternalProcessResult`.
 
-What does not come back: **edits the CLI makes stay in the worker's snapshot**. The worker materializes a content-addressed
-copy of the workspace that is pruned with its cache; nothing copies changes home. A turn whose value is the files it
+What does not come back: **edits the CLI makes stay on the worker and are deleted with the run's snapshot**. The
+worker materializes a content-addressed copy of the workspace, and `fleet` deletes it when the run ends (a worker started
+with `--keep-run-directories` keeps it for debugging); nothing copies changes home. A turn whose value is the files it
 wrote needs those files fetched from the worker (see the Open item below).
 
 ## Design decisions

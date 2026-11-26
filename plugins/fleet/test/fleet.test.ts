@@ -238,6 +238,7 @@ describe.concurrent('fleet', () => {
           assert.strictEqual(run.result.ranOn, 'worker-1')
           // The worker got an empty workspace: no database, no .env, and no project file either.
           assert.strictEqual(run.result.stdout, 'done\n')
+          assert.deepStrictEqual(yield* fs.readDirectory(path.join(cluster.homes, 'worker-1', 'runs')), [])
         }),
       ),
     deadline,
@@ -263,6 +264,29 @@ describe.concurrent('fleet', () => {
           const listed = yield* cluster.kernel.invoke(fleetRun, { workspace, command: 'find . -type f | sort', placement: 'remote' })
           assert.strictEqual(listed.result.ranOn, 'worker-1')
           assert.deepStrictEqual(listed.result.stdout.trim().split('\n'), ['./notes.txt', './src/app.mjs'])
+          const runs = path.join(cluster.homes, 'worker-1', 'runs')
+          assert.deepStrictEqual(yield* fs.readDirectory(runs), [], 'the run directory is deleted before the reply')
+
+          const failed = yield* cluster.kernel.invoke(fleetRun, { workspace, command: 'exit 3', placement: 'remote' })
+          assert.strictEqual(failed.result.exitCode, 3)
+          assert.deepStrictEqual(yield* fs.readDirectory(runs), [], 'a failed run cleans up too')
+        }),
+      ),
+    deadline,
+  )
+
+  it.live(
+    'a worker keeps the run directory only when asked, for debugging',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const cluster = yield* startCluster({ workers: 1, keepRunDirectories: true })
+          const workspace = yield* makeWorkspace(tests(1, 0))
+          const run = yield* cluster.kernel.invoke(fleetRun, { workspace: workspace.root, command: 'echo kept', placement: 'remote' })
+          assert.strictEqual(run.result.stdout, 'kept\n')
+          assert.strictEqual((yield* fs.readDirectory(path.join(cluster.homes, 'worker-1', 'runs'))).length, 1)
         }),
       ),
     deadline,

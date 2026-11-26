@@ -86,6 +86,8 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
   readonly heartbeatMs?: number
   readonly costModel?: CostModel | undefined
   readonly workspaceRoot?: string
+  /** Debug-only worker setting: keep each run's materialized snapshot directory after it ends. */
+  readonly keepRunDirectories?: boolean | undefined
 }) {
   const coordinator = yield* makeCoordinator({ leaseTtlMs: input.leaseTtlMs ?? 10_000, heartbeatMs: input.heartbeatMs ?? 1_000 })
   const workspaceRoot = input.workspaceRoot ?? installationRoot
@@ -104,7 +106,7 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
   )
   yield* Effect.forEach(
     Array.from({ length: input.workers }, (_, index) => `worker-${index + 1}`),
-    workerId => Effect.forkScoped(Effect.scoped(runWorker({ ...join(workerId), slots: 1 }))),
+    workerId => Effect.forkScoped(Effect.scoped(runWorker({ ...join(workerId), slots: 1, keepRunDirectories: input.keepRunDirectories ?? false }))),
     { discard: true },
   )
   yield* coordinator.awaitWorkers(input.workers + processCount)

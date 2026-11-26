@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
-import { Deferred, Effect, Fiber, FileSystem, Option, Queue, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { type FleetExecEvent, fleetExec, FleetFailure } from '../src/contracts.ts'
 import { makeCoordinator } from '../src/coordinator.ts'
@@ -79,7 +79,78 @@ const isAlive = (pid: number) =>
     }
   })
 
+/** Cleanup after a Cancel lands asynchronously: poll the run directory until the worker removed it. */
+const waitForEmptyRunDirectories = (directory: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    while ((yield* fs.readDirectory(directory)).length > 0) yield* Effect.sleep('25 millis')
+  }).pipe(Effect.timeout('10 seconds'))
+
 describe('fleet.exec', () => {
+  // 15 s: a real worker over a loopback WebSocket and a real `node` process.
+  it.live(
+    'a run with no workspace streams in an empty run directory it deletes before the exit frame',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1 })
+          const collected = Array.from(
+            yield* Stream.runCollect(
+              cluster.kernel.stream(fleetExec, {
+                workerId: 'worker-1',
+                binary: process.execPath,
+                args: ['-e', 'console.log(process.cwd())'],
+                timeoutMs: 10_000,
+              }),
+            ),
+          )
+          const stdout = collected.flatMap(event => (event._tag === 'Stdout' ? [event.text] : [])).join('')
+          assert.include(stdout, '/runs/')
+          assert.deepStrictEqual(collected.at(-1), { _tag: 'Exited', exitCode: 0, signal: null, timedOut: false, ranOn: 'worker-1' })
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          assert.deepStrictEqual(yield* fs.readDirectory(path.join(cluster.homes, 'worker-1', 'runs')), [])
+        }),
+      ),
+    deadline,
+  )
+
+  // 15 s: a real worker over a loopback WebSocket plus a hanging child process to cancel.
+  it.live(
+    'cancelling a stream deletes its run directory too',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1 })
+          const workspace = yield* makeWorkspace([])
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const runs = path.join(cluster.homes, 'worker-1', 'runs')
+          const events = yield* Queue.unbounded<FleetExecEvent>()
+          const consuming = yield* Effect.forkScoped(
+            Stream.runForEach(
+              cluster.kernel.stream(fleetExec, {
+                workerId: 'worker-1',
+                binary: process.execPath,
+                args: ['-e', hangScript],
+                workspace: workspace.root,
+                timeoutMs: 60_000,
+              }),
+              event => Queue.offer(events, event),
+            ),
+          )
+          const first = yield* Queue.take(events).pipe(Effect.timeoutOption('10 seconds'))
+          assert.isTrue(Option.isSome(first), 'the program printed its pid before the cancel')
+          assert.strictEqual((yield* fs.readDirectory(runs)).length, 1)
+
+          yield* Fiber.interrupt(consuming)
+          yield* waitForEmptyRunDirectories(runs)
+          assert.deepStrictEqual(yield* fs.readDirectory(runs), [])
+        }),
+      ),
+    deadline,
+  )
+
   // 15 s: a real worker over a loopback WebSocket plus real `node` processes.
   it.live(
     'streams one program stdout and stderr on a worker, feeds stdin, applies env (a null removes an inherited name), and ends with the exit',
