@@ -1,5 +1,5 @@
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from 'effect/cli'
-import { Cause, Config, ConfigProvider, Effect, Layer, Logger, Option, Stdio } from 'effect'
+import { Cause, Config, ConfigProvider, Effect, Layer, Logger, Option, References, Stdio } from 'effect'
 import { commandEntry, commandGroups, describeCommand, visibleCommands } from './command-table.ts'
 import { type Generated, generatedCommands } from './exposed/commands.ts'
 import { generatedFor, leadingSettings } from './exposed/load.ts'
@@ -2482,7 +2482,12 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
         'safe mode: core plugins only, no profile or project plugins (no profile settings, no project config, no plugin files). Drop --safe or unset MAOCODE_SAFE to boot normally.',
       )
     }
-    return yield* command.pipe(Effect.provideService(ConfigProvider.ConfigProvider, injected))
+    return yield* command.pipe(
+      Effect.provideService(ConfigProvider.ConfigProvider, injected),
+      // Diagnostics stay diagnostics, and normal CLI output never shows INFO records (boot progress, plugin chatter):
+      // a WARN carries the recovery command when a person must act.
+      Effect.provideService(References.MinimumLogLevel, 'Warn'),
+    )
   })
 }
 

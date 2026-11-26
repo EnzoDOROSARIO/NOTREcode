@@ -92,6 +92,12 @@ const testsTally = (output: Json) => {
 const notFound = (id: string) => new TriggerNotFound({ id, hint: 'List triggers with triggers.list (mao triggers list).' })
 
 /**
+ * Project directories whose untrusted notice was already printed in this process. A runtime boots several generations
+ * (initial load, plugin reload, config change) and each one runs `syncFiles`; the person needs the recovery command once.
+ */
+const noticedUntrusted = new Set<string>()
+
+/**
  * The one wake primitive. A trigger = source + filter + action; sources are contributions, so anything can wake an agent:
  * a timer, a run finishing, a message, a process, tests, an MCP or plugin event, a webhook, a poll, a script, a PR.
  */
@@ -397,7 +403,13 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         const project = options.project === undefined ? undefined : yield* options.project
         if (project === undefined) return
         if (!project.trusted) {
-          yield* Effect.logInfo(`project triggers in ${project.directory}/.maocode are not loaded: the project is not trusted (mao trust grant)`)
+          const first = yield* Effect.sync(() => {
+            if (noticedUntrusted.has(project.directory)) return false
+            noticedUntrusted.add(project.directory)
+            return true
+          })
+          if (first)
+            yield* Effect.logWarning(`project triggers in ${project.directory}/.maocode are not loaded: the project is not trusted (mao trust grant)`)
           return
         }
         const directory = path.join(project.directory, '.maocode', 'triggers')
