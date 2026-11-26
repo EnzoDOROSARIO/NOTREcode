@@ -28,7 +28,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 12. ✓ Packs: one installable bundle of plugins, settings, agents, skills, automations, MCP servers and prompts. A pack is previewed, updated and removed item by item.
 13. ✓ Claude Code plugins install as packs.
 14. ✓ Agents scaffold, test and activate new plugins themselves.
-15. ◐ A plugin declares what it depends on, the resources it needs, where it runs and the permissions it asks for, all checked before it starts. Permissions work; dependencies and resources do not.
+15. ✓ A plugin declares what it depends on (with version ranges), the maocode plugin API it needs, the resources it needs (programs, environment variables, memory), where it runs and the permissions it asks for, all checked before it is installed, enabled or updated. Only the local loader exists, so a worker or remote placement is recorded and flagged.
 16. ◐ Retired plugin versions are unloaded from memory. Isolated, other-language and WASM plugins are; trusted in-process ones are not.
 17. ◐ Plugins run in-process, in an isolated child process, as a process in any language, as WASM or as a Lua script. Plugins on a remote machine are not built.
 18. ✓ WASM plugins let any language with a WASM toolchain extend maocode, with permission-checked calls back into the harness.
