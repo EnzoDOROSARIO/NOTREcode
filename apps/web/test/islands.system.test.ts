@@ -410,3 +410,104 @@ describe('web: Settings islands', () => {
     )
   })
 })
+
+/** A SKILL.md folder: the frontmatter `skills.list` reads, then the instructions an agent follows. */
+const writeSkill = (options: { readonly folder: string; readonly name: string; readonly description: string; readonly body: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.makeDirectory(options.folder, { recursive: true })
+    yield* fs.writeFileString(
+      path.join(options.folder, 'SKILL.md'),
+      `---\nname: ${options.name}\ndescription: ${options.description}\n---\n\n${options.body}\n`,
+    )
+  })
+
+/** A phone opens the app's Menu drawer first; a wide screen's rail foot holds the Settings button already. */
+const openSection = (page: Page, viewport: Viewport, label: string) =>
+  Effect.gen(function* () {
+    if (phone(viewport)) yield* Effect.promise(() => page.getByRole('button', { name: 'Menu', exact: true }).click())
+    yield* Effect.promise(() => page.getByRole('button', { name: 'Settings', exact: true }).first().click())
+    yield* Effect.promise(() => page.getByRole('dialog').waitFor())
+    yield* Effect.promise(() => page.getByRole('dialog').getByRole('tab', { name: label, exact: true }).click())
+  })
+
+/** The actions the Skills section draws, measured at 44 px on a phone. */
+const skillsActions = ['[data-action="find-importable"]', '[data-skill="tdd"] [data-skill-action="show"]', '[data-skill="tdd"] [data-skill-action="remove"]']
+
+describe('web: Skills, Memory and Instructions in Settings', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'draws the Skills tab on real skill folders, imports one and removes it behind its confirmation',
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const project = yield* makeProject
+          // The project's own skill (`.agents/skills`), and the folder another harness keeps under the scratch HOME.
+          yield* writeSkill({
+            folder: path.join(project, '.agents', 'skills', 'repo-map'),
+            name: 'repo-map',
+            description: 'Which module owns what.',
+            body: 'Read the module before you grep.',
+          })
+          const harnessHome = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'maocode-harness-' })
+          yield* writeSkill({
+            folder: path.join(harnessHome, '.claude', 'skills', 'imported'),
+            name: 'imported',
+            description: 'A skill Claude Code keeps.',
+            body: 'Copy me over.',
+          })
+          // HOME is the scratch harness home, not the machine's: `skills.importable` reads that folder and nothing else.
+          const { paths, open, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project], env: { HOME: harnessHome } })
+          yield* writeSkill({
+            folder: path.join(home, 'skills', 'tdd'),
+            name: 'tdd',
+            description: 'Fail first, then pass.',
+            body: 'Run the failing test first, then make it pass.',
+          })
+
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `${name}-${viewport.name}.png`)
+
+            yield* openSection(page, viewport, 'Skills')
+            yield* seeAttached(page, '[data-skill-list]')
+            yield* seeText(page, '[data-skill="repo-map"]', 'project')
+            yield* seeText(page, '[data-skill="tdd"]', 'installed')
+            yield* shoot('skills-01-list')
+
+            // Show: `skills.get` returns the SKILL.md body, which the section draws as the instructions.
+            yield* clickSelector(page, '[data-skill="tdd"] [data-skill-action="show"]')
+            yield* seeAttached(page, '[data-skill-detail="tdd"]')
+            yield* seeText(page, '[data-skill-detail="tdd"]', 'Run the failing test first, then make it pass.')
+            yield* shoot('skills-02-detail')
+            if (phone(viewport)) yield* Effect.forEach(skillsActions, selector => seeTouchTarget(page, selector), { discard: true })
+
+            if (viewport.name === 'desktop') {
+              // Import: the other harness's folder is `new`, the copy lands in <home>/skills and both rows read again.
+              yield* clickSelector(page, '[data-action="find-importable"]')
+              yield* seeAttached(page, '[data-import="claude:imported"]')
+              yield* seeText(page, '[data-import="claude:imported"]', 'new')
+              yield* shoot('skills-03-import')
+              yield* clickSelector(page, '[data-import="claude:imported"] [data-import-action="import"]')
+              yield* seeText(page, '[data-skill="imported"]', 'installed')
+              yield* seeText(page, '[data-import="claude:imported"]', 'installed')
+
+              // Remove: asks first, then the folder is gone from the list.
+              yield* clickSelector(page, '[data-skill="imported"] [data-skill-action="remove"]')
+              yield* seeAttached(page, '[data-confirm-remove="imported"]')
+              yield* seeText(page, '[data-confirm-remove="imported"]', 'Remove imported?')
+              yield* shoot('skills-04-confirm')
+              yield* clickSelector(page, '[data-confirm-remove="imported"] [data-action="confirm"]')
+              yield* seeGone(page, '[data-skill="imported"]')
+            }
+            yield* Effect.promise(() => page.close())
+          }
+
+          assert.deepStrictEqual(pageErrors, [], 'no page errors: the Skills tab mounts, reads and writes its own state')
+        }).pipe(Effect.scoped),
+      // Boots the dev server (Vite + runtime) and Chromium, writes real skill folders and drives two viewports: ~30 s.
+      120_000,
+    )
+  })
+})

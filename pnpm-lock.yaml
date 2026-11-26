@@ -763,6 +763,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+      '@maocode/skills':
+        specifier: workspace:*
+        version: link:../../plugins/skills
       '@maocode/team':
         specifier: workspace:*
         version: link:../../plugins/team

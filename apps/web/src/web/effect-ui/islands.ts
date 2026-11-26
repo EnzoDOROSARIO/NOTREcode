@@ -96,4 +96,11 @@ export const islands: ReadonlyArray<IslandEntry> = [
     // One roster and one feed for the installation: the panel needs no param, and two panels keep their own owner filter.
     load: () => import('../views/islands/team-component.ts').then(module => ({ component: module.Team, events: module.TeamEvents })),
   },
+  {
+    id: 'skills',
+    label: 'Skills',
+    icon: h => icon('check', h, 'sm'),
+    place: 'settings',
+    load: () => import('../views/islands/skills-component.ts').then(module => ({ component: module.Skills, events: module.SkillsEvents })),
+  },
 ]
