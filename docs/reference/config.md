@@ -592,7 +592,7 @@ The runtime: plugins, approvals, identity, trust, server, fleet, federation, sto
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `approvals.mode` | "ask" \| "auto-edit" \| "full-access" \| "full-auto" | `"ask"` | installation, project, thread | live |  | When agents ask before acting: ask, auto-edit or full-access. The stricter of all layers wins, so a project cannot loosen it. |
-| `assist.releaseBaseUrl` | string |  | installation | live |  | Where `mao assist` downloads the binary and reads SHA256SUMS for its one-liner: a public mirror, because GitHub Release assets need a token when the repository is private. `--release-url` wins; unset uses this version’s GitHub Release. |
+| `assist.releaseBaseUrl` | string |  | installation | live |  | Where `mao assist` downloads the binary and reads SHA256SUMS for its one-liner: the public mirror for this version, because GitHub Release assets need a token while the repository is private. `--release-url` wins; unset uses this version’s mirror. |
 | `cli.defaultInterface` | "repl" \| "tui" | `"repl"` | installation | live |  | What bare `mao` opens on a terminal: the line REPL (repl) or the full-screen terminal UI (tui). `mao repl` and `mao tui` open either. |
 | `dataDir` | string | `"data"` | installation | restart |  | Where data lives, relative to the installation home. |
 | `federation.enabled` | boolean | `false` | installation | live |  | Publish this installation's identity and peer-facing app. |

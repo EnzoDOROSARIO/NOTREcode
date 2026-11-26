@@ -49,13 +49,20 @@ node apps/cli/build.ts                    # bundle (dist/mao.mjs) and bun binari
 
 `mao assist` prints a one-liner that downloads this version's `mao` binary into a temporary directory and verifies it
 against the SHA256 embedded in the line. GitHub serves Release assets only to authenticated callers when the repository
-is private, so the line needs a public mirror. The release workflow publishes one when the secrets below exist; when
-they do not, the step is skipped with a notice and the GitHub Release stays the source of truth.
+is private, so the default is the public mirror named by one constant in `plugins/assist/src/invite.ts`:
+`https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/<version>/`, the `mao-releases` R2 bucket over its `r2.dev`
+subdomain. That constant moves back to the version's GitHub Release once the repository is public; until then
+`assist.releaseBaseUrl` and `--release-url` point the line at any other base.
 
-Create, once:
+The release workflow publishes the mirror for every `cli-v*` tag from the secrets and variable below: it writes
+`cli/<version>/mao-darwin-arm64`, `mao-darwin-x64`, `mao-linux-x64`, `mao-linux-arm64` and `SHA256SUMS` (the same bytes
+the GitHub Release holds), plus `cli/latest.txt` with the newest version's base URL.
 
-1. An R2 bucket with public access: either enable its `r2.dev` subdomain (quick, rate-limited, fine for trying it) or bind
-   a custom domain (what a real release URL should use).
+The bucket and the variable are already set: `MAO_RELEASE_BASE_URL` holds the `r2.dev` base above. A fresh
+installation needs, once:
+
+1. An R2 bucket named `mao-releases` with public access: its `r2.dev` subdomain (quick, rate-limited, fine for trying
+   it) or a custom domain.
 2. An R2 API token scoped to that bucket with Object Read & Write.
 3. The four repository secrets and the one repository variable, with no values on the command line:
 
@@ -63,16 +70,13 @@ Create, once:
 gh secret set R2_ACCOUNT_ID
 gh secret set R2_ACCESS_KEY_ID
 gh secret set R2_SECRET_ACCESS_KEY
-gh secret set R2_BUCKET
-gh variable set MAO_RELEASE_BASE_URL   # the public base URL, no trailing slash
+gh secret set R2_BUCKET               # mao-releases
+gh variable set MAO_RELEASE_BASE_URL  # the public base, no trailing slash
 ```
 
-Each `gh` command reads the value from its prompt. The workflow then writes, for every `cli-v*` tag,
-`cli/<version>/mao-darwin-arm64`, `mao-darwin-x64`, `mao-linux-x64`, `mao-linux-arm64` and `SHA256SUMS` (the same bytes
-the GitHub Release holds), and `cli/latest.txt` with the newest version's base URL.
-
-Point the helper's one-liner at the mirror. `assist.releaseBaseUrl` is the release directory itself, so take it from
-`latest.txt`; `--release-url` overrides it for one run, and unset falls back to the version's GitHub Release.
+Each `gh` command reads the value from its prompt. To point the helper's one-liner at another base, `assist.releaseBaseUrl`
+is the release directory itself, so take it from `latest.txt`; `--release-url` overrides it for one run, and unset uses
+this version's mirror.
 
 ```sh
 mao config set assist.releaseBaseUrl "$(curl -fsSL https://<your-base>/cli/latest.txt)"

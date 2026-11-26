@@ -1190,7 +1190,7 @@ const assistCommand = () =>
       ),
       releaseUrl: Flag.optional(Flag.String('release-url')).pipe(
         Flag.withDescription(
-          'Where the one-liner downloads `mao` and where this command reads SHA256SUMS: `assist.releaseBaseUrl` when set, else this version’s GitHub Release; this flag wins over both.',
+          'Where the one-liner downloads `mao` and where this command reads SHA256SUMS: `assist.releaseBaseUrl` when set, else this version’s public mirror; this flag wins over both.',
         ),
       ),
     },

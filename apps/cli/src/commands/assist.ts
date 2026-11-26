@@ -39,7 +39,7 @@ export interface AssistInviteOptions {
   readonly name: string
   readonly scope: AssistScope
   readonly minutes: number
-  /** `--release-url`: where the release assets and `SHA256SUMS` live, ahead of `assist.releaseBaseUrl` and the GitHub Release default. */
+  /** `--release-url`: where the release assets and `SHA256SUMS` live, ahead of `assist.releaseBaseUrl` and the mirror default. */
   readonly releaseUrl: string | undefined
 }
 

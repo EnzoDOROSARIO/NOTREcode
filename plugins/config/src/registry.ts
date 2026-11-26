@@ -132,7 +132,7 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   {
     path: ['assist', 'releaseBaseUrl'],
     description:
-      'Where `mao assist` downloads the binary and reads SHA256SUMS for its one-liner: a public mirror, because GitHub Release assets need a token when the repository is private. `--release-url` wins; unset uses this version’s GitHub Release.',
+      'Where `mao assist` downloads the binary and reads SHA256SUMS for its one-liner: the public mirror for this version, because GitHub Release assets need a token while the repository is private. `--release-url` wins; unset uses this version’s mirror.',
   },
   { path: ['server', 'host'], description: 'The address `mao serve` binds.', default: '127.0.0.1' },
   { path: ['server', 'port'], description: 'The port `mao serve` binds; 0 picks a free one.', default: 7340 },

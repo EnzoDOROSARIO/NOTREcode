@@ -77,7 +77,7 @@ describe('help-session invite', () => {
     assert.isTrue(Option.isNone(ReleaseSums.parse(text.split('\n').slice(0, 2).join('\n'))))
   })
 
-  it('the one-liner uses the configured release base, and the flag wins over it', () => {
+  it('the one-liner uses the configured release base, the flag wins over it, and an unset base is this version’s public mirror', () => {
     const text = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'].map(name => `${fakeSum(name)}  mao-${name}`).join('\n')
     const sums = Option.getOrThrow(ReleaseSums.parse(text))
     const encoded = Invites.encode(invite)
@@ -85,7 +85,7 @@ describe('help-session invite', () => {
 
     const fromSetting = oneLiner({ invite: encoded, baseUrl: ReleaseBaseUrl.resolve({ version: '0.0.1', flag: undefined, setting: configured }), sums })
     assert.include(fromSetting, 'https://releases.example.test/cli/0.0.1/mao-', 'assist.releaseBaseUrl is where the line downloads from')
-    assert.notInclude(fromSetting, 'github.com/astahmer/maocode', 'the configured mirror replaces the GitHub Release default')
+    assert.notInclude(fromSetting, 'r2.dev', 'the configured base replaces the public mirror default')
 
     const fromFlag = oneLiner({
       invite: encoded,
@@ -96,7 +96,11 @@ describe('help-session invite', () => {
     assert.notInclude(fromFlag, 'releases.example.test')
 
     const fromDefault = oneLiner({ invite: encoded, baseUrl: ReleaseBaseUrl.resolve({ version: '0.0.1', flag: undefined, setting: undefined }), sums })
-    assert.include(fromDefault, 'https://github.com/astahmer/maocode/releases/download/cli-v0.0.1/mao-')
+    assert.include(
+      fromDefault,
+      'https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/0.0.1/mao-',
+      'with nothing configured the line downloads from the public mirror',
+    )
   })
 
   it.live(
