@@ -3779,6 +3779,31 @@ importers:
         specifier: workspace:*
         version: link:..
 
+  plugins/spaces:
+    dependencies:
+      '@maocode/drafts':
+        specifier: workspace:*
+        version: link:../drafts
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+      yjs:
+        specifier: 13.6.33
+        version: 13.6.33
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+
   plugins/storage-sqlite:
     dependencies:
       '@cloudflare/workers-types':

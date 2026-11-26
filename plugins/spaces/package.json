@@ -1,0 +1,22 @@
+{
+  "name": "@maocode/spaces",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts"
+  },
+  "dependencies": {
+    "@maocode/drafts": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "effect": "catalog:",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:"
+  }
+}
