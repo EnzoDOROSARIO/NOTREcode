@@ -1,0 +1,29 @@
+{
+  "plugin": "activity",
+  "features": [
+    {
+      "id": "timeline",
+      "title": "Activity timeline",
+      "summary": "One newest-first read across the installation's history, with the kinds that could not be read and the ones the caller may not read reported beside it.",
+      "surfaces": ["server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/activity/test/activity.test.ts",
+          "test": "merges two kinds newest first and cuts to the limit, reporting each kind"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/activity/test/activity.test.ts",
+          "test": "reports a kind with no owner as unavailable and a failing owner as failed, never as an empty kind"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/activity/test/activity.test.ts",
+          "test": "withholds a kind the caller may not read, and never scans it"
+        }
+      ]
+    }
+  ]
+}
