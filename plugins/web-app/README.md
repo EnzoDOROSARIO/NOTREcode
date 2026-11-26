@@ -15,6 +15,15 @@ ever holding a `server.tokens` value.
   when a non-owner session is the one missing `@ui`.
 - `web.sessions` lists sessions (never a token), `web.revoke { id, confirm: true }` ends one. The runtime re-reads the
   row on every call of the connection the session opened, so a revoke refuses its very next call.
+- **Ask the owner** (the sign-in page's Request access button, with an optional name): `web.requestAccess` creates a
+  pending request that expires in five minutes and shows a four-word match code while the page polls
+  `web.requestStatus`. The owner gets an inbox notification, sees the request in `mao web requests` (or the Access
+  requests panel), compares the code and approves (`web.approveAccess`) or denies (`web.denyAccess`). Approval hands the
+  browser a session on its next poll, acting as the approving owner; denial and expiry say so and the page falls back to
+  a login link. The browser's request id is stored only as a hash and never appears in a list, a notification or a span;
+  pending requests are capped at 5 per address and 20 per installation (HTTP 429), and nothing is granted without the
+  owner's explicit action. A viewer role needs a read-only exposure group this installation does not have yet, so v1
+  signs the owner in only and `web.approveAccess { as: "viewer" }` refuses with that reason.
 - `web.servers` / `web.open <name>`: the servers this installation signs into (`plugins.builtin.web-app.config.servers`), and
   a fresh link minted by asking that server (`mao web open cachyos`). A stored token stays server-side.
 - `web.guestLogin` / `web.guestSessions` / `web.guestRevoke` are the `invites` plugin's plumbing, Internal (no group, no
@@ -28,13 +37,16 @@ redeems a minute per address.
 
 `plugins.builtin.web-app.config`:
 
-| Field                  | Default | Meaning                                                                                                  |
-| ---------------------- | ------- | -------------------------------------------------------------------------------------------------------- |
-| `publicUrl`            | —       | The origin a browser reaches, when the bound address is not it (a VPS, a reverse proxy, a tailnet name). |
-| `servers`              | `[]`    | `{ name, url, token: "secret:ALIAS" }`, up to 32: the servers Settings › Servers and `mao web open` use. |
-| `loginTtlSeconds`      | `600`   | How long a login link stays redeemable (30–3600).                                                        |
-| `sessionDays`          | `30`    | How long a browser session lives (1–365).                                                                |
-| `allowInsecureOrigins` | `[]`    | Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway.                                |
+| Field                    | Default | Meaning                                                                                                  |
+| ------------------------ | ------- | -------------------------------------------------------------------------------------------------------- |
+| `publicUrl`              | —       | The origin a browser reaches, when the bound address is not it (a VPS, a reverse proxy, a tailnet name). |
+| `servers`                | `[]`    | `{ name, url, token: "secret:ALIAS" }`, up to 32: the servers Settings › Servers and `mao web open` use. |
+| `loginTtlSeconds`        | `600`   | How long a login link stays redeemable (30–3600).                                                        |
+| `sessionDays`            | `30`    | How long a browser session lives (1–365).                                                                |
+| `requestTtlSeconds`      | `300`   | How long an owner-approved sign-in request waits (1–3600).                                               |
+| `requestLimitPerAddress` | `5`     | Pending sign-in requests one address may hold; more are refused with HTTP 429.                           |
+| `requestLimit`           | `20`    | Pending sign-in requests the installation may hold; more are refused with HTTP 429.                      |
+| `allowInsecureOrigins`   | `[]`    | Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway.                                |
 
 Plain HTTP is accepted for loopback (`localhost`, `127.0.0.0/8`, `::1`) and tailnet origins (`100.64.0.0/10`,
 `fd7a:115c:a1e0::/48`, `*.ts.net`). Any other origin needs https, unless `allowInsecureOrigins` names it: then the link
@@ -45,26 +57,35 @@ mao config set server.expose '["@default","@ui"]'
 mao web login --origin https://cachyos.example.ts.net:3000
 mao web sessions
 mao web revoke <id> --confirm
+mao web requests                     # who asks; compare the four-word match code
+mao web requests approve <id>        # or deny <id>
 ```
 
 ## Operations
 
-| Operation           | Kind     | Exposure        | Purpose                                                                             |
-| ------------------- | -------- | --------------- | ----------------------------------------------------------------------------------- |
-| `web.login`         | mutation | `@admin`        | Mint a single-use login link (with a terminal QR code).                             |
-| `web.redeem`        | mutation | none (Internal) | Exchange a code for a session token; the `/web/login` route calls it.               |
-| `web.sessions`      | query    | `@admin`        | List browser sessions; never a token.                                               |
-| `web.revoke`        | mutation | `@admin`        | End a session; `confirm: true` required.                                            |
-| `web.servers`       | query    | `@admin`        | The configured servers, names and URLs only.                                        |
-| `web.open`          | mutation | `@admin`        | A fresh login link from a configured server.                                        |
-| `web.guestLogin`    | mutation | none (Internal) | An invitation's capped, expiring browser link for one thread.                       |
-| `web.guestSessions` | query    | none (Internal) | Who signed in through one invitation; never a token or address.                     |
-| `web.guestRevoke`   | mutation | none (Internal) | End one invitation's guests: their next call is refused, unused codes stop working. |
+| Operation            | Kind     | Exposure        | Purpose                                                                             |
+| -------------------- | -------- | --------------- | ----------------------------------------------------------------------------------- |
+| `web.login`          | mutation | `@admin`        | Mint a single-use login link (with a terminal QR code).                             |
+| `web.redeem`         | mutation | none (Internal) | Exchange a code for a session token; the `/web/login` route calls it.               |
+| `web.sessions`       | query    | `@admin`        | List browser sessions; never a token.                                               |
+| `web.revoke`         | mutation | `@admin`        | End a session; `confirm: true` required.                                            |
+| `web.servers`        | query    | `@admin`        | The configured servers, names and URLs only.                                        |
+| `web.open`           | mutation | `@admin`        | A fresh login link from a configured server.                                        |
+| `web.requestAccess`  | mutation | none (Internal) | A browser asks the owner to sign it in; the `/web/request` route calls it.          |
+| `web.requestStatus`  | query    | none (Internal) | The browser's poll for one request; approved answers its one session token.         |
+| `web.accessRequests` | query    | `@admin`        | Pending requests with their match codes; never the browser's request id.            |
+| `web.approveAccess`  | mutation | `@admin`        | Approve one pending request; the browser signs in as the approving owner.           |
+| `web.denyAccess`     | mutation | `@admin`        | Refuse one pending request, finally.                                                |
+| `web.guestLogin`     | mutation | none (Internal) | An invitation's capped, expiring browser link for one thread.                       |
+| `web.guestSessions`  | query    | none (Internal) | Who signed in through one invitation; never a token or address.                     |
+| `web.guestRevoke`    | mutation | none (Internal) | End one invitation's guests: their next call is refused, unused codes stop working. |
 
 ## Where it plugs in
 
-`src/contracts.ts` holds the operations, `src/settings.ts` the config, `src/store.ts` the two SQLite tables
-(`web_logins`, `web_sessions`; an invitation's prefix, ceiling and use cap live on the login row), `src/resolver.ts` the
-transport credential resolver, and `src/plugin.ts` the implementations plus their CLI/exposure entries. The runtime
+`src/contracts.ts` holds the operations, `src/settings.ts` the config, `src/store.ts` the SQLite tables
+(`web_logins`, `web_sessions`, `web_access_requests`; an invitation's prefix, ceiling and use cap live on the login row,
+and a request stores only the hash of the browser's request id), `src/resolver.ts` the transport credential resolver, and
+`src/plugin.ts` the implementations plus their CLI/exposure entries. The approved browser session is minted when the
+page polls, so the store never holds a raw session token. The runtime
 registers the resolver after `server.tokens` misses and mounts the route (`web.route`) on the server profile; absent that
 wiring, the plugin only answers its operations.

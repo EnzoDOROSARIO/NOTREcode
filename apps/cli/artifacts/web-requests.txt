@@ -1,0 +1,12 @@
+$ curl -X POST http://127.0.0.1:<port>/web/request -H "origin: http://127.0.0.1:<port>" -d '{"name":"Alice"}'
+{"requestId":"<kept by the browser>","matchCode":"flint-delta-dawn-plume","host":"127.0.0.1:<port>","expiresAt":1795735574301}
+
+$ mao web requests
+id           who    from       client       match                   expires
+E0Z4G-SJ6R6  Alice  127.0.0.1  curl/8.22.0  flint-delta-dawn-plume  2026-11-26T23:26:14.301Z
+
+$ mao web requests approve E0Z4G-SJ6R6
+approved E0Z4G-SJ6R6: the browser signs in as local on its next poll.
+
+$ mao web requests
+nobody is waiting to sign in.

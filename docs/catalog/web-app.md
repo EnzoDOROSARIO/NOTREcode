@@ -18,6 +18,11 @@ is the one that needs `@ui`.
    when it expires, and end one early with `mao web revoke <id> --yes` — its very next call is refused.
 3. **Sign into another machine**: list the servers this installation knows (`mao web servers`) and mint a link from the
    remote one (`mao web open cachyos`). The stored token never reaches the browser.
+4. **Ask the owner instead of copying a link**: on the sign-in page, Request access (optionally with a name) shows a
+   four-word match code and waits. The owner compares the code in `mao web requests` (or the inbox notification's
+   command) and approves or denies; approval signs the browser in on its next poll. A request expires after five
+   minutes, at most five wait per address and twenty per installation, and the browser's request id never reaches the
+   owner.
 
 ## Key settings
 
@@ -25,6 +30,8 @@ is the one that needs `@ui`.
    name); `web.login` falls back to the address the server bound.
 2. `web-app.loginTtlSeconds` (default 600) and `web-app.sessionDays` (default 30): how long a link stays redeemable and how
    long the session it trades for lives.
-3. `web-app.allowInsecureOrigins`: hosts whose plain-HTTP origin may mint links; loopback and tailnet origins need no
+3. `web-app.requestTtlSeconds` (default 300), `web-app.requestLimitPerAddress` (default 5) and `web-app.requestLimit`
+   (default 20): how long a sign-in request waits and how many may pend per address and overall.
+4. `web-app.allowInsecureOrigins`: hosts whose plain-HTTP origin may mint links; loopback and tailnet origins need no
    entry, any other origin needs https unless named here.
-4. `web-app.servers`: `{ name, url, token: "secret:ALIAS" }` entries for the servers `mao web open <name>` reaches.
+5. `web-app.servers`: `{ name, url, token: "secret:ALIAS" }` entries for the servers `mao web open <name>` reaches.
