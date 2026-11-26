@@ -5,7 +5,7 @@
 // `--no-web` skips the UI: the bundle then serves `apps/web/dist` from disk, or answers 503 when a checkout has none.
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Clock, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
+import { Console, Clock, Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { SecureRandom } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -96,6 +96,18 @@ const buildCli = Effect.fn('cli build')(function* () {
 
   const bundle = yield* fs.stat(path.join(dist, 'mao.mjs'))
   yield* Console.log(`dist/mao.mjs\t${(Number(bundle.size) / 1024).toFixed(0)} KiB\tbuild ${buildId}`)
+
+  // The bundle is current while the checkout still points at the commit it was built from, so the build records that
+  // commit beside it: a launcher compares two files instead of walking thousands of them on every `mao` call. A tarball
+  // export has no Git metadata; the line says so and a launcher keeps running the sources.
+  const sourceCommit = yield* spawner.string(ChildProcess.make('git', ['rev-parse', 'HEAD'], { cwd: repo })).pipe(
+    Effect.map(text => text.trim()),
+    Effect.option,
+  )
+  if (Option.isSome(sourceCommit) && /^[0-9a-f]{40,64}$/u.test(sourceCommit.value)) {
+    yield* fs.writeFileString(path.join(dist, '.source-commit'), `${sourceCommit.value}\n`)
+    yield* Console.log(`dist/.source-commit\t${sourceCommit.value.slice(0, 12)}\tsource commit`)
+  } else yield* Console.log('dist/.source-commit\tskipped (no Git commit here: a launcher will run the sources)')
   if (!binaries) return
 
   // `--compile-executable-path` is not used: Bun downloads the target's own runtime (one ~80 MiB fetch per new target), so

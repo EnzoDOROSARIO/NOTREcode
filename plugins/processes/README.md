@@ -123,15 +123,15 @@ program.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 ## Open
 
-1. **The supervisor entry is TypeScript, except in a compiled binary.** A source checkout spawns
-   `node <src/supervisor/daemon.ts>` and relies on Node's type stripping and the workspace's `node_modules`. A compiled
-   `mao` cannot run that file, so it re-enters its own binary as `mao __supervisor --home <home>`, which loads the same
-   daemon module from the bundle (`apps/cli/src/main.ts`). Any other bundle (a bare Node bundle, an npm install that ships
-   only JS) must pass `processesPlugin({ command })` pointing at a built entry; the plugin does not build one itself.
-   Without one, `processes list` answers the empty table (nothing can run there) and `processes start` fails at once with
-   `this build has no supervisor entry` and how to run it from a source checkout (it used to wait 15 s and point at a
-   `supervisor.log` nobody wrote; dogfooding F17). A supervisor that exits before logging is reported with the command to
-   run it by hand instead of the log.
+1. **The supervisor entry is TypeScript, except in the Node bundle and a compiled binary.** A source checkout spawns
+   `node <src/supervisor/daemon.ts>` and relies on Node's type stripping and the workspace's `node_modules`. Neither a
+   compiled `mao` nor `node dist/mao.mjs` can run that file, so both re-enter their own entry as `__supervisor --home
+   <home>`, which loads the same daemon module from the bundle (`apps/cli/src/main.ts`, `supervisor/entry.ts`). Any other
+   build (an npm install that ships only JS, a copy without its script) must pass `processesPlugin({ command })` pointing
+   at a built entry; the plugin does not build one itself. Without one, `processes list` answers the empty table (nothing
+   can run there) and `processes start` fails at once with `this build has no supervisor entry` and how to run it from a
+   source checkout (it used to wait 15 s and point at a `supervisor.log` nobody wrote; dogfooding F17). A supervisor that
+   exits before logging is reported with the command to run it by hand instead of the log.
 2. **No owner handoff ticket.** The plugin reattaches through the registration without proving who owns the
    installation; a second maocode process with the same `MAOCODE_HOME` shares the supervisor deliberately. Giving one
    caller exclusive ownership (opencode's handoff ticket) is not implemented.

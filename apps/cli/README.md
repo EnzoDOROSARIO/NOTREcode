@@ -504,7 +504,9 @@ so a broken script never affects `mao ops`.
 
 1. `dist/mao.mjs` — a minified, tree-shaken rolldown ESM bundle for Node with code-split chunks (dynamic imports stay
    lazy). Its entry is a few hundred bytes that imports `start` lazily, so a build whose modules fail to load still
-   reaches the [last-known-good fallback](#last-known-good-build); capability code lives in `dist/chunks/`.
+   reaches the [last-known-good fallback](#last-known-good-build); capability code lives in `dist/chunks/`. Next to it,
+   `dist/.source-commit` records the Git commit the bundle was built from, so a launcher can run the bundle only while
+   the checkout still points at that commit (a tarball without Git metadata skips it and the line says so).
 2. `dist/mao-bun-bytecode` — **the default install artifact**: when `bun` is on `PATH`,
    `bun build --compile --minify --bytecode --format=esm` of `dist/mao.mjs` (one self-contained ~80 MiB executable, no
    Node needed). It compiles rolldown's output, not the sources: Bun 1.4.2 drops the namespace of an `export * from` an external
@@ -998,9 +1000,10 @@ $ mao threads digest <thread>
 12. **`mao ps` starts the process supervisor.** `processes.list` ensures the supervisor (a detached Node process under
     `<home>/processes`) on first use, so a read command leaves a daemon behind; `mao ops run processes.shutdown
     '{"confirm":true}'` stops it. An attach-only list belongs in the processes plugin.
-13. **The bundle cannot start the supervisor.** Its entry is `plugins/processes/src/supervisor/daemon.ts`, spawned with
-    Node; `dist/mao.mjs` would need `processesPlugin({ command })` pointing at a built daemon (processes Open 1). From
-    sources it works.
+13. **The bundle starts the supervisor only as `node dist/mao.mjs`.** Neither a compiled binary nor the Node bundle has
+    `plugins/processes/src/supervisor/daemon.ts` on disk, so both re-enter their own entry as `__supervisor --home
+    <home>` (processes Open 1), and `supervisor/entry.ts` reads that from the running script. A copy that runs its
+    script some other way (or a JS install shipping no `.mjs` entry) still passes `processesPlugin({ command })`.
 14. **A trusted project with a broken `.maocode/config.json` blocks every command**, `mao trust revoke` included: the
     runtime reads the file at boot and the error names it, so the recovery is fixing the file (which then reads as
     `changed` until it is trusted again).
