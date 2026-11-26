@@ -14,6 +14,9 @@ import { version } from './version.ts'
  * Every command imports its implementation on demand, so a command never pays for the others' modules.
  * The runtime already renders an expected failure; this only makes the handler's error type explicit for `Command`.
  */
+const runServerCommands = (use: (module: typeof import('./shared-server/commands.ts')) => Effect.Effect<void, CliFailure, CliRequirements>) =>
+  run(() => import('./shared-server/commands.ts'), use)
+
 const run = <Module>(
   load: () => Promise<Module>,
   use: (module: Module) => Effect.Effect<unknown, unknown, CliRequirements>,
@@ -543,7 +546,34 @@ const serverRun = Command.make('run', {}, () =>
   ),
 ).pipe(described('server run'))
 
-const server = Command.make('server').pipe(described('server'), Command.withSubcommands([serverRun]))
+/** The confirmation `--now` needs: the shared server's turns are interrupted, so it never happens unasked. */
+const serverYesFlag = Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Answer the confirmation `--now` asks.'))
+const serverNowFlag = Flag.Boolean('now').pipe(
+  Flag.withDefault(false),
+  Flag.withDescription('Interrupt the turns it runs: SIGTERM, then SIGKILL ten seconds later. Asks first; `--yes` answers.'),
+)
+const serverProjectArgument = Argument.optional(Argument.String('project')).pipe(Argument.withDescription("A project path (default: this shell's project)."))
+
+const serverStatus = Command.make('status', {}, () => runServerCommands(module => module.serverCommands.status())).pipe(described('server status'))
+
+const serverStop = Command.make('stop', { now: serverNowFlag, yes: serverYesFlag }, config =>
+  runServerCommands(module => module.serverCommands.stop({ now: config.now, yes: config.yes })),
+).pipe(described('server stop'))
+
+const serverRestart = Command.make('restart', {}, () => runServerCommands(module => module.serverCommands.restart())).pipe(described('server restart'))
+
+const serverReload = Command.make('reload', { project: serverProjectArgument, now: serverNowFlag, yes: serverYesFlag }, config =>
+  runServerCommands(module => module.serverCommands.reload({ path: Option.getOrUndefined(config.project), now: config.now, yes: config.yes })),
+).pipe(described('server reload'))
+
+const serverUnload = Command.make('unload', { project: serverProjectArgument }, config =>
+  runServerCommands(module => module.serverCommands.unload({ path: Option.getOrUndefined(config.project) ?? '.' })),
+).pipe(described('server unload'))
+
+const server = Command.make('server').pipe(
+  described('server'),
+  Command.withSubcommands([serverRun, serverStatus, serverStop, serverRestart, serverReload, serverUnload]),
+)
 
 const pluginIdArgument = Argument.String('id').pipe(Argument.withDescription('Plugin id (`mao plugins list`).'))
 const projectScopeFlag = Flag.Boolean('project').pipe(
@@ -1970,6 +2000,11 @@ const completions = Command.make('completions', { shell: Argument.Literals('shel
 
 const tuiColors = ['auto', 'truecolor', '256', '16', 'none'] as const
 
+/**
+ * `mao tui`, thin when a shared server may serve this project and in-process otherwise: the same fallback the REPL has.
+ * `runThinTui` answers `false` for `cli.sharedServer off`, a missing daemon under `attach`, or a `--url` that is a plain
+ * `mao serve`; every other failure is a hint, never a silent boot of a second runtime.
+ */
 const tui = Command.make(
   'tui',
   {

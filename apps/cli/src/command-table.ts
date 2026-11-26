@@ -412,6 +412,44 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     repl: false,
   },
   {
+    path: 'server status',
+    summary:
+      'The shared server of this home: pid, build, uptime, whether it drains, and every project it hosts with its sessions, connections, driving runs, generation and pending restart.',
+    target: local('reads the slot files and asks the shared server for server.info at its own address'),
+    json: '{home, servers: [{pid, build, url, startedAt, uptimeMs, draining, reachable, log, projects: [{project, connections, sessions, driving, generation, pendingRestart, lastUsedAt}]}]}',
+    repl: false,
+  },
+  {
+    path: 'server stop',
+    summary:
+      'Drain the shared server of this home: it takes no new session and exits once idle. --now interrupts the turns it runs, asking first (--yes answers).',
+    target: local('drains the running daemon and, with --now, signals only its own pid: SIGTERM, then SIGKILL ten seconds later'),
+    json: 'not applicable (prints each daemon it drained or stopped)',
+    repl: false,
+  },
+  {
+    path: 'server restart',
+    summary: 'Drain the shared server of this home, wait for it to exit, then start one from this shell.',
+    target: local('drains the running daemon, waits for its slot to free, and starts a new one'),
+    json: 'not applicable (prints the new pid and url)',
+    repl: false,
+  },
+  {
+    path: 'server reload',
+    summary:
+      "Reload one project's runtime from the configuration on disk (default: this project): it waits until that project is idle unless --now, which interrupts its runs (asks first, --yes answers).",
+    target: local('asks the shared server to close and boot one project runtime again'),
+    json: 'not applicable (prints the project and the pid that reloaded it)',
+    repl: false,
+  },
+  {
+    path: 'server unload',
+    summary: 'Close one project runtime the shared server hosts; it boots again on the next attach, and the daemon keeps running.',
+    target: local('asks the shared server to close one project runtime'),
+    json: 'not applicable (prints the project and the pid that unloaded it)',
+    repl: false,
+  },
+  {
     path: 'serve',
     summary: 'Serve the transport (WebSocket + HTTP) and print its URL. Needs server.tokens in config.',
     target: local('runtime server profile (long-running)'),

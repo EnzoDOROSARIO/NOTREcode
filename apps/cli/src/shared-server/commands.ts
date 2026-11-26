@@ -1,0 +1,381 @@
+import { Host } from '@maocode/host'
+import { Clock, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { confirm } from '../confirm.ts'
+import { cliErrors, type CliFailure } from '../errors.ts'
+import { Output, render } from '../output.ts'
+import { projectPath } from '../project.ts'
+import type { CliRequirements } from '../runtime.ts'
+import { type DaemonTarget, type SharedServerAttached, sharedServer, sharedServerSlots } from './attach.ts'
+import type { ServerInfo } from './server-plugin.ts'
+import type { ServerFile, SlotPaths } from './slot.ts'
+
+/**
+ * `mao server status|stop|restart|reload|unload`: the commands a person uses on the shared terminal server it never
+ * started by hand (plans/03-harness.md "Shared kernel for terminal sessions", §2.9, §2.11). They read this home's slots,
+ * ask a daemon at its own address (`/invoke/server.*` needs no project), and only a reload, an unload or a `stop --now`
+ * changes a running daemon; everything else is a read.
+ */
+
+/** One slot of this home, with the token from its `token` file. */
+interface SlotEntry {
+  readonly paths: SlotPaths
+  readonly server: ServerFile
+  readonly token: string
+}
+
+/** A daemon that answered: what a command may act on. */
+interface HostedDaemon {
+  readonly target: DaemonTarget
+  readonly info: ServerInfo
+  readonly log: string
+  readonly pid: number
+}
+
+const installation = Effect.gen(function* () {
+  const host = yield* Host
+  const path = yield* Path.Path
+  const env = yield* host.env
+  // The home a command acts on is this invocation's (`MAOCODE_HOME` from the environment or a config file). The daemon a
+  // `restart` starts receives it explicitly: a starter's environment is not the authority on which home it serves.
+  const fromEnvironment = yield* Config.option(Config.String('MAOCODE_HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+  const home = Option.isSome(fromEnvironment) && fromEnvironment.value !== '' ? path.resolve(fromEnvironment.value) : sharedServerSlots.homeOf(env, path)
+  return { host, path, env, home }
+})
+
+const tokenOf = (file: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    return yield* fs.readFileString(file).pipe(
+      Effect.map(text => text.trim()),
+      Effect.option,
+      Effect.map(Option.filter(token => token.length > 0)),
+    )
+  })
+
+/** The slots of a home whose daemon may be acted on: a slot whose token file is gone is reported by `status`, never used. */
+const targetsOf = (home: string) =>
+  Effect.gen(function* () {
+    const slots = yield* sharedServerSlots.allSlots(home)
+    const entries = yield* Effect.forEach(
+      slots,
+      slot =>
+        Effect.gen(function* () {
+          const token = yield* tokenOf(slot.paths.token)
+          return Option.isNone(token) ? undefined : ({ ...slot, token: token.value } satisfies SlotEntry)
+        }),
+      { concurrency: 8 },
+    )
+    return entries.filter((entry): entry is SlotEntry => entry !== undefined)
+  })
+
+/** The daemons of this home that answer: the only ones `reload` and `unload` may act on. */
+const hostedDaemons = (home: string) =>
+  Effect.gen(function* () {
+    const entries = yield* targetsOf(home)
+    const daemons = yield* Effect.forEach(
+      entries,
+      entry =>
+        Effect.gen(function* () {
+          const target = { url: entry.server.url, token: entry.token }
+          const info = yield* sharedServerSlots.daemonInfo(target)
+          if (Option.isNone(info)) return undefined
+          return { target, info: info.value, log: entry.paths.log, pid: entry.server.pid } satisfies HostedDaemon
+        }),
+      { concurrency: 8 },
+    )
+    return daemons.filter((daemon): daemon is HostedDaemon => daemon !== undefined)
+  })
+
+const uptime = (millis: number) => {
+  const seconds = Math.round(millis / 1000)
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+}
+
+/** What `mao server status` reports, in a shape `--json` can print. */
+export interface ServerStatusReport {
+  readonly home: string
+  readonly servers: ReadonlyArray<{
+    readonly pid: number
+    readonly build: string
+    readonly url: string
+    readonly startedAt: number
+    readonly uptimeMs: number
+    readonly draining: boolean
+    readonly reachable: boolean
+    readonly log: string
+    readonly projects: ServerInfo['projects']
+  }>
+}
+
+const status = (): Effect.Effect<void, never, CliRequirements> =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    const { home } = yield* installation
+    if (home === undefined) return yield* out.line('no shared server: neither MAOCODE_HOME nor HOME is set, so there is no installation home to look in.')
+    const slots = yield* sharedServerSlots.allSlots(home)
+    const now = yield* Clock.currentTimeMillis
+    const servers = yield* Effect.forEach(
+      slots,
+      slot =>
+        Effect.gen(function* () {
+          const token = yield* tokenOf(slot.paths.token)
+          const info = Option.isNone(token) ? Option.none<ServerInfo>() : yield* sharedServerSlots.daemonInfo({ url: slot.server.url, token: token.value })
+          return {
+            pid: slot.server.pid,
+            build: slot.server.build,
+            url: slot.server.url,
+            startedAt: slot.server.startedAt,
+            uptimeMs: Math.max(0, now - slot.server.startedAt),
+            draining: Option.match(info, { onNone: () => false, onSome: found => found.draining }),
+            reachable: Option.isSome(info),
+            log: slot.paths.log,
+            projects: Option.match(info, { onNone: () => [], onSome: found => found.projects }),
+          } satisfies ServerStatusReport['servers'][number]
+        }),
+      { concurrency: 8 },
+    )
+    const report: ServerStatusReport = { home, servers }
+    yield* render(
+      report,
+      Effect.gen(function* () {
+        if (servers.length === 0) {
+          yield* out.line(`no shared server runs for ${home}`)
+          yield* out.line('hint: `mao` starts one on demand (cli.sharedServer auto); `mao server restart` starts one now.')
+          return
+        }
+        for (const server of servers) {
+          const state = server.reachable ? (server.draining ? ' · draining' : '') : ' · not answering'
+          yield* out.line(`pid ${server.pid} · ${server.build} · up ${uptime(server.uptimeMs)}${state} · ${server.url}`)
+          if (!server.reachable) {
+            yield* out.line(`  its slot is stale: see ${server.log}, or stop it with \`mao server stop --now --yes\``)
+            continue
+          }
+          for (const project of server.projects) {
+            const restart = project.pendingRestart.length === 0 ? '' : ` · restart: ${project.pendingRestart.join(', ')}`
+            yield* out.line(
+              `  ${project.project} · sessions ${project.sessions} · connections ${project.connections} · driving ${project.driving.length} · generation ${project.generation}${restart}`,
+            )
+          }
+          if (server.projects.length === 0) yield* out.line('  no project is loaded; the next attach boots one')
+        }
+        if (servers.some(server => !server.reachable))
+          yield* out.line('a daemon that does not answer is stopped with `mao server stop --now --yes`, which signals only its own pid.')
+      }),
+    )
+  })
+
+/** Waits for a pid to go away, answering whether it did. */
+const waitGone = (pid: number, timeoutMs: number) =>
+  Effect.gen(function* () {
+    const host = yield* Host
+    const deadline = (yield* Clock.currentTimeMillis) + timeoutMs
+    while (true) {
+      if (!(yield* host.isAlive(pid))) return true
+      if ((yield* Clock.currentTimeMillis) >= deadline) return false
+      yield* Effect.sleep('100 millis')
+    }
+  })
+
+const LockFile = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int }))
+
+/**
+ * Removes the slot files of a daemon that is gone, only while they still name that pid: a newer daemon may already own
+ * the slot, and its files are its own (opencode `service.ts:184-196`).
+ */
+const removeOwnSlot = (entry: SlotEntry, pid: number) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const named = yield* fs.readFileString(entry.paths.serverLock).pipe(Effect.option)
+    if (Option.isSome(named) && Option.match(Schema.decodeUnknownOption(LockFile)(named.value), { onNone: () => false, onSome: lock => lock.pid === pid })) {
+      yield* fs.remove(entry.paths.directory, { recursive: true, force: true })
+      return
+    }
+    // A killed daemon keeps both files; the `server.json` pid is the same evidence, and the slot is ours while it matches.
+    const written = yield* fs.readFileString(entry.paths.serverFile).pipe(Effect.option)
+    const ServerPid = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int }))
+    if (Option.isSome(written) && Option.match(Schema.decodeUnknownOption(ServerPid)(written.value), { onNone: () => false, onSome: file => file.pid === pid }))
+      yield* fs.remove(entry.paths.directory, { recursive: true, force: true })
+  }).pipe(Effect.ignore)
+
+interface StopOptions {
+  /** Interrupt the turns it runs: SIGTERM, then SIGKILL after ten seconds. Asks unless `yes`. */
+  readonly now: boolean
+  /** The person already agreed on the command line. */
+  readonly yes: boolean
+}
+
+const stop = (options: StopOptions): Effect.Effect<void, CliFailure, CliRequirements> =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    const host = yield* Host
+    const { home } = yield* installation
+    if (home === undefined) return yield* out.line('no shared server: neither MAOCODE_HOME nor HOME is set.')
+    const entries = yield* targetsOf(home)
+    if (entries.length === 0) return yield* out.line(`no shared server runs for ${home}`)
+    if (options.now) {
+      const proceed = yield* confirm({
+        yes: options.yes,
+        question: `Stop the shared server now? It interrupts the turns ${entries.length === 1 ? 'it runs' : 'they run'}.`,
+        unattended: {
+          message: 'stopping the shared server now interrupts the turns it runs',
+          hint: 'Pass `--yes` to agree, or omit `--now` to let it drain and exit once idle.',
+        },
+      })
+      if (!proceed) return yield* out.line('left it running')
+    }
+    yield* Effect.forEach(
+      entries,
+      entry => {
+        const pid = entry.server.pid
+        return Effect.gen(function* () {
+          const drained = yield* sharedServerSlots.daemonCall({ target: { url: entry.server.url, token: entry.token }, operation: 'server.drain', input: {} })
+          if (!options.now) {
+            yield* out.line(
+              drained.status === 200
+                ? `draining pid ${pid} (${entry.server.build}): it takes no new session and exits once idle`
+                : `pid ${pid} did not answer; it exits on its own once its home or slot is gone`,
+            )
+            return
+          }
+          if (!(yield* host.isAlive(pid))) {
+            yield* removeOwnSlot(entry, pid)
+            return yield* out.line(`pid ${pid} was already gone; its stale slot files were removed`)
+          }
+          yield* host.signalGroup({ pid, signal: 'SIGTERM' }).pipe(Effect.ignore)
+          const exited = yield* waitGone(pid, 10_000)
+          if (!exited) {
+            yield* host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+            yield* waitGone(pid, 5_000)
+          }
+          yield* removeOwnSlot(entry, pid)
+          yield* out.line(`stopped pid ${pid} (${entry.server.build})${exited ? '' : ' with SIGKILL'}`)
+        })
+      },
+      { concurrency: 1, discard: true },
+    )
+  })
+
+/** Drains every daemon of this home and waits for it to exit: `restart` replaces one, so a start must find the slot free. */
+const drainAndWait = (home: string) =>
+  Effect.gen(function* () {
+    const entries = yield* targetsOf(home)
+    yield* Effect.forEach(
+      entries,
+      entry =>
+        Effect.gen(function* () {
+          yield* sharedServerSlots.daemonCall({ target: { url: entry.server.url, token: entry.token }, operation: 'server.drain', input: {} })
+          yield* waitGone(entry.server.pid, 20_000)
+        }),
+      { concurrency: 1, discard: true },
+    )
+  })
+
+const noStart = () =>
+  cliErrors.failure(
+    'the shared server did not start',
+    'Run `mao server status` for what this home holds, read the slot log, or set cli.sharedServer off to always run in-process.',
+    'server_unreachable',
+  )
+
+const started = (attached: SharedServerAttached) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    yield* out.line(`started pid ${attached.server.pid} (${attached.server.build}) at ${attached.server.url}`)
+    yield* out.line('`mao server stop` drains it; `mao server status` lists the projects it hosts.')
+  })
+
+const restart = (): Effect.Effect<void, CliFailure, CliRequirements> =>
+  Effect.gen(function* () {
+    const { home, env } = yield* installation
+    if (home === undefined) return yield* noStart()
+    yield* drainAndWait(home)
+    const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
+    // The daemon must run in the home this command resolved, even when it came from a config file rather than the shell.
+    const attached = yield* sharedServer({ project, mode: 'auto', env: { ...env, MAOCODE_HOME: home } })
+    if (Option.isNone(attached)) return yield* noStart()
+    yield* started(attached.value)
+  })
+
+/** The project a reload or unload names: the path the person gave, else the one this shell acts on. */
+const namedProject = (given: string | undefined) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const requested = given ?? (yield* projectPath.pipe(Effect.mapError(cliErrors.renderError)))
+    const resolved = yield* fs.realPath(path.resolve(requested)).pipe(Effect.option)
+    if (Option.isNone(resolved))
+      return yield* cliErrors.failure(`${requested} does not exist`, 'Pass the directory of a project the shared server may host.', 'not_found')
+    return resolved.value
+  })
+
+const actOnProject = (options: { readonly operation: 'server.reload' | 'server.unload'; readonly project: string; readonly now: boolean }) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    const { home } = yield* installation
+    if (home === undefined) return yield* cliErrors.failure('no installation home', 'Set MAOCODE_HOME to the installation directory.', 'not_found')
+    const daemons = yield* hostedDaemons(home)
+    const hosting = daemons.filter(daemon => daemon.info.projects.some(project => project.project === options.project))
+    if (hosting.length === 0)
+      return yield* cliErrors.failure(
+        `no shared server hosts ${options.project}`,
+        'Attach to that project first (run `mao` there), or run `mao server status` for the projects this home hosts.',
+        'not_found',
+      )
+    const input = options.operation === 'server.reload' && options.now ? { project: options.project, now: true } : { project: options.project }
+    yield* Effect.forEach(
+      hosting,
+      daemon =>
+        Effect.gen(function* () {
+          const answer = yield* sharedServerSlots.daemonCall({ target: daemon.target, operation: options.operation, input })
+          if (answer.status === 200) return
+          const hint =
+            Schema.is(Schema.Struct({ hint: Schema.String }))(answer.body) && typeof answer.body.hint === 'string'
+              ? answer.body.hint
+              : `Read ${daemon.log} for why, or run \`mao server status\`.`
+          return yield* cliErrors.failure(
+            `${options.operation === 'server.reload' ? 'reload' : 'unload'} of ${options.project} failed with HTTP ${answer.status}`,
+            hint,
+            'server_unreachable',
+          )
+        }),
+      { concurrency: 1, discard: true },
+    )
+    const verb = options.operation === 'server.reload' ? 'reloaded' : 'unloaded'
+    yield* out.line(`${verb} ${options.project} on pid ${hosting.map(daemon => daemon.pid).join(', ')}`)
+  })
+
+interface ProjectOptions {
+  /** The project path; omitted means this shell's project. */
+  readonly path: string | undefined
+  /** Reload a busy project now: it interrupts its runs. Asks unless `yes`. */
+  readonly now: boolean
+  readonly yes: boolean
+}
+
+const reload = (options: ProjectOptions): Effect.Effect<void, CliFailure, CliRequirements> =>
+  Effect.gen(function* () {
+    const project = yield* namedProject(options.path)
+    if (options.now) {
+      const proceed = yield* confirm({
+        yes: options.yes,
+        question: `Reload ${project} now? It interrupts the runs of that project.`,
+        unattended: {
+          message: 'reloading a busy project now interrupts its runs',
+          hint: 'Pass `--yes` to agree, or omit `--now` to wait until the project is idle.',
+        },
+      })
+      if (!proceed) return
+    }
+    yield* actOnProject({ operation: 'server.reload', project, now: options.now })
+  })
+
+const unload = (options: { readonly path: string }): Effect.Effect<void, CliFailure, CliRequirements> =>
+  Effect.gen(function* () {
+    const project = yield* namedProject(options.path)
+    yield* actOnProject({ operation: 'server.unload', project, now: false })
+  })
+
+/** The five commands a person runs on the shared server, as one namespace: `mao server status|stop|restart|reload|unload`. */
+export const serverCommands = { status, stop, restart, reload, unload }
