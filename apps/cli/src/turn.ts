@@ -3,7 +3,7 @@ import { modelsRecommend } from '@maocode/models/contracts'
 import { type OperationDef, type StreamKind, type UnaryKind } from '@maocode/kernel'
 import { type PendingApproval, type RunEvent, type RunState, type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { type AttachmentInput, type MessagePart, messagesSend } from '@maocode/threads/contracts'
-import { Deferred, Effect, Fiber, Option, Ref, Schema, Semaphore, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Option, Queue, Ref, Schema, Semaphore, Stream } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 
 /**
@@ -255,7 +255,17 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     const turnFinished = yield* Deferred.make<void>()
     const approvalSeen = yield* Deferred.make<void>()
     const subscribed = yield* Deferred.make<void>()
+    const restingSeen = yield* Queue.unbounded<RunState>()
+    const followerDone = yield* Deferred.make<void>()
     const emit = (event: TurnEvent) => Effect.flatMap(Ref.get(currentRun), runId => options.emit({ runId, event }))
+    /** Waits until the journal follower rendered the resting state the run ended in; a follower that ended is not waited for. */
+    const drainFollower = (state: RunState) =>
+      Effect.gen(function* () {
+        while (true) {
+          const seen = yield* Queue.take(restingSeen)
+          if (seen === state) return
+        }
+      }).pipe(Effect.raceFirst(Deferred.await(followerDone)), Effect.timeoutOption('5 seconds'), Effect.asVoid)
 
     const events = yield* calls.stream(agentEvents, { threadId: options.threadId }).pipe(
       Stream.filter(isAgentProgress),
@@ -300,8 +310,15 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     if (options.onRun !== undefined) yield* options.onRun(runId)
 
     const following = yield* calls.stream(runsWatch, { runId }).pipe(
-      Stream.runForEach(entry => emit(fromRunEvent(entry))),
+      Stream.runForEach(entry =>
+        Effect.gen(function* () {
+          yield* emit(fromRunEvent(entry))
+          // Offered after the line is rendered, so the driver can tell its renderer caught up with the journal.
+          if (entry.event._tag === 'Lifecycle') yield* Queue.offer(restingSeen, entry.event.state)
+        }),
+      ),
       Effect.catchCause(() => Effect.void),
+      Effect.ensuring(Effect.ignore(Deferred.succeed(followerDone, undefined))),
       Effect.forkChild({ startImmediately: true }),
     )
 
@@ -326,6 +343,9 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     // event fiber wrote its pending `approval` line after the caller had printed its `result` line.
     return yield* Fiber.join(driver).pipe(
       Effect.onInterrupt(() => interruptRun(calls, runId, driver)),
+      // Interrupting the follower while it still holds journal events dropped their lines: wait (bounded) until it rendered
+      // the resting state the run ended in. A follower that ended on its own is not waited for.
+      Effect.tap(outcome => drainFollower(outcome.run.state)),
       Effect.ensuring(Effect.all([Fiber.interrupt(following), Fiber.interrupt(events)], { concurrency: 'unbounded', discard: true })),
     )
   })
