@@ -14,9 +14,14 @@ export type Model = typeof Model.Type
 export const Message = defineMessageUnion({
   Refresh: {},
   ReceivedUsage: { byThread: Schema.Array(UsageGroup), byModel: Schema.Array(UsageGroup) },
+  StartThread: {},
   Failed: { message: Schema.String },
 })
 export type Message = typeof Message.Type
+
+/** What Settings › Usage tells the shell: its empty tables' "Start a thread" opens a new-thread page. */
+export const StartedThread = Schema.TaggedStruct('StartedThread', {})
+export type UsageOut = typeof StartedThread.Type
 
 export const LoadUsage = Command.define('LoadUsage', {
   messages: [Message.ReceivedUsage, Message.Failed],

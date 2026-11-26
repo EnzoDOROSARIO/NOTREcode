@@ -3,15 +3,18 @@ import type { Update } from 'foldkit'
 import type { HtmlBuilder } from 'foldkit/html'
 import { defineView } from 'foldkit/submodel'
 import type { Bundle } from 'foldkit-bundle'
+import { Button } from 'foldkit-mixins-ui'
 import { inlineError, settingsNote, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import type { KernelClient } from '../kernel-client.ts'
-import { LoadUsage, Message, type Model } from './usage.ts'
+import { LoadUsage, Message, type Model, StartedThread, type UsageOut } from './usage.ts'
+import { ButtonStyles, pressable } from '../ui/button.ts'
 
 const update = (model: Model, message: Message) =>
-  Message.match<Update.Return<Model, Message, KernelClient>>(message, {
+  Message.match<Update.ReturnWithOutMessage<Model, Message, UsageOut, KernelClient>>(message, {
     Refresh: () => ({ model, commands: [LoadUsage()] }),
     ReceivedUsage: ({ byThread, byModel }) => ({ model: { ...model, byThread, byModel, error: '' } }),
+    StartThread: () => ({ model, outMessage: StartedThread.make({}) }),
     Failed: ({ message: error }) => ({ model: { ...model, error } }),
   })
 
@@ -102,9 +105,23 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) =>
         h,
       }),
       table({ id: 'usage-by-model', heading: 'Model', groups: model.byModel, label: group => group.key ?? 'Unknown', h }),
+      // Nothing recorded anywhere: the one next action is a thread that records a call.
+      ...(model.byThread.length === 0 && model.byModel.length === 0
+        ? [
+            Button.view(
+              {
+                label: 'Start a thread',
+                style: ButtonStyles.primarySm,
+                onClick: Message.StartThread(),
+                attributes: { button: [h.Id('usage-start-thread'), h.Class(pressable)] },
+              },
+              h,
+            ),
+          ]
+        : []),
       model.error === '' ? h.p([h.Id('usage-error')], []) : h.p([h.Id('usage-error'), h.Class(inlineError), h.Role('alert')], [model.error]),
     ],
   ),
 )
 
-export const body: Bundle.Body<Model, Message, void, never, KernelClient, Inputs> = { update, view }
+export const body: Bundle.Body<Model, Message, void, UsageOut, KernelClient, Inputs> = { update, view }

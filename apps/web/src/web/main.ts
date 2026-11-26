@@ -35,6 +35,7 @@ import { installEvents, promptInstall } from './install.ts'
 import { showThread, ThreadPanel, type ThreadPanelModel } from './thread-panel.ts'
 import { type Layout, LayoutStore, Message as LayoutMessage, orderContributions } from '@maocode/docklayout'
 import type { Panel } from '@maocode/docklayout'
+import { openPluginInstall, startThreadPage, ThreadPanelRequest } from './empty-actions.ts'
 import { placeable } from './views/lazy-bundle.ts'
 import { Panels, registry, shellKinds, threadHeaderSlot, threadOf } from './layout.ts'
 import { Message as ThemeMessage, painted, Theme } from './views/theme.ts'
@@ -45,8 +46,6 @@ import { modeLabels, PageTheme } from './theme.ts'
 const newThreadChoiceKey = 'new'
 
 const DraftPanelRequest = Schema.Struct({ draftId: Schema.String, title: Schema.String })
-
-const ThreadPanelRequest = Schema.Struct({ threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean, panel: Schema.String })
 
 /**
  * The shell: the connection the page holds, the layout's own state, the command palette, and the UI contributions it
@@ -173,13 +172,25 @@ const Shell = Bundle.compose({
   .pipe(
     Bundle.withChild('config', ConfigView),
     Bundle.withChild('pluginManager', PluginManager),
-    Bundle.withChild('plugins', Plugins),
+    // Before the views whose empty-state action opens a thread: the handler closes this dialog over the page it opens.
+    Bundle.withChild('settings', Bundles.Dialog, { args: { id: 'settings' }, onOut: Bundle.ignore }),
+    Bundle.withChild('plugins', Plugins, {
+      // Its empty list's "Install a plugin" opens the manager's Install form, which sits in the same Settings tab.
+      onOut: () => model => ({ model: openPluginInstall(model) }),
+    }),
     Bundle.withChild('onboarding', Onboarding, { memo: false }),
-    Bundle.withChild('usage', Usage),
-    Bundle.withChild('traces', Traces, { memo: false }),
+    Bundle.withChild('usage', Usage, {
+      // Its empty tables' "Start a thread" opens the new-thread page, as the sidebar's New thread does; Settings, which
+      // may hold this view as a tab, closes over the page instead of covering it.
+      onOut: () => model => ({ model: startThreadPage(model) }),
+    }),
+    Bundle.withChild('traces', Traces, {
+      // Its empty list's "Start a thread" is the same next action: a thread is what puts a trace in it.
+      memo: false,
+      onOut: () => model => ({ model: startThreadPage(model) }),
+    }),
     Bundle.withChild('budgets', Budgets),
     Bundle.withChild('backlog', Backlog),
-    Bundle.withChild('settings', Bundles.Dialog, { args: { id: 'settings' }, onOut: Bundle.ignore }),
     Bundle.withChild('theme', Theme),
     Bundle.withChild('profiles', Profiles),
     // The main area: panels (the thread, usage, traces, plugin kinds) in a layout the user splits, tabs and saves.

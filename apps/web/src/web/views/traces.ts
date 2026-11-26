@@ -32,8 +32,13 @@ export const Message = defineMessageUnion({
   ReceivedInspection: { inspection: RunInspection },
   Closed: {},
   TurnedOn: {},
+  StartThread: {},
 })
 export type Message = typeof Message.Type
+
+/** What Settings › Traces tells the shell: its empty list's "Start a thread" opens a new-thread page. */
+export const StartedThread = Schema.TaggedStruct('StartedThread', {})
+export type TracesOut = typeof StartedThread.Type
 
 /** The newest traces; a missing `traces.list` means the tracing plugin is off. The contract loads with the call, not the page. */
 export const load = Effect.promise(() => import('@maocode/observability/traces')).pipe(

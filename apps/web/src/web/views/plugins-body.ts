@@ -9,8 +9,8 @@ import { inlineError, settingsNote, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { LoadHistory, Message, type Model } from './plugins.ts'
-import { ButtonStyles } from '../ui/button.ts'
+import { LoadHistory, Message, type Model, OpenedInstall, type PluginsOut } from './plugins.ts'
+import { ButtonStyles, pressable } from '../ui/button.ts'
 
 const RevertEntry = Command.define('RevertEntry', {
   args: { to: Schema.Number, restoreFiles: Schema.Boolean },
@@ -36,7 +36,7 @@ const outcomeText = (outcome: ReloadOutcome): string => {
 }
 
 const update = (model: Model, message: Message) =>
-  Message.match<Update.Return<Model, Message, KernelClient>>(message, {
+  Message.match<Update.ReturnWithOutMessage<Model, Message, PluginsOut, KernelClient>>(message, {
     ToggleRestoreFiles: () => ({ model: { ...model, restoreFiles: !model.restoreFiles } }),
     LoadHistory: () => ({ model, commands: [LoadHistory()] }),
     ReceivedHistory: ({ entries }) => ({ model: { ...model, entries, error: '' } }),
@@ -44,10 +44,12 @@ const update = (model: Model, message: Message) =>
     Reverted: ({ outcome }) => ({ model: { ...model, lastOutcome: outcome, error: '' }, commands: [LoadHistory()] }),
     ReceivedOutcome: ({ event }) => ({ model: { ...model, lastOutcome: event.outcome }, commands: [LoadHistory()] }),
     ReceivedGeneration: ({ generation, changed }) => ({ model: { ...model, generation, changed } }),
+    Install: () => ({ model, outMessage: OpenedInstall.make({}) }),
     Failed: ({ message: error }) => ({ model: { ...model, error } }),
   })
 
 const RevertStyle = ButtonStyles.secondarySm
+const PrimaryStyle = ButtonStyles.primarySm
 
 const pillBase = { paddingBlock: 0, $raw: { paddingInline: '7px' }, borderRadius: 'full', fontSize: '2xs', fontWeight: 'medium' } as const
 
@@ -141,7 +143,22 @@ const view = defineView<Model, Message>((model, h) =>
         ],
       ),
       model.entries.length === 0
-        ? h.p([h.Id('plugins-empty'), h.Class(settingsNote)], ['No plugin versions loaded from the home plugin directory.'])
+        ? h.div(
+            [h.Id('plugins-empty-block')],
+            [
+              h.p([h.Id('plugins-empty'), h.Class(settingsNote)], ['No plugin versions loaded from the home plugin directory.']),
+              // Nothing loaded: installing one is what puts a version there.
+              Button.view(
+                {
+                  label: 'Install a plugin',
+                  style: PrimaryStyle,
+                  onClick: Message.Install(),
+                  attributes: { button: [h.Id('plugins-install'), h.Class(pressable)] },
+                },
+                h,
+              ),
+            ],
+          )
         : h.ul(
             [h.Id('plugin-history'), h.Class(styles.list)],
             model.entries.map(entry => entryView(entry, h)),
@@ -152,4 +169,4 @@ const view = defineView<Model, Message>((model, h) =>
   ),
 )
 
-export const body: Bundle.Body<Model, Message, void, never, KernelClient, void> = { update, view }
+export const body: Bundle.Body<Model, Message, void, PluginsOut, KernelClient, void> = { update, view }

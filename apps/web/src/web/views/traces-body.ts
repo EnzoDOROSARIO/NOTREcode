@@ -11,8 +11,8 @@ import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { load, Load, Message, type Model } from './traces.ts'
-import { ButtonStyles } from '../ui/button.ts'
+import { load, Load, Message, type Model, StartedThread, type TracesOut } from './traces.ts'
+import { ButtonStyles, pressable } from '../ui/button.ts'
 
 const failed = (error: unknown) => Effect.succeed(Message.Failed({ message: describeError(error) }))
 
@@ -55,8 +55,9 @@ const TurnOn = Command.define('TurnTracingOn', {
 })
 
 const update = (model: Model, message: Message) =>
-  Message.match<Update.Return<Model, Message, KernelClient>>(message, {
+  Message.match<Update.ReturnWithOutMessage<Model, Message, TracesOut, KernelClient>>(message, {
     Refresh: () => ({ model, commands: [Load()] }),
+    StartThread: () => ({ model, outMessage: StartedThread.make({}) }),
     Loaded: ({ traces }) => ({ model: { ...model, available: 'on', traces, busy: false, error: '' } }),
     Off: () => ({ model: { ...model, available: 'off', busy: false } }),
     Failed: ({ message: error }) => ({ model: { ...model, busy: false, error } }),
@@ -337,9 +338,28 @@ const view = defineView<Model, Message>((model, h) =>
                   ],
                 ),
                 model.traces.length === 0
-                  ? h.p(
-                      [h.Id('traces-empty'), h.Class(settingsNote)],
-                      [model.available === 'loading' ? 'Loading traces…' : 'No stored traces yet: run something.'],
+                  ? h.div(
+                      [h.Id('traces-empty-block')],
+                      [
+                        h.p(
+                          [h.Id('traces-empty'), h.Class(settingsNote)],
+                          [model.available === 'loading' ? 'Loading traces…' : 'No stored traces yet: run something.'],
+                        ),
+                        // The list is empty: one thread is what puts a trace in it.
+                        ...(model.available === 'loading'
+                          ? []
+                          : [
+                              Button.view(
+                                {
+                                  label: 'Start a thread',
+                                  style: PrimaryStyle,
+                                  onClick: Message.StartThread(),
+                                  attributes: { button: [h.Id('traces-start-thread'), h.Class(pressable)] },
+                                },
+                                h,
+                              ),
+                            ]),
+                      ],
                     )
                   : h.ul(
                       [h.Id('traces-list'), h.Class(styles.list)],
@@ -351,4 +371,4 @@ const view = defineView<Model, Message>((model, h) =>
   ),
 )
 
-export const body: Bundle.Body<Model, Message, void, never, KernelClient, void> = { update, view }
+export const body: Bundle.Body<Model, Message, void, TracesOut, KernelClient, void> = { update, view }

@@ -25,9 +25,14 @@ export const Message = defineMessageUnion({
   Reverted: { outcome: ReloadOutcome },
   ReceivedOutcome: { event: PluginEvent },
   ReceivedGeneration: { generation: Schema.Number, changed: Schema.Array(Schema.String) },
+  Install: {},
   Failed: { message: Schema.String },
 })
 export type Message = typeof Message.Type
+
+/** What Settings › Plugins tells the shell: its empty list's "Install a plugin" opens the manager's install form. */
+export const OpenedInstall = Schema.TaggedStruct('OpenedInstall', {})
+export type PluginsOut = typeof OpenedInstall.Type
 
 export const LoadHistory = Command.define('LoadHistory', {
   messages: [Message.ReceivedHistory, Message.Failed],
