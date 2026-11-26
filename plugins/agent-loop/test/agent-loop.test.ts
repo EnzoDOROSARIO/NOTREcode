@@ -1,5 +1,5 @@
 import { NodeServices } from '@effect/platform-node'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, errorHints, Kernel, Verdict, withInvocation } from '@maocode/kernel'
 import { fsRead } from '@maocode/tools-core/contracts'
 import type { ModelRequest } from '@maocode/models/contracts'
@@ -49,7 +49,32 @@ const kinds = (messages: ReadonlyArray<Message>) =>
 const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), timeout)
 
-describe.concurrent('agent loop', () => {
+/**
+ * The first local runtime boot in a worker loads every builtin plugin module through Vite: measured 444–1065 ms on a
+ * loaded machine against 44–113 ms for the boots after it. Pay that once here, so each test's 2 s budget measures its
+ * own turn; the 30 s hook timeout is only for this shared boot.
+ */
+beforeAll(
+  () =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.provide(
+          Effect.gen(function* () {
+            const dirs = yield* scratch
+            yield* session({ home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: model }, turns: [] }, Effect.void)
+          }),
+          NodeServices.layer,
+        ),
+      ),
+    ),
+  30_000,
+)
+
+/**
+ * Sequential, not concurrent: every test boots a full local runtime, and the twelve boots at once made this worker pay
+ * ~2.1 s per test where ~0.5 s was the same boot alone (measured 2026-11-26 under a load-30 machine).
+ */
+describe('agent loop', () => {
   live(
     'runs a multi-step turn that reads and edits a file, streaming events, with instructions and usage per thread',
     () =>
@@ -167,8 +192,8 @@ describe.concurrent('agent loop', () => {
           }),
         )
       }),
-    // A runtime boot plus a five-step turn, while describe.concurrent boots the file's eleven other runtimes in the same
-    // worker: ~0.5 s alone, 2.1 s under the full suite.
+    // A five-step turn on a warm runtime: 0.35 s measured under a load-30 machine, 1.7 s on the run that still had to
+    // load the module graph first. 10 s bounds it on a loaded runner.
     10_000,
   )
 
