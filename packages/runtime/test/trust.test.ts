@@ -1,4 +1,4 @@
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { Kernel, withInvocation } from '@maocode/kernel'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { local, type ProfileOptions, Runtime, runtimeInfo, TrustError, trustGrant, trustRevoke, trustStatus } from '../src/index.ts'
@@ -51,6 +51,24 @@ const operationIds = Effect.map(
 )
 
 const agent = { participant: { id: 'helper', kind: 'agent' } as const, scope: {}, correlationId: 'trust-test' }
+
+/**
+ * The first local runtime boot in a worker loads every builtin plugin module, the plugin host included, through Vite:
+ * measured 444–1065 ms on a loaded machine against 44–113 ms for the boots after it. Pay it once here, so each test's
+ * 2 s budget measures trust, not the module graph; the 30 s hook timeout is for this shared boot alone.
+ */
+beforeAll(
+  () =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dirs = yield* fixture
+          yield* session({ home: dirs.home, profile: { project: dirs.project, pluginLoad: 'once' }, use: Effect.void })
+        }).pipe(Effect.provide(platform)),
+      ),
+    ),
+  30_000,
+)
 
 describe('project trust', () => {
   it.live('an untrusted project loads neither its plugins nor its config; a human grant loads them live and revoke drops them', () =>
