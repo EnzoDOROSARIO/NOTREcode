@@ -1,15 +1,16 @@
+import { type KernelShape } from '@maocode/kernel'
 import { renderedFromFormatter, RenderFormatterOutput, renderOutput } from '@maocode/mcp/render'
 import { Config, Effect, Option, Schema } from 'effect'
 import { confirm } from '../confirm.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
-import { capabilities as knownCapabilities } from '../profile.ts'
-import { invokeServer, serverTarget, type ServerTarget } from '../remote.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
-import { type CliEnvironment, withCliRuntime, withCoreRuntime } from '../runtime.ts'
+import type { ServerTarget } from '../remote.ts'
+import type { CliEnvironment, CliRequirements } from '../runtime.ts'
 import { CliSettings } from '../settings.ts'
 import { readInput } from '../stdin.ts'
+import { version } from '../version.ts'
 import type { GeneratedCommand } from './plan.ts'
 import type { FieldSpec } from '@maocode/mcp/schema-fields'
 
@@ -148,8 +149,62 @@ const watchHint = (output: unknown) =>
     onSome: started => `the server keeps run ${started.runId} going: follow it with \`mao runs watch ${started.runId}\``,
   })
 
-/** How a generated call reaches the kernel: this process's own runtime, or the installation's running `mao serve`. */
-export type CallTarget = RemoteTarget
+/**
+ * How a generated call reaches the kernel: this process's own runtime, the installation's running `mao serve`, or a shared
+ * server a thin client is already attached to, which carries its own address and token (a thin client must not boot a
+ * runtime to read them).
+ */
+export type CallTarget = RemoteTarget | { readonly _tag: 'Remote'; readonly url: string; readonly token: string }
+
+/** A `Remote` target either way: the token-less one reads the installation's server, the other already names one. */
+type RemoteCallTarget = { readonly _tag: 'Remote'; readonly url: string | undefined; readonly token?: string | undefined }
+
+/** The server an explicit target names, built without a runtime: a thin client has none to resolve the installation's. */
+const explicitServer = (target: { readonly url: string; readonly token: string }): ServerTarget => ({
+  url: target.url.replace(/\/$/u, ''),
+  token: target.token,
+  client: { kind: 'cli', name: 'mao', version },
+})
+
+/**
+ * Runs `use` against the installation's running server: only its address and token are read locally (no capability boots).
+ * Everything it needs lives in `../remote.ts` and `../runtime.ts`, which are imported here so that a thin client's bundle
+ * never contains a project runtime: its own target branch below reads no configuration at all.
+ */
+const onServer = <A>(
+  target: RemoteCallTarget,
+  use: (server: ServerTarget) => Effect.Effect<A, CliFailure, CliRequirements>,
+): Effect.Effect<A, CliFailure, CliRequirements> =>
+  target.token === undefined
+    ? Effect.flatMap(
+        Effect.promise(() => import('../runtime.ts')),
+        runtime =>
+          runtime.withCoreRuntime(
+            () =>
+              Effect.flatMap(
+                Effect.promise(() => import('../remote.ts')),
+                remote => Effect.flatMap(remote.serverTarget({ url: target.url }), use),
+              ),
+            { pluginLoad: 'off' },
+          ),
+      )
+    : use(explicitServer({ url: target.url ?? '', token: target.token }))
+
+/**
+ * Runs `use` in this process's runtime. Imported on demand for the same reason as `onServer`: the profile and the runtime
+ * layer are exactly what a thin client must not load, and a generated command reached from a shared server never runs here.
+ */
+const locally = <A>(options: {
+  readonly command: GeneratedCommand
+  readonly use: (kernel: KernelShape) => Effect.Effect<A, CliFailure, CliEnvironment>
+}): Effect.Effect<A, CliFailure, CliRequirements> =>
+  Effect.gen(function* () {
+    const runtime = yield* Effect.promise(() => import('../runtime.ts'))
+    const wanted = options.command.exposed.cli?.capabilities
+    const capabilities =
+      wanted === undefined ? undefined : (yield* Effect.promise(() => import('../profile.ts'))).capabilities.filter(known => wanted.includes(known))
+    return yield* runtime.withCliRuntime(({ kernel }) => options.use(kernel), capabilities === undefined ? {} : { capabilities })
+  })
 
 /**
  * One generated command: the input from `--input`, the positional id and the flags; required fields checked with the
@@ -188,18 +243,21 @@ export const callGenerated = (options: {
         'missing_required',
       )
     }
-    const wanted = command.exposed.cli?.capabilities
-    const capabilities = wanted === undefined ? undefined : knownCapabilities.filter(known => wanted.includes(known))
     if (command.destructive) {
       // An optional opt-in: the call without it changes nothing and answers what the confirmed one would do.
       const preview =
         command.previewFirst && !options.yes
           ? target._tag === 'Remote'
-            ? yield* onServer(target.url, server => invokeServer(server, { id: operationId, output: Schema.Unknown }, input))
-            : yield* withCliRuntime(
-                ({ kernel }) => kernel.invokeEncoded(operationId, input).pipe(Effect.mapError(cliErrors.renderCommandError)),
-                capabilities === undefined ? {} : { capabilities },
+            ? yield* onServer(target, server =>
+                Effect.flatMap(
+                  Effect.promise(() => import('../remote.ts')),
+                  remote => remote.invokeServer(server, { id: operationId, output: Schema.Unknown }, input),
+                ),
               )
+            : yield* locally({
+                command,
+                use: kernel => kernel.invokeEncoded(operationId, input).pipe(Effect.mapError(cliErrors.renderCommandError)),
+              })
           : undefined
       if (preview !== undefined) yield* Effect.flatMap(formats.prettyJson(preview), text => Effect.flatMap(Output, out => out.line(text)))
       const accepted = yield* confirm({
@@ -224,13 +282,20 @@ export const callGenerated = (options: {
       })
     const { output, rendered } =
       target._tag === 'Remote'
-        ? yield* onServer(target.url, server =>
-            Effect.flatMap(invokeServer(server, { id: operationId, output: Schema.Unknown }, final), output =>
-              renderWith(output, (formatter, formatterInput) => invokeServer(server, { id: formatter, output: RenderFormatterOutput }, formatterInput)),
+        ? yield* onServer(target, server =>
+            Effect.flatMap(
+              Effect.promise(() => import('../remote.ts')),
+              remote =>
+                Effect.flatMap(remote.invokeServer(server, { id: operationId, output: Schema.Unknown }, final), output =>
+                  renderWith(output, (formatter, formatterInput) =>
+                    remote.invokeServer(server, { id: formatter, output: RenderFormatterOutput }, formatterInput),
+                  ),
+                ),
             ),
           )
-        : yield* withCliRuntime(
-            ({ kernel }) =>
+        : yield* locally({
+            command,
+            use: kernel =>
               Effect.flatMap(kernel.invokeEncoded(operationId, final).pipe(Effect.mapError(cliErrors.renderCommandError)), output =>
                 renderWith(output, (formatter, formatterInput) =>
                   kernel
@@ -238,8 +303,7 @@ export const callGenerated = (options: {
                     .pipe(Effect.flatMap(Schema.decodeUnknownEffect(RenderFormatterOutput)), Effect.mapError(cliErrors.renderError)),
                 ),
               ),
-            capabilities === undefined ? {} : { capabilities },
-          )
+          })
     const out = yield* Output
     yield* render(
       output,
@@ -252,7 +316,3 @@ export const callGenerated = (options: {
     const hint = returnsAtOnce ? watchHint(output) : undefined
     if (hint !== undefined) yield* out.status(hint)
   })
-
-/** Runs `use` against the installation's running server; only its address and token are read locally (no capability boots). */
-const onServer = <A>(url: string | undefined, use: (server: ServerTarget) => Effect.Effect<A, CliFailure, CliEnvironment>) =>
-  withCoreRuntime(() => Effect.flatMap(serverTarget({ url }), use), { pluginLoad: 'off' })

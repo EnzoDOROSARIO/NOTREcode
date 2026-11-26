@@ -1113,6 +1113,18 @@ export const replCommands: ReadonlyArray<{ readonly name: string; readonly usage
     target: ops('agent.context'),
   },
   { name: 'status', usage: '/status', summary: 'Runtime, thread, run, model and agent of this session.', target: ops('runtime.info') },
+  {
+    name: 'project',
+    usage: '/project [path]',
+    summary: 'The projects the shared server hosts, or switch this REPL to one (a thin terminal only).',
+    target: local('switch the session’s project on the shared server'),
+  },
+  {
+    name: 'detach',
+    usage: '/detach',
+    summary: 'Leave and keep the runs this terminal started running (`mao runs watch <id>` follows one).',
+    target: local('leave the REPL, keeping its runs'),
+  },
   { name: 'help', usage: '/help', summary: 'This list, then every command you can run as /<command>.', target: local('command table') },
   {
     name: 'exit',

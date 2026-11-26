@@ -18,7 +18,7 @@ import type { CliRequirements } from './runtime.ts'
 import { titleOf } from './thread-title.ts'
 import { type ReplCalls, turns, type TurnOutcome } from './turn.ts'
 import { turnRender } from './turn-render.ts'
-import { rewindLines } from './commands/checkpoints.ts'
+import { rewindLines } from './rewind-lines.ts'
 
 /**
  * The REPL's loop, over the four call shapes it needs (plans/03-harness.md "Shared kernel for terminal sessions", chunk
@@ -60,11 +60,7 @@ export interface ReplLoopOptions {
    * the connection of the project the thread belongs to first (a thread of another project switches this session to it).
    */
   readonly onThread?:
-    | ((opened: {
-        readonly threadId: string
-        readonly project: string
-        readonly runId: string | null
-      }) => Effect.Effect<void, never, CliRequirements>)
+    | ((opened: { readonly threadId: string; readonly project: string; readonly runId: string | null }) => Effect.Effect<void, never, CliRequirements>)
     | undefined
   /** `/project [path]`: list or switch what the shared server hosts. `Some(project)` means this session moved there. */
   readonly onProjectSwitch?: ((path: string | undefined) => Effect.Effect<Option.Option<string>, never, CliRequirements>) | undefined

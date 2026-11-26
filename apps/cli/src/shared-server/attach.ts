@@ -164,6 +164,25 @@ const allSlots = (
  */
 export const sharedServerSlots = { homeOf, allSlots, daemonCall, daemonInfo }
 
+/**
+ * After a start (ours or another terminal's, under the start lock): the slot this attachment is for answers `server.info`
+ * once the daemon serves it. A `server.json` left by a dead daemon is not that answer — a restart reuses the file's path,
+ * so waiting on the file alone hands the caller the poisoned address of the daemon that died (a reconnect after a kill).
+ */
+const awaitServing = (options: { readonly home: string; readonly directory: string; readonly deadline: number }) =>
+  Effect.gen(function* () {
+    while (true) {
+      const self = (yield* allSlots(options.home)).find(candidate => candidate.paths.directory === options.directory)
+      if (self !== undefined) {
+        const probed = yield* probe(self)
+        if (probed._tag === 'ready') return { self, token: probed.token }
+        if (probed._tag === 'failed') return { self, token: undefined }
+      }
+      if (Date.now() >= options.deadline) return undefined
+      yield* Effect.sleep(Duration.millis(50))
+    }
+  })
+
 /** Waits for `server.json` to appear (another terminal is starting the daemon), up to the start deadline. */
 const waitForServerFile = (paths: SlotPaths, deadline: number) =>
   Effect.gen(function* () {
@@ -413,19 +432,18 @@ export const sharedServer = (options: SharedServerOptions): Effect.Effect<Option
               Effect.succeed(Option.none<SharedServerAttached>()),
             )
         }
-        const self = (yield* allSlots(home)).find(candidate => candidate.paths.directory === paths.directory)
-        if (self === undefined)
+        const serving = yield* awaitServing({ home, directory: paths.directory, deadline: Date.now() + 15_000 })
+        if (serving === undefined)
           return yield* Effect.andThen(
             warn('the shared server wrote no server.json', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
             Effect.succeed(Option.none<SharedServerAttached>()),
           )
-        const probed = yield* probe(self)
-        if (probed._tag !== 'ready')
+        if (serving.token === undefined)
           return yield* Effect.andThen(
-            warn(probed.reason, `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
+            warn('the shared server it started does not answer', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
             Effect.succeed(Option.none<SharedServerAttached>()),
           )
-        return Option.some(attached({ server: self.server, paths: self.paths, token: probed.token, project: project.value, reconnect }))
+        return Option.some(attached({ server: serving.self.server, paths: serving.self.paths, token: serving.token, project: project.value, reconnect }))
       })
     return yield* safely()
   })
