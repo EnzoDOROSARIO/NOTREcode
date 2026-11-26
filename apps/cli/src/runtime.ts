@@ -170,6 +170,11 @@ export interface CliRuntimeOptions {
   readonly capabilities?: ReadonlyArray<Capability>
   /** Keep only these built-in entry ids; omitted means every entry (`ProfileBuiltins` feeds it). */
   readonly builtins?: ReadonlyArray<string>
+  /**
+   * Boot only these of the enabled entries and what they require (a one-shot query, `exposed/narrow.ts`). Ignored when
+   * plugin files load: a plugin file may extend any operation, so that command boots everything.
+   */
+  readonly onlyBuiltins?: ReadonlyArray<string>
   /** `config`: the installation's `plugins.load` (default `watch`), for long-running commands. Omitted: one-shot loading. */
   readonly pluginLoad?: 'watch' | 'once' | 'off' | 'config'
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
@@ -230,10 +235,13 @@ export const withCliRuntime = <A, E>(
     const scriptedTurns = enabled.has('models') ? yield* loadScriptedTurns : undefined
     const only = yield* ProfileBuiltins
     const pinned: Pick<CliRuntimeOptions, 'builtins'> = only === undefined ? {} : { builtins: only }
+    const narrowed: Pick<CliRuntimeOptions, 'onlyBuiltins'> =
+      options.onlyBuiltins === undefined || pluginLoad !== 'off' ? {} : { onlyBuiltins: options.onlyBuiltins }
     const layer: ProfileLayer = yield* cliRuntimeLayer({
       project,
       scriptedTurns,
       ...pinned,
+      ...narrowed,
       ...(capabilityList === undefined ? {} : { capabilities: capabilityList }),
       pluginLoad,
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),

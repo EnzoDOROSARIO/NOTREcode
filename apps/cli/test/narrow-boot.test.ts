@@ -1,0 +1,148 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, defineOperation, definePlugin, Kernel, type KernelShape } from '@maocode/kernel'
+import { decisionsRecent } from '@maocode/observability/contracts'
+import { type Runtime, runtimeInfo, type Secrets } from '@maocode/runtime'
+import { threadsList } from '@maocode/threads/contracts'
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Ref, type Scope, Stdio, Stream, Terminal } from 'effect'
+import { exposedManifest } from '../src/exposed/manifest.ts'
+import { narrowedBuiltins, withNarrowedRuntime } from '../src/exposed/narrow.ts'
+import { stdioOutput } from '../src/output.ts'
+import { type CliRequirements, SharedRuntime, withCliRuntime } from '../src/runtime.ts'
+
+/** What `start.ts` provides a command, over a fresh home and project. */
+const environment = (dirs: { readonly home: string; readonly project: string }) =>
+  Layer.mergeAll(
+    NodeServices.layer,
+    ConfigProvider.layer(
+      ConfigProvider.fromEnv({ env: { HOME: dirs.home, MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project, MAOCODE_SHARED_SERVER: 'off' } }),
+    ),
+    stdioOutput.pipe(Layer.provideMerge(Stdio.layerTest({ stdin: Stream.empty }))),
+    Layer.succeed(
+      Terminal.Terminal,
+      Terminal.make({
+        columns: Effect.succeed(80),
+        rows: Effect.succeed(24),
+        size: Effect.die('not a terminal'),
+        readInput: Effect.die('not a terminal'),
+        readLine: Effect.die('not a terminal'),
+        display: () => Effect.void,
+      }),
+    ),
+  )
+
+const scratch = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-narrow-' })
+  const dirs = { home: path.join(root, 'home'), project: path.join(root, 'project') }
+  yield* fs.makeDirectory(dirs.home, { recursive: true })
+  yield* fs.makeDirectory(dirs.project, { recursive: true })
+  return dirs
+})
+
+/** Boots the full runtime once and writes the command manifest, as `mao --help` does on a stale manifest. */
+const writeManifest = withCliRuntime(({ kernel }) => exposedManifest.write(kernel))
+
+const builtinIds = (kernel: KernelShape) => Effect.map(kernel.invoke(runtimeInfo, {}), info => info.plugins.builtin)
+
+/** The entries the current manifest records for `operation`, as the generated command sees them. */
+const listed = (mode: 'cached' | 'fresh') => exposedManifest.load({ mode, boot: () => Effect.succeed([]) })
+const bootSetOf = (operation: string) => Effect.map(listed('fresh'), operations => operations.find(each => each.operation === operation)?.builtins)
+
+// Each test boots the whole CLI runtime in-process (and some twice): seconds of real work on a loaded machine.
+const live = (name: string, test: () => Effect.Effect<void, unknown, CliRequirements | Scope.Scope>) =>
+  it.live(
+    name,
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* test().pipe(Effect.provide(environment(dirs)))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+describe('narrowed one-shot query boot', () => {
+  live('threads.list boots only the built-ins its plan names, the core and their requirements, with the full plan', () =>
+    Effect.gen(function* () {
+      yield* writeManifest
+      const only = yield* bootSetOf('threads.list')
+      assert.isDefined(only, 'the manifest records the entries of threads.list')
+      assert.includeMembers([...(only ?? [])], ['threads', 'members', 'runs', 'plugin-manager'])
+      // `mao threads list` boots no capability (its exposure says `capabilities: []`).
+      const observe = ({ kernel }: { readonly kernel: KernelShape }) =>
+        Effect.all({ ids: builtinIds(kernel), plan: Effect.flatMap(kernel.operation(threadsList.id), operation => kernel.explain(operation)) })
+      const full = yield* withCliRuntime(observe, { capabilities: [] })
+      const narrowed = yield* withCliRuntime(observe, { capabilities: [], onlyBuiltins: only ?? [] })
+      assert.isBelow(narrowed.ids.length, full.ids.length)
+      assert.notInclude(narrowed.ids, 'participants', 'an entry threads.list does not name stays down')
+      assert.include(full.ids, 'participants')
+      assert.strictEqual(narrowed.plan.planHash, full.plan.planHash, 'the narrowed boot serves threads.list with the full plan')
+    }),
+  )
+
+  live('a query reaching a built-in left out reruns once on every built-in and answers like the full boot', () =>
+    Effect.gen(function* () {
+      const setups = yield* Ref.make(0)
+      const peek = defineOperation({
+        id: 'fixture.peek',
+        kind: 'query',
+        description: 'fixture: a query whose implementation reads the decisions built-in',
+        input: decisionsRecent.input,
+        output: decisionsRecent.output,
+      })
+      const peekPlugin = definePlugin({
+        id: 'fixture-peek',
+        version: '1.0.0',
+        operations: [peek],
+        setup: Effect.as(
+          Ref.update(setups, count => count + 1),
+          [contribute(peek).impl({ name: 'peek', run: input => Effect.flatMap(Kernel, kernel => kernel.invoke(decisionsRecent, input)) })],
+        ),
+      })
+      const runtime = { capabilities: [], plugins: [peekPlugin] }
+      const use = (kernel: KernelShape) => Effect.orDie(kernel.invokeEncoded(peek.id, {}))
+      const expected = yield* withCliRuntime(({ kernel }) => use(kernel), runtime)
+      yield* Ref.set(setups, 0)
+      const answered = yield* withNarrowedRuntime({ only: ['threads', 'runs', 'plugin-manager'], runtime, use })
+      assert.deepStrictEqual(answered, expected)
+      assert.strictEqual(yield* Ref.get(setups), 2, 'one narrowed boot, then one full boot')
+    }),
+  )
+
+  live('a mutation, a source checkout, an open fan-out and a query about the runtime itself never narrow', () =>
+    Effect.gen(function* () {
+      yield* writeManifest
+      const narrowsAt = (operation: string, bundled: boolean, mode: 'cached' | 'fresh' = 'fresh') =>
+        Effect.map(
+          Effect.flatMap(listed(mode), operations => Effect.fromNullishOr(operations.find(each => each.operation === operation))),
+          exposed => Option.isSome(narrowedBuiltins({ exposed, bundled })),
+        )
+      assert.isTrue(yield* narrowsAt('threads.list', true))
+      assert.isFalse(yield* narrowsAt('threads.list', false), 'from sources the recorded plan may be stale')
+      assert.isFalse(yield* narrowsAt('threads.list', true, 'cached'), 'a list not checked against the signature may be stale')
+      assert.isFalse(yield* narrowsAt('threads.create', true), 'a write boots everything')
+      assert.isFalse(yield* narrowsAt('leftovers.list', true), 'its fan-out reports a contributor left out as unavailable')
+      assert.isFalse(yield* narrowsAt('plugins.list', true), 'it answers what is loaded')
+      assert.isFalse(yield* narrowsAt('runtime.info', true), 'it answers what is loaded')
+    }),
+  )
+
+  live('inside the REPL a narrowed call runs on the REPL runtime, which boots every built-in', () =>
+    Effect.gen(function* () {
+      yield* writeManifest
+      const only = (yield* bootSetOf('threads.list')) ?? []
+      yield* withCliRuntime(services =>
+        Effect.gen(function* () {
+          const all = yield* builtinIds(services.kernel)
+          const context = yield* Effect.context<Kernel | Runtime | Secrets>()
+          const seen = yield* withNarrowedRuntime({ only, runtime: {}, use: kernel => Effect.orDie(builtinIds(kernel)) }).pipe(
+            Effect.provideService(SharedRuntime, { services, context }),
+          )
+          assert.include(all, 'participants')
+          assert.deepStrictEqual(seen, all)
+        }),
+      )
+    }),
+  )
+})

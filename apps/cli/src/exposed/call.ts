@@ -12,6 +12,7 @@ import type { CliEnvironment, CliRequirements } from '../runtime.ts'
 import { CliSettings } from '../settings.ts'
 import { readInput } from '../stdin.ts'
 import { version } from '../version.ts'
+import { narrowedBuiltins, withNarrowedRuntime } from './narrow.ts'
 import type { GeneratedCommand } from './plan.ts'
 import type { FieldSpec } from '@maocode/mcp/schema-fields'
 
@@ -194,16 +195,20 @@ const onServer = <A>(
 /**
  * Runs `use` in this process's runtime. Imported on demand for the same reason as `onServer`: the profile and the runtime
  * layer are exactly what a thin client must not load, and a generated command reached from a shared server never runs here.
+ * A query run from the bundle boots only the built-ins its plan names (`./narrow.ts`).
  */
 const locally = <A>(options: {
   readonly command: GeneratedCommand
   readonly use: (kernel: KernelShape) => Effect.Effect<A, CliFailure, CliEnvironment>
 }): Effect.Effect<A, CliFailure, CliRequirements> =>
   Effect.gen(function* () {
-    const runtime = yield* Effect.promise(() => import('../runtime.ts'))
     const wanted = options.command.exposed.cli?.capabilities
     const selected = wanted === undefined ? undefined : capabilities.filter(known => wanted.includes(known))
-    return yield* runtime.withCliRuntime(({ kernel }) => options.use(kernel), selected === undefined ? {} : { capabilities: selected })
+    const runtimeOptions = selected === undefined ? {} : { capabilities: selected }
+    const only = narrowedBuiltins({ exposed: options.command.exposed, bundled: globalThis.MAO_BUILD_ID !== undefined })
+    if (Option.isSome(only)) return yield* withNarrowedRuntime({ only: only.value, runtime: runtimeOptions, use: options.use })
+    const runtime = yield* Effect.promise(() => import('../runtime.ts'))
+    return yield* runtime.withCliRuntime(({ kernel }) => options.use(kernel), runtimeOptions)
   })
 
 /**

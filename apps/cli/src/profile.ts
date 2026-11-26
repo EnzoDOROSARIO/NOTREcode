@@ -57,6 +57,8 @@ export interface CliRuntimeOptions {
   readonly capabilities?: ReadonlyArray<Capability>
   /** Keep only these built-in entry ids; omitted means every entry (`ProfileBuiltins` feeds it). */
   readonly builtins?: ReadonlyArray<string>
+  /** Boot only these of the enabled entries and what they require; the list keeps every entry for config and settings. */
+  readonly onlyBuiltins?: ReadonlyArray<string>
   /** Extra plugins the runtime loads for every command (the ops registry, tests). */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
   /** Hot plugin loading. One-shot commands pass `off` so the plugin host is never imported; `config` keeps `plugins.load`. */
@@ -79,6 +81,7 @@ export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
     const platform = yield* Effect.context<PlatformServices>()
     const enabled = new Set<Capability>(options.capabilities ?? capabilities)
     const pinned: Pick<CliBuiltinsOptions, 'builtins'> = options.builtins === undefined ? {} : { builtins: options.builtins }
+    const narrowed: Pick<CliRuntimeOptions, 'onlyBuiltins'> = options.onlyBuiltins === undefined ? {} : { onlyBuiltins: options.onlyBuiltins }
     const builtins = cliBuiltins({
       project: options.project,
       enabled,
@@ -90,6 +93,7 @@ export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
     const profileOptions = {
       project: options.project,
       builtins,
+      ...narrowed,
       ...(options.pluginLoad === 'config' ? {} : { pluginLoad: options.pluginLoad ?? 'off' }),
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
       ...(options.server === undefined ? {} : { server: options.server }),

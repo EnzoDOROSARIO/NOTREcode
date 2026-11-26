@@ -1,0 +1,93 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+
+const root = new URL('../../../', import.meta.url)
+
+const node = (args: ReadonlyArray<string>, options: { readonly cwd: string; readonly env: Record<string, string> }) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const child = yield* spawner.spawn(ChildProcess.make('node', [...args], { cwd: options.cwd, env: options.env, extendEnv: true }))
+        const [stdout, stderr, exitCode] = yield* Effect.all(
+          [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
+          { concurrency: 'unbounded' },
+        )
+        return { stdout, stderr, exitCode }
+      }),
+    )
+  })
+
+/** What V8 writes per process under `NODE_V8_COVERAGE`: one entry per script it compiled, so every chunk the run loaded. */
+const Coverage = Schema.fromJsonString(Schema.Struct({ result: Schema.Array(Schema.Struct({ url: Schema.String })) }))
+
+describe('narrowed query boot from the bundle', () => {
+  it.live(
+    '`threads list` loads only the chunks of its plan’s built-ins, a write loads every built-in, and the manifest stays as written',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const fs = yield* FileSystem.FileSystem
+          const project = yield* path.fromFileUrl(root)
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-narrow-bundle-' })
+          const dist = path.join(scratch, 'dist')
+          const built = yield* node([path.join(project, 'apps/cli/build.ts'), '--no-binaries', '--no-web', '--out-dir', dist], { cwd: project, env: {} })
+          assert.strictEqual(built.exitCode, 0, built.stderr)
+
+          const home = path.join(scratch, 'home')
+          const work = path.join(scratch, 'project')
+          yield* fs.makeDirectory(home)
+          yield* fs.makeDirectory(work)
+          const env = { MAOCODE_HOME: home, MAOCODE_PROJECT: work, MAOCODE_SHARED_SERVER: 'off' }
+          const mao = (args: ReadonlyArray<string>, extra: Record<string, string> = {}) =>
+            Effect.tap(node([path.join(dist, 'mao.mjs'), ...args], { cwd: work, env: { ...env, ...extra } }), ran =>
+              Effect.sync(() => assert.strictEqual(ran.exitCode, 0, `mao ${args.join(' ')}: ${ran.stderr}`)),
+            )
+          /** The chunk names one run loaded, read from its V8 coverage. */
+          const loadedBy = (args: ReadonlyArray<string>) =>
+            Effect.gen(function* () {
+              const coverage = yield* fs.makeTempDirectoryScoped({ directory: scratch, prefix: 'coverage-' })
+              const ran = yield* mao(args, { NODE_V8_COVERAGE: coverage })
+              const files = yield* fs.readDirectory(coverage)
+              const reports = yield* Effect.forEach(files, file =>
+                Effect.flatMap(fs.readFileString(path.join(coverage, file)), Schema.decodeUnknownEffect(Coverage)),
+              )
+              const chunks = new Set(
+                reports
+                  .flatMap(report => report.result.map(script => script.url))
+                  .filter(url => url.includes('/chunks/'))
+                  .map(url => path.basename(url)),
+              )
+              return { ran, chunks }
+            })
+
+          // The participants built-in is on by default and plays no part in `threads.list`'s plan.
+          const chunks = path.join(dist, 'chunks')
+          const names = yield* fs.readDirectory(chunks)
+          const holding = yield* Effect.filter(names, name =>
+            Effect.map(fs.readFileString(path.join(chunks, name)), text => text.includes('Split the page, or read one profile with participants.get.')),
+          )
+          assert.lengthOf(holding, 1, 'one chunk holds the participants plugin; pick a new marker')
+          const participants = holding[0] ?? ''
+
+          yield* mao(['-h'])
+          const created = yield* loadedBy(['threads', 'new', 'Narrowed boot', '--json'])
+          assert.isTrue(created.chunks.has(participants), 'a write boots every built-in')
+
+          const manifests = path.join(home, 'cache', 'cli-commands')
+          const manifestFile = path.join(manifests, (yield* fs.readDirectory(manifests))[0] ?? '')
+          const manifestBefore = yield* fs.readFileString(manifestFile)
+          const listed = yield* loadedBy(['threads', 'list'])
+          assert.include(listed.ran.stdout, 'Narrowed boot')
+          assert.isFalse(listed.chunks.has(participants), 'threads list booted the participants built-in')
+          assert.isBelow(listed.chunks.size, created.chunks.size)
+          assert.strictEqual(yield* fs.readFileString(manifestFile), manifestBefore, 'a narrowed boot never rewrites the manifest')
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    // Bundles every plugin with rolldown, then starts four Node processes.
+    120_000,
+  )
+})
