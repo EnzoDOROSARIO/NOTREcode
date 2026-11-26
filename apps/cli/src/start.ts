@@ -14,15 +14,25 @@ const variable = (name: string) =>
  * Ctrl-C interrupts the command: an in-flight turn is interrupted through `agent.interrupt` and waited for (its
  * finalizer), then the process exits 130. The listener is gone after the first signal, so a second Ctrl-C gets Node's
  * default and leaves at once. The REPL reads keys in raw mode, so its Ctrl-C is a key press it handles itself.
+ *
+ * `quiet` is a command a service manager stops (`mao serve`): no Ctrl-C prompt, since nobody typed it and stdin is not a
+ * terminal under systemd.
  */
-const interruptOnSignal = (command: Fiber.Fiber<number>) =>
+const interruptOnSignal = (command: Fiber.Fiber<number>, options: { readonly quiet: boolean }) =>
   Effect.gen(function* () {
     const host = yield* Host
+    const interrupt = Effect.forkDetach(Fiber.interrupt(command))
     yield* Stream.merge(host.onSignal('SIGINT'), host.onSignal('SIGTERM')).pipe(
       Stream.take(1),
-      Stream.runForEach(() => Console.error('interrupting… (Ctrl-C again to quit now)').pipe(Effect.andThen(Effect.forkDetach(Fiber.interrupt(command))))),
+      Stream.runForEach(() => (options.quiet ? interrupt : Console.error('interrupting… (Ctrl-C again to quit now)').pipe(Effect.andThen(interrupt)))),
     )
   })
+
+/**
+ * Commands a service manager stops with SIGTERM/SIGINT: the stop is a successful shutdown, not an interrupt (130). Without
+ * this, every `systemctl --user stop` and `restart` of `mao serve` exits 130 and systemd marks the unit failed (F4).
+ */
+const stopsOnSignal = (args: ReadonlyArray<string>): boolean => args[0] === 'serve'
 
 /** Everything before a command is dispatched. A failure here is a boot failure: the last-known-good fallback may run. */
 const boot = Effect.gen(function* () {
@@ -52,10 +62,12 @@ const main = (onBootFailure: (error: unknown) => void) =>
     const booted = yield* Effect.exit(boot)
     if (Exit.isFailure(booted)) return onBootFailure(Cause.squash(booted.cause))
     const command = yield* runMain(booted.value.args, { environment: booted.value.environment }).pipe(Effect.forkChild)
-    yield* interruptOnSignal(command).pipe(Effect.forkChild({ startImmediately: true }))
+    // A service stop reaches the command as an interrupt either way; `stopsOnSignal` then reports it as success.
+    const stops = stopsOnSignal(booted.value.args)
+    yield* interruptOnSignal(command, { quiet: stops }).pipe(Effect.forkChild({ startImmediately: true }))
     const exit = yield* Fiber.await(command)
     if (Exit.isSuccess(exit)) return yield* host.setExitCode(exit.value)
-    if (Cause.hasInterruptsOnly(exit.cause)) return yield* host.setExitCode(errorCodes.cancelled)
+    if (Cause.hasInterruptsOnly(exit.cause)) return yield* host.setExitCode(stops ? 0 : errorCodes.cancelled)
     yield* Console.error(`error: ${Cause.pretty(exit.cause)}`)
     yield* host.setExitCode(1)
   })
