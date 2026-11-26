@@ -69,22 +69,33 @@ export interface Seen {
   readonly frame: Frame
 }
 
+/**
+ * A timer on the real clock, for a bound. `it.effect` hands the test a TestClock that nothing advances during the test,
+ * so `Effect.sleep` or `Effect.timeout` never fires there: the wait below would hang until vitest's own timeout.
+ */
+const realSleep = (milliseconds: number): Effect.Effect<void> => Effect.promise(() => new Promise<void>(resolve => setTimeout(resolve, milliseconds)))
+
+/** How long a wait for a frame lasts before it fails, in real milliseconds; a test can shorten it. */
+const frameWaitMs = 8_000
+
 /** The frames the TUI drew, as a ref a test waits on: `until` resolves with the first frame (current included) that matches. */
 export const makeFrames = Effect.gen(function* () {
   const ref = yield* SubscriptionRef.make<Seen | null>(null)
   return {
     onFrame: (frame: Frame, model: Model) => SubscriptionRef.set(ref, { text: Canvas.toPlainText(frame.screen), model, frame }),
-    until: (predicate: (seen: Seen) => boolean) =>
-      SubscriptionRef.changes(ref).pipe(
-        Stream.filter((seen): seen is Seen => seen !== null && predicate(seen)),
-        Stream.runHead,
-        Effect.flatMap(Effect.fromOption),
-        Effect.orDie,
-        // Not a speed assertion: a frame that never comes fails with the last frame drawn instead of a bare test timeout.
-        Effect.timeoutOrElse({
-          duration: '8 seconds',
-          orElse: () => Effect.flatMap(SubscriptionRef.get(ref), seen => Effect.die(new Error(`no matching frame; last frame:\n${seen?.text ?? '(none)'}`))),
-        }),
+    /** Not a speed assertion: a frame that never comes fails with the last frame drawn instead of a bare test timeout. */
+    until: (predicate: (seen: Seen) => boolean, options?: { readonly timeoutMs?: number }) =>
+      Effect.raceFirst(
+        SubscriptionRef.changes(ref).pipe(
+          Stream.filter((seen): seen is Seen => seen !== null && predicate(seen)),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+          Effect.orDie,
+        ),
+        realSleep(options?.timeoutMs ?? frameWaitMs).pipe(
+          Effect.andThen(SubscriptionRef.get(ref)),
+          Effect.flatMap(seen => Effect.die(new Error(`no matching frame; last frame:\n${seen?.text ?? '(none)'}`))),
+        ),
       ),
     latest: SubscriptionRef.get(ref),
   }
