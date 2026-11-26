@@ -1,7 +1,6 @@
 ┌─ threads 1 ──────────┐┌─ Ask me one thing ───────────────────────────────────┐
 │/ search              ││ you                                                  │
-│● Ask me one thing    ││  Ask me one thing                                    │
-│ ┌─ palette ────────────────────────────────────────────────────────────────┐ │
+│●┌─ palette ────────────────────────────────────────────────────────────────┐ │
 │ │ ›                                                                        │ │
 │ │ › New thread            ctrl+n                                           │ │
 │ │   Choose agent or model ctrl+o                                           │ │
@@ -14,8 +13,9 @@
 │ │   Open Checkpoints      /checkpoints · checkpoints.list                  │ │
 │ │   Open Workspaces       /workspaces · workspaces.list                    │ │
 │ │   Open Processes        /processes · processes.list                      │ │
+│ │   Open Usage            /usage · usage.report                            │ │
+│ │   Open Budgets          /budgets · budgets.status                        │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
-│                      ││                                                      │
 │                      ││                                                      │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ steer · enter next step · meta+enter now ───────────┐

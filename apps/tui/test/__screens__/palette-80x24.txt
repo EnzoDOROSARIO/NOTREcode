@@ -15,7 +15,7 @@
 │ │   Open Checkpoints      /checkpoints · checkpoints.list                  │ │
 │ │   Open Workspaces       /workspaces · workspaces.list                    │ │
 │ │   Open Processes        /processes · processes.list                      │ │
-│ │   threads.list          One page of threads, most recently updated firs… │ │
+│ │   Open Usage            /usage · usage.report                            │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
