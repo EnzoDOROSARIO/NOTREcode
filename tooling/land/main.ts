@@ -1,0 +1,240 @@
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Cause, Clock, Console, Effect, Exit, FileSystem, Option, Path, Schema, Stdio } from 'effect'
+import { type GateOutcome, Gates, GatesFailed } from './gates.ts'
+import { type Commit, type Context, exitCodes, Land, type Prepared, StepRefused, trunkBookmark } from './jj.ts'
+import { LandLockUnknown, withLock } from './queue.ts'
+
+/**
+ * `node --run land -- <workspace> [test paths…] [--accept-flaky] [--no-push] [--keep-workspace]` replaces the hand-run
+ * `/tmp/mao-land-one.sh`: one lock, every jj write verified, generated files restored from main@origin and regenerated
+ * once at the tip, every gate read structurally, and a push the tool proves with a fresh fetch before it reports success.
+ */
+
+const usage =
+  'Usage: node --run land -- <workspace> [test paths…] [--accept-flaky] [--no-push] [--keep-workspace] [--help]\n' +
+  'Lands the commits above main@origin that `<workspace>@` holds, gated, then pushes main. Exit codes: 1 no tip, ' +
+  '2 conflicts, 3 bad description, 4 rebase, 5 push, 6 gates, 7 jj command, 8 usage.'
+
+class LandUsage extends Schema.TaggedError<LandUsage>()('LandUsage', { message: Schema.String, hint: Schema.String }) {}
+
+interface Options {
+  readonly workspace: string
+  readonly testFiles: ReadonlyArray<string>
+  readonly acceptFlaky: boolean
+  readonly push: boolean
+  readonly removeWorkspace: boolean
+}
+
+const parseArgs = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const positional = args.filter(argument => !argument.startsWith('--'))
+    const workspace = positional[0]
+    if (workspace === undefined) {
+      return yield* new LandUsage({ message: 'Missing the agent workspace to land.', hint: usage })
+    }
+    return {
+      workspace,
+      testFiles: positional.slice(1),
+      acceptFlaky: args.includes('--accept-flaky'),
+      push: !args.includes('--no-push'),
+      removeWorkspace: !args.includes('--keep-workspace'),
+    } satisfies Options
+  })
+
+const formatError = (error: unknown): string => {
+  if (error instanceof StepRefused) {
+    return [`${error.step}: ${error.message}`, `  hint: ${error.hint}`, ...(error.detail === undefined ? [] : [indent(error.detail)])].join('\n')
+  }
+  if (error instanceof GatesFailed) {
+    return [error.message, `  hint: ${error.hint}`, ...error.failures.map(failure => indent(failure))].join('\n')
+  }
+  if (error instanceof LandLockUnknown) return `${error.message}\n  hint: ${error.hint}`
+  if (error instanceof LandUsage) return `${error.message}\n${error.hint}`
+  if (error !== null && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
+    const hint = 'hint' in error && typeof error.hint === 'string' ? `\n  hint: ${error.hint}` : ''
+    const observed = 'observed' in error && typeof error.observed === 'string' ? `\n  observed: ${error.observed}` : ''
+    return `${error.message}${hint}${observed}`
+  }
+  return String(error)
+}
+
+const indent = (text: string) =>
+  text
+    .split('\n')
+    .map(line => `  ${line}`)
+    .join('\n')
+
+const scriptOf = (fs: FileSystem.FileSystem, path: Path.Path, cwd: string, name: string) =>
+  Effect.gen(function* () {
+    const manifest = yield* Schema.decodeUnknownEffect(Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) }))(
+      yield* fs.readFileString(path.join(cwd, 'package.json')),
+    )
+    return manifest.scripts[name]
+  })
+
+/**
+ * Regenerate the outputs the stack does not own. `node --run regen` (chunk A) once it exists; until then the three
+ * commands the shell script ran, in the order that resolves the lockfile before the docs read the CLI.
+ */
+const regenerationCommands = (fs: FileSystem.FileSystem, path: Path.Path, cwd: string) =>
+  Effect.gen(function* () {
+    const regen = yield* scriptOf(fs, path, cwd, 'regen')
+    if (regen !== undefined) return [['node', '--run', 'regen']] satisfies ReadonlyArray<ReadonlyArray<string>>
+    // TODO(land): drop this fallback once `node --run regen` lands; tooling/land/generated.ts then imports its path list.
+    return [
+      ['pnpm', 'install', '--lockfile-only', '--prefer-offline'],
+      ['node', '--run', 'sdk:gen'],
+      ['node', '--run', 'docs:build'],
+    ] satisfies ReadonlyArray<ReadonlyArray<string>>
+  })
+
+/** One pipeline step: a JSON line, and the failure re-raised with its own exit code. */
+const trace = <A, E, R>(step: string, effect: Effect.Effect<A, E, R>, detail: (value: A) => string) =>
+  Effect.gen(function* () {
+    const started = yield* Clock.currentTimeMillis
+    const exit = yield* Effect.exit(effect)
+    const millis = (yield* Clock.currentTimeMillis) - started
+    if (Exit.isFailure(exit)) {
+      const error = Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined
+      yield* Land.report(step, false, millis, formatError(error).split('\n')[0] ?? '')
+      return yield* Effect.failCause(exit.cause)
+    }
+    yield* Land.report(step, true, millis, detail(exit.value))
+    return exit.value
+  })
+
+const regenerate = (context: Context, tip: Commit) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const commands = yield* regenerationCommands(fs, path, context.cwd)
+    for (const command of commands) {
+      const [name = '', ...args] = command
+      const result = yield* Gates.runCommand({ command: name, args, cwd: context.cwd, env: context.env, timeout: '900 seconds' })
+      if (result.code !== 0 || result.timedOut) {
+        return yield* new StepRefused({
+          step: 'regen',
+          code: exitCodes.gates,
+          message: `${command.join(' ')} exited ${result.code}${result.timedOut ? ' (timed out)' : ''}.`,
+          hint: 'Run it by hand in the land workspace and fix what it reports; generated files are never merged by hand.',
+          detail: (result.stderr === '' ? result.stdout : result.stderr).trim().split('\n').slice(-8).join('\n'),
+        })
+      }
+    }
+    return yield* Land.foldRegeneratedOutput(context, tip.changeId)
+  })
+
+const summarize = (input: {
+  readonly outcomes: ReadonlyArray<GateOutcome>
+  readonly flaky: ReadonlyArray<string>
+  readonly prepared: Prepared
+  readonly published: boolean
+  readonly workspace: string
+  readonly millis: number
+}) => {
+  const gates = input.outcomes.map(outcome => `${outcome.name}${outcome.ok ? '' : '✗'}`).join(' ')
+  const seconds = (input.millis / 1000).toFixed(1)
+  const flaky = input.flaky.length === 0 ? '' : ` · FLAKY_UNDER_LOAD accepted: ${input.flaky.join(', ')}`
+  const push = input.published ? ' · pushed' : ' · NOT pushed (--no-push)'
+  return `land: ${input.workspace} · ${input.prepared.stack.length} commit(s) at ${input.prepared.tip.changeId} · ${seconds} s · ${gates}${flaky}${push}`
+}
+
+/** After a verified push only: forget the agent workspace, then delete its folder (fail closed on any doubt). */
+const removeLandedWorkspace = (context: Context, workspace: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const listed = yield* Land.workspaces(context)
+    const holder = listed.find(entry => entry.name === workspace)
+    if (holder === undefined) {
+      yield* Console.error(`land: workspace ${workspace} is not listed; leaving its folder alone.`)
+      return
+    }
+    const real = (directory: string) => fs.realPath(directory).pipe(Effect.catchTag('PlatformError', () => Effect.succeed('')))
+    const expected = path.join(path.dirname(yield* real(context.cwd)), `agent-${workspace}`)
+    const actual = yield* real(holder.root)
+    if (actual === '' || path.resolve(actual) !== path.resolve(expected)) {
+      yield* Console.error(`land: ${holder.root} is not ${expected} (not created by this tooling); leaving it in place.`)
+      return
+    }
+    yield* Land.forgetWorkspace(context, workspace)
+    yield* fs.remove(actual, { recursive: true, force: true })
+  })
+
+const land = (options: Options, context: Context) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const started = yield* Clock.currentTimeMillis
+    yield* Land.fetchMain(context)
+    const prepared = yield* trace(
+      'prepare',
+      Land.prepareStack(context, options.workspace),
+      value => `${value.stack.length} commit(s), ${value.restored.length} generated file(s) restored`,
+    )
+    yield* trace('checkout', Land.checkoutTip(context, prepared.tip.changeId), () => `@ on ${prepared.tip.changeId}, empty`)
+    const regenerated = yield* trace('regen', regenerate(context, prepared.tip), changed => `${changed.length} file(s) folded into the tip`)
+    const changedFiles = yield* Land.changedPaths(context, `main@origin..${prepared.tip.changeId}`)
+    const regen = yield* scriptOf(fs, path, context.cwd, 'regen')
+    const gates = yield* trace(
+      'gates',
+      Gates.runAll({
+        cwd: context.cwd,
+        env: context.env,
+        files: options.testFiles,
+        changedFiles,
+        acceptFlaky: options.acceptFlaky,
+        regen: regen !== undefined,
+      }),
+      value => value.outcomes.map(outcome => `${outcome.name}:${outcome.ok ? 'ok' : 'fail'}`).join(' '),
+    )
+    if (options.push) {
+      yield* trace('bookmark', Land.setBookmark(context, trunkBookmark, prepared.tip.changeId), () => `${trunkBookmark} -> ${prepared.tip.changeId}`)
+      const pushed = yield* trace('push', Land.pushBookmark(context, trunkBookmark), result => `jj git push exited ${result.code}`)
+      yield* trace('publish', Land.verifyPushed(context, { tip: prepared.tip.changeId }), () => `${trunkBookmark}@origin = tip`)
+      if (pushed.code !== 0) {
+        yield* Console.error(`land: jj git push exited ${pushed.code}, but the remote holds the tip (${pushed.stderr.trim()}).`)
+      }
+    }
+    if (options.push && options.removeWorkspace) yield* removeLandedWorkspace(context, options.workspace)
+    const millis = (yield* Clock.currentTimeMillis) - started
+    yield* Console.log(summarize({ outcomes: gates.outcomes, flaky: gates.flaky, prepared, published: options.push, workspace: options.workspace, millis }))
+    if (regenerated.length === 0) yield* Console.log('land: the regeneration changed nothing at the tip.')
+    return gates.flaky
+  })
+
+const program = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const args = yield* (yield* Stdio.Stdio).args
+  if (args.includes('--help') || args.includes('-h')) {
+    yield* Console.log(usage)
+    return
+  }
+  const options = yield* parseArgs(args)
+  const cwd = path.resolve('.')
+  const lockDirectory = yield* Land.sharedJjDirectory({ cwd })
+  const context: Context = { cwd }
+  yield* withLock({ directory: lockDirectory, label: `land ${options.workspace} (${cwd})` }, lock =>
+    Effect.gen(function* () {
+      if (lock.waitedMillis > 0) yield* Console.error(`land: waited ${(lock.waitedMillis / 1000).toFixed(1)} s for the land lock.`)
+      yield* land(options, context)
+    }),
+  )
+})
+
+// Print the recovery hint with the message; the default error log shows a stack unlike anything a lead can act on.
+NodeRuntime.runMain(
+  program.pipe(
+    Effect.tapError(error => Console.error(`\n${formatError(error)}\n`)),
+    Effect.provide(NodeServices.layer),
+  ),
+  {
+    disableErrorReporting: true,
+    teardown: (exit, onExit) => {
+      const error = Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined
+      const code = Exit.isSuccess(exit) ? 0 : error instanceof LandUsage ? exitCodes.usage : Land.exitCodeOf(error)
+      onExit(code)
+    },
+  },
+)
