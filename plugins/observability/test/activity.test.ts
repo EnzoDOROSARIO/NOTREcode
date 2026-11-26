@@ -1,15 +1,17 @@
+import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
 import { activityPlugin } from '@maocode/activity'
 import { activityList } from '@maocode/activity/contracts'
 import { DecisionLog, makeKernel, Verdict } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
-import { decisionRing, makeDecisionsPlugin } from '../src/index.ts'
+import { decisionRing, healthPlugin, healthReport, makeDecisionsPlugin } from '../src/index.ts'
 
 /**
- * The observability adapters: `decision` as an activity kind over `decisions.recent`. The row type does not carry the
- * participant that caused it, so the kind is withheld from a caller that reached this kernel through a server
- * (`CallerGrant` set): a restricted caller cannot prove an entry is its own, and the plan fails closed (rule 11).
+ * The observability adapters: `decision` over `decisions.recent` and `health` over `health.list`. The decision row type
+ * does not carry the participant that caused it, so that kind is withheld from a caller that reached this kernel through
+ * a server (`CallerGrant` set): a restricted caller cannot prove an entry is its own, and the plan fails closed
+ * (rule 11).
  */
 
 const deny = { operationId: 'runs.start', contribution: 'runs/guard', verdict: Verdict.deny('the run is not yours'), correlationId: 'c-deny' }
@@ -45,5 +47,32 @@ describe('observability activity kinds', () => {
         ],
       )
     }).pipe(Effect.scoped, Effect.provide(decisionRing({ capacity: 16 }))),
+  )
+
+  it.effect('lists background failures: a failing streak is an error with its hint, a recovery is info, since drops old rows', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([healthPlugin(), activityPlugin({ kinds: ['health'] })])
+      yield* kernel.invoke(healthReport, { source: 'usage.record', problem: 'a model call was not recorded', hint: 'Check the database.' })
+      yield* TestClock.adjust('1 second')
+      yield* kernel.invoke(healthReport, {
+        source: 'tracing.store',
+        problem: 'spans could not be written',
+        hint: 'Raise the store queue.',
+      })
+      yield* TestClock.adjust('1 second')
+      yield* kernel.invoke(healthReport, { source: 'tracing.store', problem: 'spans could not be written', hint: 'Raise the store queue.', status: 'recovered' })
+      yield* TestClock.adjust('2 hours')
+
+      const listed = yield* kernel.invoke(activityList, {})
+      assert.deepStrictEqual(listed.kinds, [{ kind: 'health', state: 'ok', count: 2, message: null }])
+      assert.deepStrictEqual(
+        listed.entries.map(entry => [entry.at, entry.level, entry.title, entry.detail, entry.inspect]),
+        [
+          [2_000, 'info', 'tracing.store recovered: spans could not be written', 'Raise the store queue.', 'mao health list'],
+          [0, 'error', 'usage.record keeps failing (1×): a model call was not recorded', 'Check the database.', 'mao health list'],
+        ],
+      )
+      assert.deepStrictEqual((yield* kernel.invoke(activityList, { since: '1h' })).entries, [])
+    }).pipe(Effect.scoped, Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
   )
 })

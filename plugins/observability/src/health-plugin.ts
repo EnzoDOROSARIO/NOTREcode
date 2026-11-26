@@ -2,6 +2,7 @@ import { contribute, definePlugin, Kernel, type Participant } from '@maocode/ker
 import { type Migration, migrate } from '@maocode/storage-sqlite'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
+import { healthActivity } from './activity.ts'
 import { HealthEntry, healthDismiss, healthList, healthReport, type HealthReportInput, HealthStoreError } from './health-contracts.ts'
 
 const migrations: ReadonlyArray<Migration> = [
@@ -175,6 +176,7 @@ export const healthPlugin = (options: HealthOptions = {}) => {
               Effect.mapError(toStoreError),
             ),
         }),
+        ...healthActivity,
       ]
     }),
   })
