@@ -1,7 +1,32 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Schema, type Scope } from 'effect'
+import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { runCliIn, type Scratch, scratch } from './harness.ts'
+
+const root = new URL('../../../', import.meta.url)
+
+/**
+ * A project plugin file that runs a real external runtime on a fake CLI: `plugins/agent-runtimes` owns the adapter, and
+ * this only points it at the fixture, so the turn crosses the same process boundary as `claude -p` does.
+ */
+const externalRuntime = (dirs: Scratch) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const project = yield* path.fromFileUrl(root)
+    // Inside @maocode/agent-runtimes, so the plugin file's relative import and that package's dependencies resolve.
+    const plugins = path.join(project, 'plugins', 'agent-runtimes', '.runtime', `headless-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(plugins, { recursive: true })))
+    yield* fs.makeDirectory(plugins, { recursive: true })
+    const fakeCli = path.join(project, 'plugins', 'agent-runtimes', 'test', 'fixtures', 'fake-cli.mjs')
+    yield* fs.writeFileString(
+      path.join(plugins, 'external.plugin.ts'),
+      `import { claudeCodeRuntime } from '../../src/index.ts'
+export default claudeCodeRuntime({ binary: process.execPath, args: [${JSON.stringify(fakeCli)}] })
+`,
+    )
+    yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { directories: [plugins] } }))
+  })
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -254,5 +279,39 @@ describe.concurrent('mao -p', () => {
         assert.include(shown.stdout, `thread=${summary.threadId} run=${summary.runId}`, 'the shell saw the turn context')
       }),
     15_000,
+  )
+})
+
+describe('mao -p with an external agent', () => {
+  /**
+   * The answer of an external agent is written to the thread as messages, not to the agent event stream, so a headless
+   * printer that reads only the stream printed nothing: `result: ""`, `num_turns: 0`, while `mao threads messages` showed
+   * the reply. A script driving `mao -p --agent codex` got an empty answer from a successful turn.
+   */
+  live(
+    'prints the answer it posted to the thread and counts its turn',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* externalRuntime(dirs)
+        const json = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['-p', 'reply with the word ok', '--agent', 'claude-code', '--yes', '--output-format', 'json'],
+        })
+        assert.isTrue(json.success, json.output)
+        const summary = decodeResult(json.stdout)
+        assert.include(summary.result, 'prompt:reply with the word ok', 'the answer the CLI produced reaches `result`')
+        assert.isAtLeast(summary.num_turns, 1, 'a completed external turn counts as one turn')
+        const text = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['-p', 'reply with the word ok', '--agent', 'claude-code', '--yes'],
+        })
+        assert.isTrue(text.success, text.output)
+        assert.include(text.stdout, 'prompt:reply with the word ok', 'text output prints the answer too')
+      }),
+    // A real child process plus two CLI boots, like chat.test.ts' external turn (9.6 s measured under load).
+    30_000,
   )
 })

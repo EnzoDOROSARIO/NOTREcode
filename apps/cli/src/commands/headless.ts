@@ -1,7 +1,7 @@
 import { agentsList } from '@maocode/agent-loop/contracts'
 import { type KernelShape } from '@maocode/kernel'
 import { usageReport } from '@maocode/observability'
-import { threadsCreate, threadsGet, threadsList } from '@maocode/threads/contracts'
+import { messagesList, threadsCreate, threadsGet, threadsList } from '@maocode/threads/contracts'
 import { approvalsSetMode } from '@maocode/tools-core/contracts'
 import { Clock, Effect, FileSystem, Schema, SchemaRepresentation, Stdio, Stream } from 'effect'
 import { cliErrors, type CliFailure } from '../errors.ts'
@@ -150,6 +150,26 @@ const subtypeOf = (state: string) => {
   }
 }
 
+/** Runs whose kind says an external CLI agent: their answer lands in the thread, never in the agent event stream. */
+const externalRunPrefix = 'agent.external.'
+
+/**
+ * What an external agent answered in this turn: the text parts of the messages it posted to the thread since the turn
+ * started (`author.kind` agent, so the prompt and the run's journal stay out). `runs.watch` carries its lifecycle, and
+ * agent-runtimes posts each CLI answer as a message, so the stream alone is empty for these runs.
+ */
+const answerFromThread = (kernel: KernelShape, threadId: string, since: number) =>
+  kernel.invoke(messagesList, { thread: threadId, limit: 500 }).pipe(
+    Effect.map(page =>
+      page.messages
+        .filter(message => message.author.kind === 'agent' && message.at >= since)
+        .flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
+        .join('\n')
+        .trim(),
+    ),
+    Effect.orElseSucceed(() => ''),
+  )
+
 /** The thread this turn posts to: `--resume`, `-c` (latest in the project), or a new one titled from the prompt. */
 const threadFor = (kernel: KernelShape, options: HeadlessOptions, project: string, prompt: string) =>
   Effect.gen(function* () {
@@ -241,23 +261,26 @@ export const runHeadless = (options: HeadlessOptions) => {
             )
           if (expanded.attached.length > 0 && options.outputFormat === 'text') yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
 
-          const result = (outcome: TurnOutcome | undefined, failure: CliFailure | undefined, structured: unknown) =>
+          const result = (outcome: TurnOutcome | undefined, failure: CliFailure | undefined, structured: unknown, answer: string) =>
             Effect.gen(function* () {
               const usage = yield* usageOf(kernel, thread.id, startedAt)
               const state = outcome?.run.state ?? 'failed'
               const finishedAt = yield* Clock.currentTimeMillis
+              // An external agent's one CLI turn is one turn, even though no step event announced it.
+              const counted = outcome?.steps ?? 0
+              const external = outcome !== undefined && outcome.run.kind.startsWith(externalRunPrefix)
               return {
                 type: 'result',
                 subtype: failure === undefined ? subtypeOf(state) : 'error',
                 is_error: failure !== undefined || state !== 'completed',
-                result: transcript.text(),
+                result: answer,
                 ...(structured === undefined ? {} : { structured_output: structured }),
                 session_id: thread.id,
                 threadId: thread.id,
                 runId: outcome?.run.runId ?? null,
                 state,
                 reason: outcome?.run.reason ?? null,
-                num_turns: outcome?.steps ?? 0,
+                num_turns: external && state === 'completed' ? Math.max(1, counted) : counted,
                 duration_ms: finishedAt - startedAt,
                 usage: { input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, cached_tokens: usage.cached_tokens },
                 total_cost_usd: usage.cost_micros / 1_000_000,
@@ -278,25 +301,40 @@ export const runHeadless = (options: HeadlessOptions) => {
             .pipe(Effect.result)
 
           if (turn._tag === 'Failure') {
-            if (options.outputFormat === 'json') yield* out.line(JSON.stringify(yield* result(undefined, turn.failure, undefined)))
+            // A failed turn can still have answered before it failed: the thread holds it.
+            const partial = yield* answerFromThread(kernel, thread.id, startedAt)
+            if (options.outputFormat === 'json') yield* out.line(JSON.stringify(yield* result(undefined, turn.failure, undefined, partial)))
             if (options.outputFormat === 'stream-json')
               yield* out.line(
-                JSON.stringify({ ...(yield* result(undefined, turn.failure, undefined)), seq: yield* emitter.next, at: yield* Clock.currentTimeMillis }),
+                JSON.stringify({
+                  ...(yield* result(undefined, turn.failure, undefined, partial)),
+                  seq: yield* emitter.next,
+                  at: yield* Clock.currentTimeMillis,
+                }),
               )
             return yield* turn.failure
           }
           const outcome = turn.success
+          // The event transcript holds a native loop's answer. An external agent posts its answer as thread messages, so
+          // the printer reads it back there instead of printing an empty `result`.
+          const answer =
+            transcript.text() === '' && outcome.run.kind.startsWith(externalRunPrefix)
+              ? yield* answerFromThread(kernel, thread.id, startedAt)
+              : transcript.text()
           const structured =
             schema !== undefined && outcome.run.state === 'completed'
-              ? yield* structuredOutput(schema.schema, transcript.finalAnswer()).pipe(Effect.result)
+              ? yield* structuredOutput(schema.schema, transcript.finalAnswer() === '' ? answer : transcript.finalAnswer()).pipe(Effect.result)
               : undefined
           const failure = structured?._tag === 'Failure' ? structured.failure : undefined
-          const summary = yield* result(outcome, failure, structured?._tag === 'Success' ? structured.success : undefined)
+          const summary = yield* result(outcome, failure, structured?._tag === 'Success' ? structured.success : undefined, answer)
           if (options.outputFormat === 'json') yield* out.line(JSON.stringify(summary))
           if (options.outputFormat === 'stream-json')
             yield* out.line(JSON.stringify({ ...summary, seq: yield* emitter.next, at: yield* Clock.currentTimeMillis }))
-          if (options.outputFormat === 'text')
+          if (options.outputFormat === 'text') {
+            // Nothing streamed the answer (an external agent publishes no deltas), so print it before the run line.
+            if (transcript.text() === '' && answer !== '') yield* out.line(answer)
             yield* out.status(`run ${outcome.run.runId}: ${outcome.run.state}${outcome.run.reason === null ? '' : ` — ${outcome.run.reason}`}`)
+          }
           if (failure !== undefined) return yield* failure
           return yield* stateFailure(outcome)
         }),
