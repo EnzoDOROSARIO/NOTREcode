@@ -9,6 +9,7 @@ import { inlineError, settingsNote, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { buttonClasses } from '../ui/button-classes.ts'
 
 /**
  * Settings › Usage as an Effect UI component: the first island in the Foldkit page (`effect-ui/island.ts`). It reads
@@ -90,22 +91,6 @@ const usageTable = css.class({
   '& tr:last-child > *': { borderBottomWidth: 0 },
 })
 
-/**
- * The primary small button as a YumCSS class: Foldkit Plus recipes compile to their own runtime stylesheet, which an
- * island never loads. `buttonClasses.primarySm` (chunk B, `ui/button-classes.ts`) replaces this when the stacks merge.
- */
-const primarySm = css.class({
-  minHeight: '44px',
-  paddingInline: 3,
-  borderRadius: 'md',
-  backgroundColor: 'bg-inverse',
-  color: 'fg-inverse',
-  fontSize: 'sm',
-  fontWeight: 'medium',
-  borderWidth: 0,
-  cursor: 'pointer',
-})
-
 const cost = (micros: number): string => `$${(micros / 1_000_000).toFixed(micros < 10_000_000 ? 4 : 2)}`
 const tokens = (count: number): string => (count < 1000 ? String(count) : `${(count / 1000).toFixed(count < 10_000 ? 1 : 0)}k`)
 
@@ -181,7 +166,7 @@ export const UsageNoDeps = UsageDef.make({
           model.byModel.length === 0 &&
           Button(h, { props: { type: 'button' }, onPress: UsageMessage.ClickedStartThread() })
             .attr('id', 'usage-start-thread')
-            .class(primarySm)
+            .class(buttonClasses.primarySm)
             .children('Start a thread'),
         model.error === '' ? h.p.attr('id', 'usage-error') : h.p.attrs({ id: 'usage-error', role: 'alert' }).class(inlineError).children(model.error),
       ),
