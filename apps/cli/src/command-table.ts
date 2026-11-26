@@ -728,15 +728,15 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'pair',
-    summary: 'Print a single-use pairing link and its QR code; a phone opens it and pairs through the end-to-end encrypted relay.',
+    summary: 'Print a single-use pairing link and its QR code; --scope picks the device grant, --expires its lifetime, --approve its run approvals.',
     target: ops('devices.pair'),
-    json: 'Pairing {id, link, qr, expiresAt, relay, rendezvous, installation, expose}',
+    json: 'Pairing {id, link, qr, expiresAt, relay, rendezvous, installation, expose, deviceExpiresAt, approve}',
   },
   {
     path: 'devices list',
-    summary: 'Devices paired through the relay, newest first, with their exposure and last use; --all adds revoked ones.',
+    summary: 'Devices paired through the relay, newest first, with their exposure, expiry, approval grant and last use; --all adds revoked ones.',
     target: ops('devices.list'),
-    json: '{devices: Device[] {id, did, name, expose, createdAt, lastSeenAt, revokedAt}}',
+    json: '{devices: Device[] {id, did, name, expose, expiresAt, approve, createdAt, lastSeenAt, revokedAt}}',
   },
   {
     path: 'devices revoke',

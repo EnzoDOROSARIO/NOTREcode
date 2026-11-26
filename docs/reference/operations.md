@@ -1717,7 +1717,7 @@ Schemas: [input](schemas/delegation.report.input.json) · [output](schemas/deleg
 
 query · exposed · `mao devices list`
 
-List the devices paired through the relay, newest first, with their exposure, last use and revocation. Read-only.
+List the devices paired through the relay, newest first, with their exposure, expiry, approval capability, last use and revocation. Read-only.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
@@ -1729,12 +1729,14 @@ Schemas: [input](schemas/devices.list.input.json) · [output](schemas/devices.li
 
 mutation · exposed · `mao devices pair` · `mao pair`
 
-Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default ["@default"]; "@admin" only when listed here). Needs relay.url and relay.appUrl. With `peer: true` the link is for another installation (`relay.pair` there): it reaches this installation's federation app over the relay and gets no operations through the transport unless `expose` lists some; relay.appUrl is not needed.
+Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default ["@default"]; "@admin" only when listed here) and lasts `deviceTtlSeconds` (default: forever). `approve: true` grants the device the approval capability: without it a device can start runs but a person on this installation must answer the approvals they park. Needs relay.url and relay.appUrl. With `peer: true` the link is for another installation (`relay.pair` there): it reaches this installation's federation app over the relay and gets no operations through the transport unless `expose` lists some; relay.appUrl is not needed.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
 | `expose` | `--expose` | string[] |  | Repeat the flag for each value. |
 | `ttlSeconds` | `--ttl-seconds` | integer |  | (30–86400) |
+| `deviceTtlSeconds` | `--device-ttl-seconds` | integer |  | Lifetime of the paired device in seconds (60 s – 365 d); absent means it never expires. (60–31536000) |
+| `approve` | `--approve` | boolean |  |  |
 | `peer` | `--peer` | boolean |  |  |
 
 Schemas: [input](schemas/devices.pair.input.json) · [output](schemas/devices.pair.output.json)

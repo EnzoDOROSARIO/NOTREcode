@@ -11,7 +11,8 @@
     "./hub": "./src/hub.ts",
     "./node": "./src/node.ts",
     "./config": "./src/config.ts",
-    "./peer": "./src/peer.ts"
+    "./peer": "./src/peer.ts",
+    "./pair-options": "./src/pair-options.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -24,6 +25,7 @@
     "uqr": "0.1.3"
   },
   "devDependencies": {
+    "@maocode/runs": "workspace:*",
     "@maocode/threads": "workspace:*",
     "jsqr": "1.4.0"
   }

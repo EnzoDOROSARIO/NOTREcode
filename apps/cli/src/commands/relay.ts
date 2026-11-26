@@ -1,6 +1,7 @@
 import { type Device, devicesList, devicesPair, devicesRevoke, devicesSelf, relayStatus } from '@maocode/relay/contracts'
+import { PairOptions } from '@maocode/relay/pair-options'
 import type { RuntimeShape } from '@maocode/runtime'
-import { Effect } from 'effect'
+import { Effect, Option } from 'effect'
 import { confirm } from '../confirm.ts'
 import { cliErrors } from '../errors.ts'
 import { Output, render } from '../output.ts'
@@ -19,22 +20,46 @@ const requireRelay = (runtime: RuntimeShape) =>
 const since = (at: number | null) => (at === null ? 'never' : new Date(at).toISOString().replace(/\.\d+Z$/, 'Z'))
 
 const deviceLine = (device: Device) =>
-  `${device.id}\t${device.name}\t${device.expose.join(',')}\tseen ${since(device.lastSeenAt)}${device.revokedAt === null ? '' : `\trevoked ${since(device.revokedAt)}`}`
+  `${device.id}\t${device.name}\t${device.expose.join(',')}\tseen ${since(device.lastSeenAt)}\t${device.expiresAt === null ? 'no expiry' : `expires ${since(device.expiresAt)}`}\t${device.approve ? 'may approve runs' : 'no approvals'}${device.revokedAt === null ? '' : `\trevoked ${since(device.revokedAt)}`}`
 
 /** `mao pair`: a one-time pairing link as a terminal QR code; the phone scans it and pairs through the relay. */
-const pair = (options: { readonly expose: ReadonlyArray<string>; readonly ttlSeconds: number }) =>
+const pair = (options: {
+  /** Operation ids and groups; `--scope` replaces it, and neither keeps the historical `@default`. */
+  readonly expose?: ReadonlyArray<string> | undefined
+  readonly ttlSeconds: number
+  /** Comma-separated scope presets or exposure entries; replaces `--expose`. */
+  readonly scope?: string | undefined
+  /** Device lifetime: `2h`, `7d`, `90` (seconds); absent means it never expires. */
+  readonly expires?: string | undefined
+  /** Owner-granted approval capability. */
+  readonly approve: boolean
+}) =>
   withCoreRuntime(({ kernel, runtime }) =>
     Effect.gen(function* () {
       yield* requireRelay(runtime)
       const out = yield* Output
-      const pairing = yield* kernel.invoke(devicesPair, { expose: options.expose, ttlSeconds: options.ttlSeconds }).pipe(Effect.mapError(cliErrors.renderError))
+      if (options.expose !== undefined && options.scope !== undefined)
+        return yield* cliErrors.failure(
+          '--scope and --expose name the same grant',
+          'Pass one of them: --scope ui for a preset, or --expose @default,tools.list for operation ids.',
+        )
+      const deviceTtl = PairOptions.parseExpires(options.expires)
+      const ttlProblem = PairOptions.ttlProblem(deviceTtl)
+      if (Option.isSome(ttlProblem))
+        return yield* cliErrors.failure(ttlProblem.value, 'Pass --expires 2h (or 30m, 7d, 3600); leave it out for a device that never expires.')
+      const expose = options.scope === undefined ? (options.expose ?? ['@default']) : PairOptions.exposeOf(options.scope)
+      const deviceLifetime = deviceTtl === undefined || deviceTtl === 'invalid' ? {} : { deviceTtlSeconds: deviceTtl }
+      const approval = options.approve ? { approve: true } : {}
+      const pairing = yield* kernel
+        .invoke(devicesPair, { expose, ttlSeconds: options.ttlSeconds, ...deviceLifetime, ...approval })
+        .pipe(Effect.mapError(cliErrors.renderError))
       yield* render(
         pairing,
         Effect.gen(function* () {
           yield* out.line(pairing.qr)
           yield* out.line(pairing.link)
           yield* out.status(
-            `Scan with the phone, or open the link on it. Single use, expires ${since(pairing.expiresAt)}; grants ${pairing.expose.join(', ')}. Keep \`mao serve\` running so the phone can reach this installation.`,
+            `Scan with the phone, or open the link on it. Single use, expires ${since(pairing.expiresAt)}; grants ${pairing.expose.join(', ')}. The device ${pairing.deviceExpiresAt === null ? 'never expires (mao devices revoke ends it)' : `expires ${since(pairing.deviceExpiresAt)}`}${pairing.approve ? ' and may approve runs' : '; approvals stay with you (pair with --approve to grant them)'}. Keep \`mao serve\` running so the phone can reach this installation.`,
           )
         }),
       )

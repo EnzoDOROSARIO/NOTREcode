@@ -65,10 +65,18 @@ describe('mao pair, mao devices, mao relay', () => {
 
         yield* recordOutput({
           name: 'relay-pair',
-          command: 'mao pair … (one session: enable the relay, pair a phone by QR, list, status, revoke)',
-          text: transcript.join('\n'),
+          command:
+            'mao pair … (one session: enable the relay, pair a phone by QR, list, status, revoke; the QR block, which encodes the link, is left out of this recording)',
+          text: transcript
+            .join('\n')
+            .split('\n')
+            .filter(line => !/^[█▀▄ ]+$/u.test(line))
+            .join('\n'),
           replace: [
             [dirs.root, '<tmp>'],
+            // The link's single-use pairing secret never lands in a committed artifact (the QR printed above encodes the
+            // same link; the recording is a sample from a throwaway loopback relay, whose pairing was consumed already).
+            [Option.getOrThrow(link).secret, '<redacted>'],
             [relay.wsUrl.replace(/^ws:/, 'relay:'), 'relays://relay.example.com'],
             [relay.wsUrl, 'wss://relay.example.com'],
             [encodeURIComponent(relay.wsUrl), encodeURIComponent('wss://relay.example.com')],

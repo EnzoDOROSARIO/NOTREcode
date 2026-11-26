@@ -214,7 +214,7 @@
 
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
-| `mao devices list` | Devices paired through the relay, newest first, with their exposure and last use; --all adds revoked ones. | `devices.list` | {devices: Device[] {id, did, name, expose, createdAt, lastSeenAt, revokedAt}} |
+| `mao devices list` | Devices paired through the relay, newest first, with their exposure, expiry, approval grant and last use; --all adds revoked ones. | `devices.list` | {devices: Device[] {id, did, name, expose, expiresAt, approve, createdAt, lastSeenAt, revokedAt}} |
 | `mao devices pair` (generated) | Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. | `devices.pair` | the operation's encoded output (`mao ops describe devices.pair` has its schema) |
 | `mao devices revoke` | Revoke a paired device: its open relay sessions close and its key and token are refused. | `devices.revoke` | Device |
 | `mao devices self` | The paired device this command runs as (through the relay); --revoke cuts it off. | `devices.self` | Device |
@@ -513,7 +513,7 @@
 
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
-| `mao pair` | Print a single-use pairing link and its QR code; a phone opens it and pairs through the end-to-end encrypted relay. | `devices.pair` | Pairing {id, link, qr, expiresAt, relay, rendezvous, installation, expose} |
+| `mao pair` | Print a single-use pairing link and its QR code; --scope picks the device grant, --expires its lifetime, --approve its run approvals. | `devices.pair` | Pairing {id, link, qr, expiresAt, relay, rendezvous, installation, expose, deviceExpiresAt, approve} |
 
 ## plan
 

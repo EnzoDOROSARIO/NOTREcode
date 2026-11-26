@@ -1,4 +1,4 @@
-$ mao pair … (one session: enable the relay, pair a phone by QR, list, status, revoke)
+$ mao pair … (one session: enable the relay, pair a phone by QR, list, status, revoke; the QR block, which encodes the link, is left out of this recording)
 $ mao pair
 error: the relay is not enabled in this installation
 hint: Run `mao plugins enable relay`, set relay.url (wss://…) and relay.appUrl (https://…), then `mao serve` to hold the connection.
@@ -16,55 +16,22 @@ relay.appUrl = https://app.maocode.test/  [installation: <tmp>/home/config.json]
 A running `mao serve` or web app applies it now, without a restart.
 
 $ mao pair
-█████████████████████████████████████████████████████████████████
-██ ▄▄▄▄▄ █▄    ███▄  ▀▄▀ ▀▀  ▄ █▄▀  ▀▀▀▀▄▄▀▀▄█  ██ ▄█  █ ▄▄▄▄▄ ██
-██ █   █ █▀███ ▀    █ ▄▀▄▄▀▄███▀█▄█▀██▄▀▄▄ ▄▄ ███▄▄▀ ▄ █ █   █ ██
-██ █▄▄▄█ █ █▄ ▄▀ ▀▄▀▄▀   ██▀██ ▄▄▄ ▄▄▄▄▄▄█▄▄▄▀ ▄█ ▄▄ ▄██ █▄▄▄█ ██
-██▄▄▄▄▄▄▄█ ▀▄█ ▀ ▀▄█ █ █ █▄▀▄▀ █▄█ ▀ █ ▀▄█▄█▄▀▄▀ █▄█▄█▄█▄▄▄▄▄▄▄██
-██▄▀██ ▀▄▄ ▄█▀   ███▀ █▄▀▀█▄▄▄▄▄ ▄▄▄▄ ▄█ ▀█  █  ▄  ▄ █▄▄ ▄ ▄▀█▄██
-██▀▀▄ ██▄▄▀█  ▀  ▄ █▄ ▄██ █▀▀▀▀▀█▄█▄▀█▀█▄ █▀ █  █   ▄▄▀▀▄▀▀█ ████
-███▀ ▀ █▄▄ ▄ ▀█▀█  ▄ ▄▄▀▀ █▀ █▀ ▀▄█ ▄ ▄█ ▄▀▀ ▀ ▀█ ▄▀▀█▄ ▀▄▄▀█▄███
-██ ▄▄▄▄▀▄██ █▄   ▄██▄█▀▄ ▀▀ █▀▀█▄ ▀▀▄██ ▀  ▄▄ ▀ █▀ ▀▄▀▄▄▀▀██▀ ███
-██▄▄ ▀█▀▄▄▄██▀██▄▄ ▄▄▀▀ █▀█▀ ▄██  ▀ █▀ ▄▀▄█▀▀█▄ ▄  ▀ ▄▄█ █ █▀█▄██
-██ ▀██▀▄▄▄ █▄█▀▄▀ ▄▄█▀▄ ▄▀▄▀█▀▀▄▄ █▀▀ ▀▀ ▄ ▄▄▀█▄██▀ ▄ ▄█▄▄█▄ █▀██
-████ █ █▄▄  ▀▄▀ █▄▄█▀ ▄▀ ██▄ ▀▄▀▄█▄ ▄▀▄▄▀ █  ▀ ▄▄  ▄▀ ▄  ▀▄  ▄▄██
-██▄▀█▄▀▀▄▀█▄ ██▄▄ ▀▀▀▀▄▄█▄▀█▀▀ ▄ ▀█ ▀  █▀▄▄▄▄ ▀▀▀▀▄▄▄▀ ▀▀▀  ▀▀███
-██▄▀▄█▄ ▄▀▀█  ▀▀ █▄ ▄█▀▄▄▄ ▄▄▄█▀ ▀ ▄█    ██ ▀█ ▀▄▄▄▄▀█▄█▀▄  ▄ ▄██
-████▀█ ▄▄▀█▄▀▄█  █▄██▀▀▄▄▀█▀██▀ ▄▄ █ ▄▄▀▀ ▀ █▄▀██▀███▄█▄▄▄█▄ ▄███
-██▀ █▄ ▄▄▄ ▀▀▀▀   █▄  ▀▀ ▀▀█▄▀ ▄▄▄ ▄█▄ ▄ ▄▀ ▀▀▄ ▄      ▄▄▄ ▀  ███
-██▀▀▀  █▄█ ▄█▄█▄█ ▀▄▄█▄▄█▀▀█▀▄ █▄█ ▀▀█▀█▄█▄█▄▀▀ █▀ ▀▄▀ █▄█ ▄▀ ███
-██▄  ▀▄ ▄  █ ▄ ▄ ▄ █ ▀█ ▄ ▀▀ █ ▄▄▄▄█▄  ▄▀ ▀█ ▀▄▀█  ▄▀▀▄▄▄▄ ██ ▄██
-██  █ ▀▄▄▀█▄ ▀█ ▀█ █     ▀█▄  █ ▀ ▄▀▀▀▄█ ▄▄█ ▄ ▄█▄█▄▄▄█▄▀▄▄█▀ ▀██
-██ █ ▀▄▀▄█▄ █ ▀▀█▄█▀█  ▀█▀▀█▄▀▀   █ █▄█▄▀ █▄ █  █  █▀█ ▀ █▀ █▄███
-██▀█▄  ▀▄▄█▄█▀▄█▄█▀▄▀ █▄▄▄█▄  ▄██▀█ ▄▀ ▀█▀ ▀ ▄█  ▄▀██▄▀▀▀██▄ ▀▄██
-██▀█ ██▄▄█▄███ ▄█ ▀▄▀█▄▄▀▀▄▀▀▄▀  ▄▄▄▄  ▄▀ █ ▀▀▄▀██ ▄ ▀█▄ ▄▀▄▄▀▄██
-██▄▀▀ ▄█▄ ▄ ▄▀▀ ▄▄█ ██▄▄▄▄  ▀▄ ▄ ▄▄██▄▀▀▀   ▀ ▀▀▄█▀▀ ▄▄█▀▄▄▀ ▀▀██
-███ ▀ ▄▀▄ █▄  ▄ ▄▄    ▀██▄▀ ▄█▀▄▄ █▀ █ ▄█▄█▀▀▄ ▀██▄▀▀▀ ▀▀▄▀█ █ ██
-██▀██▄ ▀▄▀ ▀█▄▀  ▄▀███▀█▄ ▄ ██▄▄██▄  █ ███▄██▀▀▄▀▄ ▀ █▄▄▀█ █ ▀▀██
-███▄  ▄▄▄▄▀▄▄ ▀▀██▀█▄█▀ ▄ ▀ ▄▄▀▀ ▀  ▄  █ ▄██  ▄▀██▄▄▀▀▀ █ ▀▀ ████
-██▀▀ ▄ ▄▄▄▄  ▄ ▀ ▀▀▄ ▄██ █ ▄█▄▄██▄█▄ ▄ ▄ ▀▄ ▄█▀ █▀▀█▄▄▄ ▀▀█▄▀████
-██▄▄▄▄██▄▄▀▄  ▀▀▄▄▄█▄▄▀▄ ▀▀▀▄▄ ▄▄▄  █▀ █ ▀▀▀ ▄  ▄  ▄▀▀ ▄▄▄ █ ████
-██ ▄▄▄▄▄ █▄ ▄█▄▀▄▄▀ █▄▀ ▀▄▄ ██ █▄█ █▀▄▄▀█▀▀██ ██ █ ▄▄█ █▄█ ▄  ███
-██ █   █ █▄█▀▄ ██▀ ████▀▄▄▀█ ▀▄▄ ▄ ▀█▀ ▄ ▄█  █ ▀▄  █ █ ▄ ▄▄▀██ ██
-██ █▄▄▄█ ██▄█▀ ▀▀██▄▀ ██▀▄ ▀█▀ ▀▄▀█▄▄▄▀▀█▄▄▄▄ ▀ █▀ ▄ █▄ ▄▀█▄  ███
-██▄▄▄▄▄▄▄█▄▄███▄▄▄█▄▄▄▄▄▄▄▄▄▄▄██▄█▄▄█▄▄▄█▄█▄█▄▄▄█▄▄█▄█▄▄██▄▄▄▄▄██
-▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-https://app.maocode.test/#relay=wss%3A%2F%2Frelay.example.com&rv=IXhkR2iXd0TvI1RiItWwR5z5A2PLa91u&did=did%3Akey%3Az6MkmFa5qVm5dH2NjDL9iyqDLKwEUeH3BDoqzM9NNjjL4wbv&pid=p_0Y6DU5kGqAYnFFqk&sk=ZxrKnJr5NuR9btgCXCeUY6n-RO-qUoBxeUcygJPEpI8
-Scan with the phone, or open the link on it. Single use, expires 2026-11-25T11:49:18Z; grants @default. Keep `mao serve` running so the phone can reach this installation.
+https://app.maocode.test/#relay=wss%3A%2F%2Frelay.example.com&rv=PzY4EvIlVzL84-mtlPeJqpUdN4erAbhs&did=did%3Akey%3Az6Mkn1M2e8q1qZz8LsDtJZtBsM4opwksb32YJZtKo1BgUTSF&pid=p_VqW9N7_WYaUPG85f&sk=<redacted>
+Scan with the phone, or open the link on it. Single use, expires 2026-11-26T00:51:48Z; grants @default. The device never expires (mao devices revoke ends it); approvals stay with you (pair with --approve to grant them). Keep `mao serve` running so the phone can reach this installation.
 
 $ mao devices list
-dev_<id>	pixel	@default	seen never
+dev_<id>	pixel	@default	seen never	no expiry	no approvals
 
 $ mao relay status
 relay        wss://relay.example.com
-rendezvous   IXhkR2iXd0TvI1RiItWwR5z5A2PLa91u
-installation did:key:z6MkmFa5qVm5dH2NjDL9iyqDLKwEUeH3BDoqzM9NNjjL4wbv
-peer url     relays://relay.example.com/v1/rendezvous/IXhkR2iXd0TvI1RiItWwR5z5A2PLa91u/did:key:z6MkmFa5qVm5dH2NjDL9iyqDLKwEUeH3BDoqzM9NNjjL4wbv
+rendezvous   PzY4EvIlVzL84-mtlPeJqpUdN4erAbhs
+installation did:key:z6Mkn1M2e8q1qZz8LsDtJZtBsM4opwksb32YJZtKo1BgUTSF
+peer url     relays://relay.example.com/v1/rendezvous/PzY4EvIlVzL84-mtlPeJqpUdN4erAbhs/did:key:z6Mkn1M2e8q1qZz8LsDtJZtBsM4opwksb32YJZtKo1BgUTSF
 devices      1 paired, 0 pairing link(s) open
 connection   held by `mao serve`, not this command
 
 $ mao devices revoke dev_<id> --yes
-dev_<id>	pixel	@default	seen never	revoked 2026-11-25T11:39:18Z
+dev_<id>	pixel	@default	seen never	no expiry	no approvals	revoked 2026-11-26T00:41:49Z
 
 $ mao devices list --all
-dev_<id>	pixel	@default	seen never	revoked 2026-11-25T11:39:18Z
+dev_<id>	pixel	@default	seen never	no expiry	no approvals	revoked 2026-11-26T00:41:49Z

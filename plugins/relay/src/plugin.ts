@@ -1,8 +1,8 @@
 import { FederationEvents, KeyIdentities, loadInstallationIdentity, LocalInstallation, makeFederationApp } from '@maocode/federation'
-import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage-sqlite'
-import { Duration, Effect, Option, PubSub, Queue, Ref, Stream } from 'effect'
+import { Clock, Duration, Effect, Option, PubSub, Queue, Ref, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
 import { relayCryptoLayer } from './channel.ts'
@@ -26,7 +26,7 @@ import { installationAddress, runRelayHost } from './host.ts'
 import { PairingLinks } from './link.ts'
 import { type PeerApp, PeerUrls } from './peer.ts'
 import { terminalQr } from './qr.ts'
-import { makeDeviceStore, migrations } from './store.ts'
+import { makeDeviceStore, isDeviceExpired, migrations } from './store.ts'
 
 export interface RelayPluginOptions extends RelayOptions {
   /** Expands exposure entries (`@default`, `@admin`) into operation ids; the runtime passes its `exposureOf`. */
@@ -82,6 +82,37 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
       const expand = options.expandExposure ?? (entries => entries)
       const exposureOf = (device: Device) => new Set(expand(device.expose))
       const withCrypto = Effect.provide(relayCryptoLayer)
+      /**
+       * Every call from a paired device re-reads its row. That enforces the pairing's lifetime per call instead of only at
+       * the next session check, and it keeps run approvals an owner-granted capability: the device started the run whose
+       * action is parked, so approving it would decide its own request. A rejection stays allowed: refusing a call grants
+       * nothing.
+       */
+      const devicePolicy = contributeEach({
+        select: () => true,
+        build: operation => ({
+          phase: 'admit',
+          name: 'paired-device',
+          guard: () =>
+            Effect.gen(function* () {
+              const caller = (yield* CurrentInvocation).participant.id
+              // Only a paired device runs as a did:key; a local caller, an agent or a federation peer never matches a row.
+              if (!caller.startsWith('did:key:')) return Verdict.allow
+              // A guard that cannot read its row must not wave the call through: fail closed with a recovery hint.
+              const lookup = yield* Effect.result(store.byDid(caller))
+              if (lookup._tag === 'Failure') return Verdict.deny(`${lookup.failure.message}; ask the owner to check mao devices list`)
+              const device = lookup.success
+              if (device === undefined) return Verdict.allow
+              if (device.revokedAt !== null) return Verdict.deny('this device was revoked; pair it again with mao pair')
+              if (isDeviceExpired(device, yield* Clock.currentTimeMillis))
+                return Verdict.deny("this device's access expired; the owner pairs it again with mao pair (--expires sets the lifetime)")
+              if (operation.id !== 'runs.approve' || device.approve) return Verdict.allow
+              return Verdict.deny(
+                'this device may not approve runs: only the owner grants that, with mao pair --approve; until then a person on the installation approves it (mao runs approve <run>)',
+              )
+            }),
+        }),
+      })
       // With federation in this kernel's services, paired installations reach its peer app over `http` channels.
       const federation = Option.all({
         local: yield* Effect.serviceOption(LocalInstallation),
@@ -104,6 +135,8 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
       const pair = (input: {
         readonly expose?: ReadonlyArray<string> | undefined
         readonly ttlSeconds?: number | undefined
+        readonly deviceTtlSeconds?: number | undefined
+        readonly approve?: boolean | undefined
         readonly peer?: boolean | undefined
       }) =>
         Effect.gen(function* () {
@@ -113,7 +146,13 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
           if (appUrl === undefined) return yield* notConfigured('appUrl')
           const expose = input.expose ?? (peer ? [] : ['@default'])
           const ttlSeconds = input.ttlSeconds ?? options.pairingTtlSeconds ?? 600
-          const pending = yield* store.createPairing({ expose, ttlMs: ttlSeconds * 1_000 }).pipe(withCrypto)
+          // Peer pairings are another installation joining the federation: their device row is this installation's own
+          // key, so neither a lifetime nor an approval grant applies.
+          const deviceTtl = peer ? undefined : input.deviceTtlSeconds
+          const approve = peer ? false : input.approve === true
+          const pending = yield* store
+            .createPairing({ expose, ttlMs: ttlSeconds * 1_000, deviceTtlMs: deviceTtl === undefined ? null : deviceTtl * 1_000, approve })
+            .pipe(withCrypto)
           const link = PairingLinks.format(appUrl, {
             relay: options.url,
             rendezvous: address.rendezvous,
@@ -130,6 +169,8 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             rendezvous: address.rendezvous,
             installation: identity.did,
             expose,
+            deviceExpiresAt: pending.deviceExpiresAt,
+            approve: pending.approve,
           }
         })
 
@@ -229,7 +270,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               // A device's calls run as its did (the relay host authenticates its token to it).
               const caller = (yield* CurrentInvocation).participant.id
               const device = yield* store.byDid(caller)
-              if (device === undefined || device.revokedAt !== null)
+              if (device === undefined || device.revokedAt !== null || isDeviceExpired(device, yield* Clock.currentTimeMillis))
                 return yield* new RelayFailure({
                   message: `${caller} is not a paired device`,
                   hint: 'Call devices.self from a phone paired with mao pair; on this installation use mao devices list.',
@@ -262,6 +303,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
         }),
         contribute(relayServe).impl({ name: 'host', strength: 'default', run: serve }),
         contribute(relayPair).impl({ name: 'channel', strength: 'default', run: pairPeer }),
+        devicePolicy,
         whenLoaded(exposures),
       ]
     }),

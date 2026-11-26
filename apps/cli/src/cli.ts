@@ -976,16 +976,41 @@ const envelopes = (generated: Generated) =>
 const pair = Command.make(
   'pair',
   {
-    expose: Flag.String('expose').pipe(
-      Flag.withDefault('@default'),
-      Flag.withDescription('Comma-separated exposure for the device: @default, @admin, or operation ids. @admin only when listed.'),
+    scope: Flag.String('scope').pipe(
+      Flag.optional,
+      Flag.withDescription(
+        'Device grant as presets: view (reads), drive (@default), ui (+ agents), admin; or comma-separated operation ids (shell.run, fs.read). Default @default.',
+      ),
     ),
-    ttl: Flag.Int('ttl').pipe(Flag.withDefault(600), Flag.withDescription('Seconds the single-use link stays valid (30–86400).')),
+    expose: Flag.String('expose').pipe(
+      Flag.optional,
+      Flag.withDescription('Comma-separated exposure for the device: @default, @admin, or operation ids. @admin only when listed. Replaced by --scope.'),
+    ),
+    expires: Flag.String('expires').pipe(
+      Flag.optional,
+      Flag.withDescription(
+        'How long the paired device keeps access (60s–365d): 30m, 2h, 7d, 1d12h, or seconds. Omitted: no expiry until `mao devices revoke`.',
+      ),
+    ),
+    approve: Flag.Boolean('approve').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        'Owner-granted: let this device approve and reject runs. Without it a device can start runs but a person on this installation answers their parked approvals.',
+      ),
+    ),
+    ttl: Flag.Int('ttl').pipe(Flag.withDefault(600), Flag.withDescription('Seconds the single-use pairing link stays valid (30–86400).')),
   },
   config =>
     run(
       () => import('./commands/relay.ts'),
-      module => module.relay.pair({ expose: commaList(config.expose), ttlSeconds: config.ttl }),
+      module =>
+        module.relay.pair({
+          expose: Option.getOrUndefined(Option.map(config.expose, commaList)),
+          ttlSeconds: config.ttl,
+          scope: Option.getOrUndefined(config.scope),
+          expires: Option.getOrUndefined(config.expires),
+          approve: config.approve,
+        }),
     ),
 ).pipe(described('pair'))
 

@@ -3122,6 +3122,9 @@ importers:
         specifier: 0.1.3
         version: 0.1.3
     devDependencies:
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../runs
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads

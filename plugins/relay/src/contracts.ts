@@ -20,6 +20,16 @@ export const Device = Schema.Struct({
   name: Schema.String,
   /** Exposure entries (`@default`, `@admin`, operation ids) this device's calls may reach. */
   expose: Schema.Array(Schema.String),
+  /**
+   * When this device stops reaching the installation, from its pairing's device lifetime; `null` when it never expires.
+   * Refused from then on at every call, on reconnect and in the list, like a revoked device.
+   */
+  expiresAt: Schema.NullOr(Timestamp),
+  /**
+   * Owner-granted capability: whether this device may approve or reject runs (`devices.pair { approve: true }`). Without
+   * it a device can start runs but not answer the approvals they park: a person on the installation does.
+   */
+  approve: Schema.Boolean,
   createdAt: Timestamp,
   lastSeenAt: Schema.NullOr(Timestamp),
   revokedAt: Schema.NullOr(Timestamp),
@@ -37,6 +47,10 @@ export const Pairing = Schema.Struct({
   rendezvous: Schema.String,
   installation: Schema.String,
   expose: Schema.Array(Schema.String),
+  /** When the device stops reaching the installation once paired; `null`/absent for a device that never expires. */
+  deviceExpiresAt: Schema.NullOr(Timestamp),
+  /** Whether the paired device may approve and reject runs (`approve: true` at pairing). */
+  approve: Schema.Boolean,
 })
 export type Pairing = typeof Pairing.Type
 
@@ -44,10 +58,18 @@ export const devicesPair = defineOperation({
   id: 'devices.pair',
   kind: 'mutation',
   description:
-    'Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default ["@default"]; "@admin" only when listed here). Needs relay.url and relay.appUrl. With `peer: true` the link is for another installation (`relay.pair` there): it reaches this installation\'s federation app over the relay and gets no operations through the transport unless `expose` lists some; relay.appUrl is not needed.',
+    'Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default ["@default"]; "@admin" only when listed here) and lasts `deviceTtlSeconds` (default: forever). `approve: true` grants the device the approval capability: without it a device can start runs but a person on this installation must answer the approvals they park. Needs relay.url and relay.appUrl. With `peer: true` the link is for another installation (`relay.pair` there): it reaches this installation\'s federation app over the relay and gets no operations through the transport unless `expose` lists some; relay.appUrl is not needed.',
   input: Schema.Struct({
     expose: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1))),
     ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 86_400 }))),
+    /** How long the paired device reaches this installation. Absent: no expiry, until `devices.revoke`. */
+    deviceTtlSeconds: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 60, maximum: 31_536_000 })).annotate({
+        description: 'Lifetime of the paired device in seconds (60 s – 365 d); absent means it never expires.',
+      }),
+    ),
+    /** Owner-granted approval capability: the device may approve and reject runs. */
+    approve: Schema.optionalKey(Schema.Boolean),
     peer: Schema.optionalKey(Schema.Boolean),
   }),
   output: Pairing,
@@ -57,7 +79,7 @@ export const devicesPair = defineOperation({
 export const devicesList = defineOperation({
   id: 'devices.list',
   kind: 'query',
-  description: 'List the devices paired through the relay, newest first, with their exposure, last use and revocation. Read-only.',
+  description: 'List the devices paired through the relay, newest first, with their exposure, expiry, approval capability, last use and revocation. Read-only.',
   input: Schema.Struct({ includeRevoked: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({ devices: Schema.Array(Device) }),
   error: RelayFailure,

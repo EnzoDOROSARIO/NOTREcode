@@ -2,7 +2,7 @@ import type { KeyIdentity } from '@maocode/federation/identity'
 import { KeyIdentities } from '@maocode/federation/identity'
 import { Kernel, type KernelShape } from '@maocode/kernel'
 import { Authenticate, serveSocket, Unauthenticated } from '@maocode/transport'
-import { Cause, Data, Duration, Effect, Option, type PubSub, Queue, Ref, Schedule, Stream } from 'effect'
+import { Cause, Clock, Data, Duration, Effect, Option, type PubSub, Queue, Ref, Schedule, Stream } from 'effect'
 import { Digest, Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
@@ -11,6 +11,7 @@ import type { Device, RelayEvent } from './contracts.ts'
 import { type PeerApp, serveHttpTunnel } from './peer.ts'
 import { decodeRelayFrame, encodeHostFrame, type HostToRelay, Rendezvous, rendezvousOf } from './hub.ts'
 import type { DeviceStore } from './store.ts'
+import { isDeviceExpired } from './store.ts'
 
 /** Close codes the installation sends a device through the relay. */
 export const HostCloseCodes = {
@@ -20,6 +21,8 @@ export const HostCloseCodes = {
   refused: 4403,
   /** The device was revoked while connected. */
   revoked: 4410,
+  /** The device reached its pairing lifetime while connected. */
+  expired: 4411,
 } as const
 
 /** Frames a device may have queued at the installation before it is dropped. */
@@ -159,6 +162,9 @@ export const runRelayHost = (options: RelayHostOptions, emit: (event: RelayEvent
 
 class DeviceClosed extends Data.TaggedError('DeviceClosed')<{ readonly code: number; readonly reason: string }> {}
 
+/** When a device's lifetime ran out, for the refusal text. */
+const expiryOf = (device: Device) => (device.expiresAt === null ? 'now' : new Date(device.expiresAt).toISOString().replace(/\.\d+Z$/, 'Z'))
+
 const refused = (message: string) => channelError('refused', message)
 
 /** One device, from its hello to its last frame. */
@@ -218,19 +224,33 @@ const serveDevice = (
       yield* answer({ _tag: 'Refused', reason: 'this device was revoked; pair it again with mao pair' })
       return yield* new DeviceClosed({ code: HostCloseCodes.revoked, reason: 'device revoked' })
     }
-    // Ends the session when the device is revoked here (at once) or by another process (at the next check).
+    if (isDeviceExpired(device, yield* Clock.currentTimeMillis)) {
+      yield* answer({ _tag: 'Refused', reason: `this device's access expired ${expiryOf(device)}; pair it again with mao pair` })
+      return yield* new DeviceClosed({ code: HostCloseCodes.expired, reason: 'device expired' })
+    }
+    // Ends the session when the device is revoked here (at once) or by another process, or when its lifetime runs out.
     const revokedHere = Stream.fromPubSub(options.revoked).pipe(
       Stream.filter(id => id === device.id),
       Stream.runHead,
+      Effect.as('revoked' as const),
     )
-    const revokedElsewhere = options.store.byId(device.id).pipe(
-      Effect.map(current => current === undefined || current.revokedAt !== null),
-      Effect.orElseSucceed(() => false),
-      Effect.repeat({ until: revoked => revoked, schedule: Schedule.spaced(options.revocationCheck ?? Duration.seconds(30)) }),
+    const endedElsewhere = options.store.byId(device.id).pipe(
+      Effect.flatMap(current =>
+        Effect.map(Clock.currentTimeMillis, now =>
+          current === undefined || current.revokedAt !== null ? ('revoked' as const) : isDeviceExpired(current, now) ? ('expired' as const) : undefined,
+        ),
+      ),
+      Effect.orElseSucceed(() => undefined),
+      Effect.repeat({ until: reason => reason !== undefined, schedule: Schedule.spaced(options.revocationCheck ?? Duration.seconds(30)) }),
     )
-    const revocation = revokedHere.pipe(
-      Effect.raceFirst(revokedElsewhere),
-      Effect.andThen(Effect.fail(new DeviceClosed({ code: HostCloseCodes.revoked, reason: 'device revoked' }))),
+    const revocation = Effect.raceFirst(revokedHere, endedElsewhere).pipe(
+      Effect.flatMap(reason =>
+        Effect.fail(
+          reason === 'expired'
+            ? new DeviceClosed({ code: HostCloseCodes.expired, reason: 'device expired' })
+            : new DeviceClosed({ code: HostCloseCodes.revoked, reason: 'device revoked' }),
+        ),
+      ),
     )
     if (auth.channel === 'http') {
       const app = options.peerApp ?? Option.none()
@@ -267,15 +287,19 @@ const serveDevice = (
     })
     const authenticate = Authenticate.of({
       authenticate: token =>
-        options.store.byToken(token).pipe(
-          Effect.provideService(Digest.Digest, digest),
-          Effect.mapError(error => new Unauthenticated({ reason: error.message })),
-          Effect.flatMap(found =>
-            found === undefined || found.revokedAt !== null || found.id !== device.id
-              ? Effect.fail(new Unauthenticated({ reason: 'this token does not belong to the paired device; pair again with mao pair' }))
-              : Effect.succeed({ participant: { id: found.did, kind: 'human' as const }, scope: {} }),
-          ),
-        ),
+        Effect.gen(function* () {
+          const found = yield* options.store.byToken(token).pipe(
+            Effect.provideService(Digest.Digest, digest),
+            Effect.mapError(error => new Unauthenticated({ reason: error.message })),
+          )
+          if (found === undefined || found.id !== device.id)
+            return yield* Effect.fail(new Unauthenticated({ reason: 'this token does not belong to the paired device; pair again with mao pair' }))
+          if (found.revokedAt !== null) return yield* Effect.fail(new Unauthenticated({ reason: 'this device was revoked; pair it again with mao pair' }))
+          // Every call of a device whose lifetime ran out is refused, not only its next handshake.
+          if (isDeviceExpired(found, yield* Clock.currentTimeMillis))
+            return yield* Effect.fail(new Unauthenticated({ reason: `this device's access expired ${expiryOf(found)}; pair it again with mao pair` }))
+          return { participant: { id: found.did, kind: 'human' as const }, scope: {} }
+        }),
     })
     const exposure = options.exposureOf(device)
     const transport = serveSocket({

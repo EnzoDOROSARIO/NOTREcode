@@ -27,10 +27,10 @@ phone (browser)                    relay (Node or Durable Object)              i
 
 | Operation        | Kind     | Channels                                                | Notes                                                                                                                                                                                                                                      |
 | ---------------- | -------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `devices.pair`   | mutation | tool, MCP, `mao pair`, `@admin`                         | Single-use link + terminal QR. `expose` defaults to `["@default"]`; `@admin` only when listed. `ttlSeconds` default 600.                                                                                                                   |
-| `devices.list`   | query    | tool, MCP, `mao devices list`, `@admin`                 | Newest first; `includeRevoked` adds revoked ones.                                                                                                                                                                                          |
+| `devices.pair`   | mutation | tool, MCP, `mao pair`, `@admin`                         | Single-use link + terminal QR. `expose` defaults to `["@default"]`; `@admin` only when listed. `ttlSeconds` default 600. `deviceTtlSeconds` (60 s – 365 d) gives the paired device a lifetime; `approve: true` grants it run approvals.    |
+| `devices.list`   | query    | tool, MCP, `mao devices list`, `@admin`                 | Newest first; `includeRevoked` adds revoked ones. Each row carries `expiresAt` and `approve`.                                                                                                                                              |
 | `devices.revoke` | mutation | tool (destructive), MCP, `mao devices revoke`, `@admin` | `confirm: true` required. Open sessions of that device close at once in this process, within `revocationCheckSeconds` elsewhere.                                                                                                           |
-| `devices.self`   | mutation | tool, MCP, `mao devices self`, `@default`               | The calling device (its did is the participant): name, exposure, last use. `revoke: true` revokes itself; its session closes 200 ms later so the answer arrives. A caller that is no device is refused.                                    |
+| `devices.self`   | mutation | tool, MCP, `mao devices self`, `@default`               | The calling device (its did is the participant): name, exposure, expiry, approval grant, last use. `revoke: true` revokes itself; its session closes 200 ms later so the answer arrives. A caller that is no device is refused.            |
 | `relay.status`   | query    | tool, MCP, `mao relay status`, `@admin`                 | Relay URL, rendezvous, installation did, connection (`null` outside `mao serve`), sessions, devices, open links.                                                                                                                           |
 | `relay.pair`     | mutation | tool, MCP, `mao relay pair --link …`, palette           | Pairs **this installation** with another one from its `devices.pair { peer: true }` link, proving this installation's own did:key (no new key). Returns `{ installation, url, deviceId }`; `url` is the peer's `relays://` federation URL. |
 | `relay.serve`    | stream   | internal                                                | The outbound connection; the server profile runs it while it serves. Emits `Connecting`, `Connected`, `Disconnected`.                                                                                                                      |
@@ -43,9 +43,24 @@ mao config set relay.url wss://relay.example.com       # a Node relay, or the Cl
 mao config set relay.appUrl https://app.example.com/   # where the web app is hosted; the link opens it
 mao serve                                               # holds the relay connection (relay.serve)
 mao pair                                                # prints the QR code and the link (apps/cli/artifacts/relay-pair.txt)
+mao pair --scope ui --expires 2h                        # drive agents, and lose access after two hours
+mao pair --scope view --expires 7d                       # reads only, for a week
+mao pair --scope ui --expires 2h --approve               # also lets the device approve the runs it starts
 mao devices list
 mao devices revoke dev_… --yes
 ```
+
+`--scope` names a grant instead of an exposure list: `view` (reads only), `drive` (`@default`, today's phone),
+`ui` (`+ @ui`: start, steer and interrupt agent turns) and `admin` (`+ @admin`: plugins, config, pairing). Direct tool
+access is not a preset because the tool set is whatever the plugins expose in the current generation: list the ids with
+`--scope shell.run,fs.read` (or `--expose`). `--expires` takes seconds or a duration (`30m`, `2h`, `7d`, `1d12h`); without
+it the device never expires.
+
+Approvals are **not** implied by any scope: a device that starts an agent turn can see its parked tool call but not
+approve it unless the owner paired it with `--approve` (a rejection stays allowed: refusing a call grants nothing).
+That keeps the human-in-the-loop gate with the person whose machine runs the call: a `@default` device holds
+`runs.start` and `runs.approve`, so without the guard it would answer its own parked call
+(`plugins/relay/test/approvals.test.ts` proves it did before this rule).
 
 The phone opens the link; the page (`apps/web/src/web/pair.ts`) pairs in the browser and stores its credentials, then
 the app connects with the unchanged transport client over `relays://`:
@@ -143,7 +158,9 @@ direct path fails. Deferred, not adopted:
    rendezvous and the signed transcript are bound to the did federation publishes, whether federation is on or not.
 3. **Shared state in SQLite** (`relay_devices`, `relay_pairings`): `mao pair` (a one-shot process) writes the pairing,
    `mao serve` consumes it. Tokens are stored as SHA-256; the pairing secret is stored until used or expired (the host
-   needs it to derive the keys) and burns after 5 failed handshakes.
+   needs it to derive the keys) and burns after 5 failed handshakes. A pairing carries the device's own lifetime
+   (`device_ttl_ms`, copied to `relay_devices.expires_at`) and its approval grant (`approve`), so both survive a restart
+   and a different process doing the pairing.
 4. **A refused resume looks like a refused token.** The device socket turns the installation's encrypted `Refused` into
    the transport's `Rejected`, so a revoked device's client fails `Unauthenticated` and stops retrying.
 5. **Hub without XState.** The room lifecycle has three states (no host, host authenticating, host ready) kept as two
@@ -151,6 +168,11 @@ direct path fails. Deferred, not adopted:
 6. **QR by `uqr`** (MIT, zero dependencies), adopted: an encoder needs Reed-Solomon, masking and version selection, and
    writing one would need a decoder to prove. The test decodes the matrix with `jsQR` (dev dependency).
 7. **Off by default** (PS2): the built-in dials a third party. `relay.serve` runs only in the server profile.
+8. **Lifetime and approvals are enforced on every call.** The relay plugin admits every operation and re-reads the
+   calling device's row when the participant is a did:key (a local caller, an agent or a federation peer never matches
+   a row): an expired or revoked device is refused with the pairing hint even between session checks, which also close
+   the session (`4411` expired, `4410` revoked). The same guard refuses `runs.approve`/`runs.reject` for a device whose
+   pairing did not grant `approve`, because that device started the run whose approval it would answer.
 
 ## Tests
 
@@ -186,11 +208,17 @@ apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
 4. `relay.system.test.ts` (Node relay, loopback): pairing end to end, `threads.list` over `relays://`, the relay's
    frames hold no token, seed, pairing secret, title, operation name or `Hello`; `@admin` denied unless granted; a link
    pairs once; revocation closes the session and refuses the reconnect; frames replayed by the relay are refused.
-5. `apps/cli/test/relay.system.test.ts`: `mao pair` QR → a device pairs → `devices list`, `relay status`, `revoke`
+5. `expiry.test.ts`: the device lifetime is copied from the pairing and expires at that instant (`TestClock`), a device
+   without one never does, `devices.list` shows it, an expired device is refused on its very next call and on reconnect
+   with the pairing hint, and `--scope`/`--expires` parse as documented.
+6. `approvals.test.ts`: a device paired without the approval grant cannot answer the approval its own run parked
+   (`OperationDenied`, the side effect never runs); the same device paired with `approve: true` can. Before the rule,
+   the first test failed with the run `completed` and the device's did as the approver.
+7. `apps/cli/test/relay.system.test.ts`: `mao pair` QR → a device pairs → `devices list`, `relay status`, `revoke`
    (recorded in `apps/cli/artifacts/relay-pair.txt`).
-6. `apps/web/test/relay-pair.system.test.ts`: Chromium pairs on the page (WebCrypto), then the app lists threads over
+8. `apps/web/test/relay-pair.system.test.ts`: Chromium pairs on the page (WebCrypto), then the app lists threads over
    `relays://` (screenshots `apps/web/artifacts/relay-*.png`).
-7. `deploy/test/relay.system.test.ts`: the same pairing and call through the `RelayRoom` Durable Object in workerd; the
+9. `deploy/test/relay.system.test.ts`: the same pairing and call through the `RelayRoom` Durable Object in workerd; the
    bundle stays free of `node:`.
 
 ## Open
@@ -201,6 +229,7 @@ apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
 3. The device key lives in `localStorage`; a non-extractable WebCrypto key in IndexedDB would keep script-readable
    storage from copying it.
 4. Rate limits are per connection; there is no per-IP limit on new connections (the Worker platform has its own).
-5. The transport's denial hint names `server.expose`; for a device, the fix is pairing it with a wider `--expose`.
+5. The transport's denial hint names `server.expose`; for a device, the fix is pairing it with a wider `--scope` (or
+   `--expose`), or, for an approval, `--approve`.
 6. A channel carries one exchange at a time: concurrent requests to one installation open more channels. Multiplexing
    would save them, at the cost of request ids and per-request flow control inside the tunnel.

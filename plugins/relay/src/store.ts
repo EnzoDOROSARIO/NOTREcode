@@ -18,6 +18,22 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.forEach(tables, statement => sql.unsafe(statement), { discard: true, concurrency: 1 }),
     ),
   },
+  {
+    // Appended: an existing installation keeps its devices, and upgrades get a nullable expiry and a refused approval capability.
+    id: '002-device-lifetime',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(
+        [
+          'ALTER TABLE relay_devices ADD COLUMN expires_at INTEGER',
+          'ALTER TABLE relay_devices ADD COLUMN approve INTEGER NOT NULL DEFAULT 0',
+          'ALTER TABLE relay_pairings ADD COLUMN device_ttl_ms INTEGER',
+          'ALTER TABLE relay_pairings ADD COLUMN approve INTEGER NOT NULL DEFAULT 0',
+        ],
+        statement => sql.unsafe(statement),
+        { discard: true, concurrency: 1 },
+      ),
+    ),
+  },
 ]
 
 /** A pairing whose secret failed this many handshakes is burned: a relay guessing secrets gets nowhere. */
@@ -28,12 +44,20 @@ const DeviceRow = Schema.Struct({
   did: Schema.String,
   name: Schema.String,
   expose: Schema.fromJsonString(Schema.Array(Schema.String)),
+  expires_at: Schema.NullOr(Schema.Number),
+  approve: Schema.Number,
   created_at: Schema.Number,
   last_seen_at: Schema.NullOr(Schema.Number),
   revoked_at: Schema.NullOr(Schema.Number),
 })
 const decodeDevices = Schema.decodeUnknownEffect(Schema.Array(DeviceRow))
-const PairingRow = Schema.Struct({ secret: Schema.Uint8Array, expose: Schema.fromJsonString(Schema.Array(Schema.String)), expires_at: Schema.Number })
+const PairingRow = Schema.Struct({
+  secret: Schema.Uint8Array,
+  expose: Schema.fromJsonString(Schema.Array(Schema.String)),
+  expires_at: Schema.Number,
+  device_ttl_ms: Schema.NullOr(Schema.Number),
+  approve: Schema.Number,
+})
 const decodePairings = Schema.decodeUnknownEffect(Schema.Array(PairingRow))
 const CountRow = Schema.Array(Schema.Struct({ count: Schema.Number }))
 const decodeCount = Schema.decodeUnknownEffect(CountRow)
@@ -43,10 +67,15 @@ const deviceOf = (row: typeof DeviceRow.Type): Device => ({
   did: row.did,
   name: row.name,
   expose: row.expose,
+  expiresAt: row.expires_at,
+  approve: row.approve === 1,
   createdAt: row.created_at,
   lastSeenAt: row.last_seen_at,
   revokedAt: row.revoked_at,
 })
+
+/** Whether the installation must refuse this device at `now`: its pairing lifetime ran out (revocation has its own column). */
+export const isDeviceExpired = (device: Device, now: number) => device.expiresAt !== null && device.expiresAt <= now
 
 const storageFailure = (cause: { readonly message: string }) =>
   new RelayFailure({ message: `relay storage failed: ${cause.message}`, hint: 'Check that the installation database is writable, then retry.' })
@@ -63,22 +92,32 @@ const hashToken = (token: string) =>
 export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
   const run = <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) => Effect.mapError(effect, storageFailure)
 
-  const createPairing = Effect.fn('relay pairing create')(function* (options: { readonly expose: ReadonlyArray<string>; readonly ttlMs: number }) {
+  const createPairing = Effect.fn('relay pairing create')(function* (options: {
+    readonly expose: ReadonlyArray<string>
+    readonly ttlMs: number
+    /** Lifetime the paired device gets; absent/null pairs a device that never expires. */
+    readonly deviceTtlMs?: number | null
+    /** Owner-granted: whether the paired device may approve and reject runs. */
+    readonly approve: boolean
+  }) {
     const random = yield* SecureRandom.SecureRandom
     const id = yield* randomId('p_', 12)
     const secret = yield* random.randomBytes(32)
     const now = yield* Clock.currentTimeMillis
     const expiresAt = now + options.ttlMs
+    const deviceTtlMs = options.deviceTtlMs ?? null
     yield* run(sql`DELETE FROM relay_pairings WHERE expires_at < ${now}`)
-    yield* run(sql`INSERT INTO relay_pairings (id, secret, expose, expires_at) VALUES (${id}, ${secret}, ${JSON.stringify(options.expose)}, ${expiresAt})`)
-    return { id, secret: Base64Url.encode(secret), expiresAt }
+    yield* run(
+      sql`INSERT INTO relay_pairings (id, secret, expose, expires_at, device_ttl_ms, approve) VALUES (${id}, ${secret}, ${JSON.stringify(options.expose)}, ${expiresAt}, ${deviceTtlMs}, ${options.approve ? 1 : 0})`,
+    )
+    return { id, secret: Base64Url.encode(secret), expiresAt, deviceExpiresAt: deviceTtlMs === null ? null : now + deviceTtlMs, approve: options.approve }
   })
 
   /** The secret of a live pairing; counts the attempt, so a pairing burns after `maxPairingAttempts` handshakes. */
   const pairingSecret = Effect.fn('relay pairing secret')(function* (id: string) {
     const now = yield* Clock.currentTimeMillis
     const rows = yield* run(
-      sql`SELECT secret, expose, expires_at FROM relay_pairings WHERE id = ${id} AND expires_at >= ${now} AND attempts < ${maxPairingAttempts}`.pipe(
+      sql`SELECT secret, expose, expires_at, device_ttl_ms, approve FROM relay_pairings WHERE id = ${id} AND expires_at >= ${now} AND attempts < ${maxPairingAttempts}`.pipe(
         Effect.flatMap(decodePairings),
       ),
     )
@@ -97,15 +136,28 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     const now = yield* Clock.currentTimeMillis
     const device = yield* transaction(
       Effect.gen(function* () {
-        const rows = yield* sql`SELECT secret, expose, expires_at FROM relay_pairings WHERE id = ${options.pairing} AND expires_at >= ${now}`.pipe(
-          Effect.flatMap(decodePairings),
-        )
+        const rows =
+          yield* sql`SELECT secret, expose, expires_at, device_ttl_ms, approve FROM relay_pairings WHERE id = ${options.pairing} AND expires_at >= ${now}`.pipe(
+            Effect.flatMap(decodePairings),
+          )
         const pairing = rows[0]
         if (pairing === undefined) return undefined
         yield* sql`DELETE FROM relay_pairings WHERE id = ${options.pairing}`
         yield* sql`DELETE FROM relay_devices WHERE did = ${options.did}`
-        yield* sql`INSERT INTO relay_devices (id, did, name, token_hash, expose, created_at) VALUES (${id}, ${options.did}, ${options.name}, ${tokenHash}, ${JSON.stringify(pairing.expose)}, ${now})`
-        const device: Device = { id, did: options.did, name: options.name, expose: pairing.expose, createdAt: now, lastSeenAt: null, revokedAt: null }
+        const expiresAt = pairing.device_ttl_ms === null ? null : now + pairing.device_ttl_ms
+        const approve = pairing.approve === 1
+        yield* sql`INSERT INTO relay_devices (id, did, name, token_hash, expose, expires_at, approve, created_at) VALUES (${id}, ${options.did}, ${options.name}, ${tokenHash}, ${JSON.stringify(pairing.expose)}, ${expiresAt}, ${approve ? 1 : 0}, ${now})`
+        const device: Device = {
+          id,
+          did: options.did,
+          name: options.name,
+          expose: pairing.expose,
+          expiresAt,
+          approve,
+          createdAt: now,
+          lastSeenAt: null,
+          revokedAt: null,
+        }
         return device
       }),
     ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
@@ -114,7 +166,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
 
   const select = (where: 'did' | 'id' | 'token_hash', value: string) =>
     run(
-      sql`SELECT id, did, name, expose, created_at, last_seen_at, revoked_at FROM relay_devices WHERE ${sql(where)} = ${value}`.pipe(
+      sql`SELECT id, did, name, expose, expires_at, approve, created_at, last_seen_at, revoked_at FROM relay_devices WHERE ${sql(where)} = ${value}`.pipe(
         Effect.flatMap(decodeDevices),
       ),
     ).pipe(Effect.map(rows => (rows[0] === undefined ? undefined : deviceOf(rows[0]))))
@@ -131,8 +183,8 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     list: (includeRevoked: boolean) =>
       run(
         (includeRevoked
-          ? sql`SELECT id, did, name, expose, created_at, last_seen_at, revoked_at FROM relay_devices ORDER BY created_at DESC`
-          : sql`SELECT id, did, name, expose, created_at, last_seen_at, revoked_at FROM relay_devices WHERE revoked_at IS NULL ORDER BY created_at DESC`
+          ? sql`SELECT id, did, name, expose, expires_at, approve, created_at, last_seen_at, revoked_at FROM relay_devices ORDER BY created_at DESC`
+          : sql`SELECT id, did, name, expose, expires_at, approve, created_at, last_seen_at, revoked_at FROM relay_devices WHERE revoked_at IS NULL ORDER BY created_at DESC`
         ).pipe(Effect.flatMap(decodeDevices)),
       ).pipe(Effect.map(rows => rows.map(deviceOf))),
     revoke: (id: string) =>

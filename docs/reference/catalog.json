@@ -8282,7 +8282,7 @@
         {
           "id": "devices.list",
           "kind": "query",
-          "description": "List the devices paired through the relay, newest first, with their exposure, last use and revocation. Read-only.",
+          "description": "List the devices paired through the relay, newest first, with their exposure, expiry, approval capability, last use and revocation. Read-only.",
           "destructive": false,
           "readOnly": true,
           "commands": [
@@ -8292,7 +8292,7 @@
         {
           "id": "devices.pair",
           "kind": "mutation",
-          "description": "Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default [\"@default\"]; \"@admin\" only when listed here). Needs relay.url and relay.appUrl. With `peer: true` the link is for another installation (`relay.pair` there): it reaches this installation's federation app over the relay and gets no operations through the transport unless `expose` lists some; relay.appUrl is not needed.",
+          "description": "Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default [\"@default\"]; \"@admin\" only when listed here) and lasts `deviceTtlSeconds` (default: forever). `approve: true` grants the device the approval capability: without it a device can start runs but a person on this installation must answer the approvals they park. Needs relay.url and relay.appUrl. With `peer: true` the link is for another installation (`relay.pair` there): it reaches this installation's federation app over the relay and gets no operations through the transport unless `expose` lists some; relay.appUrl is not needed.",
           "destructive": false,
           "readOnly": false,
           "commands": [
