@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from 'effect'
+import type { OperationDenied } from '@maocode/kernel'
 import { ChildRunFailed, RunSuspended } from './contracts.ts'
 import { describe, type RunControl } from './run-control.ts'
 import { RunScope } from './run-scope.ts'
@@ -14,13 +15,14 @@ const encodeChildEnvelope = Schema.encodeEffect(ChildEnvelope)
  * parent too (`waiting`), and the child settling wakes it, in this process or after a restart. The child's output is
  * journaled in the parent under the child key, so a replay returns it. Cancelling the parent cancels the child; a
  * child that failed or was cancelled fails here with `ChildRunFailed`, and `runs.retry` on the parent retries it.
- * Compensating the parent compensates a completed child.
+ * Compensating the parent compensates a completed child. A child kind that declares `startOperation` is refused with
+ * `OperationDenied` for a caller whose grant lacks it: starting a child spends what that kind spends.
  */
 export const runChild = <I, O>(
   kind: string,
   input: I,
   options: { readonly input: Schema.Codec<I, unknown>; readonly output: Schema.Codec<O, unknown>; readonly key?: string },
-): Effect.Effect<O, RunControl | ChildRunFailed, RunScope> =>
+): Effect.Effect<O, RunControl | ChildRunFailed | OperationDenied, RunScope> =>
   Effect.gen(function* () {
     const scope = yield* RunScope
     const key = options.key === undefined ? yield* scope.nextChildKey : `child:${options.key}`

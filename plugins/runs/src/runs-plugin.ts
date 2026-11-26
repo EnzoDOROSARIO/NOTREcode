@@ -579,8 +579,18 @@ const makeEngine = (options: {
     readonly childRunId: string
     readonly kind: string
     readonly input: typeof Schema.Json.Type
-  }): Effect.Effect<ChildStatus, JournalError, Kernel> =>
+  }): Effect.Effect<ChildStatus, JournalError | OperationDenied, Kernel> =>
     Effect.gen(function* () {
+      // A child is a run of its own kind, so `runs.start`'s rule covers it: the caller must be granted what that kind
+      // spends. Checked before the row exists, so a refused child writes nothing.
+      const missing = yield* options.missingStartOperation(spec.kind)
+      if (missing !== undefined)
+        return yield* new OperationDenied({
+          operationId: runsStart.id,
+          by: 'granted-kind',
+          reason: `the child run ${spec.childRunId} of kind ${spec.kind} spends ${missing}, which this caller was not granted: grant it with \`mao pair --expose ${missing}\` (or \`--scope ui\`) for a paired device, or add ${missing} to server.expose for a token`,
+          hint: `Grant ${missing} to this caller: \`mao pair --expose ${missing}\` (or \`--scope ui\`) for a paired device, or add it to server.expose for a token.`,
+        })
       const kernel = yield* Kernel
       const existing = yield* journal.loadRun(spec.childRunId)
       if (Option.isNone(existing)) {
@@ -614,7 +624,9 @@ const makeEngine = (options: {
       return status
     }).pipe(
       Effect.catch(error =>
-        error._tag === 'JournalError' ? Effect.fail(error) : Effect.die(`child run ${spec.childRunId} could not be driven: ${error._tag}: ${error.message}`),
+        error._tag === 'JournalError' || error._tag === 'OperationDenied'
+          ? Effect.fail(error)
+          : Effect.die(`child run ${spec.childRunId} could not be driven: ${error._tag}: ${error.message}`),
       ),
       Effect.withSpan('run child drive', { attributes: { runId: spec.childRunId, kind: spec.kind } }),
     )

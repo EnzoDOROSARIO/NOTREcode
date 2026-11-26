@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { CallerGrant, definePlugin, type KernelShape } from '@maocode/kernel'
 import { Effect, Ref, Schema } from 'effect'
-import { awaitEvent, runKind, runsFork, runsGet, runsList, runsResume, runsRetry, runsStart } from '../src/index.ts'
+import { awaitEvent, runChild, runKind, runsChildren, runsFork, runsGet, runsList, runsResume, runsRetry, runsStart } from '../src/index.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
 /**
@@ -21,6 +21,9 @@ const holdKind = 'fixture.gated-hold'
 
 /** A gated kind that fails once: `runs.retry` re-drives it, so the gate must cover retry too. */
 const failKind = 'fixture.gated-fail'
+
+/** A parent kind that starts nothing itself: its body starts a gated child with `runChild`. */
+const parentKind = 'fixture.parent'
 
 const Output = Schema.Struct({ ok: Schema.Boolean })
 
@@ -66,6 +69,13 @@ const gatedPlugin = definePlugin({
             if (left > 0) return yield* Effect.fail(new Error('boom once, then retryable'))
             return { ok: true }
           }),
+      }),
+      ...runKind({
+        kind: parentKind,
+        description: 'Starts a gated child run with runChild: the child creation is the spending step.',
+        input: Schema.Struct({}),
+        output: Output,
+        run: () => runChild(gatedKind, {}, { input: Schema.Struct({}), output: Output }),
       }),
     ]
   }),
@@ -223,6 +233,38 @@ describe('runs.start checks a kind against the caller’s grant', () => {
             kernel.invoke(runsResume, { runId: 'no-such-run' }).pipe(Effect.provideService(CallerGrant, new Set(['runs.resume']))),
           )
           assert.strictEqual(missing._tag, 'RunNotFound')
+        }),
+    }),
+  )
+
+  it.effect('runChild refuses a gated child for a restricted caller, before writing the child run', () =>
+    session({
+      granted: ['runs.start', 'runs.get', 'runs.children'],
+      use: kernel =>
+        Effect.gen(function* () {
+          // The parent kind declares no start operation, so the parent's own admit guard passes; the child is what spends.
+          const parent = yield* started(kernel, parentKind, 'child-restricted')
+          assert.strictEqual(parent.state, 'failed')
+          assert.include(parent.reason ?? '', gatedKind, 'names the child kind')
+          assert.include(parent.reason ?? '', 'agent.run', 'names the operation to grant')
+          assert.include(parent.reason ?? '', 'mao pair --expose agent.run', 'names how to grant it')
+          // The child was never created: nothing of the owner's was spent.
+          assert.deepStrictEqual(yield* kernel.invoke(runsChildren, { runId: 'child-restricted' }), [])
+        }),
+    }),
+  )
+
+  it.effect('runChild starts the gated child for the owner at the keyboard', () =>
+    session({
+      use: kernel =>
+        Effect.gen(function* () {
+          const parent = yield* started(kernel, parentKind, 'child-owner')
+          assert.strictEqual(parent.state, 'completed')
+          const children = yield* kernel.invoke(runsChildren, { runId: 'child-owner' })
+          assert.deepStrictEqual(
+            children.map(child => [child.kind, child.state]),
+            [[gatedKind, 'completed']],
+          )
         }),
     }),
   )
