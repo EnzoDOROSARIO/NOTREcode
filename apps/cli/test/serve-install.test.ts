@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, type Scope } from 'effect'
+import { Effect, FileSystem, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { serveUnit, type ServiceCommand } from '../src/commands/serve-install.ts'
 import { runCliIn, scratch } from './harness.ts'
@@ -63,7 +63,56 @@ describe('mao serve install', () => {
     // VPS trial wrote `$MAOCODE_HOME/.config/systemd/user` and `systemctl --user enable` answered "Unit does not exist".
     assert.strictEqual(serveUnit.unitsDirectory({ flavor: 'systemd', userHome: '/home/alice', xdgConfigHome: undefined }), '/home/alice/.config/systemd/user')
     assert.strictEqual(serveUnit.unitsDirectory({ flavor: 'systemd', userHome: '/home/alice', xdgConfigHome: '/srv/xdg' }), '/srv/xdg/systemd/user')
-    assert.strictEqual(serveUnit.unitsDirectory({ flavor: 'launchd', userHome: '/Users/alice', xdgConfigHome: '/Users/alice/.config' }), '/Users/alice/Library/LaunchAgents')
+    assert.strictEqual(
+      serveUnit.unitsDirectory({ flavor: 'launchd', userHome: '/Users/alice', xdgConfigHome: '/Users/alice/.config' }),
+      '/Users/alice/Library/LaunchAgents',
+    )
+  })
+
+  it('command: a compiled binary runs as its own executable, with no $bunfs script argument', () => {
+    // A Bun-compiled binary's argv[1] is `/$bunfs/root/mao-<target>`, never a script. Passing it to the unit made the
+    // service die with `Unrecognized flag: --host` while `install --now` still printed "enabled and started".
+    const compiled = serveUnit.commandFor({ execPath: '/opt/mao/mao', script: '/$bunfs/root/mao' }, ['serve', '--port', '7340'])
+    assert.deepStrictEqual(compiled, { executable: '/opt/mao/mao', args: ['serve', '--port', '7340'] })
+    const bundle = serveUnit.commandFor({ execPath: '/usr/bin/node', script: '/opt/mao/dist/mao.mjs' }, ['serve'])
+    assert.deepStrictEqual(bundle, { executable: '/usr/bin/node', args: ['/opt/mao/dist/mao.mjs', 'serve'] })
+    const source = serveUnit.commandFor({ execPath: '/usr/bin/node', script: '/src/apps/cli/src/main.ts' }, ['serve'])
+    assert.deepStrictEqual(source, { executable: '/usr/bin/node', args: ['/src/apps/cli/src/main.ts', 'serve'] })
+  })
+
+  it('health: probes an address this machine can open, even for a wildcard bind', () => {
+    assert.strictEqual(serveUnit.healthUrlFor({ host: '0.0.0.0', port: 7340 }), 'http://127.0.0.1:7340/health')
+    assert.strictEqual(serveUnit.healthUrlFor({ host: '::', port: 7340 }), 'http://[::1]:7340/health')
+    assert.strictEqual(serveUnit.healthUrlFor({ host: '100.117.188.61', port: 7340 }), 'http://100.117.188.61:7340/health')
+  })
+
+  it('started: a unit that is not active fails with the journal command, not "started"', () => {
+    const inactive = serveUnit.notStartedFailure({
+      flavor: 'systemd',
+      url: 'http://127.0.0.1:7340/health',
+      logFile: '/home/alice/.maocode/logs/serve.log',
+      problem: 'it is not active',
+    })
+    assert.strictEqual(inactive.code, 'not_applied')
+    assert.include(inactive.message, 'not active')
+    assert.include(inactive.hint, 'journalctl --user -u maocode-serve.service -n 50')
+    assert.include(inactive.hint, 'systemctl --user status maocode-serve.service')
+    const silent = serveUnit.notStartedFailure({
+      flavor: 'systemd',
+      url: 'http://127.0.0.1:7340/health',
+      logFile: '/home/alice/.maocode/logs/serve.log',
+      problem: 'http://127.0.0.1:7340/health did not answer 200',
+    })
+    assert.strictEqual(silent.code, 'not_applied')
+    assert.include(silent.message, 'did not answer 200')
+    const agent = serveUnit.notStartedFailure({
+      flavor: 'launchd',
+      url: 'http://127.0.0.1:7340/health',
+      logFile: '/Users/alice/.maocode/logs/serve.log',
+      problem: 'it is not loaded',
+    })
+    assert.include(agent.hint, 'launchctl print gui/$(id -u)/com.maocode.serve')
+    assert.include(agent.hint, '/Users/alice/.maocode/logs/serve.log')
   })
 
   live(
@@ -135,7 +184,7 @@ describe('mao serve install', () => {
         const systemctl = (...args: ReadonlyArray<string>) => spawner.string(ChildProcess.make('systemctl', ['--user', ...args], { stdin: 'ignore' }))
         // Never leave a unit behind, even when the assertions below fail.
         yield* Effect.addFinalizer(() => mao('serve', 'install', '--remove').pipe(Effect.ignore))
-        yield* mao('serve', 'install', '--now', '--port', '0')
+        yield* mao('serve', 'install', '--now', '--port', '7340')
         assert.strictEqual((yield* systemctl('is-enabled', 'maocode-serve.service')).trim(), 'enabled')
         yield* mao('serve', 'install', '--remove')
         assert.isFalse(yield* fs.exists(path.join(dirs.home, '.config', 'systemd', 'user', 'maocode-serve.service')))
@@ -149,4 +198,95 @@ describe('linger', () => {
   it('names the exact root step', () => {
     assert.strictEqual(serveUnit.lingerCommand, 'sudo loginctl enable-linger $USER')
   })
+})
+
+/** `darwin-arm64`, `linux-x64`: the asset naming of `build.ts --targets`, from this machine's own answers. */
+const releaseTargets = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64']
+const hostTarget = `${globalThis.process.platform}-${globalThis.process.arch === 'x64' ? 'x64' : globalThis.process.arch}`
+const hostIsReleaseTarget = releaseTargets.includes(hostTarget)
+const projectRoot = new URL('../../../', import.meta.url)
+
+/** Runs one command from this repository and collects its exit code and both streams. */
+const run = (command: string, args: ReadonlyArray<string>, options: { readonly cwd: string; readonly env?: Readonly<Record<string, string>> }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const child = yield* spawner.spawn(ChildProcess.make(command, [...args], { ...options, extendEnv: true, stdin: 'ignore' }))
+      const [stdout, stderr, exitCode] = yield* Effect.all(
+        [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
+        { concurrency: 'unbounded' },
+      )
+      return { stdout, stderr, exitCode: Number(exitCode) }
+    }),
+  )
+
+const unescapeArgument = (value: string): string => value.replace(/\\(["\\])/gu, '$1')
+
+/** systemd's ExecStart, split the way the unit wrote it: double-quoted arguments first, then plain words. */
+const systemdArguments = (text: string): ReadonlyArray<string> => {
+  const line = text.split('\n').find(candidate => candidate.startsWith('ExecStart='))
+  assert.isDefined(line, 'the unit has an ExecStart line')
+  return [...(line ?? '').slice('ExecStart='.length).matchAll(/"(?:\\.|[^"])*"|\S+/gu)].map(match =>
+    match[0].startsWith('"') ? unescapeArgument(match[0].slice(1, -1)) : match[0],
+  )
+}
+
+const unescapeXml = (value: string): string =>
+  value.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&amp;', '&')
+
+/** launchd's ProgramArguments, which is the same command in plist form. */
+const launchdArguments = (text: string): ReadonlyArray<string> => {
+  const array = /<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/u.exec(text)?.[1] ?? ''
+  return [...array.matchAll(/<string>([^<]*)<\/string>/gu)].map(match => unescapeXml(match[1] ?? ''))
+}
+
+/** The exact argv the generated unit, or agent, runs. */
+const unitArguments = (text: string, flavor: 'systemd' | 'launchd'): ReadonlyArray<string> =>
+  flavor === 'systemd' ? systemdArguments(text) : launchdArguments(text)
+
+describe.skipIf(!hostIsReleaseTarget)('the built release binary installs itself', () => {
+  it.live(
+    'writes a unit whose command is the named binary, and that binary answers --version',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const project = yield* path.fromFileUrl(projectRoot)
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-serve-install-' })
+          const dist = path.join(root, 'dist')
+          const home = path.join(root, 'home')
+          const units = path.join(root, 'units')
+          yield* fs.makeDirectory(home, { recursive: true })
+
+          const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--targets', hostTarget], { cwd: project })
+          assert.strictEqual(built.exitCode, 0, built.stderr)
+          const binary = path.join(dist, `mao-${hostTarget}`)
+          const env = { MAOCODE_HOME: home, MAOCODE_PROJECT: home, HOME: home, NO_COLOR: '1' }
+          const installed = yield* run(binary, ['serve', 'install', '--dir', units, '--host', '127.0.0.1', '--port', '7340'], {
+            cwd: root,
+            env,
+          })
+          assert.strictEqual(installed.exitCode, 0, installed.stderr)
+
+          const flavor = serveUnit.flavorOf(globalThis.process.platform ?? 'unknown')
+          assert.isTrue(flavor !== undefined, 'this platform has a service flavor')
+          if (flavor === undefined) return
+          const text = yield* fs.readFileString(path.join(units, serveUnit.fileNameOf(flavor)))
+          const argv = unitArguments(text, flavor)
+          // The compiled binary's argv[1] is its `$bunfs` entry; the unit must run the binary alone. `realPath` absorbs
+          // macOS's `/var` → `/private/var` alias, which `process.execPath` already resolved.
+          assert.strictEqual(yield* fs.realPath(argv[0] ?? ''), yield* fs.realPath(binary))
+          assert.deepStrictEqual(argv.slice(1), ['serve', '--host', '127.0.0.1', '--port', '7340'])
+          for (const argument of argv) assert.notInclude(argument, '/$bunfs/', 'the unit must not pass the compiled binary a script')
+
+          // The binary the unit names is the one that runs: `--version` boots it and prints the CLI version.
+          const version = yield* run(argv[0] ?? binary, ['--version'], { cwd: root, env })
+          assert.strictEqual(version.exitCode, 0, version.stderr)
+          assert.match(version.stdout, /^mao \d+\.\d+\.\d+\s*$/mu)
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    // One Bun cross-compile of the host target (~130 MiB, plus the runtime download on a cold cache) and two binary boots.
+    240_000,
+  )
 })

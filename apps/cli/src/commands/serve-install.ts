@@ -2,6 +2,7 @@ import { Host, type HostShape } from '@maocode/host'
 import { ConfigStores, runtimePaths } from '@maocode/runtime'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { cliErrors } from '../errors.ts'
 import { Output, type OutputShape } from '../output.ts'
 
@@ -127,8 +128,6 @@ const unitsDirectory = (input: { readonly flavor: ServiceFlavor; readonly userHo
 const lingerCommand = 'sudo loginctl enable-linger $USER'
 
 /** The unit text and the paths it lives at: pure, so the tests name the same functions the command writes with. */
-export const serveUnit = { flavorOf, fileNameOf, unitsDirectory, systemdUnit, launchdAgent, lingerCommand } as const
-
 export interface InstallOptions {
   readonly now: boolean
   readonly remove: boolean
@@ -169,11 +168,35 @@ const runProcess = (argv: ReadonlyArray<string>) =>
     }),
   ).pipe(Effect.catchTag('PlatformError', error => Effect.succeed({ code: 1, output: error.message })))
 
+/** A compiled binary's argv[1] is its `$bunfs` entry (`/snapshot/` for an older Bun), never a script: the process
+ * supervisor re-enters its own binary the same way. Passing it made the unit die with `Unrecognized flag: --host`. */
+const compiledScript = (script: string): boolean => script.includes('/$bunfs/') || script.includes('/snapshot/')
+
 /** The current executable as argv: a Node checkout passes its script, a compiled binary is its own argv[0]. */
-const currentCommand = (host: HostShape, args: ReadonlyArray<string>): ServiceCommand => ({
+const currentCommand = (host: Pick<HostShape, 'execPath' | 'script'>, args: ReadonlyArray<string>): ServiceCommand => ({
   executable: host.execPath,
-  args: host.script === undefined ? args : [host.script, ...args],
+  args: host.script === undefined || compiledScript(host.script) ? [...args] : [host.script, ...args],
 })
+
+/** The URL `--now` probes: a wildcard bind is reached at loopback, and an IPv6 host needs its brackets. */
+const healthUrlFor = (input: { readonly host: string; readonly port: number }): string => {
+  const host = input.host.replace(/^\[/u, '').replace(/\]$/u, '')
+  const probe = host === '0.0.0.0' ? '127.0.0.1' : host === '::' ? '::1' : host
+  return `http://${probe.includes(':') ? `[${probe}]` : probe}:${input.port}/health`
+}
+
+const journalCommand = 'journalctl --user -u maocode-serve.service -n 50 --no-pager'
+
+/** What `--now` reports instead of "started" when the service manager took the unit but the server never answered. */
+const notStartedFailure = (input: { readonly flavor: ServiceFlavor; readonly url: string; readonly logFile: string; readonly problem: string }) =>
+  failure(
+    input.flavor === 'systemd'
+      ? `systemd: maocode-serve.service is installed but ${input.problem}`
+      : `launchd: com.maocode.serve is loaded but ${input.problem}`,
+    input.flavor === 'systemd'
+      ? `Read why with \`${journalCommand}\`, then \`systemctl --user status maocode-serve.service\`; fix what it reports and re-run \`mao serve install --now\`.`
+      : `Read why with \`launchctl print gui/$(id -u)/com.maocode.serve\` and the agent's log at ${input.logFile}; fix what it reports and re-run \`mao serve install --now\`.`,
+  )
 
 const serviceArgs = (resolved: { readonly host: string; readonly port: number }) => ['serve', '--host', resolved.host, '--port', String(resolved.port)]
 
@@ -243,7 +266,7 @@ export const installServe = (options: InstallOptions) =>
     yield* lingerReport({ flavor, host, out })
     const tokens = yield* installationTokens
     if (tokens === 0) yield* out.status('credentials: server.tokens is empty; run `mao serve` once before starting the unit, or it will refuse the bind')
-    if (options.now && options.directory === undefined) yield* enable({ flavor, file, out })
+    if (options.now && options.directory === undefined) yield* start({ flavor, file, home: hints.home, host: resolved.host, port: resolved.port, out })
     if (!options.now && options.directory === undefined)
       yield* out.status(
         flavor === 'systemd'
@@ -279,18 +302,76 @@ const lingerReport = (input: { readonly flavor: ServiceFlavor; readonly host: Ho
     )
   })
 
-/** Turns the user unit on and starts it, failing with the manager's own words so the fix is visible. */
-const enable = (input: { readonly flavor: ServiceFlavor; readonly file: string; readonly out: OutputShape }) =>
+/** Turns the user unit on, and says nothing about the outcome: `start` verifies it before reporting it. */
+const enable = (input: { readonly flavor: ServiceFlavor; readonly file: string }) =>
   Effect.gen(function* () {
     if (input.flavor === 'systemd') {
       yield* expectOk(['systemctl', '--user', 'daemon-reload'], 'systemctl --user daemon-reload')
       yield* expectOk(['systemctl', '--user', 'enable', '--now', labelOf(input.flavor)], 'systemctl --user enable --now maocode-serve.service')
-      yield* input.out.line(`systemd: enabled and started ${labelOf(input.flavor)}`)
       return
     }
     const uid = (yield* expectOk(['id', '-u'], 'id -u')).trim()
     yield* expectOk(['launchctl', 'bootstrap', `gui/${uid}`, input.file], `launchctl bootstrap gui/${uid} ${input.file}`)
-    yield* input.out.line('launchd: loaded com.maocode.serve')
+  })
+
+/** Polls a probe until it holds or the attempts run out: the unit's start job and the server's boot both take a moment. */
+const waitFor = <R>(probe: Effect.Effect<boolean, never, R>, attempts: number): Effect.Effect<boolean, never, R> =>
+  Effect.gen(function* () {
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      if (yield* probe) return true
+      yield* Effect.sleep('250 millis')
+    }
+    return false
+  })
+
+/** `true` once the service manager keeps the unit running: systemd's `is-active`, launchd's `print`. */
+const activeProbe = (flavor: ServiceFlavor): Effect.Effect<boolean, never, ChildProcessSpawner.ChildProcessSpawner> =>
+  flavor === 'systemd'
+    ? runProcess(['systemctl', '--user', 'is-active', '--quiet', labelOf(flavor)]).pipe(Effect.map(result => result.code === 0))
+    : Effect.gen(function* () {
+        const uid = (yield* runProcess(['id', '-u'])).output.trim()
+        const printed = yield* runProcess(['launchctl', 'print', `gui/${uid}/com.maocode.serve`])
+        return printed.code === 0
+      })
+
+/** `true` when `GET /health` answers 200: a start job that dies afterwards is not `systemctl`'s failure. */
+const healthAnswers = (url: string): Effect.Effect<boolean> =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient
+    const response = yield* client.execute(HttpClientRequest.get(url)).pipe(Effect.timeoutOption('1 second'))
+    return Option.isSome(response) && response.value.status === 200
+  }).pipe(
+    Effect.provide(FetchHttpClient.layer),
+    Effect.orElseSucceed(() => false),
+  )
+
+/** Enables the service, then proves it: the unit is active **and** its `/health` answers before it says "started". */
+const start = (input: {
+  readonly flavor: ServiceFlavor
+  readonly file: string
+  readonly home: string
+  readonly host: string
+  readonly port: number
+  readonly out: OutputShape
+}) =>
+  Effect.gen(function* () {
+    yield* enable({ flavor: input.flavor, file: input.file })
+    const url = healthUrlFor({ host: input.host, port: input.port })
+    const logFile = `${input.home}/logs/serve.log`
+    const active = yield* waitFor(activeProbe(input.flavor), 20)
+    if (!active) return yield* notStartedFailure({ flavor: input.flavor, url, logFile, problem: 'it is not active' })
+    // `--port 0` binds an ephemeral port the unit does not record, so there is no fixed address to probe there.
+    if (input.port === 0) {
+      yield* input.out.line(
+        `${input.flavor === 'systemd' ? 'systemd: enabled and started' : 'launchd: loaded and running'} ${labelOf(input.flavor)} (ephemeral port: no /health probe)`,
+      )
+      return
+    }
+    const healthy = yield* waitFor(healthAnswers(url), 40)
+    if (!healthy) return yield* notStartedFailure({ flavor: input.flavor, url, logFile, problem: `${url} did not answer 200` })
+    yield* input.out.line(
+      `${input.flavor === 'systemd' ? 'systemd: enabled and started' : 'launchd: loaded and running'} ${labelOf(input.flavor)} (${url} answers 200)`,
+    )
   })
 
 const disable = (input: { readonly flavor: ServiceFlavor; readonly out: OutputShape }) =>
@@ -330,3 +411,16 @@ const expectOk = (argv: ReadonlyArray<string>, display: string) =>
       'Run it yourself to see the full error; on a machine without a user systemd manager, pass --dir to write the unit only.',
     )
   })
+
+/** The unit text and the paths it lives at: pure, so the tests name the same functions the command writes with. */
+export const serveUnit = {
+  flavorOf,
+  fileNameOf,
+  unitsDirectory,
+  systemdUnit,
+  launchdAgent,
+  lingerCommand,
+  commandFor: currentCommand,
+  healthUrlFor,
+  notStartedFailure,
+} as const
