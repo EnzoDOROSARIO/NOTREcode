@@ -1,10 +1,11 @@
-import { draftMetaName, draftsUpdate, draftsWatch, draftTextName, draftTitleKey, type DraftSummary } from '@maocode/drafts/contracts'
+import { draftMetaName, draftsCursor, draftsUpdate, draftsWatch, draftTextName, draftTitleKey, type DraftSummary } from '@maocode/drafts/contracts'
 import { textDiff } from '@maocode/drafts/text-diff'
 import type { TransportClient } from '@maocode/transport/client'
-import { Effect, Result, Stream } from 'effect'
+import { Effect, Result, Schedule, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import * as Y from 'yjs'
 import { describeError } from '../errors.ts'
+import { cursorIntervalMillis, foldCursors, type Caret, type CursorState } from './composer-cursors.ts'
 
 /**
  * One shared draft bound to a text field: a Yjs document fed by `drafts.watch` and fed back with `drafts.update`. This
@@ -17,10 +18,15 @@ import { describeError } from '../errors.ts'
  *    the update, so text inserted before the caret pushes it along instead of the caret jumping.
  * 3. An IME composition is never interrupted: remote text waits for `compositionend`.
  * 4. An edit that echoes back from the server is a no-op (Yjs updates are idempotent), so the field is not rewritten.
+ * 5. A page that clears the field on Send clears the shared text too, whether it submitted a form or read Enter on the
+ *    keydown: the clear is reconciled a frame later, and at a low interval for the keydown path.
  */
 
 /** Marks the transactions that came from the server, so they are not sent back. */
 const remote = Symbol('remote')
+
+/** The transport surface a bound field needs: a call and a subscription, nothing else (a test binds a kernel directly). */
+export type DraftClient = Pick<TransportClient, 'invoke' | 'stream'>
 
 export type DraftSyncEvent =
   | { readonly _tag: 'Synced'; readonly title: string; readonly characters: number; readonly seq: number; readonly draft: DraftSummary | undefined }
@@ -30,22 +36,43 @@ export type DraftSyncEvent =
 
 const decodeBytes = (base64: string) => Result.getOrUndefined(Base64.decode(base64))
 
+/** A tab's cursor session: random from `getRandomValues`, which also exists on a plain-HTTP page (unlike `randomUUID`). */
+export const newCursorSession = (): string => {
+  const bytes = new Uint8Array(16)
+  globalThis.crypto.getRandomValues(bytes)
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
 /**
  * Runs until interrupted (the field left the page): follows the draft, applies remote edits to the fields, sends local
  * ones. `emit` reports what the editor's header shows.
  */
 export const bindDraft = (options: {
-  readonly client: TransportClient
+  readonly client: DraftClient
   readonly draftId: string
   readonly field: HTMLTextAreaElement
   readonly titleField: HTMLInputElement | null
   readonly emit: (event: DraftSyncEvent) => void
+  /** Called after a remote edit changed the field, so a controlled parent keeps its own model in step with the draft. */
+  readonly onText?: (value: string) => void
+  /** The local text to keep when the shared draft is still empty (typed before the second person joined). */
+  readonly seed?: () => string
+  /** Live carets: this tab's session, and what to draw after every change of text or caret. */
+  readonly cursors?: { readonly session: string; readonly render: (carets: ReadonlyArray<Caret>) => void }
+  /** The form whose submit clears the field: the cleared text is diffed into the draft on the next frame. */
+  readonly submitForm?: HTMLFormElement | null
+  /** Reconciles another write to the field at this interval, for a clear that arrives without a submit (Enter). */
+  readonly reconcileMillis?: number
+  /** Runs once the draft's snapshot is in the field: the page knows the field is shared, not merely asking to be. */
+  readonly onBound?: () => void
 }) =>
   Effect.gen(function* () {
     const { client, draftId, field, titleField, emit } = options
     const doc = new Y.Doc()
     const text = doc.getText(draftTextName)
     const meta = doc.getMap<unknown>(draftMetaName)
+    const cursors = options.cursors
+    let folded: CursorState = []
     const titleOf = () => {
       const value = meta.get(draftTitleKey)
       return typeof value === 'string' ? value : ''
@@ -61,9 +88,9 @@ export const bindDraft = (options: {
       }
       const value = text.toString()
       if (field.value !== value) {
-        const focused = globalThis.document.activeElement === field
+        const fieldFocused = globalThis.document.activeElement === field
         field.value = value
-        if (focused && anchors !== undefined) {
+        if (fieldFocused && anchors !== undefined) {
           const [start, end] = anchors.map(anchor => Y.createAbsolutePositionFromRelativePosition(anchor, doc)?.index ?? value.length)
           field.setSelectionRange(start ?? value.length, end ?? value.length, field.selectionDirection ?? 'none')
         }
@@ -84,6 +111,63 @@ export const bindDraft = (options: {
       const anchors = field.value === text.toString() ? caretAnchors() : undefined
       Y.applyUpdate(doc, bytes, remote)
       refreshField(anchors)
+      options.onText?.(field.value)
+      renderCarets()
+    }
+
+    // Live carets: this tab announces where its caret is; the others' arrive on the same stream as the edits.
+    let focused = false
+    let announcementPending = false
+    let lastSentAt = 0
+    let stopped = false
+    const encodeAnchor = (index: number) => Base64.encode(Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(text, index, -1)))
+    const decodeAnchor = (base64: string): Y.RelativePosition | undefined => {
+      const bytes = decodeBytes(base64)
+      if (bytes === undefined) return undefined
+      try {
+        return Y.decodeRelativePosition(bytes)
+      } catch {
+        return undefined
+      }
+    }
+    /** Draws every caret against the local document: the anchors are Yjs positions, so they move with the text. */
+    const renderCarets = () => {
+      if (cursors === undefined) return
+      folded = foldCursors(folded, undefined, Date.now())
+      cursors.render(
+        Object.values(folded).map(entry => {
+          const head = entry.head === null ? undefined : decodeAnchor(entry.head)
+          const index = head === undefined ? null : (Y.createAbsolutePositionFromRelativePosition(head, doc)?.index ?? null)
+          return { participant: entry.participant, session: entry.session, at: entry.at, index }
+        }),
+      )
+    }
+    /**
+     * Announces this tab's caret, coalescing however many events arrive: one announcement is pending at a time and the
+     * one that leaves is the latest state. A caret is decoration, so a failed announcement never interrupts typing.
+     */
+    const sendCursor = () => {
+      if (stopped || cursors === undefined) return
+      lastSentAt = Date.now()
+      const anchor = focused ? encodeAnchor(field.selectionStart) : null
+      const head = focused ? encodeAnchor(field.selectionEnd) : null
+      // A caret is decoration: a failed announcement is dropped, and the next keystroke sends a fresh one.
+      Effect.runFork(client.invoke(draftsCursor, { draftId, session: cursors.session, anchor, head }).pipe(Effect.ignore))
+    }
+    const announce = () => {
+      if (cursors === undefined || announcementPending) return
+      announcementPending = true
+      const wait = Math.max(0, cursorIntervalMillis - (Date.now() - lastSentAt))
+      Effect.runFork(
+        Effect.sleep(wait).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              announcementPending = false
+              sendCursor()
+            }),
+          ),
+        ),
+      )
     }
 
     // Local edits: one request in flight; what is typed meanwhile is merged into the next one.
@@ -122,12 +206,35 @@ export const bindDraft = (options: {
     })
 
     const onInput = () => {
+      // An input event can only come from the person typing in this field.
+      focused = true
       const diff = textDiff(text.toString(), field.value)
       if (diff.remove === 0 && diff.insert === '') return
       doc.transact(() => {
         if (diff.remove > 0) text.delete(diff.index, diff.remove)
         if (diff.insert !== '') text.insert(diff.index, diff.insert)
       })
+      announce()
+    }
+    /** The page rewrote the field without typing in it: the cleared text is a draft edit like any other. */
+    const reconcile = () => {
+      if (composing || field.value === text.toString()) return
+      onInput()
+    }
+    const onSubmit = () => {
+      // The page clears its model draft while handling the submit; its re-render lands in the same task.
+      globalThis.requestAnimationFrame(() => reconcile())
+    }
+    const onSelectionChange = () => {
+      if (globalThis.document.activeElement === field) announce()
+    }
+    const onFocus = () => {
+      focused = true
+      announce()
+    }
+    const onBlur = () => {
+      focused = false
+      announce()
     }
     const onTitle = () => {
       const next = titleField?.value.trim() ?? ''
@@ -142,6 +249,7 @@ export const bindDraft = (options: {
       if (refreshAfterComposition) {
         refreshAfterComposition = false
         refreshField(caretAnchors())
+        options.onText?.(field.value)
       }
     }
     yield* Effect.acquireRelease(
@@ -149,32 +257,61 @@ export const bindDraft = (options: {
         field.addEventListener('input', onInput)
         field.addEventListener('compositionstart', onCompositionStart)
         field.addEventListener('compositionend', onCompositionEnd)
+        field.addEventListener('focus', onFocus)
+        field.addEventListener('blur', onBlur)
+        globalThis.document.addEventListener('selectionchange', onSelectionChange)
         titleField?.addEventListener('change', onTitle)
+        options.submitForm?.addEventListener('submit', onSubmit)
       }),
       () =>
         Effect.sync(() => {
           field.removeEventListener('input', onInput)
           field.removeEventListener('compositionstart', onCompositionStart)
           field.removeEventListener('compositionend', onCompositionEnd)
+          field.removeEventListener('focus', onFocus)
+          field.removeEventListener('blur', onBlur)
+          globalThis.document.removeEventListener('selectionchange', onSelectionChange)
           titleField?.removeEventListener('change', onTitle)
+          options.submitForm?.removeEventListener('submit', onSubmit)
+          stopped = true
           doc.destroy()
         }),
     )
 
-    yield* client.stream(draftsWatch, { draftId }).pipe(
+    // A page that clears the field on Enter does not submit the form: one cheap comparison catches that write too.
+    const reconcileMillis = options.reconcileMillis ?? 0
+    if (reconcileMillis > 0) yield* Effect.forkScoped(Effect.repeat(Effect.sync(reconcile), Schedule.spaced(reconcileMillis)))
+
+    let bound = false
+    yield* client.stream(draftsWatch, cursors === undefined ? { draftId } : { draftId, session: cursors.session }).pipe(
       Stream.runForEach(event =>
         Effect.sync(() => {
           switch (event._tag) {
-            case 'Snapshot':
+            case 'Snapshot': {
               applyRemote(event.state)
               field.readOnly = false
+              const seed = options.seed?.() ?? ''
+              if (text.length === 0 && seed !== '') doc.transact(() => text.insert(0, seed))
+              if (!bound) {
+                bound = true
+                options.onBound?.()
+              }
+              // Opening the composer tells the others where this tab's caret is; a tab that is not focused stays quiet.
+              if (globalThis.document.activeElement === field) {
+                focused = true
+                announce()
+              }
               return emit({ _tag: 'Synced', title: titleOf() || event.draft.title, characters: text.length, seq: event.seq, draft: event.draft })
+            }
             case 'Updated':
               applyRemote(event.update)
               return emit({ _tag: 'Synced', title: event.title, characters: text.length, seq: event.seq, draft: undefined })
             case 'Removed':
               field.readOnly = true
               return emit({ _tag: 'Removed' })
+            case 'Cursor':
+              folded = foldCursors(folded, event, Date.now())
+              return renderCarets()
           }
         }),
       ),

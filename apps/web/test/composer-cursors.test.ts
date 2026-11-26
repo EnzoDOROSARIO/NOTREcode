@@ -1,0 +1,258 @@
+// @vitest-environment happy-dom
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { draftsPlugin } from '@maocode/drafts'
+import { CurrentInvocation, makeKernel, withInvocation, type Invocation, type KernelShape } from '@maocode/kernel'
+import { node } from '@maocode/storage-sqlite/node'
+import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
+import { defineMessageUnion } from 'foldkit/message'
+import type { MountAction } from 'foldkit/mount'
+import type { ThreadViewMessage } from '../src/web/views/thread-view.ts'
+import { foldCursors, shouldShare } from '../src/web/views/composer-cursors.ts'
+import { createCursorOverlay } from '../src/web/views/cursor-overlay.ts'
+import { bindSharedComposer, sharedComposer, type SharedComposerClient, type SharedPresence } from '../src/web/views/shared-composer.ts'
+
+/**
+ * The shared composer (plan invite-collab C7): who it binds for, how two editors converge through the drafts CRDT, how
+ * each one sees the other's named caret, and how Send clears the field for everyone. Two simulated browsers drive one
+ * real kernel and its real drafts plugin over SQLite; the page's own update is simulated by mirroring the `UpdatedDraft`
+ * messages back onto the field, which is what the thread view does when it renders `h.Value(model.draft)`.
+ */
+
+const database = Layer.unwrap(
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    return node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'composer.db') })
+  }).pipe(Effect.provide(NodeServices.layer)),
+)
+
+/** The thread view's `Message.UpdatedDraft` variant: the same tag and field, so H1's call site typechecks against it. */
+const H1Message = defineMessageUnion({ UpdatedDraft: { value: Schema.String } })
+
+const invocationOf = (id: string): Invocation => ({ participant: { id, kind: 'human' }, scope: {}, correlationId: `corr-${id}` })
+
+/** One browser: its own participant on the shared kernel, and the page's three transport calls. */
+const browserOf = (options: { readonly kernel: KernelShape; readonly id: string }): SharedComposerClient => {
+  const invocation = invocationOf(options.id)
+  return {
+    participant: invocation.participant,
+    invoke: (operation, input) => options.kernel.invoke(operation, input).pipe(withInvocation(invocation)),
+    stream: (operation, input) => options.kernel.stream(operation, input).pipe(Stream.provideService(CurrentInvocation, invocation)),
+    invokeById: (operation, input) => options.kernel.invokeEncoded(operation, input).pipe(withInvocation(invocation)),
+  }
+}
+
+interface ComposerDom {
+  readonly form: HTMLFormElement
+  readonly field: HTMLTextAreaElement
+  readonly container: HTMLElement
+}
+
+/** The thread view's composer as H1 mounts it: the textarea, and one empty cursor container after it. */
+const composerDom = (): ComposerDom => {
+  const form = document.createElement('form')
+  const field = document.createElement('textarea')
+  const container = document.createElement('div')
+  container.dataset.part = 'composer-cursors'
+  form.append(field, container)
+  document.body.append(form)
+  return { form, field, container }
+}
+
+const typeInto = (field: HTMLTextAreaElement, text: string): void => {
+  field.value += text
+  field.setSelectionRange(field.value.length, field.value.length)
+  field.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+/** Waits on a browser's DOM/state, as a page waits on the server: polls the signal, never a fixed delay. */
+const until = <A>(label: string, read: () => A | undefined): Effect.Effect<A, Error> =>
+  Effect.gen(function* () {
+    for (let attempt = 0; attempt < 400; attempt += 1) {
+      const value = read()
+      if (value !== undefined) return value
+      yield* Effect.sleep(10)
+    }
+    return yield* Effect.fail(new Error(`timed out waiting for ${label}`))
+  })
+
+const presence = (names: ReadonlyArray<{ readonly id: string; readonly name: string }>): SharedPresence => ({
+  heartbeatMillis: 1_000,
+  watchers: names.map(name => ({ participant: name.id, kind: 'human', name: name.name, stale: false })),
+})
+
+describe('the shared composer decides when to bind', () => {
+  const watcher = (participant: string, kind: string = 'human', stale = false) => ({ participant, kind, name: null, stale })
+
+  it('shares once two different people watch the thread', () => {
+    assert.isFalse(shouldShare([watcher('alice')], 'alice'), 'alone stays on the local composer')
+    assert.isFalse(shouldShare([watcher('alice'), watcher('alice')], 'alice'), 'the same person in two tabs is still alone')
+    assert.isFalse(shouldShare([watcher('alice'), watcher('run:1', 'agent')], 'alice'), 'an agent is not a co-editor')
+    assert.isTrue(shouldShare([watcher('alice'), watcher('bob')], 'alice'), 'a second person binds the shared composer')
+    assert.isTrue(shouldShare([watcher('alice'), watcher('guest:inv_a:1', 'human')], 'alice'), 'a guest counts as a person')
+    assert.isFalse(shouldShare([watcher('alice'), watcher('bob', 'human', true)], 'alice'), 'a stale guest does not')
+    assert.isFalse(shouldShare([watcher('bob'), watcher('carol')], 'alice'), 'without this page in the listing, presence is not trusted')
+  })
+
+  it('folds carets by participant and session, and drops one after 30 s of silence', () => {
+    const at = (now: number, event: Parameters<typeof foldCursors>[1]) => foldCursors([], event, now)
+    const cursor = (participant: string, session: string, anchor: string | null, time: number) =>
+      at(time, { _tag: 'Cursor', participant: { id: participant, kind: 'human' }, session, anchor, head: anchor, at: time })
+
+    const first = cursor('bob', 'tab-1', 'YQ==', 1_000)
+    assert.deepStrictEqual(
+      first.map(entry => entry.session),
+      ['tab-1'],
+    )
+    // A newer announcement for the same session replaces the old caret instead of adding one.
+    const moved = foldCursors(
+      first,
+      { _tag: 'Cursor', participant: { id: 'bob', kind: 'human' }, session: 'tab-1', anchor: 'Yg==', head: 'Yg==', at: 1_500 },
+      1_500,
+    )
+    assert.strictEqual(moved[0]?.anchor, 'Yg==')
+    assert.strictEqual(moved.length, 1)
+    // Another tab of the same person is its own caret.
+    const secondTab = foldCursors(
+      moved,
+      { _tag: 'Cursor', participant: { id: 'bob', kind: 'human' }, session: 'tab-2', anchor: 'Yw==', head: 'Yw==', at: 1_600 },
+      1_600,
+    )
+    assert.deepStrictEqual(
+      secondTab.map(entry => entry.session),
+      ['tab-1', 'tab-2'],
+    )
+    // Blur (a null anchor) removes exactly that caret.
+    const blurred = foldCursors(
+      secondTab,
+      { _tag: 'Cursor', participant: { id: 'bob', kind: 'human' }, session: 'tab-2', anchor: null, head: null, at: 1_700 },
+      1_700,
+    )
+    assert.deepStrictEqual(
+      blurred.map(entry => entry.session),
+      ['tab-1'],
+    )
+    // Nothing heard for 30 s: the caret is gone even though no leave ever arrived.
+    assert.deepStrictEqual(foldCursors(blurred, undefined, 1_500 + 30_000), [], 'a silent caret expires')
+    assert.strictEqual(foldCursors(blurred, undefined, 1_500 + 29_000).length, 1, 'and it is kept until then')
+  })
+
+  it('draws one named caret per participant on the field', () => {
+    const dom = composerDom()
+    dom.field.value = 'hello world'
+    dom.field.setSelectionRange(dom.field.value.length, dom.field.value.length)
+    const overlay = createCursorOverlay({
+      field: dom.field,
+      container: dom.container,
+      profileOf: id => (id === 'bob' ? { name: 'Bob', color: 'green' } : undefined),
+    })
+    overlay.render([{ participant: { id: 'bob', kind: 'human' }, session: 'tab-1', at: 1, index: 6 }])
+    const caret = dom.container.querySelector<HTMLElement>('[data-cursor-participant="bob"]')
+    assert.isNotNull(caret)
+    assert.strictEqual(caret?.querySelector('[data-cursor-label]')?.textContent, 'Bob', 'the caret is name-labelled')
+    assert.isTrue(Number.parseFloat(caret?.style.left ?? '') >= 0, 'the caret sits on the field')
+    assert.isTrue(Number.parseFloat(caret?.style.height ?? '') > 0, 'the caret is measured against the field')
+    overlay.render([{ participant: { id: 'bob', kind: 'human' }, session: 'tab-1', at: 1, index: 0 }])
+    assert.strictEqual(dom.container.querySelectorAll('[data-cursor-participant]').length, 1, 'one caret per session')
+    overlay.render([])
+    assert.strictEqual(dom.container.querySelectorAll('[data-cursor-participant]').length, 0, 'no caret for an empty set')
+    overlay.destroy()
+    dom.form.remove()
+  })
+
+  it('is the mount the thread view calls, with the thread id as its one argument', () => {
+    // Exactly lead hunk H1: the page's own `Message.UpdatedDraft`, put on the textarea and dispatched like any message.
+    const SharedComposer = sharedComposer({ updated: H1Message.UpdatedDraft })
+    const action: MountAction<ThreadViewMessage> = SharedComposer({ threadId: 'thread-1' })
+    assert.strictEqual(action.name, 'SharedComposer')
+    assert.deepStrictEqual(action.args, { threadId: 'thread-1' })
+    assert.strictEqual(typeof action.f, 'function')
+  })
+
+  it.layer(database, { excludeTestServices: true })(it => {
+    it.effect(
+      'two browsers type into one thread, converge, see each other’s caret, and Send clears both fields',
+      () =>
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel([draftsPlugin])
+          const alice = composerDom()
+          const bob = composerDom()
+          const aliceClient = browserOf({ kernel, id: 'alice' })
+          const bobClient = browserOf({ kernel, id: 'bob' })
+          const twoPeople = presence([
+            { id: 'alice', name: 'Alice' },
+            { id: 'bob', name: 'Bob' },
+          ])
+
+          // The page's update, simulated: it records the model draft and rewrites the field as `h.Value` would.
+          const transcript = (): Array<string> => []
+          const drafts = { alice: transcript(), bob: transcript() }
+          const mirror = (dom: ComposerDom, recorded: Array<string>) => (message: { readonly value: string }) => {
+            recorded.push(message.value)
+            dom.field.value = message.value
+          }
+          yield* Effect.forkScoped(
+            bindSharedComposer({
+              client: aliceClient,
+              threadId: 'thread-1',
+              field: alice.field,
+              container: alice.container,
+              updated: H1Message.UpdatedDraft,
+              emit: mirror(alice, drafts.alice),
+              presenceOf: () => Effect.succeed(twoPeople),
+            }),
+          )
+          yield* Effect.forkScoped(
+            bindSharedComposer({
+              client: bobClient,
+              threadId: 'thread-1',
+              field: bob.field,
+              container: bob.container,
+              updated: H1Message.UpdatedDraft,
+              emit: mirror(bob, drafts.bob),
+              presenceOf: () => Effect.succeed(twoPeople),
+            }),
+          )
+          yield* until('both fields bound to the thread’s composer draft', () =>
+            alice.field.dataset.shared === 'on' && bob.field.dataset.shared === 'on' ? true : undefined,
+          )
+
+          // Both type: the text merges through the drafts CRDT, in order, and each field shows the union.
+          typeInto(alice.field, 'hello ')
+          yield* until('Bob sees Alice’s text', () => (bob.field.value === 'hello ' ? true : undefined))
+          typeInto(bob.field, 'world')
+          yield* until('Alice sees both texts', () => (alice.field.value === 'hello world' && bob.field.value === 'hello world' ? true : undefined))
+          assert.strictEqual(alice.field.dataset.shared, 'on')
+          assert.deepStrictEqual(drafts.alice.at(-1), 'hello world', 'the page model holds the merged text, so Send sends what everyone typed')
+          assert.deepStrictEqual(drafts.bob.at(-1), 'hello world')
+
+          // Each one's caret reaches the other as a named caret on the field.
+          const aliceCaret = yield* until(
+            'Bob sees Alice’s caret',
+            () => bob.container.querySelector<HTMLElement>('[data-cursor-participant="alice"]') ?? undefined,
+          )
+          assert.strictEqual(aliceCaret.querySelector('[data-cursor-label]')?.textContent, 'Alice', 'the caret carries the name from presence')
+          const bobCaret = yield* until(
+            'Alice sees Bob’s caret',
+            () => alice.container.querySelector<HTMLElement>('[data-cursor-participant="bob"]') ?? undefined,
+          )
+          assert.strictEqual(bobCaret.querySelector('[data-cursor-label]')?.textContent, 'Bob')
+
+          // Send: the page clears the model draft (h.Value writes the empty string), and the cleared field reaches everyone.
+          alice.form.addEventListener('submit', () => {
+            alice.field.value = ''
+          })
+          alice.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+          yield* until('both fields cleared by the send', () => (alice.field.value === '' && bob.field.value === '' ? true : undefined))
+          assert.deepStrictEqual(drafts.bob.at(-1), '', 'the cleared field is a CRDT edit like any other')
+
+          // The next message starts from the empty shared draft, not from text somebody else still holds.
+          typeInto(bob.field, 'second')
+          yield* until('Alice sees the next message being typed', () => (alice.field.value === 'second' ? true : undefined))
+        }),
+      // Justified: a real kernel over SQLite, two Yjs documents and the page's timers.
+      15_000,
+    )
+  })
+})

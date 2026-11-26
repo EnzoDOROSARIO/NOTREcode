@@ -92,13 +92,20 @@ const DraftEditor = Mount.defineStream('DraftEditor', {
         const field = element.querySelector('textarea')
         if (field === null) return yield* Effect.never
         const client = yield* Deferred.await(pageClient)
-        const { bindDraft } = yield* Effect.promise(() => import('./draft-sync.ts'))
+        const { bindDraft, newCursorSession } = yield* Effect.promise(() => import('./draft-sync.ts'))
+        // The panel shows the same live carets as the composer, with names from `participants.resolve`.
+        const { mountCursorOverlay } = yield* Effect.promise(() => import('./cursor-overlay.ts'))
+        const overlay = yield* Effect.acquireRelease(
+          Effect.sync(() => mountCursorOverlay({ field, invokeById: client.invokeById })),
+          overlay => Effect.sync(() => overlay.destroy()),
+        )
         return yield* bindDraft({
           client,
           draftId,
           field,
           titleField: element.querySelector('input[data-draft-title]'),
           emit: event => Queue.offerUnsafe(queue, messageOf(event)),
+          cursors: { session: newCursorSession(), render: overlay.render },
         })
       }).pipe(Effect.andThen(Effect.never)),
     ),
