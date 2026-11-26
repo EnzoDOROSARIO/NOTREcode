@@ -1,8 +1,9 @@
 import { Cause, Effect, Exit, FileSystem, Option, Path, Schema, type Scope } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ProjectRefused, type ProjectRuntimesShape, type ProjectRuntimeServices } from './projects.ts'
+import type { ServerInfo } from './server-plugin.ts'
 
-/** `?project=<absolute path>`: every request names the project whose runtime serves it. */
+/** `?project=<absolute path>`: every project request names the runtime that serves it. */
 const projectOf = (url: string): string | undefined => {
   const requested = new URL(url, 'http://127.0.0.1').searchParams.get('project')
   return requested === null || requested.trim() === '' ? undefined : requested
@@ -56,8 +57,37 @@ const canonicalProject = (requested: string) =>
     return resolved
   })
 
+/** The daemon-level operations a command with no project of its own may call: `mao server status|stop|restart|reload|unload`. */
+const daemonOperations = new Set(['server.info', 'server.drain', 'server.reload', 'server.unload'])
+
+const ReloadInput = Schema.Struct({ project: Schema.String, now: Schema.optionalKey(Schema.Boolean) })
+const UnloadInput = Schema.Struct({ project: Schema.String })
+
+const bearer = (header: string | undefined) => (header?.startsWith('Bearer ') ? header.slice('Bearer '.length) : undefined)
+
+const bodyOf = (request: HttpServerRequest.HttpServerRequest) =>
+  request.text.pipe(
+    Effect.map(text => Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))(text)),
+    Effect.orElseSucceed(() => Option.none()),
+  )
+
+const invalidBody = (operation: string) =>
+  respond(400, {
+    error: `${operation} needs a JSON body`,
+    hint: 'Send { "project": "<absolute path>" } (and "now": true for a reload that interrupts its runs).',
+  })
+
+interface SharedServerDaemon {
+  /** `server.info` without a project: a status probe must never boot a runtime to answer. */
+  readonly info: Effect.Effect<ServerInfo>
+  readonly drain: Effect.Effect<void>
+}
+
 export interface SharedServerRouterOptions {
   readonly runtimes: ProjectRuntimesShape
+  /** The slot token, compared here for a request that names no project; a project request is authenticated by its app. */
+  readonly token: string
+  readonly daemon: SharedServerDaemon
 }
 
 export type SharedServerApp = Effect.Effect<
@@ -67,16 +97,52 @@ export type SharedServerApp = Effect.Effect<
 >
 
 /**
+ * `POST /invoke/<id>` with no `?project=`: the daemon itself answers `server.info`, `server.drain`, `server.reload` and
+ * `server.unload`, so `mao server status` reads a live daemon without booting a project for it, and a reload or unload
+ * never needs the project runtime it closes. Any other operation without a project is the 400 it always was.
+ */
+const daemonRequest = (options: SharedServerRouterOptions & { readonly request: HttpServerRequest.HttpServerRequest }) =>
+  Effect.gen(function* () {
+    const path = options.request.url.split('?')[0] ?? ''
+    if (options.request.method !== 'POST' || !path.startsWith('/invoke/')) return missingProject
+    const operation = path.slice('/invoke/'.length)
+    if (!daemonOperations.has(operation)) return missingProject
+    if (bearer(options.request.headers.authorization) !== options.token)
+      return respond(401, {
+        error: `${operation} needs the shared server token`,
+        hint: "Read the token from the slot's `token` file, or run `mao server status` from the installation that owns it.",
+      })
+    if (operation === 'server.info') return respond(200, yield* options.daemon.info)
+    if (operation === 'server.drain') {
+      yield* options.daemon.drain
+      return respond(200, {})
+    }
+    const body = yield* bodyOf(options.request)
+    if (Option.isNone(body)) return invalidBody(operation)
+    if (operation === 'server.reload') {
+      const input = Schema.decodeUnknownOption(ReloadInput)(body.value)
+      if (Option.isNone(input)) return invalidBody(operation)
+      const reloaded = yield* Effect.exit(options.runtimes.reload(input.value.project, { now: input.value.now === true }))
+      return Exit.isFailure(reloaded) ? refusal(reloaded.cause) : respond(200, {})
+    }
+    const input = Schema.decodeUnknownOption(UnloadInput)(body.value)
+    if (Option.isNone(input)) return invalidBody(operation)
+    const unloaded = yield* Effect.exit(options.runtimes.unload(input.value.project))
+    return Exit.isFailure(unloaded) ? refusal(unloaded.cause) : respond(200, {})
+  })
+
+/**
  * The daemon's single HTTP app: reads `?project=`, acquires that project's runtime (booting it on first use) and
  * delegates every request — WebSocket upgrade and `POST /invoke/<id>` — to that project's cached transport app. The
  * project stays acquired until the request ends, which for a WebSocket is when its connection closes, so the daemon can
- * tell an attached terminal from an idle project.
+ * tell an attached terminal from an idle project. A request that names no project reaches the daemon-level routes above
+ * and nothing else.
  */
 export const makeSharedServerRouter = (options: SharedServerRouterOptions): SharedServerApp =>
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     const requested = projectOf(request.url)
-    if (requested === undefined) return missingProject
+    if (requested === undefined) return yield* daemonRequest({ ...options, request })
     const resolved = yield* Effect.exit(canonicalProject(requested))
     if (Exit.isFailure(resolved)) return refusal(resolved.cause)
     const acquired = yield* Effect.exit(options.runtimes.acquire(resolved.value))

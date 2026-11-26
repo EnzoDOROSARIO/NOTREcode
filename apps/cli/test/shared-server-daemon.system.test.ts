@@ -207,9 +207,12 @@ describe('mao server run: one daemon, one runtime per project', () => {
           }),
         )
 
-        // A request that names no project is the one thing the router refuses outright.
+        // A request that names no project reaches only the daemon-level routes: the token is checked there, and an
+        // operation the daemon does not answer itself is still refused for want of a project.
         const response = yield* Effect.promise(() => fetch(`${slot.file.url}/invoke/server.info`, { method: 'POST', body: '{}' }))
-        assert.strictEqual(response.status, 400)
+        assert.strictEqual(response.status, 401, 'the daemon-level routes need the slot token')
+        const withoutProject = yield* Effect.promise(() => fetch(`${slot.file.url}/invoke/threads.list`, { method: 'POST', body: '{}' }))
+        assert.strictEqual(withoutProject.status, 400)
 
         // A second daemon in the same slot loses the lock and exits 0 without disturbing the first.
         const second = yield* spawnDaemon({ home: dirs.home })

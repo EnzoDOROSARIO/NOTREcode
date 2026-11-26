@@ -19,7 +19,8 @@ export const ProjectRuntimeInfo = Schema.Struct({
 })
 export type ProjectRuntimeInfo = typeof ProjectRuntimeInfo.Type
 
-const ServerInfo = Schema.Struct({
+/** What `server.info` answers, at the daemon's own address and through any project runtime: one shape for both. */
+export const ServerInfo = Schema.Struct({
   pid: Schema.Int,
   build: Schema.String,
   sessions: Schema.Int,
@@ -27,7 +28,7 @@ const ServerInfo = Schema.Struct({
   /** The daemon takes no new sessions and exits as soon as it is idle. */
   draining: Schema.Boolean,
 })
-type ServerInfo = typeof ServerInfo.Type
+export type ServerInfo = typeof ServerInfo.Type
 
 /** The daemon refused something a caller asked for: a project it does not host, or a session while it drains. */
 export class SharedServerRefused extends Schema.TaggedError<SharedServerRefused>()('SharedServerRefused', {
@@ -65,7 +66,7 @@ export const serverBind = defineOperation({
   error: SharedServerRefused,
 })
 
-const serverDetach = defineOperation({
+export const serverDetach = defineOperation({
   id: 'server.detach',
   kind: 'mutation',
   description: 'Keeps the runs this terminal started running after it closes; without it, closing the terminal interrupts them. Runs only when the user asked.',

@@ -13,6 +13,7 @@ import { buildKey, builtAtOf } from './build-id.ts'
 import { envKey } from './environment.ts'
 import { makeProjectRuntimes } from './projects.ts'
 import { makeSharedServerRouter, type SharedServerRouterOptions } from './router.ts'
+import type { ServerInfo } from './server-plugin.ts'
 import { homeKey, type ServerFile, type SlotPaths, slotPaths, writeAtomic } from './slot.ts'
 import { makeSessionRegistry } from './sessions.ts'
 
@@ -173,7 +174,18 @@ export const runDaemon = (options: RunDaemonOptions): Effect.Effect<number, unkn
       drain,
     })
     const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', websocket: { clientTracking: false } })
-    const router: SharedServerRouterOptions = { runtimes }
+    // The daemon answers `server.info`, `server.drain`, `server.reload` and `server.unload` itself, so a command with no
+    // project of its own (`mao server status|stop|restart|reload|unload`) never boots a runtime to reach them.
+    const daemonInfo: Effect.Effect<ServerInfo> = Effect.gen(function* () {
+      return {
+        pid: host.pid,
+        build: options.build,
+        sessions: sessions.count(),
+        projects: yield* runtimes.list,
+        draining: SubscriptionRef.getUnsafe(draining),
+      }
+    })
+    const router: SharedServerRouterOptions = { runtimes, token, daemon: { info: daemonInfo, drain } }
     yield* server.serve(makeSharedServerRouter(router))
     const address = HttpServer.formatAddress(server.address)
     const startedAt = yield* Clock.currentTimeMillis
