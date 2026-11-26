@@ -21,7 +21,12 @@ describe('a generated mutation with `wait`: who keeps the run alive decides the 
           path.join(dirs.home, 'config.json'),
           JSON.stringify({
             plugins: { builtin: { backlog: { enabled: true } } },
-            server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }], expose: ['@default', 'backlog.start'] },
+            server: {
+              tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }],
+              // A real config that serves `backlog.start` also grants what that run kind starts: the runs-start gate
+              // refuses a caller granted the start operation but not the operation the kind spends (`agent.run` here).
+              expose: ['@default', 'backlog.start', 'agent.run'],
+            },
           }),
         )
         const env = { MAOCODE_SECRET_ME: 'me-token', MAOCODE_SCRIPTED_MODEL: script }
