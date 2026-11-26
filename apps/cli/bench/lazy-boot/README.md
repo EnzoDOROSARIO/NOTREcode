@@ -136,6 +136,35 @@ The closure numbers come from a load hook over the module alone:
     node closure-list.mjs "$PWD" | wc -l                                    # file modules
     node closure-list.mjs "$PWD" | grep -c '/plugins/[^/]*/src/'            # plugin modules
 
+## 2026-11-26 21:47–21:52, load 12.2–20.8 (F chunk: a query boots only its plan's built-ins)
+
+"before" is `64b9f57c` (main with A, C, D and E), "after" the F chunk. Both bundles were built the same way (`node
+apps/cli/build.ts --no-binaries --no-web --out-dir <side>/dist`); per side a fresh home and an empty project, then `-h`
+(writes the manifest) and `threads new bench`, so `threads list` has a row to print. Instructions: median of 8, two
+rounds (both shown); modules: the load hook above, 3 runs each, identical.
+
+| Command (bundle) | Retired instructions before | after                 | Loaded modules before → after | Narrows?                                                                  |
+| ---------------- | --------------------------- | --------------------- | ----------------------------- | ------------------------------------------------------------------------- |
+| `threads list`   | 2 842–2 882 M               | 2 019–2 028 M (−29 %) | 107 → 55                      | yes: `threads`, `members`, `runs`, `plugin-manager` and what they require |
+| `status`         | 2 309–2 331 M               | 2 313–2 321 M         | 105 → 105                     | no: hand-written, and it prints what the runtime booted                   |
+| `accounts list`  | 3 226–3 255 M               | 3 212–3 269 M         | 138 → 138                     | no: `ai-accounts` defines `accounts.rank`, which is keyed (an open entry) |
+
+CPU time followed (`threads list` 0.48–0.53 s → 0.39–0.40 s) but swings with the load; wall clock is not a signal here.
+The plan's prototype measured 2 996 → 2 449 M on its own base; this base already starts lower (C, D and E landed), and
+the narrowed set is the plan's own entries plus `runs` and `plugin-manager` (the on-by-default `participants`, for one,
+stays down: the system test checks its chunk is not loaded).
+
+Why `accounts list` and `status` stay: a query whose own plan names an entry that defines an operation `explain` cannot
+plan without an input (`leftovers.scan`, `activity.scan`, `accounts.rank`, …) never narrows, because who contributes to
+such an operation is unknown and `leftovers.list` / `activity.list` report a missing contributor as "unavailable"
+instead of failing; `accounts list` also names no capability, so it loads the plugin host. `status` is a hand-written
+command that prints the booted plugin set. Of the 169 exposed queries on a fresh home, the manifest records a boot set
+for 111; the 60 of those whose exposure names its capabilities (`cli.capabilities`) narrow, the others load the plugin
+host and every built-in as before.
+
+Chunks one run loads, without a hook: `NODE_V8_COVERAGE=<dir> node dist/mao.mjs threads list` writes one JSON per
+process whose `result[].url` lists every script V8 compiled; `apps/cli/test/narrow-boot.system.test.ts` reads it.
+
 ## Reproduce
 
 1. Two jj workspaces on the same base: `main@origin` for "before", the chunk for "after"; `pnpm install --offline
