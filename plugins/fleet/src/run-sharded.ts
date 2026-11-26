@@ -51,61 +51,72 @@ export const runSharded = Effect.fn('fleet run-sharded')(function* <E = never, R
   })
   const syncs = [...planned, ...replaced.filter(Result.isSuccess).map(result => result.success)]
 
-  // audit-justified unbounded-queue: holds at most the shards of this run (each retried once at a time), bounded where the list is built
-  const queue = yield* Queue.unbounded<PendingShard>()
-  Queue.offerAllUnsafe(
-    queue,
-    input.shards.map((shard, index) => ({ index, files: shard.files, attempt: 1 })),
-  )
-  const completed = new Map<number, ReadonlyArray<TestResult>>()
-  const allDone = yield* Deferred.make<void>()
-  if (input.shards.length === 0) Deferred.doneUnsafe(allDone, Effect.void)
-  let rescheduled = 0
+  // A worker's materialized snapshot outlives the shard requests that used it: release it when this run ends, on
+  // success, failure or cancel, and the worker deletes it once its last in-flight shard finishes.
+  const release = Effect.forEach(syncs, sync => coordinator.releaseSnapshot(sync.workerId, input.snapshot.id), {
+    concurrency: 'unbounded',
+    discard: true,
+  })
+  return yield* Effect.ensuring(
+    Effect.gen(function* () {
+      // audit-justified unbounded-queue: holds at most the shards of this run (each retried once at a time), bounded where the list is built
+      const queue = yield* Queue.unbounded<PendingShard>()
+      Queue.offerAllUnsafe(
+        queue,
+        input.shards.map((shard, index) => ({ index, files: shard.files, attempt: 1 })),
+      )
+      const completed = new Map<number, ReadonlyArray<TestResult>>()
+      const allDone = yield* Deferred.make<void>()
+      if (input.shards.length === 0) Deferred.doneUnsafe(allDone, Effect.void)
+      let rescheduled = 0
 
-  const takeAndRun = (workerId: string) =>
-    Queue.take(queue).pipe(
-      Effect.flatMap(shard =>
-        step(
-          shard.index,
-          coordinator.runShard({ workerId, snapshotId: input.snapshot.id, shard: shard.index, attempt: shard.attempt, files: shard.files }),
-        ).pipe(
-          Effect.matchEffect({
-            onSuccess: results =>
-              Effect.sync(() => {
-                completed.set(shard.index, results)
-                if (completed.size === input.shards.length) Deferred.doneUnsafe(allDone, Effect.void)
-                return true
+      const takeAndRun = (workerId: string) =>
+        Queue.take(queue).pipe(
+          Effect.flatMap(shard =>
+            step(
+              shard.index,
+              coordinator.runShard({ workerId, snapshotId: input.snapshot.id, shard: shard.index, attempt: shard.attempt, files: shard.files }),
+            ).pipe(
+              Effect.matchEffect({
+                onSuccess: results =>
+                  Effect.sync(() => {
+                    completed.set(shard.index, results)
+                    if (completed.size === input.shards.length) Deferred.doneUnsafe(allDone, Effect.void)
+                    return true
+                  }),
+                onFailure: error => {
+                  // Anything but a lost worker (a paused or cancelled durable run) ends the run instead of rescheduling.
+                  if (!isWorkerLoss(error)) return Effect.fail(error)
+                  rescheduled += 1
+                  Queue.offerUnsafe(queue, { ...shard, attempt: shard.attempt + 1 })
+                  coordinator.record({ _tag: 'ShardRescheduled', fromWorkerId: workerId, shard: shard.index, attempt: shard.attempt + 1 })
+                  return Effect.succeed(false)
+                },
               }),
-            onFailure: error => {
-              // Anything but a lost worker (a paused or cancelled durable run) ends the run instead of rescheduling.
-              if (!isWorkerLoss(error)) return Effect.fail(error)
-              rescheduled += 1
-              Queue.offerUnsafe(queue, { ...shard, attempt: shard.attempt + 1 })
-              coordinator.record({ _tag: 'ShardRescheduled', fromWorkerId: workerId, shard: shard.index, attempt: shard.attempt + 1 })
-              return Effect.succeed(false)
-            },
-          }),
-        ),
-      ),
-    )
-  const serveUntilLost = (workerId: string) => takeAndRun(workerId).pipe(Effect.repeat({ while: stillLive => stillLive }))
+            ),
+          ),
+        )
+      const serveUntilLost = (workerId: string) => takeAndRun(workerId).pipe(Effect.repeat({ while: stillLive => stillLive }))
 
-  yield* Effect.raceFirst(
-    Deferred.await(allDone),
-    Effect.forEach(syncs, sync => serveUntilLost(sync.workerId), { concurrency: 'unbounded', discard: true }),
+      yield* Effect.raceFirst(
+        Deferred.await(allDone),
+        Effect.forEach(syncs, sync => serveUntilLost(sync.workerId), { concurrency: 'unbounded', discard: true }),
+      )
+      const leftovers = yield* Queue.clear(queue)
+      const leftoverFiles = leftovers.flatMap(shard => shard.files)
+      const localResults =
+        leftovers.length === 0
+          ? []
+          : input.step === undefined
+            ? yield* input.runLocally(leftoverFiles)
+            : (yield* Effect.forEach(leftovers, shard => step(shard.index, input.runLocally(shard.files)))).flat()
+      return {
+        results: [...[...completed.values()].flat(), ...localResults],
+        syncs,
+        rescheduled,
+        ranLocallyAfterLoss: leftoverFiles.length,
+      }
+    }),
+    release,
   )
-  const leftovers = yield* Queue.clear(queue)
-  const leftoverFiles = leftovers.flatMap(shard => shard.files)
-  const localResults =
-    leftovers.length === 0
-      ? []
-      : input.step === undefined
-        ? yield* input.runLocally(leftoverFiles)
-        : (yield* Effect.forEach(leftovers, shard => step(shard.index, input.runLocally(shard.files)))).flat()
-  return {
-    results: [...[...completed.values()].flat(), ...localResults],
-    syncs,
-    rescheduled,
-    ranLocallyAfterLoss: leftoverFiles.length,
-  }
 })

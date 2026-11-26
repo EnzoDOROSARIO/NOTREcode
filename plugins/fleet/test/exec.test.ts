@@ -7,7 +7,7 @@ import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetEnroll, fleetOperationIds, fleetPlugin } from '../src/index.ts'
 import { type CoordinatorMessage, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
 import { runWorker } from '../src/worker.ts'
-import { live, makeWorkspace, startCluster } from './cluster.ts'
+import { live, makeWorkspace, startCluster, waitForEmptyRunDirectories } from './cluster.ts'
 
 /**
  * Every test here boots a worker over a real loopback WebSocket and spawns real `node` processes, so a loaded machine can
@@ -78,13 +78,6 @@ const isAlive = (pid: number) =>
       return false
     }
   })
-
-/** Cleanup after a Cancel lands asynchronously: poll the run directory until the worker removed it. */
-const waitForEmptyRunDirectories = (directory: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    while ((yield* fs.readDirectory(directory)).length > 0) yield* Effect.sleep('25 millis')
-  }).pipe(Effect.timeout('10 seconds'))
 
 describe('fleet.exec', () => {
   // 15 s: a real worker over a loopback WebSocket and a real `node` process.

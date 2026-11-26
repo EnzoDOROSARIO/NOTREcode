@@ -75,6 +75,8 @@ export const CoordinatorMessage = Schema.Union([
   }),
   /** Interrupts a `RunStream` request; closing its scope kills the process group. */
   Schema.TaggedStruct('Cancel', { requestId: Schema.String }),
+  /** Asks the worker to delete a materialized snapshot once no shard runs in it; sent when a `tests.run` ends. */
+  Schema.TaggedStruct('Release', { snapshotId: Schema.String }),
 ])
 export type CoordinatorMessage = typeof CoordinatorMessage.Type
 

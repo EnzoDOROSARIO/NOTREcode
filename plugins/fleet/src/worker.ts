@@ -137,24 +137,13 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
 
   /**
    * A run's materialized snapshot is a copy of the coordinator's workspace: it must not stay once the run ends. Commands
-   * and streams that share a snapshot directory are counted, so the last one deletes it; tests.run shards do not (a
-   * sharded run pays for one sync, and its directories stay bounded by the worker cache instead).
+   * and streams that share a snapshot directory are counted, so the last one deletes it; a `tests.run` releases the
+   * snapshot through a `Release` frame, deleted once its last shard ends.
    */
   const activeRuns = new Map<string, number>()
   const cleanupPending = new Set<string>()
-  const beginRun = (snapshotId: string) => Effect.sync(() => activeRuns.set(snapshotId, (activeRuns.get(snapshotId) ?? 0) + 1))
-  const endRun = (snapshotId: string, remove: boolean): Effect.Effect<void, WorkerError> =>
+  const removeRunDirectory = (snapshotId: string): Effect.Effect<void, WorkerError> =>
     Effect.gen(function* () {
-      const remaining = (activeRuns.get(snapshotId) ?? 1) - 1
-      const pending = cleanupPending.has(snapshotId)
-      if (remaining > 0) {
-        activeRuns.set(snapshotId, remaining)
-        if (remove && options.keepRunDirectories !== true) cleanupPending.add(snapshotId)
-        return
-      }
-      activeRuns.delete(snapshotId)
-      cleanupPending.delete(snapshotId)
-      if (options.keepRunDirectories === true || (!remove && !pending)) return
       const directory = resolveInside(runDirectory, snapshotId)
       if (directory === undefined)
         return yield* new WorkerError({
@@ -170,6 +159,31 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
             }),
         ),
       )
+    })
+  /** Deletes an idle snapshot now, or after the last running shard ends (the coordinator released it mid-shard). */
+  const requestCleanup = (snapshotId: string): Effect.Effect<void, WorkerError> =>
+    Effect.gen(function* () {
+      if (options.keepRunDirectories === true) return
+      if ((activeRuns.get(snapshotId) ?? 0) > 0) {
+        cleanupPending.add(snapshotId)
+        return
+      }
+      yield* removeRunDirectory(snapshotId)
+    })
+  const beginRun = (snapshotId: string) => Effect.sync(() => activeRuns.set(snapshotId, (activeRuns.get(snapshotId) ?? 0) + 1))
+  const endRun = (snapshotId: string, remove: boolean): Effect.Effect<void, WorkerError> =>
+    Effect.gen(function* () {
+      const remaining = (activeRuns.get(snapshotId) ?? 1) - 1
+      const pending = cleanupPending.has(snapshotId)
+      if (remaining > 0) {
+        activeRuns.set(snapshotId, remaining)
+        if (remove && options.keepRunDirectories !== true) cleanupPending.add(snapshotId)
+        return
+      }
+      activeRuns.delete(snapshotId)
+      cleanupPending.delete(snapshotId)
+      if (options.keepRunDirectories === true || (!remove && !pending)) return
+      yield* removeRunDirectory(snapshotId)
     })
 
   /** One `RunStream` program: streams its output, then answers its exit, or sends `Failed` and answers nothing. */
@@ -330,6 +344,8 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       case 'Denied':
       case 'Cancel':
         return Effect.void
+      case 'Release':
+        return requestCleanup(message.snapshotId)
     }
   }
 

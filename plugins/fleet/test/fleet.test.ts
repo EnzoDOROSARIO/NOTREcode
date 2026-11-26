@@ -5,7 +5,7 @@ import type { CoordinatorEvent } from '../src/coordinator.ts'
 import { defaultCostModel, fleetDrain, fleetEnroll, fleetRun, fleetWorkers, hostedFleetPlugin, testsPlan, testsRun } from '../src/index.ts'
 import type { CoordinatorMessage } from '../src/protocol.ts'
 import { runWorker } from '../src/worker.ts'
-import { expectedOutput, type FixtureTest, live, makeWorkspace, startCluster, testPath } from './cluster.ts'
+import { expectedOutput, type FixtureTest, live, makeWorkspace, startCluster, testPath, waitForEmptyRunDirectories } from './cluster.ts'
 
 // Wall-clock claims (remote faster than local, tiny-job latency, time to recover from a kill) live in bench/wall-clock.ts.
 const tests = (count: number, ms: number, historicalMs?: number): ReadonlyArray<FixtureTest> =>
@@ -286,6 +286,62 @@ describe.concurrent('fleet', () => {
           const workspace = yield* makeWorkspace(tests(1, 0))
           const run = yield* cluster.kernel.invoke(fleetRun, { workspace: workspace.root, command: 'echo kept', placement: 'remote' })
           assert.strictEqual(run.result.stdout, 'kept\n')
+          assert.strictEqual((yield* fs.readDirectory(path.join(cluster.homes, 'worker-1', 'runs'))).length, 1)
+        }),
+      ),
+    deadline,
+  )
+
+  it.live(
+    'a tests.run deletes its snapshot on every synced worker when the run ends',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const cluster = yield* startCluster({ workers: 2 })
+          const workspace = yield* makeWorkspace(tests(2, 0))
+          const run = yield* cluster.kernel.invoke(testsRun, { workspace: workspace.root, files: workspace.files, localSlots: 1, placement: 'remote' })
+          assert.strictEqual(run.placement.chosen, 'remote')
+          assert.isTrue(run.results.every(result => result.ranOn.startsWith('worker-')))
+          // Fire-and-forget: the worker deletes once the Release frame arrives, so the test polls instead of assuming.
+          for (const workerId of ['worker-1', 'worker-2']) yield* waitForEmptyRunDirectories(path.join(cluster.homes, workerId, 'runs'))
+        }),
+      ),
+    deadline,
+  )
+
+  it.live(
+    'an interrupted tests.run releases its snapshot, deleted once the last shard ends',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const cluster = yield* startCluster({ workers: 2 })
+          // Each shard busy-waits 400 ms, so the cancel lands while a shard still runs.
+          const workspace = yield* makeWorkspace(tests(2, 400))
+          const events = yield* PubSub.subscribe(cluster.coordinator.events)
+          const running = yield* Effect.forkScoped(
+            cluster.kernel.invoke(testsRun, { workspace: workspace.root, files: workspace.files, localSlots: 1, placement: 'remote' }),
+          )
+          const dispatched = yield* firstEvent(events, 'ShardDispatched', () => true)
+          assert.isTrue(dispatched._tag === 'Some', 'a shard was dispatched before the cancel')
+          yield* Fiber.interrupt(running)
+          for (const workerId of ['worker-1', 'worker-2']) yield* waitForEmptyRunDirectories(path.join(cluster.homes, workerId, 'runs'))
+        }),
+      ),
+    deadline,
+  )
+
+  it.live(
+    'keepRunDirectories keeps a tests.run snapshot too',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const cluster = yield* startCluster({ workers: 1, keepRunDirectories: true })
+          const workspace = yield* makeWorkspace(tests(1, 0))
+          yield* cluster.kernel.invoke(testsRun, { workspace: workspace.root, files: workspace.files, localSlots: 1, placement: 'remote' })
           assert.strictEqual((yield* fs.readDirectory(path.join(cluster.homes, 'worker-1', 'runs'))).length, 1)
         }),
       ),

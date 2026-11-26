@@ -73,6 +73,13 @@ export const makeWorkspace = Effect.fn('fleet fixture workspace')(function* (tes
 /** Runs a scoped effect with every platform service the kernel, the coordinator and a worker need. */
 export const live = <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.scoped(body).pipe(Effect.provide(platformLayer))
 
+/** A worker deletes a run's directory once its last shard ends: poll the runs directory until it is empty. */
+export const waitForEmptyRunDirectories = (directory: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    while ((yield* fs.readDirectory(directory)).length > 0) yield* Effect.sleep('25 millis')
+  }).pipe(Effect.timeout('10 seconds'))
+
 /**
  * A coordinator, the kernel and workers. `workers` run in this process (`runWorker` over a real loopback WebSocket, real
  * `node` test processes); `processes` are separate OS processes running `worker-main.ts`, and cost a Node boot each, so
