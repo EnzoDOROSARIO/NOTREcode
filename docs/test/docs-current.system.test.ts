@@ -49,7 +49,7 @@ describe('docs:check', () => {
         const result = yield* check(['--reference-dir', copy])
         assert.strictEqual(result.code, 1, result.stdout)
         assert.match(result.stderr, /stale: (?:\S+, )*docs\/reference\/config\.md/u)
-        assert.include(result.stderr, 'Run pnpm run docs:build')
+        assert.include(result.stderr, 'Run node --run regen')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     120_000,
   )

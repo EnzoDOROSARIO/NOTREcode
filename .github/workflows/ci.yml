@@ -51,11 +51,8 @@ jobs:
       - name: Check formatting
         run: node --run fmt:check
 
-      - name: Check the docs
-        run: node --run docs:check
-
-      - name: Check the generated SDK operations are current
-        run: node --run sdk:gen -- --check
+      - name: Check every generated file is current (docs reference, SDK operations, lockfile)
+        run: node --run regen -- --check
 
       - name: Check the feature map against the operation registry
         run: node verification/src/scratch/main.ts map --check

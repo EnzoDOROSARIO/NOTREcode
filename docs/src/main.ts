@@ -308,7 +308,7 @@ export const runDocs = (args: ReadonlyArray<string>) =>
       if (stale.length > 0)
         return yield* new DocsFailed({
           message: `stale: ${stale.map(([file]) => `docs/reference/${file}`).join(', ')}`,
-          hint: 'Run pnpm run docs:build and commit docs/reference/; the registry (operations, exposure, commands, settings or built-ins) changed since.',
+          hint: 'Run node --run regen and commit docs/reference/; the registry (operations, exposure, commands, settings or built-ins) changed since.',
         })
       return yield* Console.log(
         `docs are current: ${reference.length} reference files, ${catalog.plugins.length} catalog pages, ${generated.pages.length} pages render`,

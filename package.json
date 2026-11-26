@@ -29,7 +29,7 @@
     "features:check": "node verification/src/features/main.ts check",
     "obvious:check": "vitest run apps/cli/test/obvious.test.ts plugins/mcp/test/obvious.test.ts tooling/obvious --passWithNoTests",
     "docs:build": "node docs/src/main.ts build",
-    "docs:check": "node docs/src/main.ts check",
+    "docs:check": "node --run regen -- --check",
     "docs:serve": "node docs/src/serve.ts",
     "docs:dev": "pnpm --filter @maocode/docs run dev"
   },

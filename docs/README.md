@@ -9,13 +9,17 @@ it ([plans/19-docs-site.md](../plans/19-docs-site.md)); `docs/src` is the data l
    browser tab when started from a terminal (`MAOCODE_OPEN=0` never opens one, `MAOCODE_OPEN=1` always does,
    `BROWSER=<command>` picks the opener, `BROWSER=none` skips it; never under CI or from a pipe). `--port 0` picks a
    free port, `--host` binds elsewhere; Ctrl+C stops it. It builds the site first when `docs/site/dist/` is missing.
-2. `pnpm run docs:build` refreshes `docs/reference/` from the registry, writes the Starlight content tree and runs
+2. `node --run regen` rewrites every generated file from its source (`docs/reference/*.md`, the SDK's
+   `operations.ts`, `pnpm-lock.yaml`); `node --run regen -- --only docs/reference` is the fast half, without the Astro
+   build. A generated file holding conflict markers is regenerated, never merged.
+3. `pnpm run docs:build` refreshes `docs/reference/` from the registry, writes the Starlight content tree and runs
    `astro build` into `docs/site/dist/` (about 25 s here: ten `mao` boots in parallel, then 9 s of Astro for 137 pages
    and the Pagefind index).
-3. `pnpm run docs:check` is the CI gate, without building: it fails when `docs/reference/*` is stale, when a built-in
-   plugin has no `docs/catalog/<id>.md` (or one names no built-in, an unknown key setting or a missing file), or when
-   a page links to a repository file that does not exist; each failure says what to fix.
-4. `pnpm --filter @maocode/docs run dev` runs `astro dev` over the last generated content for live CSS and component
+4. `pnpm run docs:check` is the CI gate, without building: it runs every generated file's own check (`regen --check`),
+   so it fails when `docs/reference/*` is stale, and it fails when a built-in plugin has no `docs/catalog/<id>.md` (or
+   one names no built-in, an unknown key setting or a missing file), or when a page links to a repository file that
+   does not exist; each failure says what to fix.
+5. `pnpm --filter @maocode/docs run dev` runs `astro dev` over the last generated content for live CSS and component
    work.
 
 Build and check run offline: they spawn the checkout's own `mao` on scratch installations (no project, no account, an
@@ -94,8 +98,8 @@ empty environment) and read files.
    built-in, an unknown key setting or file; the rendered page; the profile builder's changes, export document, set
    commands, profile file (decoded with `UserProfileFile`), share strings (gunzipped back), URL fragment round trip,
    presets and the start-from-installation state.
-3. `docs-current.system.test.ts`: `docs:check` exits 0 on the checkout, and exits 1 naming the file and the fix on a
-   copy of `docs/reference` with one stale page.
+3. `docs-current.system.test.ts`: `node docs/src/main.ts check` exits 0 on the checkout, and exits 1 naming the file
+   and the fix on a copy of `docs/reference` with one stale page.
 4. `build-deterministic.system.test.ts`: two `astro build`s of the same content write identical files (980+).
 5. `serve.system.test.ts`: `docs:serve --port 0` serves `/`, page routes with and without a trailing slash, the 404 page
    with status 404, refuses `..`; it opens a browser when `MAOCODE_OPEN=1` (through `BROWSER`) and not from a pipe.
