@@ -25,15 +25,16 @@ phone (browser)                    relay (Node or Durable Object)              i
 | `@maocode/relay/config`    | `RelayOptions` alone, so the runtime declares the built-in without loading the plugin; `RelayPeerApp` (where a composition root hands its federation app to the relay)                    |
 | `@maocode/relay/peer`      | Installation peers (VT8): `PeerUrls` (`relays://…/v1/rendezvous/<id>/<did>`), `makeRelayHttpClient` (scoped: federation's HTTP client over the relay, pooled channels), `serveHttpTunnel` |
 
-| Operation        | Kind     | Channels                                                | Notes                                                                                                                                                                                                                                      |
-| ---------------- | -------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `devices.pair`   | mutation | tool, MCP, `mao pair`, `@admin`                         | Single-use link + terminal QR. `expose` defaults to `["@default"]`; `@admin` only when listed. `ttlSeconds` default 600. `deviceTtlSeconds` (60 s – 365 d) gives the paired device a lifetime; `approve: true` grants it run approvals.    |
-| `devices.list`   | query    | tool, MCP, `mao devices list`, `@admin`                 | Newest first; `includeRevoked` adds revoked ones. Each row carries `expiresAt` and `approve`.                                                                                                                                              |
-| `devices.revoke` | mutation | tool (destructive), MCP, `mao devices revoke`, `@admin` | `confirm: true` required. Open sessions of that device close at once in this process, within `revocationCheckSeconds` elsewhere.                                                                                                           |
-| `devices.self`   | mutation | tool, MCP, `mao devices self`, `@default`               | The calling device (its did is the participant): name, exposure, expiry, approval grant, last use. `revoke: true` revokes itself; its session closes 200 ms later so the answer arrives. A caller that is no device is refused.            |
-| `relay.status`   | query    | tool, MCP, `mao relay status`, `@admin`                 | Relay URL, rendezvous, installation did, connection (`null` outside `mao serve`), sessions, devices, open links.                                                                                                                           |
-| `relay.pair`     | mutation | tool, MCP, `mao relay pair --link …`, palette           | Pairs **this installation** with another one from its `devices.pair { peer: true }` link, proving this installation's own did:key (no new key). Returns `{ installation, url, deviceId }`; `url` is the peer's `relays://` federation URL. |
-| `relay.serve`    | stream   | internal                                                | The outbound connection; the server profile runs it while it serves. Emits `Connecting`, `Connected`, `Disconnected`.                                                                                                                      |
+| Operation         | Kind     | Channels                                                 | Notes                                                                                                                                                                                                                                                                                                             |
+| ----------------- | -------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `devices.pair`    | mutation | tool, MCP, `mao pair`, `@admin`                          | Single-use link + terminal QR. `expose` defaults to `["@default"]`; `@admin` only when listed. `ttlSeconds` default 600. `deviceTtlSeconds` (60 s – 365 d) gives the paired device a lifetime; `approve: true` grants it run approvals; `confirm: true` holds the device until the owner confirms the match code. |
+| `devices.list`    | query    | tool, MCP, `mao devices list`, `@admin`                  | Newest first; `includeRevoked` adds revoked ones. Each row carries `expiresAt`, `approve`, `confirmedAt` and, while it waits for its owner, `sas` (the match code).                                                                                                                                               |
+| `devices.confirm` | mutation | tool, MCP, `mao devices confirm <id> --code …`, `@admin` | The owner's code check: admits a device paired with `confirm: true`, refuses a code that differs, idempotent once confirmed.                                                                                                                                                                                      |
+| `devices.revoke`  | mutation | tool (destructive), MCP, `mao devices revoke`, `@admin`  | `confirm: true` required. Open sessions of that device close at once in this process, within `revocationCheckSeconds` elsewhere.                                                                                                                                                                                  |
+| `devices.self`    | mutation | tool, MCP, `mao devices self`, `@default`                | The calling device (its did is the participant): name, exposure, expiry, approval grant, last use. `revoke: true` revokes itself; its session closes 200 ms later so the answer arrives. A caller that is no device is refused.                                                                                   |
+| `relay.status`    | query    | tool, MCP, `mao relay status`, `@admin`                  | Relay URL, rendezvous, installation did, connection (`null` outside `mao serve`), sessions, devices, open links.                                                                                                                                                                                                  |
+| `relay.pair`      | mutation | tool, MCP, `mao relay pair --link …`, palette            | Pairs **this installation** with another one from its `devices.pair { peer: true }` link, proving this installation's own did:key (no new key). Returns `{ installation, url, deviceId }`; `url` is the peer's `relays://` federation URL.                                                                        |
+| `relay.serve`     | stream   | internal                                                 | The outbound connection; the server profile runs it while it serves. Emits `Connecting`, `Connected`, `Disconnected`, `Paired` (a device waiting for its owner, with the match code).                                                                                                                             |
 
 ## Use
 
@@ -46,6 +47,9 @@ mao pair                                                # prints the QR code and
 mao pair --scope ui --expires 2h                        # drive agents, and lose access after two hours
 mao pair --scope view --expires 7d                       # reads only, for a week
 mao pair --scope ui --expires 2h --approve               # also lets the device approve the runs it starts
+mao pair --confirm                                      # hold the device until you compare the codes both screens show
+mao devices list                                        # a waiting device prints its code
+mao devices confirm dev_… --code XXXX-XXXX              # retype what the phone shows
 mao devices list
 mao devices revoke dev_… --yes
 ```
@@ -61,6 +65,26 @@ approve it unless the owner paired it with `--approve` (a rejection stays allowe
 That keeps the human-in-the-loop gate with the person whose machine runs the call: a `@default` device holds
 `runs.start` and `runs.approve`, so without the guard it would answer its own parked call
 (`plugins/relay/test/approvals.test.ts` proves it did before this rule).
+
+### The match code (`--confirm`)
+
+`mao pair --confirm` pairs a device that reaches **nothing** until a person on the installation compares the code both
+screens show and confirms it. The code is `XXXX-XXXX`, Crockford base32 (no `I`, `L`, `O` or `U`, so nobody misreads
+one aloud): the first 40 bits of `SHA-256("maocode-relay/1 sas" ‖ transcript hash)`, where the transcript holds both
+ephemeral X25519 keys, the rendezvous and the pinned installation did. `sasOf` in `src/channel.ts` derives it on each
+side from its own handshake, so **neither side chooses it**: a relay that terminates two handshakes (a man in the
+middle) makes the two screens read two different codes, and guessing a matching one costs 40 bits in a single online
+try (`test/sas.test.ts` proves both directions, two pairings differing, and the spliced-handshake case).
+
+The device shows the code on the pairing page; `mao serve` announces `Paired` with the same code, and `mao devices list`
+prints it for the waiting row. Until `mao devices confirm <id> --code <code>` matches, the installation answers that
+device's Resume with `Refused` (close code 4412) and refuses its token on every call. A code that differs admits
+nothing: it names the device and points at `mao devices revoke`, because a mismatch is the signal to look for someone
+between the two. The refusal lives in `host.ts` (handshake and per-call `Authenticate`) and in the plugin's `admit`
+guard, all off one predicate (`deviceRefusal` in `src/store.ts`: revoked → expired → unconfirmed). Confirmation is
+opt-in for the same reason `--approve` is: a QR-only pairing keeps its one-scan flow, while a helper session (see
+`plans/help-link.md`) asks for it. The code is kept only while a device waits (it is worthless without that device's
+live handshake) and cleared on confirmation (`test/confirmation.test.ts`).
 
 The phone opens the link; the page (`apps/web/src/web/pair.ts`) pairs in the browser and stores its credentials, then
 the app connects with the unchanged transport client over `relays://`:
@@ -214,12 +238,20 @@ apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
 6. `approvals.test.ts`: a device paired without the approval grant cannot answer the approval its own run parked
    (`OperationDenied`, the side effect never runs); the same device paired with `approve: true` can. Before the rule,
    the first test failed with the run `completed` and the device's did as the approver.
-7. `apps/cli/test/relay.system.test.ts`: `mao pair` QR → a device pairs → `devices list`, `relay status`, `revoke`
-   (recorded in `apps/cli/artifacts/relay-pair.txt`).
-8. `apps/web/test/relay-pair.system.test.ts`: Chromium pairs on the page (WebCrypto), then the app lists threads over
-   `relays://` (screenshots `apps/web/artifacts/relay-*.png`).
-9. `deploy/test/relay.system.test.ts`: the same pairing and call through the `RelayRoom` Durable Object in workerd; the
-   bundle stays free of `node:`.
+7. `sas.test.ts`: both ends of one handshake derive one code (format `XXXX-XXXX`, Crockford), the code is a pure
+   function of the transcript and two pairings differ, and a relay that splices two handshakes gives the two sides two
+   different codes while the spliced halves cannot open each other's records.
+8. `confirmation.test.ts` (Node relay, loopback): the installation announces `Paired` with the device's code, the device
+   is refused (`Unauthenticated`, the hint names `mao devices confirm`) until the owner retypes it, a code that differs
+   admits nothing, the code may be typed without its dash and in any case, and a pairing that did not ask for
+   confirmation still admits its device at once.
+9. `apps/cli/test/relay.system.test.ts`: `mao pair --confirm` QR → a device pairs → `devices list` shows its code →
+   `mao devices confirm <id> --code <code>` → `devices list`, `relay status`, `revoke` (recorded in
+   `apps/cli/artifacts/relay-pair.txt`).
+10. `apps/web/test/relay-pair.system.test.ts`: Chromium pairs on the page (WebCrypto), the page shows the match code, then
+    the app lists threads over `relays://` (screenshots `apps/web/artifacts/relay-*.png`).
+11. `deploy/test/relay.system.test.ts`: the same pairing and call through the `RelayRoom` Durable Object in workerd; the
+    bundle stays free of `node:`.
 
 ## Open
 
@@ -233,3 +265,7 @@ apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
    `--expose`), or, for an approval, `--approve`.
 6. A channel carries one exchange at a time: concurrent requests to one installation open more channels. Multiplexing
    would save them, at the cost of request ids and per-request flow control inside the tunnel.
+7. The match code is shown by `mao serve`'s `Paired` event and by `mao devices list`, not by `mao pair`: the handshake
+   happens in the serving process (`mao pair` only mints the link), so the minting command has no code to show. A
+   `--confirm` pairing whose `mao serve` is in the foreground prints it there; without that terminal, `mao devices list`
+   carries the same code.

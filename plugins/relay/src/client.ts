@@ -81,6 +81,14 @@ export const openChannel = Effect.fn('relay channel open')(function* (options: {
  * Pairs this device from a link: a fresh device key, the pair-mode handshake (the link's one-time secret is mixed into
  * the keys, the installation's did is pinned), then the installation registers the device and returns its token.
  */
+
+/**
+ * The credentials to store, plus the match code to show once: the installation's owner compares theirs before the device
+ * reaches anything (`devices.pair { confirm: true }`); a device paired without it is admitted at once and the code is
+ * informational. The code is not a credential and is never stored with the credentials.
+ */
+export type PairResult = DeviceCredentials & { readonly sas: string }
+
 export const pairDevice = Effect.fn('relay device pair')(function* (options: {
   readonly link: PairingLink
   readonly name: string
@@ -107,7 +115,7 @@ export const pairDevice = Effect.fn('relay device pair')(function* (options: {
   yield* channel.send(ChannelMessages.encode(ClientAuth, auth))
   const answer = yield* Effect.flatMap(channel.next, ChannelMessages.decode(HostAuth))
   if (answer._tag !== 'Paired') return yield* channelError('refused', answer._tag === 'Refused' ? answer.reason : 'unexpected answer')
-  const credentials: DeviceCredentials = {
+  const credentials: PairResult = {
     relay: options.link.relay,
     rendezvous: options.link.rendezvous,
     installation: answer.installation,
@@ -115,6 +123,7 @@ export const pairDevice = Effect.fn('relay device pair')(function* (options: {
     name: options.name,
     seed: Base64Url.encode(device.seed),
     token: answer.token,
+    sas: answer.sas,
   }
   return credentials
 }, Effect.scoped)

@@ -14,7 +14,7 @@ import { PairingLinks } from '../src/link.ts'
 import { serveRelay } from '../src/node.ts'
 import { PairOptions } from '../src/pair-options.ts'
 import { relayPlugin } from '../src/plugin.ts'
-import { isDeviceExpired, makeDeviceStore, migrations } from '../src/store.ts'
+import { deviceRefusal, makeDeviceStore, migrations } from '../src/store.ts'
 
 const database = node({ filename: ':memory:' })
 
@@ -25,8 +25,14 @@ const pairedDevice = (options: { readonly deviceTtlMs: number | null; readonly a
   Effect.gen(function* () {
     yield* migrate({ plugin: 'relay', migrations })
     const store = makeDeviceStore(yield* SqlClient.SqlClient)
-    const pairing = yield* store.createPairing({ expose: ['@default'], ttlMs: 600_000, deviceTtlMs: options.deviceTtlMs, approve: options.approve })
-    const completed = yield* store.completePairing({ pairing: pairing.id, did: options.did ?? deviceDid, name: 'phone' })
+    const pairing = yield* store.createPairing({
+      expose: ['@default'],
+      ttlMs: 600_000,
+      deviceTtlMs: options.deviceTtlMs,
+      approve: options.approve,
+      confirm: false,
+    })
+    const completed = yield* store.completePairing({ pairing: pairing.id, did: options.did ?? deviceDid, name: 'phone', sas: '0000-0000' })
     if (completed === undefined) throw new Error('the pairing did not complete')
     return { store, pairing, device: completed.device }
   })
@@ -37,7 +43,7 @@ describe('a paired device lifetime', () => {
       const paired = yield* pairedDevice({ deviceTtlMs: 3_600_000, approve: false })
       const now = yield* Clock.currentTimeMillis
       assert.strictEqual(paired.device.expiresAt, now + 3_600_000)
-      assert.isFalse(isDeviceExpired(paired.device, now))
+      assert.isUndefined(deviceRefusal(paired.device, now))
       // The pairing link keeps its own, shorter lifetime: only the device gets the new column.
       assert.strictEqual(paired.pairing.expiresAt, now + 600_000)
       assert.strictEqual(paired.pairing.deviceExpiresAt, now + 3_600_000)
@@ -45,12 +51,12 @@ describe('a paired device lifetime', () => {
       yield* TestClock.adjust(Duration.minutes(59))
       const early = yield* paired.store.byDid(deviceDid)
       if (early === undefined) throw new Error('the device disappeared')
-      assert.isFalse(isDeviceExpired(early, yield* Clock.currentTimeMillis))
+      assert.isUndefined(deviceRefusal(early, yield* Clock.currentTimeMillis))
 
       yield* TestClock.adjust(Duration.minutes(1))
       const late = yield* paired.store.byDid(deviceDid)
       if (late === undefined) throw new Error('the device disappeared')
-      assert.isTrue(isDeviceExpired(late, yield* Clock.currentTimeMillis))
+      assert.strictEqual(deviceRefusal(late, yield* Clock.currentTimeMillis), 'expired')
     }).pipe(Effect.provide(database), Effect.provide(relayCryptoLayer)),
   )
 
@@ -64,7 +70,7 @@ describe('a paired device lifetime', () => {
       if (listed === undefined) throw new Error('the device is not listed')
       assert.isNull(listed.expiresAt, 'a device without a lifetime never expires')
       assert.isTrue(listed.approve)
-      assert.isFalse(isDeviceExpired(listed, yield* Clock.currentTimeMillis))
+      assert.isUndefined(deviceRefusal(listed, yield* Clock.currentTimeMillis))
     }).pipe(Effect.provide(database), Effect.provide(relayCryptoLayer)),
   )
 
@@ -72,8 +78,8 @@ describe('a paired device lifetime', () => {
     Effect.gen(function* () {
       const kernel = yield* makeKernel([relayPlugin({ url: 'wss://relay.test', appUrl: 'https://app.maocode.test/' })])
       const store = makeDeviceStore(yield* SqlClient.SqlClient)
-      const pairing = yield* store.createPairing({ expose: ['@default'], ttlMs: 600_000, deviceTtlMs: 60_000, approve: false })
-      yield* store.completePairing({ pairing: pairing.id, did: deviceDid, name: 'phone' })
+      const pairing = yield* store.createPairing({ expose: ['@default'], ttlMs: 600_000, deviceTtlMs: 60_000, approve: false, confirm: false })
+      yield* store.completePairing({ pairing: pairing.id, did: deviceDid, name: 'phone', sas: '0000-0000' })
       const asDevice = withInvocation({ participant: { id: deviceDid, kind: 'human' }, scope: {}, correlationId: 'expiry-test' })
 
       // The device reaches its own row while its lifetime runs.

@@ -37,6 +37,8 @@ const Model = Schema.Struct({
   name: Schema.String,
   phase: Phase,
   deviceId: Schema.String,
+  /** The match code both screens show (`XXXX-XXXX`); empty until the handshake answers. */
+  sas: Schema.String,
   error: Schema.String,
 })
 type Model = typeof Model.Type
@@ -44,7 +46,7 @@ type Model = typeof Model.Type
 const Message = defineMessageUnion({
   Named: { value: Schema.String },
   Submitted: {},
-  Paired: { deviceId: Schema.String },
+  Paired: { deviceId: Schema.String, sas: Schema.String },
   Failed: { message: Schema.String },
   Opened: {},
   Left: {},
@@ -60,7 +62,7 @@ const PairThisDevice = Command.define('PairThisDevice', {
   execute: (args: { readonly link: PairingLink; readonly name: string }) =>
     pairDevice({ link: args.link, name: args.name }).pipe(
       Effect.tap(credentials => Effect.sync(() => globalThis.localStorage.setItem(credentialsKey, encodeCredentials(credentials)))),
-      Effect.map(credentials => Message.Paired({ deviceId: credentials.deviceId })),
+      Effect.map(credentials => Message.Paired({ deviceId: credentials.deviceId, sas: credentials.sas })),
       Effect.provide(Layer.mergeAll(Socket.layerWebSocketConstructorGlobal, relayCryptoLayer)),
       Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
     ),
@@ -90,7 +92,7 @@ const update = (model: Model, message: Message): Update.Return<Model, Message> =
       model.phase === 'pairing' || model.phase === 'paired' || model.name.trim() === ''
         ? { model }
         : { model: { ...model, phase: 'pairing' as const, error: '' }, commands: [PairThisDevice({ link: linkOf(model), name: model.name.trim() })] },
-    Paired: ({ deviceId }) => ({ model: { ...model, phase: 'paired' as const, deviceId } }),
+    Paired: ({ deviceId, sas }) => ({ model: { ...model, phase: 'paired' as const, deviceId, sas } }),
     Failed: ({ message: error }) => ({ model: { ...model, phase: 'failed' as const, error } }),
     Opened: () => ({ model, commands: [OpenApp()] }),
     Left: () => ({ model }),
@@ -144,6 +146,7 @@ const styles = {
     _focus: { borderColor: 'border-strong' },
   }),
   status: css.class({ margin: 0, fontSize: 'md', color: 'success-ink' }),
+  code: css.class({ fontFamily: 'mono', fontSize: 'xl', fontWeight: 'semibold', letterSpacing: 'open', color: 'fg' }),
 }
 
 const PrimaryStyle = ButtonStyles.primary
@@ -171,6 +174,11 @@ const view = (model: Model, h: HtmlBuilder<Message>) => ({
             [h.Class(styles.form)],
             [
               h.p([h.Id('pair-status'), h.Class(styles.status), h.Role('status')], [`Paired as ${model.name}.`]),
+              h.p([h.Id('pair-sas'), h.Class(styles.code)], [model.sas]),
+              h.p(
+                [h.Id('pair-sas-note'), h.Class(settingsNote)],
+                ['Compare this code with the installation before it lets this device in; it confirms with `mao devices confirm`.'],
+              ),
               Button.view({ label: 'Open maocode', style: PrimaryStyle, onClick: Message.Opened(), attributes: { button: [h.Id('pair-open')] } }, h),
             ],
           )
@@ -208,7 +216,7 @@ const view = (model: Model, h: HtmlBuilder<Message>) => ({
 const pairApplication = (link: PairingLink) => ({
   Model,
   init: (): Update.Return<Model, Message> => ({
-    model: { ...link, name: 'Phone', phase: 'ready', deviceId: '', error: '' },
+    model: { ...link, name: 'Phone', phase: 'ready', deviceId: '', sas: '', error: '' },
   }),
   update,
   view,

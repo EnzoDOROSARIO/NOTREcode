@@ -1,4 +1,4 @@
-import { type Device, devicesList, devicesPair, devicesRevoke, devicesSelf, relayStatus } from '@maocode/relay/contracts'
+import { type Device, devicesConfirm, devicesList, devicesPair, devicesRevoke, devicesSelf, relayStatus } from '@maocode/relay/contracts'
 import { PairOptions } from '@maocode/relay/pair-options'
 import type { RuntimeShape } from '@maocode/runtime'
 import { Effect, Option } from 'effect'
@@ -20,7 +20,18 @@ const requireRelay = (runtime: RuntimeShape) =>
 const since = (at: number | null) => (at === null ? 'never' : new Date(at).toISOString().replace(/\.\d+Z$/, 'Z'))
 
 const deviceLine = (device: Device) =>
-  `${device.id}\t${device.name}\t${device.expose.join(',')}\tseen ${since(device.lastSeenAt)}\t${device.expiresAt === null ? 'no expiry' : `expires ${since(device.expiresAt)}`}\t${device.approve ? 'may approve runs' : 'no approvals'}${device.revokedAt === null ? '' : `\trevoked ${since(device.revokedAt)}`}`
+  `${device.id}\t${device.name}\t${device.expose.join(',')}\tseen ${since(device.lastSeenAt)}\t${device.expiresAt === null ? 'no expiry' : `expires ${since(device.expiresAt)}`}\t${device.approve ? 'may approve runs' : 'no approvals'}\t${device.confirmedAt === null ? `awaiting confirmation: mao devices confirm ${device.id} --code ${device.sas ?? 'XXXX-XXXX'}` : 'confirmed'}${device.revokedAt === null ? '' : `\trevoked ${since(device.revokedAt)}`}`
+
+/** `mao devices confirm`: the owner compares the code both screens showed and admits the device. */
+const confirmDevice = (options: { readonly id: string; readonly code: string }) =>
+  withCoreRuntime(({ kernel, runtime }) =>
+    Effect.gen(function* () {
+      yield* requireRelay(runtime)
+      const out = yield* Output
+      const device = yield* kernel.invoke(devicesConfirm, { id: options.id, code: options.code }).pipe(Effect.mapError(cliErrors.renderError))
+      yield* render(device, out.line(deviceLine(device)))
+    }),
+  )
 
 /** `mao pair`: a one-time pairing link as a terminal QR code; the phone scans it and pairs through the relay. */
 const pair = (options: {
@@ -33,6 +44,8 @@ const pair = (options: {
   readonly expires?: string | undefined
   /** Owner-granted approval capability. */
   readonly approve: boolean
+  /** Hold the device until the owner confirms the match code both screens show. */
+  readonly confirm: boolean
 }) =>
   withCoreRuntime(({ kernel, runtime }) =>
     Effect.gen(function* () {
@@ -50,8 +63,9 @@ const pair = (options: {
       const expose = options.scope === undefined ? (options.expose ?? ['@default']) : PairOptions.exposeOf(options.scope)
       const deviceLifetime = deviceTtl === undefined || deviceTtl === 'invalid' ? {} : { deviceTtlSeconds: deviceTtl }
       const approval = options.approve ? { approve: true } : {}
+      const confirmation = options.confirm ? { confirm: true } : {}
       const pairing = yield* kernel
-        .invoke(devicesPair, { expose, ttlSeconds: options.ttlSeconds, ...deviceLifetime, ...approval })
+        .invoke(devicesPair, { expose, ttlSeconds: options.ttlSeconds, ...deviceLifetime, ...approval, ...confirmation })
         .pipe(Effect.mapError(cliErrors.renderError))
       yield* render(
         pairing,
@@ -59,7 +73,7 @@ const pair = (options: {
           yield* out.line(pairing.qr)
           yield* out.line(pairing.link)
           yield* out.status(
-            `Scan with the phone, or open the link on it. Single use, expires ${since(pairing.expiresAt)}; grants ${pairing.expose.join(', ')}. The device ${pairing.deviceExpiresAt === null ? 'never expires (mao devices revoke ends it)' : `expires ${since(pairing.deviceExpiresAt)}`}${pairing.approve ? ' and may approve runs' : '; approvals stay with you (pair with --approve to grant them)'}. Keep \`mao serve\` running so the phone can reach this installation.`,
+            `Scan with the phone, or open the link on it. Single use, expires ${since(pairing.expiresAt)}; grants ${pairing.expose.join(', ')}. The device ${pairing.deviceExpiresAt === null ? 'never expires (mao devices revoke ends it)' : `expires ${since(pairing.deviceExpiresAt)}`}. ${pairing.approve ? 'It may approve runs.' : 'Approvals stay with you (pair with --approve to grant them).'}${pairing.confirm ? ' It waits for you to compare the 8-character code both screens show and run `mao devices confirm`.' : ''} Keep \`mao serve\` running so the phone can reach this installation.`,
           )
         }),
       )
@@ -138,4 +152,4 @@ const status = () =>
   )
 
 /** The relay commands, grouped so the module has one export. */
-export const relay = { pair, list, revoke, self, status }
+export const relay = { pair, list, confirmDevice, revoke, self, status }

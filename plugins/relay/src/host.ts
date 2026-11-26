@@ -6,12 +6,12 @@ import { Cause, Clock, Data, Duration, Effect, Option, type PubSub, Queue, Ref, 
 import { Digest, Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
-import { acceptClient, Bytes, channelError, ClientAuth, ChannelMessages, HostAuth, type SecureSession } from './channel.ts'
+import { acceptClient, Bytes, channelError, ClientAuth, ChannelMessages, HostAuth, type SecureSession, sasOf } from './channel.ts'
 import type { Device, RelayEvent } from './contracts.ts'
 import { type PeerApp, serveHttpTunnel } from './peer.ts'
 import { decodeRelayFrame, encodeHostFrame, type HostToRelay, Rendezvous, rendezvousOf } from './hub.ts'
 import type { DeviceStore } from './store.ts'
-import { isDeviceExpired } from './store.ts'
+import { deviceRefusal } from './store.ts'
 
 /** Close codes the installation sends a device through the relay. */
 export const HostCloseCodes = {
@@ -23,6 +23,8 @@ export const HostCloseCodes = {
   revoked: 4410,
   /** The device reached its pairing lifetime while connected. */
   expired: 4411,
+  /** The device paired for confirmation and its owner has not compared the match code yet. */
+  unconfirmed: 4412,
 } as const
 
 /** Frames a device may have queued at the installation before it is dropped. */
@@ -54,6 +56,8 @@ export interface RelayHostOptions {
   /** How often an open session re-reads its device row, to see a revocation made by another process. Default 30 s. */
   readonly revocationCheck?: Duration.Input | undefined
   readonly helloTimeout?: Duration.Input | undefined
+  /** Sees the devices that pair while this host runs: `mao serve` prints their match code for the owner to confirm. */
+  readonly paired?: ((device: Device) => Effect.Effect<void>) | undefined
   /** The peer-facing app (federation's) a paired installation reaches over an `http` channel; none refuses such channels. */
   readonly peerApp?: Option.Option<PeerApp> | undefined
 }
@@ -202,6 +206,8 @@ const serveDevice = (
     })
     yield* sendRaw(accepted.reply)
     const session = accepted.session
+    // Derived from this handshake only: the code the device shows and the one the owner confirms are the same bits.
+    const sas = yield* sasOf(session.transcriptHash)
     const auth = yield* Effect.flatMap(Effect.flatMap(next, session.open), ChannelMessages.decode(ClientAuth))
     const proven = yield* identities.verify({ did: auth.device, payload: ChannelMessages.devicePayload(session.transcriptHash), signature: auth.sig })
     if (!proven) return yield* refused('the device signature does not match this session')
@@ -210,23 +216,34 @@ const serveDevice = (
     if (auth._tag === 'Pair') {
       if (accepted.mode !== 'pair' || accepted.pairing === undefined) return yield* refused('a Pair request needs a pair-mode handshake')
       const paired = yield* options.store
-        .completePairing({ pairing: accepted.pairing, did: auth.device, name: auth.name })
+        .completePairing({ pairing: accepted.pairing, did: auth.device, name: auth.name, sas })
         .pipe(Effect.mapError(error => refused(error.message)))
       if (paired === undefined) return yield* refused('this pairing link expired or was already used; run mao pair again')
-      yield* answer({ _tag: 'Paired', deviceId: paired.device.id, token: paired.token, installation: options.identity.did })
+      yield* answer({ _tag: 'Paired', deviceId: paired.device.id, token: paired.token, installation: options.identity.did, sas })
+      // Before the device is cut off: a device that waits for confirmation is reported so the owner has its code to compare.
+      if (options.paired !== undefined) yield* options.paired(paired.device)
       return yield* new DeviceClosed({ code: HostCloseCodes.paired, reason: 'paired; reconnect with the device credentials' })
     }
 
     if (accepted.mode !== 'resume') return yield* refused('a Resume request needs a resume-mode handshake')
     const device = yield* options.store.byDid(auth.device).pipe(Effect.mapError(error => refused(error.message)))
     if (device === undefined) return yield* refused('this device is not paired with the installation; pair it again with mao pair')
-    if (device.revokedAt !== null) {
+    const refusal = deviceRefusal(device, yield* Clock.currentTimeMillis)
+    if (refusal === 'revoked') {
       yield* answer({ _tag: 'Refused', reason: 'this device was revoked; pair it again with mao pair' })
       return yield* new DeviceClosed({ code: HostCloseCodes.revoked, reason: 'device revoked' })
     }
-    if (isDeviceExpired(device, yield* Clock.currentTimeMillis)) {
+    if (refusal === 'expired') {
       yield* answer({ _tag: 'Refused', reason: `this device's access expired ${expiryOf(device)}; pair it again with mao pair` })
       return yield* new DeviceClosed({ code: HostCloseCodes.expired, reason: 'device expired' })
+    }
+    if (refusal === 'unconfirmed') {
+      yield* answer({
+        _tag: 'Refused',
+        reason:
+          'this device is waiting for its owner to compare the 8-character match code; on the installation run mao devices list, then mao devices confirm <id> --code XXXX-XXXX',
+      })
+      return yield* new DeviceClosed({ code: HostCloseCodes.unconfirmed, reason: 'waiting for confirmation' })
     }
     // Ends the session when the device is revoked here (at once) or by another process, or when its lifetime runs out.
     const revokedHere = Stream.fromPubSub(options.revoked).pipe(
@@ -236,9 +253,12 @@ const serveDevice = (
     )
     const endedElsewhere = options.store.byId(device.id).pipe(
       Effect.flatMap(current =>
-        Effect.map(Clock.currentTimeMillis, now =>
-          current === undefined || current.revokedAt !== null ? ('revoked' as const) : isDeviceExpired(current, now) ? ('expired' as const) : undefined,
-        ),
+        Effect.map(Clock.currentTimeMillis, now => {
+          if (current === undefined) return 'revoked' as const
+          const seen = deviceRefusal(current, now)
+          // Only revocation and expiry end a live session: a device waiting for confirmation never opened one.
+          return seen === 'unconfirmed' ? undefined : seen
+        }),
       ),
       Effect.orElseSucceed(() => undefined),
       Effect.repeat({ until: reason => reason !== undefined, schedule: Schedule.spaced(options.revocationCheck ?? Duration.seconds(30)) }),
@@ -294,10 +314,19 @@ const serveDevice = (
           )
           if (found === undefined || found.id !== device.id)
             return yield* Effect.fail(new Unauthenticated({ reason: 'this token does not belong to the paired device; pair again with mao pair' }))
-          if (found.revokedAt !== null) return yield* Effect.fail(new Unauthenticated({ reason: 'this device was revoked; pair it again with mao pair' }))
+          // Read once per call: every refusal below is about this instant, never a moment before it.
+          const refusal = deviceRefusal(found, yield* Clock.currentTimeMillis)
+          if (refusal === 'revoked') return yield* Effect.fail(new Unauthenticated({ reason: 'this device was revoked; pair it again with mao pair' }))
           // Every call of a device whose lifetime ran out is refused, not only its next handshake.
-          if (isDeviceExpired(found, yield* Clock.currentTimeMillis))
+          if (refusal === 'expired')
             return yield* Effect.fail(new Unauthenticated({ reason: `this device's access expired ${expiryOf(found)}; pair it again with mao pair` }))
+          // The same for a device the owner has not let in yet: no call runs before the code check.
+          if (refusal === 'unconfirmed')
+            return yield* Effect.fail(
+              new Unauthenticated({
+                reason: 'this device is waiting for its owner to confirm the match code; the owner runs mao devices confirm <id> --code XXXX-XXXX',
+              }),
+            )
           return { participant: { id: found.did, kind: 'human' as const }, scope: {} }
         }),
     })

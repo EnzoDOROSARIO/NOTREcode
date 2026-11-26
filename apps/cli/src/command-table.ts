@@ -84,7 +84,7 @@ export const commandGroups: Readonly<Record<string, string>> = {
   tests: 'Run test files through the fleet: planned here or sharded across workers.',
   federation: 'Share individual threads with another installation (federation.enabled in config.json).',
   discovery: 'Public discovery over federation: opt-in signed entries for agents, skills, packs and compute offers; search peers.',
-  devices: 'Phones and other devices paired through the relay: list them, revoke one.',
+  devices: 'Phones and other devices paired through the relay: list them, confirm one by its match code, revoke one.',
   relay: 'The end-to-end encrypted relay this installation is reachable through.',
   artifacts: 'Stored files and images: attachments, tool screenshots; put, get, list, remove and prune them.',
   watchtower: 'Watch related harnesses (t3code, OpenCode, DSH, pi, Claude Code, Codex, dshfiles) and keep the comparison current.',
@@ -737,15 +737,23 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'pair',
-    summary: 'Print a single-use pairing link and its QR code; --scope picks the device grant, --expires its lifetime, --approve its run approvals.',
+    summary:
+      'Print a single-use pairing link and its QR code; --scope picks the device grant, --expires its lifetime, --approve its run approvals, --confirm holds it until you compare the code both screens show.',
     target: ops('devices.pair'),
-    json: 'Pairing {id, link, qr, expiresAt, relay, rendezvous, installation, expose, deviceExpiresAt, approve}',
+    json: 'Pairing {id, link, qr, expiresAt, relay, rendezvous, installation, expose, deviceExpiresAt, approve, confirm}',
   },
   {
     path: 'devices list',
-    summary: 'Devices paired through the relay, newest first, with their exposure, expiry, approval grant and last use; --all adds revoked ones.',
+    summary:
+      'Devices paired through the relay, newest first, with their exposure, expiry, approval grant, match code while they wait for you and last use; --all adds revoked ones.',
     target: ops('devices.list'),
-    json: '{devices: Device[] {id, did, name, expose, expiresAt, approve, createdAt, lastSeenAt, revokedAt}}',
+    json: '{devices: Device[] {id, did, name, expose, expiresAt, approve, confirmedAt, sas, createdAt, lastSeenAt, revokedAt}}',
+  },
+  {
+    path: 'devices confirm',
+    summary: 'Confirm the 8-character match code both screens showed, so a device paired with `--confirm` starts reaching this installation.',
+    target: ops('devices.confirm'),
+    json: 'Device',
   },
   {
     path: 'devices revoke',

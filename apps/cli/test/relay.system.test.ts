@@ -35,9 +35,10 @@ describe('mao pair, mao devices, mao relay', () => {
         assert.isTrue((yield* mao(['config', 'set', 'relay.url', relay.wsUrl])).success)
         assert.isTrue((yield* mao(['config', 'set', 'relay.appUrl', 'https://app.maocode.test/'])).success)
 
-        const paired = yield* mao(['pair'])
+        const paired = yield* mao(['pair', '--confirm'])
         assert.isTrue(paired.success, paired.output)
         assert.include(paired.stdout, '█')
+        assert.include(paired.output, 'compare the 8-character code both screens show')
         const linkLine = paired.stdout.split('\n').find(line => line.startsWith('https://app.maocode.test/#relay='))
         const link = PairingLinks.parse(linkLine ?? '')
         assert.isTrue(Option.isSome(link), paired.stdout)
@@ -51,12 +52,19 @@ describe('mao pair, mao devices, mao relay', () => {
           Effect.forkScoped,
         )
         yield* Deferred.await(connected)
-        yield* pairDevice({ link: Option.getOrThrow(link), name: 'pixel' }).pipe(
+        const credentials = yield* pairDevice({ link: Option.getOrThrow(link), name: 'pixel' }).pipe(
           Effect.provide(Layer.mergeAll(Socket.layerWebSocketConstructorGlobal, relayCryptoLayer)),
         )
 
+        // The device paired with --confirm shows a code and reaches nothing until the owner retypes it here.
+        const waiting = yield* mao(['devices', 'list'])
+        assert.include(waiting.stdout, `awaiting confirmation: mao devices confirm `)
+        assert.include(waiting.stdout, credentials.sas)
+        assert.isTrue((yield* mao(['devices', 'confirm', credentials.deviceId, '--code', credentials.sas])).success)
+
         const listed = yield* mao(['devices', 'list'])
         assert.include(listed.stdout, '\tpixel\t@default\t')
+        assert.include(listed.stdout, '\tconfirmed')
         const id = listed.stdout.split('\t')[0] ?? ''
         const status = yield* mao(['relay', 'status'])
         assert.include(status.stdout, 'devices      1 paired')
@@ -66,7 +74,7 @@ describe('mao pair, mao devices, mao relay', () => {
         yield* recordOutput({
           name: 'relay-pair',
           command:
-            'mao pair … (one session: enable the relay, pair a phone by QR, list, status, revoke; the QR block, which encodes the link, is left out of this recording)',
+            'mao pair … (one session: enable the relay, pair a phone by QR for confirmation, compare its code, list, status, revoke; the QR block, which encodes the link, is left out of this recording)',
           text: transcript
             .join('\n')
             .split('\n')
@@ -77,6 +85,9 @@ describe('mao pair, mao devices, mao relay', () => {
             // The link's single-use pairing secret never lands in a committed artifact (the QR printed above encodes the
             // same link; the recording is a sample from a throwaway loopback relay, whose pairing was consumed already).
             [Option.getOrThrow(link).secret, '<redacted>'],
+            // The match code belongs to one throwaway handshake: the recording shows where it goes, not a live code.
+            [credentials.sas, '<code>'],
+            [credentials.deviceId, 'dev_<id>'],
             [relay.wsUrl.replace(/^ws:/, 'relay:'), 'relays://relay.example.com'],
             [relay.wsUrl, 'wss://relay.example.com'],
             [encodeURIComponent(relay.wsUrl), encodeURIComponent('wss://relay.example.com')],

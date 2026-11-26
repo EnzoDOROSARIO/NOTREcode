@@ -10,6 +10,7 @@ import { pairDevice } from './client.ts'
 import { RelayPeerApp, type RelayOptions } from './config.ts'
 import {
   type Device,
+  devicesConfirm,
   devicesList,
   devicesPair,
   devicesRevoke,
@@ -26,7 +27,7 @@ import { installationAddress, runRelayHost } from './host.ts'
 import { PairingLinks } from './link.ts'
 import { type PeerApp, PeerUrls } from './peer.ts'
 import { terminalQr } from './qr.ts'
-import { makeDeviceStore, isDeviceExpired, migrations } from './store.ts'
+import { deviceRefusal, makeDeviceStore, migrations } from './store.ts'
 
 export interface RelayPluginOptions extends RelayOptions {
   /** Expands exposure entries (`@default`, `@admin`) into operation ids; the runtime passes its `exposureOf`. */
@@ -36,12 +37,26 @@ export interface RelayPluginOptions extends RelayOptions {
 /** How long a self-revoking device keeps its session so the answer is delivered; reconnects are refused from the start. */
 const selfRevokeGrace = Duration.millis(200)
 
+/**
+ * A typed match code: case, spaces and the dash do not matter, nor I/L for 1 or O for 0, because Crockford base32 never
+ * spells those. What matters is the eight characters both screens showed.
+ */
+const codeKey = (code: string) =>
+  code
+    .replace(/[^0-9A-Za-z]/g, '')
+    .toUpperCase()
+    .replace(/[IL]/g, '1')
+    .replace(/O/g, '0')
+
+const codesMatch = (shown: string, typed: string) => codeKey(shown) === codeKey(typed)
+
 const exposures = exposeTools({
   name: 'relay',
   entries: [
     { _tag: 'Tool', operation: devicesList.id },
     { _tag: 'Tool', operation: relayStatus.id },
     { _tag: 'Tool', operation: devicesPair.id },
+    { _tag: 'Tool', operation: devicesConfirm.id },
     { _tag: 'Tool', operation: devicesSelf.id },
     { _tag: 'Tool', operation: relayPair.id },
     { _tag: 'Tool', operation: devicesRevoke.id, destructive: true },
@@ -103,9 +118,14 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               if (lookup._tag === 'Failure') return Verdict.deny(`${lookup.failure.message}; ask the owner to check mao devices list`)
               const device = lookup.success
               if (device === undefined) return Verdict.allow
-              if (device.revokedAt !== null) return Verdict.deny('this device was revoked; pair it again with mao pair')
-              if (isDeviceExpired(device, yield* Clock.currentTimeMillis))
+              const refusal = deviceRefusal(device, yield* Clock.currentTimeMillis)
+              if (refusal === 'revoked') return Verdict.deny('this device was revoked; pair it again with mao pair')
+              if (refusal === 'expired')
                 return Verdict.deny("this device's access expired; the owner pairs it again with mao pair (--expires sets the lifetime)")
+              if (refusal === 'unconfirmed')
+                return Verdict.deny(
+                  `this device is waiting for its owner to confirm match code ${device.sas ?? '(not shown)'}: on the installation run \`mao devices confirm ${device.id} --code ${device.sas ?? 'XXXX-XXXX'}\``,
+                )
               if (operation.id !== 'runs.approve' || device.approve) return Verdict.allow
               return Verdict.deny(
                 'this device may not approve runs: only the owner grants that, with mao pair --approve; until then a person on the installation approves it (mao runs approve <run>)',
@@ -137,6 +157,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
         readonly ttlSeconds?: number | undefined
         readonly deviceTtlSeconds?: number | undefined
         readonly approve?: boolean | undefined
+        readonly confirm?: boolean | undefined
         readonly peer?: boolean | undefined
       }) =>
         Effect.gen(function* () {
@@ -150,8 +171,11 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
           // key, so neither a lifetime nor an approval grant applies.
           const deviceTtl = peer ? undefined : input.deviceTtlSeconds
           const approve = peer ? false : input.approve === true
+          // Peer pairings hand federation channels to another installation; holding one on a code only the terminal shows
+          // would strand it. A device that will act for a person is the case confirmation is for.
+          const confirm = peer ? false : input.confirm === true
           const pending = yield* store
-            .createPairing({ expose, ttlMs: ttlSeconds * 1_000, deviceTtlMs: deviceTtl === undefined ? null : deviceTtl * 1_000, approve })
+            .createPairing({ expose, ttlMs: ttlSeconds * 1_000, deviceTtlMs: deviceTtl === undefined ? null : deviceTtl * 1_000, approve, confirm })
             .pipe(withCrypto)
           const link = PairingLinks.format(appUrl, {
             relay: options.url,
@@ -171,6 +195,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             expose,
             deviceExpiresAt: pending.deviceExpiresAt,
             approve: pending.approve,
+            confirm: pending.confirm,
           }
         })
 
@@ -213,7 +238,18 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             const emit = (event: RelayEvent) =>
               Effect.andThen(
                 Ref.set(connection, event._tag === 'Connected' ? 'connected' : event._tag === 'Connecting' ? 'connecting' : 'reconnecting'),
-                Queue.offer(events, event),
+                Effect.andThen(
+                  Queue.offer(events, event),
+                  // A device that waits for its owner is announced where the owner is: this installation's own terminal
+                  // (`mao serve`), with the code to compare against the phone. Nothing is stored for it but a digit string.
+                  event._tag === 'Paired'
+                    ? Effect.logInfo('relay device paired: compare this match code with the phone, then confirm the device', {
+                        device: event.deviceId,
+                        name: event.name,
+                        code: event.sas,
+                      })
+                    : Effect.void,
+                ),
               )
             yield* runRelayHost(
               {
@@ -226,6 +262,10 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 rekeyEvery: options.rekeyEvery,
                 revocationCheck: Duration.seconds(options.revocationCheckSeconds ?? 30),
                 peerApp: yield* peerApp,
+                paired: device =>
+                  device.confirmedAt === null && device.sas !== null
+                    ? emit({ _tag: 'Paired', deviceId: device.id, name: device.name, sas: device.sas })
+                    : Effect.void,
               },
               emit,
             ).pipe(
@@ -244,6 +284,40 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
           name: 'sqlite',
           strength: 'default',
           run: input => Effect.map(store.list(input.includeRevoked ?? false), devices => ({ devices })),
+        }),
+        contribute(devicesConfirm).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const device = yield* store.byId(input.id)
+              if (device === undefined)
+                return yield* new RelayFailure({
+                  message: `no device ${input.id}`,
+                  hint: 'List the devices waiting for their code with mao devices list, then pass one of their ids.',
+                })
+              if (device.revokedAt !== null)
+                return yield* new RelayFailure({
+                  message: `device ${input.id} was revoked`,
+                  hint: 'Pair it again with mao pair --confirm and compare the new code.',
+                })
+              // The code is derived from that device's handshake and never sent to it twice, so comparing it here proves the
+              // two screens saw one handshake: a code that differs means someone sat between them.
+              if (device.sas !== null && codesMatch(device.sas, input.code)) {
+                yield* store.confirm(device.id)
+                return (yield* store.byId(device.id)) ?? device
+              }
+              return yield* new RelayFailure({
+                message:
+                  device.confirmedAt === null
+                    ? `the code does not match for ${device.name} (${device.id})`
+                    : `${device.name} (${device.id}) is already confirmed`,
+                hint:
+                  device.confirmedAt === null
+                    ? 'Compare the code on the phone with the one `mao devices list` printed; if they differ, someone may be between the two: revoke this device (mao devices revoke) and pair again with a fresh link.'
+                    : 'Nothing to do: that device reaches this installation already. List the devices with mao devices list.',
+              })
+            }),
         }),
         contribute(devicesRevoke).impl({
           name: 'sqlite',
@@ -270,7 +344,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               // A device's calls run as its did (the relay host authenticates its token to it).
               const caller = (yield* CurrentInvocation).participant.id
               const device = yield* store.byDid(caller)
-              if (device === undefined || device.revokedAt !== null || isDeviceExpired(device, yield* Clock.currentTimeMillis))
+              if (device === undefined || device.revokedAt !== null || deviceRefusal(device, yield* Clock.currentTimeMillis) === 'expired')
                 return yield* new RelayFailure({
                   message: `${caller} is not a paired device`,
                   hint: 'Call devices.self from a phone paired with mao pair; on this installation use mao devices list.',

@@ -34,6 +34,25 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Appended: an existing installation keeps its devices; every device that paired before this migration was admitted
+    // on the handshake alone, so it counts as confirmed rather than blocked on a code nobody can retype.
+    id: '003-device-confirmation',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(
+        [
+          'ALTER TABLE relay_devices ADD COLUMN confirmed_at INTEGER',
+          // The match code lives here only while a device waits for its owner, who reads it from `mao devices list` in
+          // another process; it is worthless without that device's live handshake and cleared the moment it is confirmed.
+          'ALTER TABLE relay_devices ADD COLUMN sas TEXT',
+          'ALTER TABLE relay_pairings ADD COLUMN confirm INTEGER NOT NULL DEFAULT 0',
+          'UPDATE relay_devices SET confirmed_at = created_at WHERE confirmed_at IS NULL',
+        ],
+        statement => sql.unsafe(statement),
+        { discard: true, concurrency: 1 },
+      ),
+    ),
+  },
 ]
 
 /** A pairing whose secret failed this many handshakes is burned: a relay guessing secrets gets nowhere. */
@@ -46,6 +65,8 @@ const DeviceRow = Schema.Struct({
   expose: Schema.fromJsonString(Schema.Array(Schema.String)),
   expires_at: Schema.NullOr(Schema.Number),
   approve: Schema.Number,
+  confirmed_at: Schema.NullOr(Schema.Number),
+  sas: Schema.NullOr(Schema.String),
   created_at: Schema.Number,
   last_seen_at: Schema.NullOr(Schema.Number),
   revoked_at: Schema.NullOr(Schema.Number),
@@ -57,6 +78,7 @@ const PairingRow = Schema.Struct({
   expires_at: Schema.Number,
   device_ttl_ms: Schema.NullOr(Schema.Number),
   approve: Schema.Number,
+  confirm: Schema.Number,
 })
 const decodePairings = Schema.decodeUnknownEffect(Schema.Array(PairingRow))
 const CountRow = Schema.Array(Schema.Struct({ count: Schema.Number }))
@@ -69,13 +91,22 @@ const deviceOf = (row: typeof DeviceRow.Type): Device => ({
   expose: row.expose,
   expiresAt: row.expires_at,
   approve: row.approve === 1,
+  confirmedAt: row.confirmed_at,
+  sas: row.sas,
   createdAt: row.created_at,
   lastSeenAt: row.last_seen_at,
   revokedAt: row.revoked_at,
 })
 
-/** Whether the installation must refuse this device at `now`: its pairing lifetime ran out (revocation has its own column). */
-export const isDeviceExpired = (device: Device, now: number) => device.expiresAt !== null && device.expiresAt <= now
+/** Why the installation must refuse this device at `now`, in the order the refusal text names: revoked, out of lifetime, unconfirmed. */
+export type DeviceRefusal = 'revoked' | 'expired' | 'unconfirmed'
+
+/** The one place the order of those refusals lives; `undefined` means the device may reach the installation. */
+export const deviceRefusal = (device: Device, now: number): DeviceRefusal | undefined => {
+  if (device.revokedAt !== null) return 'revoked'
+  if (device.expiresAt !== null && device.expiresAt <= now) return 'expired'
+  return device.confirmedAt === null ? 'unconfirmed' : undefined
+}
 
 const storageFailure = (cause: { readonly message: string }) =>
   new RelayFailure({ message: `relay storage failed: ${cause.message}`, hint: 'Check that the installation database is writable, then retry.' })
@@ -99,6 +130,8 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     readonly deviceTtlMs?: number | null
     /** Owner-granted: whether the paired device may approve and reject runs. */
     readonly approve: boolean
+    /** Whether the owner must confirm the match code both screens show before the device reaches anything. */
+    readonly confirm: boolean
   }) {
     const random = yield* SecureRandom.SecureRandom
     const id = yield* randomId('p_', 12)
@@ -108,16 +141,23 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     const deviceTtlMs = options.deviceTtlMs ?? null
     yield* run(sql`DELETE FROM relay_pairings WHERE expires_at < ${now}`)
     yield* run(
-      sql`INSERT INTO relay_pairings (id, secret, expose, expires_at, device_ttl_ms, approve) VALUES (${id}, ${secret}, ${JSON.stringify(options.expose)}, ${expiresAt}, ${deviceTtlMs}, ${options.approve ? 1 : 0})`,
+      sql`INSERT INTO relay_pairings (id, secret, expose, expires_at, device_ttl_ms, approve, confirm) VALUES (${id}, ${secret}, ${JSON.stringify(options.expose)}, ${expiresAt}, ${deviceTtlMs}, ${options.approve ? 1 : 0}, ${options.confirm ? 1 : 0})`,
     )
-    return { id, secret: Base64Url.encode(secret), expiresAt, deviceExpiresAt: deviceTtlMs === null ? null : now + deviceTtlMs, approve: options.approve }
+    return {
+      id,
+      secret: Base64Url.encode(secret),
+      expiresAt,
+      deviceExpiresAt: deviceTtlMs === null ? null : now + deviceTtlMs,
+      approve: options.approve,
+      confirm: options.confirm,
+    }
   })
 
   /** The secret of a live pairing; counts the attempt, so a pairing burns after `maxPairingAttempts` handshakes. */
   const pairingSecret = Effect.fn('relay pairing secret')(function* (id: string) {
     const now = yield* Clock.currentTimeMillis
     const rows = yield* run(
-      sql`SELECT secret, expose, expires_at, device_ttl_ms, approve FROM relay_pairings WHERE id = ${id} AND expires_at >= ${now} AND attempts < ${maxPairingAttempts}`.pipe(
+      sql`SELECT secret, expose, expires_at, device_ttl_ms, approve, confirm FROM relay_pairings WHERE id = ${id} AND expires_at >= ${now} AND attempts < ${maxPairingAttempts}`.pipe(
         Effect.flatMap(decodePairings),
       ),
     )
@@ -128,7 +168,13 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
   })
 
   /** Consumes the pairing and registers the device in one transaction: a secret pairs exactly one device. */
-  const completePairing = Effect.fn('relay pairing complete')(function* (options: { readonly pairing: string; readonly did: string; readonly name: string }) {
+  const completePairing = Effect.fn('relay pairing complete')(function* (options: {
+    readonly pairing: string
+    readonly did: string
+    readonly name: string
+    /** The match code this handshake showed the device; kept only while the device waits for its owner. */
+    readonly sas: string
+  }) {
     const random = yield* SecureRandom.SecureRandom
     const token = `mrt_${Base64Url.encode(yield* random.randomBytes(32))}`
     const tokenHash = yield* hashToken(token)
@@ -137,7 +183,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     const device = yield* transaction(
       Effect.gen(function* () {
         const rows =
-          yield* sql`SELECT secret, expose, expires_at, device_ttl_ms, approve FROM relay_pairings WHERE id = ${options.pairing} AND expires_at >= ${now}`.pipe(
+          yield* sql`SELECT secret, expose, expires_at, device_ttl_ms, approve, confirm FROM relay_pairings WHERE id = ${options.pairing} AND expires_at >= ${now}`.pipe(
             Effect.flatMap(decodePairings),
           )
         const pairing = rows[0]
@@ -146,7 +192,10 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
         yield* sql`DELETE FROM relay_devices WHERE did = ${options.did}`
         const expiresAt = pairing.device_ttl_ms === null ? null : now + pairing.device_ttl_ms
         const approve = pairing.approve === 1
-        yield* sql`INSERT INTO relay_devices (id, did, name, token_hash, expose, expires_at, approve, created_at) VALUES (${id}, ${options.did}, ${options.name}, ${tokenHash}, ${JSON.stringify(pairing.expose)}, ${expiresAt}, ${approve ? 1 : 0}, ${now})`
+        // A pairing that asked for confirmation starts unconfirmed: the owner's code check is what admits the device.
+        const confirmedAt = pairing.confirm === 1 ? null : now
+        const sas = confirmedAt === null ? options.sas : null
+        yield* sql`INSERT INTO relay_devices (id, did, name, token_hash, expose, expires_at, approve, confirmed_at, sas, created_at) VALUES (${id}, ${options.did}, ${options.name}, ${tokenHash}, ${JSON.stringify(pairing.expose)}, ${expiresAt}, ${approve ? 1 : 0}, ${confirmedAt}, ${sas}, ${now})`
         const device: Device = {
           id,
           did: options.did,
@@ -154,6 +203,8 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
           expose: pairing.expose,
           expiresAt,
           approve,
+          confirmedAt,
+          sas,
           createdAt: now,
           lastSeenAt: null,
           revokedAt: null,
@@ -166,7 +217,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
 
   const select = (where: 'did' | 'id' | 'token_hash', value: string) =>
     run(
-      sql`SELECT id, did, name, expose, expires_at, approve, created_at, last_seen_at, revoked_at FROM relay_devices WHERE ${sql(where)} = ${value}`.pipe(
+      sql`SELECT id, did, name, expose, expires_at, approve, confirmed_at, sas, created_at, last_seen_at, revoked_at FROM relay_devices WHERE ${sql(where)} = ${value}`.pipe(
         Effect.flatMap(decodeDevices),
       ),
     ).pipe(Effect.map(rows => (rows[0] === undefined ? undefined : deviceOf(rows[0]))))
@@ -183,12 +234,17 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     list: (includeRevoked: boolean) =>
       run(
         (includeRevoked
-          ? sql`SELECT id, did, name, expose, expires_at, approve, created_at, last_seen_at, revoked_at FROM relay_devices ORDER BY created_at DESC`
-          : sql`SELECT id, did, name, expose, expires_at, approve, created_at, last_seen_at, revoked_at FROM relay_devices WHERE revoked_at IS NULL ORDER BY created_at DESC`
+          ? sql`SELECT id, did, name, expose, expires_at, approve, confirmed_at, sas, created_at, last_seen_at, revoked_at FROM relay_devices ORDER BY created_at DESC`
+          : sql`SELECT id, did, name, expose, expires_at, approve, confirmed_at, sas, created_at, last_seen_at, revoked_at FROM relay_devices WHERE revoked_at IS NULL ORDER BY created_at DESC`
         ).pipe(Effect.flatMap(decodeDevices)),
       ).pipe(Effect.map(rows => rows.map(deviceOf))),
     revoke: (id: string) =>
       Effect.flatMap(Clock.currentTimeMillis, now => run(sql`UPDATE relay_devices SET revoked_at = COALESCE(revoked_at, ${now}) WHERE id = ${id}`)),
+    /** Records the owner's confirmation of the match code and drops the code; the device's next handshake is admitted. */
+    confirm: (id: string) =>
+      Effect.flatMap(Clock.currentTimeMillis, now =>
+        run(sql`UPDATE relay_devices SET confirmed_at = COALESCE(confirmed_at, ${now}), sas = NULL WHERE id = ${id}`),
+      ),
     counts: run(
       Effect.all({
         devices: sql`SELECT COUNT(*) AS count FROM relay_devices WHERE revoked_at IS NULL`.pipe(Effect.flatMap(decodeCount)),

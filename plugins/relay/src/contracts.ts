@@ -30,6 +30,17 @@ export const Device = Schema.Struct({
    * it a device can start runs but not answer the approvals they park: a person on the installation does.
    */
   approve: Schema.Boolean,
+  /**
+   * When the owner confirmed the match code both screens showed (`devices.pair { confirm: true }`); `null` until then. A
+   * device paired for confirmation reaches nothing before that: the installation refuses its handshake.
+   */
+  confirmedAt: Schema.NullOr(Timestamp),
+  /**
+   * The 8-character match code (`XXXX-XXXX`) for a device still waiting for its owner to confirm it; `null` once confirmed.
+   * Derived from the pairing handshake, so neither side chose it; worthless without that device's live handshake, and
+   * cleared the moment the owner confirms.
+   */
+  sas: Schema.NullOr(Schema.String),
   createdAt: Timestamp,
   lastSeenAt: Schema.NullOr(Timestamp),
   revokedAt: Schema.NullOr(Timestamp),
@@ -51,6 +62,11 @@ export const Pairing = Schema.Struct({
   deviceExpiresAt: Schema.NullOr(Timestamp),
   /** Whether the paired device may approve and reject runs (`approve: true` at pairing). */
   approve: Schema.Boolean,
+  /**
+   * Whether the owner must compare the match code the phone shows with this installation's and confirm it
+   * (`devices.pair { confirm: true }`) before the device reaches anything.
+   */
+  confirm: Schema.Boolean,
 })
 export type Pairing = typeof Pairing.Type
 
@@ -58,7 +74,7 @@ export const devicesPair = defineOperation({
   id: 'devices.pair',
   kind: 'mutation',
   description:
-    'Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default ["@default"]; "@admin" only when listed here) and lasts `deviceTtlSeconds` (default: forever). `approve: true` grants the device the approval capability: without it a device can start runs but a person on this installation must answer the approvals they park. Needs relay.url and relay.appUrl. With `peer: true` the link is for another installation (`relay.pair` there): it reaches this installation\'s federation app over the relay and gets no operations through the transport unless `expose` lists some; relay.appUrl is not needed.',
+    'Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default ["@default"]; "@admin" only when listed here) and lasts `deviceTtlSeconds` (default: forever). `approve: true` grants the device the approval capability: without it a device can start runs but a person on this installation must answer the approvals they park. `confirm: true` holds the device until the owner compares the 8-character match code both screens show and runs `devices.confirm`. Needs relay.url and relay.appUrl. With `peer: true` the link is for another installation (`relay.pair` there): it reaches this installation\'s federation app over the relay and gets no operations through the transport unless `expose` lists some; relay.appUrl is not needed.',
   input: Schema.Struct({
     expose: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1))),
     ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 86_400 }))),
@@ -70,6 +86,8 @@ export const devicesPair = defineOperation({
     ),
     /** Owner-granted approval capability: the device may approve and reject runs. */
     approve: Schema.optionalKey(Schema.Boolean),
+    /** Hold the device until the owner confirms the match code both screens show. */
+    confirm: Schema.optionalKey(Schema.Boolean),
     peer: Schema.optionalKey(Schema.Boolean),
   }),
   output: Pairing,
@@ -91,6 +109,16 @@ export const devicesRevoke = defineOperation({
   description:
     'Revoke one paired device: its token and key are refused from the next handshake or call, and its open relay sessions close. Runs only when the user asked; `confirm: true` is required. Pair again to restore access.',
   input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
+  output: Device,
+  error: RelayFailure,
+})
+
+export const devicesConfirm = defineOperation({
+  id: 'devices.confirm',
+  kind: 'mutation',
+  description:
+    "Confirm the match code the phone and this installation both showed when it paired, so the device it belongs to starts reaching this installation. Runs only when the user asked, after comparing the two screens: a device paired with `confirm: true` is refused until then. The code is derived from the session handshake and never stored, so the installation re-reads it from the device's next attempt; `mao devices list` prints it. `code` is Crockford base32, 8 characters (`XXXX-XXXX`); its dash, spaces and case do not matter.",
+  input: Schema.Struct({ id: Schema.String, code: Schema.String.check(Schema.isMinLength(1)) }),
   output: Device,
   error: RelayFailure,
 })
@@ -152,6 +180,11 @@ export const RelayEvent = Schema.Union([
   Schema.TaggedStruct('Connecting', { relay: Schema.String }),
   Schema.TaggedStruct('Connected', { relay: Schema.String, rendezvous: Schema.String }),
   Schema.TaggedStruct('Disconnected', { reason: Schema.String }),
+  /**
+   * A device finished pairing on a pairing that asks for confirmation: `sas` is the match code the phone shows, to compare
+   * before `devices.confirm`. Emitted before the device reaches a transport. Never persisted.
+   */
+  Schema.TaggedStruct('Paired', { deviceId: Schema.String, name: Schema.String, sas: Schema.String }),
 ])
 export type RelayEvent = typeof RelayEvent.Type
 
@@ -168,4 +201,4 @@ export const relayServe = defineOperation({
   error: RelayFailure,
 })
 
-export const operations = [devicesPair, devicesList, devicesRevoke, devicesSelf, relayStatus, relayServe, relayPair] as const
+export const operations = [devicesPair, devicesList, devicesConfirm, devicesRevoke, devicesSelf, relayStatus, relayServe, relayPair] as const

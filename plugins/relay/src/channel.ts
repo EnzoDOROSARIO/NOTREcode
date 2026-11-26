@@ -33,6 +33,23 @@ const channelHints: Record<typeof ChannelErrorReason.Type, string> = {
 /** A channel failure with the recovery path its reason calls for. */
 export const channelError = (reason: typeof ChannelErrorReason.Type, message: string) => new ChannelError({ reason, message, hint: channelHints[reason] })
 
+/** Crockford base32: no I, L, O or U, so nobody reads a 1 for an I or a 0 for an O when repeating a code. */
+const crockford = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+
+const base32Of = (bytes: Uint8Array, at: number) => [...bytes.subarray(at, at + 4)].map(byte => crockford[byte % crockford.length]).join('')
+
+/**
+ * The 8-character match code both people compare when pairing: the first 40 bits of SHA-256 over the session
+ * transcript, as Crockford base32 `XXXX-XXXX`. The transcript holds both ephemeral keys and the pinned installation
+ * did, and neither side picks it alone, so a relay that terminates two handshakes makes the two screens read two
+ * different codes. It is derived here from the transcript hash: never sent, never stored.
+ */
+export const sasOf = Effect.fn('relay match code')(function* (transcriptHash: string) {
+  const digest = yield* Digest.Digest
+  const raw = yield* Effect.orDie(digest.digest(Digest.sha256, utf8.encode(`${protocolId} sas${transcriptHash}`)))
+  return `${base32Of(raw, 0)}-${base32Of(raw, 4)}`
+})
+
 /** The crypto every side of the channel needs, all on WebCrypto, so the same code runs in Node, workerd and a browser. */
 export const relayCryptoLayer = Layer.mergeAll(
   KeyAgreement.layerWebCrypto,
@@ -353,7 +370,8 @@ export type ClientAuth = typeof ClientAuth.Type
 
 /** The installation's answer to `ClientAuth`; after `Paired` or `Resumed`, records carry transport frames. */
 export const HostAuth = Schema.Union([
-  Schema.TaggedStruct('Paired', { deviceId: Schema.String, token: Schema.String, installation: Schema.String }),
+  /** `sas` is the 8-character match code both screens show; the owner confirms it before the device reaches anything. */
+  Schema.TaggedStruct('Paired', { deviceId: Schema.String, token: Schema.String, installation: Schema.String, sas: Schema.String }),
   Schema.TaggedStruct('Resumed', { deviceId: Schema.String }),
   Schema.TaggedStruct('Refused', { reason: Schema.String }),
 ])

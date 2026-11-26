@@ -62,6 +62,12 @@ describe('pairing a phone through the relay', () => {
           yield* fill(page, '#pair-name', 'Pixel 9')
           yield* click(page, 'button', 'Pair')
           yield* seeText(page, '#pair-status', 'Paired as Pixel 9.')
+          // The code both screens show: the phone's page prints it, and it is derived from the handshake rather than stored.
+          const shown = yield* Effect.promise(() => page.locator('#pair-sas').innerText({ timeout: 0 }))
+          assert.match(shown, /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/)
+          const device = (yield* kernel.invoke(devicesList, {})).devices[0]
+          assert.isNull(device?.sas, 'an admitted device keeps no match code')
+          assert.isNotNull(device?.confirmedAt)
           yield* paths.shoot(page, 'relay-phone-02-paired.png')
           assert.deepStrictEqual(
             (yield* kernel.invoke(devicesList, {})).devices.map(device => device.name),
