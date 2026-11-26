@@ -115,6 +115,18 @@ describe('mao serve install', () => {
     assert.include(agent.hint, '/Users/alice/.maocode/logs/serve.log')
   })
 
+  it('remove: a supervisor that survives is a failure, not a status line', () => {
+    // The trial's `--remove` printed `supervisor: not stopped (exit 2)` and exited 0 after a documented removal: the
+    // detached `__supervisor` kept running inside the removed unit's cgroup.
+    const survived = serveUnit.supervisorNotStoppedFailure({ code: 2, output: 'error: Unexpected positional arguments: "processes", "shutdown"' })
+    assert.strictEqual(survived.code, 'not_applied')
+    assert.include(survived.message, 'still running')
+    assert.include(survived.message, 'exit 2')
+    assert.include(survived.message, 'Unexpected positional arguments')
+    assert.include(survived.hint, 'mao processes shutdown --yes')
+    assert.include(survived.hint, 'mao ps')
+  })
+
   live(
     'writes the unit to a directory and removes it, and --now is what touches the service manager',
     () =>

@@ -388,17 +388,19 @@ const disable = (input: { readonly flavor: ServiceFlavor; readonly out: OutputSh
     else yield* input.out.line('launchd: unloaded com.maocode.serve')
   })
 
+/** The failure `install --remove` exits with when the detached supervisor outlived the unit it started under. */
+const supervisorNotStoppedFailure = (result: { readonly code: number; readonly output: string }) =>
+  failure(
+    `mao serve install --remove removed the unit, but the process supervisor is still running (exit ${result.code}): ${result.output.trim()}`,
+    'Stop it with `mao processes shutdown --yes` in this home, then check the list with `mao ps`.',
+  )
+
 /** `mao processes shutdown --yes` through this binary: the detached supervisor outlives `mao serve` (F2's fix). */
 const stopSupervisor = (input: { readonly host: HostShape; readonly out: OutputShape }) =>
   Effect.gen(function* () {
     const command = currentCommand(input.host, ['processes', 'shutdown', '--yes'])
     const result = yield* runProcess([command.executable, ...command.args])
-    if (result.code !== 0) {
-      yield* input.out.status(
-        `supervisor: not stopped (exit ${result.code}); if a process supervisor still runs, stop it with \`mao processes shutdown --yes\`.\n${result.output.trim()}`,
-      )
-      return
-    }
+    if (result.code !== 0) return yield* supervisorNotStoppedFailure(result)
     yield* input.out.line('supervisor: stopped every process it ran')
   })
 
@@ -423,4 +425,5 @@ export const serveUnit = {
   commandFor: currentCommand,
   healthUrlFor,
   notStartedFailure,
+  supervisorNotStoppedFailure,
 } as const
