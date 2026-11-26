@@ -1407,9 +1407,26 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           if (grant === undefined) return undefined
           const kernel = yield* Kernel
           const listed = yield* Effect.result(kernel.invoke(runsKinds, {}))
-          // The registry is this plugin's own operation: if it cannot answer, the start fails on it right after.
+          // The registry is this plugin's own operation: if it cannot answer, the caller fails on it right after.
           const startOperation = listed._tag === 'Failure' ? undefined : listed.success.find(entry => entry.kind === kind)?.startOperation
           return startOperation === undefined || grant.has(startOperation) ? undefined : startOperation
+        })
+      /**
+       * The same check for a run already named: `runs.resume` and `runs.retry` re-drive an existing run, so they spend
+       * whatever its kind spends. `runs.start` is in `@default`, so without this a plain client token or a paired device
+       * could resume a parked agent turn the owner started and spend their model accounts through it.
+       */
+      const missingStartOfRun = (runId: string) =>
+        Effect.gen(function* () {
+          const grant = yield* CallerGrant
+          // A local caller carries no grant: no lookup at all, so the fast path pays nothing.
+          if (grant === undefined) return undefined
+          const loaded = yield* Effect.result(journal.loadRun(runId))
+          // A journal failure or an unknown run is the implementation's to report, not a denial about the kind.
+          if (loaded._tag === 'Failure' || Option.isNone(loaded.success)) return undefined
+          const kind = loaded.success.value.kind
+          const startOperation = yield* missingStartOperation(kind)
+          return startOperation === undefined ? undefined : { kind, startOperation }
         })
       const engine = makeEngine({
         journal,
@@ -1436,19 +1453,27 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         ...(options.storageWarning === false ? [] : [Housekeeping.storageCheckLoop({ warning: options.storageWarning ?? {}, retention: options.retention })]),
       ]
       for (const loop of housekeeping) yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(loop, Kernel, kernel)))
+      /** A denial that names the operation to grant and both ways to grant it: the reason is what a client shows. */
+      const denyStart = (what: string, startOperation: string) =>
+        Verdict.deny(
+          `${what} spends ${startOperation}, which this caller was not granted: grant it with \`mao pair --expose ${startOperation}\` (or \`--scope ui\`) for a paired device, or add ${startOperation} to server.expose for a token`,
+        )
       const kindGranted = (input: typeof runsStart.input.Type) =>
         Effect.map(missingStartOperation(input.kind), startOperation =>
-          startOperation === undefined
-            ? Verdict.allow
-            : Verdict.deny(
-                `starting run kind ${input.kind} spends ${startOperation}, which this caller was not granted: grant it with \`mao pair --expose ${startOperation}\` (or \`--scope ui\`) for a paired device, or add ${startOperation} to server.expose for a token`,
-              ),
+          startOperation === undefined ? Verdict.allow : denyStart(`starting run kind ${input.kind}`, startOperation),
+        )
+      /** `runs.resume` and `runs.retry` re-drive the run's kind, so they check the same gate as starting it. */
+      const runGranted = (verb: 'resuming' | 'retrying', input: { readonly runId: string }) =>
+        Effect.map(missingStartOfRun(input.runId), refusal =>
+          refusal === undefined ? Verdict.allow : denyStart(`${verb} run ${input.runId} of kind ${refusal.kind}`, refusal.startOperation),
         )
       return [
         contribute(runsKinds).impl({ name: 'registry', run: () => Effect.succeed([]) }),
         contribute(runsStart).admit({ name: 'granted-kind', guard: kindGranted }),
         contribute(runsStart).impl({ name: 'journal', run: engine.start }),
         contribute(runsDrive).impl({ name: 'journal', run: engine.drive }),
+        contribute(runsResume).admit({ name: 'granted-kind', guard: input => runGranted('resuming', input) }),
+        contribute(runsRetry).admit({ name: 'granted-kind', guard: input => runGranted('retrying', input) }),
         contribute(runsResume).impl({
           name: 'journal',
           run: input => engine.exclusiveAdvance(input.runId, { event: 'resume', rePin: input.rePin ?? false, steal: true }),

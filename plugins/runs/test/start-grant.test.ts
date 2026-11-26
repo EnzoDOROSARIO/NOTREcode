@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { CallerGrant, definePlugin, type KernelShape } from '@maocode/kernel'
-import { Effect, Schema } from 'effect'
-import { runKind, runsFork, runsList, runsStart } from '../src/index.ts'
+import { Effect, Ref, Schema } from 'effect'
+import { awaitEvent, runKind, runsFork, runsGet, runsList, runsResume, runsRetry, runsStart } from '../src/index.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
 /**
@@ -16,28 +16,59 @@ const gatedKind = 'fixture.gated'
 /** A kind that only records what it was asked: no start operation, so any exposed caller may start it. */
 const plainKind = 'fixture.plain'
 
+/** A gated kind that parks on an event: `runs.resume` re-drives it, so the gate must cover resume too. */
+const holdKind = 'fixture.gated-hold'
+
+/** A gated kind that fails once: `runs.retry` re-drives it, so the gate must cover retry too. */
+const failKind = 'fixture.gated-fail'
+
 const Output = Schema.Struct({ ok: Schema.Boolean })
 
 const gatedPlugin = definePlugin({
   id: 'fixture-gated',
   version: '1.0.0',
-  setup: Effect.succeed([
-    ...runKind({
-      kind: gatedKind,
-      description: 'Spends the owner’s accounts: only a caller granted agent.run may start it.',
-      input: Schema.Struct({}),
-      output: Output,
-      startOperation: 'agent.run',
-      run: () => Effect.succeed({ ok: true }),
-    }),
-    ...runKind({
-      kind: plainKind,
-      description: 'Records what it was asked; nothing of the owner’s is spent.',
-      input: Schema.Struct({}),
-      output: Output,
-      run: () => Effect.succeed({ ok: true }),
-    }),
-  ]),
+  setup: Effect.gen(function* () {
+    // One failure per kernel: the first drive of `failKind` fails, and its retry succeeds.
+    const failures = yield* Ref.make(1)
+    return [
+      ...runKind({
+        kind: gatedKind,
+        description: 'Spends the owner’s accounts: only a caller granted agent.run may start it.',
+        input: Schema.Struct({}),
+        output: Output,
+        startOperation: 'agent.run',
+        run: () => Effect.succeed({ ok: true }),
+      }),
+      ...runKind({
+        kind: plainKind,
+        description: 'Records what it was asked; nothing of the owner’s is spent.',
+        input: Schema.Struct({}),
+        output: Output,
+        run: () => Effect.succeed({ ok: true }),
+      }),
+      ...runKind({
+        kind: holdKind,
+        description: 'Parks on an event, so resuming it re-drives the kind.',
+        input: Schema.Struct({}),
+        output: Output,
+        startOperation: 'agent.run',
+        run: () => Effect.as(awaitEvent('hold'), { ok: true }),
+      }),
+      ...runKind({
+        kind: failKind,
+        description: 'Fails once, then succeeds: retrying it re-drives the kind.',
+        input: Schema.Struct({}),
+        output: Output,
+        startOperation: 'agent.run',
+        run: () =>
+          Effect.gen(function* () {
+            const left = yield* Ref.getAndUpdate(failures, count => Math.max(0, count - 1))
+            if (left > 0) return yield* Effect.fail(new Error('boom once, then retryable'))
+            return { ok: true }
+          }),
+      }),
+    ]
+  }),
 })
 
 /** One kernel with the runs engine and the fixture kinds; `use` calls it as a caller granted `granted` when given. */
@@ -119,6 +150,79 @@ describe('runs.start checks a kind against the caller’s grant', () => {
         Effect.gen(function* () {
           const run = yield* started(kernel, plainKind, 'restricted-plain')
           assert.strictEqual(run.state, 'completed')
+        }),
+    }),
+  )
+
+  it.effect('runs.resume re-drives a run of the kind only for a caller granted its start operation, never for the owner alone', () =>
+    session({
+      use: kernel =>
+        Effect.gen(function* () {
+          // The owner starts the run at the keyboard: no grant, so the kind check passes.
+          const parked = yield* started(kernel, holdKind, 'resume-hold')
+          assert.strictEqual(parked.state, 'waiting')
+          const resume = kernel.invoke(runsResume, { runId: 'resume-hold' })
+          const restricted = new Set(['runs.start', 'runs.resume', 'runs.get'])
+          const refused = yield* Effect.flip(resume.pipe(Effect.provideService(CallerGrant, restricted)))
+          assert.strictEqual(refused._tag, 'OperationDenied')
+          if (refused._tag !== 'OperationDenied') return
+          assert.include(refused.reason, holdKind)
+          assert.include(refused.reason, 'agent.run', 'names the operation to grant')
+          assert.include(refused.reason, 'mao pair --expose agent.run', 'names how to grant it to a device')
+          assert.include(refused.reason, 'server.expose', 'names how to grant it to a token')
+          assert.include(refused.hint ?? '', 'operations.explain', 'points at how to inspect the guard')
+          // Refused before the run moved: it still waits for its event.
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'resume-hold' })).state, 'waiting')
+          // The owner at the keyboard (no grant) and a caller granted the kind's start operation both resume it.
+          assert.strictEqual((yield* resume).state, 'waiting')
+          const granted = yield* resume.pipe(Effect.provideService(CallerGrant, new Set(['runs.resume', 'agent.run'])))
+          assert.strictEqual(granted.state, 'waiting')
+        }),
+    }),
+  )
+
+  it.effect('runs.retry re-drives a failed run of the kind only for a caller granted its start operation', () =>
+    session({
+      use: kernel =>
+        Effect.gen(function* () {
+          const failed = yield* started(kernel, failKind, 'retry-fail')
+          assert.strictEqual(failed.state, 'failed')
+          const retry = kernel.invoke(runsRetry, { runId: 'retry-fail' })
+          const refused = yield* Effect.flip(retry.pipe(Effect.provideService(CallerGrant, new Set(['runs.start', 'runs.retry', 'runs.get']))))
+          assert.strictEqual(refused._tag, 'OperationDenied')
+          if (refused._tag !== 'OperationDenied') return
+          assert.include(refused.reason, failKind)
+          assert.include(refused.reason, 'agent.run')
+          // Nothing ran: the failed run is untouched.
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'retry-fail' })).state, 'failed')
+          // The owner at the keyboard retries it; the kind's one failure is spent, so this drive completes.
+          assert.strictEqual((yield* retry).state, 'completed')
+        }),
+    }),
+  )
+
+  it.effect('a caller granted the kind’s start operation retries a failed run of it', () =>
+    session({
+      use: kernel =>
+        Effect.gen(function* () {
+          const failed = yield* started(kernel, failKind, 'retry-granted')
+          assert.strictEqual(failed.state, 'failed')
+          const retried = yield* kernel
+            .invoke(runsRetry, { runId: 'retry-granted' })
+            .pipe(Effect.provideService(CallerGrant, new Set(['runs.retry', 'agent.run'])))
+          assert.strictEqual(retried.state, 'completed')
+        }),
+    }),
+  )
+
+  it.effect('a resume of an unknown run answers RunNotFound for a restricted caller, not a denial about the kind', () =>
+    session({
+      use: kernel =>
+        Effect.gen(function* () {
+          const missing = yield* Effect.flip(
+            kernel.invoke(runsResume, { runId: 'no-such-run' }).pipe(Effect.provideService(CallerGrant, new Set(['runs.resume']))),
+          )
+          assert.strictEqual(missing._tag, 'RunNotFound')
         }),
     }),
   )

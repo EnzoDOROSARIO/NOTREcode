@@ -248,10 +248,12 @@ artifact while a full-copy fork holds it, pruning that deletes it). Checked to f
    paired device holds it; taking `{ kind, input }` as given would let one start a kind it was never granted. A kind that
    spends the owner's resources declares `startOperation` (`agent.turn` and the external-agent kinds name `agent.run`), and
    an `admit` guard on `runs.start` refuses a caller whose `CallerGrant` lacks it, before any row is written. `runs.fork`
-   creates a run too, so it checks the same rule at the row: a restricted caller cannot start a kind by forking one. A
-   local caller carries no grant and stays unrestricted; a kind that declares nothing stays startable by any exposed
-   caller.
-   Tests: `test/start-grant.test.ts` (each branch, the refusal's hint included) and
+   creates a run too, so it checks the same rule at the row: a restricted caller cannot start a kind by forking one.
+   `runs.resume` and `runs.retry` re-drive an existing run, so they read its row's kind and check the same gate: a plain
+   client token or paired device cannot resume a parked agent turn the owner started and spend their model accounts
+   through it. A local caller carries no grant and stays unrestricted, and a missing run still answers `RunNotFound`
+   rather than a denial about a kind it never had. A kind that declares nothing stays startable by any exposed caller.
+   Tests: `test/start-grant.test.ts` (each branch, start, fork, resume and retry, and the refusal's wording) and
    `packages/runtime/test/runs-start-grant.system.test.ts` (a real token over the transport).
 
 ## A timer that cannot wake its run
