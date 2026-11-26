@@ -1,0 +1,218 @@
+import { CurrentInvocation, type Invocation, type KernelShape } from '@maocode/kernel'
+import { Effect, Option, Schema } from 'effect'
+import { HttpServerRequest, HttpServerResponse } from 'effect/http'
+import type { WebAsset, WebAssets } from './assets-source.ts'
+import { webRedeem } from './contracts.ts'
+
+/**
+ * `GET /` and `/assets/*` serve the web UI the server itself built, and `POST /web/login` trades a one-time code for a
+ * browser session token. The route is transport only: the logic is `web.redeem`, invoked as a service, the way
+ * `share-links-mount.ts` calls `shareLinks.open`.
+ */
+
+export interface WebAppRouteOptions {
+  readonly kernel: KernelShape
+  /** The UI's assets, resolved once at boot (`loadWebAssets`), so a request never reads the disk. */
+  readonly assets: Effect.Effect<Option.Option<WebAssets>>
+}
+
+/** The page may only run its own bundle and talk to its own origin; a fragment-delivered code never reaches a `Referer`. */
+const pageSecurityHeaders = {
+  'content-security-policy':
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff',
+} as const
+
+const noStore = { ...pageSecurityHeaders, 'cache-control': 'no-store' } as const
+
+const loginBody = Schema.Struct({ code: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)) })
+const maxLoginBodyBytes = 1024
+const serviceInvocation: Invocation = { participant: { id: 'web-login', kind: 'service' }, scope: {}, correlationId: 'web-login' }
+
+const buildCommand = 'node apps/web/src/build.ts'
+
+const buildPage = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>maocode web UI</title></head>
+<body style="font-family: ui-monospace, monospace; max-width: 40rem; margin: 4rem auto; line-height: 1.5">
+<h1>The web UI is not built</h1>
+<p>This checkout serves the UI from <code>apps/web/dist</code>, and that directory is missing.</p>
+<p>Build it: <code>${buildCommand}</code></p>
+<p>A binary carries the UI already: rebuild it with <code>node apps/cli/build.ts</code> if this server is a compiled <code>mao</code>.</p>
+</body></html>`
+
+const contentTypes = new Map<string, string>([
+  ['html', 'text/html; charset=utf-8'],
+  ['js', 'text/javascript; charset=utf-8'],
+  ['mjs', 'text/javascript; charset=utf-8'],
+  ['css', 'text/css; charset=utf-8'],
+  ['json', 'application/json'],
+  ['map', 'application/json'],
+  ['webmanifest', 'application/manifest+json'],
+  ['txt', 'text/plain; charset=utf-8'],
+  ['png', 'image/png'],
+  ['jpg', 'image/jpeg'],
+  ['jpeg', 'image/jpeg'],
+  ['gif', 'image/gif'],
+  ['webp', 'image/webp'],
+  ['svg', 'image/svg+xml'],
+  ['ico', 'image/x-icon'],
+  ['woff', 'font/woff'],
+  ['woff2', 'font/woff2'],
+  ['ttf', 'font/ttf'],
+  ['wasm', 'application/wasm'],
+])
+
+const lastSegment = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
+const hasExtension = (path: string): boolean => lastSegment(path).includes('.')
+
+const contentTypeOf = (path: string): string =>
+  contentTypes.get(
+    lastSegment(path)
+      .slice(lastSegment(path).lastIndexOf('.') + 1)
+      .toLowerCase(),
+  ) ?? 'application/octet-stream'
+
+/**
+ * The request path, decoded once. `null` when it is not a path this app may serve: a malformed escape, a backslash or a
+ * `.`/`..` segment (a traversal a browser-side URL parser would not have normalized, like `/..%2fetc/passwd`).
+ */
+const servePathOf = (request: HttpServerRequest.HttpServerRequest): string | null => {
+  const [raw = '/'] = request.url.split('?')
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(raw)
+  } catch {
+    return null
+  }
+  if (!decoded.startsWith('/') || decoded.includes('\\') || decoded.includes('\0')) return null
+  if (decoded.split('/').some(segment => segment === '.' || segment === '..')) return null
+  return decoded
+}
+
+const acceptsGzip = (request: HttpServerRequest.HttpServerRequest): boolean => (request.headers['accept-encoding'] ?? '').includes('gzip')
+
+const gunzip = (bytes: Uint8Array) =>
+  Effect.promise(() => new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()).pipe(
+    Effect.map(buffer => new Uint8Array(buffer)),
+  )
+
+interface Answer {
+  readonly status: number
+  readonly body: Uint8Array
+  readonly contentType: string
+  readonly headers: Readonly<Record<string, string>>
+}
+
+/** A `HEAD` answers the headers of the `GET` with no body, so a cache or a probe sees the same metadata. */
+const respond = (request: HttpServerRequest.HttpServerRequest, answer: Answer): HttpServerResponse.HttpServerResponse =>
+  request.method === 'HEAD'
+    ? HttpServerResponse.empty({
+        status: answer.status,
+        headers: { ...answer.headers, 'content-type': answer.contentType, 'content-length': String(answer.body.byteLength) },
+      })
+    : HttpServerResponse.uint8Array(answer.body, {
+        status: answer.status,
+        contentType: answer.contentType,
+        headers: answer.headers,
+      })
+
+const json = (status: number, body: Schema.Json): HttpServerResponse.HttpServerResponse => HttpServerResponse.jsonUnsafe(body, { status, headers: noStore })
+
+const notFound = () => json(404, { error: 'no such page', hint: 'Open / for the web UI; only the built files are served.' })
+
+const missingBuild = () => HttpServerResponse.text(buildPage, { status: 503, contentType: 'text/html; charset=utf-8', headers: noStore })
+
+/** The served page carries the marker the app reads instead of the Vite dev meta tags. */
+const markServed = (html: string): string => {
+  const meta = '<meta name="maocode-served" content="1">'
+  return html.includes('<head>') ? html.replace('<head>', `<head>${meta}`) : `${meta}${html}`
+}
+
+const serveIndex = (request: HttpServerRequest.HttpServerRequest, asset: WebAsset) =>
+  Effect.gen(function* () {
+    const html = markServed(new TextDecoder().decode(yield* gunzip(asset.gz)))
+    return respond(request, {
+      status: 200,
+      body: new TextEncoder().encode(html),
+      contentType: 'text/html; charset=utf-8',
+      headers: noStore,
+    })
+  })
+
+const serveAsset = (request: HttpServerRequest.HttpServerRequest, path: string, asset: WebAsset) =>
+  Effect.gen(function* () {
+    const gzipped = acceptsGzip(request)
+    const body = gzipped ? asset.gz : yield* gunzip(asset.gz)
+    // Everything under /assets/ is content-addressed by Vite (a hash in the name): it can be cached forever.
+    const cacheControl = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'
+    const cachedHeaders = { ...pageSecurityHeaders, 'cache-control': cacheControl }
+    const headers = gzipped ? { ...cachedHeaders, 'content-encoding': 'gzip', vary: 'accept-encoding' } : cachedHeaders
+    return respond(request, { status: 200, body, contentType: contentTypeOf(path), headers })
+  })
+
+/** The `Origin` must be this server's own: a cross-site page must not redeem a code it somehow learned. */
+const sameOrigin = (request: HttpServerRequest.HttpServerRequest): boolean => {
+  const origin = request.headers['origin']
+  const host = request.headers['host']
+  if (origin === undefined || host === undefined) return false
+  return origin === `http://${host}` || origin === `https://${host}`
+}
+
+/** What the route hands `web.redeem`: the code plus whatever the transport knows about the caller. */
+interface RedeemInput {
+  code: string
+  userAgent?: string
+  address?: string
+}
+
+const login = (options: { readonly kernel: KernelShape }) =>
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest
+    if (!sameOrigin(request))
+      return json(403, {
+        error: 'a login must come from the served page itself',
+        hint: 'Open the link with the whole fragment, from the same origin the page is served on; a cross-site POST is refused.',
+      })
+    const body = yield* request.text
+    if (new TextEncoder().encode(body).byteLength > maxLoginBodyBytes)
+      return json(400, { error: `the login body is larger than ${String(maxLoginBodyBytes)} bytes`, hint: 'Send only {"code": "<the #login= value>"}.' })
+    const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(loginBody))(body)
+    if (Option.isNone(decoded))
+      return json(400, {
+        error: 'the login body is not {"code": "<the #login= value>"}',
+        hint: 'Copy the whole link; the page sends its fragment back as `code`.',
+      })
+    const input: RedeemInput = { code: decoded.value.code }
+    const userAgent = request.headers['user-agent']
+    if (userAgent !== undefined) input.userAgent = userAgent
+    const address = Option.getOrNull(request.remoteAddress)
+    if (address !== null) input.address = address
+    return yield* options.kernel.invoke(webRedeem, input).pipe(
+      Effect.provideService(CurrentInvocation, serviceInvocation),
+      Effect.map(redeemed => json(200, redeemed)),
+      Effect.catchTag('WebFailure', failure => Effect.succeed(json(401, { error: failure.message, hint: failure.hint }))),
+      Effect.withSpan('web login exchange'),
+    )
+  })
+
+const serve = (options: WebAppRouteOptions) =>
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest
+    if (request.method === 'POST') return yield* login(options)
+    if (request.method !== 'GET' && request.method !== 'HEAD')
+      return json(405, { error: `${request.method} is not served here`, hint: 'GET the page, or POST /web/login with the fragment code.' })
+    const path = servePathOf(request)
+    if (path === null) return notFound()
+    const assets = yield* options.assets
+    if (Option.isNone(assets)) return missingBuild()
+    const index = assets.value.get('/index.html')
+    const found = assets.value.get(path === '/' ? '/index.html' : path)
+    if (found !== undefined) return yield* path === '/' || path === '/index.html' ? serveIndex(request, found) : serveAsset(request, path, found)
+    // A client-routed page (`/threads/abc`): index for anything without an extension, 404 for a missing file.
+    if (!hasExtension(path) && index !== undefined) return yield* serveIndex(request, index)
+    return notFound()
+  })
+
+export const webAppRoute = (options: WebAppRouteOptions): Effect.Effect<HttpServerResponse.HttpServerResponse, unknown, HttpServerRequest.HttpServerRequest> =>
+  serve({ kernel: options.kernel, assets: options.assets }).pipe(Effect.withSpan('web app serve'))

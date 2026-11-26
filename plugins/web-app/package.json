@@ -7,7 +7,10 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./settings": "./src/settings.ts"
+    "./settings": "./src/settings.ts",
+    "./route": "./src/route.ts",
+    "./assets-source": "./src/assets-source.ts",
+    "./embedded-assets": "./src/embedded-assets.ts"
   },
   "dependencies": {
     "@maocode/kernel": "workspace:*",

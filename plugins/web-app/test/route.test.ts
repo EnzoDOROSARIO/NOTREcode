@@ -1,0 +1,204 @@
+import { NodeHttpClient, NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { node } from '@maocode/storage-sqlite/node'
+import { makeNodeHttpServer } from '@maocode/transport'
+import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
+import { loadAssetsFrom, type WebAssets, webAppPlugin, webAppRoute, webLogin } from '../src/index.ts'
+
+/** Alice mints the login link the browser redeems. */
+const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
+
+const indexHtml =
+  '<!doctype html><html><head><meta charset="utf-8"><title>maocode</title></head><body><div id="root"></div><script type="module" src="/assets/index-abc123.js"></script></body></html>'
+const bundleJs = 'console.log("served from the server")\n'
+
+const tempDirectory = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  return yield* fs.makeTempDirectoryScoped()
+})
+
+/** A built `apps/web/dist` stand-in: the files a Vite build leaves. */
+const builtDist = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = yield* tempDirectory
+  yield* fs.makeDirectory(path.join(directory, 'assets'), { recursive: true })
+  yield* fs.writeFileString(path.join(directory, 'index.html'), indexHtml)
+  yield* fs.writeFileString(path.join(directory, 'assets', 'index-abc123.js'), bundleJs)
+  yield* fs.writeFileString(path.join(directory, 'sw.js'), 'self.addEventListener("install", () => self.skipWaiting())\n')
+  return directory
+})
+
+interface Served {
+  readonly kernel: KernelShape
+  readonly url: string
+  readonly client: HttpClient.HttpClient
+}
+
+const serving = (options: { readonly dist?: string }) =>
+  Effect.gen(function* () {
+    const kernel = yield* makeKernel([webAppPlugin()])
+    const assets = options.dist === undefined ? Option.none<WebAssets>() : yield* loadAssetsFrom(options.dist)
+    const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+    yield* server.serve(webAppRoute({ kernel, assets: Effect.succeed(assets) }))
+    const client = yield* HttpClient.HttpClient
+    return { kernel, url: HttpServer.formatAddress(server.address), client } satisfies Served
+  })
+
+const answer = (client: HttpClient.HttpClient, request: HttpClientRequest.HttpClientRequest) =>
+  Effect.gen(function* () {
+    const response = yield* client.execute(request)
+    const body = yield* response.text
+    return { status: response.status, headers: response.headers, body }
+  })
+
+const raw = (client: HttpClient.HttpClient, request: HttpClientRequest.HttpClientRequest) =>
+  Effect.gen(function* () {
+    const response = yield* client.execute(request)
+    const bytes = new Uint8Array(yield* response.arrayBuffer)
+    return { status: response.status, headers: response.headers, bytes }
+  })
+
+const Redeemed = Schema.Struct({ token: Schema.String, participant: Schema.Struct({ id: Schema.String }), expiresAt: Schema.Int })
+const Refusal = Schema.Struct({ error: Schema.String, hint: Schema.String })
+const decodeRedeemed = Schema.decodeUnknownEffect(Schema.fromJsonString(Redeemed))
+const decodeRefusal = Schema.decodeUnknownEffect(Schema.fromJsonString(Refusal))
+
+const gunzip = (bytes: Uint8Array) =>
+  Effect.promise(() => new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new DecompressionStream('gzip'))).text())
+
+const codeOf = (link: string): string => {
+  const marker = '#login='
+  const at = link.indexOf(marker)
+  return at === -1 ? '' : link.slice(at + marker.length)
+}
+
+const loginRequest = (url: string, code: string, origin?: string) => {
+  const withBody = HttpClientRequest.bodyJsonUnsafe({ code })
+  return origin === undefined
+    ? HttpClientRequest.post(`${url}/web/login`).pipe(withBody)
+    : HttpClientRequest.post(`${url}/web/login`).pipe(withBody, HttpClientRequest.setHeader('origin', origin))
+}
+
+const scenario = (title: string, options: { readonly built?: boolean }, body: (served: Served) => Effect.Effect<void, unknown>) =>
+  it.effect(title, () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const database = path.join(yield* tempDirectory, 'web-app.db')
+        yield* Effect.gen(function* () {
+          const dist = options.built === false ? undefined : yield* builtDist
+          const served = yield* serving(dist === undefined ? {} : { dist })
+          yield* body(served)
+        }).pipe(Effect.provide(node({ filename: database })))
+      }),
+    ).pipe(Effect.provide([NodeServices.layer, NodeHttpClient.layerNodeHttp])),
+  )
+
+describe('web app route', () => {
+  scenario('GET / serves the built page with the served marker, a strict CSP and no-store', {}, ({ client, url }) =>
+    Effect.gen(function* () {
+      const page = yield* answer(client, HttpClientRequest.get(`${url}/`))
+      assert.strictEqual(page.status, 200)
+      assert.include(page.body, '<meta name="maocode-served" content="1">')
+      assert.include(page.body, '<script type="module" src="/assets/index-abc123.js">', 'the page is the server build, unchanged')
+      assert.strictEqual(page.headers['cache-control'], 'no-store')
+      const csp = page.headers['content-security-policy'] ?? ''
+      assert.include(csp, "default-src 'self'")
+      assert.include(csp, "connect-src 'self'")
+      assert.include(csp, "frame-ancestors 'none'")
+      assert.strictEqual(page.headers['referrer-policy'], 'no-referrer')
+      assert.strictEqual(page.headers['x-content-type-options'], 'nosniff')
+
+      const clientRoute = yield* answer(client, HttpClientRequest.get(`${url}/threads/abc`))
+      assert.strictEqual(clientRoute.status, 200, 'a client-routed page gets index.html')
+      assert.include(clientRoute.body, 'maocode-served')
+
+      const head = yield* answer(client, HttpClientRequest.head(`${url}/`))
+      assert.strictEqual(head.status, 200)
+      assert.strictEqual(head.body, '', 'HEAD answers the headers with no body')
+
+      const missing = yield* answer(client, HttpClientRequest.get(`${url}/assets/missing.js`))
+      assert.strictEqual(missing.status, 404)
+    }),
+  )
+
+  scenario('a built asset ships gzip and an immutable cache, and the page never caches', {}, ({ client, url }) =>
+    Effect.gen(function* () {
+      const plain = yield* answer(client, HttpClientRequest.get(`${url}/assets/index-abc123.js`))
+      assert.strictEqual(plain.status, 200)
+      assert.include(plain.body, 'served from the server')
+      assert.include(plain.headers['content-type'] ?? '', 'text/javascript')
+      assert.strictEqual(plain.headers['content-encoding'], undefined, 'no Accept-Encoding means the bytes are already decoded')
+
+      const gzipped = yield* raw(client, HttpClientRequest.get(`${url}/assets/index-abc123.js`).pipe(HttpClientRequest.setHeader('accept-encoding', 'gzip')))
+      assert.strictEqual(gzipped.status, 200)
+      assert.strictEqual(gzipped.headers['content-encoding'], 'gzip')
+      assert.strictEqual(gzipped.headers['cache-control'], 'public, max-age=31536000, immutable')
+      assert.strictEqual(gzipped.headers['vary'], 'accept-encoding')
+      assert.strictEqual(gzipped.bytes[0], 0x1f, 'the body starts with the gzip magic number')
+      assert.strictEqual(gzipped.bytes[1], 0x8b)
+      assert.include(yield* gunzip(gzipped.bytes), 'served from the server')
+    }),
+  )
+
+  scenario('a traversal in the path is a 404, never a file outside dist', {}, ({ client, url }) =>
+    Effect.gen(function* () {
+      const traversal = yield* answer(client, HttpClientRequest.get(`${url}/..%2f..%2fetc/passwd`))
+      assert.strictEqual(traversal.status, 404)
+      assert.notInclude(traversal.body, 'root:')
+      const encodedDot = yield* answer(client, HttpClientRequest.get(`${url}/assets/%2e%2e%2findex.html`))
+      assert.strictEqual(encodedDot.status, 404)
+    }),
+  )
+
+  scenario('a login redeems from the same origin once, and a cross-origin or replayed POST is refused', {}, ({ client, url, kernel }) =>
+    Effect.gen(function* () {
+      const minted = yield* kernel.invoke(webLogin, { origin: url }).pipe(withInvocation(alice))
+      const code = codeOf(minted.link)
+      assert.match(code, /^[A-Za-z0-9_-]{43}$/)
+
+      const noOrigin = yield* answer(client, loginRequest(url, code))
+      assert.strictEqual(noOrigin.status, 403, 'a POST without Origin is refused')
+
+      const foreign = yield* answer(client, loginRequest(url, code, 'https://evil.example'))
+      assert.strictEqual(foreign.status, 403, 'a POST from another origin is refused')
+
+      const redeemed = yield* answer(client, loginRequest(url, code, url))
+      assert.strictEqual(redeemed.status, 200)
+      const body = yield* decodeRedeemed(redeemed.body)
+      assert.match(body.token, /^mws_[A-Za-z0-9_-]{43}$/)
+      assert.strictEqual(body.participant.id, 'alice', 'the session acts as the participant who minted the link')
+      assert.isAbove(body.expiresAt, 0)
+      assert.strictEqual(redeemed.headers['cache-control'], 'no-store')
+
+      const replayed = yield* answer(client, loginRequest(url, code, url))
+      assert.strictEqual(replayed.status, 401, 'a code works once')
+      const refused = yield* decodeRefusal(replayed.body)
+      assert.include(refused.hint, 'mao web login')
+    }),
+  )
+
+  scenario('a malformed login body is a 400, not a 500', {}, ({ client, url }) =>
+    Effect.gen(function* () {
+      const notJson = yield* answer(
+        client,
+        HttpClientRequest.post(`${url}/web/login`).pipe(HttpClientRequest.setHeader('origin', url), HttpClientRequest.bodyText('code=oops')),
+      )
+      assert.strictEqual(notJson.status, 400)
+      const noCode = yield* answer(client, loginRequest(url, '', url))
+      assert.strictEqual(noCode.status, 400)
+    }),
+  )
+
+  scenario('a checkout with no dist answers 503 with the build command', { built: false }, ({ client, url }) =>
+    Effect.gen(function* () {
+      const page = yield* answer(client, HttpClientRequest.get(`${url}/`))
+      assert.strictEqual(page.status, 503)
+      assert.include(page.body, 'node apps/web/src/build.ts')
+      assert.strictEqual(page.headers['cache-control'], 'no-store')
+    }),
+  )
+})

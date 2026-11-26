@@ -35,6 +35,31 @@
           "test": "plain http is accepted for loopback and tailnet origins only, unless allowInsecureOrigins names it"
         }
       ]
+    },
+    {
+      "id": "served-ui",
+      "title": "The server serves its own web UI",
+      "summary": "GET / answers the build the server itself carries (or the checkout's apps/web/dist), with a strict CSP and an immutable release cache; an unbuilt checkout says how to build it. A login is exchanged for a session on the same origin only.",
+      "surfaces": ["web"],
+      "operations": [],
+      "settings": ["plugins.builtin.web.config.publicUrl"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/route.test.ts",
+          "test": "GET / serves the built page with the served marker, a strict CSP and no-store"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/route.test.ts",
+          "test": "a login redeems from the same origin once, and a cross-origin or replayed POST is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/route.test.ts",
+          "test": "a checkout with no dist answers 503 with the build command"
+        }
+      ]
     }
   ]
 }

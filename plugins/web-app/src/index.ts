@@ -17,3 +17,6 @@ export {
 } from './contracts.ts'
 export { type WebAppPluginOptions, webAppPlugin } from './plugin.ts'
 export { type WebCredentialsOptions, webCredentials, type WebResolverOptions, WebSessions } from './resolver.ts'
+export type { WebAsset, WebAssets } from './assets-source.ts'
+export { loadAssetsFrom } from './assets-source.ts'
+export { type WebAppRouteOptions, webAppRoute } from './route.ts'

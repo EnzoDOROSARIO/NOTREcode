@@ -3783,6 +3783,9 @@ importers:
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
+      '@maocode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
       '@maocode/web-app':
         specifier: workspace:*
         version: link:..
