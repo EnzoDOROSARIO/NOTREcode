@@ -291,6 +291,7 @@ const claudeStdin = (prompt: string) => `${JSON.stringify({ type: 'user', messag
 /** `claude -p --output-format stream-json --input-format stream-json --verbose [--resume <session>]`, prompt on stdin. */
 export const claudeCodeProtocol: ExternalProtocol = {
   id: claudeCodeProtocolId,
+  binary: 'claude',
   defaultModel: 'claude-code',
   args: claudeArgs,
   stdin: claudeStdin,
@@ -310,10 +311,13 @@ const codexArgs = (input: { readonly prompt: string; readonly sessionId: string 
 /** `codex exec --json --skip-git-repo-check --sandbox workspace-write [resume <session>] <prompt>`, no stdin. */
 export const codexProtocol: ExternalProtocol = {
   id: codexProtocolId,
+  binary: 'codex',
   defaultModel: 'codex',
   args: codexArgs,
   stdin: () => null,
   parseLine: codexEvents,
 }
 
-export const protocolOf = (id: ExternalProtocolId): ExternalProtocol => (id === claudeCodeProtocolId ? claudeCodeProtocol : codexProtocol)
+const protocols = { [claudeCodeProtocolId]: claudeCodeProtocol, [codexProtocolId]: codexProtocol } satisfies Record<ExternalProtocolId, ExternalProtocol>
+
+export const protocolOf = (id: ExternalProtocolId): ExternalProtocol => protocols[id]

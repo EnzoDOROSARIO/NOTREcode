@@ -17,7 +17,6 @@ import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { Effect, Option, Schema, Semaphore, Stream } from 'effect'
 import {
-  claudeCodeProtocolId,
   type ExternalAgentDefinition,
   ExternalAgentDefinition as ExternalAgentDefinitionSchema,
   externalTurnKindOf,
@@ -51,11 +50,6 @@ const activeRun = (threadId: string, agent: string) =>
     return null
   })
 
-const binaryOf = (definition: ExternalAgentDefinition) => {
-  if (definition.binary !== undefined) return definition.binary
-  return definition.protocol === claudeCodeProtocolId ? 'claude' : 'codex'
-}
-
 const infoOf = (definition: ExternalAgentDefinition): AgentInfo => ({
   id: definition.id,
   description: definition.description,
@@ -82,7 +76,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const forkScope = yield* Effect.scope
       const protocol = protocolOf(definition.protocol)
-      const binary = binaryOf(definition)
+      const binary = definition.binary ?? protocol.binary
       const args = definition.args ?? []
       /** How to stop each CLI this process started, by run. */
       const kills = new Map<string, Effect.Effect<void>>()

@@ -26,7 +26,7 @@ export type ExternalProtocolId = typeof ExternalProtocolId.Type
 
 /** Plugin options shared by both runtimes. `args` come before the protocol's own flags. */
 export const ExternalRuntimeOptions = Schema.Struct({
-  /** The CLI to run. Defaults to the protocol's name (`claude` or `codex`). */
+  /** The CLI to run. Defaults to the protocol's own CLI name (`claude`, `codex`, …). */
   binary: Schema.optionalKey(Schema.String),
   /** Extra arguments, before the protocol flags. Do not add `--resume`, `--output-format` or `--input-format`. */
   args: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -144,6 +144,8 @@ export class ExternalAgentFailure extends Schema.TaggedError<ExternalAgentFailur
 /** @internal One decoded JSON line, as the protocol parser returns it. */
 export interface ExternalProtocol {
   readonly id: ExternalProtocolId
+  /** The CLI to run, resolved on `PATH`; a runtime setting overrides it. */
+  readonly binary: string
   /** The complete argument list for one turn, including the prompt when the CLI takes it as an argument. */
   readonly args: (input: { readonly prompt: string; readonly sessionId: string | null }) => ReadonlyArray<string>
   /** The line to write to stdin and then close, or null when the prompt goes in the arguments. */
