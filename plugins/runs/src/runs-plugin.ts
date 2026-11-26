@@ -14,6 +14,7 @@ import {
   withInvocation,
 } from '@maocode/kernel'
 import { migrate } from '@maocode/storage-sqlite'
+import { threadsGet } from '@maocode/threads/contracts'
 import { Cause, Clock, Duration, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovalDecision } from './approval.ts'
@@ -66,7 +67,7 @@ import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './hou
 import { buildTimeline } from './timeline.ts'
 import { RunRecords } from './records.ts'
 import { journalOrder, replayRun } from './replay.ts'
-import { type Journal, makeJournal, migrations, type RunRow, type SignalRow } from './journal.ts'
+import { type Journal, makeJournal, migrations, type ProjectScope, type RunRow, type SignalRow } from './journal.ts'
 import { type LifecycleView, type MachineEvent, RunLifecycle } from './run-machine.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
 
@@ -637,6 +638,7 @@ const makeEngine = (options: {
               pin: pinOf(spec.parent),
               parentRunId: spec.parent.run_id,
               timeoutMillis,
+              project: spec.parent.project,
             })
             if (created) yield* journal.appendEvent(spec.childRunId, lifecycleEvent(initial.view))
             if (created) yield* recordStart(spec.childRunId)
@@ -1002,9 +1004,79 @@ const makeEngine = (options: {
         : { _tag: 'failed' as const, failure: { runId, error: `${error._tag}: ${error.message}` } },
     )
 
+  /** A run recovery could resume: the states a legacy run parks or runs in. A settled one is left to its project silently. */
+  const resumableState = new Set(['queued', 'running', 'waiting', 'waitingApproval', 'paused'])
+
+  /**
+   * The window recovery works in: the invocation's project scope, and the runs from before `runs.project` existed that
+   * this project adopts through their thread. A runtime with no project scope recovers every run, as before; a legacy
+   * run whose thread belongs elsewhere is reported parked instead of being resumed here.
+   */
+  const recoveryScope: Effect.Effect<
+    { readonly scope: ProjectScope | undefined; readonly parked: ReadonlyArray<RecoveryReport['parked'][number]> },
+    JournalError,
+    Kernel
+  > = Effect.gen(function* () {
+    const project = (yield* CurrentInvocation).scope.project
+    if (project === undefined) return { scope: undefined, parked: [] }
+    const legacy = yield* journal.legacyRuns
+    if (legacy.length === 0) return { scope: { project, inherited: [] }, parked: [] }
+    const kernel = yield* Kernel
+    const resolved = yield* Effect.forEach(
+      legacy,
+      row =>
+        Effect.gen(function* () {
+          if (row.thread_id === null)
+            return {
+              row,
+              adopted: undefined,
+              parked: {
+                runId: row.run_id,
+                project: null,
+                hint: `run ${row.run_id} records no project and no thread, so no project runtime adopts it: resume it with runs.resume from the runtime of its project`,
+              },
+            }
+          const thread = yield* Effect.result(kernel.invoke(threadsGet, { thread: row.thread_id }))
+          if (thread._tag === 'Failure')
+            return {
+              row,
+              adopted: undefined,
+              parked: {
+                runId: row.run_id,
+                project: null,
+                hint: `run ${row.run_id} records no project and its thread cannot be read (${thread.failure._tag}): install the threads plugin, or resume it with runs.resume from the runtime of its project`,
+              },
+            }
+          if (thread.success.project === project) return { row, adopted: row.run_id, parked: undefined }
+          return {
+            row,
+            adopted: undefined,
+            parked:
+              thread.success.project === null
+                ? {
+                    runId: row.run_id,
+                    project: null,
+                    hint: `run ${row.run_id} records no project and its thread records none: resume it with runs.resume from the runtime of its project`,
+                  }
+                : {
+                    runId: row.run_id,
+                    project: thread.success.project,
+                    hint: `run ${row.run_id} belongs to ${thread.success.project}: that project's runtime resumes it`,
+                  },
+          }
+        }),
+      { concurrency: 4 },
+    )
+    return {
+      scope: { project, inherited: resolved.flatMap(entry => (entry.adopted === undefined ? [] : [entry.adopted])) },
+      parked: resolved.flatMap(entry => (entry.parked === undefined || !resumableState.has(entry.row.state) ? [] : [entry.parked])),
+    }
+  })
+
   const recover = (input: { readonly concurrency?: number }) =>
     Effect.gen(function* () {
-      const stranded = yield* journal.listRuns({ states: ['queued', 'running'], limit: 1000 })
+      const { scope, parked: parkedLegacy } = yield* recoveryScope
+      const stranded = yield* journal.listRuns({ states: ['queued', 'running'], scope, limit: 1000 })
       const results = yield* Effect.forEach(
         stranded,
         row => resumeStranded(row).pipe(Effect.map(recoveredAs(row.run_id)), Effect.catch(failedAs(row.run_id))),
@@ -1012,13 +1084,13 @@ const makeEngine = (options: {
       )
       // A parked run a crash left with an unconsumed signal: driving it drains the signal like the kick that never ran.
       // A signal for a wait that is no longer pending is consumed without effect, so a redelivery would do the same.
-      const parked = yield* journal.parkedWithSignals
+      const parked = yield* journal.parkedWithSignals(scope)
       const applied = yield* Effect.forEach(parked, row => driveParked(row).pipe(Effect.map(recoveredAs(row.run_id)), Effect.catch(failedAs(row.run_id))), {
         concurrency: input.concurrency ?? 4,
       })
       results.push(...applied)
       // Sagas a crash interrupted continue where their journal stopped; a run another process drives is left to it.
-      const sagas = yield* journal.listRuns({ compensations: ['pending', 'running'], limit: 1000 })
+      const sagas = yield* journal.listRuns({ compensations: ['pending', 'running'], scope, limit: 1000 })
       const compensated = yield* Effect.forEach(
         sagas.filter(row => isSettled(RunLifecycle.read(row.snapshot).state)),
         row =>
@@ -1037,7 +1109,7 @@ const makeEngine = (options: {
       results.push(...compensated)
       // A run that settled but whose saga was never decided (a crash between the settle and `afterSettled`'s first write):
       // nothing lists it as a pending saga, so the pass above never looks at it. Decide it now.
-      const undecided = yield* journal.undecidedSagas
+      const undecided = yield* journal.undecidedSagas(scope)
       const decided = yield* Effect.forEach(
         undecided,
         row => decideSaga(row.run_id).pipe(Effect.map(recoveredAs(row.run_id)), Effect.catch(failedAs(row.run_id))),
@@ -1046,10 +1118,10 @@ const makeEngine = (options: {
       results.push(...decided)
       // A signal that landed on a run already settled: the drive that would have consumed it died first, and the run
       // will never apply it. Consuming it is the whole effect, so recovery closes that window without a drive.
-      const settledSignals = yield* journal.settledWithSignals
+      const settledSignals = yield* journal.settledWithSignals(scope)
       yield* Effect.forEach(settledSignals, row => journal.consumeSignals(row.run_id), { concurrency: input.concurrency ?? 4, discard: true })
       // A child that settled while its parent's wake was lost (a crash in between) wakes the parent now.
-      const lostWakes = yield* journal.settledChildWaits
+      const lostWakes = yield* journal.settledChildWaits(scope)
       yield* Effect.forEach(
         lostWakes,
         wait =>
@@ -1063,6 +1135,7 @@ const makeEngine = (options: {
         drifted: results.flatMap(result => (result._tag === 'drifted' ? [result.drift] : [])),
         failed: results.flatMap(result => (result._tag === 'failed' ? [result.failure] : [])),
         leased: results.flatMap(result => (result._tag === 'leased' ? [result.lease] : [])),
+        parked: [...parkedLegacy],
       }
       return report
     }).pipe(Effect.withSpan('runs recover'))
@@ -1077,8 +1150,14 @@ const makeEngine = (options: {
   const start = (input: typeof runsStart.input.Type) => startSeeded(input, Effect.void)
 
   /** `runs.start`, with `seed` written right after the run row (a fork copies the steps it keeps there). */
-  const startSeeded = (input: typeof runsStart.input.Type, seed: Effect.Effect<void, JournalError | StaleEpoch>) =>
+  const startSeeded = (
+    input: typeof runsStart.input.Type,
+    seed: Effect.Effect<void, JournalError | StaleEpoch>,
+    /** The project the run acts on: a fork keeps its source's; a start takes the caller's project scope. */
+    projectOf?: string | null,
+  ) =>
     Effect.gen(function* () {
+      const project = projectOf === undefined ? ((yield* CurrentInvocation).scope.project ?? null) : projectOf
       // `runs.start` checks this in its admit guard; a fork creates a run without passing through it.
       const refusal = yield* options.startRefusal(input.kind)
       if (refusal !== undefined) {
@@ -1111,6 +1190,7 @@ const makeEngine = (options: {
             snapshot: initial.persisted,
             pin: { identity: pin.identity, plugins: pin.plugins },
             timeoutMillis,
+            project,
           })
           if (!created) return Option.none<RunSummary>()
           yield* seed
@@ -1299,7 +1379,11 @@ const makeEngine = (options: {
         journal.copySteps({ from: row.run_id, to: runId, names: kept.map(step => step.name) }),
         journal.putRecord({ runId, name: 'run:fork', data: { from: row.run_id, through: input.through } }),
       )
-      const run = yield* startSeeded({ kind: row.kind, input: forked.input, runId, ...(forked.threadId === null ? {} : { threadId: forked.threadId }) }, seed)
+      const run = yield* startSeeded(
+        { kind: row.kind, input: forked.input, runId, ...(forked.threadId === null ? {} : { threadId: forked.threadId }) },
+        seed,
+        row.project,
+      )
       const result: RunForked = { run, from: row.run_id, through: input.through, threadId: forked.threadId }
       return result
     }).pipe(Effect.withSpan('run fork', { attributes: { runId: input.runId, through: input.through } }))

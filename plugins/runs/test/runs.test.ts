@@ -359,7 +359,7 @@ describe.concurrent('durable runs across in-process restarts', () => {
       )
       yield* Deferred.succeed(release, undefined)
       assert.strictEqual(first._tag, 'recovered', 'recovery claimed the run and drove it a second time')
-      if (first._tag === 'recovered') assert.deepStrictEqual(first.report, { resumed: [], drifted: [], failed: [], leased: [] })
+      if (first._tag === 'recovered') assert.deepStrictEqual(first.report, { resumed: [], drifted: [], failed: [], leased: [], parked: [] })
       const outcome = yield* Fiber.join(started)
       assert.strictEqual(outcome._tag === 'Success' ? outcome.success.state : `${outcome.failure._tag}`, 'completed')
       assert.deepStrictEqual(yield* fileLines(file), ['run-1/line:A\tA', 'run-1/line:B\tB'])

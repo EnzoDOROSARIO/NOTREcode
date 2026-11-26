@@ -335,6 +335,19 @@ export const RecoveryReport = Schema.Struct({
   failed: Schema.Array(Schema.Struct({ runId: Schema.String, error: Schema.String })),
   /** Runs another process still drives: their lease is live, so recovery left them; it takes them once the lease lapses. */
   leased: Schema.Array(Schema.Struct({ runId: Schema.String, owner: Schema.String, until: Schema.Number })),
+  /**
+   * Runs this runtime left parked because they belong to another project: a run started before runs recorded their
+   * project, whose thread says another project (or says nothing this runtime can read). Only that project's runtime
+   * resumes it.
+   */
+  parked: Schema.Array(
+    Schema.Struct({
+      runId: Schema.String,
+      /** The project the parked run belongs to as far as its thread says; null when that cannot be read. */
+      project: Schema.NullOr(Schema.String),
+      hint: Schema.String,
+    }),
+  ),
 })
 export type RecoveryReport = typeof RecoveryReport.Type
 
@@ -342,7 +355,7 @@ export const runsRecover = defineOperation({
   id: 'runs.recover',
   kind: 'mutation',
   description:
-    'Resumes every run left queued or running by a crash or restart; the runtime calls it at boot. Drifted runs are reported, not re-pinned: resume them with runs.resume. Runs only when the user asked.',
+    "Resumes every run left queued or running by a crash or restart; the runtime calls it at boot. In a runtime scoped to a project it resumes only that project's runs: a run from before runs recorded their project follows its thread's project, and one whose thread belongs elsewhere stays parked (reported, with the reason). Drifted runs are reported, not re-pinned: resume them with runs.resume. Runs only when the user asked.",
   input: Schema.Struct({ concurrency: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }))) }),
   output: RecoveryReport,
   error: RunError,

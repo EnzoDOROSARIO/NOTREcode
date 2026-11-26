@@ -9542,7 +9542,7 @@
         {
           "id": "runs.recover",
           "kind": "mutation",
-          "description": "Resumes every run left queued or running by a crash or restart; the runtime calls it at boot. Drifted runs are reported, not re-pinned: resume them with runs.resume. Runs only when the user asked.",
+          "description": "Resumes every run left queued or running by a crash or restart; the runtime calls it at boot. In a runtime scoped to a project it resumes only that project's runs: a run from before runs recorded their project follows its thread's project, and one whose thread belongs elsewhere stays parked (reported, with the reason). Drifted runs are reported, not re-pinned: resume them with runs.resume. Runs only when the user asked.",
           "destructive": false,
           "readOnly": false,
           "commands": []

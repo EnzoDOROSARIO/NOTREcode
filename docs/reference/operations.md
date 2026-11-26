@@ -5388,7 +5388,7 @@ Schemas: [input](schemas/runs.record.input.json) · [output](schemas/runs.record
 
 mutation · internal: boot step: the runtime resumes stranded runs at start
 
-Resumes every run left queued or running by a crash or restart; the runtime calls it at boot. Drifted runs are reported, not re-pinned: resume them with runs.resume. Runs only when the user asked.
+Resumes every run left queued or running by a crash or restart; the runtime calls it at boot. In a runtime scoped to a project it resumes only that project's runs: a run from before runs recorded their project follows its thread's project, and one whose thread belongs elsewhere stays parked (reported, with the reason). Drifted runs are reported, not re-pinned: resume them with runs.resume. Runs only when the user asked.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |

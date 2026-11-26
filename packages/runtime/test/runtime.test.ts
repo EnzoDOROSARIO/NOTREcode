@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, Kernel, type Invocation, Verdict } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, Kernel, type Invocation, Verdict, withInvocation } from '@maocode/kernel'
 import { decisionsRecent } from '@maocode/observability'
 import { runsKinds, runsStart } from '@maocode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
@@ -65,7 +65,7 @@ describe('local profile', () => {
           // Await the boot recovery before starting any work: otherwise this test's own run could be listed as stranded.
           assert.deepStrictEqual(
             yield* runtime.recovery,
-            Option.some({ resumed: [], drifted: [], failed: [], leased: [] }),
+            Option.some({ resumed: [], drifted: [], failed: [], leased: [], parked: [] }),
             'recovery ran at boot, with nothing to resume',
           )
           const info = yield* kernel.invoke(runtimeInfo, {})
@@ -186,8 +186,15 @@ describe('local profile', () => {
         home: dirs.home,
         profile: { project: dirs.project, pluginLoad: 'off', plugins: [crashed] },
         use: Effect.gen(function* () {
+          // As the CLI starts it: scoped to the project, so the run records where it belongs and its own project recovers it.
           const run = yield* Effect.forkChild(
-            (yield* Kernel).invoke(runsStart, { kind: 'fixture.shout', input: { words: ['a', 'hold', 'c'] }, runId: 'run-1' }),
+            (yield* Kernel).invoke(runsStart, { kind: 'fixture.shout', input: { words: ['a', 'hold', 'c'] }, runId: 'run-1' }).pipe(
+              withInvocation({
+                participant: { id: 'me', kind: 'human' },
+                scope: { project: dirs.project },
+                correlationId: 'test-crash',
+              }),
+            ),
           )
           yield* Deferred.await(reached)
           yield* Fiber.interrupt(run)

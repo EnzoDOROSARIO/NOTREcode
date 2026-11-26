@@ -3459,6 +3459,9 @@ importers:
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
       effect:
         specifier: 'catalog:'
         version: 4.1.5

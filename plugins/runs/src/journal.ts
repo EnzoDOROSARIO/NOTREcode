@@ -107,6 +107,12 @@ export const migrations: ReadonlyArray<Migration> = [
       'CREATE INDEX runs_deadline ON runs (deadline_at) WHERE deadline_at IS NOT NULL',
     ),
   },
+  {
+    // The project a run acts on, recorded at start from the caller's project scope. Null for runs started before this
+    // column existed: their project is their thread's, which recovery reads (chunk H of plans/thin-client.md).
+    id: '007-run-project',
+    run: statements('ALTER TABLE runs ADD COLUMN project TEXT', 'CREATE INDEX runs_project ON runs (project, state, updated_at)'),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -130,8 +136,20 @@ const RunRow = Schema.Struct({
   compensation_error: Schema.NullOr(Schema.String),
   timeout_millis: Schema.NullOr(Schema.Number),
   deadline_at: Schema.NullOr(Schema.Number),
+  /** The project the run acts on; null for runs started before the column existed. */
+  project: Schema.NullOr(Schema.String),
 })
 export type RunRow = typeof RunRow.Type
+
+/**
+ * Which runs one recovery pass may touch when the runtime belongs to `project`: its own runs, plus the runs from
+ * before `runs.project` was recorded whose thread this project adopted (`inherited`). Unscoped (`undefined`), a pass
+ * sees every run, which is what a runtime without a project does.
+ */
+export interface ProjectScope {
+  readonly project: string
+  readonly inherited: ReadonlyArray<string>
+}
 
 /** `skip` carries a `runs.skip` value for one activity; the body consumes it there, never at a boundary. */
 const SignalKind = Schema.Literals(['approve', 'reject', 'cancel', 'pause', 'wake', 'skip'])
@@ -179,6 +197,8 @@ const decodeRecords = Schema.decodeUnknownEffect(
 )
 const decodeDue = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ due: Schema.NullOr(Schema.Number) })))
 const decodeRunIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ run_id: Schema.String })))
+const LegacyRunRow = Schema.Struct({ run_id: Schema.String, thread_id: Schema.NullOr(Schema.String), state: RunState })
+const decodeLegacyRuns = Schema.decodeUnknownEffect(Schema.Array(LegacyRunRow))
 const decodeDeadlines = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ run_id: Schema.String, timeout_millis: Schema.NullOr(Schema.Number) })))
 
 export interface NewRun {
@@ -189,6 +209,8 @@ export interface NewRun {
   readonly snapshot: string
   readonly pin: PinRef
   readonly parentRunId?: string | undefined
+  /** The project the run acts on, from the caller's project scope; null when it had none. */
+  readonly project?: string | null | undefined
   /** Defaults to the run kind's timeout; `runs.start { timeoutMillis }` wins over it. */
   readonly timeoutMillis?: number | undefined
 }
@@ -215,6 +237,14 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
       (operation: string) =>
       <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, JournalError, R> =>
         Effect.mapError(effect, cause => new JournalError({ operation, message: String(cause) }))
+
+    /** `project = ?`, plus the legacy run ids this project adopted; nothing at all when unscoped (every run). */
+    const inScope = (scope: ProjectScope | undefined) =>
+      scope === undefined
+        ? sql`1 = 1`
+        : scope.inherited.length === 0
+          ? sql`project = ${scope.project}`
+          : sql.or([sql`project = ${scope.project}`, sql.in('run_id', [...scope.inherited])])
 
     const stale = (runId: string, epoch: number) =>
       new StaleEpoch({ runId, epoch, message: `run ${runId} was claimed by a newer driver; read it with runs.get and resume it if it is not running` })
@@ -243,8 +273,8 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
             const timeoutMillis = run.timeoutMillis ?? null
             const deadlineAt = run.timeoutMillis === undefined ? null : at + run.timeoutMillis
             const rows =
-              yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, parent_run_id, timeout_millis, deadline_at)
-              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt})
+              yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, parent_run_id, timeout_millis, deadline_at, project)
+              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt}, ${run.project ?? null})
               RETURNING run_id`
             return rows.length > 0
           }),
@@ -258,6 +288,8 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
         readonly compensations?: ReadonlyArray<string> | undefined
         readonly kind?: string | undefined
         readonly threadId?: string | undefined
+        /** Recovery's project window: this project's runs plus the legacy ids it adopted; absent sees every run. */
+        readonly scope?: ProjectScope | undefined
         readonly limit: number
       }) =>
         query('listRuns')(
@@ -267,6 +299,7 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
               ...(filter.compensations === undefined ? [] : [sql.in('compensation', filter.compensations)]),
               ...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]),
               ...(filter.threadId === undefined ? [] : [sql`thread_id = ${filter.threadId}`]),
+              ...(filter.scope === undefined ? [] : [inScope(filter.scope)]),
             ])} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`,
             decodeRuns,
           ),
@@ -550,6 +583,24 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
           }),
         ),
 
+      /**
+       * Runs recovery could act on that record no project: started before `runs.project` existed (or without a project
+       * scope). Recovery adopts the ones whose thread belongs to its project; the rest stay parked for their own project.
+       */
+      legacyRuns: query('legacyRuns')(
+        Effect.flatMap(
+          sql`SELECT run_id, thread_id, state FROM runs WHERE project IS NULL AND (
+            state IN ('queued', 'running')
+            OR (state IN ('waiting', 'waitingApproval', 'paused') AND EXISTS (SELECT 1 FROM run_signals s WHERE s.run_id = runs.run_id AND s.consumed_at IS NULL AND s.kind != 'skip'))
+            OR (state IN ('failed', 'cancelled') AND compensation IS NULL AND EXISTS (SELECT 1 FROM run_activities a WHERE a.run_id = runs.run_id AND a.compensable = 1))
+            OR compensation IN ('pending', 'running')
+            OR (state IN ('completed', 'failed', 'cancelled') AND EXISTS (SELECT 1 FROM run_signals s WHERE s.run_id = runs.run_id AND s.consumed_at IS NULL AND s.kind != 'skip'))
+            OR (state = 'waiting' AND EXISTS (SELECT 1 FROM run_waits w JOIN runs c ON w.event = 'run.child:' || c.run_id WHERE w.run_id = runs.run_id AND w.kind = 'child' AND w.settled_at IS NULL AND c.state IN ('completed', 'failed', 'cancelled')))
+          ) LIMIT 1000`,
+          decodeLegacyRuns,
+        ),
+      ),
+
       children: (parentRunId: string) =>
         query('children')(Effect.flatMap(sql`SELECT * FROM runs WHERE parent_run_id = ${parentRunId} ORDER BY created_at, run_id LIMIT 1000`, decodeRuns)),
 
@@ -557,23 +608,25 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
        * Settled runs whose saga was never decided: `failed` or `cancelled`, no compensation state, but a committed
        * activity that declared one. A crash between the settle and the first saga write leaves the run there.
        */
-      undecidedSagas: query('undecidedSagas')(
-        Effect.flatMap(
-          sql`SELECT * FROM runs r WHERE r.state IN ('failed', 'cancelled') AND r.compensation IS NULL
-            AND EXISTS (SELECT 1 FROM run_activities a WHERE a.run_id = r.run_id AND a.compensable = 1) LIMIT 1000`,
-          decodeRuns,
+      undecidedSagas: (scope?: ProjectScope) =>
+        query('undecidedSagas')(
+          Effect.flatMap(
+            sql`SELECT * FROM runs WHERE state IN ('failed', 'cancelled') AND compensation IS NULL AND ${inScope(scope)}
+              AND EXISTS (SELECT 1 FROM run_activities a WHERE a.run_id = runs.run_id AND a.compensable = 1) LIMIT 1000`,
+            decodeRuns,
+          ),
         ),
-      ),
 
       /** Runs settled with a signal a crash left unconsumed: nobody will ever apply it (recovery consumes those). */
-      settledWithSignals: query('settledWithSignals')(
-        Effect.flatMap(
-          sql`SELECT r.run_id FROM runs r WHERE r.state IN ('completed', 'failed', 'cancelled')
-            AND EXISTS (SELECT 1 FROM run_signals s WHERE s.run_id = r.run_id AND s.consumed_at IS NULL AND s.kind != 'skip')
-            LIMIT 1000`,
-          decodeRunIds,
+      settledWithSignals: (scope?: ProjectScope) =>
+        query('settledWithSignals')(
+          Effect.flatMap(
+            sql`SELECT run_id FROM runs WHERE state IN ('completed', 'failed', 'cancelled') AND ${inScope(scope)}
+              AND EXISTS (SELECT 1 FROM run_signals s WHERE s.run_id = runs.run_id AND s.consumed_at IS NULL AND s.kind != 'skip')
+              LIMIT 1000`,
+            decodeRunIds,
+          ),
         ),
-      ),
 
       /** Consumes every open signal of a run: what a drive's boundary does before it acts, and recovery for a settled run. */
       consumeSignals: (runId: string) =>
@@ -582,28 +635,31 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
         ),
 
       /** Open child waits of parked parents whose child already settled: a crash lost the wake, recovery redelivers it. */
-      settledChildWaits: query('settledChildWaits')(
-        Effect.flatMap(
-          sql`SELECT w.run_id, w.key, w.kind, w.due_at, w.event FROM run_waits w
-            JOIN runs p ON p.run_id = w.run_id
-            JOIN runs c ON w.event = 'run.child:' || c.run_id
-            WHERE w.kind = 'child' AND w.settled_at IS NULL AND p.state = 'waiting' AND c.state IN ('completed', 'failed', 'cancelled')
-            LIMIT 1000`,
-          decodeWaits,
+      settledChildWaits: (scope?: ProjectScope) =>
+        query('settledChildWaits')(
+          Effect.flatMap(
+            sql`SELECT w.run_id, w.key, w.kind, w.due_at, w.event FROM run_waits w
+              JOIN runs c ON w.event = 'run.child:' || c.run_id
+              WHERE w.kind = 'child' AND w.settled_at IS NULL AND c.state IN ('completed', 'failed', 'cancelled')
+                AND w.run_id IN (SELECT run_id FROM runs WHERE state = 'waiting' AND ${inScope(scope)})
+              LIMIT 1000`,
+            decodeWaits,
+          ),
         ),
-      ),
 
       /**
        * Parked runs that still have an unconsumed signal: a crash between recording a signal and the drive that applies
        * it leaves the run there, and no list calls it stranded. Recovery drives these.
        */
-      parkedWithSignals: query('parkedWithSignals')(
-        Effect.flatMap(
-          sql`SELECT DISTINCT r.* FROM runs r JOIN run_signals s ON s.run_id = r.run_id
-            WHERE s.consumed_at IS NULL AND s.kind != 'skip' AND r.state IN ('waiting', 'waitingApproval', 'paused') LIMIT 1000`,
-          decodeRuns,
+      parkedWithSignals: (scope?: ProjectScope) =>
+        query('parkedWithSignals')(
+          Effect.flatMap(
+            sql`SELECT * FROM runs WHERE state IN ('waiting', 'waitingApproval', 'paused') AND ${inScope(scope)}
+              AND EXISTS (SELECT 1 FROM run_signals s WHERE s.run_id = runs.run_id AND s.consumed_at IS NULL AND s.kind != 'skip')
+              LIMIT 1000`,
+            decodeRuns,
+          ),
         ),
-      ),
 
       /** Not fenced: a record describes what a step saw, and a superseded driver's view is still what it saw. */
       putRecord: (options: { readonly runId: string; readonly name: string; readonly data: typeof Schema.Json.Type }) =>
