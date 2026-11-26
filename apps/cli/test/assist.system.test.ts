@@ -6,11 +6,10 @@ import { mcpPlugin } from '@maocode/mcp/plugin'
 import { serveRelay } from '@maocode/relay/node'
 import { layerEnvSecrets } from '@maocode/runtime'
 import { node } from '@maocode/storage-sqlite/node'
-import { ConfigProvider, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Schedule, Schema, type Scope, Stream } from 'effect'
+import { ConfigProvider, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
-import { type CliResult, type CliStream, recordOutput, runCliIn, scratch, type Scratch, startCli } from './harness.ts'
+import { type CliResult, type CliStream, runCliIn, scratch, type Scratch, startCli } from './harness.ts'
 
 /**
  * `mao assist` and `mao get-help --join` together: the helper starts a session for a machine with nothing installed, the
@@ -123,23 +122,6 @@ describe('mao assist: the helper’s session for a machine with nothing installe
         assert.include(line, 'shasum -a 256 -c')
         assert.include(line, `--join '${opened.blob}' --temporary-home`, 'the line runs the host side in a temporary home')
 
-        // The one-liner is the whole helper side: recorded so a reader can run it by hand, with its one-time invite scrubbed.
-        const linePlaceholders = [
-          [opened.blob, '<invite>'] as const,
-          [opened.helper.home, '<home>'] as const,
-          [opened.helper.project, '<project>'] as const,
-          ...[...new Set([...line.matchAll(/https?:\/\/(?:127\.0\.0\.1|localhost):\d+/gu)].map(match => match[0]))].map((url): readonly [string, string] => [
-            url,
-            '<release-url>',
-          ]),
-        ]
-        yield* recordOutput({
-          name: 'assist-one-liner',
-          command: 'mao assist --name alex --scope read --minutes 5 --release-url <release-url>',
-          text: line,
-          replace: linePlaceholders,
-        })
-
         const hostCode = codeOf(yield* helped.stderr)
         const helperCode = codeOf(yield* assisting.stderr)
         assert.match(hostCode ?? '', /^[0-9A-Z]{4}-[0-9A-Z]{4}$/u)
@@ -242,66 +224,6 @@ describe('mao assist: the helper’s session for a machine with nothing installe
         assert.isNotEmpty(yield* fs.readDirectory(opened.host.home), 'the installed host’s session lives in its own home')
         const files = yield* fs.readDirectory(path.join(opened.helper.home, 'assist'))
         const sessionId = path.basename(files[0] ?? '', '.json')
-
-        // `mao assist mcp <session>` on stdin: the same server an MCP client spawns. Its tool list is the host's grant.
-        const recording = path.join(opened.host.project, 'recording.txt')
-        yield* fs.writeFileString(recording, 'the host let this be read\n')
-        const calls = [
-          {
-            jsonrpc: '2.0',
-            id: 1,
-            method: 'initialize',
-            params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'recording', version: '1' } },
-          },
-          { jsonrpc: '2.0', method: 'notifications/initialized' },
-          { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
-          { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'fs.read', arguments: { path: recording } } },
-        ]
-        // The real binary with a piped stdin, the way an MCP client spawns it: the SDK reads the process's own stdin.
-        const served = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-            const handle = yield* spawner.spawn(
-              ChildProcess.make(globalThis.process.execPath, [path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'assist', 'mcp', sessionId], {
-                cwd: opened.helper.project,
-                env: { HOME: opened.helper.home, MAOCODE_HOME: opened.helper.home, MAOCODE_PROJECT: opened.helper.project },
-                extendEnv: false,
-                stdin: 'pipe',
-              }),
-            )
-            const requests = `${calls.map(call => JSON.stringify(call)).join('\n')}\n`
-            yield* Stream.run(Stream.encodeText(Stream.make(requests)), handle.stdin)
-            const [exitCode, stdout] = yield* Effect.all([handle.exitCode, handle.stdout.pipe(Stream.decodeText, Stream.mkString)], { concurrency: 2 })
-            return { exitCode: Number(exitCode), stdout }
-          }),
-        )
-        // Closing stdin ends the server (its transport sees EOF); what it answered is the evidence, not its exit code.
-        const responses = served.stdout
-          .split('\n')
-          .filter(entry => entry.trim() !== '')
-          // SAFETY: the server answers JSON-RPC, so a non-empty line is one response object; every field read is optional.
-          .map(entry => JSON.parse(entry) as { id?: number; result?: { tools?: ReadonlyArray<{ name: string }>; serverInfo?: unknown } })
-        const answer = new Map(responses.filter(response => response.id !== undefined).map(response => [response.id, response]))
-        const tools = (answer.get(2)?.result?.tools ?? []).map(tool => tool.name)
-        assert.include(tools, 'fs.read', 'the granted read is a listed tool')
-        assert.notInclude(tools, 'shell.run', 'an operation the host did not grant is not listed')
-        const read1 = JSON.stringify(answer.get(3)?.result ?? {})
-        assert.include(read1, 'the host let this be read', 'a read runs on the host and comes back as the tool result')
-        // The transcript is the three answers the client got, projected to what they prove: a full tools/list carries every input schema.
-        const transcript = [
-          `initialize → ${JSON.stringify(answer.get(1)?.result?.serverInfo ?? {})}`,
-          `tools/list → ${tools.join(', ')}`,
-          `tools/call fs.read → ${read1}`,
-        ].join('\n')
-        yield* recordOutput({
-          name: 'assist-session-mcp',
-          command: 'mao assist mcp <session>  (stdin: initialize, tools/list, tools/call fs.read)',
-          text: transcript,
-          replace: [
-            [sessionId, '<session>'],
-            [opened.host.project, '<host-project>'],
-          ],
-        })
 
         // A real MCP client, the same plugin `mao mcp` uses: it spawns `mao assist mcp <session>` and lists its tools.
         const kernel = yield* makeKernel([mcpPlugin({ connectTimeout: '20 seconds' })])

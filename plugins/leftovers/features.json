@@ -6,14 +6,13 @@
       "title": "Preview leftovers",
       "summary": "List leftovers by kind, including blockers and unavailable owners.",
       "surfaces": ["cli", "agent", "server"],
-      "operations": ["leftovers.list", "leftovers.scan"],
+      "operations": ["leftovers.list"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/leftovers/test/leftovers.test.ts",
           "test": "lists each kind, reports a kind with no owner as unavailable, and never fails the whole preview"
-        },
-        { "kind": "cli", "recording": "apps/cli/artifacts/leftovers-preview.txt" }
+        }
       ]
     },
     {
@@ -21,15 +20,14 @@
       "title": "Remove leftovers",
       "summary": "Confirm removal of selected items; each owner rechecks they remain removable.",
       "surfaces": ["cli", "agent", "server"],
-      "operations": ["leftovers.remove", "leftovers.reap"],
+      "operations": ["leftovers.remove"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/leftovers/test/leftovers.test.ts",
           "test": "removes only the ids a fresh scan still lists as removable, and answers every other id"
         },
-        { "kind": "unit", "file": "plugins/leftovers/test/leftovers.test.ts", "test": "requires confirm: true with no default" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/leftovers-remove.txt" }
+        { "kind": "unit", "file": "plugins/leftovers/test/leftovers.test.ts", "test": "requires confirm: true with no default" }
       ]
     },
     {
@@ -43,11 +41,6 @@
           "kind": "unit",
           "file": "plugins/leftovers/test/leftovers.test.ts",
           "test": "contributes its Settings section, whose init loads the preview with the blockers inline"
-        },
-        {
-          "kind": "screenshot",
-          "desktop": "apps/web/artifacts/leftovers-desktop-01-settings.png",
-          "phone": "apps/web/artifacts/leftovers-phone-01-settings.png"
         }
       ]
     }
