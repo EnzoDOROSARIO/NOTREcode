@@ -70,20 +70,23 @@ Where the code comes from (`UiSource`, decision in [plans/09-decisions.md](../..
 4. **Floating groups** move by their header and stay inside the layout.
 5. **Keyboard** (document listener, never while typing in a field, never with ⌘ so ⌘K stays the shell's; reads `event.code` so macOS Option characters do not break it):
 
-| Keys                       | Command                               |
-| -------------------------- | ------------------------------------- |
-| Ctrl+Alt+] / [             | Focus next / previous group           |
-| Ctrl+Alt+PageDown / PageUp | Next / previous tab                   |
-| Ctrl+Alt+\ / -             | Split right / down                    |
-| Ctrl+Alt+Shift+Arrow       | Move the tab to a new group that side |
-| Ctrl+Alt+W                 | Close tab                             |
-| Ctrl+Alt+Enter             | Maximize or restore the group         |
-| Ctrl+Alt+F                 | Float or dock the group               |
-| Ctrl+Alt+B / Shift+B       | Show or hide the left / right sidebar |
+| Keys                       | Command                                       |
+| -------------------------- | --------------------------------------------- |
+| Ctrl+Alt+] / [             | Focus next / previous group                   |
+| Ctrl+Alt+PageDown / PageUp | Next / previous tab                           |
+| Ctrl+Alt+\ / -             | Split right / down                            |
+| Ctrl+Alt+Shift+Arrow       | Move the tab to a new group that side         |
+| Ctrl+Alt+W                 | Close tab                                     |
+| Ctrl+Alt+Enter             | Maximize or restore the group                 |
+| Ctrl+Alt+F                 | Float or dock the group                       |
+| Ctrl+Alt+B / Shift+B       | Show or hide the left / right sidebar         |
+| Ctrl+Alt+Z                 | Zen mode (Escape or the corner button leaves) |
 
 6. **Docks** (`view.ts` `dockView`): a dock draws its group's tabs as a vertical **rail** (icon over a short label, `role=tablist` `aria-orientation=vertical`, `data-wb-rail-item`), then, unless collapsed, the shown panel under a header (title, a menu with Move to main area / to the other side / Close, a hide button) and a resize handle (`role=separator`, pointer from the press width, arrows ±16 px, Shift ±64). A press on a rail item starts a drag (it does not activate); its click shows the panel, or collapses the dock when it is the one shown. An empty dock draws its rail only when the shell gives it a foot (`railFoot` view input: the shell's Settings, theme switch, connection), else a 16 px drop strip while a tab is dragged. Opening a panel while a dock has focus lands in the split tree's last focused group (`mainGroup`), and `replace` retargets the main area's panel, never the sidebar's. `emptyMain` draws the main area when every panel is docked or closed (the shell's New thread). Group menus gain Move to left / right sidebar, so every move a drag does has a keyboard path. Ctrl+Alt+B / Ctrl+Alt+Shift+B toggle the left / right dock.
-7. **Phone** (the preset's `phone` condition, ≤ 767 px, through `matchMedia`): one panel at a time and a horizontally scrolling switcher of every panel in reading order, 44 px targets, at the top of the layout area so it never covers the composer; with one panel the switcher is not drawn unless the shell gives a `phoneLead` control for the shown panel (the web shell's drawer button for panels without their own chrome). Every switcher item has a 44 px close button while two or more panels are open (2026-11-25, `apps/web/test/phone-tabs.system.test.ts`). Switching activates the panel in the layout; the desktop arrangement is untouched.
-8. **Styles** are YumCSS `css.class` calls on `@maocode/design` semantic tokens, folded by the shell's extractor. The extractor emits the stylesheet from a scan of its `root` (default: the process's cwd), so a page using this package must scan it too (`yumcssExtractVite(css, { root: <repo root> })`); otherwise the classes are folded but their rules are missing (a single group then shrinks to its content width). Test hooks are `data-wb-*` attributes (`data-wb-root`, `-group`, `-tabs`, `-tab`, `-splitter`, `-body`, `-switch`, `-slot`, `-saved`).
+7. **Phone** (the preset's `phone` condition, ≤ 767 px, through `matchMedia`): one panel at a time and a horizontally scrolling switcher of every panel in reading order, 44 px targets, at the top of the layout area so it never covers the composer; with one panel the switcher is not drawn unless the shell gives a `phoneLead` control for the shown panel (the web shell's drawer button for panels without their own chrome). Every switcher item has a 44 px close button, the last panel included (close the thread tab first: with only it left the switcher hides, since its own header carries the drawer button); an empty layout draws `emptyMain`. Closing the shown panel goes back to the panel shown before it (the Model's `recent` list, not saved), not to its group neighbour as a desktop close does (2026-11-25, `apps/web/test/phone-tabs.system.test.ts`). Switching activates the panel in the layout; the desktop arrangement is untouched.
+8. **Zen mode** (`zen` in the Model, not saved): one panel alone, no docks and no tab strips, the layout untouched behind it, so leaving puts it back as it was. Ctrl+Alt+Z toggles it, Escape leaves (a field keeps Escape, except the layout menu closes first), the panel's group menu has Zen mode, the palette row `zen.toggle` reaches it on a phone, and a 44 px corner button leaves. A layout command waits while zen shows; closing the zen panel or showing another one leaves it.
+9. **Single instances**: a restored or applied layout closes every later copy of a `multiple: false` kind or of a repeated `instanceKey`, because the shell draws such kinds through one Foldkit placement and a second draw crashes the page (2026-11-25, `apps/web/test/panel-single.system.test.ts`).
+10. **Styles** are YumCSS `css.class` calls on `@maocode/design` semantic tokens, folded by the shell's extractor. The extractor emits the stylesheet from a scan of its `root` (default: the process's cwd), so a page using this package must scan it too (`yumcssExtractVite(css, { root: <repo root> })`); otherwise the classes are folded but their rules are missing (a single group then shrinks to its content width). Test hooks are `data-wb-*` attributes (`data-wb-root`, `-group`, `-tabs`, `-tab`, `-splitter`, `-body`, `-switch`, `-slot`, `-saved`).
 
 ### Persistence (`src/plugin.ts`)
 
@@ -107,13 +110,13 @@ Layouts are per device (the shell mints a device id per browser profile); preset
 
 | Part                                                                         | gzip     |
 | ---------------------------------------------------------------------------- | -------- |
-| Eager: Model, Messages, registry, `kernelStore`, subscriptions, `while` view | 4 374 B  |
-| Lazy body: layout operations, gesture FSM, update, view, slot ordering       | 12 192 B |
-| Lazy on first gesture: drop-target hit testing (`dom.ts`)                    | 746 B    |
-| Lazy on first key press: key table (`keys.ts`)                               | 537 B    |
+| Eager: Model, Messages, registry, `kernelStore`, subscriptions, `while` view | 4 871 B  |
+| Lazy body: layout operations, gesture FSM, update, view, slot ordering       | 16 869 B |
+| Lazy on first gesture: drop-target hit testing (`dom.ts`)                    | 894 B    |
+| Lazy on first key press: key table (`keys.ts`)                               | 596 B    |
 | Lazy on first store call: contracts (with the kernel's `defineOperation`)    | ~2.8 kB  |
 
-`test/bundle-budget.test.ts` fails past 4 600 B eager or 12 600 B body, or if the body, view, ops, gesture, dom or contracts modules reach the eager chunks. The measurement assumes `@maocode/design` is side-effect free (its preset otherwise stays in a chunk after every `css()` call is folded).
+`test/bundle-budget.test.ts` fails past 5 000 B eager or 17 200 B body, or if the body, view, ops, gesture, dom or contracts modules reach the eager chunks. `test/bundle-size.ts` records what each change added. The measurement assumes `@maocode/design` is side-effect free (its preset otherwise stays in a chunk after every `css()` call is folded).
 
 ## Adopt, adapt, reject
 
@@ -141,12 +144,14 @@ Layouts are per device (the shell mints a device id per browser profile); preset
 `pnpm exec vitest run packages/docklayout`:
 
 1. `test/layout.test.ts` (unit, 19): schema refusals, every operation, no-op identity, the property test, document round trips, v1 migration, unknown versions, `pruneKinds`.
-2. `test/panels.test.ts` (unit, 12): two instances keep independent state and persist it, foreign Messages are refused, singletons and instance keys focus, drag past the threshold, click never moves, cancel, pointer and keyboard resize, restore, change-before-restore wins, debounced save of the latest revision, keyboard commands and group actions, floating moves, slot state.
+2. `test/panels.test.ts` (unit, 23): two instances keep independent state and persist it, foreign Messages are refused, singletons and instance keys focus, a second single-instance panel closed on restore and apply, drag past the threshold, click never moves, cancel, pointer and keyboard resize, restore, change-before-restore wins, debounced save of the latest revision, keyboard commands and group actions, floating moves, phone close-back and closing every panel, zen mode, slot state.
 3. `test/gesture.test.ts` (unit, 3): the FSM's legal transitions and the lost-release regression.
 4. `test/registry.test.ts` (unit, 8): ordering and cycles, one load for concurrent callers and retry after failure, unregister, Schema checks at the hosted boundary, grants, module factory refusals, `ui.contributions` → registry → a plugin module loaded through `ui.module` from a real kernel.
 5. `test/plugin.test.ts` (unit, 4): layouts per device, invalid tree refused, reset, presets newest first with a recovery hint, `ui.contributions` by slot, `ui.module` paths and symlink escape refused.
 6. `test/bundle-budget.test.ts` (unit, Vite build): the budgets above.
 7. `test/panels.system.test.ts` (Playwright, real Vite + Chromium, desktop 1280×800 then phone 390×844): the demo's default arrangement, two Notes instances with different text, dragging the Counter tab onto a group's bottom edge (3 groups), dragging a tab into another strip (merge, insertion mark), resizing a splitter by pointer and by keyboard, reload restoring the arrangement and both texts, the phone switcher (44 px items) switching panels, and the desktop arrangement intact after it. `MAOCODE_SCREENSHOTS=1` writes `artifacts/{desktop,phone}-NN-*.png`.
+
+Browser, in the web shell (`apps/web/test/`): `phone-tabs.system.test.ts` (close from the switcher, 44 px targets, back to the panel shown before, every tab closes), `panel-single.system.test.ts` (a restored layout with two Usage panels closes one instead of crashing the page) and `zen.system.test.ts` (Ctrl+Alt+Z and the palette row on a desktop and a phone, the layout back on leaving). `MAOCODE_SCREENSHOTS=1` writes their screenshots under `apps/web/artifacts`.
 
 CLI: `apps/cli/test/docklayout.test.ts` drives the generated `mao docklayout presets save|list|get|remove`, `mao docklayout get` and `mao ui contributions` against a scratch home (an invalid tree refused, `remove` refused without `--yes`); `MAOCODE_SCREENSHOTS=1` records [apps/cli/artifacts/docklayout-presets.txt](../../apps/cli/artifacts/docklayout-presets.txt).
 
@@ -184,3 +189,4 @@ The demo page is `test/demo/` (`app.ts`, `panels.ts`, `entry.ts`); run it with `
 5. **Frames get the tokens, not the primitives**: `mao.init` carries `theme: { scheme, tokens }` (every `--mao-*` variable as it resolves in the page) and `mao.theme` follows a scheme change (docs/guide/plugin-author.md §4.5); a frame still draws its own buttons and fields.
 6. **Popouts, fractal zoom, drag between two layouts** are not built (see the table).
 7. **Concurrent saves** from two tabs of one device are last-write-wins.
+8. **The phone's hardware Back button** does not close the shown panel or leave zen mode yet: closing is the switcher's X, zen leaves from its bar, Escape or Ctrl+Alt+Z. It needs history entries per panel (a popstate handler that also survives a reload), so it is a follow-up.

@@ -347,6 +347,14 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [{ label: 'Open settings as a tab', keywords: 'settings panel tab dock', input: empty, onQuery: true }],
   }),
   action({
+    name: 'zen.toggle',
+    title: 'Zen mode',
+    description: 'Shows the focused thread alone, without sidebars or other panels; run it again (or Escape) to restore the layout as it was.',
+    input: noInput,
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.Pressed({ command: 'zen' }) })],
+    palette: () => [{ label: 'Zen mode', keywords: 'zen focus distraction free fullscreen', input: empty, onQuery: true }],
+  }),
+  action({
     name: 'thread.open',
     title: 'Open a thread',
     description:

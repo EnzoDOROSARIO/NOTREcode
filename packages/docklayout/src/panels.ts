@@ -81,6 +81,7 @@ export const initialModel = (options: { readonly document: LayoutDocument; reado
   presetName: '',
   mainGroup: null,
   recent: [],
+  zen: null,
 })
 
 const callbackStream = <A>(register: (emit: (value: A) => void) => () => void): Stream.Stream<A> =>
@@ -111,13 +112,21 @@ const editable = (target: EventTarget | null) =>
  * The layout's keyboard commands, from the document: never while typing in a field (the composer keeps Enter,
  * ⌘Enter and Escape), never on ⌘ (⌘K stays the shell's). Escape closes an open layout menu.
  */
-const keyCommands = (dependencies: { readonly menuOpen: boolean }): Stream.Stream<Message> =>
+const keyCommands = (dependencies: { readonly menuOpen: boolean; readonly zen: boolean }): Stream.Stream<Message> =>
   Stream.unwrap(Effect.promise(() => import('./keys.ts')).pipe(Effect.map(keys => keyStream(dependencies, keys.commandFor))))
 
-const keyStream = (dependencies: { readonly menuOpen: boolean }, commandFor: typeof import('./keys.ts').commandFor): Stream.Stream<Message> =>
+const keyStream = (
+  dependencies: { readonly menuOpen: boolean; readonly zen: boolean },
+  commandFor: typeof import('./keys.ts').commandFor,
+): Stream.Stream<Message> =>
   callbackStream<Message>(emit => {
     const listener = (event: KeyboardEvent) => {
       if (event.defaultPrevented || editable(event.target)) return
+      if (event.key === 'Escape' && dependencies.zen && !dependencies.menuOpen) {
+        event.preventDefault()
+        emit(Message.Pressed({ command: 'zen' }))
+        return
+      }
       if (event.key === 'Escape' && dependencies.menuOpen) {
         event.preventDefault()
         emit(Message.ToggledMenu({ menu: null }))
@@ -214,9 +223,9 @@ export const makeLayout = <R = never>(options: LayoutOptions<R>) => {
         },
       ),
       keys: entry(
-        { menuOpen: Schema.Boolean },
+        { menuOpen: Schema.Boolean, zen: Schema.Boolean },
         {
-          modelToDependencies: model => ({ menuOpen: model.menu !== null }),
+          modelToDependencies: model => ({ menuOpen: model.menu !== null, zen: model.zen !== null }),
           dependenciesToStream: keyCommands,
         },
       ),

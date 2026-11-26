@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import { documentVersion, emptyLayout, layoutProblem, type LayoutDocument, Layouts } from '../src/layout/index.ts'
+import { documentVersion, emptyLayout, type Layout, layoutProblem, type LayoutDocument, Layouts } from '../src/layout/index.ts'
 import { Message, type Model } from '../src/model.ts'
 import { createRegistry, slotItemKey } from '../src/registry.ts'
 import { documentOf, makeUpdate } from '../src/update.ts'
@@ -79,7 +79,7 @@ describe('layout update', () => {
 
   it('closes a second instance of a single-instance kind or key in a restored or applied document', async () => {
     const leaf = (group: string) => ({ size: 0.25, node: { _tag: 'Leaf' as const, group } })
-    const layout = {
+    const layout: Layout = {
       ...emptyLayout,
       root: { _tag: 'Branch' as const, orientation: 'row' as const, children: ['g1', 'g2', 'g3', 'g4'].map(leaf) },
       groups: {
@@ -98,7 +98,7 @@ describe('layout update', () => {
       active: 'g1',
       seq: 6,
     }
-    const document = { version: documentVersion, layout, states: {} }
+    const document: LayoutDocument = { version: documentVersion, layout, states: {} }
     const { send, current } = await setup()
     send(Message.Restored({ document, notice: '' }))
     expect(Object.keys(current().layout.panels).sort()).toEqual(['p1', 'p3', 'p5'])
@@ -244,7 +244,7 @@ describe('layout update', () => {
     const onPhone = await closeBack(true)
     expect(onPhone.shown, 'a phone goes back to the panel shown before C').toBe(onPhone.a)
     const onDesktop = await closeBack(false)
-    expect(onDesktop.shown, 'a desktop close picks the closed tab\'s neighbour').toBe(onDesktop.b)
+    expect(onDesktop.shown, "a desktop close picks the closed tab's neighbour").toBe(onDesktop.b)
   })
 
   it('closes every panel of a phone, down to an empty layout', async () => {
@@ -255,6 +255,37 @@ describe('layout update', () => {
     for (const panel of Object.keys(current().layout.panels)) send(Message.ClosedTab({ panel }))
     expect(current().layout.root).toBeNull()
     expect(Object.keys(current().layout.panels)).toEqual([])
+  })
+
+  it('shows one panel alone in zen mode, holds the layout while it shows, and restores it on leaving', async () => {
+    const { send, current } = await setup()
+    send(Message.OpenedPanel({ kind: 'notes', params: {} }))
+    send(Message.Pressed({ command: 'splitRight' }))
+    const before = current().layout
+    send(Message.Pressed({ command: 'zen' }))
+    expect(current().zen, 'the focused panel').toBe(Layouts.activePanel(before)?.id)
+    send(Message.Pressed({ command: 'splitDown' }))
+    send(Message.Pressed({ command: 'closeTab' }))
+    expect(current().layout, 'layout commands wait until zen is left').toBe(before)
+    send(Message.Pressed({ command: 'zen' }))
+    expect(current().zen).toBeNull()
+    expect(current().layout).toBe(before)
+  })
+
+  it('leaves zen when its panel closes or another panel shows, and opens it on a chosen group', async () => {
+    const { send, current } = await setup()
+    send(Message.OpenedPanel({ kind: 'notes', params: {} }))
+    send(Message.Pressed({ command: 'splitRight' }))
+    const first = Layouts.activePanel(current().layout)?.id ?? ''
+    send(Message.Pressed({ command: 'zen' }))
+    expect(current().zen).toBe(first)
+    send(Message.OpenedPanel({ kind: 'notes', params: {} }))
+    expect(current().zen, 'another panel shown leaves zen').toBeNull()
+    send(Message.Pressed({ command: 'zen' }))
+    send(Message.ClosedTab({ panel: current().zen ?? '' }))
+    expect(current().zen, 'closing the shown panel leaves zen').toBeNull()
+    send(Message.ChoseGroupAction({ group: 'g1', action: 'zen' }))
+    expect(current().zen).toBe(current().layout.groups.g1?.active)
   })
 
   it('keeps slot item state per slot key, apart from panel states', async () => {

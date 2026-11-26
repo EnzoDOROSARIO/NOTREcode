@@ -36,6 +36,8 @@ export const Model = Schema.Struct({
   mainGroup: Schema.NullOr(Schema.String),
   /** Panels shown most recently first (not saved): on a phone, closing the shown panel goes back to the one before it. */
   recent: Schema.Array(Schema.String),
+  /** The panel zen mode shows alone (not saved: the layout is untouched while it shows, so leaving restores it). */
+  zen: Schema.NullOr(Schema.String),
 })
 export type Model = typeof Model.Type
 
@@ -55,11 +57,12 @@ export const KeyCommand = Schema.Literals([
   'float',
   'toggleLeft',
   'toggleRight',
+  'zen',
 ])
 export type KeyCommand = typeof KeyCommand.Type
 
 /** `toLeft` / `toRight` move the group's active tab into a side dock, `toMain` moves a dock's tab into the split tree. */
-export const GroupAction = Schema.Literals(['splitRight', 'splitDown', 'float', 'dock', 'maximize', 'close', 'toLeft', 'toRight', 'toMain'])
+export const GroupAction = Schema.Literals(['splitRight', 'splitDown', 'float', 'dock', 'maximize', 'close', 'toLeft', 'toRight', 'toMain', 'zen'])
 export type GroupAction = typeof GroupAction.Type
 
 const point = { x: Schema.Number, y: Schema.Number }

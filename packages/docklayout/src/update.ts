@@ -125,6 +125,7 @@ export const makeUpdate = <R>(options: {
             states: keepStates(model.states, layout),
             mainGroup: layout.active !== null && Layouts.mainGroups(layout).includes(layout.active) ? layout.active : model.mainGroup,
             recent: remember(model.recent, Layouts.activePanel(model.layout)?.id, Layouts.activePanel(layout)?.id, layout),
+            zen: stillZen(model, layout),
           },
           commands,
         }
@@ -135,6 +136,17 @@ export const makeUpdate = <R>(options: {
     const main = Layouts.mainGroups(model.layout)
     if (active !== null && Layouts.dockOf(model.layout, active) === undefined) return active
     return model.mainGroup !== null && main.includes(model.mainGroup) ? model.mainGroup : main[0]
+  }
+
+  /** Zen shows one panel alone: the given group's, else the main area's focused one. Leaving focuses its tab again. */
+  const toggleZen = (model: Model, group?: string): Return => {
+    if (model.zen !== null) {
+      const left = model.zen
+      return { model: { ...model, zen: null }, commands: [FocusSelector({ selector: tabSelector(left) })] }
+    }
+    const into = group ?? openTarget(model)
+    const panel = into === undefined ? undefined : model.layout.groups[into]?.active
+    return panel === undefined ? { model } : { model: { ...model, zen: panel, menu: null } }
   }
 
   /** Panel states follow their panels; slot states (`slot:` keys) are not the layout's to drop. */
@@ -204,6 +216,8 @@ export const makeUpdate = <R>(options: {
         return Layouts.toggleDock(layout, { side: 'left' })
       case 'toggleRight':
         return Layouts.toggleDock(layout, { side: 'right' })
+      case 'zen':
+        return layout
     }
   }
 
@@ -330,7 +344,9 @@ export const makeUpdate = <R>(options: {
         // A change made before the saved layout arrived wins: it is newer than what was stored.
         if (model.revision > 0) return { model: { ...model, restored: true, notice } }
         const restored = document ?? options.defaultDocument()
-        return { model: { ...model, layout: singleInstances(upgrade(restored.layout)), stored: restored.states, states: {}, restored: true, notice } }
+        return {
+          model: { ...model, layout: singleInstances(upgrade(restored.layout)), stored: restored.states, states: {}, restored: true, notice, zen: null },
+        }
       },
       SaveDue: ({ revision }) =>
         revision === model.revision && model.restored ? { model, commands: [SaveLayout({ revision, document: documentOf(model, registry) })] } : { model },
@@ -353,9 +369,7 @@ export const makeUpdate = <R>(options: {
         const closed = Layouts.closePanel(model.layout, { panel })
         // On a phone, closing the shown panel goes back to the one shown before it, not to its group neighbour.
         const back =
-          model.phone && Layouts.activePanel(model.layout)?.id === panel
-            ? model.recent.find(id => id !== panel && closed.panels[id] !== undefined)
-            : undefined
+          model.phone && Layouts.activePanel(model.layout)?.id === panel ? model.recent.find(id => id !== panel && closed.panels[id] !== undefined) : undefined
         const layout = back === undefined ? closed : Layouts.activatePanel(closed, { panel: back })
         return commit({ ...model, menu: null }, layout, focusActiveTab(layout))
       },
@@ -401,10 +415,14 @@ export const makeUpdate = <R>(options: {
       PointerReleased: () => released(model),
       GestureCancelled: () => cancelled(model),
       Pressed: ({ command }) => {
+        if (command === 'zen') return toggleZen({ ...model, menu: null })
+        // A layout command waits until zen is left, so leaving restores the same layout.
+        if (model.zen !== null) return { model }
         const layout = keyCommand(model.layout, command)
         return commit({ ...model, menu: null }, layout, layout === model.layout ? [] : focusActiveTab(layout))
       },
       ChoseGroupAction: ({ group, action }) => {
+        if (action === 'zen') return toggleZen({ ...model, menu: null }, group)
         const focused = Layouts.focusGroup(model.layout, { group })
         const layout =
           action === 'close'
@@ -448,7 +466,7 @@ export const makeUpdate = <R>(options: {
       GotBodyMessage: inner => bodyMessage(model, inner),
       ResetLayout: () => {
         const fresh = options.defaultDocument()
-        return { model: { ...model, layout: fresh.layout, stored: fresh.states, states: {}, menu: null, revision: model.revision + 1 } }
+        return { model: { ...model, layout: fresh.layout, stored: fresh.states, states: {}, menu: null, zen: null, revision: model.revision + 1 } }
       },
       StartedBody: ({ instance, body: key, input }) => {
         const body = registry.loaded(key)
@@ -465,11 +483,22 @@ export const makeUpdate = <R>(options: {
           stored: document.states,
           states: {},
           menu: null,
+          zen: null,
           revision: model.revision + 1,
         },
       }),
       FocusedElement: () => ({ model }),
     })
+}
+
+/**
+ * Zen stays while its panel is open and the shown panel is it or unchanged (a retargeted thread); opening or showing
+ * another panel leaves it.
+ */
+const stillZen = (model: Model, layout: Layout): string | null => {
+  if (model.zen === null || layout.panels[model.zen] === undefined) return null
+  const shown = Layouts.activePanel(layout)?.id
+  return shown === model.zen || shown === Layouts.activePanel(model.layout)?.id ? model.zen : null
 }
 
 /** The shown panel goes first, after the one shown before it, so a first switch already has a way back; closed ones drop. */

@@ -296,6 +296,21 @@ const styles = {
   }),
   switchLead: css.class({ display: 'flex', alignItems: 'center', flex: '0 0 auto' }),
   phoneBody: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflow: 'auto' }),
+  zen: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflow: 'auto' }),
+  // Its own bar, in flow: an overlay in a corner would cover the shell's own controls there (the palette button).
+  zenBar: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    flex: '0 0 auto',
+    paddingInline: 0.5,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    backgroundColor: 'bg-sidebar',
+  }),
+  zenExit: css.class({ minWidth: '44px', minHeight: '44px' }),
+  zenRoot: css.class({ flexDirection: 'column' }),
   slot: css.class({ display: 'contents' }),
   center: css.class({ position: 'relative', display: 'flex', flex: '1 1 0px', minWidth: 0, minHeight: 0 }),
   rail: css.class({
@@ -391,6 +406,7 @@ const groupActions: ReadonlyArray<{ readonly action: GroupAction; readonly title
   { action: 'float', title: 'Float', floating: false },
   { action: 'dock', title: 'Dock', floating: true },
   { action: 'maximize', title: 'Maximize', floating: false },
+  { action: 'zen', title: 'Zen mode' },
   { action: 'close', title: 'Close group' },
   { action: 'toLeft', title: 'Move to left sidebar' },
   { action: 'toRight', title: 'Move to right sidebar' },
@@ -1138,6 +1154,41 @@ export const makeView = <R>(registry: Registry<R>) => {
     )
   }
 
+  /** Zen mode: one panel alone, the layout untouched behind it, a bar with a 44 px way out above it. */
+  const zenView = (model: Model, panel: Panel, inputs: ViewInputs, h: HtmlBuilder<Message>): Html =>
+    h.section(
+      [
+        h.Class(`${styles.root} ${styles.zenRoot}`),
+        h.DataAttribute('wb-root', ''),
+        h.DataAttribute('wb-zen', ''),
+        h.DataAttribute('wb-saved', String(model.saved >= model.revision)),
+        h.AriaLabel('Panels'),
+      ],
+      [
+        h.div(
+          [h.Class(styles.zenBar), h.DataAttribute('wb-zen-bar', '')],
+          [
+            h.button(
+              [
+                h.Type('button'),
+                h.Class(`${styles.iconButton} ${styles.zenExit}`),
+                h.DataAttribute('wb-zen-exit', ''),
+                h.AriaLabel('Leave zen mode'),
+                h.Title('Leave zen mode (Ctrl+Alt+Z, Escape)'),
+                h.OnClick(Message.Pressed({ command: 'zen' })),
+              ],
+              [glyph('close', h)],
+            ),
+          ],
+        ),
+        h.div(
+          [h.Class(styles.zen), h.Role('tabpanel'), h.DataAttribute('wb-body', panel.id), h.AriaLabel(titleOf(panel, inputs))],
+          [keyedBody(model, panel, inputs, h)],
+        ),
+        ...notice(model, h),
+      ],
+    )
+
   const slotView = (model: Model, slot: NonNullable<ViewInputs['slot']>, h: HtmlBuilder<Message>): Html =>
     h.div(
       [h.Class(styles.slot), h.DataAttribute('wb-slot', slot.name)],
@@ -1156,6 +1207,8 @@ export const makeView = <R>(registry: Registry<R>) => {
 
   return defineView<Model, Message, ViewInputs>((model, inputs, h) => {
     if (inputs.slot !== undefined) return slotView(model, inputs.slot, h)
+    const zen = model.zen === null ? undefined : model.layout.panels[model.zen]
+    if (zen !== undefined) return zenView(model, zen, inputs, h)
     if (model.phone) return phoneView(model, inputs, h)
     const layout = model.layout
     const maximized = layout.maximized === null ? undefined : layout.groups[layout.maximized]
