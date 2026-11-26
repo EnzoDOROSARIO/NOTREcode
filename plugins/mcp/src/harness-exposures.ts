@@ -612,6 +612,8 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'accounts.refresh' },
   { _tag: 'Tool', operation: 'accounts.detect' },
   { _tag: 'Tool', operation: 'accounts.adopt' },
+  // A profile's declared accounts reconciled into the store: the same decision as adopting a login, always on the user's call.
+  { _tag: 'Tool', operation: 'accounts.declare' },
 
   // Memory, prompts, instructions.
   { _tag: 'Tool', operation: 'memory.note' },
