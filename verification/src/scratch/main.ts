@@ -39,6 +39,7 @@ class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { messag
 interface Parsed {
   readonly command: string | undefined
   readonly flags: ReadonlyMap<string, string>
+  readonly clicks: ReadonlyArray<string>
   readonly switches: ReadonlySet<string>
   readonly rest: ReadonlyArray<string>
 }
@@ -70,6 +71,7 @@ const splitFeature = (value: string) => {
 export const parse = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const flags = new Map<string, string>()
+    const clicks: string[] = []
     const switches = new Set<string>()
     const separator = args.indexOf('--')
     const head = separator === -1 ? args : args.slice(0, separator)
@@ -80,7 +82,8 @@ export const parse = (args: ReadonlyArray<string>) =>
       if (valued.has(arg)) {
         const value = head[++index]
         if (value === undefined) return yield* new UsageError({ message: `${arg} needs a value`, hint: usage })
-        flags.set(arg, value)
+        if (arg === '--click') clicks.push(value)
+        else flags.set(arg, value)
       } else if (switched.has(arg) || arg === '-h') switches.add(arg === '-h' ? '--help' : arg)
       else if (command === undefined && !arg.startsWith('-')) command = arg
       else return yield* new UsageError({ message: `unknown argument ${arg}`, hint: usage })
@@ -91,7 +94,7 @@ export const parse = (args: ReadonlyArray<string>) =>
         message: `--feature ${feature} is not <plugin>/<id>`,
         hint: 'Pass --feature <plugin>/<id>, like --feature backlog/board: the part before the slash is its features.json `plugin`, the part after is the feature `id`.',
       })
-    return { command, flags, switches, rest } satisfies Parsed
+    return { command, flags, clicks, switches, rest } satisfies Parsed
   })
 
 const dirOf = (parsed: Parsed) =>
@@ -218,7 +221,7 @@ const smoke = (parsed: Parsed) => {
     yield* require(listed.exitCode === 0 && listed.output.includes(title), '`mao threads list` does not list the new thread', listed)
     yield* step('✓ cli: `mao threads list` lists both threads')
 
-    const files = yield* shoot({ state, name: 'threads', at: '/', expect: title, click: undefined, viewports: ['desktop', 'phone'], phoneTap: 'Threads' })
+    const files = yield* shoot({ state, name: 'threads', at: '/', expect: title, click: [], viewports: ['desktop', 'phone'], phoneTap: 'Threads' })
     yield* step(
       `✓ web: the CLI-created thread "${title}" shows in the app at 1280×800 and 390×844 (phone: Threads button) → ${files.map(file => path.basename(file)).join(', ')}`,
     )
@@ -435,7 +438,7 @@ const program = Effect.gen(function* () {
           name: target.name,
           at: target.at,
           expect: target.expect,
-          click: parsed.flags.get('--click'),
+          click: parsed.clicks,
           viewports: viewportsShot,
           phoneTap: target.phoneTap,
         })
@@ -455,7 +458,7 @@ const program = Effect.gen(function* () {
         name,
         at: parsed.flags.get('--at') ?? '/',
         expect: parsed.flags.get('--expect'),
-        click: parsed.flags.get('--click'),
+        click: parsed.clicks,
         viewports: yield* viewportsOf(parsed),
         phoneTap: parsed.flags.get('--phone-tap'),
       })

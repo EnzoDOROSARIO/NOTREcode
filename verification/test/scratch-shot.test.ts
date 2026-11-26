@@ -10,6 +10,13 @@ import { copyProofs, parse, proofWrites, resolveFeature } from '../src/scratch/m
  * found through the catalog page, so a fixture repository is the narrowest proof.
  */
 
+it.effect('preserves repeated click flags in order', () =>
+  Effect.gen(function* () {
+    const parsed = yield* parse(['shot', '--click', 'thread', '--click', 'check'])
+    expect(parsed.clicks).toEqual(['thread', 'check'])
+  }),
+)
+
 const board: Feature = {
   id: 'board',
   title: 'The board',
