@@ -51,7 +51,9 @@ describe('criterion 8: a thread runs on an external agent CLI through agent.run'
         assert.include(transcript, 'prompt:hello claude resume:none cwd:')
         // The CLI reports its realpath (/private/var on macOS); the workspace directory name is the stable part.
         assert.include(transcript, `${path.basename(workspace)}`, `the external CLI ran inside the thread workspace:\n${transcript}`)
-        assert.include(transcript, 'agent:agent:claude-code', 'its output is posted as the external agent')
+        // `threads show` prints `kind:id`: the external agent's id already carries its kind, so it is not prefixed twice
+        // (dogfooding F20; the unit test is apps/cli/test/w2-threads.test.ts).
+        assert.include(transcript, 'agent:claude-code', 'its output is posted as the external agent')
         assert.include(transcript, '[tool Read]', 'its own tool calls are shown, not re-run')
 
         const second = yield* maoOk(cli, where, ['chat', threadId, 'and again', '--agent', 'claude-code'])

@@ -55,7 +55,9 @@ describe('criterion 6: a migrated DSH plugin (prompt-stash) loads in the runtime
         assert.notInclude(turn.stderr, '[failed]', turn.stderr)
         const threadId = (yield* maoOk(cli, where, ['threads', 'list'])).stdout.split('\t')[0] ?? ''
         const transcript = (yield* maoOk(cli, where, ['threads', 'show', threadId])).stdout
-        assert.include(transcript, 'agent:agent:librarian', 'the agent wrote as itself')
+        // `threads show` prints `kind:id`, and the agent's id already carries its kind (`agent:librarian`), so it is not
+        // prefixed twice (dogfooding F20; the unit test is apps/cli/test/w2-threads.test.ts).
+        assert.include(transcript, 'agent:librarian', 'the agent wrote as itself')
 
         const library = yield* Schema.decodeUnknownEffect(PromptLibrary)(yield* json((yield* maoOk(cli, where, ['op', 'run', 'prompts.list', '{}'])).stdout))
         assert.deepStrictEqual(
