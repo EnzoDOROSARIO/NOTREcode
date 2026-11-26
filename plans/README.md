@@ -46,8 +46,9 @@ An assistant recommendation is not a decision until the user accepts it. Do not 
 26. [26-tool-context.md](26-tool-context.md) — what each channel (agent loop, MCP, WebMCP, code mode) puts in a model's context, measured; the progressive surface (core + tools.search/describe/call) that keeps every tool reachable.
 27. [27-unused-code-gate.md](27-unused-code-gate.md) — the knip unused-code gate (X-12): the cleanup not yet applied.
 28. [29-install-less-sharing.md](29-install-less-sharing.md) — `DEFERRED`: helping with one folder from a browser link (what a tab can do, security model, WebContainer alternatives with licenses); the three reusable pieces that landed.
-29. [upstream-issues.md](upstream-issues.md) — upstream bugs, how maocode copes with each, and the draft issue to file.
-30. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
+29. [30-effect-ui.md](30-effect-ui.md) — `DECIDED` 2026-11-26: the web UI migrates from Foldkit to Effect UI (strangler, islands until the full Effect UI shell); Effect UI's own terminal target `OPEN`, a custom renderer over our TUI `CANDIDATE`.
+30. [upstream-issues.md](upstream-issues.md) — upstream bugs, how maocode copes with each, and the draft issue to file.
+31. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
 
 ## Sources
 
