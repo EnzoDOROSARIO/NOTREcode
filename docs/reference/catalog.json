@@ -10397,7 +10397,7 @@
             "config",
             "order"
           ],
-          "description": "secret-stores order.",
+          "description": "Secret store ids in lookup order; stores it does not name follow by their own number (OS keyring 10, vaults 20, file 90).",
           "scopes": [
             "installation",
             "project"
@@ -10419,7 +10419,7 @@
             "config",
             "writeTo"
           ],
-          "description": "secret-stores writeTo.",
+          "description": "Where `mao secrets set` stores a key: a secret store id, or `auto` (default) for the first ready writable one.",
           "scopes": [
             "installation",
             "project"

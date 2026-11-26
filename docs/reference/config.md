@@ -653,8 +653,8 @@ Store a pasted key on this machine and resolve secret:ALIAS from it after the en
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `secret-stores.enabled` | boolean | `true` | installation, project | live |  | Load the secret-stores plugin. Store a pasted key on this machine and resolve secret:ALIAS from it after the environment: the plain 0600 file on every platform, the OS keyring and other vaults as their plugins load. |
-| `secret-stores.order` | string[] |  | installation, project | live |  | secret-stores order. |
-| `secret-stores.writeTo` | string |  | installation, project | live |  | secret-stores writeTo. |
+| `secret-stores.order` | string[] |  | installation, project | live |  | Secret store ids in lookup order; stores it does not name follow by their own number (OS keyring 10, vaults 20, file 90). |
+| `secret-stores.writeTo` | string |  | installation, project | live |  | Where `mao secrets set` stores a key: a secret store id, or `auto` (default) for the first ready writable one. |
 
 ## secrets
 

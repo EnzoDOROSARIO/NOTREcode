@@ -5,9 +5,13 @@ import { Effect, Schema } from 'effect'
 /** What `plugins.builtin.secret-stores.config` holds. */
 export const SecretStoresOptions = Schema.Struct({
   /** Backend ids in lookup order; ids it does not name follow by their own number (OS keyring 10, vaults 20, file 90). */
-  order: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  order: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
+    description: 'Secret store ids in lookup order; stores it does not name follow by their own number (OS keyring 10, vaults 20, file 90).',
+  }),
   /** Where `secrets.set` writes: a backend id, or `auto` (default) for the first ready writable one. */
-  writeTo: Schema.optionalKey(Schema.String),
+  writeTo: Schema.optionalKey(Schema.String).annotate({
+    description: 'Where `mao secrets set` stores a key: a secret store id, or `auto` (default) for the first ready writable one.',
+  }),
 })
 export type SecretStoresOptions = typeof SecretStoresOptions.Type
 
