@@ -733,6 +733,9 @@ importers:
       '@maocode/plugin-manager':
         specifier: workspace:*
         version: link:../../plugins/plugin-manager
+      '@maocode/processes':
+        specifier: workspace:*
+        version: link:../../plugins/processes
       '@maocode/relay':
         specifier: workspace:*
         version: link:../../plugins/relay
