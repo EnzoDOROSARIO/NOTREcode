@@ -736,6 +736,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../../plugins/mcp
+      '@maocode/memory':
+        specifier: workspace:*
+        version: link:../../plugins/memory
       '@maocode/models':
         specifier: workspace:*
         version: link:../../plugins/models

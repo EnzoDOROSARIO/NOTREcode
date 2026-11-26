@@ -432,13 +432,29 @@ const openSection = (page: Page, viewport: Viewport, label: string) =>
     yield* Effect.promise(() => page.getByRole('dialog').getByRole('tab', { name: label, exact: true }).click())
   })
 
+/** A wait with a deadline, instead of `dev-session`'s open-ended ones: a stall names the selector that never arrived. */
+const settleFor = 15_000
+
+const attach = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().waitFor({ state: 'attached', timeout: settleFor }))
+
+const read = (page: Page, selector: string, text: string) =>
+  Effect.promise(() => page.locator(selector, { hasText: text }).first().waitFor({ timeout: settleFor }))
+
+const detach = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().waitFor({ state: 'detached', timeout: settleFor }))
+
+/** One Settings tab of the dialog already open: each island is its own section of the one dialog. */
+const sectionTab = (page: Page, label: string) => Effect.promise(() => page.getByRole('dialog').getByRole('tab', { name: label, exact: true }).click())
+
 /** The actions the Skills section draws, measured at 44 px on a phone. */
 const skillsActions = ['[data-action="find-importable"]', '[data-skill="tdd"] [data-skill-action="show"]', '[data-skill="tdd"] [data-skill-action="remove"]']
+
+/** The Memory section's controls, measured at 44 px on a phone: the search field, the note field and its two actions. */
+const memoryActions = ['#memory-search', '#memory-text', '[data-memory-form] [data-choice="project"]', '[data-memory-form] [data-action="add"]']
 
 describe('web: Skills, Memory and Instructions in Settings', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws the Skills tab on real skill folders, imports one and removes it behind its confirmation',
+      'draws the Skills and Memory sections on real data, importing a skill and searching, saving and forgetting notes',
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
@@ -471,42 +487,77 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
             const shoot = (name: string) => paths.shoot(page, `${name}-${viewport.name}.png`)
 
             yield* openSection(page, viewport, 'Skills')
-            yield* seeAttached(page, '[data-skill-list]')
-            yield* seeText(page, '[data-skill="repo-map"]', 'project')
-            yield* seeText(page, '[data-skill="tdd"]', 'installed')
+            yield* attach(page, '[data-skill-list]')
+            yield* read(page, '[data-skill="repo-map"]', 'project')
+            yield* read(page, '[data-skill="tdd"]', 'installed')
             yield* shoot('skills-01-list')
 
             // Show: `skills.get` returns the SKILL.md body, which the section draws as the instructions.
             yield* clickSelector(page, '[data-skill="tdd"] [data-skill-action="show"]')
-            yield* seeAttached(page, '[data-skill-detail="tdd"]')
-            yield* seeText(page, '[data-skill-detail="tdd"]', 'Run the failing test first, then make it pass.')
+            yield* attach(page, '[data-skill-detail="tdd"]')
+            yield* read(page, '[data-skill-detail="tdd"]', 'Run the failing test first, then make it pass.')
             yield* shoot('skills-02-detail')
             if (phone(viewport)) yield* Effect.forEach(skillsActions, selector => seeTouchTarget(page, selector), { discard: true })
 
             if (viewport.name === 'desktop') {
               // Import: the other harness's folder is `new`, the copy lands in <home>/skills and both rows read again.
               yield* clickSelector(page, '[data-action="find-importable"]')
-              yield* seeAttached(page, '[data-import="claude:imported"]')
-              yield* seeText(page, '[data-import="claude:imported"]', 'new')
+              yield* attach(page, '[data-import="claude:imported"]')
+              yield* read(page, '[data-import="claude:imported"]', 'new')
               yield* shoot('skills-03-import')
               yield* clickSelector(page, '[data-import="claude:imported"] [data-import-action="import"]')
-              yield* seeText(page, '[data-skill="imported"]', 'installed')
-              yield* seeText(page, '[data-import="claude:imported"]', 'installed')
+              yield* read(page, '[data-skill="imported"]', 'installed')
+              yield* read(page, '[data-import="claude:imported"]', 'installed')
 
               // Remove: asks first, then the folder is gone from the list.
               yield* clickSelector(page, '[data-skill="imported"] [data-skill-action="remove"]')
-              yield* seeAttached(page, '[data-confirm-remove="imported"]')
-              yield* seeText(page, '[data-confirm-remove="imported"]', 'Remove imported?')
+              yield* attach(page, '[data-confirm-remove="imported"]')
+              yield* read(page, '[data-confirm-remove="imported"]', 'Remove imported?')
               yield* shoot('skills-04-confirm')
               yield* clickSelector(page, '[data-confirm-remove="imported"] [data-action="confirm"]')
-              yield* seeGone(page, '[data-skill="imported"]')
+              yield* detach(page, '[data-skill="imported"]')
             }
+
+            // Memory: `memory.list` first, then the form's `memory.note`, the ranked `memory.search` and Forget.
+            yield* sectionTab(page, 'Memory')
+            yield* attach(page, '[data-memory-empty]')
+            if (phone(viewport)) yield* Effect.forEach(memoryActions, selector => seeTouchTarget(page, selector), { discard: true })
+            yield* shoot('memory-01-empty')
+            yield* fill(page, '#memory-text', 'Use pnpm, not npm, in this repository.')
+            yield* clickSelector(page, '[data-memory-form] [data-choice="feedback"]')
+            yield* clickSelector(page, '[data-memory-form] [data-action="add"]')
+            yield* attach(page, '[data-note-list]')
+            yield* read(page, '[data-note-kind="feedback"]', 'feedback')
+            yield* read(page, '[data-note]', 'Use pnpm, not npm, in this repository.')
+            yield* shoot('memory-02-note')
+
+            if (viewport.name === 'desktop') {
+              // The search's hit says its score, and Show newest goes back to the list's order.
+              yield* fill(page, '#memory-search', 'pnpm')
+              yield* clickSelector(page, '[data-action="search"]')
+              yield* attach(page, '[data-search-hit]')
+              const score = yield* Effect.promise(() => page.locator('[data-search-hit]').first().getAttribute('data-search-score'))
+              assert.isNotNull(score, 'a search hit carries its score')
+              yield* shoot('memory-03-search')
+              yield* clickSelector(page, '[data-action="newest"]')
+              yield* attach(page, '[data-note-list]')
+              yield* detach(page, '[data-search-hit]')
+            }
+
+            // Forget asks first; a phone pays the 44 px targets, and both viewports leave the store empty.
+            yield* clickSelector(page, '[data-note] [data-note-action="forget"]')
+            yield* attach(page, '[data-confirm-forget]')
+            yield* shoot('memory-04-confirm')
+            yield* clickSelector(page, '[data-confirm-forget] [data-action="confirm"]')
+            yield* detach(page, '[data-note]')
+            yield* attach(page, '[data-memory-empty]')
             yield* Effect.promise(() => page.close())
           }
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors: the Skills tab mounts, reads and writes its own state')
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, writes real skill folders and drives two viewports: ~30 s.
+      // Boots the dev server (Vite + runtime) and Chromium, writes real skill folders, saves and forgets real notes
+      // through the page, and drives two viewports: measured ~40 s.
       120_000,
     )
   })
