@@ -151,7 +151,14 @@ export const processContributions = ({ client, followPollMs, attention }: Proces
       contribute(processesList).impl({
         name: 'supervisor',
         strength: 'default',
-        run: () => client.call({ op: 'list', input: {}, output: Schema.Array(Process) }),
+        run: () =>
+          Effect.gen(function* () {
+            // A build that cannot start the supervisor (a compiled `mao` has no `daemon.ts` beside its bundle) owns no
+            // processes: the read answers the empty table instead of failing. A supervisor another process started for
+            // this home (a source checkout, `plugins/processes` README Open 1) is still read.
+            if (!client.spawnable && !(yield* client.attach)) return []
+            return yield* client.call({ op: 'list', input: {}, output: Schema.Array(Process) })
+          }),
       }),
 
       contribute(processesLogs).impl({

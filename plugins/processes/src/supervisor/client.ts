@@ -21,6 +21,11 @@ export interface SupervisorClientOptions {
 
 export interface SupervisorClient {
   readonly paths: ProcessPaths
+  /**
+   * Whether this build can start the supervisor at all: a compiled `mao` embeds its modules and has no `daemon.ts`
+   * beside them, so it can talk to a supervisor another (source) process started but never create one.
+   */
+  readonly spawnable: boolean
   /** Answers only when a supervisor already runs for this home: the boot-time reattach, which never spawns. */
   readonly attach: Effect.Effect<boolean>
   /** Stops every process and the supervisor, and answers only once the supervisor itself is gone. */
@@ -58,6 +63,14 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
     const requestTimeoutMs = options.requestTimeoutMs ?? 10_000
     const spawnTimeoutMs = options.spawnTimeoutMs ?? 15_000
 
+    const daemonFile = yield* path
+      .fromFileUrl(new URL('./daemon.ts', import.meta.url))
+      .pipe(Effect.mapError(error => unresponsive(paths, `could not locate the supervisor entry: ${error.message}`)))
+    // Dogfooding F17: a bundled `mao` has no `daemon.ts` next to its chunks, so `mao ps` waited 15 s for a process that
+    // could never start, then pointed at a `supervisor.log` nobody wrote. `processes list` answers the empty state there
+    // and `processes start` refuses at once (see `spawnDaemon`); a supervisor already running for this home is still read.
+    const spawnable = options.command !== undefined || (yield* fs.exists(daemonFile).pipe(Effect.orElseSucceed(() => false)))
+
     const answered = (timeoutMs: number) => Effect.map(control.ping(timeoutMs), ping => ping !== undefined)
 
     const waitForAnswer = (deadline: number): Effect.Effect<boolean> =>
@@ -72,16 +85,13 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
       yield* Effect.forEach([paths.root, paths.control, paths.logs], directory => fs.makeDirectory(directory, { recursive: true }), { discard: true }).pipe(
         Effect.mapError(error => unresponsive(paths, `could not create ${paths.root}: ${error.message}`)),
       )
-      const daemonFile = yield* path
-        .fromFileUrl(new URL('./daemon.ts', import.meta.url))
-        .pipe(Effect.mapError(error => unresponsive(paths, `could not locate the supervisor entry: ${error.message}`)))
       // Dogfooding F17: a bundled `mao` has no `daemon.ts` next to its chunks, so `mao ps` waited 15 s for a process that
-      // could never start, then pointed at a `supervisor.log` nobody wrote.
-      if (options.command === undefined && !(yield* fs.exists(daemonFile).pipe(Effect.orElseSucceed(() => false))))
+      // could never start, then pointed at a `supervisor.log` nobody wrote. Refuse at once, and say what does work.
+      if (!spawnable)
         return yield* new SupervisorUnavailable({
           home: paths.home,
           message: `this build has no supervisor entry (${daemonFile} does not exist)`,
-          hint: 'A bundled `mao` cannot start the TypeScript supervisor yet (plugins/processes README, Open 1): run the command from a source checkout, where the entry exists (`node apps/cli/src/main.ts ps`).',
+          hint: 'A bundled `mao` cannot start the TypeScript supervisor yet (plugins/processes README, Open 1): run `processes start` from a source checkout, where the entry exists (`node apps/cli/src/main.ts processes start …`); `processes list` answers the empty table here.',
         })
       const program = options.command === undefined ? { command: host.execPath, args: [daemonFile] } : options.command
       const started = yield* Effect.exit(
@@ -235,6 +245,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
 
     return {
       paths,
+      spawnable,
       attach: Effect.gen(function* () {
         const registration = yield* control.registration
         if (registration === undefined || registration.protocol !== supervisorProtocol) return false

@@ -151,11 +151,18 @@ describe('mao bundle', () => {
           assert.include(listed.stderr, 'Fix the plugin file')
 
           // Dogfooding F17: the bundle's `mao ps` waited 15 s for a supervisor it cannot start, then pointed at a log nobody
-          // wrote. It now fails at once and says why.
-          const ps = yield* node([path.join(dist, 'mao.mjs'), 'ps'], { cwd: project, env: { MAOCODE_HOME: home, MAOCODE_PROJECT: project } })
-          assert.notStrictEqual(ps.exitCode, 0)
-          assert.include(ps.stderr, 'this build has no supervisor entry')
-          assert.include(ps.stderr, 'node apps/cli/src/main.ts ps')
+          // wrote. A read answers the empty state; only a start refuses, at once and with the hint.
+          const psEnv = { MAOCODE_HOME: home, MAOCODE_PROJECT: project }
+          const ps = yield* node([path.join(dist, 'mao.mjs'), 'ps'], { cwd: project, env: psEnv })
+          assert.strictEqual(ps.exitCode, 0, ps.stderr)
+          assert.include(ps.stdout, 'no processes yet')
+          const psJson = yield* node([path.join(dist, 'mao.mjs'), 'ps', '--json'], { cwd: project, env: psEnv })
+          assert.strictEqual(psJson.exitCode, 0, psJson.stderr)
+          yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))(psJson.stdout)
+          const refusedStart = yield* node([path.join(dist, 'mao.mjs'), 'processes', 'start', 'probe', 'true'], { cwd: project, env: psEnv })
+          assert.notStrictEqual(refusedStart.exitCode, 0)
+          assert.include(refusedStart.stderr, 'this build has no supervisor entry')
+          assert.include(refusedStart.stderr, 'node apps/cli/src/main.ts processes start')
 
           // Dogfooding (plans/21-dogfood.md): `mao backlog start` answered a run id, exited, and `mao runs show` then said
           // "no run": without `wait` the turn is forked into the one-shot process, which ends before the run is recorded.

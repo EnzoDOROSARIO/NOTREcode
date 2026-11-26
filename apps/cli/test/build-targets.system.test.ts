@@ -176,6 +176,21 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
           yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ items: Schema.Array(Schema.Unknown), kinds: Schema.Array(Schema.Unknown) })))(
             leftovers.stdout,
           )
+
+          // A compiled `mao` has no supervisor entry beside its bundle: a read answers the empty state (it used to fail
+          // with "this build has no supervisor entry"), and only a start refuses, at once and with the hint.
+          const processesHome = path.join(path.dirname(dist), 'processes-home')
+          yield* fs.makeDirectory(processesHome, { recursive: true })
+          const ps = yield* run(binary, ['ps', '--json'], { cwd: path.dirname(dist), env: env(processesHome) })
+          assert.strictEqual(ps.exitCode, 0, ps.stderr)
+          yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))(ps.stdout)
+          const psText = yield* run(binary, ['ps'], { cwd: path.dirname(dist), env: env(processesHome) })
+          assert.strictEqual(psText.exitCode, 0, psText.stderr)
+          assert.include(psText.stdout, 'no processes yet')
+          const started = yield* run(binary, ['processes', 'start', 'probe', 'true'], { cwd: path.dirname(dist), env: env(processesHome) })
+          assert.notStrictEqual(started.exitCode, 0)
+          assert.include(started.stdout + started.stderr, 'this build has no supervisor entry')
+          assert.include(started.stdout + started.stderr, 'node apps/cli/src/main.ts processes start')
         }),
       ).pipe(Effect.provide(Digest.layerWebCrypto), Effect.provide(NodeServices.layer)),
     // A rolldown build plus one Bun cross-compile (~130 MiB, plus the runtime download on a cold cache).
