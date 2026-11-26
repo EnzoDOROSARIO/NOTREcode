@@ -1,19 +1,55 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Layer, Path, type Scope } from 'effect'
+import { type DeviceCredentials, pairDevice, PairingLinks, relayCryptoLayer, RelaySocket } from '@maocode/relay/client'
+import { serveRelay } from '@maocode/relay/node'
+import { fsRead, fsWrite } from '@maocode/tools-core/contracts'
+import { connect } from '@maocode/transport/client'
+import { Duration, Effect, FileSystem, Fiber, Layer, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { Socket } from 'effect/socket'
-import { runCliIn, scratch } from './harness.ts'
+import { type CliStream, recordOutput, runCliIn, scratch, startCli, type Scratch } from './harness.ts'
 
-type TestServices = NodeServices.NodeServices | Scope.Scope | Socket.WebSocketConstructor | FileSystem.FileSystem | Path.Path
+/** Node services plus what a pairing handshake and a loopback relay need: the global WebSocket and the relay's crypto. */
+const relayEnvironment = Layer.mergeAll(NodeServices.layer, Socket.layerWebSocketConstructorGlobal, relayCryptoLayer)
+
+type TestServices = Layer.Success<typeof relayEnvironment> | Scope.Scope
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, TestServices>, timeout?: number) =>
-  it.live(
-    name,
-    () => test().pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Socket.layerWebSocketConstructorGlobal)), Effect.orDie),
-    timeout,
-  )
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(relayEnvironment), Effect.orDie), timeout)
 
 const settle = (home: string, project: string, args: ReadonlyArray<string>) => runCliIn({ home, project, args })
+
+/** Points a scratch installation at a loopback relay, the way `mao config set` does for a real one. */
+const installRelay = (dirs: Scratch, relay: { readonly wsUrl: string }) =>
+  Effect.gen(function* () {
+    const settings = [
+      ['relay.enabled', 'true'],
+      ['relay.url', relay.wsUrl],
+      ['relay.appUrl', 'https://app.maocode.test/'],
+    ] as const
+    for (const [key, value] of settings) {
+      const result = yield* settle(dirs.home, dirs.project, ['config', 'set', key, value])
+      if (!result.success) throw new Error(`mao config set ${key} failed: ${result.output}`)
+    }
+  })
+
+/**
+ * Waits until the running command's status output contains `needle`. `startCli` exposes the status text as a snapshot,
+ * so this waits on a signal the command writes (bounded: a line it never prints fails the test instead of hanging it).
+ */
+const awaitStatus = (help: CliStream, needle: string) =>
+  help.stderr.pipe(Effect.repeat({ until: text => text.includes(needle), schedule: Schedule.spaced('20 millis') }), Effect.timeout(Duration.seconds(20)))
+
+/** The link the host printed, and the device that paired with it (the helper's side of the session). */
+const join = (linkLine: string, name: string) =>
+  Effect.gen(function* () {
+    const link = PairingLinks.parse(linkLine)
+    if (Option.isNone(link)) throw new Error(`the host printed a pairing link this test cannot parse: ${linkLine}`)
+    return { link: link.value, credentials: yield* pairDevice({ link: link.value, name }) }
+  })
+
+/** The helper's own client: the encrypted transport to the installation that paired it. */
+const clientOf = (credentials: DeviceCredentials) =>
+  connect(RelaySocket.url(credentials), { token: credentials.token }).pipe(Effect.provide(RelaySocket.layer(credentials)))
 
 /**
  * `mao get-help` as a command: the consent screen is required before anything starts, the method/limits are refused with
@@ -48,5 +84,172 @@ describe('mao get-help: the host side of a help session', () => {
         assert.include(minutes.failure?.message ?? '', '--minutes must be between 1 and 525600')
       }),
     20_000,
+  )
+})
+
+/**
+ * The whole command against a loopback relay, with a real paired helper: what the debt row AS1 asked for. The host runs
+ * `mao get-help --yes`, the helper pairs from the printed link, both sides show one match code, and the helper makes real
+ * calls through the encrypted transport — never a shortcut through the session object.
+ */
+describe('mao get-help over a relay: one session, end to end', () => {
+  live(
+    'a terminal that closes before the match code is compared admits nothing and revokes the device',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const relay = yield* serveRelay({})
+        yield* installRelay(dirs, relay)
+        const help = yield* startCli({ home: dirs.home, project: dirs.project, args: ['get-help', '--yes', '--scope', 'read'] })
+        const { credentials } = yield* join(yield* help.nextLine, 'helper laptop')
+        // The host has read the code off its own screen; its terminal closes instead of answering.
+        yield* awaitStatus(help, credentials.sas)
+        yield* help.closeInput
+        yield* awaitStatus(help, 'nothing ran')
+        yield* awaitStatus(help, 'session ended; audit written to')
+        const screen = yield* help.stderr
+        assert.notInclude(screen, 'session live', 'a closed terminal never admits the helper')
+        yield* help.stop
+        const listed = yield* settle(dirs.home, dirs.project, ['devices', 'list', '--all'])
+        assert.include(listed.stdout, 'helper laptop')
+        assert.include(listed.stdout, '\trevoked ')
+      }),
+    40_000,
+  )
+
+  live(
+    'a terminal that closes while the session is live stops it like q and revokes the helper',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.write('hello.txt', 'hello world\n')
+        const relay = yield* serveRelay({})
+        yield* installRelay(dirs, relay)
+        const help = yield* startCli({ home: dirs.home, project: dirs.project, args: ['get-help', '--yes', '--scope', 'read'] })
+        const { credentials } = yield* join(yield* help.nextLine, 'helper laptop')
+        yield* awaitStatus(help, credentials.sas)
+        yield* help.send('y')
+        yield* awaitStatus(help, 'session live')
+        // Ctrl-D, not Enter: the host has no more answers to give, and the session must end on its own.
+        yield* help.closeInput
+        yield* awaitStatus(help, 'session ended; audit written to')
+        const screen = yield* help.stderr
+        assert.include(screen, 'the terminal closed', 'the host is told why the session ended')
+        yield* help.stop
+        const listed = yield* settle(dirs.home, dirs.project, ['devices', 'list', '--all'])
+        assert.include(listed.stdout, '\trevoked ')
+      }),
+    // Boots the CLI runtime twice (the config writes and the session), a relay, and a pairing handshake.
+    60_000,
+  )
+
+  live(
+    'pairs, compares the code, logs the helper’s read without asking, waits for y on its write, then q revokes it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        yield* dirs.write('hello.txt', 'hello world\n')
+        const relay = yield* serveRelay({})
+        yield* installRelay(dirs, relay)
+        const help = yield* startCli({ home: dirs.home, project: dirs.project, args: ['get-help', '--yes', '--scope', 'files'] })
+        const linkLine = yield* help.nextLine
+        yield* awaitStatus(help, 'relay connected')
+        const { link, credentials } = yield* join(linkLine, 'laptop').pipe(Effect.timeout(Duration.seconds(20)))
+
+        // The host compares the code both screens show, then admits the device.
+        yield* awaitStatus(help, credentials.sas)
+        yield* help.send('y')
+        yield* awaitStatus(help, 'session live')
+        const helper = yield* clientOf(credentials).pipe(Effect.timeout(Duration.seconds(20)))
+
+        // A read runs at once, is logged on the host's screen, and is never turned into a prompt.
+        const read = yield* helper.invoke(fsRead, { path: 'hello.txt' }).pipe(Effect.timeout(Duration.seconds(20)))
+        assert.include(read.content, 'hello world')
+        yield* awaitStatus(help, 'read       fs.read')
+        const afterRead = yield* help.stderr
+        assert.notInclude(afterRead, '? fs.read', 'a read never asks the host')
+        const auditName = (yield* fs.readDirectory(dirs.project)).find(name => name.startsWith('mao-get-help-') && name.endsWith('.log'))
+        assert.isDefined(auditName, 'the session wrote its audit file')
+        const auditPath = path.join(dirs.project, auditName ?? '')
+        assert.include(yield* fs.readFileString(auditPath), '"operation":"fs.read","verdict":"read"')
+
+        // A change parks until the host answers, and nothing runs before it does.
+        const target = path.join(dirs.project, 'from-helper.txt')
+        const call = yield* Effect.forkChild(helper.invoke(fsWrite, { path: 'from-helper.txt', content: 'written by the helper\n' }))
+        yield* awaitStatus(help, '? fs.write (path=from-helper.txt)')
+        assert.isFalse(yield* fs.exists(target), 'nothing ran before the host answered')
+        yield* help.send('y')
+        assert.isTrue((yield* Fiber.join(call).pipe(Effect.timeout(Duration.seconds(20)))).created)
+        assert.strictEqual(yield* fs.readFileString(target), 'written by the helper\n')
+        yield* awaitStatus(help, 'approved   fs.write')
+        assert.include(yield* fs.readFileString(auditPath), '"operation":"fs.write","verdict":"approved"')
+
+        // `q` stops the session and revokes the device.
+        yield* help.send('q')
+        yield* awaitStatus(help, 'session ended; audit written to')
+        yield* help.stop
+        const listed = yield* settle(dirs.home, dirs.project, ['devices', 'list', '--all'])
+        assert.include(listed.stdout, '\tlaptop\t')
+        assert.include(listed.stdout, '\trevoked ')
+
+        // The installation comes back through `mao serve` (it serves the relay built-in, and needs a server token to
+        // start), so the helper's next connection is refused by the device row instead of being left hanging.
+        const configFile = path.join(dirs.home, 'config.json')
+        const config = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))(yield* fs.readFileString(configFile))
+        yield* fs.writeFileString(
+          configFile,
+          JSON.stringify({ ...config, server: { tokens: [{ token: 'secret:HELP', participant: { id: 'owner', kind: 'human' } }] } }),
+        )
+        const serve = yield* startCli({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['serve', '--port', '0'],
+          env: { MAOCODE_SECRET_HELP: 'relay-host-token' },
+        })
+        assert.match(yield* serve.nextLine.pipe(Effect.timeout(Duration.seconds(30))), /^http:\/\//u)
+        const refused = yield* Effect.flip(clientOf(credentials)).pipe(Effect.timeout(Duration.seconds(30)))
+        assert.strictEqual(refused._tag, 'Unauthenticated')
+        assert.include(refused._tag === 'Unauthenticated' ? refused.reason : '', 'revoked')
+        yield* serve.stop
+
+        // Golden rule 9: the recorded sample, refreshed with MAOCODE_SCREENSHOTS=1.
+        const screen = (yield* help.stderr)
+          .split('\n')
+          .flatMap(line => (line.startsWith('pairing link ready') ? [line, linkLine] : [line]))
+          .join('\n')
+        // The host's clock is the one thing a recording cannot reproduce: the audit file's name and every timestamp; the
+        // helper's did comes from this throwaway pairing, like its match code.
+        const undated = (text: string) =>
+          text
+            .replace(/mao-get-help-\S+\.log/gu, 'mao-get-help-<time>.log')
+            .replace(/^\d{2}:\d{2}:\d{2} /gmu, '<time> ')
+            .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z/gu, '<time>')
+            .replace(/…[0-9A-Za-z]{23}/gu, '…<helper-did>')
+        yield* recordOutput({
+          name: 'get-help',
+          command:
+            'mao get-help --yes --scope files (one session over a loopback relay: print the pairing link, compare the helper’s match code, log its read without asking, approve its write, stop with q)',
+          text: undated(`${screen}\n$ mao devices list --all\n${listed.stdout}`),
+          replace: [
+            [dirs.root, '<tmp>'],
+            [relay.wsUrl, 'wss://relay.example.com'],
+            [encodeURIComponent(relay.wsUrl), encodeURIComponent('wss://relay.example.com')],
+            // The one-time pairing secret (and the pairing it belongs to) never lands in a committed artifact.
+            [link.secret, '<redacted>'],
+            [link.pairing, '<pairing>'],
+            [link.rendezvous, '<rendezvous>'],
+            // This installation's did is a real public key, but a fresh home mints a new one: the sample names its slot.
+            [encodeURIComponent(link.installation), '<installation>'],
+            // The match code belongs to one throwaway handshake: the sample shows where it goes, not a live code.
+            [credentials.sas, '<code>'],
+            [credentials.deviceId, 'dev_<id>'],
+          ],
+        })
+      }),
+    // The whole session: two config writes, a relay, a pairing handshake, a read, a parked write, a stop, then `mao serve`
+    // bringing the installation back for the refused reconnection.
+    90_000,
   )
 })

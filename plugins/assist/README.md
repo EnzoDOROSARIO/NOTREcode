@@ -58,3 +58,8 @@ consent refused runs nothing; a read runs, is logged and never asks; a write par
 no file behind; `a` stops asking; a different caller (the host's own agent) is neither asked nor logged; an ended session
 refuses everything; an unanswered change times out. `scopes.test.ts` proves the scopes nest and stay off the registry;
 `audit.test.ts` proves the 160-character line, the JSONL record and the append.
+
+`apps/cli/test/get-help.system.test.ts` drives the command itself against a loopback relay and a real paired device: the
+printed link, the match code both screens show, a read logged without asking, a write parked until the host answers, `q`
+revoking the device with the next connection refused. It also pins that a closed terminal (EOF) admits nothing before the
+code is compared and stops a live session like `q`; the recorded sample is `apps/cli/artifacts/get-help.txt`.
