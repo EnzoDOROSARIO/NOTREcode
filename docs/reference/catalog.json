@@ -9383,6 +9383,79 @@
       ]
     },
     {
+      "id": "secrets",
+      "description": "List the secret references the configuration and plugins use and whether each is set; values never leave the server.",
+      "version": "0.1.0",
+      "enabledByDefault": true,
+      "permissions": [
+        "fs"
+      ],
+      "operations": [
+        {
+          "id": "secrets.list",
+          "kind": "query",
+          "description": "Every secret:ALIAS the configuration and plugins reference, where, and whether its variable is set on the server. Never returns a value, its length or a hash. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao secrets"
+          ]
+        },
+        {
+          "id": "secrets.references",
+          "kind": "query",
+          "description": "Every secret:ALIAS reference the configuration documents and the loaded plugins hold, with where it is written. A plugin-to-plugin seam: a plugin that stores references outside the configuration appends its own with a finalize contribution. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": []
+        }
+      ],
+      "settings": [
+        {
+          "key": "secrets.config",
+          "path": [
+            "plugins",
+            "builtin",
+            "secrets",
+            "config"
+          ],
+          "description": "The secrets plugin's configuration.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        },
+        {
+          "key": "secrets.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "secrets",
+            "enabled"
+          ],
+          "description": "Load the secrets plugin. List the secret references the configuration and plugins use and whether each is set; values never leave the server.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": true,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        }
+      ]
+    },
+    {
       "id": "self-improve",
       "description": "Self-improve: records friction (failed and slow calls, rejected approvals, retries, corrections) and proposes fixes; model review off.",
       "version": "0.1.0",
