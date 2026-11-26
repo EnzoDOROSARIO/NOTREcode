@@ -12,6 +12,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'operations.contracts',
   'trust.status',
   // Settings a client reads: the effective value and where it came from, what differs from the defaults, search, schema.
+  // Safe here: a credential setting holds a `secret:ALIAS` reference, never a secret value, and the config service only
+  // asks whether an alias resolves.
   'config.get',
   'config.diff',
   'config.search',
@@ -165,14 +167,11 @@ export const clientOperations: ReadonlyArray<string> = [
   'drafts.update',
   // A paired phone sees itself and can revoke itself; listing or revoking other devices stays @admin.
   'devices.self',
-  // Processes this installation runs: what is running and what it wrote. Starting or stopping one is @admin.
+  // Processes this installation runs: what is running. Its output is @admin (see below).
   'processes.list',
-  'processes.logs',
   // What this installation is, and which resources peers shared with this participant.
   'installation.info',
   'capabilities.list',
-  // What each plugin may do, its trust tier and missing grants: the Plugins page's permissions panel reads it.
-  'plugins.permissions',
   // Membership (members built-in): reads for members, writes refused in the plugin unless the caller's role allows them.
   'orgs.list',
   'orgs.get',
@@ -236,6 +235,10 @@ export const adminOperations: ReadonlyArray<string> = [
   'checkpoints.rewind',
   'processes.start',
   'processes.stop',
+  // Process output can contain secrets (env dumps, tokens a command printed), and the permission panel says what every
+  // plugin may do; both are @admin, not a default client read.
+  'processes.logs',
+  'plugins.permissions',
   // A note is memory this installation keeps; importing a document creates a thread.
   'memory.note',
   'threads.import',

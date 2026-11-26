@@ -26,11 +26,15 @@ const defaultReads = [
   'workspaces.list',
   'workspaces.status',
   'processes.list',
-  'processes.logs',
   'capabilities.list',
   'installation.info',
-  'plugins.permissions',
 ] as const
+
+/**
+ * Moved out of `@default` on 2026-11-26 (a refactor had widened it): process output can contain secrets, and the
+ * permission panel names what every plugin may do. Both stay on an `@admin` token.
+ */
+const adminReads = ['processes.logs', 'plugins.permissions'] as const
 
 /** `@admin` only: each one writes a file, a repository, a running process or a row another installation would read. */
 const adminWrites = [
@@ -203,6 +207,10 @@ describe('remote coverage', () => {
     const plain = exposureOf(['@default'])
     const admin = exposureOf(['@default', '@admin'])
     assert.includeMembers([...plain], [...defaultReads])
+    for (const read of adminReads) {
+      assert.notInclude(plain, read, `${read} is @admin: a client token must not reach it`)
+      assert.include(admin, read, `@admin serves ${read}`)
+    }
     for (const write of adminWrites) {
       assert.notInclude(plain, write, `${write} writes state, so only @admin may serve it`)
       assert.include(admin, write, `@admin adds ${write}`)
@@ -210,7 +218,7 @@ describe('remote coverage', () => {
   })
 
   liveHttp(
-    'the running server refuses a @default token one of those writes with 403 and answers a read',
+    'the running server refuses a @default token one of those writes or an @admin read with 403 and answers a read',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -239,6 +247,10 @@ describe('remote coverage', () => {
         const write = yield* post('workspaces.create')
         assert.strictEqual(write.status, 403, `workspaces.create on a @default token: ${JSON.stringify(write.body)}`)
         assert.include(JSON.stringify(write.body), 'server.expose', 'the refusal says how to allow it')
+        // Process output may hold secrets: reading a log is an @admin call, not a default client read.
+        const logs = yield* post('processes.logs')
+        assert.strictEqual(logs.status, 403, `processes.logs on a @default token: ${JSON.stringify(logs.body)}`)
+        assert.include(JSON.stringify(logs.body), 'server.expose', 'the refusal says how to allow it')
         yield* server.stop
       }),
     // `mao serve` boots the whole CLI profile in this process, then two HTTP calls: over 2 s at load 30.
