@@ -1,0 +1,182 @@
+// @vitest-environment happy-dom
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { Locator, Story } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import type { OnboardingReport, OnboardingStepStatus } from '@maocode/plugin-manager/contracts'
+import { Effect } from 'effect'
+import { LoadOnboarding, OnboardingMessage, OnboardingNoDeps, RunOnboardingAction, SkipOnboardingStep } from '../src/web/views/onboarding-component.ts'
+
+/**
+ * The first-run card (`plans/onboarding.md`, chunk F) on Effect UI: the essentials first, extras folded under "More
+ * (optional)", finished steps folded into one line, one prompt at a time, and the palette hint last. Optional steps
+ * never block: the card is a suggestion, the composer under it works whatever it says.
+ */
+
+const step = (over: Partial<OnboardingStepStatus> & Pick<OnboardingStepStatus, 'plugin' | 'id' | 'title'>): OnboardingStepStatus => ({
+  status: 'todo',
+  optional: false,
+  unattended: 'run',
+  hint: `${over.title} hint.`,
+  command: null,
+  action: null,
+  ...over,
+})
+
+const report = (steps: ReadonlyArray<OnboardingStepStatus>): OnboardingReport => ({ complete: false, steps: [...steps] })
+
+const essentials = [
+  step({ plugin: 'harness', id: 'trust', title: 'Trust this project', status: 'done', hint: 'Trust the project.', command: 'mao trust' }),
+  step({
+    plugin: 'ai-accounts',
+    id: 'adopt-logins',
+    title: 'Use the CLI logins already on this machine',
+    optional: true,
+    action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins', prompts: [] },
+    command: 'mao accounts adopt',
+  }),
+  step({
+    plugin: 'harness',
+    id: 'model-source',
+    title: 'Connect a model',
+    action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins', prompts: [] },
+    command: 'mao accounts adopt',
+  }),
+  step({
+    plugin: 'harness',
+    id: 'default-model',
+    title: 'Pick a default model',
+    action: {
+      operation: 'config.set',
+      input: { key: 'agent-loop.defaultModel', value: '{{model}}' },
+      label: 'Use this model',
+      prompts: [{ key: 'model', label: 'Model', default: 'claude-haiku', choices: ['claude-haiku', 'codex-mini'] }],
+    },
+    command: 'mao config set agent-loop.defaultModel <provider/model>',
+  }),
+  step({
+    plugin: 'harness',
+    id: 'approvals',
+    title: 'Choose what agents may do unasked',
+    action: {
+      operation: 'config.set',
+      input: { key: 'approvals.mode', value: '{{mode}}' },
+      label: 'Set approvals',
+      prompts: [{ key: 'mode', label: 'Approval mode', default: 'ask', choices: ['ask', 'auto-edit', 'full-access'] }],
+    },
+    command: 'mao config set approvals.mode ask',
+  }),
+] as const
+
+const extras = [
+  step({ plugin: 'ai-accounts', id: 'agent-runtimes', title: 'Turn on the runtime of your subscription', optional: true }),
+  step({ plugin: 'harness', id: 'network-sandbox', title: 'Network for isolated plugins', status: 'unavailable', optional: true }),
+  step({ plugin: 'sessions', id: 'import-recent', title: 'Import your most recent sessions', status: 'skipped', optional: true }),
+] as const
+
+const given = report([...essentials, ...extras])
+
+const inStep = (key: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-step', key), locator)
+const button = (name: string | RegExp) => HtmlLocator.role('button', { name })
+
+const open = (r: OnboardingReport = given) =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(OnboardingNoDeps, {})
+    return s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: r }))
+  })
+
+describe('the first-run card', () => {
+  it.effect('scene: essentials first, one step open, the finished ones folded into one line, extras under More (optional)', () =>
+    Effect.gen(function* () {
+      const s = yield* open()
+      s.expect(Locator.text('Set up maocode'))
+        .toExist()
+        // The essentials, in the report's order; the done one is not one of them.
+        .expect(Locator.attr('id', 'onboarding-essentials'))
+        .toHaveText(/Use the CLI logins already on this machine[\s\S]*Connect a model[\s\S]*Pick a default model[\s\S]*Choose what agents may do unasked/u)
+        .expect(Locator.text('1 of 8 done'))
+        .toExist()
+        // Exactly one step is open: the first essential left to do.
+        .expect(inStep('ai-accounts/adopt-logins', Locator.text('Adopt logins')))
+        .toExist()
+        .expect(inStep('harness/model-source', Locator.text('Adopt logins')))
+        .toBeAbsent()
+        // A finished step folds away, still reachable behind its one line.
+        .expect(Locator.attr('id', 'onboarding-done-toggle'))
+        .toHaveText('✓ 1 done')
+        .expect(Locator.attr('id', 'onboarding-done'))
+        .toHaveAttribute('hidden')
+        // Optional steps never take a row in the essentials: they sit folded under one line.
+        .expect(Locator.attr('id', 'onboarding-more-toggle'))
+        .toHaveText(/More \(optional\)/)
+        .expect(Locator.attr('id', 'onboarding-optional'))
+        .toHaveAttribute('hidden')
+        .expect(inStep('harness/network-sandbox', Locator.text('Network for isolated plugins')))
+        .toExist()
+        // The last row teaches the one shortcut that reaches every action.
+        .expect(Locator.attr('id', 'onboarding-shortcut'))
+        .toHaveText(/^Press (⌘K|Ctrl\+K): every action is here$/u)
+    }),
+  )
+
+  it.effect('scene: the done line expands to the finished steps, and More (optional) to the extras', () =>
+    Effect.gen(function* () {
+      const s = yield* open()
+      s.click(button(/✓ 1 done/u))
+        .expect(Locator.attr('id', 'onboarding-done'))
+        .toHaveAttribute('hidden', false)
+        .expect(inStep('harness/trust', Locator.text('Trust this project')))
+        .toExist()
+        .click(button(/More \(optional\)/u))
+        .expect(Locator.attr('id', 'onboarding-optional'))
+        .toHaveAttribute('hidden', false)
+        .click(button('Import your most recent sessions'))
+        .expect(inStep('sessions/import-recent', Locator.text('Offer again')))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: an essential prompt runs its action with the answer, and every pending step offers Skip', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(OnboardingNoDeps, {})
+      // The first step left to do is the default model: its select offers the choices the server filled.
+      const ready = report([
+        { ...essentials[0]!, status: 'done', action: null },
+        { ...essentials[1]!, status: 'done', action: null },
+        { ...essentials[2]!, status: 'done', action: null },
+        essentials[3]!,
+        essentials[4]!,
+        ...extras,
+      ])
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: ready }))
+        .expect(inStep('harness/default-model', Locator.text('Use this model')))
+        .toExist()
+        .click(inStep('harness/default-model', button('Use this model')))
+        .expectExact(RunOnboardingAction.make({ operation: 'config.set', input: { key: 'agent-loop.defaultModel', value: 'claude-haiku' } }))
+        .resolve(RunOnboardingAction, OnboardingMessage.Done())
+        .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: ready }))
+        // A pending step can always be left: skipping is the user's own setup state.
+        .expect(inStep('harness/default-model', button('Skip')))
+        .toExist()
+    }),
+  )
+
+  it.effect('story: Skip sends onboarding.skip for that step', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(OnboardingNoDeps, {})
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+      s.send(OnboardingMessage.Skipped({ plugin: 'ai-accounts', step: 'adopt-logins', skipped: true })).expectExact(
+        SkipOnboardingStep.make({ plugin: 'ai-accounts', step: 'adopt-logins', skipped: true }),
+      )
+      assert.strictEqual(s.model.running, 'ai-accounts/adopt-logins')
+      s.resolve(SkipOnboardingStep, OnboardingMessage.Done())
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+    }),
+  )
+
+  it.effect('scene: every required step done, or skipped, hides the card', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(OnboardingNoDeps, {})
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: { complete: true, steps: [] } })).expect(Locator.attr('id', 'onboarding')).toHaveAttribute('hidden')
+    }),
+  )
+})

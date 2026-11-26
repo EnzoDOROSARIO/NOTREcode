@@ -109,6 +109,8 @@ describe('page actions: the palette and WebMCP share one list', () => {
               yield* ok('page.layout.activate', { panel: original ?? '' })
               yield* ok('page.thread.new')
               yield* Effect.promise(() => page.locator('textarea[placeholder="Start a new thread"]').nth(1).waitFor())
+              // Since chunk F the checklist is an Effect UI island: wait for its mount, then count what the two panels drew.
+              yield* Effect.promise(() => page.locator('#onboarding-title').waitFor())
               assert.strictEqual(yield* Effect.promise(() => page.locator('#onboarding:not([hidden])').count()), 1, 'one checklist, in the focused one')
               yield* shoot('05-two-new-threads')
             }

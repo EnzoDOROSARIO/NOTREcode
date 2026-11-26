@@ -76,12 +76,14 @@ describe('Settings > Plugins and the first-run screen', () => {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `plugins-${viewport.name}-${name}.png`)
 
-            // First run: the checklist on the empty page, each step with its fix.
+            // First run: the checklist on the empty page, its essentials first, one step open with its fix.
             yield* seeText(page, '#onboarding', 'Set up maocode')
             yield* seeAttached(page, '#onboarding [data-step="harness/trust"][data-status="done"]')
             yield* seeAttached(page, '#onboarding [data-step="harness/model-account"][data-status="todo"]')
-            // Each pending step can be skipped (onboarding.skip), and a skipped one offered again.
-            yield* seeAttached(page, '#onboarding [data-step][data-status="todo"] [id^="onboarding-skip-"]')
+            // Each pending step can be skipped (onboarding.skip); a folded one shows it once opened.
+            yield* click(page, 'button', 'More (optional)')
+            yield* click(page, 'button', 'Add an API-key model account')
+            yield* seeAttached(page, '#onboarding [data-step="harness/model-account"][data-open="true"] [id^="onboarding-skip-"]')
             yield* shoot('01-onboarding')
 
             yield* openSettings(page, viewport)

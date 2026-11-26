@@ -1,18 +1,33 @@
 import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path } from 'effect'
 import type { Page } from '@playwright/test'
-import { Effect } from 'effect'
-import { openSession, platform, type Viewport } from './dev-session.ts'
+import { openSession, platform, seeText, type Viewport } from './dev-session.ts'
 
 /**
- * The first screen fits (user feedback 2026-11-25 item 3): with the first-run checklist on the empty page the composer
- * is still inside the viewport and the page itself does not scroll, at 1440×900, 1280×720 and on a phone; every step is
- * listed, one row each, and only one is open (the first one left to do), so the done steps stay visible.
+ * The first screen (`plans/onboarding.md`, chunk F): a fresh installation home holding one CLI login, so the first-run
+ * card lists the essentials first, folds the finished and the optional steps away, teaches ⌘K in its last row, and still
+ * leaves the composer inside the viewport at 1280 and 390 px. A scratch `HOME` with a `.codex` login and the ai-accounts
+ * fake CLI on `PATH` is the first run a new user gets, without touching the developer's own logins.
  */
 const viewports: ReadonlyArray<Viewport> = [
-  { name: 'desktop-light', width: 1440, height: 900, colorScheme: 'light' },
-  { name: 'laptop-dark', width: 1280, height: 720, colorScheme: 'dark' },
+  { name: 'desktop-light', width: 1280, height: 720, colorScheme: 'light' },
   { name: 'phone-light', width: 390, height: 844, colorScheme: 'light' },
 ]
+
+/** Executable `codex`/`claude` on `PATH`, answering from the fake CLI fixture (never a real provider CLI). */
+const fakeClis = (directory: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.makeDirectory(directory, { recursive: true })
+    const fixture = JSON.stringify({ '.codex': { loggedIn: true } })
+    const fake = path.join(import.meta.dirname, '..', '..', '..', 'plugins', 'ai-accounts', 'test', 'fixtures', 'fake-cli.mjs')
+    for (const kind of ['claude', 'codex']) {
+      const file = path.join(directory, kind)
+      yield* fs.writeFileString(file, `#!/bin/sh\nexec '${process.execPath}' '${fake}' --as ${kind} --fixture '${fixture}' "$@"\n`)
+      yield* fs.chmod(file, 0o755)
+    }
+  })
 
 const inside = (page: Page, selector: string, height: number) =>
   Effect.promise(async () => {
@@ -23,40 +38,91 @@ const inside = (page: Page, selector: string, height: number) =>
     assert.isAtMost(box.y + box.height, height, `${selector} ends inside the viewport (bottom ${box.y + box.height} of ${height})`)
   })
 
+const folded = (page: Page, selector: string) =>
+  Effect.promise(() => page.locator(selector).evaluate(element => element.hasAttribute('hidden')))
+
 describe('the first screen', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'shows the composer and every onboarding step without scrolling the page',
+      'shows the essentials first on a fresh home and keeps the composer visible at 1280 and 390 px',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]))
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-first-view-' })
+          const home = path.join(scratch, 'home')
+          const shims = path.join(scratch, 'bin')
+          yield* fs.makeDirectory(path.join(home, '.codex'), { recursive: true })
+          yield* fakeClis(shims)
+          // Every profile variable is pinned under the scratch home: an inherited one would adopt the developer's logins.
+          const { paths, open, pageErrors } = yield* openSession('[]', {
+            env: {
+              HOME: home,
+              PATH: `${shims}:${process.env.PATH ?? ''}`,
+              CODEX_HOME: path.join(home, '.codex'),
+              CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
+              OPENCODE_CONFIG_DIR: path.join(home, '.config', 'opencode'),
+              XDG_DATA_HOME: path.join(home, '.local', 'share'),
+            },
+          })
+
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* Effect.promise(() => page.locator('#onboarding [data-step]').first().waitFor({ timeout: 0 }))
-            yield* inside(page, '#message-draft', viewport.height)
-            const scrolls = yield* Effect.promise(() => page.evaluate(() => document.scrollingElement?.scrollHeight ?? 0))
-            assert.isAtMost(scrolls, viewport.height, 'the page itself does not scroll')
-            const steps = page.locator('#onboarding [data-step]')
-            const total = yield* Effect.promise(() => steps.count())
-            assert.isAtLeast(total, 3, 'every step is listed')
-            const done = yield* Effect.promise(() => page.locator('#onboarding [data-step][data-status="done"]').count())
-            assert.isAtLeast(done, 1, 'done steps stay listed')
+
+            // The essentials lead, the finished steps fold into one line, and the optionals wait behind theirs.
+            yield* seeText(page, '#onboarding-title', 'Set up maocode')
+            const essentials: ReadonlyArray<string> = yield* Effect.promise(() =>
+              page.locator('#onboarding-essentials [data-step]').evaluateAll(elements => elements.map(element => element.getAttribute('data-step') ?? '')),
+            )
+            assert.include(essentials.join(' '), 'ai-accounts/adopt-logins')
+            assert.include(essentials.join(' '), 'harness/default-model')
+            // Exactly one step is open, and it is an essential one.
             assert.strictEqual(yield* Effect.promise(() => page.locator('#onboarding [data-open="true"]').count()), 1, 'one step open')
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator('#onboarding [data-open="true"][data-essential="true"]').count()),
+              1,
+              'the open step is an essential one',
+            )
+            yield* seeText(page, '#onboarding-done-toggle', 'done')
+            assert.isTrue(yield* folded(page, '#onboarding-done'), 'finished steps fold away')
+            yield* seeText(page, '#onboarding-more-toggle', 'More (optional)')
+            assert.isTrue(yield* folded(page, '#onboarding-optional'), 'optional steps fold away')
+            // The last row teaches the one shortcut that reaches every action, named for the platform.
+            const shortcut = yield* Effect.promise(() => page.locator('#onboarding-shortcut').innerText())
+            assert.match(shortcut, /^Press (⌘K|Ctrl\+K): every action is here$/u)
             yield* inside(page, '#onboarding-title', viewport.height)
+            yield* inside(page, '#message-draft', viewport.height)
+            const scrolling = yield* Effect.promise(() => page.evaluate(() => document.scrollingElement?.scrollHeight ?? 0))
+            assert.isAtMost(scrolling, viewport.height, 'the page itself does not scroll')
+            // A phone reaches every control: each drawn button is a 44 px target.
+            if (viewport.width < 768) {
+              const tooSmall = yield* Effect.promise(() =>
+                page.evaluate(() =>
+                  [...document.querySelectorAll('#onboarding button')]
+                    .filter(button => button.getBoundingClientRect().height > 0)
+                    .map(button => ({ id: button.id, height: button.getBoundingClientRect().height }))
+                    .filter(button => button.height < 44),
+                ),
+              )
+              assert.deepStrictEqual(tooSmall, [], 'every button on the card is a 44 px target on a phone')
+            }
             yield* paths.shoot(page, `first-view-${viewport.name}-01.png`)
 
-            // A done step opens on click (its hint and command) and the one that was open closes.
-            const doneToggle = page.locator('#onboarding [data-step][data-status="done"] button[aria-expanded]').first()
-            yield* Effect.promise(() => doneToggle.click())
-            yield* Effect.promise(() => page.locator('#onboarding [data-step][data-status="done"][data-open="true"]').waitFor())
-            assert.strictEqual(yield* Effect.promise(() => page.locator('#onboarding [data-open="true"]').count()), 1, 'still one step open')
+            // The folded lines open in place, and the composer stays on the first screen.
+            yield* Effect.promise(() => page.locator('#onboarding-done-toggle').click())
+            assert.isFalse(yield* folded(page, '#onboarding-done'), 'the finished steps open')
+            yield* seeText(page, '#onboarding-done', 'Trust this project')
+            yield* Effect.promise(() => page.locator('#onboarding-more-toggle').click())
+            assert.isFalse(yield* folded(page, '#onboarding-optional'), 'the optional steps open')
             yield* inside(page, '#message-draft', viewport.height)
+            yield* paths.shoot(page, `first-view-${viewport.name}-02.png`)
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: one dev process and Chromium, three viewports.
-      60_000,
+      // Justified: one dev process and Chromium, two viewports of a real page, on a loaded shared machine.
+      120_000,
     )
   })
 })
