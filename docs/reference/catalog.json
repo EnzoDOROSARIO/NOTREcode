@@ -1,6 +1,120 @@
 {
   "plugins": [
     {
+      "id": "advisor",
+      "description": "Ask a second model for a review or an opinion on a thread: it reads a bounded excerpt and answers in text.",
+      "version": "1.0.0",
+      "enabledByDefault": false,
+      "permissions": [],
+      "operations": [
+        {
+          "id": "advisor.ask",
+          "kind": "mutation",
+          "description": "Ask a second model for a review or an opinion on the current step of a thread: it reads a bounded excerpt of the thread and the question, and answers in text. Spends tokens on the configured advisor model (budgets apply); runs only when the user or the agent turn asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao advisor ask"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "advisor.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "advisor",
+            "enabled"
+          ],
+          "description": "Load the advisor plugin. Ask a second model for a review or an opinion on a thread: it reads a bounded excerpt and answers in text.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": false,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "advisor.maxExcerptChars",
+          "path": [
+            "plugins",
+            "builtin",
+            "advisor",
+            "config",
+            "maxExcerptChars"
+          ],
+          "description": "advisor maxExcerptChars.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1000,
+            "maximum": 200000
+          }
+        },
+        {
+          "key": "advisor.maxOutputTokens",
+          "path": [
+            "plugins",
+            "builtin",
+            "advisor",
+            "config",
+            "maxOutputTokens"
+          ],
+          "description": "advisor maxOutputTokens.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 32000
+          }
+        },
+        {
+          "key": "advisor.model",
+          "path": [
+            "plugins",
+            "builtin",
+            "advisor",
+            "config",
+            "model"
+          ],
+          "description": "advisor model.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Text"
+          }
+        }
+      ]
+    },
+    {
       "id": "agent-loop",
       "description": "The native agent loop (agent.run and the agent.turn run kind).",
       "version": "0.2.0",

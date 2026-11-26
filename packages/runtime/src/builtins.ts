@@ -26,6 +26,7 @@ import { ContentRuntime } from './content-builtins.ts'
 import { goalsBuiltin } from './goals-builtin.ts'
 import { integrationQueueBuiltin } from './integration-queue-builtin.ts'
 import { handoffBuiltin } from './handoff-builtin.ts'
+import { advisorBuiltin } from './advisor-builtin.ts'
 import { webToolsBuiltin } from './web-tools-builtin.ts'
 import { artifactsBuiltin } from './artifacts-builtin.ts'
 import { backupBuiltin } from './backup-builtin.ts'
@@ -399,6 +400,8 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   goalsBuiltin(),
   // After threads: wraps agent.run so a turn without an agent goes to the thread's handoff owner.
   handoffBuiltin(),
+  // Off by default: every answer spends tokens on a second model; enabling it names the advisor model.
+  advisorBuiltin(),
   reviewsBuiltin(),
   relayBuiltin(),
   // After threads, runs and reviews: the backlog observes messages.send and the review decisions.
