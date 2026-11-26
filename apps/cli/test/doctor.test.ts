@@ -36,18 +36,29 @@ describe('mao doctor', () => {
         const report = reportOf(json.stdout)
         assert.deepStrictEqual(
           report.findings.map(finding => finding.check),
-          ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'health', 'disk'],
+          ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'model', 'health', 'disk'],
         )
         // A fresh home has no last known good build; a generated command boots every capability, so ai-accounts runs
         // and finds no account (it is `skipped` only in a profile that leaves the plugin off, e.g. the runtime tests).
         assert.strictEqual(report.findings.find(finding => finding.check === 'lkg')?.status, 'warn')
         assert.strictEqual(report.findings.find(finding => finding.check === 'accounts')?.status, 'ok')
+        // Nothing answers a turn yet: not a failure (the offline demo does), but never hidden either.
+        assert.deepEqual(
+          report.findings.find(finding => finding.check === 'model'),
+          {
+            check: 'model',
+            status: 'warn',
+            summary: 'nothing answers but the offline demo',
+            hint: 'mao setup (adopt a login) or mao accounts adopt',
+          },
+        )
         assert.strictEqual(report.worst, 'warn')
 
         const text = yield* mao('doctor')
         assert.isTrue(text.success, text.output)
         assert.include(text.stdout, 'lkg')
         assert.include(text.stdout, '→')
+        assert.include(text.stdout, 'warn    model     nothing answers but the offline demo')
         assert.match(text.stdout, /worst: (warn|ok|fail)$/mu)
         yield* recordOutput({
           name: 'doctor',
@@ -60,6 +71,18 @@ describe('mao doctor', () => {
           ],
         })
 
+        // A configured model (here the scripted one) answers: the model check turns ok and worst may still be warn (lkg).
+        const script = dirs.file('turns.json')
+        yield* dirs.writeFile(script, JSON.stringify([{ text: ['hi'] }]))
+        const scripted = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['doctor', '--json'],
+          env: { MAOCODE_SCRIPTED_MODEL: script },
+        })
+        assert.isTrue(scripted.success, scripted.output)
+        assert.strictEqual(reportOf(scripted.stdout).findings.find(finding => finding.check === 'model')?.status, 'ok')
+
         // An invalid config never reaches a check: the runtime refuses to boot, names the file and exits 1.
         yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ server: { port: 'nope' } }))
         const invalid = yield* mao('doctor')
@@ -67,8 +90,9 @@ describe('mao doctor', () => {
         assert.include(invalid.failure?.message ?? '', 'config.json')
         assert.isFalse(invalid.success)
       }),
-    // Boots the full CLI profile three times (generated manifest, doctor, refused config): over 2 s at load 30.
-    60_000,
+    // Boots the full CLI profile four times (generated manifest, doctor, doctor with a scripted model, refused config):
+    // over 2 s at load 30.
+    90_000,
   )
 
   live(

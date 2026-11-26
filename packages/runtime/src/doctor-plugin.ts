@@ -54,6 +54,14 @@ const AccountsView = Schema.Array(
   }),
 )
 
+/** `models.recommend` as much as this check needs: whether any route can answer a turn, and which one. */
+const ModelView = Schema.Struct({
+  recommended: Schema.String,
+  fallback: Schema.Boolean,
+  /** Absent from an older models plugin: a non-fallback recommendation answers either way. */
+  usable: Schema.optionalKey(Schema.Boolean),
+})
+
 /** What `plugins.list` reports of each plugin's unmet requirements, decoded locally so the check needs no manager dependency. */
 const RequirementsView = Schema.Array(
   Schema.Struct({
@@ -225,6 +233,28 @@ export const doctorPlugin = definePlugin({
       return warn('accounts', `${ids.length} enabled account(s) are signed out: ${ids.join(', ')}`, `mao accounts login ${ids[0] ?? '<id>'}`)
     })
 
+    const modelCheck = Effect.fn('doctor model')(function* () {
+      const kernel = yield* Kernel
+      // Only a missing operation means the plugin is off. A recommendation that cannot be read is a real failure: calling
+      // it "off" would hide every model problem behind a skipped check.
+      const picked = yield* kernel.invokeEncoded('models.recommend', {}).pipe(
+        Effect.flatMap(encoded => Schema.decodeUnknownEffect(ModelView)(encoded)),
+        Effect.map(view => ({ _tag: 'read' as const, view })),
+        Effect.catchTag('ResolutionError', () => Effect.succeed({ _tag: 'off' as const })),
+        Effect.catch(error => Effect.succeed({ _tag: 'failed' as const, detail: failureText(error) })),
+      )
+      if (picked._tag === 'off') return ok('model', 'models not loaded in this boot')
+      if (picked._tag === 'failed')
+        return fail(
+          'model',
+          `models.recommend could not be read: ${picked.detail}`,
+          'Run `mao models list`; if that fails too, fix the models plugin config in config.json, then run `mao doctor` again.',
+        )
+      const usable = picked.view.usable ?? !picked.view.fallback
+      if (!usable) return warn('model', 'nothing answers but the offline demo', 'mao setup (adopt a login) or mao accounts adopt')
+      return ok('model', picked.view.fallback ? 'a signed-in subscription agent answers turns' : `${picked.view.recommended} answers turns`)
+    })
+
     const healthCheck = Effect.fn('doctor health')(function* () {
       const kernel = yield* Kernel
       const listed = yield* kernel.invoke(healthList, {}).pipe(
@@ -268,6 +298,7 @@ export const doctorPlugin = definePlugin({
               trustCheck(),
               lkgCheck(),
               accountsCheck(),
+              modelCheck(),
               healthCheck(),
               diskCheck(limit),
             ])

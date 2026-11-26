@@ -7,6 +7,8 @@ ok      trust     <project> is trusted
 warn    lkg       no last known good build under <home>/lkg
           → `mao lkg promote` stores this build as the last known good one; `mao lkg --help` lists the rest.
 ok      accounts  0 account(s), every enabled one signed in
+warn    model     nothing answers but the offline demo
+          → mao setup (adopt a login) or mao accounts adopt
 ok      health    no background failure recorded
 ok      disk      the database is 1 MB of a 1024 MB warning size
 worst: warn
