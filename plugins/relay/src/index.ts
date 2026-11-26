@@ -4,7 +4,19 @@ export { HostCloseCodes, installationAddress, runRelayHost, type RelayHostOption
 export { defaultRelayLimits, makeRelayHub, RelayCloseCodes, Rendezvous, rendezvousOf, type RelayLimits } from './hub.ts'
 export { PairingLinks, parseRelayUrl, relayUrlOf, type PairingLink } from './link.ts'
 export { PairingDoor, PairingDoors } from './door.ts'
-export { RelayOptions, RelayPeerApp, type PeerApp } from './config.ts'
+export {
+  makeRelayPortals,
+  PortalChannelRefused,
+  type PortalChannel,
+  portalRecordBytes,
+  PortalRecordTooLarge,
+  RelayOptions,
+  RelayPeerApp,
+  RelayPortals,
+  type RelayPortalsShape,
+  type RelayPortalServer,
+  type PeerApp,
+} from './config.ts'
 export { makeRelayHttpClient, PeerUrls, type PeerTarget, type RelayHttpClientOptions } from './peer.ts'
 export { relayPlugin, type RelayPluginOptions } from './plugin.ts'
 export { qrModules, terminalQr } from './qr.ts'

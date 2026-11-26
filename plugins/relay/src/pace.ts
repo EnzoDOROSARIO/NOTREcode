@@ -13,6 +13,9 @@ export interface RelayPacing {
 /** The installation's outbound relay socket: 150 records/s under a hub that allows 200/s, with 300 in a burst under its 400. */
 export const defaultLinkPacing: RelayPacing = { recordsPerSecond: 150, burst: 300 }
 
+/** Portal records on that same socket: 120 records/s, burst 240, so devices keep most of the hub's headroom. */
+export const defaultPortalPacing: RelayPacing = { recordsPerSecond: 120, burst: 240 }
+
 export interface RelayPacer {
   /** Resolves when one more record may go out: the caller then writes it. Never fails, never drops a record. */
   readonly acquire: Effect.Effect<void>

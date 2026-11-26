@@ -30,6 +30,7 @@ import { deviceExposure } from './device-exposure.ts'
 import { PairingLinks } from './link.ts'
 import { relayPairingMethods } from './pairing-methods.ts'
 import { type PeerApp, PeerUrls } from './peer.ts'
+import { defaultPortalPacing } from './pace.ts'
 import { terminalQr } from './qr.ts'
 import { deviceRefusal, makeDeviceStore, migrations } from './store.ts'
 
@@ -326,6 +327,10 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               rekeyEvery: options.rekeyEvery,
               linkRecordsPerSecond: options.linkRecordsPerSecond,
               linkBurst: options.linkBurst,
+              portalPacing: {
+                recordsPerSecond: options.portalRecordsPerSecond ?? defaultPortalPacing.recordsPerSecond,
+                burst: options.portalBurst ?? defaultPortalPacing.burst,
+              },
               revocationCheck: Duration.seconds(options.revocationCheckSeconds ?? 30),
               requestDecisionCheck: options.requestDecisionCheck,
               peerApp: yield* peerApp,

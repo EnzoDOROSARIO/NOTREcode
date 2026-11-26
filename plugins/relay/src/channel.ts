@@ -368,8 +368,15 @@ export const ClientAuth = Schema.Union([
   Schema.TaggedStruct('Pair', { device: Schema.String, name: Schema.String.check(Schema.isMaxLength(80)), sig: Schema.String }),
   /** Request mode: the device asks at a door, shows the code its handshake fixed, and waits for the owner's decision. */
   Schema.TaggedStruct('Request', { device: Schema.String, name: Schema.String.check(Schema.isMaxLength(80)), sig: Schema.String }),
-  /** `channel: 'http'` asks for one HTTP exchange with the peer app (an installation peer) instead of transport frames. */
-  Schema.TaggedStruct('Resume', { device: Schema.String, sig: Schema.String, channel: Schema.optional(Schema.Literal('http')) }),
+  /** `channel: 'http'` asks for the peer app (an installation peer) instead of transport frames; `'portal'` asks for one
+   * portal's raw records, served by the portals plugin's multiplexer. */
+  Schema.TaggedStruct('Resume', {
+    device: Schema.String,
+    sig: Schema.String,
+    channel: Schema.optional(Schema.Literals(['http', 'portal'])),
+    /** The portal the device opens (`ptl_…`); only a `portal` channel carries it. */
+    portal: Schema.optional(Schema.String),
+  }),
 ])
 export type ClientAuth = typeof ClientAuth.Type
 

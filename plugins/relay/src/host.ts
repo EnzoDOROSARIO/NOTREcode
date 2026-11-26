@@ -9,10 +9,11 @@ import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
 import { type Carrier, CarrierClosed, type CarrierPath, CarrierMalformed, CarrierWriteFailed, type DirectCarrier, type DirectReach } from './carrier.ts'
 import { acceptClient, Bytes, channelError, ClientAuth, ChannelMessages, HostAuth, type SecureSession, sasOf } from './channel.ts'
+import { PortalRecordTooLarge, portalRecordBytes, RelayPortals, type PortalChannel } from './config.ts'
 import type { Device, RelayEvent } from './contracts.ts'
 import { type PeerApp, serveHttpTunnel } from './peer.ts'
 import { decodeRelayFrame, encodeHostFrame, type HostToRelay, Rendezvous, rendezvousOf } from './hub.ts'
-import { defaultLinkPacing, makeRelayPacer } from './pace.ts'
+import { defaultLinkPacing, defaultPortalPacing, makeRelayPacer, type RelayPacer, type RelayPacing } from './pace.ts'
 import type { DeviceStore } from './store.ts'
 import { deviceRefusal } from './store.ts'
 
@@ -71,6 +72,10 @@ export interface RelayHostOptions {
   readonly linkRecordsPerSecond?: number | undefined
   /** Records the outbound relay socket may send at once before it queues. Default 300. */
   readonly linkBurst?: number | undefined
+  /** How fast portal records leave the shared socket, across every open portal. Default 120/s, burst 240. */
+  readonly portalPacing?: RelayPacing | undefined
+  /** The portal pacer this connection holds; created per relay connection, absent over a direct carrier. */
+  readonly portalPacer?: RelayPacer | undefined
 }
 
 class LinkDropped extends Data.TaggedError('LinkDropped')<{ readonly message: string }> {}
@@ -108,6 +113,8 @@ export const runRelayHost = (options: RelayHostOptions, emit: (event: RelayEvent
         burst: options.linkBurst ?? defaultLinkPacing.burst,
       })
       const send = (frame: HostToRelay) => linkPacer.acquire.pipe(Effect.andThen(writer.write(encodeHostFrame(frame))))
+      // Portal records have their own bucket: a page load through a portal must leave the hub's headroom to device traffic.
+      const portalPacer = yield* makeRelayPacer(options.portalPacing ?? defaultPortalPacing)
       const frames = pull.pipe(Effect.map(texts => texts.flatMap(text => Option.toArray(decodeRelayFrame(text)))))
 
       const [challenge] = yield* frames
@@ -126,7 +133,7 @@ export const runRelayHost = (options: RelayHostOptions, emit: (event: RelayEvent
         const mailbox = yield* Queue.bounded<string, Cause.Done>(mailboxCapacity)
         mailboxes.set(client, mailbox)
         const carrier = relayCarrier({ client, path, mailbox, send })
-        yield* serveDevice({ ...options, kernel, client, rendezvous: address.rendezvous, carrier }).pipe(
+        yield* serveDevice({ ...options, kernel, client, rendezvous: address.rendezvous, carrier, portalPacer }).pipe(
           Effect.catchTag('ChannelError', error =>
             Effect.logDebug('relay device refused', error.reason).pipe(Effect.andThen(closeClient(client, HostCloseCodes.refused, error.message))),
           ),
@@ -346,6 +353,40 @@ const serveDevice = (
         ),
       ),
     )
+    if (auth.channel === 'portal') {
+      const portal = auth.portal
+      const refuse = (reason: string) => Effect.andThen(answer({ _tag: 'Refused', reason }), new DeviceClosed({ code: HostCloseCodes.refused, reason }))
+      if (portal === undefined || portal.length === 0)
+        return yield* refuse('a portal channel names the portal it opens; open the portal again from the thread, or run mao portals list')
+      const registry = Option.getOrUndefined(yield* Effect.serviceOption(RelayPortals))
+      const server = registry === undefined ? undefined : (yield* registry.current)[0]
+      if (server === undefined) return yield* refuse('this installation serves no portals; on it run `mao plugins enable portals`, then open the portal again')
+      // The one authz decision every portal carrier makes, as the viewer: a closed, expired or forbidden portal stops here.
+      const admitted = yield* Effect.result(server.admit({ portal, participant: device.did }))
+      if (admitted._tag === 'Failure') return yield* refuse(`${admitted.failure.reason}; ${admitted.failure.hint}`)
+      yield* answer({ _tag: 'Resumed', deviceId: device.id })
+      yield* options.store.touch(device.id).pipe(Effect.ignore({ log: 'Debug' }))
+      const tooLarge = (bytes: number) =>
+        new PortalRecordTooLarge({ bytes, max: portalRecordBytes, hint: 'A portal mux splits a response into 16 KiB records; lower its payload size.' })
+      const channel: PortalChannel = {
+        portal,
+        participant: device.did,
+        path: options.carrier.path,
+        receive: next.pipe(
+          Effect.flatMap(session.open),
+          Effect.mapError(error =>
+            error._tag === 'ChannelError' ? new CarrierMalformed({ message: error.message }) : new CarrierClosed({ code: error.code, reason: error.reason }),
+          ),
+          Effect.flatMap(record => (record.length > portalRecordBytes ? Effect.fail(tooLarge(record.length)) : Effect.succeed(record))),
+        ),
+        send: record =>
+          record.length > portalRecordBytes
+            ? Effect.fail(tooLarge(record.length))
+            : (options.portalPacer?.acquire ?? Effect.void).pipe(Effect.andThen(sealed(session, record))),
+      }
+      yield* server.serve(channel).pipe(Effect.raceFirst(revocation))
+      return yield* new DeviceClosed({ code: 1000, reason: 'portal channel closed' })
+    }
     if (auth.channel === 'http') {
       const app = options.peerApp ?? Option.none()
       if (Option.isNone(app)) {
