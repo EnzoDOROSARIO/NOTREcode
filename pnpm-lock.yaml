@@ -748,6 +748,9 @@ importers:
       '@maocode/webmcp':
         specifier: workspace:*
         version: link:../../plugins/webmcp
+      '@maocode/workspace-jj':
+        specifier: workspace:*
+        version: link:../../plugins/workspace-jj
       effect:
         specifier: 'catalog:'
         version: 4.1.5

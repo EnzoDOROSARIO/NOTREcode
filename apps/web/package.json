@@ -45,6 +45,7 @@
     "@maocode/transport": "workspace:*",
     "@maocode/triggers": "workspace:*",
     "@maocode/webmcp": "workspace:*",
+    "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:",
     "foldkit": "catalog:",
     "foldkit-bundle": "catalog:",

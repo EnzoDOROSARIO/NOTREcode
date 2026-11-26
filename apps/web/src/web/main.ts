@@ -14,8 +14,10 @@ import { Module, Surface } from 'foldkit-surface'
 import { classes, phoneTargets, settingsNote, settingsPanel, srOnly } from './design/common.ts'
 import { css } from './design/css.ts'
 import { describeError } from './errors.ts'
+import { islands } from './effect-ui/islands.ts'
 import { icon } from './icons.ts'
 import { KernelClient } from './kernel-client.ts'
+import { IslandHost } from './views/island-host.ts'
 import { loadShellActions, PaletteAction, paletteInitial, PaletteState, paletteView } from './views/palette.ts'
 import { loadedPaletteTools, loadPaletteTools, PaletteTool, toolFormFor, ToolResult } from './views/palette-tools.ts'
 import { Picker, pickerInitial, PickerState, pickerView } from './views/picker.ts'
@@ -34,7 +36,7 @@ import { ButtonStyles } from './ui/button.ts'
 import { scopedId, withIdScope } from './id-scope.ts'
 import { installEvents, promptInstall } from './install.ts'
 import { showThread, ThreadPanel, type ThreadPanelModel } from './thread-panel.ts'
-import { type Layout, LayoutStore, Message as LayoutMessage, orderContributions } from '@maocode/docklayout'
+import { type Layout, LayoutStore, Message as LayoutMessage, orderContributions, Params } from '@maocode/docklayout'
 import type { Panel } from '@maocode/docklayout'
 import { openPluginInstall, startThreadPage, ThreadPanelRequest } from './empty-actions.ts'
 import { placeable } from './views/lazy-bundle.ts'
@@ -52,7 +54,7 @@ const DraftPanelRequest = Schema.Struct({ draftId: Schema.String, title: Schema.
  * The shell: the connection the page holds, the layout's own state, the command palette, and the UI contributions it
  * places. The picker and the palette are shell chrome, so their writes reach the placed views through the shell.
  */
-const Shell = Bundle.compose({
+const ShellBase = Bundle.compose({
   status: Schema.String,
   /** The thread drawer on a phone; the sidebar is always shown on a wide screen. */
   sidebarOpen: Schema.Boolean,
@@ -198,11 +200,18 @@ const Shell = Bundle.compose({
     // The main area: panels (the thread, usage, traces, plugin kinds) in a layout the user splits, tabs and saves.
     Bundle.withServices<LayoutStore | KernelClient>(),
     Bundle.withChild('panels', placeable(Panels)),
+    Bundle.withChild('islandHost', IslandHost),
     Bundle.withChild('settingsTabs', Bundles.Tabs, {
       args: { id: 'settings-tabs' },
       onOut: out => model => ({ model: { ...model, settingsTab: out.value } }),
     }),
   )
+/**
+ * The island host's one upward event opens the panel it names. Configured once the Shell's Model exists: a child's
+ * `onOut` is typed by the parent's Messages as they stand at that step, and a command whose Message came from the
+ * Shell's own composition made the Shell's type reference itself (`TS7022`).
+ */
+const Shell = ShellBase.pipe(Bundle.configure('islandHost', { onOut: out => model => ({ model, commands: [OpenedIslandPanel(out)] }) }))
 type Model = typeof Shell.Model.Type
 type Message = typeof Shell.Message.Type
 /** For the WebMCP bridge (`page-agent.ts`, `page-actions.ts`), which reads the Model and sends the shell's Messages. */
@@ -478,6 +487,14 @@ const presetDue = (profile: string, layout: string): boolean => {
   }
   return true
 }
+
+/** Opens the panel an island asked for: the shell's members are the only place that knows the layout. */
+const OpenedIslandPanel = Command.define('OpenedIslandPanel', {
+  args: { kind: Schema.String, params: Params },
+  messages: [ShellBase.Message.GotPanelsMessage],
+  execute: ({ kind, params }: { readonly kind: string; readonly params: Params }) =>
+    Effect.succeed(ShellBase.Message.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind, params }) })),
+})
 
 /** Settings as a panel (one at most): opened from the dialog's "Open as tab", focused when it is already a tab. */
 const OpenSettingsPanel = Command.define('OpenSettingsPanel', {
@@ -1121,6 +1138,14 @@ const settingsSections = (model: Model, h: HtmlBuilder<Message>): Html => {
         { value: 'budgets', label: 'Budgets', panel: children.budgets.view(model, h) },
         { value: 'profile', label: 'Profile', panel: children.profiles.view(model, h) },
         { value: 'accounts', label: 'Accounts', panel: children.accounts.view(model, h) },
+        // A registered Settings island: one tab per entry, its body loads when the tab is first drawn (`effect-ui/islands.ts`).
+        ...islands
+          .filter(entry => entry.place === 'settings')
+          .map(entry => ({
+            value: `island:${entry.id}`,
+            label: entry.label,
+            panel: h.div([h.Class(settingsPanel)], [children.islandHost.view(model, h, { id: entry.id, params: {} })]),
+          })),
         // One tab per plugin section (`settings.sections`), in their declared order.
         ...orderContributions(registry.slotItems(shellSlots.settings)).ordered.map(item => ({
           value: `plugin:${item.id}`,
@@ -1238,6 +1263,9 @@ const panelView = (model: Model, h: HtmlBuilder<Message>, panel: Panel): Html =>
   // The dialog is closed while Settings is a tab (`OpenedSettingsTab`), so its sections are drawn once.
   if (panel.kind === shellKinds.settings)
     return h.div([h.Class(classes(styles.settingsTab, phoneTargets)), h.DataAttribute('settings-panel', '')], [settingsSections(model, h)])
+  // A registered island's panel (`effect-ui/islands.ts`): the host draws it, lazily, with this panel's params.
+  const island = islands.find(entry => entry.id === panel.kind)
+  if (island !== undefined) return h.div([h.Class(panelPadding)], [children.islandHost.view(model, h, { id: island.id, params: panel.params })])
   return h.p([h.Class(panelPadding)], [`No view for the ${panel.kind} panel: enable the plugin that provides it, or close this tab.`])
 }
 

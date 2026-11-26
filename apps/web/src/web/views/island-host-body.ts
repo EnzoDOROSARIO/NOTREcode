@@ -8,6 +8,7 @@ import { Params } from '@maocode/docklayout'
 import { Deferred, Effect, Layer, Queue, type Scope, Stream } from 'effect'
 import { type IslandEvents, IslandParams, mountIsland } from '../effect-ui/island.ts'
 import type { IslandEntry } from '../effect-ui/islands.ts'
+import { islands } from '../effect-ui/islands.ts'
 import { KernelClient, pageClient } from '../kernel-client.ts'
 import { type IslandHostOut, type IslandPanelInputs, Message, type Model, OpenedPanel } from './island-host.ts'
 
@@ -73,8 +74,11 @@ const update = (model: Model, message: Message) =>
     OpenPanel: ({ kind, params }) => ({ model, outMessage: OpenedPanel.make({ kind, params }) }),
   })
 
-const view = defineView<Model, Message, IslandPanelInputs>((_model, inputs, h: HtmlBuilder<Message>) =>
-  h.div([h.Id(`island-${inputs.entry.id}`), h.OnMount(mountFor(inputs.entry)({ params: inputs.params }))], []),
-)
+const view = defineView<Model, Message, IslandPanelInputs>((_model, inputs, h: HtmlBuilder<Message>) => {
+  const entry = islands.find(candidate => candidate.id === inputs.id)
+  // An id with no registry entry draws nothing rather than another island: the shell only passes registered ids.
+  if (entry === undefined) return h.div([h.Id(`island-${inputs.id}`)], [])
+  return h.div([h.Id(`island-${entry.id}`), h.OnMount(mountFor(entry)({ params: inputs.params }))], [])
+})
 
 export const body: Bundle.Body<Model, Message, void, IslandHostOut, KernelClient, IslandPanelInputs> = { update, view }

@@ -3,7 +3,6 @@ import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
 import { Params } from '@maocode/docklayout'
-import type { IslandEntry } from '../effect-ui/islands.ts'
 import { placeable } from './lazy-bundle.ts'
 
 /**
@@ -22,9 +21,13 @@ export type Message = typeof Message.Type
 export const OpenedPanel = Schema.TaggedStruct('OpenedPanel', { kind: Schema.String, params: Params })
 export type IslandHostOut = typeof OpenedPanel.Type
 
-/** Which island a panel or a Settings tab draws, and with which params. */
+/**
+ * Which island a panel or a Settings tab draws, and with which params: the entry's id, never the entry itself, because a
+ * Foldkit `viewInputs` may hold data only — an `IslandEntry` carries `icon` and `load` functions (`foldkit/html/submodel`)
+ * and the shell looks the entry up in `islands` by id.
+ */
 export interface IslandPanelInputs {
-  readonly entry: IslandEntry
+  readonly id: string
   readonly params: Params
 }
 

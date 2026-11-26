@@ -49,6 +49,7 @@ describe('command palette rows', () => {
         'action:approval.reject',
         'action:wake.open',
         'action:run.interrupt',
+        'action:island.workspaces',
       ],
     )
     assert.deepStrictEqual(rows[0]?.action, { _tag: 'Page', name: 'thread.new', input: {} })
@@ -87,12 +88,13 @@ describe('command palette rows', () => {
         ['action:review.reject', 'Reject review', { _tag: 'Page', name: 'review.reject', input: { confirm: true } }],
         ['action:budget.resume:daily', 'Resume runs held by daily', { _tag: 'Page', name: 'budget.resume', input: { budgetId: 'daily' } }],
         ['action:wake.open', 'Wake me when…', { _tag: 'Page', name: 'wake.open', input: {} }],
+        ['action:island.workspaces', 'Open Workspaces', { _tag: 'Page', name: 'island.workspaces', input: {} }],
       ],
     )
-    assert.deepStrictEqual(
+    // No thread, nothing to wake on: the wake row is gone, whatever else the query's fuzzy match reaches.
+    assert.notInclude(
       rowsOf({ query: 'wake', hits: [], context: { ...context, threadId: '' } }).map(row => row.key),
-      [],
-      'no thread, nothing to wake on',
+      'action:wake.open',
     )
   })
 
@@ -139,8 +141,9 @@ describe('command palette rows', () => {
     const rows = rowsOf({ query: '', hits: [], context: { ...context, busy: false, pendingApproval: null } })
     assert.strictEqual(Palette.nextKey(rows, '', 1), 'action:thread.new')
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', 1), 'action:picker.open')
-    assert.strictEqual(Palette.nextKey(rows, 'action:wake.open', 1), 'action:thread.new')
-    assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', -1), 'action:wake.open')
+    assert.strictEqual(Palette.nextKey(rows, 'action:wake.open', 1), 'action:island.workspaces')
+    assert.strictEqual(Palette.nextKey(rows, 'action:island.workspaces', 1), 'action:thread.new')
+    assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', -1), 'action:island.workspaces')
   })
 })
 

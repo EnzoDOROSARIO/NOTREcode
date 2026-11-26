@@ -1,4 +1,5 @@
 import type { Html, HtmlBuilder } from 'foldkit/html'
+import { icon } from '../icons.ts'
 import type { IslandEvents, IslandModule, IslandParams } from './island.ts'
 import type { KernelClient } from '../kernel-client.ts'
 
@@ -28,4 +29,12 @@ export interface IslandEntry {
  * (`registerIslandKinds`), the palette lists its row (`islandActions`), and the host mounts it with its panel's params.
  * Empty until the first view lands (W1–W5).
  */
-export const islands: ReadonlyArray<IslandEntry> = []
+export const islands: ReadonlyArray<IslandEntry> = [
+  {
+    id: 'workspaces',
+    label: 'Workspaces',
+    icon: h => icon('panel', h, 'sm'),
+    place: 'panel',
+    load: () => import('../views/islands/workspaces-component.ts').then(module => ({ component: module.Workspaces, events: module.WorkspacesEvents })),
+  },
+]
