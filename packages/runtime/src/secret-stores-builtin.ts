@@ -21,6 +21,7 @@ export const secretStoresBuiltin = (): BuiltinPlugin =>
         permissions: ['fs', 'secrets'],
       },
     },
-    // Loaded only when enabled; the module reaches the file store, never another plugin's runtime.
-    load: async () => [(await import('@maocode/secret-stores')).secretStoresPlugin()],
+    // Loaded only when enabled; the module reaches the file store, never another plugin's runtime. The decoded config
+    // decides the lookup order and where a new key is written (`secret-stores.order`, `secret-stores.writeTo`).
+    load: async config => [(await import('@maocode/secret-stores')).secretStoresPlugin({ order: config.order, writeTo: config.writeTo })],
   })

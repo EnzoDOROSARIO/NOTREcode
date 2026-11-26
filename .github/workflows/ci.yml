@@ -111,6 +111,35 @@ jobs:
           path: test-reports/
           if-no-files-found: ignore
 
+  secret-service:
+    name: secret-service
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@v5
+
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node from .node-version and cache the pnpm store
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The Linux keyring backend is a real `secret-tool` against a real Secret Service: a session bus from dbus-x11,
+      # gnome-keyring unlocked with a throwaway password, and the opt-in test naming only `maocode-test-<random>` items,
+      # which it clears afterwards. The macOS keychain test stays local-only (no macOS runner): plans/17 records it.
+      - name: Run the Secret Service backend test against a real keyring
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsecret-tools gnome-keyring dbus-x11
+          dbus-run-session -- sh -c 'echo maocode-ci | gnome-keyring-daemon --unlock --components=secrets && MAOCODE_TEST_SECRET_TOOL=1 pnpm exec vitest run plugins/secret-stores/test/secret-service.test.ts'
+
   system:
     name: system
     runs-on: ubuntu-24.04

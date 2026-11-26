@@ -209,8 +209,12 @@ describe('secrets.list with the secret-stores plugin loaded', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        // Only named, never referenced: the alias is what `secrets.set` stores and the list reports.
-        yield* dirs.writeJson(dirs.installationFile, { secrets: { STORED: 'MAOCODE_SECRET_STORED' } })
+        // Only named, never referenced: the alias is what `secrets.set` stores and the list reports. The plain file is
+        // pinned as the write target, so the test never writes this machine's real keychain.
+        yield* dirs.writeJson(dirs.installationFile, {
+          secrets: { STORED: 'MAOCODE_SECRET_STORED' },
+          plugins: { builtin: { 'secret-stores': { config: { writeTo: 'file' } } } },
+        })
         yield* session({
           home: dirs.home,
           // The bundled secret-stores built-in is on by default: this is the runtime a user gets.

@@ -16,17 +16,33 @@ this plugin registers, in the declared order. Nothing changes for an installatio
 
 ## Backends
 
-| Backend | Platform | Store                                                                  | Writable |
-| ------- | -------- | ---------------------------------------------------------------------- | -------- |
-| `file`  | all      | `<home>/secrets/store.json`, mode 0600 in a 0700 directory, plain JSON | yes      |
+| Backend          | Platform | Store                                                                                     | Writable |
+| ---------------- | -------- | ----------------------------------------------------------------------------------------- | -------- |
+| `keychain`       | macOS    | the login keychain through `/usr/bin/security`, service `maocode` (or `maocode-<hash>`)   | yes      |
+| `secret-service` | Linux    | the Secret Service keyring through `secret-tool`, service `maocode` (or `maocode-<hash>`) | yes      |
+| `wincred`        | Windows  | row only: the Credential Manager is a later opt-in plugin, so it reports `unsupported`    | no       |
+| `file`           | all      | `<home>/secrets/store.json`, mode 0600 in a 0700 directory, plain JSON                    | yes      |
+
+A value only ever reaches a store on stdin: `security add-generic-password -w` reads it twice from the pipe, and
+`secret-tool store` takes the raw stream, so it never appears in `ps`, in a shell history or in a span. Each store's row
+carries its state and the one command that fixes it (`security unlock-keychain …`, `sudo apt install libsecret-tools`,
+`mao config set secret-stores.writeTo file`).
+
+The service name is `maocode` for `~/.maocode` and `maocode-<first 8 hex of sha256(home)>` for any other home, so a
+scratch home, a test (`maocode-test-<random>`, deleted after) or a second installation never reads this person's items.
+On a machine with no session bus (`DBUS_SESSION_BUS_ADDRESS` unset) or a locked keyring, the store reports why and
+`secrets.set` falls back to the file store, naming that file in its output.
 
 The file store refuses to read a file anyone else can read (`mode 600`) and says `chmod 600 <path>`; it writes to a
 temporary file and renames, so a reader never sees half a document. It is the store every platform has, which is why it
 ships on by default; `installation.doctor` warns while it is what a new key lands in, and names the keyring's next
-command. The OS keyring and vault backends register themselves when their plugins load, each with its own row.
+command. Vault backends (`plugins/secret-vaults`) register themselves when their plugins load, each with its own row.
 
 Values are `Redacted` end to end and never leave the server: not in `secrets.list`, not in a span, not in an error.
 Spans carry the alias and the backend only. A value with a line break is refused, so it never reaches a command line.
+
+The real keychains are opt-in tests (`MAOCODE_TEST_KEYCHAIN=1`, `MAOCODE_TEST_SECRET_TOOL=1`): a normal run never writes
+to this person's keychain.
 
 ## Configuration
 

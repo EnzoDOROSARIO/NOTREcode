@@ -13,6 +13,7 @@ import {
 } from '@maocode/runtime-contracts/secret-backends'
 import { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from '@maocode/runtime-contracts/secrets'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Redacted } from 'effect'
+import { fileBackend } from '../src/file.ts'
 import { secretStoresPlugin } from '../src/plugin.ts'
 
 /** A value no output, error or span may contain: the test's stand-in for a pasted API key. */
@@ -27,6 +28,8 @@ interface Session {
 /**
  * One kernel over a scratch home, with the runtime's real wiring: the environment first, then the secret-stores chain
  * (`backendSecretsLookup` over `secrets.lookup`, as `profiles.ts` builds it). `plugin: false` is today's env-only setup.
+ * The backend list is the file store unless a test names others: the OS keychains are opt-in tests of their own, so a
+ * normal run never writes a real keychain item.
  */
 const session = (options: {
   readonly env?: Record<string, string>
@@ -41,7 +44,15 @@ const session = (options: {
     const kernel = yield* makeKernel(
       options.plugin === false
         ? []
-        : [secretStoresPlugin({ home, platform: 'darwin', backends: options.backends, order: options.order, writeTo: options.writeTo })],
+        : [
+            secretStoresPlugin({
+              home,
+              platform: 'darwin',
+              backends: options.backends ?? [yield* fileBackend({ home })],
+              order: options.order,
+              writeTo: options.writeTo,
+            }),
+          ],
     )
     const lookup = backendSecretsLookup({ kernel: Effect.succeed(Option.some(kernel)) })
     const layer = layerEnvSecrets({ lookup }).pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(options.env ?? {}))))

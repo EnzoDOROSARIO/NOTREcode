@@ -18,7 +18,7 @@ import {
 } from '@maocode/runtime-contracts/secret-backends'
 import { SecretNotFound, secretVariable } from '@maocode/runtime-contracts/secrets'
 import { Config, Effect, Option, Path, Redacted } from 'effect'
-import { fileBackend } from './file.ts'
+import { defaultBackends } from './backends.ts'
 import { orderBackends, registerSecretStores } from './register.ts'
 
 /** What the plugin factory takes. Tests pass a scratch home, a platform and backends; the builtin passes nothing. */
@@ -92,7 +92,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
       const host = yield* Host
       const home = options.home ?? (yield* homeOf)
       const platform = options.platform ?? host.platform
-      const backends = options.backends ?? [yield* fileBackend({ home })]
+      const backends = options.backends ?? (yield* defaultBackends({ home, platform }))
       const order = options.order
       const writeTo = options.writeTo === undefined || options.writeTo === 'auto' ? undefined : options.writeTo
       const ordered = orderBackends(backends, order)
