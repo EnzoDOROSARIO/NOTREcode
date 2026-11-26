@@ -2750,26 +2750,45 @@ const handWrittenPaths: ReadonlyArray<ReadonlyArray<string>> = [
   ...Object.keys(commandGroups).map(path => path.split(' ')),
 ].filter(path => (path[0] ?? '').length > 0)
 
-/** The generated commands from the cached manifest, never a boot: a typo is refused instantly on a warm installation. */
-const cachedGeneratedPaths = Effect.gen(function* () {
+/** Every path and alias of a generated command set, to judge a word once the exposed table is known. */
+const generatedPathsOf = (generated: Generated): ReadonlyArray<ReadonlyArray<string>> =>
+  generated.commands.flatMap(command => [command.path, ...command.aliases])
+
+/** What the pre-boot guard knows about generated commands: their paths, and whether the cached manifest is current. */
+interface GeneratedCommandsKnown {
+  readonly paths: ReadonlyArray<ReadonlyArray<string>>
+  readonly current: boolean
+}
+
+const cachedGenerated = Effect.gen(function* () {
   const { exposedManifest } = yield* Effect.promise(() => import('./exposed/manifest.ts'))
   const { exposedPlan } = yield* Effect.promise(() => import('./exposed/plan.ts'))
-  const operations = yield* exposedManifest.load({ mode: 'cached', boot: () => Effect.succeed([]) })
-  return exposedPlan.commands({ operations }).flatMap(command => [command.path, ...command.aliases])
-}).pipe(Effect.orElseSucceed((): ReadonlyArray<ReadonlyArray<string>> => []))
+  const manifest = yield* exposedManifest.inspect
+  return { paths: generatedPathsOf({ commands: exposedPlan.commands({ operations: manifest.operations }) }), current: manifest.fresh }
+}).pipe(Effect.orElseSucceed((): GeneratedCommandsKnown => ({ paths: [], current: false })))
 
 /**
  * A bare `mao` that names no command starts a thread with the word as its prompt; a typo must not cost a runtime boot.
  * The refusal is a usage failure (exit 2), its hint names the command that was meant and how to send the word as a prompt.
+ *
+ * Before a boot the guard only knows the hand-written tree plus the cached manifest. A hand-written group merges generated
+ * verbs under its path (`mao threads export`), so a word below one cannot be judged unless that manifest is current:
+ * defer there and `runCli` asks again with the table its boot built. Refusing on a cold or stale cache made a real
+ * generated command look like a typo (`export` → `import`).
  */
-const refuseMistypedCommand = (args: ReadonlyArray<string>) =>
+const refuseMistypedCommand = <R>(options: {
+  readonly args: ReadonlyArray<string>
+  /** Read only when the words are not all hand-written, so a known command never pays for the manifest. */
+  readonly generated: Effect.Effect<GeneratedCommandsKnown, never, R>
+}): Effect.Effect<void, CliFailure, R> =>
   Effect.gen(function* () {
-    const words = typedCommandWords(args)
+    const words = typedCommandWords(options.args)
     if (words === undefined || words.length === 0) return
     if (words[0] !== undefined && isKnownCommand(words, handWrittenPaths)) return
-    const paths = [...handWrittenPaths, ...(yield* cachedGeneratedPaths)]
-    const mistyped = mistypedCommand({ words, paths })
+    const generated = yield* options.generated
+    const mistyped = mistypedCommand({ words, paths: [...handWrittenPaths, ...generated.paths] })
     if (mistyped === undefined) return
+    if (mistyped.index > 0 && !generated.current) return
     const asPrompt = `${words.join(' ')}`
     return yield* Effect.fail(
       cliErrors.failure(
@@ -2791,8 +2810,10 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
   // "help" as its first message and created a thread titled after it.
   const args = normalizeBareResume(leading.args.length === 1 && leading.args[0] === 'help' ? ['--help'] : leading.args)
   const command = Effect.gen(function* () {
-    yield* refuseMistypedCommand(args)
+    yield* refuseMistypedCommand({ args, generated: cachedGenerated })
     const generated = yield* generatedFor.args(args)
+    // The cache was cold or stale above; the boot (when it happened) built the current table, so judge the words again.
+    yield* refuseMistypedCommand({ args, generated: Effect.succeed({ paths: generatedPathsOf(generated), current: true }) })
     const command = makeCli(generated, rootWord(args, generated))
     if (args[0] === '__complete') {
       const words = args[1] === '--' ? args.slice(2) : args.slice(1)

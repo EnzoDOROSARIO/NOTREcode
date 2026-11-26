@@ -66,6 +66,8 @@ export interface MistypedCommand {
   readonly word: string
   /** The full command path to suggest, e.g. `serve` or `threads list`. */
   readonly suggestion: string
+  /** Where the word sits in the typed words: `0` is the command name itself, `1` a subcommand, and so on. */
+  readonly index: number
 }
 
 /**
@@ -87,7 +89,7 @@ export const mistypedCommand = (options: {
     if (children.length === 0) return undefined
     const suggestion = closestWord(word, children)
     if (suggestion === undefined) return undefined
-    return { word, suggestion: [...prefix, suggestion].join(' ') }
+    return { word, suggestion: [...prefix, suggestion].join(' '), index }
   }
   return undefined
 }
