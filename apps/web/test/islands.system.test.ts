@@ -1,14 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
- * The registry islands on the real app (`plans/ui-parity.md` W1): each panel opens from the palette by keyboard alone,
- * through the panel kind the registry adds to the layout and the host that mounts the island. The dev profile runs the
- * runtime's built-ins plus models and the agent loop, so a panel whose operations come from an optional capability
- * (workspaces, checkpoints) reports that honestly — a read refused by the transport draws the operation's own hint as
- * `role="alert"`, and a per-thread panel without a thread says how to open one — never a blank panel. Screenshots under
+ * The registry islands on the real app, on real capability data: the dev profile composes the same capability built-ins
+ * as the CLI (`@maocode/capability-builtins`), so a scratch JJ repository with one thread, one thread workspace and one
+ * checkpoint draws rows in the Workspaces and Checkpoints panels, each panel's diff, and each write behind its
+ * confirmation — at 1280 and 390 px, with the phone's buttons measured at the 44 px touch target. Screenshots under
  * `apps/web/artifacts/` (desktop 1280 and phone 390) with `MAOCODE_SCREENSHOTS=1`.
  */
 
@@ -17,48 +17,218 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
+/** One scripted turn: the agent loop runs it, and the turn's start records the checkpoint the panel lists. */
 const script = JSON.stringify([{ text: ['Nothing to run here.'] }])
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
+const title = 'Islands scratch thread'
+const phone = (viewport: Viewport) => viewport.width < 768
 
-/** Opens the palette by keyboard alone and runs the row `query` narrows the list to. */
+const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+
+/** Runs `jj` in a directory; the child inherits PATH so the test uses the installed `jj`. */
+const jj = (args: ReadonlyArray<string>, cwd: string) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const child = yield* spawner.spawn(ChildProcess.make('jj', [...args], { cwd, env: jjEnvironment, extendEnv: true }))
+        const [stdout, stderr, exitCode] = yield* Effect.all(
+          [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
+          { concurrency: 'unbounded' },
+        )
+        if (exitCode !== 0) return yield* Effect.die(new Error(`jj ${args.join(' ')} failed in ${cwd}: ${stderr}`))
+        return stdout
+      }),
+    )
+  })
+
+/** A real JJ repository with a `main` bookmark on its base revision and an empty working copy on top. */
+const makeProject = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-islands-' })
+  const project = path.join(root, 'project')
+  yield* fs.makeDirectory(project, { recursive: true })
+  yield* jj(['git', 'init'], project)
+  yield* fs.writeFileString(path.join(project, 'notes.txt'), 'hello world\n')
+  yield* jj(['describe', '-m', 'base'], project)
+  yield* jj(['bookmark', 'create', 'main', '-r', '@'], project)
+  yield* jj(['new'], project)
+  return project
+})
+
+/** One unary operation over the dev server's HTTP door (`POST /invoke/<id>`), as the page's own connection calls it. */
+const invoke = (options: { readonly server: string; readonly token: string; readonly operation: string; readonly input: Schema.Json }) =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise(() =>
+      fetch(`${options.server}/invoke/${options.operation}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(options.input),
+      }),
+    )
+    const body = yield* Effect.tryPromise(() => response.text())
+    if (response.status !== 200) return yield* Effect.die(new Error(`${options.operation} answered ${response.status}: ${body}`))
+    return body
+  })
+
+const Created = Schema.Struct({ id: Schema.String })
+const CreatedWorkspace = Schema.Struct({ path: Schema.String })
+const CheckpointIds = Schema.Array(Schema.Struct({ id: Schema.String }))
+
+/**
+ * The fixture, through the app's own operations: a thread on the scratch project, its JJ workspace, one agent turn that
+ * records a checkpoint, then one edit inside the workspace so both diffs hold a file. A failure names the operation that
+ * answered, instead of leaving the panels to draw an empty state.
+ */
+const fixture = (options: { readonly page: Page; readonly project: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const server = yield* Effect.promise(() => options.page.locator('meta[name="maocode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => options.page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    assert.isNotNull(server, 'the page carries its transport URL')
+    assert.isNotNull(token, 'the page carries its token')
+    const call = (operation: string, input: Schema.Json) => invoke({ server, token, operation, input })
+    const decode = <A>(schema: Schema.Codec<A, unknown>, body: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(body)
+    const thread = (yield* decode(Created, yield* call('threads.create', { title, project: options.project }))).id
+    const workspace = yield* decode(CreatedWorkspace, yield* call('workspaces.create', { thread, project: options.project }))
+    yield* call('messages.send', { thread, parts: [{ _tag: 'Text', text: 'Say hi' }] })
+    yield* call('agent.run', { threadId: thread, wait: true })
+    const checkpoints = yield* decode(CheckpointIds, yield* call('checkpoints.list', { threadId: thread }))
+    assert.isNotEmpty(checkpoints, 'the turn recorded one checkpoint')
+    // The one edit the panels show: `notes.txt` modified and a new file, both inside the thread workspace.
+    yield* fs.writeFileString(path.join(workspace.path, 'panel.txt'), 'panel row\n')
+    yield* fs.writeFileString(path.join(workspace.path, 'notes.txt'), 'hello world, edited\n')
+    return { thread, workspace: workspace.path }
+  })
+
+/**
+ * Opens the palette by keyboard and runs the row `query` names. The palette's rows arrive with its actions chunk and
+ * `threads.search`, so the helper waits for the wanted row and clicks it instead of pressing Enter on whatever the list
+ * highlighted first.
+ */
 const openFromPalette = (page: Page, query: string) =>
   Effect.gen(function* () {
     yield* pressKey(page, `${modKey}+k`)
     yield* seeAttached(page, '#palette-input')
     yield* fill(page, '#palette-input', query)
-    yield* pressKey(page, 'Enter')
+    yield* Effect.promise(async () => {
+      const row = page.locator('#palette-list [role="option"]', { hasText: query }).first()
+      await row.waitFor({ timeout: 0 })
+      await row.click()
+    })
   })
+
+/** Opens the fixture's thread from the list: a phone shows the list from the switcher's Threads tab first. */
+const openThread = (page: Page, viewport: Viewport) =>
+  Effect.gen(function* () {
+    yield* openThreads(page, viewport)
+    yield* seeText(page, '#threads li', title)
+    yield* Effect.promise(() => page.locator('#threads li button', { hasText: title }).first().click())
+    yield* seeText(page, '#thread-title', title)
+  })
+
+const clickSelector = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
+
+const seeGone = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).waitFor({ state: 'detached', timeout: 0 }))
+
+/** A phone lifts every control to the 44 px touch target (`button-classes.ts`, `press.phone`). */
+const seeTouchTarget = (page: Page, selector: string) =>
+  Effect.gen(function* () {
+    const box = yield* Effect.promise(() => page.locator(selector).first().boundingBox())
+    assert.isNotNull(box, `${selector} is drawn before it is measured`)
+    assert.isAtLeast(box.height, 44, `${selector} keeps a 44 px target on a phone (height ${box.height})`)
+    assert.isAtLeast(box.width, 44, `${selector} keeps a 44 px target on a phone (width ${box.width})`)
+  })
+
+/** The actions each panel draws, and the confirmation each write opens: measured on a phone, asserted below. */
+const workspaceActions = [
+  '[data-action="diff"]',
+  '[data-action="integrate"]',
+  '[data-action="remove"]',
+  '[data-confirm="integrate"] [data-action="confirm"]',
+  '[data-confirm="integrate"] [data-action="cancel"]',
+]
+const checkpointActions = [
+  '[data-checkpoint-action="diff"]',
+  '[data-checkpoint-action="rewind"]',
+  '[data-confirm-rewind] [data-action="confirm"]',
+  '[data-confirm-rewind] [data-action="cancel"]',
+]
 
 describe('web: registry islands', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'opens both island panels from the palette by keyboard and draws where each one starts',
+      'draws the Workspaces and Checkpoints panels on a real workspace and checkpoint, with their diffs and confirmations',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script)
+          const project = yield* makeProject
+          const { paths, open, pageErrors } = yield* openSession(script, { devArgs: ['--project', project] })
+          const data = { thread: '', workspace: '' }
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `${name}-${viewport.name}.png`)
 
-            // Workspaces: the panel mounts and its read reaches the connection, which reports what the app does not run.
-            yield* openFromPalette(page, 'Open Workspaces')
-            yield* seeAttached(page, '#island-workspaces')
-            yield* seeAttached(page, '#workspaces-panel')
-            yield* seeText(page, '#workspaces-error', 'workspaces.list')
-            yield* shoot('workspaces-01-panel')
+            if (data.thread === '') Object.assign(data, yield* fixture({ page, project }))
+            const { thread, workspace } = data
+            yield* openThread(page, viewport)
 
-            // Checkpoints: no thread is focused, so the panel says what opens one instead of reading nothing.
+            // Checkpoints first, while the opened thread is the focused panel: the island reads its `threadId` param
+            // from there, so the turn's checkpoint is its one row.
             yield* openFromPalette(page, 'Open Checkpoints')
-            yield* seeAttached(page, '#island-checkpoints')
-            yield* seeText(page, '[data-checkpoints-panel] [data-checkpoints-empty]', 'Open a thread to see its checkpoints')
-            yield* shoot('checkpoints-01-panel')
+            yield* seeAttached(page, '[data-checkpoints-panel]')
+            yield* seeAttached(page, '[data-checkpoint-list]')
+            yield* seeText(page, '[data-checkpoint]', 'seq 1')
+            yield* seeText(page, '[data-checkpoint]', 'JJ')
+            yield* shoot('checkpoints-02-rows')
+
+            // Its diff: the files changed since the checkpoint, and how many messages arrived after its seq.
+            yield* clickSelector(page, '[data-checkpoint] [data-checkpoint-action="diff"]')
+            yield* seeAttached(page, '[data-checkpoint-diff]')
+            yield* seeText(page, '[data-checkpoint-diff]', 'panel.txt')
+            yield* seeText(page, '[data-checkpoint-diff]', 'message(s) after seq 1')
+            yield* shoot('checkpoints-03-diff')
+
+            // Rewind asks first, saying exactly what it restores and forks; cancelling keeps the checkpoint.
+            yield* clickSelector(page, '[data-checkpoint] [data-checkpoint-action="rewind"]')
+            yield* seeAttached(page, '[data-confirm-rewind]')
+            yield* seeText(page, '[data-confirm-rewind]', 'Rewind to here?')
+            yield* shoot('checkpoints-04-confirm')
+            if (phone(viewport)) yield* Effect.forEach(checkpointActions, selector => seeTouchTarget(page, selector), { discard: true })
+            yield* clickSelector(page, '[data-confirm-rewind] [data-action="cancel"]')
+            yield* seeGone(page, '[data-confirm-rewind]')
+
+            // Workspaces: one row per recorded workspace, with the project's own jj status and the base it branches from.
+            yield* openFromPalette(page, 'Open Workspaces')
+            yield* seeAttached(page, '#workspaces-list')
+            yield* seeText(page, `[data-workspace="${thread}"]`, 'jj · base main')
+            yield* seeText(page, `[data-workspace="${thread}"]`, workspace)
+            yield* seeText(page, `[data-workspace="${thread}"]`, 'panel.txt')
+            yield* shoot('workspaces-02-rows')
+
+            // Its diff: `workspaces.diff` runs in the workspace, so the patch names the files the fixture changed.
+            yield* clickSelector(page, `[data-workspace="${thread}"] [data-action="diff"]`)
+            yield* seeAttached(page, `[data-workspace="${thread}"] [data-diff]`)
+            yield* seeText(page, `[data-workspace="${thread}"] [data-diff]`, 'panel.txt')
+            yield* shoot('workspaces-03-diff')
+
+            // Integrate asks first, naming the base it would move; cancelling writes nothing.
+            yield* clickSelector(page, `[data-workspace="${thread}"] [data-action="integrate"]`)
+            yield* seeAttached(page, '[data-confirm="integrate"]')
+            yield* seeText(page, '[data-confirm="integrate"]', 'Integrate this workspace into main?')
+            yield* shoot('workspaces-04-confirm')
+            if (phone(viewport)) yield* Effect.forEach(workspaceActions, selector => seeTouchTarget(page, selector), { discard: true })
+            yield* clickSelector(page, '[data-confirm="integrate"] [data-action="cancel"]')
+            yield* seeGone(page, '[data-confirm="integrate"]')
             yield* Effect.promise(() => page.close())
           }
 
-          assert.deepStrictEqual(pageErrors, [], 'no page errors: each island mounts and draws its own state')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors: each island mounts, reads and draws its own state')
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports: measured ~21 s.
+      // Boots the dev server (Vite + runtime) and Chromium, creates a JJ repository and runs two viewports of reads:
+      // measured ~30 s.
       120_000,
     )
   })

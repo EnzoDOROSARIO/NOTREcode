@@ -78,7 +78,7 @@ const view = defineView<Model, Message, IslandPanelInputs>((_model, inputs, h: H
   const entry = islands.find(candidate => candidate.id === inputs.id)
   // An id with no registry entry draws nothing rather than another island: the shell only passes registered ids.
   if (entry === undefined) return h.div([h.Id(`island-${inputs.id}`)], [])
-  return h.div([h.Id(`island-${entry.id}`), h.OnMount(mountFor(entry)({ params: inputs.params }))], [])
+  return h.div([h.Id(`island-${entry.id}`), h.OnMount(mountFor(entry)(inputs.params))], [])
 })
 
 export const body: Bundle.Body<Model, Message, void, IslandHostOut, KernelClient, IslandPanelInputs> = { update, view }
