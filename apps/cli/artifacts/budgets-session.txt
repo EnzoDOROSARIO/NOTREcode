@@ -10,15 +10,15 @@ created	daily-calls	on	installation	calls	day	1 calls	alert 80% pause 1000% deny
 $ mao budgets set hourly --scope installation --metric tokens --window rolling --limit 10
 error: invalid input for budgets.set: a rolling window needs rollingMinutes
   at ["budget"]
-hint: Pass JSON matching the budgets.set input schema (`mao ops describe budgets.set`).
+hint: Run `mao budgets set --help` for the flags it takes; `mao ops describe budgets.set` prints the exact input.
 
 $ mao chat new 'count the files'
 Counted.
 [run completed]
-run d3dceba6-4858-4fca-a63f-f1b41df76e57: completed
+run <id-1>: completed
 
 $ mao budgets
-daily-calls	installation	1 calls / 1 calls	100%	exhausted	forecast 1 calls
+daily-calls	installation	1 calls / 1 calls	100%	exhausted	forecast 2 calls
 
 $ mao chat new 'and now the lines'
 error: agent.run was refused by budgets/spend: budget daily-calls (installation): 1 calls of 1 calls spent in this day. Raise it with `mao budgets set daily-calls --limit <n>` or allow one call with `mao budgets override daily-calls`; held runs continue with `mao budgets resume daily-calls`.
@@ -30,20 +30,20 @@ allowed 1 more call through daily-calls
 $ mao chat new 'and now the lines'
 Counted.
 [run completed]
-run d915317e-ccb8-4850-8c02-e5060d58dcce: completed
+run <id-2>: completed
 
 $ mao chat new 'one more'
 error: agent.run was refused by budgets/spend: budget daily-calls (installation): 2 calls of 1 calls spent in this day. Raise it with `mao budgets set daily-calls --limit <n>` or allow one call with `mao budgets override daily-calls`; held runs continue with `mao budgets resume daily-calls`.
 hint: budgets/spend refused this call: run operations.explain on agent.run to see the guard, then change its configuration or ask a person to allow the call.
 
 $ mao budgets
-daily-calls	installation	2 calls / 1 calls	200%	exhausted	forecast 2 calls
+daily-calls	installation	2 calls / 1 calls	200%	exhausted	forecast 4 calls
 
 $ mao inbox
-ad472ed0-7381-49af-bc5e-dac0c592b665	 	*	finished	<time>	Run finished: agent.turn	run d915317e-ccb8-4850-8c02-e5060d58dcce
-5fefcbd8-93fa-411c-b29a-117fae5f9667	 	*	notification	<time>	Budget daily-calls refused a call	
-c55e3a4b-373c-48dc-9f4a-736dd025d45e	 	*	finished	<time>	Run finished: agent.turn	run d3dceba6-4858-4fca-a63f-f1b41df76e57
-953252f5-b5ba-4683-a620-7d34294393e1	 	*	notification	<time>	Budget daily-calls at 100%	
+<id-3>	 	*	finished	<time>	Run finished: agent.turn	run <id-2>
+<id-4>	 	*	notification	<time>	Budget daily-calls refused a call	
+<id-5>	 	*	finished	<time>	Run finished: agent.turn	run <id-1>
+<id-6>	 	*	notification	<time>	Budget daily-calls at 100%	
 
 $ mao budgets set daily-calls --limit 10
 updated	daily-calls	on	installation	calls	day	10 calls	alert 80% pause 1000% deny	stored

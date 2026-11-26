@@ -9,10 +9,10 @@ run <run> · agent.turn · completed · <d>
     +<t>  state        queued	queued	<d>
     +<t>  state        running	running	<d>
     +<t>  activity     step:1:model	committed	<d>
-   +<t>  activity     step:1:pending	committed	<d>
-   +<t>  activity     step:1:review	committed	<d>
-   +<t>  activity     step:1:close	committed	<d>
-   +<t>  state        completed	completed
+    +<t>  activity     step:1:pending	committed	<d>
+    +<t>  activity     step:1:review	committed	<d>
+    +<t>  activity     step:1:close	committed	<d>
+    +<t>  state        completed	completed
 
 $ mao runs children <run>
 no child runs.
