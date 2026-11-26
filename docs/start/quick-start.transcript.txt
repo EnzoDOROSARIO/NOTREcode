@@ -1,0 +1,201 @@
+# Executed doc commands: every `<!-- doc-run -->` block of the two Start pages, in page order.
+# One scratch installation (MAOCODE_HOME + project), HOME pinned to it, the offline model as the default: no
+# account, no token, no network. Regenerate with MAOCODE_SCREENSHOTS=1.
+# Placeholders: <home>, <project>, <id> (a thread, run or message id), <time>, <ms>; `…` cuts an output past 40 lines.
+
+# docs/start/quick-start.md
+$ mao setup
+✓ harness/trust	Trust this project
+✓ ai-accounts/adopt-logins	Use the CLI logins already on this machine (optional)
+✓ ai-accounts/agent-runtimes	Turn on the runtime of your signed-in subscription (optional)
+◻ harness/model-source	Connect a model
+    Adopt a Claude Code or Codex login (mao accounts adopt) or add an API key; until then the offline demo answers.
+    mao accounts adopt
+    operation: accounts.adopt {}
+✓ harness/default-model	Pick a default model
+✓ harness/subscription-agent	Run turns on your subscription (optional)
+✓ harness/approvals	Choose what agents may do unasked
+◻ harness/first-thread	Start a first thread (optional)
+    Start a thread: ask the agent something about this project.
+    mao chat new "What does this project do?"
+    operation: threads.create {"title":"{{title}}"}
+◻ sessions/session-sources	Choose which agent sessions to search (optional)
+    Enable a source to index that tool's local session files (read only, never sent anywhere), then index them.
+    mao sessions enable claude && mao sessions index
+    operation: sessions.enable {"source":"{{source}}","enabled":true}
+◻ sessions/import-recent	Import your most recent sessions (optional)
+    Index the enabled sources and import the three most recent sessions as maocode threads, to pick up where you left off.
+    mao sessions index && mao sessions import <id>
+    operation: sessions.importRecent {"limit":3}
+◻ config/profile	Pick a profile (optional)
+    minimal keeps the defaults; full turns on every first-party plugin that makes sense for one person; a project may carry its collaborators’ own.
+    mao profiles use <name>
+    operation: profiles.use {"name":"{{profile}}"}
+◻ config/own-profile	Make your own profile (optional)
+    Save what you set up as a profile with your name, in the project so collaborators can add theirs next to it.
+    mao profiles create <name> --from-current && mao profiles use <name>
+    operation: profiles.create {"name":"{{name}}","fromCurrent":true}
+✓ harness/network-sandbox	Network for isolated plugins
+◻ harness/model-account	Add an API-key model account (optional)
+    Add an account for a model provider; its API key stays an environment variable (MAOCODE_SECRET_<ALIAS>), referenced as secret:<ALIAS>.
+    mao plugins configure models '{"accounts":[{"id":"anthropic","provider":"anthropic","apiKey":"secret:ANTHROPIC_KEY"}]}'
+    operation: plugins.configure {"id":"models","config":{"accounts":[{"id":"{{provider}}","provider":"{{provider}}","apiKey":"secret:{{secret}}"}]}}
+setup almost done: connect a model (mao accounts adopt, or mao setup on a terminal); the offline demo answers until then
+$ mao -p "What does this project do?"
+[run queued]
+[run running]
+[run activity step:1:model started]
+No model account is set up yet, so this is the offline fallback answering. Run `mao setup` to adopt a Claude Code, Codex, OpenCode or Copilot login or add an API key, then ask again.
+[run activity step:1:model committed]
+[run activity step:1:pending started]
+[run activity step:1:pending committed]
+[run activity step:1:review started]
+[run activity step:1:review committed]
+[run activity step:1:close started]
+[run activity step:1:close committed]
+[run completed]
+run <id>: completed
+$ mao threads list
+<id>	<time>	What does this project do?
+$ mao guide start
+Getting started, five minutes, no account needed: with no model connected the offline demo answers.
+
+  mao setup                          trust, a login or API key, the default model, approvals (--yes unattended)
+  mao                                the REPL: type a message, press Enter
+  mao -p "<prompt>"                 one headless turn, then exit
+  mao serve                          the web UI at its address, with a one-use login link (mao web login mints more)
+  mao pair                           a phone or another device (needs a relay: relay.url and relay.appUrl)
+  mao share <thread> --with <did>    another installation (needs federation enabled)
+
+From a checkout, build the served page first: node apps/web/src/build.ts (a release binary carries it).
+Full pages: docs/start/quick-start.md and docs/start/concepts.md in the checkout.
+
+# docs/start/concepts.md
+$ mao ops list
+agent.children	query	The subagents a thread delegated to: their run state, whether they reported back, and their latest result.
+agent.context	query	The exact prompt the agent's next model call on a thread would send (system prompt with instructions and memory, messages after compaction, tools), with a breakdown of its estimated tokens by section, the share of the context window, the frozen prefix the provider cache serves, the thread's cache hit rate and what compaction would drop. Read-only.
+agent.delegate	mutation	Starts subagents: one child thread and agent turn per task, in the background. Returns at once; END YOUR TURN after calling it. You are woken with a message holding every child’s result (`wake: "all"`, default) or one message per child (`wake: "each"`). Check progress with agent.children. Runs only when the user or agent asked.
+agent.events	subscription	Live progress of agent turns (text and reasoning deltas, tool calls, approvals, compaction), filtered by run or thread: turns of this process, and of every process on the same home when the event bus backend is `sqlite`. A `Lagged` event says partial updates were dropped for a slow watcher. Completed steps are messages in the thread; read them with messages.watch.
+agent.interrupt	mutation	Stops a turn: a model call in flight in this process is cut at once, a running tool finishes first, and the run ends `cancelled` at its next step boundary. Parked turns cancel at once. Runs only when the user asked; agent.run starts a new turn.
+agent.mode	mutation	Switches a thread between `build` (every tool) and `plan` (read-only: queries only, the agent answers with a plan). Writes the thread's `agent-loop.mode` setting; the next turn applies it. Without `mode` it reports the current one. Runs only when the user asked.
+agent.plan.approve	mutation	Approves the agent's latest plan on a thread: switches the thread back to `build` mode, posts the plan as the user's instruction and (unless `run: false`) starts a turn that implements it. Runs only when the user asked.
+agent.run	mutation	Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. A thread that already has an active turn returns that run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked.
+agent.steer	mutation	Posts a user message to the thread of a turn. `mode: "next-step"` (default) lets a running turn read it at its next model call; `mode: "now"` interrupts the model call (and an interruptible tool) in flight and starts the next step with it. If the turn already ended, a new turn starts with the same agent and model (`delivered: "new-run"`). Its delivery (queued, delivered, applied) is reported on agent.events. Runs only when the user asked.
+agent.tools	query	An agent's resolved tool set: the always-loaded tools, the deferred catalog's size and token cost, and with `threadId` the catalog tools a search in that thread loaded.
+agents.get	query	One configured agent; `tools[].available` says which allowed operations are loaded.
+agents.list	query	The configured agents (always including the default one) with their model, system prompt, tools and approval mode.
+approvals.getMode	query	The approval mode for tools: `ask` (every change asks), `auto-edit` (file changes run, shell asks), `full-access` (nothing asks: tools, processes, code mode and MCP callers' writes; `full-auto` is its older name). A thread setting wins over a project setting, which wins over the default. Without input it resolves the calling scope.
+approvals.setMode	mutation	Sets or clears (`mode: null`) the approval mode of a thread or project. Only a human participant can change it, so an agent cannot widen its own permissions. Runs only when the user asked.
+assist.deliver	mutation	Hands the host's pairing link to the running `mao assist` of an invite: the helper then joins that link, shows its match code and keeps the session's credentials until the host stops. Only the paired host an invite minted may call it, and an invite delivers once. Runs only when the user asked: the host's consent screen is what starts the session.
+budgets.get	query	One budget with its current status per subject: spent, remaining, forecast, held runs and unused overrides.
+budgets.list	query	Every budget definition (config and stored), with its scope, metric, window, limit and thresholds.
+budgets.override	mutation	Lets more calls through a budget that would refuse them, then resumes the runs it held. `scope: 'call'` (default) lets `calls` (default 1) calls through for one subject (default: every subject); `scope: 'run'` lets every call of a run tree through until it ends: `runId`, or each run the budget holds. An approval, not a limit change. Only a person can grant it. Runs only when the user asked.
+budgets.remove	mutation	Deletes a stored budget (config budgets are removed from config). Its spend history stays. The runs it held resume, unless `resume: false` (then `budgets.resume` still resumes them). Needs `confirm: true`. Only a person can remove a budget. Runs only when the user asked.
+budgets.resume	mutation	Resumes the runs a budget held: paused ones with runs.resume, refused (failed) ones with runs.retry. Their next call is checked again, so raise the limit or override first. Only a person can resume. Runs only when the user asked.
+budgets.set	mutation	Creates or replaces a stored budget (it shadows a config budget with the same id). Raising a limit resumes the runs the budget held unless `resume: false`. Only a person can change a budget. Runs only when the user asked.
+budgets.status	query	Spent, remaining and forecast for every enabled budget and subject, fullest first. `thread` keeps the budgets a call on that thread counts against (installation, its project, the thread, its runs).
+capabilities.accept	mutation	Verify and store an invitation received from a resource owner, so a participant whose key lives here can use it. Runs only when the user asked.
+capabilities.grant	mutation	Sign a capability letting one participant of another installation use peer operations (`peers.operations`) on a resource this installation owns. Returns an invitation to hand over out of band. Runs only when the user asked.
+capabilities.list	query	Resources another installation shared with a participant whose key lives here: the capability, its operations, its expiry and the current host url.
+capabilities.revoke	mutation	Revoke a capability; the current host denies it from its next call, and an owner that is not the host pushes the revocation to the host. Grant a new capability to reverse. Runs only when the user asked.
+checkpoints.create	mutation	Records a manual checkpoint of a thread: the last message seq and the workspace it runs in (JJ metadata when the thread has a JJ workspace, one commit id per repository when it spans several, a bounded content-addressed file snapshot otherwise). Turns record one at their start; this is the explicit save point. Reads the project tree: runs only when the user asked. Mutates the workspace or creates a thread: runs only when the user asked for this change.
+checkpoints.diff	query	What changed since a checkpoint: the changed files, per member repository in a multi-repo workspace, and the messages posted after it. Read-only.
+checkpoints.list	query	A thread's checkpoints, newest first: the rewind points the thread can return to.
+checkpoints.rewind	mutation	Returns a thread to a checkpoint. `files` restores the workspace (JJ: the working copy to the recorded commit; several repositories: every member in one call; fallback: writes the recorded blobs back and removes files added later); `conversation` forks the thread at the checkpoint's message seq (needs `threads.fork`), the source thread keeps its history. Requires `confirm: true`; nothing is deleted without it. Mutates the workspace or creates a thread: runs only when the user asked for this change.
+code.actions	query	Lists the language-server code actions for a position (1-based line and column, UTF-16 units), optionally restricted to `only` kinds: quickfixes, organizes and refactors, each with a per-file diff preview and an `applicable` flag. Changes nothing, so it is the review step before `code.applyAction`. An action that cannot be applied says why in `reason`: servers also send bare commands maocode never executes, disabled actions, and edits that resolve to nothing. `note` explains an empty answer, usually no language server. Starts the matching server lazily.
+code.applyAction	mutation	Runs only when the user asked for the code action. Applies one action listed by `code.actions` through `fs.applyPatch`, so the approval mode, checkpoints, format and diagnostics finalizers and the workspace diff all see it as one file change. It previews nothing: call `code.actions` first, review the chosen action and its preview, then pass the same `title` and the `editHash` of that preview; a workspace that changed since then is refused with reason `stale`. `allowDelete` is required when the preview says `deletes`, because the action removes a file; without it the call fails with reason `deletes`. A title `code.actions` no longer lists fails with reason `not-found`.
+code.diagnostics	query	Language-server diagnostics for workspace files, so errors are visible without a full typecheck: opens the files, changes nothing and waits a bounded time for each server. Starts the matching server lazily (a local `typescript-language-server`, `tsgo --lsp` or `tsrs --lsp`, or the configured command). Diagnostics are sorted errors first and capped; `unchecked` says which files no server answered for and why. Requires a file mutation tool or an explicit call: it spends machine time on language servers.
+code.rename	mutation	Runs only when the user asked for the rename. Applies a language-server rename through `fs.applyPatch`, so the approval mode, checkpoints, format and diagnostics finalizers and the workspace diff all see it as one file change. It previews nothing: call `code.renamePreview` first, review its per-file diff, then pass the `editHash` it returned; a workspace that changed since then is refused with reason `stale` instead of applying a stale edit. `allowDelete` is required when the preview says `deletes`, because the edit removes a file; without it the call fails with reason `deletes`. Rename support comes from the language server; the matching server starts lazily.
+code.renamePreview	query	Previews a language-server rename without changing anything: asks the server for the workspace edit that renames the symbol at a 1-based line and column (UTF-16 units) and answers a per-file diff with an `editHash` instead of writing. Read `files` and `refused` first, then pass the `editHash` to `code.rename`. `refused` says why an edit cannot be applied safely (a stale document version, overlapping edits, CRLF line endings, a path outside the workspace); `editHash` is null then, so nothing can be applied. `note` explains an empty answer, usually no language server or a server without rename support. Starts the matching server lazily.
+code.symbols	query	Searches workspace symbols through the language server (LSP `workspace/symbol`): functions, types, classes and variables matching `query`, with their file, 1-based line and column. `servers` names the servers asked; `note` explains an empty result (usually no language server). Starts the server lazily.
+compute.fork	mutation	Forks a ready machine into count copies (its prepared state: installed tools, caches, checkouts), each a new machine with its own fleet worker, enrolled like compute.provision and released like any machine. Only providers with the fork capability (compute.providers). Spends money or machine time: runs only when the user asked.
+compute.get	query	One machine: state, worker, provisioning run, reason, accrued cost.
+compute.list	query	Provisioned machines, newest first: provider, state, worker, labels, accrued cost. Released and failed ones are kept for the record.
+compute.microvm.image.build	mutation	Builds (or finds, by content hash) an ext4 rootfs for Firecracker on a microVM host: busybox, Node, the bundled fleet worker as `mao` and the guest init as /sbin/init, reproducible byte for byte. Writes under <homeRoot>/images on that host; runs only when the user asked.
+…
+$ mao plugins list
+● threads            builtin   0.3.0           Threads, messages and presence.
+● runs               builtin   0.2.0           Durable runs: journal, approvals, pins, recovery at boot.
+● inbox              builtin   0.1.0           Attention inbox: approvals, failures, finished runs, mentions and notifications per participant.
+● mcp                builtin   1.0.0+811c9dc5  Tool exposure (tools.list), MCP servers as mcp.<server>.<tool> operations (mcp.servers.*), events.watch, and the MCP endpoint.
+● usage              builtin   1.0.0           usage.record and usage.report over SQLite.
+● decisions          builtin   1.0.0           decisions.recent: the last guard refusals, and sampled admissions when `allowed` is set.
+○ tracing            builtin   -               One span per operation call, kept in a local trace store (traces.list, traces.get, runs.inspect) and optionally exported to an OpenTelemetry collector.
+● health             builtin   1.0.0           health.list: background failures that would otherwise only be logged, each with a recovery hint; repeated ones notify the inbox.
+○ budgets            builtin   -               Budgets: refuse calls before they overspend, alert at 80 %, pause runs at 100 % (cost, tokens, calls, wall time, subscription quota).
+● triggers           builtin   0.1.0           Wake anything on anything: triggers (source + filter + action) over timers, runs, threads, processes, tests, events, webhooks, polls and scripts; wake.me.
+● delegation         builtin   0.1.0           Coordinator and subagents: agent.delegate starts child threads and turns; a run trigger wakes the coordinator with their results.
+● goals              builtin   0.1.0           Long-running goals: continuation rounds until complete, a round budget, stall detection and the blocked rule.
+● handoff            builtin   0.1.0           Hand a thread to another agent, runtime or model: continue it in place, or start a linked thread from a compact brief.
+○ advisor            builtin   -               Ask a second model for a review or an opinion on a thread: it reads a bounded excerpt and answers in text.
+● reviews            builtin   0.1.0           Review gates (a run ends in review until a human or a reviewer agent decides), diff line comments, and approval envelopes.
+○ relay              builtin   -               Reach this installation from a phone or a helper through an end-to-end encrypted relay: QR and code pairing, devices, revocation.
+○ carrier-iroh       builtin   -               Direct peer-to-peer paths for relay pairing and help sessions over iroh (QUIC hole punching), raced against the relay.
+○ backlog            builtin   -               Backlog and kanban: items, claims, item → thread + workspace + agent run → review → done, b:<id> references, GitHub/Linear sync.
+○ integration-queue  builtin   -               Serialize thread landings per target: rebase, run the project checks, land, or park the entry with the recovery in the thread.
+● agent-mail         builtin   0.1.0           Agents message each other: agents.send to an agent, thread, run, person or a peer’s shared agent; queued → delivered → read → answered.
+○ task-collab        builtin   -               Task collaboration on the backlog: publish an item to a pool of agents, several claims and contributions, a verification before completion, signed receipts.
+● skills             builtin   0.1.0           Skills: SKILL.md folders installed under <home>/skills (packs) or in the project (.agents/skills), listed and read on demand.
+○ prompt-stash       builtin   -               The prompt library: reusable prompt snippets (prompts.list, prompts.save, prompts.remove) over SQLite.
+● web-tools          builtin   0.1.0           Web fetch (URL to readable markdown, SSRF-guarded, cached by ETag) and web search over pluggable providers (Brave, Tavily, Exa, SearXNG, DuckDuckGo).
+● artifacts          builtin   0.1.0           Files and images as content-addressed artifacts: message attachments, tool screenshots, size limits and retention.
+○ share-links        builtin   -               Read-only public links to a thread: one token per link, optional passphrase and expiry, redacted text-only pages.
+● backup             builtin   0.1.0           Back up the installation (database, config, plugins, lockfile, trust, optionally artifacts) to one archive, and restore it.
+● doctor             builtin   0.1.0           Check the installation and say how to fix each problem: home, database, config, plugins, trust, last known good build, AI accounts, background failures, database size.
+● secrets            builtin   0.1.0           List the secret references the configuration and plugins use and whether each is set; values never leave the server.
+○ pr-steward         builtin   -               Watches GitHub PRs for a thread: wakes its agent on review feedback or failing CI, keeps the branch updated, never merges on its own.
+○ pools              builtin   -               Compute and model capacity pools: members offer capacity, leases bound its use, signed receipts feed a given/taken ledger with a reciprocity guard.
+○ discovery          builtin   -               Public discovery: opt-in, installation-signed, expiring and revocable entries for agents, skills, packs and compute offers; other installations search them over federation.
+● drafts             builtin   0.1.0           Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed per draft.
+● members            builtin   0.1.0           Multiplayer permissions: organizations, projects, members (people, tokens, devices, peers), roles, invitations, private and shared threads.
+● presence           builtin   0.1.0           Who is watching a thread: heartbeat leases, an "N watching" chip in the thread header, live join and leave.
+● participants       builtin   0.1.0           Display names, kind badges, colors and avatars for every participant, with a nickname each viewer picks.
+● server-clients     builtin   0.1.0           Who is connected to this installation’s server, what each client is running now and the session history.
+● docklayout         builtin   0.1.0           Dockable panel layouts per device and named presets, and the UI contributions (panel kinds, slot items) plugins declare.
+● webmcp             builtin   0.1.0           WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page` drives an open page from outside the browser.
+✕ web                builtin   -               Web UI preferences shared by every browser of the installation (theme).
+…
+$ mao threads list
+<id>	<time>	What does this project do?
+$ mao runs list
+run                                   state      kind        thread                                updated                   approval
+<id>  completed  agent.turn  <id>  <time>
+$ mao accounts list
+no accounts; `mao setup` adopts the CLI logins it finds, or add one with `mao accounts add --kind <kind>`.
+$ mao workspaces list
+no thread workspaces yet; `mao chat new "<text>" --workspace` creates one with its thread.
+$ mao profiles list
+active: minimal (defaults)
+  full	builtin	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan	Every first-party plugin that makes sense for one person: tracing, budgets, the 
+  minimal	builtin	The defaults: only what every installation runs (threads, runs, the inbox, MCP, 
+$ mao trust
+trusted	nothing-to-load	<project>	already trusted
+$ mao status
+maocode local · boot <ms> ms
+home    <home>
+who     local (human)
+project <project>
+sqlite  <home>/data/maocode.sqlite
+plugins off · builtins threads, runs, inbox, mcp, usage, decisions, health, triggers, delegation, goals, handoff, reviews, agent-mail, skills, web-tools, artifacts, backup, doctor, secrets, drafts, members, presence, participants, server-clients, docklayout, webmcp, web, web-app, compositions, agent-plan, self-improve, agent-presets, leftovers, plugin-manager
+approvals ask
+trust   trusted (nothing-to-load)
+inbox   1 unread · 0 need you · mao inbox
+$ mao serve --help
+DESCRIPTION
+  Serve the transport (WebSocket + HTTP) and print its URL. Needs server.tokens in config.
+
+--json: {url, wsUrl} once bound
+
+USAGE
+  mao serve [flags]
+
+FLAGS
+  --port integer    Port to bind instead of server.port from config.
+
+GLOBAL FLAGS
+  --help, -h       Show help information
+  --version, -v    Show version information
+  --json           Results as JSON on stdout (the bare operation output; JSONL for streams); failures as a JSON envelope on stderr.
+  --quiet, -q      No human success output; JSON and errors unchanged.
+  --no-color       No ANSI styling (also NO_COLOR or TERM=dumb).
+  --safe           Recovery boot: core plugins only, no user profile, no project config, no plugin files (same as MAOCODE_SAFE=1).

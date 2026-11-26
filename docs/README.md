@@ -24,7 +24,7 @@ empty environment) and read files.
 | Page                                 | Source of truth                                                                                                                                                                                                                                                                                                 |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Overview                             | `README.md`                                                                                                                                                                                                                                                                                                     |
-| Quick start, Concepts                | [start/quick-start.md](start/quick-start.md), [start/concepts.md](start/concepts.md): hand-written, one command per step or concept; every `<!-- doc-run -->` block is executed by `docs/test/quick-start.system.test.ts` on a scratch home with the offline model |
+| Quick start, Concepts                | [start/quick-start.md](start/quick-start.md), [start/concepts.md](start/concepts.md): hand-written, one command per step or concept; every `<!-- doc-run -->` block is executed by [test/quick-start.system.test.ts](test/quick-start.system.test.ts) on a scratch home with the offline model |
 | Principles                           | `PRINCIPLES.md`                                                                                                                                                                                                                                                                                                 |
 | Golden rules                         | the `## Golden rules` section of `AGENTS.md`                                                                                                                                                                                                                                                                    |
 | What you can do                      | [guide/what-you-can-do.md](guide/what-you-can-do.md): one task per section, its command, and where the details live |
@@ -107,6 +107,15 @@ empty environment) and read files.
    → Preset → Review → Apply → Done on both viewports and the installation config holds the choice.
 8. `apps/cli/test/setup-web.test.ts`: the request guard (Host, Origin, POST without Origin, token).
 9. `guide/hello-plugin/test/hello.test.ts`, `hello-plugin.system.test.ts`, `hello-panel.test.ts`: the executable guide.
+10. `command-mentions.test.ts`, and the `docs:check` gate it feeds: every `mao …` a Start or Guides page tells someone to
+    run names a command the registry publishes (`/start/quick-start (line 65) mentions mao thread list, which is not a
+    command`); a shell block's command lines count, a terminal recording does not, and the plugin-author guide may run
+    the `hello` plugin it writes.
+11. `quick-start.system.test.ts`: every `<!-- doc-run -->` block of the two Start pages runs on one scratch installation
+    with the offline model as its default (no account, token or network), exits 0, and prints what
+    [quick-start.transcript.txt](start/quick-start.transcript.txt) holds; regenerate that file with
+    `MAOCODE_SCREENSHOTS=1`. Every shell block must carry `<!-- doc-run -->` or `<!-- doc-skip: <reason> -->`, so a new
+    block cannot go untested.
 
 Screenshots (`MAOCODE_SCREENSHOTS=1`): [artifacts/](artifacts/) `{desktop,phone}-catalog-*`, `-builder-*`, `-setup-*`.
 

@@ -7,6 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makeIgnoreCheck } from '../../tooling/agents-md/gitignore.ts'
 import { Catalog, type CatalogData, type CatalogEntry, CatalogInvalid } from './catalog.ts'
 import { collectInstallation } from './collect.ts'
+import { CommandMentions } from './command-mentions.ts'
 import { ReferencePages } from './reference.ts'
 import { Site } from './site.ts'
 import { type PathKind, type SitePage, Starlight } from './starlight.ts'
@@ -264,16 +265,18 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     )
     const generated = Starlight.generate({ pages, served, kind: relative => kinds.get(relative) })
     const catalogProblems = Catalog.validate({ catalog, entries, exists: file => kinds.get(file) !== undefined })
+    // Every `mao …` a Start, Guides or catalog page tells someone to run must be a command the registry publishes.
+    const commandProblems = CommandMentions.validate({ pages, commands: installation.registry.commands })
 
     const linkProblems = generated.missing.map(link =>
       ignoredPaths.has(link.target)
         ? `/${link.page} links to ${link.target}, which is gitignored (machine-local; cite it as code text or commit it)`
         : `/${link.page} links to ${link.target}, which does not exist (fix the link in its source)`,
     )
-    if (catalogProblems.length > 0 || linkProblems.length > 0)
+    if (catalogProblems.length > 0 || commandProblems.length > 0 || linkProblems.length > 0)
       return yield* new DocsFailed({
-        message: [...catalogProblems, ...linkProblems].join('\n'),
-        hint: 'Every built-in needs docs/catalog/<id>.md and every link a target; fix the files named above, then rerun.',
+        message: [...catalogProblems, ...commandProblems, ...linkProblems].join('\n'),
+        hint: 'Every built-in needs docs/catalog/<id>.md, every link a target and every `mao` command a row in the command table; fix the files named above, then rerun.',
       })
 
     if (options.mode === 'check') {
