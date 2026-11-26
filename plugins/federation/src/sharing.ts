@@ -4,10 +4,12 @@ import {
   type Invocation,
   type InvokeError,
   Kernel,
+  minIdPrefix,
   type OperationDenied,
   type Participant,
   type WireError,
   contribute,
+  resolveIdPrefix,
   withInvocation,
 } from '@maocode/kernel'
 import { activity, runKind, runsGet, runsStart, runsWatch } from '@maocode/runs'
@@ -41,6 +43,7 @@ import { ResourceIds } from './resources.ts'
 import {
   type IssuedShare,
   type SharingError,
+  CapabilityIdInvalid,
   RemoteAgent,
   RemoteCommandResult,
   RemoteRun,
@@ -669,15 +672,33 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
       run: input =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const [record] = yield* store.issued({ capabilityId: input.capabilityId })
+          const resolution = yield* resolveIdPrefix({ raw: input.capabilityId, candidates: store.matchingIssued })
+          if (resolution._tag === 'TooShort')
+            return yield* new CapabilityIdInvalid({
+              id: resolution.prefix,
+              reason: 'too-short',
+              matches: [],
+              message: `share id ${resolution.prefix} is too short to name one grant`,
+              hint: `Pass at least the first ${minIdPrefix} characters \`mao shares list\` prints, or the full id.`,
+            })
+          if (resolution._tag === 'Ambiguous')
+            return yield* new CapabilityIdInvalid({
+              id: resolution.prefix,
+              reason: 'ambiguous',
+              matches: resolution.candidates,
+              message: `share id ${resolution.prefix} matches ${resolution.candidates.length} grants`,
+              hint: `Pass a longer prefix or the full id: ${resolution.candidates.join(', ')}.`,
+            })
+          const capabilityId = resolution._tag === 'Found' ? resolution.id : resolution.prefix
+          const [record] = yield* store.issued({ capabilityId })
           if (record === undefined) {
             return yield* new UnknownResource({
-              resource: input.capabilityId,
+              resource: capabilityId,
               reason: 'no share with this id was issued here',
               hint: 'list them with `mao shares list`',
             })
           }
-          yield* kernel.invoke(capabilitiesRevoke, { resource: record.signed.capability.resource, capabilityId: input.capabilityId })
+          yield* kernel.invoke(capabilitiesRevoke, { resource: record.signed.capability.resource, capabilityId })
           return issuedShare({ ...record, revoked: true })
         }),
     }),

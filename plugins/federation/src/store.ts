@@ -184,6 +184,15 @@ export const makeFederationStore = (options: { readonly sql: SqlClient.SqlClient
       failStorage(
         sql`INSERT OR REPLACE INTO issued_capabilities (id, resource, grantee, operations, granted_at, expires_at, signed) VALUES (${options.signed.capability.id}, ${options.signed.capability.resource}, ${options.signed.capability.grantee}, ${JSON.stringify(options.signed.capability.operations)}, ${options.grantedAt}, ${options.signed.capability.expiresAt}, ${encodeCapability(options.signed)})`,
       ).pipe(Effect.asVoid),
+    /** The capability ids granted here that start with `prefix`, newest first: what a copied share id is resolved against. */
+    matchingIssued: (prefix: string): Effect.Effect<ReadonlyArray<string>, FederationStorageFailure> =>
+      failStorage(
+        sql<{ readonly id: string }>`SELECT id FROM issued_capabilities WHERE id >= ${prefix} AND id < ${`${prefix}\uffff`}
+          ORDER BY granted_at DESC, id LIMIT 10`,
+      ).pipe(
+        Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))(rows).pipe(Effect.mapError(rowFailure))),
+        Effect.map(rows => rows.map(row => row.id)),
+      ),
     /** Grants this installation issued, newest first, with whether each was revoked. */
     issued: (filter: {
       readonly capabilityId?: string | undefined

@@ -5,8 +5,29 @@ import { Did, ResourceId } from './resources.ts'
 
 const TtlMillis = Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 90 * 24 * 60 * 60 * 1_000 }))
 const LocalName = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(100), Schema.isPattern(/^[A-Za-z0-9_:.-]+$/))
+/**
+ * The share id cannot name one grant: shorter than the prefix `shares.list` prints, or a prefix several grants share.
+ * `shares.revoke` accepts the first 8+ characters `mao shares list` prints.
+ */
+export class CapabilityIdInvalid extends Schema.TaggedError<CapabilityIdInvalid>()('CapabilityIdInvalid', {
+  /** What the caller passed, trimmed. */
+  id: Schema.String,
+  reason: Schema.Literals(['too-short', 'ambiguous']),
+  /** The grants the prefix matches, newest first; empty when the prefix is too short to look one up. */
+  matches: Schema.Array(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
 
-export const SharingError = Schema.Union([UnknownResource, HostUnreachable, InvalidRecord, FederationStorageFailure, PeerCallFailed, ShareTargetMissing])
+export const SharingError = Schema.Union([
+  UnknownResource,
+  HostUnreachable,
+  InvalidRecord,
+  FederationStorageFailure,
+  PeerCallFailed,
+  ShareTargetMissing,
+  CapabilityIdInvalid,
+])
 export type SharingError = typeof SharingError.Type
 
 /** `invoke`: the peer may run it and watch its runs. `observe`: the peer may describe it and watch runs only. */
@@ -70,7 +91,11 @@ export const sharesRevoke = defineOperation({
   kind: 'mutation',
   description:
     'Revokes one grant from shares.list; the host refuses its next call (an in-flight remote run finishes). Share again to reverse. Runs only when the user asked.',
-  input: Schema.Struct({ capabilityId: Schema.NonEmptyString }),
+  input: Schema.Struct({
+    capabilityId: Schema.NonEmptyString.annotate({
+      description: 'The full capability id, or any unique prefix of at least 8 characters that `mao shares list` prints.',
+    }),
+  }),
   output: IssuedShare,
   error: SharingError,
 })

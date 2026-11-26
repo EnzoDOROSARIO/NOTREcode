@@ -2,7 +2,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { hostedFleetPlugin, joinWorker, workerPlatformLayer } from '@maocode/fleet'
 import { runsGet, runsPlugin } from '@maocode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { node } from '@maocode/storage-sqlite/node'
 import { ConfigProvider, Deferred, Effect, FileSystem, Path, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
 import {
   agentsRemoteDescribe,
   capabilitiesAccept,
@@ -251,6 +253,60 @@ describe('federation sharing: agents and workers across installations, discovery
         assert.strictEqual(outcomes[0], 'denied:workers.remote.run', 'the refused call is the newest entry')
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     // Three installations, two fleet coordinators with a WebSocket worker each, and six short node processes.
+    20_000,
+  )
+
+  it.live(
+    'a share id works by any unique prefix of at least 8 characters, and a short or shared one is refused with its candidates',
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* start('prefix')
+        const resource = `mao://${owner.did.replace(/^did:key:/u, '')}/worker/seeded`
+        const at = Date.now()
+        const firstId = 'aaaaaaaa-1111-4111-8111-111111111111'
+        const secondId = 'aaaaaaaa-2222-4222-8222-222222222222'
+        const signed = (id: string) =>
+          JSON.stringify({
+            capability: { id, resource, issuer: owner.did, grantee: owner.did, operations: ['workers.remote.run'], expiresAt: at + 60_000 },
+            signature: 'seeded',
+          })
+        // Two random uuids practically never share eight characters, so the shared prefix is seeded; revocation never verifies a signature.
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient
+            yield* sql`INSERT INTO issued_capabilities (id, resource, grantee, operations, granted_at, expires_at, signed)
+              VALUES (${firstId}, ${resource}, ${owner.did}, ${JSON.stringify(['workers.remote.run'])}, ${at}, ${at + 60_000}, ${signed(firstId)})`
+            yield* sql`INSERT INTO issued_capabilities (id, resource, grantee, operations, granted_at, expires_at, signed)
+              VALUES (${secondId}, ${resource}, ${owner.did}, ${JSON.stringify(['workers.remote.run'])}, ${at}, ${at + 60_000}, ${signed(secondId)})`
+          }).pipe(Effect.provide(node({ filename: owner.databasePath }))),
+        )
+
+        const short = yield* Effect.flip(owner.kernel.invoke(sharesRevoke, { capabilityId: 'aaaa' }))
+        assert.strictEqual(short._tag, 'CapabilityIdInvalid')
+        if (short._tag === 'CapabilityIdInvalid') {
+          assert.strictEqual(short.reason, 'too-short')
+          assert.deepStrictEqual([...short.matches], [])
+          assert.include(short.hint, 'at least the first 8 characters')
+        }
+
+        const ambiguous = yield* Effect.flip(owner.kernel.invoke(sharesRevoke, { capabilityId: 'aaaaaaaa' }))
+        assert.strictEqual(ambiguous._tag, 'CapabilityIdInvalid')
+        if (ambiguous._tag === 'CapabilityIdInvalid') {
+          assert.strictEqual(ambiguous.reason, 'ambiguous')
+          assert.deepStrictEqual([...ambiguous.matches].sort(), [firstId, secondId].sort(), 'the refusal names every candidate')
+          assert.include(ambiguous.hint, firstId)
+          assert.include(ambiguous.hint, secondId)
+        }
+
+        const revoked = yield* owner.kernel.invoke(sharesRevoke, { capabilityId: 'aaaaaaaa-2' })
+        assert.strictEqual(revoked.capabilityId, secondId)
+        assert.strictEqual(revoked.revoked, true)
+        assert.strictEqual((yield* owner.kernel.invoke(sharesRevoke, { capabilityId: firstId })).capabilityId, firstId, 'the full id still works')
+
+        const missing = yield* Effect.flip(owner.kernel.invoke(sharesRevoke, { capabilityId: 'deadbeef' }))
+        assert.strictEqual(missing._tag, 'UnknownResource')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    // One installation (key, loopback server, sqlite) plus a second sqlite connection to seed the two grants.
     20_000,
   )
 })
