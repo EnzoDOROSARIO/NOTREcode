@@ -5,7 +5,7 @@ import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { type HistoryEntry, pluginsHistory } from '@maocode/plugin-host/contracts'
 import { Effect, Layer } from 'effect'
-import { local, type ProfileOptions, type Runtime } from '../src/index.ts'
+import { adminOperations, clientOperations, exposureOf, guestOperations, local, type ProfileOptions, type Runtime } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
@@ -115,4 +115,19 @@ describe('the activity built-in', () => {
       }).pipe(Effect.provide(platform)),
     15_000,
   )
+})
+
+/**
+ * The exposure groups are a permission boundary, so a change to them is pinned here: `activity.list` is one merged read
+ * a UI or CLI client needs (its kinds re-check the caller's grant themselves), and the owner seam stays internal.
+ */
+describe('activity.list exposure', () => {
+  it('is readable by @default clients, and the owner seam is in no group', () => {
+    assert.include(clientOperations, 'activity.list')
+    assert.include(exposureOf(['@default']), 'activity.list')
+    assert.notInclude(clientOperations, 'activity.scan')
+    assert.notInclude([...adminOperations, ...guestOperations], 'activity.scan')
+    // A guest is invited into one thread; the timeline spans the installation, so it is not part of a guest's reach.
+    assert.notInclude(guestOperations, 'activity.list')
+  })
 })

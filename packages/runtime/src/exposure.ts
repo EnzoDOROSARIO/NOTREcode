@@ -95,6 +95,9 @@ export const clientOperations: ReadonlyArray<string> = [
   'runs.inspect',
   'health.list',
   'health.dismiss',
+  // The Activity panel and `mao activity`: one merged read. Each kind is re-checked against the caller's grant
+  // (`activityKindReads`, rule 11), so a @default token never reaches `server.history` through it.
+  'activity.list',
   // Settings › Budgets and the thread header's indicator; writes refuse a caller that is not a person.
   'budgets.list',
   'budgets.get',
