@@ -60,8 +60,8 @@ import { PageText } from './text-ops.ts'
  * delta that merges with a person typing instead of replacing the body.
  *
  * Authz: this plugin exposes the operations and their tool metadata; which right a call needs on which scope is decided by
- * members (chunk C6 of plans/spaces.md), through `spaces.scopeOf`. Until that lands the plugin is opt-in and not wired
- * into any exposure group.
+ * members, through `spaces.scopeOf`. The tree and page edits are `@default`, the two removals `@admin`, and the seam is
+ * in no exposure group.
  */
 
 /**
@@ -173,7 +173,7 @@ const exposureEntries = [
   {
     _tag: 'Internal',
     operation: spacesScopeOf.id,
-    reason: 'guard seam: members resolves a page’s scope with it; no channel exposes it (chunk C6)',
+    reason: 'guard seam: members resolves a page’s scope with it; no channel exposes it',
   },
 ] as const
 

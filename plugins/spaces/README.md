@@ -5,9 +5,9 @@ project or the team. The tree and every page's history are this plugin's SQLite 
 [`drafts`](../drafts) document, so an agent edit is a server-side Yjs delta that merges with a person typing instead of
 replacing the body.
 
-Opt-in: `mao plugins enable spaces`. It needs the `drafts` plugin, and `artifacts` from C5 on. With drafts off the tree
-still reads (`spaces.list`, `spaces.get`) and every body operation fails `SpacesDependencyMissing` with the command that
-enables it, writing nothing.
+Opt-in: `mao plugins enable spaces`, which also enables the two built-ins it requires (`drafts` for the page bodies,
+`artifacts` for the media C5 adds). With drafts off the tree still reads (`spaces.list`, `spaces.get`) and every body
+operation fails `SpacesDependencyMissing` with the command that enables it, writing nothing.
 
 ## Addressing
 
@@ -19,7 +19,7 @@ its path.
 ## Operations
 
 Every operation is exposed through `exposeTools`: one declaration gives the agent tool, the MCP tool, `mao spaces …` and
-the palette action. `spaces.scopeOf` is internal (members decides a call's right on it; chunk C6).
+the palette action. `spaces.scopeOf` is internal: members decides a call's right on it, no channel exposes it.
 
 | Operation                                           | Kind                  | What it does                                                                                           |
 | --------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------ |
@@ -94,15 +94,21 @@ page or the space as it was, and a draft that is already gone is not a removal f
 
 ## Authz
 
-This plugin declares the operations and their tool metadata. Which right a call needs on which scope is decided by
-**members** (chunk C6): a thread scope by the thread's rights, a project scope by the project role, a team scope by the
-org role, through `spaces.scopeOf`. Until that lands, spaces is opt-in, adds no guard of its own and is not in any
-exposure group.
+This plugin declares the operations and their tool metadata; **members** decides which right a call needs, on the
+scope the space names: a thread scope by the thread's rights, a project scope by the project role, a team scope by the
+organization role, resolved through `spaces.scopeOf`. A scope that cannot be resolved is refused, never guessed, and a
+guest gets no spaces operation in v1.
+
+The exposed family is `@default` (tree and page edits); deleting a space or a page stays `@admin` because it takes the
+bodies and their media with it; `spaces.scopeOf` is in no group at all. `plugins/members/test/spaces.test.ts` pins the
+five refusals: a project viewer reads but cannot edit, the same viewer cannot bypass the page through `drafts.update`, a
+non-member cannot open a private thread's space, `spaces.list` drops every row the caller cannot read, and an
+unresolvable scope refuses the call.
 
 ## Provenance
 
 Nothing is ported. The behavior follows the space features of Amp and ChatGPT Spaces (a page tree, agent edits with a
 history, pins into context), reimplemented against maocode contracts: operations, Effect Schema, drafts' CRDT, SQLite
 through `@maocode/storage-sqlite`. Yjs is adopted (MIT, the version drafts pins) for the same reasons drafts gives.
-Decisions and the remaining chunks are in the spaces plan: turn scoping, media, search, pins, links, the runtime
-wiring and the web panel.
+Decisions and the remaining chunks are in the spaces plan: media, search, pins, links and the change feed (C5), then the
+web panel (C7).
