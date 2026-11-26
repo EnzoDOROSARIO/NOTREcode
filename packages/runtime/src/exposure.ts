@@ -327,6 +327,10 @@ export const adminOperations: ReadonlyArray<string> = [
   'team.remove',
   'team.promote',
   'team.demote',
+  'team.visibility',
+  'team.feed',
+  'team.comment',
+  'team.comments',
   'team.resolve',
 ]
 
