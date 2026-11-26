@@ -4,8 +4,71 @@ import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { CliOutput, ProfileEnvironment } from './drivers.ts'
 import { ShellCommands } from './drivers.ts'
 
-/** Bounded output kept per stream: enough for a status or usage reply, never a whole session. */
+/** Bounded output kept per stream: enough for a status or usage reply, never a whole session or one unbounded line. */
 const maxLines = 200
+const maxLineBytes = 64 * 1024
+const maxCapturedBytes = 1024 * 1024
+
+/** What one stream kept so far: the line it is in, whether that line went past its cap, and the bytes it emitted. */
+interface LineBuffer {
+  readonly line: Uint8Array
+  readonly truncated: boolean
+  readonly captured: number
+}
+
+const emptyLineBuffer = (): LineBuffer => ({ line: new Uint8Array(0), truncated: false, captured: 0 })
+
+const concatBytes = (left: Uint8Array, right: Uint8Array) => {
+  const merged = new Uint8Array(left.length + right.length)
+  merged.set(left)
+  merged.set(right, left.length)
+  return merged
+}
+
+/**
+ * Splits child output on newlines without buffering a line past `maxLineBytes` or a stream past `maxCapturedBytes`: a
+ * child that writes 144 MB in 2 s with no newline must not grow this process's heap (2026-11-26).
+ */
+const splitBounded = (state: LineBuffer, chunk: Uint8Array): readonly [LineBuffer, ReadonlyArray<string>] => {
+  const decoder = new TextDecoder()
+  const lines: string[] = []
+  let line = state.line
+  let truncated = state.truncated
+  let captured = state.captured
+  const emit = () => {
+    if (line.length === 0) return
+    const room = maxCapturedBytes - captured
+    const kept = line.length <= room ? line : line.subarray(0, room)
+    if (kept.length === 0) return
+    lines.push(decoder.decode(kept))
+    captured += kept.length
+  }
+  let offset = 0
+  while (offset < chunk.length) {
+    const newline = chunk.indexOf(10, offset)
+    const end = newline === -1 ? chunk.length : newline
+    if (!truncated) {
+      const segment = chunk.subarray(offset, end)
+      const room = maxLineBytes - line.length
+      line = concatBytes(line, segment.length <= room ? segment : segment.subarray(0, room))
+      truncated = segment.length > room
+    }
+    if (newline === -1) break
+    emit()
+    line = new Uint8Array(0)
+    truncated = false
+    offset = newline + 1
+  }
+  return [{ line, truncated, captured }, lines]
+}
+
+/** The last line of a stream without a trailing newline, cut and capped like every other line. */
+const flushBounded = (state: LineBuffer): ReadonlyArray<string> => {
+  if (state.line.length === 0) return []
+  const room = maxCapturedBytes - state.captured
+  const kept = state.line.length <= room ? state.line : state.line.subarray(0, room)
+  return kept.length === 0 ? [] : [new TextDecoder().decode(kept)]
+}
 
 interface CliCall {
   readonly binary: string
@@ -35,7 +98,6 @@ const environmentOf = (environment: ProfileEnvironment): Record<string, string |
 
 const bounded = (lines: Ref.Ref<ReadonlyArray<string>>, line: string) =>
   Ref.update(lines, current => (current.length >= maxLines ? current : [...current, line]))
-
 /** Runs the CLI here: the profile is selected by environment only, the process is killed when the call ends. */
 const localRunner = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']): CliRunner => ({
   run: call =>
@@ -72,8 +134,7 @@ const localRunner = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
         const answered = yield* Deferred.make<void>()
         const drain = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, into: Ref.Ref<ReadonlyArray<string>>, watch: boolean) =>
           stream.pipe(
-            Stream.decodeText(),
-            Stream.splitLines,
+            Stream.mapAccum(emptyLineBuffer, splitBounded, { onHalt: flushBounded }),
             Stream.runForEach(line =>
               Effect.andThen(bounded(into, line), watch && call.done?.(line) === true ? Deferred.succeed(answered, undefined) : Effect.void),
             ),
@@ -137,11 +198,20 @@ const FleetRunReply = Schema.Struct({
 })
 const decodeFleetReply = Schema.decodeUnknownEffect(FleetRunReply)
 
-const splitBounded = (text: string) =>
-  text
-    .split('\n')
-    .filter(line => line !== '')
-    .slice(0, maxLines)
+const capturedLines = (text: string) => {
+  const encoder = new TextEncoder()
+  const decoder = new TextDecoder()
+  const lines: string[] = []
+  let captured = 0
+  for (const line of text.split('\n')) {
+    if (line === '' || lines.length >= maxLines || captured >= maxCapturedBytes) continue
+    const kept = encoder.encode(line).subarray(0, Math.min(maxLineBytes, maxCapturedBytes - captured))
+    if (kept.length === 0) continue
+    lines.push(decoder.decode(kept))
+    captured += kept.length
+  }
+  return lines
+}
 
 /**
  * Runs the CLI on a fleet worker through `fleet.run` (called by id, so the fleet plugin stays optional). One shell
@@ -174,7 +244,7 @@ const fleetRunner = (workerId: string): CliRunner => ({
       const decoded = yield* decodeFleetReply(reply).pipe(
         Effect.mapError(() => new CliUnavailable({ message: 'fleet.run answered in an unknown shape', hint: 'Update the fleet plugin.' })),
       )
-      return { exitCode: decoded.result.exitCode, stdout: splitBounded(decoded.result.stdout), stderr: splitBounded(decoded.result.stderr) }
+      return { exitCode: decoded.result.exitCode, stdout: capturedLines(decoded.result.stdout), stderr: capturedLines(decoded.result.stderr) }
     }).pipe(Effect.withSpan('account cli remote run', { attributes: { binary: call.binary, worker: workerId } })),
 })
 
