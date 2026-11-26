@@ -38,6 +38,14 @@ export type FakeProfiles = Record<
     readonly plan?: string
     /** Claude's get_usage answers after this long: a read slower than a select's deadline. */
     readonly usageDelayMs?: number
+    /** OpenCode's `auth list --format json` integration id; `opencode` is the OpenCode Console (Go) one. */
+    readonly integration?: string
+    /** OpenCode Go windows, as `percent` used, in the usage-limits endpoint's shape. */
+    readonly rolling?: number
+    readonly weekly?: number
+    readonly monthly?: number
+    /** Answer the usage endpoint with the 404 an OpenCode before 2.2.0 prints. */
+    readonly usageEndpoint?: 'missing'
   }
 >
 
@@ -50,11 +58,12 @@ const missingCli: NonNullable<AiAccountsOptions['cli']> = {
   codex: { binary: '/nonexistent/codex' },
   opencode: { binary: '/nonexistent/opencode' },
   copilot: { binary: '/nonexistent/copilot' },
+  vibe: { binary: '/nonexistent/vibe' },
 }
 
 export const fakeCli = (fakeCliPath: string, profiles: FakeProfiles): NonNullable<AiAccountsOptions['cli']> => {
   const as = (kind: string) => ({ binary: process.execPath, args: [fakeCliPath, '--as', kind, '--fixture', JSON.stringify(profiles)] })
-  return { claude: as('claude'), codex: as('codex'), opencode: as('opencode'), copilot: as('copilot') }
+  return { claude: as('claude'), codex: as('codex'), opencode: as('opencode'), copilot: as('copilot'), vibe: as('vibe') }
 }
 
 /** A scratch directory for the database and the profiles root, removed with the test scope. */

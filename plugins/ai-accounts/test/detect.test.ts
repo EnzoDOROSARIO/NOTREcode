@@ -20,7 +20,7 @@ const fakeHome = (layout: ReadonlyArray<string>) =>
 describe('accounts.detect and accounts.adopt', () => {
   it.effect('finds the default CLI profiles in HOME, adopts them once, and runs the CLI on its own profile', () =>
     Effect.gen(function* () {
-      const home = yield* fakeHome(['.claude', '.codex', '.local/share/opencode'])
+      const home = yield* fakeHome(['.claude', '.codex', '.local/share/opencode', '.vibe'])
       yield* Effect.gen(function* () {
         const { kernel } = yield* accountsKernel()
         const detected = yield* kernel.invoke(accountsDetect, {})
@@ -30,28 +30,30 @@ describe('accounts.detect and accounts.adopt', () => {
             ['claude', `${home}/.claude`, true, null],
             ['codex', `${home}/.codex`, true, null],
             ['opencode', `${home}/.local/share/opencode`, true, null],
+            ['vibe', `${home}/.vibe`, true, null],
           ],
         )
-        assert.deepInclude(detected, { pending: 3, settled: false })
+        assert.deepInclude(detected, { pending: 4, settled: false })
 
-        const result = yield* kernel.invoke(accountsAdopt, { kinds: ['claude', 'codex', 'opencode'] })
+        const result = yield* kernel.invoke(accountsAdopt, { kinds: ['claude', 'codex', 'opencode', 'vibe'] })
         assert.deepStrictEqual(
           result.adopted.map(account => [account.id, account.kind, account.profileDir, account.labels]),
           [
             ['claude-default', 'claude', `${home}/.claude`, ['adopted']],
             ['codex-default', 'codex', `${home}/.codex`, ['adopted']],
             ['opencode-default', 'opencode', `${home}/.local/share/opencode`, ['adopted']],
+            ['vibe-default', 'vibe', `${home}/.vibe`, ['adopted']],
           ],
         )
         const after = yield* kernel.invoke(accountsDetect, {})
         assert.deepInclude(after, { pending: 0, settled: true })
         assert.deepStrictEqual(
           after.logins.map(login => login.account),
-          ['claude-default', 'codex-default', 'opencode-default'],
+          ['claude-default', 'codex-default', 'opencode-default', 'vibe-default'],
         )
         // Adopting again adds nothing: every login already has its account.
         assert.deepStrictEqual((yield* kernel.invoke(accountsAdopt, {})).adopted, [])
-        assert.lengthOf(yield* kernel.invoke(accountsList, {}), 3)
+        assert.lengthOf(yield* kernel.invoke(accountsList, {}), 4)
 
         // The default profile keeps the CLI's own home: no CLAUDE_CONFIG_DIR (the keychain entry is keyed by it) or
         // XDG override, but an inherited API key is still removed so it cannot bill instead of the login.
@@ -61,6 +63,11 @@ describe('accounts.detect and accounts.adopt', () => {
         assert.include(claude.shell, '-u ANTHROPIC_API_KEY')
         const opencode = yield* kernel.invoke(accountsLogin, { account: 'opencode-default' })
         assert.deepStrictEqual(opencode.environment, {})
+        // Vibe's default profile also keeps its home: only the inherited API key is removed.
+        const vibe = yield* kernel.invoke(accountsLogin, { account: 'vibe-default' })
+        assert.deepStrictEqual(vibe.environment, {})
+        assert.include(vibe.shell, '-u MISTRAL_API_KEY')
+        assert.notInclude(vibe.shell, 'VIBE_HOME')
         // A private profile still moves the home.
         const owned = yield* kernel.invoke(accountsAdd, { kind: 'claude' })
         assert.strictEqual((yield* kernel.invoke(accountsLogin, { account: owned.id })).environment['CLAUDE_CONFIG_DIR'], owned.profileDir)

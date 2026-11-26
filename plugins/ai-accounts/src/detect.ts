@@ -11,7 +11,7 @@ const optionalVariable = (name: string) => Effect.map(Config.option(Config.Strin
 
 /**
  * The default profile directories, from `HOME` and the variables each CLI reads (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
- * `XDG_DATA_HOME`, `COPILOT_HOME`). Paths only: nothing is read.
+ * `XDG_DATA_HOME`, `COPILOT_HOME`, `VIBE_HOME`). Paths only: nothing is read.
  */
 const defaultProfiles = (path: Path.Path) =>
   Effect.gen(function* () {
@@ -22,6 +22,7 @@ const defaultProfiles = (path: Path.Path) =>
       codex: (yield* optionalVariable('CODEX_HOME')) ?? path.join(home, '.codex'),
       opencode: path.join(dataHome, 'opencode'),
       copilot: (yield* optionalVariable('COPILOT_HOME')) ?? path.join(home, '.copilot'),
+      vibe: (yield* optionalVariable('VIBE_HOME')) ?? path.join(home, '.vibe'),
     } satisfies DefaultProfiles
   })
 
@@ -33,10 +34,16 @@ const defaultProfiles = (path: Path.Path) =>
 const defaultProfileEnvironment = (environment: ProfileEnvironment): ProfileEnvironment =>
   Object.fromEntries(Object.entries(environment).filter(([, value]) => value === null))
 
-const labels = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', copilot: 'GitHub Copilot CLI' } satisfies Record<CliKind, string>
+const labels = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  opencode: 'OpenCode',
+  copilot: 'GitHub Copilot CLI',
+  vibe: 'Mistral Vibe',
+} satisfies Record<CliKind, string>
 
 /** The kinds `accounts.adopt` handles, in the order setup offers them. */
-const cliKinds: ReadonlyArray<CliKind> = ['claude', 'codex', 'opencode', 'copilot']
+const cliKinds: ReadonlyArray<CliKind> = ['claude', 'codex', 'opencode', 'copilot', 'vibe']
 
 /**
  * The official CLI logins present on this machine: a default profile directory that exists. Only directory existence is

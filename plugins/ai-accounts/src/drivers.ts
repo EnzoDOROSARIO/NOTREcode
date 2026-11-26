@@ -389,11 +389,29 @@ const copilotDriver: Driver = {
   turnWindows: {},
 }
 
+const vibeDriver: Driver = {
+  kind: 'vibe',
+  binary: 'vibe',
+  environment: profileDir => ({
+    VIBE_HOME: profileDir,
+    // An inherited key would win over the profile's sign-in and bill the API instead.
+    MISTRAL_API_KEY: null,
+  }),
+  status: null,
+  statusUnknown: 'Mistral Vibe has no non-interactive status command; run accounts.login (vibe --setup) once, then /whoami in vibe shows the account.',
+  login: ['--setup'],
+  loginNote: 'Opens the Vibe setup: sign in with the browser flow, or paste an API key (stored in the OS keyring).',
+  quota: null,
+  quotaUnknown: 'Mistral Vibe shows monthly usage only in its interactive footer; usage windows stay unknown.',
+  turnWindows: {},
+}
+
 export const drivers = {
   claude: claudeDriver,
   codex: codexDriver,
   opencode: opencodeDriver,
   copilot: copilotDriver,
+  vibe: vibeDriver,
 } satisfies Record<Exclude<AccountKind, 'api'>, Driver>
 
 /** The variables that select `kind`'s profile at `profileDir`. Paths only; null removes an inherited credential variable. */

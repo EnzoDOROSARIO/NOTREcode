@@ -38,10 +38,11 @@ export const AiAccountsOptions = Schema.Struct({
       codex: Schema.optionalKey(CliOverride),
       opencode: Schema.optionalKey(CliOverride),
       copilot: Schema.optionalKey(CliOverride),
+      vibe: Schema.optionalKey(CliOverride),
     }),
   ),
-  /** External agent id → account kind it runs as. Default `{ 'claude-code': 'claude', codex: 'codex' }`; `{}` turns the integration off. */
-  agents: Schema.optionalKey(Schema.Record(Schema.String, Schema.Literals(['claude', 'codex', 'opencode', 'copilot']))),
+  /** External agent id → account kind it runs as. Default `{ 'claude-code': 'claude', codex: 'codex', opencode: 'opencode', copilot: 'copilot', vibe: 'vibe' }`; `{}` turns the integration off. */
+  agents: Schema.optionalKey(Schema.Record(Schema.String, Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe']))),
   /**
    * Also lease accounts whose CLI profile lives on a fleet worker (`accounts.add { host }`); the turn then runs on that
    * worker, through `fleet.exec`. Off by default: it needs a connected worker, and it spends that machine's time.

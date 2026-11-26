@@ -66,6 +66,16 @@ describe('accounts.add', () => {
       assert.match(remote._tag === 'InvalidAccount' ? remote.hint : '', /profileDir/)
     }),
   )
+
+  it.effect('an unknown kind is still refused by the widened enum', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      const refused = yield* Effect.flip(kernel.invokeEncoded('accounts.add', { kind: 'nope' }))
+      assert.strictEqual(refused._tag, 'InvalidInput')
+      const adopt = yield* Effect.flip(kernel.invokeEncoded('accounts.adopt', { kinds: ['nope'] }))
+      assert.strictEqual(adopt._tag, 'InvalidInput')
+    }),
+  )
 })
 
 describe('enable, disable, remove', () => {

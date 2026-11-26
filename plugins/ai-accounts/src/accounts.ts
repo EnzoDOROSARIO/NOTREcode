@@ -51,7 +51,14 @@ export interface AccountsSettings {
   readonly defaultProfiles: DefaultProfiles
 }
 
-const kindLabels = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', copilot: 'Copilot', api: 'API key' } satisfies Record<AccountKind, string>
+const kindLabels = {
+  claude: 'Claude',
+  codex: 'Codex',
+  opencode: 'OpenCode',
+  copilot: 'Copilot',
+  vibe: 'Mistral Vibe',
+  api: 'API key',
+} satisfies Record<AccountKind, string>
 const planKinds: ReadonlySet<QuotaWindow['kind']> = new Set(['session', 'weekly', 'monthly'])
 
 const planWindows = (quota: Pick<Quota, 'windows'>) => quota.windows.filter(window => planKinds.has(window.kind))

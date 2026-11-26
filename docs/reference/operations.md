@@ -17,7 +17,7 @@ Adds an AI account. Subscription kinds get an isolated CLI profile directory (mo
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
 | `id` | `--id` | string |  |  |
-| `kind` | `--kind` | claude \| codex \| opencode \| copilot \| api | yes |  |
+| `kind` | `--kind` | claude \| codex \| opencode \| copilot \| vibe \| api | yes |  |
 | `displayName` | `--display-name` | string |  |  |
 | `host` | `--host` | string |  |  |
 | `profileDir` | `--profile-dir` | string |  |  |
@@ -38,7 +38,7 @@ Adds an account for each detected CLI login no account uses yet (all, or `kinds`
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `kinds` | `--kinds` | claude \| codex \| opencode \| copilot |  | Repeat the flag for each value. |
+| `kinds` | `--kinds` | claude \| codex \| opencode \| copilot \| vibe |  | Repeat the flag for each value. |
 
 Schemas: [input](schemas/accounts.adopt.input.json) · [output](schemas/accounts.adopt.output.json)
 
@@ -46,7 +46,7 @@ Schemas: [input](schemas/accounts.adopt.input.json) · [output](schemas/accounts
 
 query · exposed · `mao accounts detect`
 
-The official CLI logins already on this machine (Claude Code's ~/.claude, Codex's ~/.codex, OpenCode's data directory, the Copilot CLI's ~/.copilot) and whether an account uses each. Checks that the directories exist; never opens a file in them, so no token is read.
+The official CLI logins already on this machine (Claude Code's ~/.claude, Codex's ~/.codex, OpenCode's data directory, the Copilot CLI's ~/.copilot, Mistral Vibe's ~/.vibe) and whether an account uses each. Checks that the directories exist; never opens a file in them, so no token is read.
 
 Schemas: [input](schemas/accounts.detect.input.json) · [output](schemas/accounts.detect.output.json)
 
@@ -82,7 +82,7 @@ AI accounts (subscription CLIs and API keys), with their last known auth status 
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `kind` | `--kind` | claude \| codex \| opencode \| copilot \| api |  |  |
+| `kind` | `--kind` | claude \| codex \| opencode \| copilot \| vibe \| api |  |  |
 | `host` | `--host` | string |  |  |
 | `enabled` | `--enabled` | boolean |  |  |
 
@@ -150,7 +150,7 @@ Orders usable accounts for one strategy (matched by name): priority, most-remain
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
 | `strategy` | `--strategy` | string | yes |  |
-| `kind` | `--kind` | claude \| codex \| opencode \| copilot \| api | yes |  |
+| `kind` | `--kind` | claude \| codex \| opencode \| copilot \| vibe \| api | yes |  |
 | `thread` | `--thread` | string | yes |  |
 | `candidates` | `--candidates` | json | yes | JSON value. |
 
@@ -164,7 +164,7 @@ Re-reads auth status and quota through the official CLIs for enabled accounts wh
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `kind` | `--kind` | claude \| codex \| opencode \| copilot \| api |  |  |
+| `kind` | `--kind` | claude \| codex \| opencode \| copilot \| vibe \| api |  |  |
 | `host` | `--host` | string |  |  |
 
 Schemas: [input](schemas/accounts.refresh.input.json) · [output](schemas/accounts.refresh.output.json)
@@ -191,7 +191,7 @@ Picks the account a turn or model call runs as: skips disabled, signed-out and e
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `kind` | `--kind` | claude \| codex \| opencode \| copilot \| api | yes |  |
+| `kind` | `--kind` | claude \| codex \| opencode \| copilot \| vibe \| api | yes |  |
 | `provider` | `--provider` | string |  |  |
 | `host` | `--host` | string |  |  |
 | `thread` | `--thread` | string |  |  |

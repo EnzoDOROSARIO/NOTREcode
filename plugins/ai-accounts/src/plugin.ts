@@ -43,7 +43,13 @@ import { AiAccountsOptions } from './options.ts'
 
 export { AiAccountsOptions }
 
-const defaultAgents = { 'claude-code': 'claude', codex: 'codex' } satisfies Record<string, Exclude<AccountKind, 'api'>>
+const defaultAgents = {
+  'claude-code': 'claude',
+  codex: 'codex',
+  opencode: 'opencode',
+  copilot: 'copilot',
+  vibe: 'vibe',
+} satisfies Record<string, Exclude<AccountKind, 'api'>>
 const minute = 60_000
 
 const defaultProfilesRoot = Effect.gen(function* () {

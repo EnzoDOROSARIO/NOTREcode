@@ -5,8 +5,8 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Millis = Count.annotate({ description: 'Epoch milliseconds, from the Effect Clock.' })
 const Percent = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 }))
 
-/** A subscription CLI (`claude`, `codex`, `opencode`, `copilot`) or an API key (`api`). */
-export const accountKinds = ['claude', 'codex', 'opencode', 'copilot', 'api'] as const
+/** A subscription CLI (`claude`, `codex`, `opencode`, `copilot`, `vibe`) or an API key (`api`). */
+export const accountKinds = ['claude', 'codex', 'opencode', 'copilot', 'vibe', 'api'] as const
 export const AccountKind = Schema.Literals(accountKinds)
 export type AccountKind = typeof AccountKind.Type
 
@@ -25,7 +25,7 @@ export const Account = Schema.Struct({
   kind: AccountKind,
   displayName: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120)),
   host: AccountHost,
-  /** The CLI's own config home for this account (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, XDG dirs, `COPILOT_HOME`). Null for API keys. */
+  /** The CLI's own config home for this account (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, XDG dirs, `COPILOT_HOME`, `VIBE_HOME`). Null for API keys. */
   profileDir: Schema.NullOr(Schema.String),
   /** API-key accounts: a `secret:ALIAS` reference, resolved server-side on use. Never the key. */
   secret: Schema.NullOr(SecretReference),
@@ -370,7 +370,7 @@ export const accountsSelect = defineOperation({
 })
 
 export const DetectedLogin = Schema.Struct({
-  kind: Schema.Literals(['claude', 'codex', 'opencode', 'copilot']),
+  kind: Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe']),
   /** The CLI's default profile directory (or what was found instead of it). */
   profileDir: Schema.String,
   /** False when what was found cannot back an account (the `gh copilot` extension). */
@@ -394,7 +394,7 @@ export const accountsDetect = defineOperation({
   id: 'accounts.detect',
   kind: 'query',
   description:
-    "The official CLI logins already on this machine (Claude Code's ~/.claude, Codex's ~/.codex, OpenCode's data directory, the Copilot CLI's ~/.copilot) and whether an account uses each. Checks that the directories exist; never opens a file in them, so no token is read.",
+    "The official CLI logins already on this machine (Claude Code's ~/.claude, Codex's ~/.codex, OpenCode's data directory, the Copilot CLI's ~/.copilot, Mistral Vibe's ~/.vibe) and whether an account uses each. Checks that the directories exist; never opens a file in them, so no token is read.",
   input: Schema.Struct({}),
   output: Detection,
   error: AccountsError,
@@ -405,7 +405,7 @@ export const accountsAdopt = defineOperation({
   kind: 'mutation',
   description:
     "Adds an account for each detected CLI login no account uses yet (all, or `kinds`), on the CLI's own default profile: maocode runs the official CLI as it already is, never copies or reads its tokens, and never deletes that profile. Remove one with accounts.remove. Runs only when the user asked.",
-  input: Schema.Struct({ kinds: Schema.optionalKey(Schema.Array(Schema.Literals(['claude', 'codex', 'opencode', 'copilot']))) }),
+  input: Schema.Struct({ kinds: Schema.optionalKey(Schema.Array(Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe']))) }),
   output: Schema.Struct({ adopted: Schema.Array(Account), skipped: Schema.Array(Schema.Struct({ profileDir: Schema.String, reason: Schema.String })) }),
   error: AccountsError,
 })
