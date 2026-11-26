@@ -7734,6 +7734,39 @@ Schemas: [input](schemas/watchtower.sources.input.json) · [output](schemas/watc
 
 ## web
 
+### `web.accessRequests`
+
+query · exposed · `mao web requests` · render: Table
+
+The pending sign-in requests: who asks, from which client and address, the four-word match code and when they expire. Never the browser’s request id. Read-only; the owner compares the match code before approving.
+
+Schemas: [input](schemas/web.accessRequests.input.json) · [output](schemas/web.accessRequests.output.json)
+
+### `web.approveAccess`
+
+mutation · exposed · `mao web requests approve` · render: Text
+
+Approve one pending sign-in request: the browser’s next status poll receives a session token that acts as the approving owner. Takes the owner-facing request id after comparing the four-word match code. Refuses a denied or expired request, and a viewer role until a read-only exposure group exists. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `id` | `--id` | string | yes |  |
+| `as` | `--as` | owner \| viewer |  |  |
+
+Schemas: [input](schemas/web.approveAccess.input.json) · [output](schemas/web.approveAccess.output.json)
+
+### `web.denyAccess`
+
+mutation · exposed · `mao web requests deny` · render: Text
+
+Refuse one pending sign-in request: the browser’s next status poll says the owner refused, and the request can never be approved afterwards. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `id` | `--id` | string | yes |  |
+
+Schemas: [input](schemas/web.denyAccess.input.json) · [output](schemas/web.denyAccess.output.json)
+
 ### `web.fetch`
 
 query · exposed · `mao web fetch` · render: Text
@@ -7837,6 +7870,33 @@ Exchange a one-time login code for a browser session token. The /web/login route
 | `address` | `--address` | string |  |  |
 
 Schemas: [input](schemas/web.redeem.input.json) · [output](schemas/web.redeem.output.json)
+
+### `web.requestAccess`
+
+mutation · internal: pre-auth: the /web/request route calls it as a service, so it is not offered as a tool
+
+Ask the installation owner to sign this browser in: creates one pending request that expires in five minutes, with a four-word match code the owner compares on their screen. The /web/request route calls it as a service, so it is not offered as a tool.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `name` | `--name` | string |  |  |
+| `userAgent` | `--user-agent` | string |  |  |
+| `address` | `--address` | string |  |  |
+| `host` | `--host` | string |  |  |
+
+Schemas: [input](schemas/web.requestAccess.input.json) · [output](schemas/web.requestAccess.output.json)
+
+### `web.requestStatus`
+
+query · internal: pre-auth: the /web/request/status route calls it as a service, so it is not offered as a tool
+
+The status of one access request, by the browser’s own request id: pending, approved with the session token (once), denied, expired, or already used. The /web/request/status route calls it as a service, so it is not offered as a tool.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `requestId` | `--request-id` | string | yes |  |
+
+Schemas: [input](schemas/web.requestStatus.input.json) · [output](schemas/web.requestStatus.output.json)
 
 ### `web.revoke`
 

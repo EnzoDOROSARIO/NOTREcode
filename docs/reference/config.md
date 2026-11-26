@@ -881,6 +881,9 @@ The web UI this installation serves: `mao serve` answers / with its own build, a
 | `web-app.enabled` | boolean | `true` | installation, project | live |  | Load the web-app plugin. The web UI this installation serves: `mao serve` answers / with its own build, and single-use login links sign a browser in. |
 | `web-app.loginTtlSeconds` | integer |  | installation, project | live |  | How long a login link stays redeemable. Default 600. |
 | `web-app.publicUrl` | string |  | installation, project | live |  | The origin a browser reaches this server at, when the bound address is not it (a VPS, a reverse proxy, a tailnet name). |
+| `web-app.requestLimit` | integer |  | installation, project | live |  | How many pending sign-in requests this installation may hold at once. Default 20; more are refused with HTTP 429. |
+| `web-app.requestLimitPerAddress` | integer |  | installation, project | live |  | How many pending sign-in requests one address may hold at once. Default 5; more are refused with HTTP 429. |
+| `web-app.requestTtlSeconds` | integer |  | installation, project | live |  | How long a sign-in request the served page creates stays open before it expires. Default 300 (five minutes). |
 | `web-app.servers` | object[] |  | installation, project | live |  | Servers shown by `web.servers` and reached by `web.open` (`mao web open <name>`). |
 | `web-app.sessionDays` | integer |  | installation, project | live |  | How long a browser session lives. Default 30. |
 

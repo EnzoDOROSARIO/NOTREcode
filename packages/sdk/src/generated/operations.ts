@@ -263,6 +263,9 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "ui.contributions",
   "usage.report",
   "wake.me",
+  "web.accessRequests",
+  "web.approveAccess",
+  "web.denyAccess",
   "web.fetch",
   "web.login",
   "web.open",
@@ -461,6 +464,7 @@ export type TurnsSummaryInput = { readonly threadId: string; readonly runId?: st
 export type Builtin = { readonly _tag: "Builtin"; readonly id: string }
 export type Module = { readonly _tag: "Module"; readonly path: string }
 export type Frame = { readonly _tag: "Frame"; readonly path: string }
+export type RequestsItem = { readonly id: string; readonly name: string | null; readonly userAgent: string | null; readonly address: string | null; readonly host: string; readonly matchCode: string; readonly createdAt: number; readonly expiresAt: number }
 export type WebRevokeOutput = { readonly id: string; readonly participant: Participant2; readonly createdAt: number; readonly lastSeenAt: number | null; readonly expiresAt: number; readonly revokedAt: number | null; readonly userAgent: string | null; readonly address: string | null }
 
 export interface ExposedOperations {
@@ -726,6 +730,9 @@ export interface ExposedOperations {
   readonly "ui.contributions": { readonly kind: "query"; readonly input: { readonly slot?: string }; readonly output: ReadonlyArray<{ readonly _tag: "PanelKind"; readonly plugin: string; readonly id: string; readonly title: string; readonly icon?: string; readonly multiple?: boolean; readonly source: Builtin | Module | Frame } | { readonly _tag: "SlotItem"; readonly plugin: string; readonly slot: string; readonly id: string; readonly title?: string; readonly icon?: string; readonly before?: ReadonlyArray<string>; readonly after?: ReadonlyArray<string>; readonly rank?: number | "Infinity" | "-Infinity" | "NaN"; readonly source: Builtin | Module | Frame }> }
   readonly "usage.report": { readonly kind: "query"; readonly input: { readonly groupBy: "participant" | "thread" | "model"; readonly from?: number; readonly to?: number; readonly participant?: string; readonly thread?: string; readonly model?: string }; readonly output: { readonly groups: ReadonlyArray<{ readonly key: string | null; readonly calls: number; readonly inputTokens: number; readonly outputTokens: number; readonly cachedTokens: number; readonly costMicros: number; readonly estimatedCalls: number }> } }
   readonly "wake.me": { readonly kind: "mutation"; readonly input: { readonly threadId?: string; readonly on: "timer" | "cron" | "run" | "thread" | "process" | "tests" | "event" | "poll" | "script" | "pr" | "webhook"; readonly target?: string; readonly event?: string; readonly match?: string; readonly every?: string; readonly secret?: string; readonly message?: string; readonly agent?: string; readonly once?: boolean }; readonly output: { readonly trigger: TriggersCreateOutput; readonly summary: string } }
+  readonly "web.accessRequests": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly requests: ReadonlyArray<RequestsItem> } }
+  readonly "web.approveAccess": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly as?: "owner" | "viewer" }; readonly output: { readonly request: RequestsItem; readonly participant: Participant2 } }
+  readonly "web.denyAccess": { readonly kind: "mutation"; readonly input: { readonly id: string }; readonly output: { readonly request: RequestsItem } }
   readonly "web.fetch": { readonly kind: "query"; readonly input: { readonly url: string; readonly format?: "markdown" | "text" | "raw"; readonly maxChars?: number; readonly fresh?: boolean }; readonly output: { readonly url: string; readonly finalUrl: string; readonly status: number; readonly contentType: string; readonly title: string | null; readonly format: "markdown" | "text" | "raw"; readonly content: string; readonly bytes: number; readonly truncated: boolean; readonly redirects: ReadonlyArray<string>; readonly cache: "miss" | "hit" | "revalidated"; readonly untrusted: true } }
   readonly "web.login": { readonly kind: "mutation"; readonly input: { readonly ttlSeconds?: number; readonly sessionDays?: number; readonly origin?: string }; readonly output: { readonly link: string; readonly qr: string; readonly expiresAt: number; readonly warnings: ReadonlyArray<string> } }
   readonly "web.open": { readonly kind: "mutation"; readonly input: { readonly server: string }; readonly output: { readonly link: string; readonly expiresAt: number } }
