@@ -348,6 +348,20 @@ export const runsRecover = defineOperation({
   error: RunError,
 })
 
+/**
+ * What a daemon asks before it closes an idle project runtime: the runs whose live lease this runtime holds. A run that
+ * waits on an approval or a timer released its lease and is not listed, so it is not a reason to stay loaded on its own
+ * (a run waiting on a question stays `running`, so it is).
+ */
+export const runsDriving = defineOperation({
+  id: 'runs.driving',
+  kind: 'query',
+  description: 'Runs this runtime drives right now (holds a live lease on).',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ runIds: Schema.Array(Schema.String) }),
+  error: RunError,
+})
+
 export const runsCompensate = defineOperation({
   id: 'runs.compensate',
   kind: 'mutation',

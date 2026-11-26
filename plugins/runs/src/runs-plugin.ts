@@ -43,6 +43,7 @@ import {
   runsWatch,
   runsChildren,
   runsCompensate,
+  runsDriving,
   runsSkip,
   runsTimeline,
   runsDiffRecords,
@@ -1066,6 +1067,13 @@ const makeEngine = (options: {
       return report
     }).pipe(Effect.withSpan('runs recover'))
 
+  /**
+   * The runs this runtime drives at this instant: a live lease it owns. A project the daemon hosts may be unloaded only
+   * when this is empty, so a turn waiting on a question (still `running`) keeps it loaded (opencode `:1177`).
+   */
+  const driving = () =>
+    Effect.flatMap(Clock.currentTimeMillis, at => Effect.map(journal.drivenBy({ owner, at }), rows => ({ runIds: rows.map(row => row.run_id) })))
+
   const start = (input: typeof runsStart.input.Type) => startSeeded(input, Effect.void)
 
   /** `runs.start`, with `seed` written right after the run row (a fork copies the steps it keeps there). */
@@ -1337,6 +1345,7 @@ const makeEngine = (options: {
     answer,
     watch,
     recover,
+    driving,
     start,
     get,
     load,
@@ -1409,6 +1418,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsWatch,
       runsKinds,
       runsRecover,
+      runsDriving,
       runsSignal,
       runsCompensate,
       runsSkip,
@@ -1578,6 +1588,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         }),
         contribute(runsWatch).impl({ name: 'journal', run: engine.watch }),
         contribute(runsRecover).impl({ name: 'journal', run: engine.recover }),
+        contribute(runsDriving).impl({ name: 'journal', run: engine.driving }),
         contribute(runsSignal).impl({ name: 'journal', run: engine.signal }),
         contribute(runsCompensate).impl({ name: 'journal', run: input => engine.compensateRun(input.runId, { rePin: input.rePin ?? false }) }),
         contribute(runsSkip).impl({ name: 'journal', run: engine.skip }),

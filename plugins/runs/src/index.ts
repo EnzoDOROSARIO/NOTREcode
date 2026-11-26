@@ -54,6 +54,7 @@ export {
   runsList,
   runsPause,
   runsRecover,
+  runsDriving,
   runsReject,
   runsResume,
   runsRetry,

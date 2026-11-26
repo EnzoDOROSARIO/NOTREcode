@@ -303,6 +303,15 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
       releaseLease: (options: { readonly runId: string; readonly epoch: number }) =>
         query('releaseLease')(sql`UPDATE runs SET owner = NULL, lease_until = NULL WHERE run_id = ${options.runId} AND epoch = ${options.epoch}`),
 
+      /**
+       * The runs `owner` drives at `at`: its lease still covers them, so a process that holds them is mid-drive. A parked
+       * run released its lease, so nothing lists it here.
+       */
+      drivenBy: (options: { readonly owner: string; readonly at: number }) =>
+        query('drivenBy')(
+          Effect.flatMap(sql`SELECT run_id FROM runs WHERE owner = ${options.owner} AND lease_until > ${options.at} ORDER BY run_id`, decodeRunIds),
+        ),
+
       /** The lifecycle snapshot and its event land together or not at all. */
       saveSnapshot: (snapshot: Snapshot) =>
         atomically(
