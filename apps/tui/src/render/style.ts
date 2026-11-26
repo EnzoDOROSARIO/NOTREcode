@@ -5,7 +5,7 @@
 
 export type ColorDepth = 'truecolor' | '256' | '16' | 'none'
 
-interface Rgb {
+export interface Rgb {
   readonly r: number
   readonly g: number
   readonly b: number
@@ -82,6 +82,19 @@ const to16 = (color: Rgb): number => {
   return best
 }
 
+/** The RGB of a 16-color index: what `to16` picked, so a pre-snapped style re-encodes to the same index. */
+const from16 = (index: number): Rgb => basic[index] ?? basic[0] ?? { r: 0, g: 0, b: 0 }
+
+/** The RGB of an xterm 256-color index: the 6×6×6 cube or the 24-step gray ramp (the inverse of `to256`). */
+const from256 = (index: number): Rgb => {
+  if (index >= 232) {
+    const gray = 8 + (index - 232) * 10
+    return { r: gray, g: gray, b: gray }
+  }
+  const cube = Math.max(0, index - 16)
+  return { r: cubeLevels[Math.floor(cube / 36)] ?? 0, g: cubeLevels[Math.floor(cube / 6) % 6] ?? 0, b: cubeLevels[cube % 6] ?? 0 }
+}
+
 const colorCode = (color: Rgb, depth: ColorDepth, layer: 'fg' | 'bg'): string => {
   if (depth === 'truecolor') return `${layer === 'fg' ? 38 : 48};2;${color.r};${color.g};${color.b}`
   if (depth === '256') return `${layer === 'fg' ? 38 : 48};5;${to256(color)}`
@@ -125,5 +138,7 @@ export class Colors {
   static readonly rgb = rgb
   static readonly to256 = to256
   static readonly to16 = to16
+  static readonly from256 = from256
+  static readonly from16 = from16
   static readonly sgr = sgr
 }
