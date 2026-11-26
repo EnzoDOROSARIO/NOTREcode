@@ -2,12 +2,17 @@ export type { WebAppOptions, WebServer } from './settings.ts'
 export { type ResolvedWebAppOptions, resolveWebAppOptions, webAppDefaults } from './settings.ts'
 export {
   operations,
+  GuestPrefix,
   SecretRef,
   WebFailure,
+  type WebGuestSession,
   type WebParticipant,
   WebParticipant as WebParticipantSchema,
   type WebSession,
   WebUrl,
+  webGuestLogin,
+  webGuestRevoke,
+  webGuestSessions,
   webLogin,
   webOpen,
   webRedeem,

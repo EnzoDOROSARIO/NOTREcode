@@ -5,7 +5,19 @@ import { Clock, Effect, Option, Schema } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
 import { renderUnicodeCompact } from 'uqr'
-import { WebFailure, type WebParticipant, webLogin, webOpen, webRedeem, webRevoke, webServers, webSessions } from './contracts.ts'
+import {
+  WebFailure,
+  type WebParticipant,
+  webGuestLogin,
+  webGuestRevoke,
+  webGuestSessions,
+  webLogin,
+  webOpen,
+  webRedeem,
+  webRevoke,
+  webServers,
+  webSessions,
+} from './contracts.ts'
 import { resolveWebAppOptions, WebAppOptions, type WebAppOptions as WebAppSettings } from './settings.ts'
 import { WebSessions } from './resolver.ts'
 import { makeWebStore, migrations } from './store.ts'
@@ -163,6 +175,17 @@ const exposures = exposeTools({
     },
     { _tag: 'Tool', operation: webOpen.id, cli: { positional: ['server'], capabilities: [] }, render: { _tag: 'Text', lines: ['open {link}'] } },
     { _tag: 'Internal', operation: webRedeem.id, reason: 'pre-auth: the /web/login route calls it as a service, so it is not offered as a tool' },
+    {
+      _tag: 'Internal',
+      operation: webGuestLogin.id,
+      reason: 'invite plumbing: the invites plugin shares the thread, then mints the guest link; in-process only, never a tool',
+    },
+    { _tag: 'Internal', operation: webGuestSessions.id, reason: 'invite plumbing: invites.list reads who joined an invitation; in-process only' },
+    {
+      _tag: 'Internal',
+      operation: webGuestRevoke.id,
+      reason: 'invite plumbing: invites.revoke ends the guests after unsharing the thread; in-process only',
+    },
   ],
 })
 
@@ -175,7 +198,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
   definePlugin({
     id: 'web-app',
     version: '0.1.0',
-    operations: [webLogin, webRedeem, webSessions, webRevoke, webServers, webOpen],
+    operations: [webLogin, webRedeem, webSessions, webRevoke, webServers, webOpen, webGuestLogin, webGuestSessions, webGuestRevoke],
     setup: Effect.gen(function* () {
       const settings = resolveWebAppOptions(yield* Schema.decodeUnknownEffect(WebAppOptions)(options))
       const sql = yield* SqlClient.SqlClient
@@ -233,6 +256,9 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
             sessionDays: input.sessionDays ?? settings.sessionDays,
             createdAt: at,
             expiresAt,
+            participantPrefix: null,
+            ceiling: null,
+            maxUses: 1,
           })
           const link = `${resolved.origin}/#login=${code}`
           return {
@@ -271,6 +297,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
             expiresAt,
             userAgent: input.userAgent ?? null,
             address: input.address ?? null,
+            ceiling: consumed.value.ceiling,
           })
           return { token, participant: consumed.value.participant, expiresAt }
         }).pipe(Effect.withSpan('web redeem'))
@@ -287,11 +314,54 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
           return yield* store.revoke({ id: input.id, at })
         }).pipe(Effect.withSpan('web session revoke'))
 
+      /**
+       * One invitation's link: the shares are already in place, so every use becomes the next numbered guest, and the
+       * session it mints carries `@guest`. The link opens the thread the invitation names.
+       */
+      const mintGuestLink = (input: {
+        readonly prefix: string
+        readonly ceiling: '@guest'
+        readonly maxUses: number
+        readonly ttlSeconds: number
+        readonly thread: string
+        readonly origin?: string | undefined
+      }) =>
+        Effect.gen(function* () {
+          const at = yield* now
+          const resolved = yield* originOf(input)
+          const expiresAt = at + input.ttlSeconds * 1000
+          const code = yield* randomToken(32)
+          yield* store.pruneLogins(at)
+          yield* store.insertLogin({
+            codeHash: yield* hash(code),
+            // The prefix stands in for the anonymous guest until a use numbers it.
+            participant: { id: input.prefix, kind: 'human' },
+            sessionDays: settings.sessionDays,
+            createdAt: at,
+            expiresAt,
+            participantPrefix: input.prefix,
+            ceiling: input.ceiling,
+            maxUses: input.maxUses,
+          })
+          const link = `${resolved.origin}/?thread=${encodeURIComponent(input.thread)}#login=${code}`
+          // A guest needs no `@ui`: the page calls the `@guest` family, so only the origin's own warning applies.
+          return { link, expiresAt, warnings: [...resolved.warnings] }
+        }).pipe(Effect.withSpan('web guest login'))
+
+      const listGuestSessions = (input: { readonly prefix: string }) =>
+        Effect.map(store.guestSessions(input.prefix), sessions => ({ sessions })).pipe(Effect.withSpan('web guest sessions'))
+
+      const revokeGuests = (input: { readonly prefix: string }) =>
+        Effect.flatMap(now, at => store.revokeGuests({ prefix: input.prefix, at })).pipe(Effect.withSpan('web guest revoke'))
+
       return [
         contribute(webLogin).impl({ name: 'web', strength: 'default', run: mintLink }),
         contribute(webRedeem).impl({ name: 'web', strength: 'default', run: redeemCode }),
         contribute(webSessions).impl({ name: 'sqlite', strength: 'default', run: listSessions }),
         contribute(webRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeSession }),
+        contribute(webGuestLogin).impl({ name: 'web', strength: 'default', run: mintGuestLink }),
+        contribute(webGuestSessions).impl({ name: 'sqlite', strength: 'default', run: listGuestSessions }),
+        contribute(webGuestRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeGuests }),
         whenLoaded(exposures),
       ]
     }),

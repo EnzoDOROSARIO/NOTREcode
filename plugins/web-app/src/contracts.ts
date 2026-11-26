@@ -11,6 +11,14 @@ const Millis = Schema.Int
 
 const Bounded = (max: number) => Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(max))
 
+/**
+ * `guest:<inviteId>`: the participant prefix one invitation's browser sessions take. The invites plugin owns the id
+ * shape; web-app only numbers the uses, so any guest prefix it names is accepted (and a revoke matches exactly it).
+ */
+export const GuestPrefix = Schema.String.check(
+  Schema.isPattern(/^guest:[a-z0-9_]{1,64}$/u, { message: 'a guest participant prefix, like guest:inv_0123456789abcdef' }),
+)
+
 /** A `secret:ALIAS` reference, the only spelling a stored credential may take. */
 export const SecretRef = Schema.String.check(Schema.isPattern(/^secret:/u, { message: 'a secret:ALIAS reference' }))
 
@@ -33,6 +41,15 @@ export type WebUrl = typeof WebUrl.Type
 /** Who a session speaks for: the id and kind of the participant who minted its login link. */
 export const WebParticipant = Schema.Struct({ id: Schema.String, kind: Schema.Literals(participantKinds) })
 export type WebParticipant = typeof WebParticipant.Type
+
+/** What a caller may see of one invitation's guest session. Never the token, the code or the address. */
+export const WebGuestSession = Schema.Struct({
+  participant: WebParticipant,
+  createdAt: Millis,
+  lastSeenAt: Schema.NullOr(Millis),
+  revokedAt: Schema.NullOr(Millis),
+})
+export type WebGuestSession = typeof WebGuestSession.Type
 
 /** What a caller may see of a session. Never the token, never its hash. */
 export const WebSession = Schema.Struct({
@@ -93,6 +110,61 @@ export const webRedeem = defineOperation({
   error: WebFailure,
 })
 
+/**
+ * The invitation's browser link: one code, `maxUses` sessions, each the next `guest:<inviteId>:<n>` and each carrying the
+ * `@guest` ceiling, so the members thread rule and the operation family both have to allow the call. The invites plugin
+ * calls it after sharing the thread; Internal, never a tool.
+ */
+export const webGuestLogin = defineOperation({
+  id: 'web.guestLogin',
+  kind: 'mutation',
+  description:
+    "Mint a browser invitation link for one thread's guests: each use signs in the next guest:<inviteId>:<n> session, capped by maxUses, expiring, and the session credential carries the @guest ceiling. The invites plugin calls it; the code is stored only as a hash. Runs only when the user asked.",
+  input: Schema.Struct({
+    /** `guest:<inviteId>`: the participant prefix this invitation's sessions take. */
+    prefix: GuestPrefix,
+    /** The ceiling the session credential carries: `@guest`, never a wider group. */
+    ceiling: Schema.Literal('@guest'),
+    /** How many browser sessions one code signs in (1–50). */
+    maxUses: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 })),
+    /** How long the link stays redeemable (5 minutes to 7 days). */
+    ttlSeconds: Schema.Int.check(Schema.isBetween({ minimum: 300, maximum: 604_800 })),
+    /** The one thread the invitation was shared with: the page opens it after signing in. */
+    thread: Bounded(200),
+    /** The origin the browser reaches, under the same rules as `web.login`. */
+    origin: Schema.optionalKey(WebUrl),
+  }),
+  output: Schema.Struct({
+    /** `<origin>/?thread=<id>#login=<code>`: the fragment never reaches a server log or a `Referer`. */
+    link: Schema.String,
+    expiresAt: Millis,
+    warnings: Schema.Array(Schema.String),
+  }),
+  error: WebFailure,
+})
+
+/** Who signed in through one invitation: the sessions its prefix minted, revoked ones included. Never a token or address. */
+export const webGuestSessions = defineOperation({
+  id: 'web.guestSessions',
+  kind: 'query',
+  description:
+    'The browser sessions one invitation minted, by its guest prefix: who, when it first signed in and when it was last seen, revoked or not. Never a token, a code or an address. The invites plugin reads it.',
+  input: Schema.Struct({ prefix: GuestPrefix }),
+  output: Schema.Struct({ sessions: Schema.Array(WebGuestSession) }),
+  error: WebFailure,
+})
+
+/** End one invitation's guests: their next call is refused, and the unused codes stop working. The invites plugin calls it. */
+export const webGuestRevoke = defineOperation({
+  id: 'web.guestRevoke',
+  kind: 'mutation',
+  description:
+    "End every browser session and unused link of one invitation's guests: their next call is refused by the transport, so a revoked guest keeps nothing. The invites plugin calls it after unsharing the thread. Runs only when the user asked.",
+  input: Schema.Struct({ prefix: GuestPrefix }),
+  output: Schema.Struct({ logins: Schema.Int, sessions: Schema.Int }),
+  error: WebFailure,
+})
+
 export const webSessions = defineOperation({
   id: 'web.sessions',
   kind: 'query',
@@ -131,4 +203,4 @@ export const webOpen = defineOperation({
   error: WebFailure,
 })
 
-export const operations = [webLogin, webRedeem, webSessions, webRevoke, webServers, webOpen] as const
+export const operations = [webLogin, webRedeem, webSessions, webRevoke, webServers, webOpen, webGuestLogin, webGuestSessions, webGuestRevoke] as const

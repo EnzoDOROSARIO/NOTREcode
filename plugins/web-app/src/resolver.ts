@@ -17,6 +17,11 @@ export interface WebCredentialsOptions {
   /** SHA-256 hex of the presented token: the same hash the store keyed the session by. */
   readonly hash: (value: string) => Effect.Effect<string>
   readonly now: Effect.Effect<number>
+  /**
+   * The operations one ceiling name stands for, like `@guest` and its group. A session whose stored ceiling name this
+   * does not resolve is refused: a host that wired no ceiling resolver must not turn a capped session into a wide one.
+   */
+  readonly ceilingOf?: (name: string) => ReadonlySet<string> | undefined
 }
 
 export interface WebResolverOptions {
@@ -25,6 +30,8 @@ export interface WebResolverOptions {
   readonly now?: Effect.Effect<number> | undefined
   /** Reuse the host's digest instead of building another WebCrypto one. */
   readonly digest?: PlatformCrypto['digest'] | undefined
+  /** The ceiling a session's stored name maps to (the `@guest` group), read per call like the exposure it caps. */
+  readonly ceilingOf?: ((name: string) => ReadonlySet<string> | undefined) | undefined
 }
 
 /** The platform's hashing and randomness: one build per process, shared by the plugin and a host wiring the resolver. */
@@ -50,19 +57,33 @@ const liveSession = (options: WebCredentialsOptions, token: string) =>
     Effect.catchTag('WebFailure', () => Effect.succeed(null)),
   )
 
+/** The ceiling a session's stored name stands for; a name the host does not resolve refuses the session (fail closed). */
+const ceilingOfSession = (options: WebCredentialsOptions, ceiling: string | null): ReadonlySet<string> | undefined | null =>
+  ceiling === null ? undefined : (options.ceilingOf?.(ceiling) ?? null)
+
 /** The resolver the transport asks after `server.tokens` misses; `None` for an unknown, revoked or expired session. */
 export const webCredentials =
   (options: WebCredentialsOptions) =>
   (token: string): Effect.Effect<Option.Option<Authenticated>> =>
     Effect.gen(function* () {
-      const session = yield* liveSession(options, token)
-      if (session === null) return Option.none()
+      const resolve = () =>
+        Effect.gen(function* () {
+          const session = yield* liveSession(options, token)
+          if (session === null) return null
+          const ceiling = ceilingOfSession(options, session.ceiling)
+          // A capped session whose ceiling name nobody resolves is refused, never admitted with the server's exposure.
+          if (ceiling === null) return null
+          return { session, ceiling }
+        })
+      const found = yield* resolve()
+      if (found === null) return Option.none()
       const recheck = Effect.gen(function* () {
-        const again = yield* liveSession(options, token)
+        const again = yield* resolve()
         if (again === null)
           return yield* new Unauthenticated({ reason: 'this browser session was revoked or expired; sign in again with a link from `mao web login`' })
       })
-      return Option.some({ participant: session.participant, scope: {}, recheck })
+      const base: Authenticated = { participant: found.session.participant, scope: {}, recheck }
+      return Option.some(found.ceiling === undefined ? base : { ...base, ceiling: found.ceiling })
     })
 
 /**
@@ -83,10 +104,7 @@ export class WebSessions {
     Effect.gen(function* () {
       yield* migrate({ plugin: 'web-app', migrations })
       const digest = options.digest ?? (yield* WebSessions.crypto).digest
-      return webCredentials({
-        store: makeWebStore(options.sql),
-        hash: WebSessions.hash(digest),
-        now: options.now ?? Clock.currentTimeMillis,
-      })
+      const credentials = { store: makeWebStore(options.sql), hash: WebSessions.hash(digest), now: options.now ?? Clock.currentTimeMillis }
+      return webCredentials(options.ceilingOf === undefined ? credentials : { ...credentials, ceilingOf: options.ceilingOf })
     })
 }

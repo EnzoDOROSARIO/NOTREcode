@@ -17,6 +17,9 @@ ever holding a `server.tokens` value.
   row on every call of the connection the session opened, so a revoke refuses its very next call.
 - `web.servers` / `web.open <name>`: the servers this installation signs into (`plugins.builtin.web-app.config.servers`), and
   a fresh link minted by asking that server (`mao web open cachyos`). A stored token stays server-side.
+- `web.guestLogin` / `web.guestSessions` / `web.guestRevoke` are the `invites` plugin's plumbing, Internal (no group, no
+  tool): an invitation's link signs in numbered guests (`guest:<inviteId>:<n>`), each session carrying the `@guest`
+  ceiling, so a browser joiner reaches only the one thread its invitation shared and only that operation family.
 
 `web.redeem` is never exposed: only the `/web/login` route calls it, as a service, and it is rate limited to 20 failed
 redeems a minute per address.
@@ -46,18 +49,22 @@ mao web revoke <id> --confirm
 
 ## Operations
 
-| Operation      | Kind     | Exposure        | Purpose                                                               |
-| -------------- | -------- | --------------- | --------------------------------------------------------------------- |
-| `web.login`    | mutation | `@admin`        | Mint a single-use login link (with a terminal QR code).               |
-| `web.redeem`   | mutation | none (Internal) | Exchange a code for a session token; the `/web/login` route calls it. |
-| `web.sessions` | query    | `@admin`        | List browser sessions; never a token.                                 |
-| `web.revoke`   | mutation | `@admin`        | End a session; `confirm: true` required.                              |
-| `web.servers`  | query    | `@admin`        | The configured servers, names and URLs only.                          |
-| `web.open`     | mutation | `@admin`        | A fresh login link from a configured server.                          |
+| Operation           | Kind     | Exposure        | Purpose                                                                             |
+| ------------------- | -------- | --------------- | ----------------------------------------------------------------------------------- |
+| `web.login`         | mutation | `@admin`        | Mint a single-use login link (with a terminal QR code).                             |
+| `web.redeem`        | mutation | none (Internal) | Exchange a code for a session token; the `/web/login` route calls it.               |
+| `web.sessions`      | query    | `@admin`        | List browser sessions; never a token.                                               |
+| `web.revoke`        | mutation | `@admin`        | End a session; `confirm: true` required.                                            |
+| `web.servers`       | query    | `@admin`        | The configured servers, names and URLs only.                                        |
+| `web.open`          | mutation | `@admin`        | A fresh login link from a configured server.                                        |
+| `web.guestLogin`    | mutation | none (Internal) | An invitation's capped, expiring browser link for one thread.                       |
+| `web.guestSessions` | query    | none (Internal) | Who signed in through one invitation; never a token or address.                     |
+| `web.guestRevoke`   | mutation | none (Internal) | End one invitation's guests: their next call is refused, unused codes stop working. |
 
 ## Where it plugs in
 
 `src/contracts.ts` holds the operations, `src/settings.ts` the config, `src/store.ts` the two SQLite tables
-(`web_logins`, `web_sessions`), `src/resolver.ts` the transport credential resolver, and `src/plugin.ts` the
-implementations plus their CLI/exposure entries. The runtime registers the resolver after `server.tokens` misses and
-mounts the route (`web.route`) on the server profile; absent that wiring, the plugin only answers its operations.
+(`web_logins`, `web_sessions`; an invitation's prefix, ceiling and use cap live on the login row), `src/resolver.ts` the
+transport credential resolver, and `src/plugin.ts` the implementations plus their CLI/exposure entries. The runtime
+registers the resolver after `server.tokens` misses and mounts the route (`web.route`) on the server profile; absent that
+wiring, the plugin only answers its operations.

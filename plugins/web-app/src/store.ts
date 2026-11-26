@@ -1,7 +1,7 @@
 import type { Migration } from '@maocode/storage-sqlite'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { WebFailure, WebParticipant, WebSession } from './contracts.ts'
+import { WebFailure, WebGuestSession, WebParticipant, WebSession } from './contracts.ts'
 
 /**
  * Two tables: the login links and the browser sessions they mint. Neither a code nor a session token is stored, only
@@ -42,11 +42,29 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '003-web-guests',
+    // An invitation's link mints numbered guests (`guest:<inviteId>:<n>`), up to `max_uses` and for a bounded TTL; its
+    // sessions carry the ceiling name the credential must resolve to, so a guest never widens past `@guest`.
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`ALTER TABLE web_logins ADD COLUMN participant_prefix TEXT`,
+          sql`ALTER TABLE web_logins ADD COLUMN ceiling TEXT`,
+          sql`ALTER TABLE web_logins ADD COLUMN max_uses INTEGER NOT NULL DEFAULT 1`,
+          sql`ALTER TABLE web_logins ADD COLUMN uses INTEGER NOT NULL DEFAULT 0`,
+          sql`ALTER TABLE web_logins ADD COLUMN revoked_at INTEGER`,
+          sql`ALTER TABLE web_sessions ADD COLUMN ceiling TEXT`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const SessionRow = Schema.Struct({
   id: Schema.String,
   participant: Schema.String,
+  ceiling: Schema.NullOr(Schema.String),
   created_at: Schema.Int,
   last_seen_at: Schema.NullOr(Schema.Int),
   expires_at: Schema.Int,
@@ -56,11 +74,29 @@ const SessionRow = Schema.Struct({
 })
 type SessionRow = typeof SessionRow.Type
 
-const LoginRow = Schema.Struct({ participant: Schema.String, session_days: Schema.Int })
+/** A session as the resolver needs it: the public fields plus the ceiling name its credential carries, if any. */
+export type LiveSession = WebSession & { readonly ceiling: string | null }
+
+const LoginRow = Schema.Struct({
+  participant: Schema.String,
+  session_days: Schema.Int,
+  participant_prefix: Schema.NullOr(Schema.String),
+  ceiling: Schema.NullOr(Schema.String),
+  uses: Schema.Int,
+})
 type LoginRow = typeof LoginRow.Type
+
+const GuestSessionRow = Schema.Struct({
+  participant: Schema.String,
+  created_at: Schema.Int,
+  last_seen_at: Schema.NullOr(Schema.Int),
+  revoked_at: Schema.NullOr(Schema.Int),
+})
+type GuestSessionRow = typeof GuestSessionRow.Type
 
 const getSessions = Schema.decodeUnknownEffect(Schema.Array(SessionRow))
 const getLogins = Schema.decodeUnknownEffect(Schema.Array(LoginRow))
+const getGuestSessions = Schema.decodeUnknownEffect(Schema.Array(GuestSessionRow))
 const decodeParticipant = Schema.decodeUnknownEffect(Schema.fromJsonString(WebParticipant))
 const encodeParticipant = Schema.encodeEffect(Schema.fromJsonString(WebParticipant))
 
@@ -81,7 +117,7 @@ const pruneLimit = 500
 /** How seldom a session's `last_seen_at` is written: one row write per session per minute, at most. */
 export const lastSeenEveryMillis = 60_000
 
-const sessionOf = (row: SessionRow, participant: WebParticipant): WebSession => ({
+const sessionOf = (row: SessionRow, participant: WebParticipant): LiveSession => ({
   id: row.id,
   participant,
   createdAt: row.created_at,
@@ -90,14 +126,22 @@ const sessionOf = (row: SessionRow, participant: WebParticipant): WebSession => 
   revokedAt: row.revoked_at,
   userAgent: row.user_agent,
   address: row.address,
+  ceiling: row.ceiling,
 })
 
 export const makeWebStore = (sql: SqlClient.SqlClient) => {
-  const sessionColumns = sql.literal('id, participant, created_at, last_seen_at, expires_at, revoked_at, user_agent, address')
+  const sessionColumns = sql.literal('id, participant, ceiling, created_at, last_seen_at, expires_at, revoked_at, user_agent, address')
 
-  /** The public session of one row; list and revoke both show this shape. */
+  /** The public session of one row (never its ceiling name); list and revoke both show this shape. */
   const publicSession = (row: SessionRow) =>
-    Effect.map(decodeParticipant(row.participant), (participant): WebSession => sessionOf(row, participant)).pipe(Effect.mapError(corrupt))
+    Effect.map(decodeParticipant(row.participant), (participant): WebSession => {
+      const { ceiling: _ceiling, ...shown } = sessionOf(row, participant)
+      return shown
+    }).pipe(Effect.mapError(corrupt))
+
+  /** The same row as the resolver needs it, ceiling name included. */
+  const liveSessionOf = (row: SessionRow) =>
+    Effect.map(decodeParticipant(row.participant), (participant): LiveSession => sessionOf(row, participant)).pipe(Effect.mapError(corrupt))
 
   const insertLogin = (input: {
     readonly codeHash: string
@@ -105,25 +149,37 @@ export const makeWebStore = (sql: SqlClient.SqlClient) => {
     readonly sessionDays: number
     readonly createdAt: number
     readonly expiresAt: number
+    /** `guest:<inviteId>` on an invitation's link: each redemption then takes the next numbered guest. */
+    readonly participantPrefix: string | null
+    /** The ceiling the sessions minted by this code carry, like `@guest`. */
+    readonly ceiling: string | null
+    readonly maxUses: number
   }) =>
     Effect.gen(function* () {
       const participant = yield* encodeParticipant(input.participant).pipe(Effect.mapError(corrupt))
-      yield* sql`INSERT INTO web_logins (code_hash, participant, session_days, created_at, expires_at)
-        VALUES (${input.codeHash}, ${participant}, ${input.sessionDays}, ${input.createdAt}, ${input.expiresAt})`
+      yield* sql`INSERT INTO web_logins (code_hash, participant, session_days, created_at, expires_at, participant_prefix, ceiling, max_uses)
+        VALUES (${input.codeHash}, ${participant}, ${input.sessionDays}, ${input.createdAt}, ${input.expiresAt}, ${input.participantPrefix}, ${input.ceiling}, ${input.maxUses})`
     }).pipe(Effect.mapError(storageFailure))
 
-  /** One conditional `UPDATE`: a replayed or expired code changes no row, so two racers cannot both win. */
+  /**
+   * One conditional `UPDATE`: a replayed, revoked or expired code changes no row, so two racers cannot both win and a
+   * link never outlives `max_uses`. A prefixed login signs in the use number it just claimed (`guest:<inviteId>:<n>`).
+   */
   const consumeLogin = (input: { readonly codeHash: string; readonly at: number }) =>
     Effect.gen(function* () {
       const rows = yield* getLogins(
-        yield* sql`UPDATE web_logins SET used_at = ${input.at}
-        WHERE code_hash = ${input.codeHash} AND used_at IS NULL AND expires_at > ${input.at}
-        RETURNING participant, session_days`,
+        yield* sql`UPDATE web_logins
+        SET uses = uses + 1, used_at = CASE WHEN uses + 1 >= max_uses THEN ${input.at} END
+        WHERE code_hash = ${input.codeHash} AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${input.at}
+        RETURNING participant, session_days, participant_prefix, ceiling, uses`,
       )
       const row = rows[0]
-      if (row === undefined) return Option.none<{ readonly participant: WebParticipant; readonly sessionDays: number }>()
-      const participant = yield* decodeParticipant(row.participant).pipe(Effect.mapError(corrupt))
-      return Option.some({ participant, sessionDays: row.session_days })
+      if (row === undefined) return Option.none<{ readonly participant: WebParticipant; readonly sessionDays: number; readonly ceiling: string | null }>()
+      const participant =
+        row.participant_prefix === null
+          ? yield* decodeParticipant(row.participant).pipe(Effect.mapError(corrupt))
+          : { id: `${row.participant_prefix}:${String(row.uses)}`, kind: 'human' as const }
+      return Option.some({ participant, sessionDays: row.session_days, ceiling: row.ceiling })
     }).pipe(Effect.mapError(storageFailure))
 
   /** Used and expired links are dead weight; one mint drops the oldest few so the table cannot grow unbounded. */
@@ -140,18 +196,20 @@ export const makeWebStore = (sql: SqlClient.SqlClient) => {
     readonly expiresAt: number
     readonly userAgent: string | null
     readonly address: string | null
+    /** The ceiling name the credential carries, when its login named one. */
+    readonly ceiling: string | null
   }) =>
     Effect.gen(function* () {
       const participant = yield* encodeParticipant(input.participant).pipe(Effect.mapError(corrupt))
-      yield* sql`INSERT INTO web_sessions (id, token_hash, participant, created_at, expires_at, user_agent, address)
-        VALUES (${input.id}, ${input.tokenHash}, ${participant}, ${input.createdAt}, ${input.expiresAt}, ${input.userAgent}, ${input.address})`
+      yield* sql`INSERT INTO web_sessions (id, token_hash, participant, ceiling, created_at, expires_at, user_agent, address)
+        VALUES (${input.id}, ${input.tokenHash}, ${participant}, ${input.ceiling}, ${input.createdAt}, ${input.expiresAt}, ${input.userAgent}, ${input.address})`
     }).pipe(Effect.mapError(storageFailure))
 
-  /** The resolver's lookup by token hash; `null` when no row has it. */
-  const byTokenHash = (tokenHash: string) =>
+  /** The resolver's lookup by token hash; `null` when no row has it. Carries the ceiling name the credential must resolve. */
+  const byTokenHash = (tokenHash: string): Effect.Effect<LiveSession | null, WebFailure> =>
     sql`SELECT ${sessionColumns} FROM web_sessions WHERE token_hash = ${tokenHash}`.pipe(
       Effect.flatMap(getSessions),
-      Effect.flatMap(rows => (rows[0] === undefined ? Effect.succeed(null) : publicSession(rows[0]))),
+      Effect.flatMap(rows => (rows[0] === undefined ? Effect.succeed(null) : liveSessionOf(rows[0]))),
       Effect.mapError(storageFailure),
     )
 
@@ -183,7 +241,52 @@ export const makeWebStore = (sql: SqlClient.SqlClient) => {
     sql`UPDATE web_sessions SET last_seen_at = ${input.at}
       WHERE id = ${input.id} AND (last_seen_at IS NULL OR last_seen_at <= ${input.staleBefore})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
-  return { insertLogin, consumeLogin, pruneLogins, insertSession, byTokenHash, list, revoke, touchSession }
+  /**
+   * The sessions one invitation minted, matched on the participant id's `guest:<prefix>:` boundary. Never a `LIKE`:
+   * `_` is a wildcard there, and `guest:inv_a` must not answer for `guest:inv_ab`.
+   */
+  const guestSessions = (prefix: string) =>
+    sql`SELECT participant, created_at, last_seen_at, revoked_at FROM web_sessions
+      WHERE substr(json_extract(participant, '$.id'), 1, length(${prefix}) + 1) = ${`${prefix}:`}
+      ORDER BY created_at, rowid LIMIT 500`.pipe(
+      Effect.flatMap(getGuestSessions),
+      Effect.flatMap(rows =>
+        Effect.forEach(rows, row =>
+          Effect.map(decodeParticipant(row.participant).pipe(Effect.mapError(corrupt)), (participant): WebGuestSession => ({
+            participant,
+            createdAt: row.created_at,
+            lastSeenAt: row.last_seen_at,
+            revokedAt: row.revoked_at,
+          })),
+        ),
+      ),
+      Effect.mapError(storageFailure),
+    )
+
+  /** Ends one invitation's sessions and its unused codes; the same boundary rule keeps the answer to that invitation. */
+  const revokeGuests = (input: { readonly prefix: string; readonly at: number }) =>
+    Effect.gen(function* () {
+      const logins = yield* sql`UPDATE web_logins SET revoked_at = COALESCE(revoked_at, ${input.at})
+        WHERE participant_prefix = ${input.prefix} AND revoked_at IS NULL RETURNING code_hash`.pipe(Effect.mapError(storageFailure))
+      const sessions = yield* sql`UPDATE web_sessions SET revoked_at = COALESCE(revoked_at, ${input.at})
+        WHERE substr(json_extract(participant, '$.id'), 1, length(${input.prefix}) + 1) = ${`${input.prefix}:`}
+          AND revoked_at IS NULL
+        RETURNING id`.pipe(Effect.mapError(storageFailure))
+      return { logins: logins.length, sessions: sessions.length }
+    })
+
+  return {
+    insertLogin,
+    consumeLogin,
+    pruneLogins,
+    insertSession,
+    byTokenHash,
+    list,
+    revoke,
+    touchSession,
+    guestSessions,
+    revokeGuests,
+  }
 }
 
 export type WebStore = ReturnType<typeof makeWebStore>
