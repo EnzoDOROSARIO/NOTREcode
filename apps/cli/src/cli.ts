@@ -1,8 +1,9 @@
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from 'effect/cli'
 import { Cause, Config, ConfigProvider, Effect, Layer, Logger, Option, Stdio } from 'effect'
-import { commandEntry, describeCommand, visibleCommands } from './command-table.ts'
+import { commandEntry, commandGroups, describeCommand, visibleCommands } from './command-table.ts'
 import { type Generated, generatedCommands } from './exposed/commands.ts'
 import { generatedFor, leadingSettings } from './exposed/load.ts'
+import { isKnownCommand, mistypedCommand } from './obvious-command.ts'
 import { cliErrors, type CliFailure, type ErrorCode, errorCodes } from './errors.ts'
 import { remoteFlags, targetOf } from './remote-flags.ts'
 import type { CliRequirements } from './runtime.ts'
@@ -2384,8 +2385,53 @@ export interface RunCliOptions {
   readonly environment?: SettingsEnvironment
 }
 
+/** The command words of one argv: after the leading settings, up to the first flag; `undefined` for an explicit prompt (`--`, `-p`). */
+const typedCommandWords = (args: ReadonlyArray<string>): ReadonlyArray<string> | undefined => {
+  if (args.includes('--') || args.includes('-p') || args.includes('--print')) return undefined
+  const start = args.findIndex(arg => !leadingSettings.has(arg))
+  if (start === -1) return undefined
+  const rest = args.slice(start)
+  const end = rest.findIndex(arg => arg.startsWith('-'))
+  return end === -1 ? rest : rest.slice(0, end)
+}
+
+/** Every hand-written command path and group, so an unknown word can be compared to them before any runtime boots. */
+const handWrittenPaths: ReadonlyArray<ReadonlyArray<string>> = [
+  ...visibleCommands.map(entry => entry.path.split(' ')),
+  ...Object.keys(commandGroups).map(path => path.split(' ')),
+].filter(path => (path[0] ?? '').length > 0)
+
+/** The generated commands from the cached manifest, never a boot: a typo is refused instantly on a warm installation. */
+const cachedGeneratedPaths = Effect.gen(function* () {
+  const { exposedManifest } = yield* Effect.promise(() => import('./exposed/manifest.ts'))
+  const { exposedPlan } = yield* Effect.promise(() => import('./exposed/plan.ts'))
+  const operations = yield* exposedManifest.load({ mode: 'cached', boot: () => Effect.succeed([]) })
+  return exposedPlan.commands({ operations }).flatMap(command => [command.path, ...command.aliases])
+}).pipe(Effect.orElseSucceed((): ReadonlyArray<ReadonlyArray<string>> => []))
+
 /**
- * The `mao` command line. Effect log records (plugin-load warnings, failed boot recovery) are diagnostics: stderr,
+ * A bare `mao` that names no command starts a thread with the word as its prompt; a typo must not cost a runtime boot.
+ * The refusal is a usage failure (exit 2) and names both the command that was meant and how to send the word as a prompt.
+ */
+const refuseMistypedCommand = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const words = typedCommandWords(args)
+    if (words === undefined || words.length === 0) return
+    if (words[0] !== undefined && isKnownCommand(words, handWrittenPaths)) return
+    const paths = [...handWrittenPaths, ...(yield* cachedGeneratedPaths)]
+    const mistyped = mistypedCommand({ words, paths })
+    if (mistyped === undefined) return
+    const asPrompt = `${words.join(' ')}`
+    return yield* Effect.fail(
+      cliErrors.failure(
+        `unknown command "${mistyped.word}". Did you mean mao ${mistyped.suggestion}?`,
+        `To send it as a prompt anyway: mao -- ${asPrompt} (or quote it: mao "${asPrompt}"). Run mao --help for every command.`,
+        'unknown_command',
+      ),
+    )
+  })
+
+/** The `mao` command line. Effect log records (plugin-load warnings, failed boot recovery) are diagnostics: stderr,
  * never results. Usage errors and help become a `CliFailure` / success here, so `main` owns every exit code.
  */
 export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {}) => {
@@ -2394,6 +2440,7 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
   const safe = leading.safe
   const args = leading.args
   const command = Effect.gen(function* () {
+    yield* refuseMistypedCommand(args)
     const generated = yield* generatedFor.args(args)
     const command = makeCli(generated, rootWord(args, generated))
     if (args[0] === '__complete') {

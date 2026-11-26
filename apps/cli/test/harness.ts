@@ -41,8 +41,10 @@ export interface CliRunOptions {
   readonly args: ReadonlyArray<string>
   /** Extra environment variables (e.g. `MAOCODE_SCRIPTED_MODEL`). */
   readonly env?: Readonly<Record<string, string>>
-  /** Text on stdin (`-p` prompts, `ops run … -`). Stdin is never a terminal here. */
+  /** Text on stdin (`-p` prompts, `ops run … -`). */
   readonly stdin?: string
+  /** Booting as an interactive terminal: `mao <prompt>` opens the REPL instead of refusing (the typo guard's path). */
+  readonly terminal?: boolean
   /** Lines the REPL reads (a line-mode terminal); the input ends after the last one. */
   readonly lines?: ReadonlyArray<string>
   /** Keep the scripted terminal open after the last line (a REPL that stays up until the test stops it). */
@@ -107,7 +109,11 @@ const environment = (options: CliRunOptions) =>
         },
       }),
     ),
-    Stdio.layerTest({ stdin: Stream.make(new TextEncoder().encode(options.stdin ?? '')), stdinIsTerminal: Effect.succeed(false) }),
+    Stdio.layerTest({
+      stdin: Stream.make(new TextEncoder().encode(options.stdin ?? '')),
+      stdinIsTerminal: Effect.succeed(options.terminal ?? false),
+      stdoutIsTerminal: Effect.succeed(options.terminal ?? false),
+    }),
     scriptedTerminal(options.lines ?? [], options.keepOpen ?? false, options.input),
     options.builtins === undefined ? Layer.empty : Layer.succeed(ProfileBuiltins, options.builtins),
   )
