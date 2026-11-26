@@ -21,6 +21,7 @@
     "@maocode/web-tools": "workspace:*",
     "@playwright/test": "catalog:",
     "effect": "catalog:",
-    "rolldown": "catalog:"
+    "rolldown": "catalog:",
+    "vite": "catalog:"
   }
 }

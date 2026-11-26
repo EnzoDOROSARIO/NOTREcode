@@ -3,6 +3,7 @@ import { chromium } from '@playwright/test'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Scratch, ScratchFailure, type ScratchState } from './instance.ts'
+import { PageMeta, type PageConnection } from './page-meta.ts'
 
 /** What a recorded `mao` call printed; the transcript keeps it verbatim after `$ mao …`. */
 export interface Recording {
@@ -67,21 +68,35 @@ export const viewports = {
 export type ViewportName = keyof typeof viewports
 
 /**
- * Opens the scratch app in Playwright's Chromium at each viewport, waits for the live connection (and `expect` text when
+ * One capture's page and where its files go: the local scratch instance's URL and evidence until the remote mode, then
+ * the remote page (or the local web app served against a remote transport) with its own evidence directory.
+ */
+export interface ShootSource {
+  readonly url: string
+  readonly evidence: string
+  /** The server log a failure points at; a remote capture has none on this machine. */
+  readonly log: string | undefined
+  /** Meta tags to add to a served page that declares no connection of its own. */
+  readonly connection?: PageConnection | undefined
+}
+
+/**
+ * Opens the app in Playwright's Chromium at each viewport, waits for the live connection (and `expect` text when
  * given), and saves a full-page screenshot as `<evidence>/<name>-<viewport>.png`. One browser for all viewports, closed
  * with the scope.
  */
-export const shoot = Effect.fn('scratch shot')(function* (options: {
-  readonly state: ScratchState
-  readonly name: string
-  readonly at: string
-  readonly expect: string | undefined
-  /** Text clicked before the shot (a sidebar thread row, so its timeline is shown), on every viewport. */
-  readonly click: ReadonlyArray<string>
-  readonly viewports: ReadonlyArray<ViewportName>
-  /** Text to tap first on a phone viewport: there the thread list is the `Threads` switcher item, not a sidebar. */
-  readonly phoneTap: string | undefined
-}) {
+export const shoot = Effect.fn('scratch shot')(function* (
+  options: ShootSource & {
+    readonly name: string
+    readonly at: string
+    readonly expect: string | undefined
+    /** Text clicked before the shot (a sidebar thread row, so its timeline is shown), on every viewport. */
+    readonly click: ReadonlyArray<string>
+    readonly viewports: ReadonlyArray<ViewportName>
+    /** Text to tap first on a phone viewport: there the thread list is the `Threads` switcher item, not a sidebar. */
+    readonly phoneTap: string | undefined
+  },
+) {
   const path = yield* Path.Path
   const browser = yield* Effect.acquireRelease(
     Effect.tryPromise({
@@ -97,7 +112,7 @@ export const shoot = Effect.fn('scratch shot')(function* (options: {
   const files: Array<string> = []
   for (const name of options.viewports) {
     const viewport = viewports[name]
-    const file = path.join(options.state.evidence, `${options.name}-${name}.png`)
+    const file = path.join(options.evidence, `${options.name}-${name}.png`)
     yield* Effect.tryPromise({
       try: async () => {
         const page = await browser.newPage({
@@ -107,7 +122,16 @@ export const shoot = Effect.fn('scratch shot')(function* (options: {
           isMobile: viewport.touch,
         })
         try {
-          await page.goto(`${options.state.url}${options.at}`)
+          const connection = options.connection
+          if (connection !== undefined)
+            await page.route('**/*', async route => {
+              if (!route.request().isNavigationRequest()) return route.continue()
+              const response = await route.fetch()
+              const body = await response.text()
+              const type = response.headers()['content-type'] ?? ''
+              return route.fulfill({ response, body: type.includes('text/html') ? PageMeta.injectConnectionMeta(body, connection) : body })
+            })
+          await page.goto(`${options.url}${options.at}`)
           await page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 60_000 })
           if (options.phoneTap !== undefined && viewport.touch) await page.getByText(options.phoneTap, { exact: true }).first().click()
           for (const text of options.click) await page.getByText(text, { exact: true }).first().click()
@@ -124,7 +148,10 @@ export const shoot = Effect.fn('scratch shot')(function* (options: {
       catch: error =>
         new ScratchFailure({
           message: `${name} screenshot of ${options.at} failed: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`,
-          hint: `Look at ${file.replace(/\.png$/u, '-failed.png')}; read ${options.state.log} for server errors.`,
+          hint:
+            options.log === undefined
+              ? `Look at ${file.replace(/\.png$/u, '-failed.png')}; the remote server’s log is not on this machine.`
+              : `Look at ${file.replace(/\.png$/u, '-failed.png')}; read ${options.log} for server errors.`,
         }),
     })
     files.push(file)

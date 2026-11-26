@@ -49,13 +49,37 @@ $S down --dry-run && $S down             # stops the process group, deletes the 
 5. For page-level actions use `$S mao -- page call page.state --launch <web-url>` (WebMCP, the agent's own path).
 6. `--json` on any command prints the result as one JSON line.
 
-## 3. Find what is already proven
+## 3. Drive a remote installation
+
+`shot` and `smoke` also drive an already-running `mao serve` on another machine (over Tailscale, a VPS, a second Mac),
+with the same desktop and phone captures. Nothing is started or torn down there.
+
+```sh
+S="node verification/src/scratch/main.ts"
+export MAOCODE_SECRET_REMOTE=<a token from that server's server.tokens>
+$S shot --url http://100.64.0.5:3080 --token secret:REMOTE --name remote --expect "my thread" --phone-tap Threads
+$S smoke --url http://100.64.0.5:3080 --token secret:REMOTE   # runtime.info, a thread, both viewports, archived again
+```
+
+1. `--token secret:ALIAS` reads `$MAOCODE_SECRET_<ALIAS>`; a literal token is refused, and no command, error or JSON line
+   ever prints the value. The token needs the remote `server.expose` to serve `threads.create`/`threads.get` (and the
+   app's own reads; `@default` plus `@ui` covers a normal `mao serve`).
+2. `--url` is what `mao serve` printed (it serves no page). The repo's web app is served locally on a loopback port and
+   wired to that transport by the meta tags the page reads; a URL that already serves the app (a Vite or built page) is
+   opened as is, and the tags are injected only when that page declares neither.
+3. `--name`, `--at`, `--expect`, `--click`, `--phone-tap`, `--viewport` and `shot --feature`/`--update` keep their local
+   meaning. `--update` still copies onto the feature's proof paths in **this** repository.
+4. Evidence defaults to `verification/results/scratch/<time>/` and stays here (`--evidence <dir>` changes it).
+5. `up`, `down`, `doctor`, `mao`, `map` and `processes` own the local instance and refuse `--url` with that hint.
+   `up --remote` does not exist: start the server there yourself.
+
+## 4. Find what is already proven
 
 [references/feature-map.md](references/feature-map.md) lists every operation namespace: the package that defines it,
 the commands that drive it, and its recorded evidence (CLI transcripts, desktop and phone screenshots, tests). Read the
 row before verifying a feature; a row with only a test directory has no recorded UI or CLI proof yet.
 
-## 4. Keep the map true
+## 5. Keep the map true
 
 `map --check` compares the map with every operation a boot with all built-ins on serves (~50 s) and fails on an unmapped operation, a removed one, a duplicate,
 or a path that does not resolve. Added or renamed an operation? Edit its row (or add one), name its evidence or write

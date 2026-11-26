@@ -1,101 +1,14 @@
 import { NodeRuntime, NodeServices } from '@effect/platform-node'
 import { Host } from '@maocode/host'
-import { Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
+import { Console, Effect, FileSystem, Option, Path, Redacted, Schema, Stdio } from 'effect'
 import { decodeFile } from '../features/schema.ts'
-import { mao, type Recording, scrub, shoot, type ViewportName, viewports } from './drive.ts'
+import { mao, type Recording, scrub, shoot, type ShootSource, type ViewportName, viewports } from './drive.ts'
 import { FeatureMap, FeatureMapDrift } from './feature-map.ts'
 import { Scratch, ScratchFailure, type ScratchState } from './instance.ts'
+import type { PageConnection } from './page-meta.ts'
 import { Registry } from './registry.ts'
-
-const usage = `node verification/src/scratch/main.ts <command> [flags]
-
-One scripted scratch maocode instance: web + kernel on --port 0, its own MAOCODE_HOME, the scripted model (no tokens).
-
-  smoke [--evidence <dir>] [--turns <file>] up → doctor → drive CLI and web → screenshots → down; the skill's own proof
-  up [--evidence <dir>] [--turns <file>]  start one; prints its --dir and URL (state in <dir>/state.json, mode 600)
-  doctor --dir <dir>                       read-only health: process group, page, home, scripted model
-  mao --dir <dir> -- <mao args…>           run the real CLI on the scratch home; appended to <evidence>/cli.txt
-  shot --dir <dir> --name <n> [--at /path] [--expect <text>] [--click <text>] [--phone-tap <button>]
-                                           [--viewport desktop|phone|both]
-                                           full-page screenshots <evidence>/<n>-<viewport>.png;
-                                           --click opens what that text names first (a sidebar thread, so its timeline is shown);
-                                           --phone-tap Threads opens the phone's thread list first
-  shot --dir <dir> --feature <plugin>/<id> [--update]
-                                           walk the feature's \`reach\` (at/expect/phoneTap) at both viewports, name the
-                                           pair <plugin>-<id>; --update copies it onto the feature's screenshot proof
-  down --dir <dir> [--dry-run]             stop its process group, delete the scratch dir, prove nothing is left
-  map --check [--registry <ops.json>]      fail when the feature map and the operation registry drift (every built-in on:
-                                           \`mao ops --json\` + \`tools.list {scope: all}\`; --registry reads a saved listing,
-                                           --registry-out saves the one it used)
-
---dir defaults to $MAOCODE_VERIFY_DIR. --json prints the result as JSON. Evidence defaults to verification/results/scratch/<time>/.
---turns <file> replays that JSON array of turns instead of the default scripted replies, so a {"toolCalls": […]} turn draws a real tool row.`
-
-class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String, hint: Schema.String }) {
-  override readonly [Runtime.errorExitCode] = 2
-  override readonly [Runtime.errorReported] = false
-}
-
-interface Parsed {
-  readonly command: string | undefined
-  readonly flags: ReadonlyMap<string, string>
-  readonly clicks: ReadonlyArray<string>
-  readonly switches: ReadonlySet<string>
-  readonly rest: ReadonlyArray<string>
-}
-
-const valued = new Set([
-  '--dir',
-  '--evidence',
-  '--name',
-  '--at',
-  '--expect',
-  '--click',
-  '--phone-tap',
-  '--viewport',
-  '--feature',
-  '--registry',
-  '--registry-out',
-  '--ready-timeout-ms',
-  '--turns',
-])
-const switched = new Set(['--json', '--dry-run', '--check', '--update', '--help'])
-
-/** `<plugin>/<id>` as `--feature` takes it: the slash is the whole shape, and a bare id is the mistake to name. */
-const splitFeature = (value: string) => {
-  const slash = value.indexOf('/')
-  if (slash <= 0 || slash === value.length - 1) return Option.none<readonly [string, string]>()
-  return Option.some([value.slice(0, slash), value.slice(slash + 1)] as const)
-}
-
-export const parse = (args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const flags = new Map<string, string>()
-    const clicks: string[] = []
-    const switches = new Set<string>()
-    const separator = args.indexOf('--')
-    const head = separator === -1 ? args : args.slice(0, separator)
-    const rest = separator === -1 ? [] : args.slice(separator + 1)
-    let command: string | undefined
-    for (let index = 0; index < head.length; index++) {
-      const arg = head[index] ?? ''
-      if (valued.has(arg)) {
-        const value = head[++index]
-        if (value === undefined) return yield* new UsageError({ message: `${arg} needs a value`, hint: usage })
-        if (arg === '--click') clicks.push(value)
-        else flags.set(arg, value)
-      } else if (switched.has(arg) || arg === '-h') switches.add(arg === '-h' ? '--help' : arg)
-      else if (command === undefined && !arg.startsWith('-')) command = arg
-      else return yield* new UsageError({ message: `unknown argument ${arg}`, hint: usage })
-    }
-    const feature = flags.get('--feature')
-    if (feature !== undefined && Option.isNone(splitFeature(feature)))
-      return yield* new UsageError({
-        message: `--feature ${feature} is not <plugin>/<id>`,
-        hint: 'Pass --feature <plugin>/<id>, like --feature backlog/board: the part before the slash is its features.json `plugin`, the part after is the feature `id`.',
-      })
-    return { command, flags, clicks, switches, rest } satisfies Parsed
-  })
+import { Remote, type RemoteTarget } from './remote.ts'
+import { parse, type Parsed, splitFeature, UsageError, usage } from './usage.ts'
 
 const dirOf = (parsed: Parsed) =>
   Effect.gen(function* () {
@@ -221,7 +134,17 @@ const smoke = (parsed: Parsed) => {
     yield* require(listed.exitCode === 0 && listed.output.includes(title), '`mao threads list` does not list the new thread', listed)
     yield* step('✓ cli: `mao threads list` lists both threads')
 
-    const files = yield* shoot({ state, name: 'threads', at: '/', expect: title, click: [], viewports: ['desktop', 'phone'], phoneTap: 'Threads' })
+    const files = yield* shoot({
+      url: state.url,
+      evidence: state.evidence,
+      log: state.log,
+      name: 'threads',
+      at: '/',
+      expect: title,
+      click: [],
+      viewports: ['desktop', 'phone'],
+      phoneTap: 'Threads',
+    })
     yield* step(
       `✓ web: the CLI-created thread "${title}" shows in the app at 1280×800 and 390×844 (phone: Threads button) → ${files.map(file => path.basename(file)).join(', ')}`,
     )
@@ -400,13 +323,184 @@ export const copyProofs = Effect.fn('scratch feature update')(function* (options
   return options.writes.map(write => write.to)
 })
 
+/** The web address a remote target opens: its own page, or the local app served against its transport. */
+const remotePage = (options: { readonly target: RemoteTarget; readonly token: Redacted.Redacted<string> }): PageConnection | undefined =>
+  options.target.pageConnected ? undefined : { wsUrl: options.target.wsUrl, token: Redacted.value(options.token), serverUrl: options.target.url }
+
+const remoteOf = (parsed: Parsed) =>
+  Effect.gen(function* () {
+    const url = parsed.flags.get('--url')
+    if (url === undefined) return yield* new UsageError({ message: 'which remote installation? pass --url', hint: usage })
+    return yield* Remote.resolve({ url, tokenFlag: parsed.flags.get('--token'), env: yield* (yield* Host).env })
+  })
+
+/** `--evidence`, else a fresh directory under verification/results/scratch: a remote capture keeps its files here. */
+const evidenceOf = (parsed: Parsed) =>
+  Effect.gen(function* () {
+    const layout = yield* Scratch.layout
+    const directory = parsed.flags.get('--evidence') ?? (yield* Remote.evidenceDirectory(layout.results))
+    return yield* Remote.prepareEvidence(directory)
+  })
+
+/** One `shot` against any source (the local instance or a remote installation): name or feature, shots, optional update. */
+const capture = (parsed: Parsed, source: ShootSource) =>
+  Effect.gen(function* () {
+    const layout = yield* Scratch.layout
+    const json = parsed.switches.has('--json')
+    const wanted = parsed.flags.get('--feature')
+    if (wanted !== undefined) {
+      const split = splitFeature(wanted)
+      if (Option.isNone(split)) return yield* new UsageError({ message: `--feature ${wanted} is not <plugin>/<id>`, hint: usage })
+      const [plugin, feature] = split.value
+      const target = yield* resolveFeature({ repoRoot: layout.root, plugin, feature })
+      const viewportsShot = yield* viewportsOf(parsed)
+      const files = yield* shoot({
+        ...source,
+        name: target.name,
+        at: target.at,
+        expect: target.expect,
+        click: parsed.clicks,
+        viewports: viewportsShot,
+        phoneTap: target.phoneTap,
+      })
+      const captures = viewportsShot.flatMap((viewport, index): ReadonlyArray<Capture> => {
+        const file = files[index]
+        return file === undefined ? [] : [{ viewport, file }]
+      })
+      yield* Console.log(json ? JSON.stringify(files) : files.join('\n'))
+      if (!parsed.switches.has('--update')) return
+      const written = yield* copyProofs({ repoRoot: layout.root, writes: yield* proofWrites({ target, captures }) })
+      return yield* Console.log(json ? JSON.stringify({ updated: written }) : `→ updated ${written.join(', ')}`)
+    }
+    const name = parsed.flags.get('--name')
+    if (name === undefined) return yield* new UsageError({ message: 'shot needs --name or --feature <plugin>/<id>', hint: usage })
+    const files = yield* shoot({
+      ...source,
+      name,
+      at: parsed.flags.get('--at') ?? '/',
+      expect: parsed.flags.get('--expect'),
+      click: parsed.clicks,
+      viewports: yield* viewportsOf(parsed),
+      phoneTap: parsed.flags.get('--phone-tap'),
+    })
+    return yield* Console.log(json ? JSON.stringify(files) : files.join('\n'))
+  })
+
+/** `shot --url`: the remote page as is, or the repo's web app served locally against a transport-only `mao serve`. */
+const remoteShot = (parsed: Parsed) =>
+  Effect.gen(function* () {
+    const layout = yield* Scratch.layout
+    const target = yield* remoteOf(parsed)
+    const evidence = yield* evidenceOf(parsed)
+    if (target.webUrl !== undefined) {
+      const token = target.token
+      return yield* capture(parsed, {
+        url: target.webUrl,
+        evidence,
+        log: undefined,
+        connection: target.pageConnected ? undefined : Option.isSome(token) ? remotePage({ target, token: token.value }) : undefined,
+      })
+    }
+    const token = target.token
+    if (Option.isNone(token))
+      return yield* new UsageError({
+        message: `the remote installation at ${target.url} needs a token`,
+        hint: 'Pass --token secret:ALIAS and export MAOCODE_SECRET_ALIAS=<a token from that server’s server.tokens>.',
+      })
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const url = yield* Remote.serveWebApp({ target, token: token.value, webRoot: layout.webDirectory })
+        return yield* capture(parsed, { url, evidence, log: undefined })
+      }),
+    )
+  })
+
+/** `smoke --url`: the remote installation answers with the token, a real thread reaches the app, nothing local starts. */
+const remoteSmoke = (parsed: Parsed) => {
+  const transcript: Array<string> = []
+  let evidence: string | undefined
+  const step = (line: string) => Effect.sync(() => transcript.push(line)).pipe(Effect.andThen(Console.log(line)))
+  const require = (condition: boolean, message: string) =>
+    condition ? Effect.void : Effect.fail(new ScratchFailure({ message, hint: 'Read the transcript above; the remote server’s log is not on this machine.' }))
+  const body = Effect.gen(function* () {
+    const path = yield* Path.Path
+    const layout = yield* Scratch.layout
+    const target = yield* remoteOf(parsed)
+    const evidenceDirectory = yield* evidenceOf(parsed)
+    evidence = evidenceDirectory
+    const token = target.token
+    if (Option.isNone(token))
+      return yield* new UsageError({
+        message: 'smoke --url needs a token to create and read its thread',
+        hint: 'Pass --token secret:ALIAS and export MAOCODE_SECRET_ALIAS=<a token from that server’s server.tokens>; the value is never printed.',
+      })
+    const secret = Redacted.value(token.value)
+    const info = yield* Remote.invoke({ url: target.url, token: secret, operation: 'runtime.info', input: {} })
+    const profile = Schema.is(Schema.Struct({ profile: Schema.String }))(info) ? info.profile : 'unknown'
+    yield* step(`✓ remote: ${target.url} answers runtime.info as ${profile} (token accepted)`)
+
+    const title = 'verify-maocode remote smoke'
+    const created = yield* Remote.invoke({ url: target.url, token: secret, operation: 'threads.create', input: { title } })
+    const thread = yield* Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String, title: Schema.String }))(created).pipe(
+      Effect.mapError(
+        () =>
+          new ScratchFailure({
+            message: 'threads.create answered a value this verifier cannot read',
+            hint: 'The server and this verifier must run the same version; restart `mao serve` there and retry.',
+          }),
+      ),
+    )
+    yield* step(`✓ remote: threads.create made "${thread.title}"`)
+
+    const shootHere = (url: string, connection: PageConnection | undefined) =>
+      shoot({
+        url,
+        evidence: evidenceDirectory,
+        log: undefined,
+        connection,
+        name: 'remote',
+        at: '/',
+        expect: title,
+        click: [],
+        viewports: ['desktop', 'phone'],
+        phoneTap: 'Threads',
+      })
+    const files =
+      target.webUrl !== undefined
+        ? yield* shootHere(target.webUrl, remotePage({ target, token: token.value }))
+        : yield* Effect.scoped(
+            Effect.gen(function* () {
+              const url = yield* Remote.serveWebApp({ target, token: token.value, webRoot: layout.webDirectory })
+              return yield* shootHere(url, undefined)
+            }),
+          )
+    yield* step(`✓ web: the remote thread shows at 1280×800 and 390×844 (phone: Threads button) → ${files.map(file => path.basename(file)).join(', ')}`)
+
+    const read = yield* Remote.invoke({ url: target.url, token: secret, operation: 'threads.get', input: { thread: thread.id } })
+    yield* require(Schema.is(Schema.Struct({ title: Schema.String }))(read) &&
+      read.title === title, 'threads.get on the remote did not return the created thread')
+    yield* step('✓ remote: threads.get reads the created thread back')
+    yield* Remote.invoke({ url: target.url, token: secret, operation: 'threads.archive', input: { thread: thread.id } })
+    yield* step('✓ remote: threads.archive put it away; nothing was started or torn down on that machine')
+  })
+  // The transcript is written whether the steps passed or not, like the local smoke.
+  const report = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    if (evidence === undefined) return
+    yield* fs.writeFileString(path.join(evidence, 'smoke.txt'), `${transcript.join('\n')}\n`).pipe(Effect.ignore)
+    yield* Console.log(`\nevidence: ${evidence} (smoke.txt, remote-desktop.png, remote-phone.png)`)
+  })
+  return body.pipe(Effect.ensuring(report))
+}
+
 const program = Effect.gen(function* () {
   const parsed = yield* parse(yield* (yield* Stdio.Stdio).args)
   const json = parsed.switches.has('--json')
   if (parsed.switches.has('--help') || parsed.command === undefined) return yield* Console.log(usage)
   switch (parsed.command) {
     case 'smoke':
-      return yield* smoke(parsed)
+      return parsed.flags.get('--url') === undefined ? yield* smoke(parsed) : yield* remoteSmoke(parsed)
     case 'up':
       return yield* printState(
         yield* Effect.scoped(
@@ -424,45 +518,9 @@ const program = Effect.gen(function* () {
       return
     }
     case 'shot': {
+      if (parsed.flags.get('--url') !== undefined) return yield* remoteShot(parsed)
       const state = yield* Scratch.readState(yield* dirOf(parsed))
-      const wanted = parsed.flags.get('--feature')
-      if (wanted !== undefined) {
-        const split = splitFeature(wanted)
-        if (Option.isNone(split)) return yield* new UsageError({ message: `--feature ${wanted} is not <plugin>/<id>`, hint: usage })
-        const [plugin, feature] = split.value
-        const layout = yield* Scratch.layout
-        const target = yield* resolveFeature({ repoRoot: layout.root, plugin, feature })
-        const viewportsShot = yield* viewportsOf(parsed)
-        const files = yield* shoot({
-          state,
-          name: target.name,
-          at: target.at,
-          expect: target.expect,
-          click: parsed.clicks,
-          viewports: viewportsShot,
-          phoneTap: target.phoneTap,
-        })
-        const captures = viewportsShot.flatMap((viewport, index): ReadonlyArray<Capture> => {
-          const file = files[index]
-          return file === undefined ? [] : [{ viewport, file }]
-        })
-        yield* Console.log(json ? JSON.stringify(files) : files.join('\n'))
-        if (!parsed.switches.has('--update')) return
-        const written = yield* copyProofs({ repoRoot: layout.root, writes: yield* proofWrites({ target, captures }) })
-        return yield* Console.log(json ? JSON.stringify({ updated: written }) : `→ updated ${written.join(', ')}`)
-      }
-      const name = parsed.flags.get('--name')
-      if (name === undefined) return yield* new UsageError({ message: 'shot needs --name or --feature <plugin>/<id>', hint: usage })
-      const files = yield* shoot({
-        state,
-        name,
-        at: parsed.flags.get('--at') ?? '/',
-        expect: parsed.flags.get('--expect'),
-        click: parsed.clicks,
-        viewports: yield* viewportsOf(parsed),
-        phoneTap: parsed.flags.get('--phone-tap'),
-      })
-      return yield* Console.log(json ? JSON.stringify(files) : files.join('\n'))
+      return yield* capture(parsed, { url: state.url, evidence: state.evidence, log: state.log })
     }
     case 'down': {
       const dir = yield* dirOf(parsed)

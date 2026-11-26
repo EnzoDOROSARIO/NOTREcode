@@ -2,7 +2,8 @@ import { NodeServices } from '@effect/platform-node'
 import { describe, expect, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import type { Feature } from '../src/features/schema.ts'
-import { copyProofs, parse, proofWrites, resolveFeature } from '../src/scratch/main.ts'
+import { copyProofs, proofWrites, resolveFeature } from '../src/scratch/main.ts'
+import { parse } from '../src/scratch/usage.ts'
 
 /**
  * `shot --feature <plugin>/<id>`: the feature's `reach` decides where the scratch browser goes and which text it waits
