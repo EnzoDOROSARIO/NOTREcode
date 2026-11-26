@@ -1,0 +1,391 @@
+import { Effect, FileSystem, Path } from 'effect'
+import { FeatureMap } from '../scratch/feature-map.ts'
+import { type Caps, decodeCaps, decodeFile, type Feature, type FeaturesFile } from './schema.ts'
+
+/**
+ * The findings of `node --run features:check`. `broken` is always a failure: a reference that resolves to nothing.
+ * `missing`, `debt` and `uncovered` are advisory (the UI still churns): they say where proof is owed, and only a plugin
+ * named in `verification/features/caps.json` fails when its count of `missing` goes above its cap.
+ */
+
+type FindingKind = 'broken' | 'missing' | 'debt' | 'uncovered'
+
+interface Finding {
+  readonly plugin: string
+  readonly feature: string
+  readonly kind: FindingKind
+  readonly message: string
+  readonly fix: string
+}
+
+/** One plugin's counts: the numbers the summary line and the cap use. */
+interface PluginReport {
+  readonly plugin: string
+  readonly file: string
+  readonly features: number
+  readonly missing: number
+  readonly broken: number
+  readonly debt: number
+  readonly uncovered: number
+  readonly cap: number | undefined
+}
+
+interface OverCap {
+  readonly plugin: string
+  readonly missing: number
+  readonly cap: number
+}
+
+/** A feature's citation of a VISION.md line: the id a finding names, and whether that feature still owes proof. */
+interface Citation {
+  readonly line: string
+  readonly plugin: string
+  readonly feature: string
+  readonly missing: boolean
+}
+
+interface Report {
+  /** How many `features.json` files the catalog pages led to. */
+  readonly catalogs: number
+  readonly findings: ReadonlyArray<Finding>
+  readonly plugins: ReadonlyArray<PluginReport>
+  readonly overCaps: ReadonlyArray<OverCap>
+  readonly citations: ReadonlyArray<Citation>
+}
+
+/** What `--write` seeds a missing caps file with, and what it lowers an existing one to: never a raise. */
+type CapsInput = Readonly<Record<string, number>>
+
+interface Catalog {
+  readonly plugin: string
+  readonly file: string
+  readonly features: ReadonlyArray<Feature>
+}
+
+const featureMapPath = ['.agents', 'skills', 'verify-maocode', 'references', 'feature-map.md']
+const capsPath = ['verification', 'features', 'caps.json']
+const visionPath = ['VISION.md']
+
+/** `docs/catalog/<id>.md` front matter: `readme:` is the package whose folder holds a `features.json`. */
+const readmeOf = (text: string): string | undefined => {
+  const front = /^---\n([\s\S]*?)\n---\n/u.exec(text)
+  if (front === null) return undefined
+  for (const line of (front[1] ?? '').split('\n')) {
+    const separator = line.indexOf(':')
+    if (separator === -1 || line.slice(0, separator).trim() !== 'readme') continue
+    const value = line.slice(separator + 1).trim()
+    return value === '' ? undefined : value
+  }
+  return undefined
+}
+
+/** Every `features.json` a catalog page points at, once: several pages can share one package folder. */
+const catalogs = Effect.fn('features catalogs')(function* (repoRoot: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = path.join(repoRoot, 'docs', 'catalog')
+  if (!(yield* fs.exists(directory))) return []
+  const names = (yield* fs.readDirectory(directory)).filter(name => name.endsWith('.md') && name !== 'README.md').sort()
+  const found = new Set<string>()
+  for (const name of names) {
+    const readme = readmeOf(yield* fs.readFileString(path.join(directory, name)))
+    if (readme === undefined) continue
+    const file = path.join(repoRoot, path.dirname(readme), 'features.json')
+    if (yield* fs.exists(file)) found.add(file)
+  }
+  return [...found].sort()
+})
+
+/** VISION.md's numbered lines: `section.number` → its status glyph and text, so a feature can cite one. */
+const visionLines = (text: string) => {
+  const lines = new Map<string, { readonly status: string; readonly text: string }>()
+  let section = ''
+  for (const line of text.split('\n')) {
+    const heading = /^## (\d+)\./u.exec(line)
+    if (heading !== null) {
+      section = heading[1] ?? ''
+      continue
+    }
+    const numbered = /^(\d+)\. (?:([✓◐○✗])\s)?(.*)$/u.exec(line)
+    if (section === '' || numbered === null) continue
+    lines.set(`${section}.${numbered[1] ?? ''}`, { status: numbered[2] ?? '', text: numbered[3] ?? '' })
+  }
+  return lines
+}
+
+/** A web surface needs the screenshot pair and a code proof; a cli surface needs a recording. Debt turns missing into debt. */
+const missingProofs = (feature: Feature) => {
+  const code = feature.proof.some(proof => proof.kind === 'scene' || proof.kind === 'unit' || proof.kind === 'system')
+  // A half pair proves nothing: the desktop and the phone halves are one proof.
+  const pair = feature.proof.some(proof => proof.kind === 'screenshot' && proof.phone !== undefined)
+  const recording = feature.proof.some(proof => proof.kind === 'cli')
+  const reasons: Array<string> = []
+  if (!code) reasons.push('no scene, unit or system proof')
+  if (feature.surfaces.includes('web') && !pair) reasons.push('a web surface needs a desktop and phone screenshot pair')
+  if (feature.surfaces.includes('cli') && !recording) reasons.push('a cli surface needs a recording (apps/cli/artifacts/<name>.txt)')
+  return reasons
+}
+
+/** The caps ratchet (`verification/features/caps.json`); a file that does not decode counts as no caps at all. */
+const readCaps = Effect.fn('features caps')(function* (repoRoot: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const file = path.join(repoRoot, ...capsPath)
+  if (!(yield* fs.exists(file))) return {} satisfies Caps
+  const decoded = yield* Effect.result(decodeCaps(yield* fs.readFileString(file)))
+  if (decoded._tag === 'Success') return decoded.success
+  return {} satisfies Caps
+})
+
+/** The caps file after a `--write`: an absent file seeds every plugin at its current count, an existing one only lowers. */
+const lowered = (options: { readonly caps: Caps; readonly plugins: ReadonlyArray<PluginReport>; readonly exists: boolean }): CapsInput => {
+  if (!options.exists) return Object.fromEntries(options.plugins.map(plugin => [plugin.plugin, plugin.missing]))
+  return Object.fromEntries(
+    Object.entries(options.caps).map(([plugin, cap]): readonly [string, number] => {
+      const report = options.plugins.find(each => each.plugin === plugin)
+      return [plugin, report === undefined ? cap : Math.min(cap, report.missing)]
+    }),
+  )
+}
+
+/**
+ * `features:check --write`'s only write: the caps file, seeded or lowered. It never raises a cap, so a plugin's missing
+ * count can only go down.
+ */
+const writeCaps = Effect.fn('features caps write')(function* (options: { readonly repoRoot: string; readonly caps: CapsInput }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const file = path.join(options.repoRoot, ...capsPath)
+  const sorted = Object.fromEntries(Object.entries(options.caps).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)))
+  yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+  yield* fs.writeFileString(file, `${JSON.stringify(sorted, null, 2)}\n`)
+})
+
+/**
+ * Decode every `features.json`, then check it: a proof's file and test name, a recording, both screenshots, an
+ * operation the feature map lists, a VISION.md line, a duplicate id. Counts `missing` per plugin for the cap.
+ */
+const run = Effect.fn('features check')(function* (options: { readonly repoRoot: string; readonly plugin?: string | undefined }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const findings = new Array<Finding>()
+  const decoded = new Array<Catalog>()
+  const paths = yield* catalogs(options.repoRoot)
+  const broken = (plugin: string, feature: string, message: string, fix: string) => findings.push({ plugin, feature, kind: 'broken', message, fix })
+
+  const mapText = yield* Effect.result(fs.readFileString(path.join(options.repoRoot, ...featureMapPath)))
+  if (mapText._tag === 'Failure')
+    broken('*', '', `no feature map at ${featureMapPath.join('/')}, so no operation can be checked`, 'Restore it from the verify-maocode skill.')
+  const map = FeatureMap.parse(mapText._tag === 'Success' ? mapText.success : '')
+  // A map the check cannot read would let every operation through, so its own format findings are broken here too.
+  if (mapText._tag === 'Success') for (const finding of map.findings) broken('*', '', `the feature map ${finding.kind}: ${finding.message}`, finding.fix)
+  const knownOperations = new Set(map.rows.flatMap(row => row.operations))
+
+  const visionText = yield* Effect.result(fs.readFileString(path.join(options.repoRoot, ...visionPath)))
+  if (visionText._tag === 'Failure') broken('*', '', 'VISION.md is missing', 'Restore VISION.md at the repository root.')
+  const vision = visionLines(visionText._tag === 'Success' ? visionText.success : '')
+
+  const contents = new Map<string, string | undefined>()
+
+  const seenIds = new Map<string, string>()
+
+  for (const file of paths) {
+    const relative = path.relative(options.repoRoot, file).split(path.sep).join('/')
+    const result = yield* Effect.result(decodeFile(yield* fs.readFileString(file)))
+    if (result._tag === 'Failure') {
+      broken(
+        path.basename(path.dirname(file)),
+        '',
+        `${relative} does not match the features schema: ${result.failure.message}`,
+        'Fix the file: `plugin` and `features` of `id title summary surfaces operations proof`.',
+      )
+      continue
+    }
+    const featuresFile: FeaturesFile = result.success
+    if (options.plugin !== undefined && featuresFile.plugin !== options.plugin) continue
+    decoded.push({ plugin: featuresFile.plugin, file: relative, features: featuresFile.features })
+
+    const ids = new Map<string, number>()
+    for (const feature of featuresFile.features) {
+      ids.set(feature.id, (ids.get(feature.id) ?? 0) + 1)
+      const globalId = `${featuresFile.plugin}/${feature.id}`
+      const earlier = seenIds.get(globalId)
+      if (earlier !== undefined && earlier !== relative)
+        broken(
+          featuresFile.plugin,
+          feature.id,
+          `${globalId} appears in both ${earlier} and ${relative}`,
+          'Keep one feature with that id, or rename one of them.',
+        )
+      seenIds.set(globalId, relative)
+      const at = (message: string, fix: string) => broken(featuresFile.plugin, feature.id, message, fix)
+
+      for (const proof of feature.proof) {
+        if (proof.kind === 'cli') {
+          if (!(yield* fs.exists(path.join(options.repoRoot, proof.recording))))
+            at(`${proof.recording} does not exist`, 'Record the session into apps/cli/artifacts/, or point the proof at an existing recording.')
+          continue
+        }
+        if (proof.kind === 'screenshot') {
+          const shots = [proof.desktop, ...(proof.phone === undefined ? [] : [proof.phone])]
+          for (const shot of shots)
+            if (!(yield* fs.exists(path.join(options.repoRoot, shot))))
+              at(`${shot} does not exist`, 'Capture the pair (`shot --feature`, or a system test with MAOCODE_SCREENSHOTS=1) and commit it.')
+          continue
+        }
+        if (proof.kind === 'debt' || proof.kind === 'periodic') continue
+        if (!contents.has(proof.file)) {
+          const text = yield* Effect.result(fs.readFileString(path.join(options.repoRoot, proof.file)))
+          contents.set(proof.file, text._tag === 'Success' ? text.success : undefined)
+        }
+        const source = contents.get(proof.file)
+        if (source === undefined) at(`${proof.file} does not exist`, 'Point the proof at the test file that exists, or move the file back.')
+        else if (!source.includes(proof.test))
+          at(`${proof.test} is not in ${proof.file}`, `Copy the test name verbatim from ${proof.file} (quotes and arrows included), or add the test.`)
+      }
+
+      for (const operation of feature.operations)
+        if (!knownOperations.has(operation))
+          at(
+            `operation ${operation} is in no feature-map row`,
+            `Add "${operation}" to a row of ${featureMapPath.join('/')}, or fix the id (\`mao ops --json\` lists them).`,
+          )
+
+      for (const line of feature.vision ?? [])
+        if (!vision.has(line))
+          at(`VISION.md line ${line} does not exist`, 'Cite an existing numbered VISION.md line (section.number), or add the line to VISION.md.')
+
+      const reasons = missingProofs(feature)
+      if (reasons.length === 0) continue
+      const debt = feature.proof.find(proof => proof.kind === 'debt')
+      if (debt !== undefined) {
+        findings.push({
+          plugin: featuresFile.plugin,
+          feature: feature.id,
+          kind: 'debt',
+          message: `${reasons.join('; ')} (debt ${debt.id})`,
+          fix: 'Close the plans/17-verification-debt.md row when the proof lands, then replace the debt proof with the real one.',
+        })
+        continue
+      }
+      findings.push({
+        plugin: featuresFile.plugin,
+        feature: feature.id,
+        kind: 'missing',
+        message: reasons.join('; '),
+        fix: 'Add a scene, unit or system test (a web surface also needs the desktop + phone pair), or a `debt` proof naming its plans/17 row.',
+      })
+    }
+
+    for (const [id, count] of ids)
+      if (count > 1)
+        broken(featuresFile.plugin, id, `${id} appears ${count} times in ${relative}`, 'Feature ids are unique per file: merge the two features or rename one.')
+  }
+
+  for (const catalog of decoded) {
+    const row = map.rows.find(each => each.feature === catalog.plugin)
+    if (row === undefined) continue
+    const named = new Set(catalog.features.flatMap(feature => feature.operations))
+    const uncovered = row.operations.filter(operation => !named.has(operation))
+    if (uncovered.length > 0)
+      findings.push({
+        plugin: catalog.plugin,
+        feature: '',
+        kind: 'uncovered',
+        message: `${uncovered.length} operation(s) of the ${catalog.plugin} feature-map row belong to no feature: ${uncovered.join(' ')}`,
+        fix: "Name them in a feature's `operations`, or leave them to the row that owns them.",
+      })
+  }
+
+  const owed = new Set(findings.filter(finding => finding.kind === 'missing' || finding.kind === 'debt').map(finding => `${finding.plugin}/${finding.feature}`))
+  const citations = decoded.flatMap(catalog =>
+    catalog.features.flatMap(feature =>
+      (feature.vision ?? []).map((line): Citation => ({
+        line,
+        plugin: catalog.plugin,
+        feature: feature.id,
+        missing: owed.has(`${catalog.plugin}/${feature.id}`),
+      })),
+    ),
+  )
+  const caps = yield* readCaps(options.repoRoot)
+  const plugins = decoded.map((catalog): PluginReport => {
+    const own = findings.filter(finding => finding.plugin === catalog.plugin)
+    const count = (kind: FindingKind) => own.filter(finding => finding.kind === kind).length
+    return {
+      plugin: catalog.plugin,
+      file: catalog.file,
+      features: catalog.features.length,
+      missing: count('missing'),
+      broken: count('broken'),
+      debt: count('debt'),
+      uncovered: count('uncovered'),
+      cap: caps[catalog.plugin],
+    }
+  })
+  const overCaps = plugins.flatMap(plugin =>
+    plugin.cap !== undefined && plugin.missing > plugin.cap ? [{ plugin: plugin.plugin, missing: plugin.missing, cap: plugin.cap }] : [],
+  )
+  return { catalogs: paths.length, findings, plugins, overCaps, citations } satisfies Report
+})
+
+/** Exit 1 only for a broken reference or a plugin over its cap: missing proof is advisory until the plugin is capped. */
+const exitWorthy = (report: Report) => report.overCaps.length > 0 || report.findings.some(finding => finding.kind === 'broken')
+
+const plural = (count: number, noun: string) => `${count} ${count === 1 ? noun : `${noun}s`}`
+
+const renderLine = (plugin: PluginReport) =>
+  `${plugin.plugin}: ${plural(plugin.features, 'feature')}, ${plugin.missing} missing, ${plugin.broken} broken${plugin.cap === undefined ? '' : `, cap ${plugin.cap}`}`
+
+const glyph = (kind: FindingKind) => (kind === 'broken' ? '✗' : kind === 'missing' ? '⚠' : kind === 'debt' ? '⋯' : '⚠')
+
+/** One finding: what is wrong and the edit that resolves it. */
+const renderFinding = (finding: Finding) => {
+  const id = finding.feature === '' ? finding.plugin : `${finding.plugin}/${finding.feature}`
+  return `${glyph(finding.kind)} ${finding.kind} ${id}: ${finding.message}\n  → ${finding.fix}`
+}
+
+/** The whole check as a human report: one line per plugin, each finding with its fix, then the cap overruns. */
+const render = (report: Report) => {
+  if (report.catalogs === 0) return '0 catalogs: no docs/catalog/<id>.md points at a features.json yet (add one next to a plugin to start its list).'
+  const lines = [...report.plugins.map(renderLine), ...report.findings.map(renderFinding)]
+  for (const overrun of report.overCaps)
+    lines.push(`✗ cap ${overrun.plugin}: ${overrun.missing} missing > ${overrun.cap}\n  → Prove them, or record the debt with a \`debt\` proof.`)
+  return lines.join('\n')
+}
+
+/** `report --vision`: every VISION.md line a feature cites, with the feature's status; a ✓ line owing proof is flagged. */
+const renderVision = (options: { readonly report: Report; readonly vision: ReadonlyMap<string, { readonly status: string; readonly text: string }> }) => {
+  if (options.report.citations.length === 0) return 'no feature cites a VISION.md line yet.'
+  const lines = [...options.report.citations]
+    .sort((left, right) => {
+      const [leftSection = '0', leftLine = '0'] = left.line.split('.')
+      const [rightSection = '0', rightLine = '0'] = right.line.split('.')
+      return Number(leftSection) - Number(rightSection) || Number(leftLine) - Number(rightLine)
+    })
+    .map(citation => {
+      const line = options.vision.get(citation.line)
+      const status = line?.status === '✓' && citation.missing ? '✗ ✓ line owes proof' : line === undefined ? '✗ no such line' : `✓ ${line.status}`
+      return `${citation.line} ${status} — ${citation.plugin}/${citation.feature}`
+    })
+  const disagreements = options.report.citations.filter(citation => {
+    const line = options.vision.get(citation.line)
+    return line === undefined || (line.status === '✓' && citation.missing)
+  }).length
+  return [...lines, '', `${options.report.citations.length} cited line(s), ${disagreements} disagree(s) with VISION.md.`].join('\n')
+}
+
+export class Features {
+  static readonly run = run
+  static readonly catalogs = catalogs
+  static readonly readCaps = readCaps
+  static readonly lowered = lowered
+  static readonly writeCaps = writeCaps
+  static readonly exitWorthy = exitWorthy
+  static readonly render = render
+  static readonly renderFinding = renderFinding
+  static readonly renderVision = renderVision
+  static readonly readmeOf = readmeOf
+  static readonly visionLines = visionLines
+  static readonly missingProofs = missingProofs
+}

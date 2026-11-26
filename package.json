@@ -24,6 +24,7 @@
     "lint:repo-rules": "node tooling/antislop/maocode/check-fixtures.ts",
     "verify:periodic": "node verification/src/main.ts",
     "verify:scratch": "node verification/src/scratch/main.ts",
+    "features:check": "node verification/src/features/main.ts check",
     "docs:build": "node docs/src/main.ts build",
     "docs:check": "node docs/src/main.ts check",
     "docs:serve": "node docs/src/serve.ts",
