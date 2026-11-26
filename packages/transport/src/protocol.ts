@@ -18,6 +18,22 @@ export const Participant: Schema.Codec<ParticipantType> = Schema.Struct({
   onBehalfOf: Schema.optionalKey(Schema.suspend((): Schema.Codec<ParticipantType> => Participant)),
 })
 
+const clientKinds = ['cli', 'web', 'tui', 'mcp', 'worker', 'sdk', 'other'] as const
+
+/**
+ * What a client says it is, in `Hello` and in the `x-maocode-client` header. Self-reported and untrusted: it labels a
+ * session for its owner, it never grants anything. Every field is bounded because it crosses the wire.
+ */
+export const ClientInfo = Schema.Struct({
+  kind: Schema.Literals(clientKinds),
+  name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(80))),
+  version: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+  host: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(255))),
+  user: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(80))),
+  platform: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+})
+export type ClientInfo = typeof ClientInfo.Type
+
 const PluginList = Schema.Array(Schema.Struct({ id: Schema.String, version: Schema.String }))
 const Ids = Schema.Array(Schema.String)
 
@@ -68,8 +84,11 @@ export const ConnectionLimits = Schema.Struct({
 export type ConnectionLimits = typeof ConnectionLimits.Type
 
 export const ClientFrame = Schema.Union([
-  /** `protocol` is the range of versions this client speaks; absent means version 1 only. */
-  Schema.TaggedStruct('Hello', { token: Schema.String, protocol: Schema.optional(ProtocolRange) }),
+  /**
+   * `protocol` is the range of versions this client speaks; absent means version 1 only. `client` is what the client
+   * says it is; a server from before it existed ignores the key, and a client that omits it reads as unknown.
+   */
+  Schema.TaggedStruct('Hello', { token: Schema.String, protocol: Schema.optional(ProtocolRange), client: Schema.optional(ClientInfo) }),
   Schema.TaggedStruct('Invoke', request),
   /**
    * `cursor` resumes a subscription. `credit` (version 2) is how many elements the server may send before it waits for

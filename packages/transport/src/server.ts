@@ -13,11 +13,13 @@ import { Cause, Deferred, Duration, Effect, FiberMap, Latch, Option, Queue, Sche
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { Authenticate, type Authenticated } from './authenticate.ts'
+import { type ConnectionHandle, type ConnectionRegistry, httpClientKey, type SessionTransport, type TrackedCall } from './connections.ts'
 import { Unauthenticated } from './errors.ts'
 import { ensureExposed, type Exposure } from './exposure.ts'
 import { contractFingerprint } from './contracts.ts'
 import {
   type ClientFrame,
+  ClientInfo,
   type ConnectionLimits,
   type ContractFingerprints,
   Cursor,
@@ -49,6 +51,11 @@ export interface TransportOptions {
   readonly maxFrameBytes?: number | undefined
   /** Invocations and streams one connection may run at once; one more is refused until one ends. Default 256. */
   readonly maxInFlight?: number | undefined
+  /**
+   * Opt-in client tracking (`makeConnectionRegistry`): who is connected, from where, and what each call is. Absent, the
+   * server keeps its per-call path and pays nothing; present, one map entry per session and in-flight call.
+   */
+  readonly connections?: ConnectionRegistry | undefined
 }
 
 const defaultStreamBuffer = 256
@@ -215,10 +222,30 @@ const cursorRejected = (operationId: string) =>
 
 const helloTimedOut = new Unauthenticated({ reason: 'no Hello frame in time; send Hello { token } as the first frame' })
 
-const readHello = (frame: ClientFrame | undefined): Effect.Effect<{ readonly token: string; readonly protocol: ProtocolRange }, Unauthenticated> =>
+const readHello = (
+  frame: ClientFrame | undefined,
+): Effect.Effect<{ readonly token: string; readonly protocol: ProtocolRange; readonly client: ClientInfo | undefined }, Unauthenticated> =>
   frame?._tag === 'Hello'
-    ? Effect.succeed({ token: frame.token, protocol: frame.protocol ?? legacyProtocol })
+    ? Effect.succeed({ token: frame.token, protocol: frame.protocol ?? legacyProtocol, client: frame.client })
     : Effect.fail(new Unauthenticated({ reason: 'the first frame must be Hello { token }; nothing runs before it' }))
+
+const ClientHeader = Schema.decodeUnknownOption(Schema.fromJsonString(ClientInfo))
+
+/** The `x-maocode-client` header is untrusted and optional: an undecodable or oversized one leaves the client unknown. */
+const clientOf = (header: string | undefined): ClientInfo | undefined => {
+  if (header === undefined || frameBytes(header, 1024) > 1024) return undefined
+  const decoded = ClientHeader(header)
+  return Option.isSome(decoded) ? decoded.value : undefined
+}
+
+/**
+ * Registry bookkeeping around one call. Without a registry the call effect runs untouched: an installation that does not
+ * opt in pays nothing per call (rule 6), one that does pays one map set and delete.
+ */
+const tracked = <A, E>(handle: ConnectionHandle | undefined, call: TrackedCall, effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+  handle === undefined
+    ? effect
+    : Effect.sync(() => handle.started(call)).pipe(Effect.andThen(effect), Effect.ensuring(Effect.sync(() => handle.ended(call.requestId))))
 
 const incompatibleHint = (server: ProtocolRange, client: ProtocolRange) =>
   client.max < server.min
@@ -333,6 +360,9 @@ const serveConnection = (options: {
   readonly protocol: ProtocolRange
   readonly streamBuffer: number
   readonly limits: ConnectionLimits
+  readonly connections?: ConnectionRegistry | undefined
+  readonly remoteAddress?: string | undefined
+  readonly transport?: SessionTransport | undefined
 }) =>
   Effect.gen(function* () {
     const pull = yield* Socket.readerString(options.socket)
@@ -354,6 +384,7 @@ const serveConnection = (options: {
               authenticated,
               rest,
               client: hello.protocol,
+              info: hello.client,
               version: negotiate(options.protocol, hello.protocol),
             })),
           ),
@@ -389,6 +420,14 @@ const serveConnection = (options: {
       contracts: yield* contracts,
       limits: flow ? options.limits : undefined,
     })
+    const tracking = options.connections?.open({
+      id: options.connectionId,
+      transport: options.transport ?? 'websocket',
+      participant: authenticated.participant,
+      client: opening.info,
+      remoteAddress: options.remoteAddress,
+    })
+    if (tracking !== undefined) yield* Effect.addFinalizer(() => Effect.sync(() => tracking.close()))
     yield* options.kernel.generations.pipe(
       Stream.filter(generation => generation.id > welcome.id),
       Stream.runForEach(generation => Effect.flatMap(contracts, current => send({ _tag: 'Generation', generation, contracts: current }))),
@@ -437,18 +476,23 @@ const serveConnection = (options: {
       }
     }
     const start = (frame: Extract<ClientFrame, { readonly operation: string }>) => {
-      switch (frame._tag) {
-        case 'Invoke':
-          return FiberMap.run(
-            running,
-            frame.id,
-            invoke(dispatch, requestOf(frame)).pipe(
+      const effect =
+        frame._tag === 'Invoke'
+          ? invoke(dispatch, requestOf(frame)).pipe(
               Effect.matchEffect({ onSuccess: output => send({ _tag: 'Result', id: frame.id, output }), onFailure: fail(frame.id) }),
+            )
+          : streamed(frame).pipe(Effect.matchEffect({ onSuccess: send, onFailure: fail(frame.id) }))
+      return FiberMap.run(
+        running,
+        frame.id,
+        tracking === undefined
+          ? effect
+          : tracked(
+              tracking,
+              { requestId: frame.id, operation: frame.operation, kind: frame._tag === 'Invoke' ? 'invoke' : 'stream', input: frame.input },
+              effect,
             ),
-          )
-        case 'Stream':
-          return FiberMap.run(running, frame.id, streamed(frame).pipe(Effect.matchEffect({ onSuccess: send, onFailure: fail(frame.id) })))
-      }
+      )
     }
     const oversized = (raw: string, bytes: number) => {
       const head = requestHead.exec(raw.slice(0, 1024))
@@ -487,6 +531,10 @@ export const serveSocket = Effect.fn('transport socket serve')(function* (option
   readonly streamBuffer?: number | undefined
   readonly maxFrameBytes?: number | undefined
   readonly maxInFlight?: number | undefined
+  readonly connections?: ConnectionRegistry | undefined
+  /** The relay channel's peer, when the socket came from a relay or a proxy rather than a direct WebSocket upgrade. */
+  readonly remoteAddress?: string | undefined
+  readonly transport?: SessionTransport | undefined
 }) {
   const kernel = yield* Kernel
   const authenticate = yield* Authenticate
@@ -500,6 +548,9 @@ export const serveSocket = Effect.fn('transport socket serve')(function* (option
     protocol: options.protocol ?? supportedProtocol,
     streamBuffer: options.streamBuffer ?? defaultStreamBuffer,
     limits: limitsOf(options),
+    connections: options.connections,
+    remoteAddress: options.remoteAddress,
+    transport: options.transport,
   })
 })
 
@@ -536,6 +587,7 @@ const serveHttp = (options: {
   readonly authenticate: Authenticate['Service']
   readonly exposure: Exposure
   readonly maxBodyBytes: number
+  readonly connections?: ConnectionRegistry | undefined
 }) =>
   Effect.gen(function* () {
     const request = options.request
@@ -549,6 +601,8 @@ const serveHttp = (options: {
       ? Effect.fail(new Unauthenticated({ reason: 'send Authorization: Bearer <token>' }))
       : options.authenticate.authenticate(token)
     const correlationId = request.headers['x-correlation-id'] ?? `http:${crypto.randomUUID()}`
+    const remoteAddress = Option.getOrUndefined(request.remoteAddress)
+    const client = clientOf(request.headers['x-maocode-client'])
     const text = yield* request.text.pipe(Effect.orElseSucceed(() => ''))
     const bytes = frameBytes(text, options.maxBodyBytes)
     if (bytes > options.maxBodyBytes) return yield* frameTooLarge({ operation, bytes, limit: options.maxBodyBytes })
@@ -563,7 +617,15 @@ const serveHttp = (options: {
           }),
       ),
     )
-    const output = yield* invoke({ kernel: options.kernel, exposure: options.exposure, authenticated }, { operation, input, correlationId })
+    const handle = options.connections?.touchHttp({
+      key: httpClientKey({ participant: authenticated.participant.id, remoteAddress, client }),
+      transport: 'http',
+      participant: authenticated.participant,
+      client,
+      remoteAddress,
+    })
+    const run = invoke({ kernel: options.kernel, exposure: options.exposure, authenticated }, { operation, input, correlationId })
+    const output = yield* handle === undefined ? run : tracked(handle, { requestId: correlationId, operation, kind: 'invoke', input }, run)
     return respond(200, output)
   }).pipe(
     Effect.catchTag('Unauthenticated', error => Effect.succeed(respond(401, { _tag: 'Unauthenticated', reason: error.reason }))),
@@ -588,7 +650,14 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
       return respond(200, { status: 'ok' })
     }
     if (request.headers.upgrade?.toLowerCase() !== 'websocket')
-      return yield* serveHttp({ request, kernel, authenticate, exposure: options.expose, maxBodyBytes: limitsOf(options).maxFrameBytes })
+      return yield* serveHttp({
+        request,
+        kernel,
+        authenticate,
+        exposure: options.expose,
+        maxBodyBytes: limitsOf(options).maxFrameBytes,
+        connections: options.connections,
+      })
     const socket = yield* request.upgrade
     yield* serveConnection({
       socket,
@@ -600,6 +669,9 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
       protocol: options.protocol ?? supportedProtocol,
       streamBuffer: options.streamBuffer ?? defaultStreamBuffer,
       limits: limitsOf(options),
+      connections: options.connections,
+      remoteAddress: Option.getOrUndefined(request.remoteAddress),
+      transport: 'websocket',
     })
     return HttpServerResponse.empty()
   })

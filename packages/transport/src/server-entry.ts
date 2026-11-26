@@ -5,5 +5,7 @@
  * everything, `makeNodeHttpServer` and `serve` included, for the code that runs on Node.
  */
 export { Authenticate, layerStaticTokens, type Authenticated } from './authenticate.ts'
+export { makeConnectionRegistry, type ConnectionRegistry, type SessionRecord } from './connections.ts'
 export { Unauthenticated } from './errors.ts'
+export { ClientInfo } from './protocol.ts'
 export { makeTransportApp, serveSocket, type TransportOptions } from './server.ts'

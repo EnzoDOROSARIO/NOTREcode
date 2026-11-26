@@ -2,5 +2,6 @@ export { Authenticate, layerStaticTokens, type Authenticated } from './authentic
 export { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
 export type { Exposure } from './exposure.ts'
 export { makeNodeHttpServer, serve, type RunningServer } from './node-server.ts'
-export { ClientFrame, GenerationInfo, negotiate, Participant, ProtocolRange, ServerFrame, supportedProtocol } from './protocol.ts'
+export { ClientFrame, ClientInfo, GenerationInfo, negotiate, Participant, ProtocolRange, ServerFrame, supportedProtocol } from './protocol.ts'
+export { makeConnectionRegistry, type ConnectionRegistry, type SessionRecord } from './connections.ts'
 export { makeTransportApp, serveSocket, type TransportOptions } from './server.ts'

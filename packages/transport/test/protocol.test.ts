@@ -2,7 +2,17 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel, type Participant } from '@maocode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import { ensureExposed } from '../src/exposure.ts'
-import { Cursor, decodeClientFrame, decodeServerFrame, encodeServerFrame, Participant as ParticipantSchema } from '../src/protocol.ts'
+import {
+  Cursor,
+  ClientInfo,
+  decodeClientFrame,
+  decodeServerFrame,
+  encodeClientFrame,
+  encodeServerFrame,
+  Participant as ParticipantSchema,
+  ProtocolRange,
+  supportedProtocol,
+} from '../src/protocol.ts'
 import { makeFixtures } from './fixtures.ts'
 
 const alice: Participant = { id: 'alice', kind: 'human' }
@@ -26,6 +36,35 @@ describe('protocol', () => {
     Effect.gen(function* () {
       assert.strictEqual((yield* Effect.flip(decodeClientFrame('{"_tag":"Invoke"}')))._tag, 'SchemaError')
       assert.strictEqual((yield* Effect.flip(decodeClientFrame('not json')))._tag, 'SchemaError')
+    }),
+  )
+
+  it.effect('Hello client info is optional both ways: an old server ignores it, an old client omits it', () =>
+    Effect.gen(function* () {
+      const client = { kind: 'cli', name: 'mao', version: '1.2.3', host: 'mac-studio', user: 'ada', platform: 'darwin' } as const
+      const wire = encodeClientFrame({ _tag: 'Hello', token: 'token', protocol: supportedProtocol, client })
+
+      assert.deepStrictEqual(yield* decodeClientFrame(wire), { _tag: 'Hello', token: 'token', protocol: supportedProtocol, client })
+
+      // An old server decodes the same frame with the shape it shipped: Struct ignores the extra key instead of failing.
+      const oldServerFrame = Schema.Struct({
+        _tag: Schema.Literal('Hello'),
+        token: Schema.String,
+        protocol: Schema.optional(ProtocolRange),
+      })
+      assert.deepStrictEqual(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(oldServerFrame))(wire), {
+        _tag: 'Hello',
+        token: 'token',
+        protocol: supportedProtocol,
+      })
+
+      // An old client sends no `client` key at all; the new server reads it as absent.
+      const fromOldClient = yield* decodeClientFrame(encodeClientFrame({ _tag: 'Hello', token: 'token', protocol: supportedProtocol }))
+      assert.isTrue(fromOldClient._tag === 'Hello')
+      assert.isUndefined(fromOldClient._tag === 'Hello' ? fromOldClient.client : 'not a Hello')
+
+      assert.isFalse(Schema.is(ClientInfo)({ kind: 'ghost' }), 'a client kind is one of the known ones')
+      assert.isFalse(Schema.is(ClientInfo)({ kind: 'cli', name: 'x'.repeat(81) }), 'a client name is bounded')
     }),
   )
 

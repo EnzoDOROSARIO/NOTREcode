@@ -18,6 +18,7 @@ import { contractFingerprint } from './contracts.ts'
 import { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
 import {
   type ClientFrame,
+  type ClientInfo,
   type ContractFingerprints,
   decodeServerFrame,
   encodeClientFrame,
@@ -82,6 +83,8 @@ export interface TransportClient {
 
 export interface ConnectOptions {
   readonly token: string
+  /** What this client is, for the server's opt-in connection registry. Self-reported: it labels the session, grants nothing. */
+  readonly client?: ClientInfo | undefined
   /** Delay between reconnect attempts. Default: exponential from 100 ms, capped at 5 s, forever. */
   readonly reconnect?: Schedule.Schedule<unknown>
   readonly openTimeout?: Duration.Input
@@ -357,7 +360,7 @@ export const connect = Effect.fn('client connect')(function* (
         yield* SubscriptionRef.set(status, 'reconnecting')
       }),
     )
-    yield* send({ _tag: 'Hello', token: options.token, protocol: range })
+    yield* send({ _tag: 'Hello', token: options.token, protocol: range, client: options.client })
     const readRaw = pull.pipe(Effect.mapError(error => dropped(error.message)))
     const [firstRaw, ...rest] = yield* readRaw
     const first = yield* decodeServerFrame(firstRaw).pipe(Effect.mapError(invalidValue('handshake')))
