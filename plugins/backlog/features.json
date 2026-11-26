@@ -1,0 +1,185 @@
+{
+  "plugin": "backlog",
+  "features": [
+    {
+      "id": "board",
+      "title": "The board",
+      "summary": "A kanban board shared by people and agents: columns of items, an item sheet to add, comment, start an agent and read the activity, and a keyboard or drag move between columns. Off by default; Settings › Plugins turns it on.",
+      "surfaces": ["web", "cli"],
+      "operations": ["backlog.list", "backlog.get", "backlog.create", "backlog.comment", "backlog.remove"],
+      "settings": ["backlog.enabled", "backlog.columns"],
+      "vision": ["8.1"],
+      "reach": { "at": "/", "expect": "Board" },
+      "proof": [
+        { "kind": "scene", "file": "apps/web/test/backlog.scene.test.ts", "test": "turning the plugin on from the board shows the columns" },
+        { "kind": "scene", "file": "apps/web/test/backlog.scene.test.ts", "test": "adding an item sends one create with the trimmed title" },
+        { "kind": "scene", "file": "apps/web/test/backlog.scene.test.ts", "test": "a blank draft sends nothing" },
+        {
+          "kind": "system",
+          "file": "apps/web/test/backlog.system.test.ts",
+          "test": "the Board shows once Settings turns the plugin on, adds an item, moves it with the keyboard, comments, starts an agent that lands in review, and accepts the review when the card moves to done"
+        },
+        { "kind": "screenshot", "desktop": "apps/web/artifacts/backlog-desktop-01-board.png", "phone": "apps/web/artifacts/backlog-phone-01-board.png" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/backlog-list.txt" }
+      ]
+    },
+    {
+      "id": "agent-pickup",
+      "title": "An agent picks up an item",
+      "summary": "An agent claims one item for the length of a lease, works it in its own thread, JJ workspace and run, and the item moves to doing. A second agent is refused instead of duplicating the work; the holder or a person releases the claim.",
+      "surfaces": ["agent", "server"],
+      "operations": ["backlog.claim", "backlog.release", "backlog.start"],
+      "settings": ["backlog.leaseMinutes", "backlog.promptTemplate"],
+      "vision": ["8.1"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/backlog.test.ts",
+          "test": "two agents never hold the same item; only the holder or a person releases; a claimed item cannot be started by another agent"
+        },
+        { "kind": "unit", "file": "plugins/backlog/test/backlog.test.ts", "test": "of two concurrent claims exactly one wins" },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/backlog.test.ts",
+          "test": "start → review → accept → done, with links, a receipt and the claim released"
+        }
+      ]
+    },
+    {
+      "id": "review-gate",
+      "title": "A review gate before done",
+      "summary": "A finished run lands in review, not done: the board asks before a card can move to done, an agent cannot mark work done without an accepted review, and a rejected review puts the item back in todo, flagged and unclaimed.",
+      "surfaces": ["web", "server", "cli"],
+      "operations": ["backlog.move", "backlog.done", "backlog.reconcile"],
+      "settings": ["backlog.reviewMode", "backlog.doneWhen"],
+      "vision": ["8.1"],
+      "proof": [
+        { "kind": "unit", "file": "plugins/backlog/test/backlog.test.ts", "test": "a rejected review puts the item back in todo, flagged and unclaimed" },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/backlog.test.ts",
+          "test": "with reviewMode off the run completes; reconcile moves the item to review, never to done"
+        },
+        { "kind": "scene", "file": "apps/web/test/backlog.scene.test.ts", "test": "moving a card to done while its review waits asks first" },
+        {
+          "kind": "system",
+          "file": "apps/web/test/backlog.system.test.ts",
+          "test": "the Board shows once Settings turns the plugin on, adds an item, moves it with the keyboard, comments, starts an agent that lands in review, and accepts the review when the card moves to done"
+        },
+        { "kind": "screenshot", "desktop": "apps/web/artifacts/backlog-desktop-04-confirm.png", "phone": "apps/web/artifacts/backlog-phone-04-confirm.png" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/backlog-move.txt" }
+      ]
+    },
+    {
+      "id": "dependencies",
+      "title": "Dependencies, readiness and split",
+      "summary": "An item can wait on another through a depends-on or blocks link, or on its children. backlog.ready says which items an agent can start now and why the rest wait, start refuses a blocked item, and backlog.split breaks a large item into ordered children whose finishing rolls the parent to review.",
+      "surfaces": ["agent", "server"],
+      "operations": ["backlog.update", "backlog.ready", "backlog.split"],
+      "settings": ["backlog.parentWhenChildrenDone"],
+      "vision": ["8.4"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/board.test.ts",
+          "test": "a blocks link held on another item keeps this one from being ready until that item is done"
+        },
+        { "kind": "unit", "file": "plugins/backlog/test/board.test.ts", "test": "a depends-on link blocks the same way, and a dangling target does not block" },
+        { "kind": "unit", "file": "plugins/backlog/test/board.test.ts", "test": "a parent with an open child is not ready until every child is closed" },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/dependencies.test.ts",
+          "test": "ready says why an item is not ready, answers for one item, refuses an unknown id and lists ready items first"
+        },
+        { "kind": "unit", "file": "plugins/backlog/test/dependencies.test.ts", "test": "start refuses a blocked item, naming the blockers and the opt-out" },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/dependencies.test.ts",
+          "test": "update refuses a self link, a missing target and a cycle, and stores a b: ref bare"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/dependencies.test.ts",
+          "test": "split creates ordered children and rolls the parent to review once they are done"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/dependencies.test.ts",
+          "test": "parentWhenChildrenDone done closes the parent; dropped children leave it alone; a done item cannot be split"
+        }
+      ]
+    },
+    {
+      "id": "ready-panel",
+      "title": "The Ready work panel",
+      "summary": "A dockable panel, Ready work, that lists what an agent can start now and why every other item waits; it reads readiness through backlog.ready and nothing else.",
+      "surfaces": ["web", "agent"],
+      "operations": ["backlog.ready"],
+      "vision": ["8.4"],
+      "proof": [{ "kind": "unit", "file": "plugins/backlog/test/dependencies.test.ts", "test": "the ready panel is a layout contribution" }]
+    },
+    {
+      "id": "thread-references",
+      "title": "b:<id> in a message",
+      "summary": "Writing b:<id> in a thread message links that item to the thread and moves a todo item to doing, so the conversation and the board point at each other.",
+      "surfaces": ["agent"],
+      "operations": [],
+      "settings": ["backlog.refs"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/backlog.test.ts",
+          "test": "b:<id> in a thread message links the thread and moves a todo item to doing"
+        }
+      ]
+    },
+    {
+      "id": "tracker-sync",
+      "title": "GitHub and Linear stay in sync",
+      "summary": "backlog.sync mirrors GitHub issues through `gh` and Linear team issues through a server-side secret onto the board both ways, and never marks an item done from a tracker alone.",
+      "surfaces": ["cli", "server"],
+      "operations": ["backlog.sync", "backlog.sources", "backlog.tracker.fetch", "backlog.tracker.push"],
+      "settings": ["backlog.sources"],
+      "vision": ["8.2"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/backlog/test/github-sync.system.test.ts",
+          "test": "imports open issues with comments, pushes a local comment and a done move, and never marks done from GitHub"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/linear-sync.test.ts",
+          "test": "imports team issues with the token resolved server-side, and pushes a done move as the completed state"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/backlog-sync.txt" }
+      ]
+    },
+    {
+      "id": "tracker-auto-start",
+      "title": "A tracker label starts a run",
+      "summary": "An issue carrying the configured label, or a mention by an allowed author, starts an isolated run that lands in review; issues over maxActive wait their turn and are started on a later sync.",
+      "surfaces": ["agent", "server"],
+      "operations": [],
+      "settings": ["backlog.sources"],
+      "vision": ["8.5"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/auto-start.test.ts",
+          "test": "starts one issue carrying the label, defers the rest over maxActive, then starts the next on a later sync"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/auto-start.test.ts",
+          "test": "starts an issue only for a mention by an allowed author, and applies the budget"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/auto-start.test.ts",
+          "test": "a trigger firing backlog.sync composes with auto-start (skipped when triggers is not loaded)"
+        }
+      ]
+    }
+  ]
+}
