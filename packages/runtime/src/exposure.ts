@@ -240,8 +240,9 @@ export const adminOperations: ReadonlyArray<string> = [
   'processes.start',
   'processes.stop',
   // Process output can contain secrets (env dumps, tokens a command printed), and the permission panel says what every
-  // plugin may do; both are @admin, not a default client read.
+  // plugin may do; both are @admin, not a default client read. Following the log reads the same output.
   'processes.logs',
+  'processes.follow',
   'plugins.permissions',
   // A note is memory this installation keeps; importing a document creates a thread.
   'memory.note',

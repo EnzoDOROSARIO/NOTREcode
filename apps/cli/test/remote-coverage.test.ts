@@ -34,9 +34,9 @@ const defaultReads = [
  * Moved out of `@default` on 2026-11-26 (a refactor had widened it): process output can contain secrets, and the
  * permission panel names what every plugin may do. The secret catalog names every alias, the variable behind it and
  * where it is used, and the leftovers preview names stale workspace roots and the changes they hold. All stay on an
- * `@admin` token.
+ * `@admin` token. Following a process log (`processes.follow`, `mao processes logs -f`) reads the same output.
  */
-const adminReads = ['processes.logs', 'plugins.permissions', 'secrets.list', 'leftovers.list'] as const
+const adminReads = ['processes.logs', 'processes.follow', 'plugins.permissions', 'secrets.list', 'leftovers.list'] as const
 
 /** `@admin` only: each one writes a file, a repository, a running process or a row another installation would read. */
 const adminWrites = [
