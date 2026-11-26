@@ -727,6 +727,9 @@ importers:
       '@maocode/inbox':
         specifier: workspace:*
         version: link:../../plugins/inbox
+      '@maocode/instructions':
+        specifier: workspace:*
+        version: link:../../plugins/instructions
       '@maocode/invites':
         specifier: workspace:*
         version: link:../../plugins/invites

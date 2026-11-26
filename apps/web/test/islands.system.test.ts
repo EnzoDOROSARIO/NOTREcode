@@ -411,16 +411,23 @@ describe('web: Settings islands', () => {
   })
 })
 
-/** A SKILL.md folder: the frontmatter `skills.list` reads, then the instructions an agent follows. */
-const writeSkill = (options: { readonly folder: string; readonly name: string; readonly description: string; readonly body: string }) =>
+/** One text file, its directory created first: the fixtures live in folders a fresh scratch home does not hold. */
+const writeText = (options: { readonly file: string; readonly text: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    yield* fs.makeDirectory(options.folder, { recursive: true })
-    yield* fs.writeFileString(
-      path.join(options.folder, 'SKILL.md'),
-      `---\nname: ${options.name}\ndescription: ${options.description}\n---\n\n${options.body}\n`,
-    )
+    yield* fs.makeDirectory(path.dirname(options.file), { recursive: true })
+    yield* fs.writeFileString(options.file, options.text)
+  })
+
+/** A SKILL.md folder: the frontmatter `skills.list` reads, then the instructions an agent follows. */
+const writeSkill = (options: { readonly folder: string; readonly name: string; readonly description: string; readonly body: string }) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    yield* writeText({
+      file: path.join(options.folder, 'SKILL.md'),
+      text: `---\nname: ${options.name}\ndescription: ${options.description}\n---\n\n${options.body}\n`,
+    })
   })
 
 /** A phone opens the app's Menu drawer first; a wide screen's rail foot holds the Settings button already. */
@@ -451,10 +458,13 @@ const skillsActions = ['[data-action="find-importable"]', '[data-skill="tdd"] [d
 /** The Memory section's controls, measured at 44 px on a phone: the search field, the note field and its two actions. */
 const memoryActions = ['#memory-search', '#memory-text', '[data-memory-form] [data-choice="project"]', '[data-memory-form] [data-action="add"]']
 
+/** The Instructions section's one control, measured at 44 px on a phone. */
+const instructionsActions = ['[data-action="reload"]']
+
 describe('web: Skills, Memory and Instructions in Settings', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws the Skills and Memory sections on real data, importing a skill and searching, saving and forgetting notes',
+      'draws the Skills, Memory and Instructions sections on real data: import a skill, save and search a note, resolve AGENTS.md',
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
@@ -473,7 +483,11 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
             description: 'A skill Claude Code keeps.',
             body: 'Copy me over.',
           })
-          // HOME is the scratch harness home, not the machine's: `skills.importable` reads that folder and nothing else.
+          // The instruction files that apply here: one in the scratch HOME's global root, one at the project root.
+          yield* writeText({ file: path.join(harnessHome, '.config', 'maocode', 'AGENTS.md'), text: '# Global rules\n\nBe terse.\n' })
+          yield* writeText({ file: path.join(project, 'AGENTS.md'), text: '# Project rules\n\nUse pnpm.\n' })
+          // HOME is the scratch harness home, not the machine's: `skills.importable` and the global instruction root read
+          // that folder and nothing else.
           const { paths, open, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project], env: { HOME: harnessHome } })
           yield* writeSkill({
             folder: path.join(home, 'skills', 'tdd'),
@@ -551,6 +565,17 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
             yield* clickSelector(page, '[data-confirm-forget] [data-action="confirm"]')
             yield* detach(page, '[data-note]')
             yield* attach(page, '[data-memory-empty]')
+
+            // Instructions: `runtime.info`'s project, then `instructions.resolve` in it, outermost first.
+            yield* sectionTab(page, 'Instructions')
+            yield* attach(page, '[data-instruction-list]')
+            yield* read(page, '[data-instruction="1"]', 'global')
+            yield* read(page, '[data-instruction="2"]', 'project')
+            yield* read(page, '[data-instruction-path]', 'AGENTS.md')
+            const root = yield* Effect.promise(() => page.locator('[data-workspace-root]').first().getAttribute('data-workspace-root'))
+            assert.strictEqual(root, project)
+            yield* shoot('instructions-01-order')
+            if (phone(viewport)) yield* Effect.forEach(instructionsActions, selector => seeTouchTarget(page, selector), { discard: true })
             yield* Effect.promise(() => page.close())
           }
 

@@ -33,6 +33,7 @@
     "@maocode/goals": "workspace:*",
     "@maocode/handoff": "workspace:*",
     "@maocode/inbox": "workspace:*",
+    "@maocode/instructions": "workspace:*",
     "@maocode/invites": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",

@@ -129,7 +129,7 @@ describe('command palette rows', () => {
     const settings = rowsOf({ query: 'sett', hits: [], context })
     assert.deepStrictEqual(
       settings.map(row => row.key),
-      ['action:settings.open', 'action:settings.tab', 'action:island.health', 'action:island.backup', 'action:island.skills', 'action:island.memory'],
+      ['action:settings.open', 'action:settings.tab', 'action:island.health', 'action:island.backup', 'action:island.skills', 'action:island.memory', 'action:island.instructions'],
     )
     // A registered Settings island is listed for a query naming it, and never at rest: the strip has enough tabs.
     assert.deepStrictEqual(

@@ -110,4 +110,11 @@ export const islands: ReadonlyArray<IslandEntry> = [
     place: 'settings',
     load: () => import('../views/islands/memory-component.ts').then(module => ({ component: module.Memory, events: module.MemoryEvents })),
   },
+  {
+    id: 'instructions',
+    label: 'Instructions',
+    icon: h => icon('plan', h, 'sm'),
+    place: 'settings',
+    load: () => import('../views/islands/instructions-component.ts').then(module => ({ component: module.Instructions, events: module.InstructionsEvents })),
+  },
 ]
