@@ -178,6 +178,7 @@ const decodeRecords = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ name: Schema.String, at: Schema.Number, data: Schema.fromJsonString(Schema.Json) })),
 )
 const decodeDue = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ due: Schema.NullOr(Schema.Number) })))
+const decodeRunIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ run_id: Schema.String })))
 const decodeDeadlines = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ run_id: Schema.String, timeout_millis: Schema.NullOr(Schema.Number) })))
 
 export interface NewRun {
@@ -542,6 +543,34 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
 
       children: (parentRunId: string) =>
         query('children')(Effect.flatMap(sql`SELECT * FROM runs WHERE parent_run_id = ${parentRunId} ORDER BY created_at, run_id LIMIT 1000`, decodeRuns)),
+
+      /**
+       * Settled runs whose saga was never decided: `failed` or `cancelled`, no compensation state, but a committed
+       * activity that declared one. A crash between the settle and the first saga write leaves the run there.
+       */
+      undecidedSagas: query('undecidedSagas')(
+        Effect.flatMap(
+          sql`SELECT * FROM runs r WHERE r.state IN ('failed', 'cancelled') AND r.compensation IS NULL
+            AND EXISTS (SELECT 1 FROM run_activities a WHERE a.run_id = r.run_id AND a.compensable = 1) LIMIT 1000`,
+          decodeRuns,
+        ),
+      ),
+
+      /** Runs settled with a signal a crash left unconsumed: nobody will ever apply it (recovery consumes those). */
+      settledWithSignals: query('settledWithSignals')(
+        Effect.flatMap(
+          sql`SELECT r.run_id FROM runs r WHERE r.state IN ('completed', 'failed', 'cancelled')
+            AND EXISTS (SELECT 1 FROM run_signals s WHERE s.run_id = r.run_id AND s.consumed_at IS NULL AND s.kind != 'skip')
+            LIMIT 1000`,
+          decodeRunIds,
+        ),
+      ),
+
+      /** Consumes every open signal of a run: what a drive's boundary does before it acts, and recovery for a settled run. */
+      consumeSignals: (runId: string) =>
+        query('consumeSignals')(
+          Effect.flatMap(now, at => sql`UPDATE run_signals SET consumed_at = ${at} WHERE run_id = ${runId} AND consumed_at IS NULL AND kind != 'skip'`),
+        ),
 
       /** Open child waits of parked parents whose child already settled: a crash lost the wake, recovery redelivers it. */
       settledChildWaits: query('settledChildWaits')(

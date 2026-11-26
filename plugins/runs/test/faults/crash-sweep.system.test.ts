@@ -47,44 +47,18 @@ const scenarios: ReadonlyArray<Scenario> = [
 ]
 
 /**
- * The crash windows that still break an invariant on main@origin, pasted from this file's own output. Each entry is one
- * write in one scenario; the comment names the bug of plan §1 behind it and its window. Empty list = all of them fixed.
+ * The crash windows that still break an invariant, pasted from this file's own output: one entry per write of one
+ * scenario, the comment naming the bug of plan §1 behind it. Every list is empty since B1–B4 were fixed
+ * (`recovery.test.ts` keeps one regression per window); paste an entry back here if a change reopens one.
  *
- * Fixing one removes its entries; this file then fails listing them as missing, which is the proof the fix covers the
- * whole window and not one lucky schedule.
+ * Fixing or reopening a window means updating its list: this file then fails listing every entry that disappeared or
+ * appeared, which is the proof a fix covers the whole window and not one lucky schedule.
  */
 const KNOWN = {
-  // B1: cancel saved, crash before afterSettled decides the saga: `cancelled` with `compensation` NULL forever, the
-  // committed A never undone (`runs.recover` lists only pending/running sagas). k=21 also leaves the cancel signal
-  // unconsumed (crash before consumeSignal), k=22/23 crash inside the compensation decision itself.
-  'cancel-parked': [
-    { k: 21, write: 'UPDATE run_signals SET consumed_at = ? W', ids: ['I2', 'I2', 'I2', 'I3'] },
-    { k: 22, write: 'UPDATE runs SET compensation = ?, compen', ids: ['I2', 'I2', 'I2'] },
-    { k: 23, write: 'INSERT INTO run_events (run_id, at, body', ids: ['I2', 'I2', 'I2'] },
-  ],
-  // B3: the wake path of applySignal. k=23 crashes between `transition wake` and `settleWait`, leaving a stale open
-  // run_waits row (I6: the run parks with two); k=41 does the same for the second timer wait, and the stale wait keeps
-  // the timer fiber firing (I5: epoch 3038 against a bound of 36).
-  'timer-wakes': [
-    { k: 23, write: 'UPDATE run_waits SET settled_at = ? WHER', ids: ['I6', 'I6'] },
-    { k: 41, write: 'UPDATE run_waits SET settled_at = ? WHER', ids: ['I5'] },
-  ],
-  // B2: the timer already cleared the deadline, then crashed before recording the cancel signal: the run is no longer
-  // ever timed out, so instead of `cancelled` at 30 min it completes a day later off its event timeout (k=18).
-  // B1: the same compensation window as cancel-parked (k=22 also leaves the cancel signal unconsumed; k=23/24 crash
-  // inside the saga decision).
-  'run-timeout': [
-    { k: 18, write: 'INSERT OR IGNORE INTO run_signals (run_i', ids: ['I2', 'I2', 'I2', 'I2'] },
-    { k: 22, write: 'UPDATE run_signals SET consumed_at = ? W', ids: ['I2', 'I2', 'I2', 'I3'] },
-    { k: 23, write: 'UPDATE runs SET compensation = ?, compen', ids: ['I2', 'I2', 'I2'] },
-    { k: 24, write: 'INSERT INTO run_events (run_id, at, body', ids: ['I2', 'I2', 'I2'] },
-  ],
-  // The same B3 window: signal 1 is what wakes the event wait, so every duplicate-signals schedule reaches that wake
-  // path. The extra signals 2 and 3 land where nothing waits and change nothing; only B3 shows.
-  'duplicate-signals': [
-    { k: 23, write: 'UPDATE run_waits SET settled_at = ? WHER', ids: ['I6', 'I6', 'I6'] },
-    { k: 41, write: 'UPDATE run_waits SET settled_at = ? WHER', ids: ['I5'] },
-  ],
+  'cancel-parked': [],
+  'timer-wakes': [],
+  'run-timeout': [],
+  'duplicate-signals': [],
 } satisfies Record<string, ReadonlyArray<Known>>
 
 const OUTCOME_SHAPE = (outcome: Outcome) => ({

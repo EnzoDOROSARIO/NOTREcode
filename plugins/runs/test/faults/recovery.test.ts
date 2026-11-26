@@ -51,6 +51,21 @@ const assertRecovered = (schedule: Schedule, outcome: Outcome, baseline: Outcome
 
 describe('recovery closes the crash windows of the runs journal', () => {
   it.effect(
+    'R1 (B1): a cancelled run whose saga was never decided is decided at recovery',
+    () =>
+      Effect.gen(function* () {
+        const schedule: Schedule = { steps: cancelSteps, crashes: [{ lifetime: 1, at: { match: /^\s*UPDATE runs SET compensation/ } }] }
+        const { baseline, outcome, violations } = yield* drive(schedule)
+        assert.deepStrictEqual(violations, [], formatFailure({ schedule, outcome, violations }))
+        assert.strictEqual(outcome.state, 'cancelled', formatFailure({ schedule, outcome, violations }))
+        assert.strictEqual(outcome.compensation, 'done', formatFailure({ schedule, outcome, violations }))
+        assert.include(outcome.applied, 'undo:r/A/compensate', formatFailure({ schedule, outcome, violations }))
+        assert.deepStrictEqual(outcome.applied, baseline.applied, formatFailure({ schedule, outcome, violations }))
+      }).pipe(Effect.provide(platform)),
+    KERNELS,
+  )
+
+  it.effect(
     'R2a (B2): a timeout whose cancel signal was never recorded still cancels the run',
     () =>
       Effect.gen(function* () {

@@ -909,12 +909,40 @@ const makeEngine = (options: {
     ).pipe(Effect.tap(result => (Option.isSome(result) && result.value._tag === 'Advanced' ? notifyParent(result.value.run) : Effect.void)))
 
   /**
+   * A run that settled but whose saga was never decided: it is `failed` or `cancelled`, has a committed compensable
+   * step and still no compensation state, so the saga pass never looks at it. Claim it like a drive would and let
+   * `afterSettled` decide it, on the run's own pin.
+   */
+  const decideSaga = (runId: string) =>
+    Effect.map(
+      exclusiveIfFree(
+        runId,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const row = yield* load(runId)
+          const state = RunLifecycle.read(row.snapshot).state
+          if (row.compensation !== null || (state !== 'failed' && state !== 'cancelled')) return Option.none<Advanced>()
+          const kinds = yield* kernel.invoke(runsKinds, {}, { pin: pinOf(row) })
+          const compensateOn = kinds.find(entry => entry.kind === row.kind)?.compensateOn ?? defaultCompensateOn
+          if (!compensateOn.includes(state)) return Option.none<Advanced>()
+          const claimed = yield* journal.claim({ runId, owner, leaseMillis, respectLease: true })
+          if (Option.isNone(claimed)) return Option.none<Advanced>()
+          const epoch = claimed.value
+          yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
+          yield* afterSettled(row, epoch, pinOf(row))
+          return Option.some(advanced(summary(yield* load(runId))))
+        }).pipe(Effect.scoped),
+      ),
+      Option.flatten,
+    )
+
+  /**
    * A parked run whose signal was recorded but never applied: a crash between the two (`B4`) leaves it there, and no
    * list calls it stranded. Driving it applies the signal, exactly like the kick that never ran.
    */
   const driveParked = (listed: RunRow) =>
     exclusiveIfFree(listed.run_id, advanceOrLeased(listed.run_id, { rePin: false, steal: false, respectLease: true })).pipe(
-      Effect.tap(result => (result._tag === 'Advanced' ? notifyParent(result.run) : Effect.void)),
+      Effect.tap(result => (Option.isSome(result) && result.value._tag === 'Advanced' ? notifyParent(result.value.run) : Effect.void)),
     )
 
   /** How one listed run's recovery went, as `runs.recover` reports it. */
@@ -946,11 +974,9 @@ const makeEngine = (options: {
       // A parked run a crash left with an unconsumed signal: driving it drains the signal like the kick that never ran.
       // A signal for a wait that is no longer pending is consumed without effect, so a redelivery would do the same.
       const parked = yield* journal.parkedWithSignals
-      const applied = yield* Effect.forEach(
-        parked,
-        row => driveParked(row).pipe(Effect.map(recoveredAs(row.run_id)), Effect.catch(failedAs(row.run_id))),
-        { concurrency: input.concurrency ?? 4 },
-      )
+      const applied = yield* Effect.forEach(parked, row => driveParked(row).pipe(Effect.map(recoveredAs(row.run_id)), Effect.catch(failedAs(row.run_id))), {
+        concurrency: input.concurrency ?? 4,
+      })
       results.push(...applied)
       // Sagas a crash interrupted continue where their journal stopped; a run another process drives is left to it.
       const sagas = yield* journal.listRuns({ compensations: ['pending', 'running'], limit: 1000 })
@@ -970,6 +996,19 @@ const makeEngine = (options: {
         { concurrency: input.concurrency ?? 4 },
       )
       results.push(...compensated)
+      // A run that settled but whose saga was never decided (a crash between the settle and `afterSettled`'s first write):
+      // nothing lists it as a pending saga, so the pass above never looks at it. Decide it now.
+      const undecided = yield* journal.undecidedSagas
+      const decided = yield* Effect.forEach(
+        undecided,
+        row => decideSaga(row.run_id).pipe(Effect.map(recoveredAs(row.run_id)), Effect.catch(failedAs(row.run_id))),
+        { concurrency: input.concurrency ?? 4 },
+      )
+      results.push(...decided)
+      // A signal that landed on a run already settled: the drive that would have consumed it died first, and the run
+      // will never apply it. Consuming it is the whole effect, so recovery closes that window without a drive.
+      const settledSignals = yield* journal.settledWithSignals
+      yield* Effect.forEach(settledSignals, row => journal.consumeSignals(row.run_id), { concurrency: input.concurrency ?? 4, discard: true })
       // A child that settled while its parent's wake was lost (a crash in between) wakes the parent now.
       const lostWakes = yield* journal.settledChildWaits
       yield* Effect.forEach(

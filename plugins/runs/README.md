@@ -157,6 +157,13 @@ program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provi
     `now + timeout_millis`; `runs.resume` does not. Children never inherit the parent's deadline (they get their own
     kind's `timeout`): a parent timeout reaches them through the cancel cascade, which takes over a child left `running`
     by the interrupted inline drive. Tests: `test/timeouts.test.ts`.
+17. **Recovery closes crash windows.** A crash between two journal writes can leave a run that no later pass listed, so
+    `runs.recover` also drives a parked run (`waiting`/`waitingApproval`/`paused`) that still has an unconsumed signal,
+    decides the saga of a settled run that has a committed compensable step and no compensation state, and consumes the
+    signals of a run that already settled. Two windows closed in the write order itself: a wait's outcome settles its
+    `run_waits` row in the same transaction, and a parked run's timeout records its cancel before it clears the
+    deadline. Proven by `test/faults/` (a crash armed at every journal write of four scenarios, one regression per
+    window).
 
 Tests: `test/sagas.test.ts`: saga newest first and once, retry refused after it, a crash mid-saga continued at boot
 (the journaled undo is not re-run), cancel of a parked run compensates, the default `compensateOn` keeps failures
