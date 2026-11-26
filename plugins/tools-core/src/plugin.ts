@@ -1,6 +1,7 @@
+import { Host } from '@maocode/host'
 import { contribute, definePlugin } from '@maocode/kernel'
 import { Effect } from 'effect'
-import { toolOperations, workspaceRoot } from './contracts.ts'
+import { shellEnvironment, toolOperations, workspaceRoot } from './contracts.ts'
 import { fsContributions } from './fs-tools.ts'
 import { defaultLimits, type ToolLimits } from './limits.ts'
 import { makeReadLedger } from './read-ledger.ts'
@@ -28,6 +29,16 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
       const root = contribute(workspaceRoot).impl({ name: 'installation-root', strength: 'default', run: () => Effect.succeed({ root: workspace.root }) })
       const files = yield* fsContributions({ resolve, ledger: makeReadLedger(), limits })
       const shell = yield* shellContributions({ resolve, limits, shell: options.shell })
-      return [root, ...files, ...shell]
+      // This process's environment is the fallback: a shared server replaces it per thread with the attached terminal's.
+      const environment = contribute(shellEnvironment).impl({
+        name: 'process-environment',
+        strength: 'default',
+        run: () =>
+          Effect.gen(function* () {
+            const env = yield* (yield* Host).env
+            return { env: Object.fromEntries(Object.entries(env).flatMap(([name, value]) => (value === undefined ? [] : [[name, value]]))) }
+          }),
+      })
+      return [root, ...files, ...shell, environment]
     }),
   })

@@ -1,10 +1,9 @@
-import { Host } from '@maocode/host'
 import { contribute, CurrentInvocation, Kernel } from '@maocode/kernel'
 import { notificationsTerminal } from '@maocode/inbox/contracts'
 import { makeOscScanner, type TerminalNotification } from '@maocode/inbox/osc'
 import { Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { JobNotFound, type ShellJob, shellKill, shellOutput, shellRun, type shellStatuses, ShellFailure } from './contracts.ts'
+import { JobNotFound, type ShellJob, shellEnvironment, shellKill, shellOutput, shellRun, type shellStatuses, ShellFailure } from './contracts.ts'
 import type { ToolLimits } from './limits.ts'
 import type { Resolver } from './workspace.ts'
 
@@ -138,8 +137,16 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const registry = yield* ShellJobs
     const { resolve, limits } = options
-    const env = withoutSecrets(options.shell?.environment ?? (yield* (yield* Host).env))
     const shell = options.shell?.shell ?? true
+    /**
+     * Resolved per call: a shared server answers with the calling thread's terminal environment, this process's when it
+     * has no session. An explicit `environment` option wins, so a test or an embedder can pin it.
+     */
+    const environment = Effect.gen(function* () {
+      if (options.shell?.environment !== undefined) return withoutSecrets(options.shell.environment)
+      const kernel = yield* Kernel
+      return withoutSecrets((yield* kernel.invoke(shellEnvironment, {})).env)
+    })
 
     const run = (params: {
       readonly command: string
@@ -151,6 +158,7 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
     }) =>
       Effect.scoped(
         Effect.gen(function* () {
+          const env = yield* environment
           const handle = yield* spawner.spawn(
             ChildProcess.make(params.command, { cwd: params.cwd, env, extendEnv: false, shell, stdin: 'ignore', forceKillAfter: '1 second' }),
           )

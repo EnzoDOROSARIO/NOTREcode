@@ -253,6 +253,14 @@ export type ShellJob = typeof ShellJob.Type
 export const ShellRunResult = Schema.Union([Schema.TaggedStruct('Completed', ShellOutput.fields), Schema.TaggedStruct('Started', { jobId: Schema.String })])
 export type ShellRunResult = typeof ShellRunResult.Type
 
+export const shellEnvironment = defineOperation({
+  id: 'shell.environment',
+  kind: 'query',
+  description: "The environment shell commands start from (before secrets are removed): this process's, or the attached terminal's for the current thread.",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ env: Schema.Record(Schema.String, Schema.String) }),
+})
+
 export const shellRun = defineOperation({
   id: 'shell.run',
   kind: 'mutation',
@@ -331,5 +339,17 @@ export const fileMutations = [fsWrite, fsEdit, fsApplyPatch] as const
 /** Tools that run arbitrary commands: only `full-access` (or `full-auto`) lets them run unasked. */
 export const shellMutations = [shellRun, shellKill] as const
 
-export const toolOperations = [workspaceRoot, fsRead, fsWrite, fsEdit, fsApplyPatch, fsGlob, fsGrep, shellRun, shellOutput, shellKill] as const
+export const toolOperations = [
+  workspaceRoot,
+  fsRead,
+  fsWrite,
+  fsEdit,
+  fsApplyPatch,
+  fsGlob,
+  fsGrep,
+  shellRun,
+  shellEnvironment,
+  shellOutput,
+  shellKill,
+] as const
 export const approvalOperations = [approvalsGetMode, approvalsSetMode] as const

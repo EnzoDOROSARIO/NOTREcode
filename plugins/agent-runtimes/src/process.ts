@@ -1,6 +1,8 @@
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Kernel, type InvokeError } from '@maocode/kernel'
 import { makeOscScanner, type TerminalNotification } from '@maocode/inbox/osc'
-import { Effect, PlatformError, Ref, Stream } from 'effect'
+import { shellEnvironment } from '@maocode/tools-core/contracts'
+import { Effect, Option, PlatformError, Ref, Stream } from 'effect'
 import { ExternalAgentFailure, type ExternalEvent, type ExternalProtocol } from './contracts.ts'
 
 /** stderr kept for the run's reason line: enough for the CLI's own error, never the whole transcript. */
@@ -28,6 +30,16 @@ export interface ProcessRequest<E> {
 }
 
 /**
+ * A runtime whose shell environment cannot be read must not run the CLI with an environment nobody described. The hint
+ * names the plugin that answers it, so the caller can fix the profile instead of guessing.
+ */
+const environmentUnresolved = (error: InvokeError) =>
+  new ExternalAgentFailure({
+    message: `the environment for the CLI could not be read from shell.environment (${error._tag})`,
+    hint: 'Load the tools-core plugin in this runtime: it provides shell.environment, which names the environment a CLI turn starts from.',
+  })
+
+/**
  * Spawns one CLI turn in the workspace and reads its newline-delimited JSON stdout. The process is spawned detached
  * (Effect's default on non-Windows), so `kill` takes the whole group down with it.
  */
@@ -42,15 +54,24 @@ export const runExternalProcess = <E>(
     Effect.gen(function* () {
       const stdin = request.protocol.stdin(request.prompt)
       const args = request.protocol.args({ prompt: request.prompt, sessionId: request.sessionId })
+      // The account's profile variables select its CLI session; the base is the calling thread's terminal environment, so
+      // a shared server runs this CLI with the terminal that started the turn, not with its own allowlist alone.
+      const terminal = yield* Effect.gen(function* () {
+        const kernel = yield* Effect.serviceOption(Kernel)
+        if (Option.isNone(kernel)) return undefined
+        if (Option.isNone(yield* Effect.option(kernel.value.operation(shellEnvironment.id)))) return undefined
+        return (yield* kernel.value.invoke(shellEnvironment, {}).pipe(Effect.mapError(environmentUnresolved))).env
+      })
+      const profile = Object.fromEntries(Object.entries(request.environment).map(([name, value]) => [name, value ?? undefined]))
       const handle = yield* spawner
         .spawn(
           ChildProcess.make(request.binary, [...request.extraArgs, ...args], {
             cwd: request.cwd,
-            env: Object.fromEntries(Object.entries(request.environment).map(([name, value]) => [name, value ?? undefined])),
+            env: terminal === undefined ? profile : { ...terminal, ...profile },
             stdin: stdin === null ? 'ignore' : 'pipe',
             stdout: 'pipe',
             stderr: 'pipe',
-            extendEnv: true,
+            extendEnv: terminal === undefined,
             forceKillAfter: '1 second',
           }),
         )
