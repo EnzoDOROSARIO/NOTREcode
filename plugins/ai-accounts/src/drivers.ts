@@ -48,6 +48,11 @@ export interface Driver {
   readonly status: { readonly args: ReadonlyArray<string>; readonly parse: (output: CliOutput) => StatusReading } | null
   /** Why status is unknown when `status` is null: the recovery path. */
   readonly statusUnknown: string
+  /**
+   * No status command, but a recorded outcome stands in for one: the CLI login's exit, or a refused turn (Copilot).
+   * Without it a kind with no status command reports `unknown` every time.
+   */
+  readonly statusFromRecorded?: true
   readonly login: ReadonlyArray<string>
   readonly loginNote: string
   readonly quota: QuotaProbe | null
@@ -476,6 +481,7 @@ const copilotDriver: Driver = {
     GITHUB_TOKEN: null,
   }),
   status: null,
+  statusFromRecorded: true,
   statusUnknown: 'The GitHub Copilot CLI has no non-interactive status command; run accounts.login once, then routing treats the account as usable.',
   login: ['login'],
   loginNote: 'Uses the browser flow on a desktop and a device code on a headless machine (force one with --device-code).',

@@ -17,7 +17,7 @@ import {
   accountsSelect,
   accountsStatus,
 } from '../src/contracts.ts'
-import { accountsKernel, recordingTracer, sentinel, withEnv } from './harness.ts'
+import { accountsKernel, fakeCli, recordingTracer, scratch, sentinel, withEnv } from './harness.ts'
 
 const minute = 60_000
 
@@ -505,5 +505,67 @@ describe('turns on the worker that holds the account', () => {
       assert.match(failure.message, /claude-r1 \(disabled/)
       assert.match(failure.message, /claude-r2 \(disabled/)
     }),
+  )
+})
+
+/** Each account's fake CLI answers from the fixture keyed by the profile directory it receives, so a wrong answer proves a shared profile. */
+const spawns = { timeout: 15_000 }
+
+describe('several accounts per provider', () => {
+  it.live(
+    'two OpenCode Go accounts get their own profile directories and the CLI answers per profile',
+    () =>
+      Effect.gen(function* () {
+        const where = yield* scratch
+        const { kernel, profilesRoot } = yield* accountsKernel({
+          accounts: {
+            cli: fakeCli(where.fakeCli, {
+              'opencode-go-alex': { loggedIn: true },
+              'opencode-go-mathias': { loggedIn: false },
+            }),
+            probeOnSelect: false,
+          },
+        })
+        const alex = yield* kernel.invoke(accountsAdd, { kind: 'opencode', id: 'opencode-go-alex' })
+        const mathias = yield* kernel.invoke(accountsAdd, { kind: 'opencode', id: 'opencode-go-mathias' })
+        assert.strictEqual(alex.profileDir, `${profilesRoot}/opencode/opencode-go-alex`)
+        assert.strictEqual(mathias.profileDir, `${profilesRoot}/opencode/opencode-go-mathias`)
+        assert.notStrictEqual(alex.profileDir, mathias.profileDir, 'one profile directory per account, never a shared one')
+        const alexStatus = yield* kernel.invoke(accountsStatus, { account: 'opencode-go-alex' })
+        const mathiasStatus = yield* kernel.invoke(accountsStatus, { account: 'opencode-go-mathias' })
+        assert.deepInclude(alexStatus, { state: 'authenticated', method: 'opencode-console' })
+        assert.strictEqual(mathiasStatus.state, 'unauthenticated')
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(accountsSelect, { kind: 'opencode' })).account.id,
+          'opencode-go-alex',
+          'only the signed-in profile is routeable',
+        )
+      }),
+    spawns,
+  )
+})
+
+describe('sign-in state from the last recorded outcome', () => {
+  it.live(
+    'Copilot records its CLI login and a refused turn instead of a permanent unknown, each with its time',
+    () =>
+      Effect.gen(function* () {
+        const where = yield* scratch
+        const { kernel } = yield* accountsKernel({
+          accounts: { cli: fakeCli(where.fakeCli, { 'copilot-1': { loggedIn: true } }), probeOnSelect: false },
+        })
+        yield* kernel.invoke(accountsAdd, { id: 'copilot-1', kind: 'copilot' })
+        assert.strictEqual((yield* kernel.invoke(accountsStatus, { account: 'copilot-1' })).state, 'unknown', 'nothing recorded yet')
+        yield* kernel.invoke(accountsMarkRefused, { account: 'copilot-1', refusal: 'auth', message: 'authentication failed' })
+        const refused = yield* kernel.invoke(accountsStatus, { account: 'copilot-1' })
+        assert.strictEqual(refused.state, 'unauthenticated')
+        assert.match(refused.detail, /authentication failed/)
+        const signedIn = yield* kernel.invoke(accountsLogin, { account: 'copilot-1', mode: 'interactive' })
+        assert.strictEqual(signedIn.status?.state, 'authenticated')
+        const after = yield* kernel.invoke(accountsStatus, { account: 'copilot-1' })
+        assert.strictEqual(after.state, 'authenticated')
+        assert.strictEqual(after.checkedAt, signedIn.status?.checkedAt, 'the recorded outcome keeps the time it was seen')
+      }),
+    spawns,
   )
 })

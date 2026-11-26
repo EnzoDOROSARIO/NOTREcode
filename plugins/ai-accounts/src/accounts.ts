@@ -277,7 +277,15 @@ export const makeAccounts = (deps: AccountsDeps) => {
           : { state: 'unauthenticated', method: 'api-key', detail: resolved.failure.message },
       )
     }
-    if (driver.status === null) return yield* recorded({ state: 'unknown', method: null, detail: driver.statusUnknown })
+    if (driver.status === null) {
+      // No status command: a kind that tracks its turns reports the last recorded outcome (the CLI login, or a
+      // refusal) with the time it was seen, instead of erasing it with an `unknown` on every check.
+      if (driver.statusFromRecorded === true) {
+        const state = yield* deps.store.state(account.id)
+        if (state.auth !== null) return state.auth
+      }
+      return yield* recorded({ state: 'unknown', method: null, detail: driver.statusUnknown })
+    }
     const { binary, prefix } = binaryOf(driver)
     const output = yield* runnerFor(account)
       .run({ binary, args: [...prefix, ...driver.status.args], environment: environmentOf(account), cwd: cwdOf(account), timeout: deps.settings.cliTimeout })
@@ -462,8 +470,22 @@ export const makeAccounts = (deps: AccountsDeps) => {
       cwd: cwdOf(account),
       timeout: deps.settings.loginTimeout,
     }).pipe(Effect.mapError(error => cliFailure(account, error.message, error.hint)))
+    if (Option.isNone(exitCode)) {
+      const checked = yield* status(account.id)
+      return { ...base, status: checked, instructions: `The sign-in did not finish in time. ${base.instructions}` }
+    }
+    // A kind with no status command can still be known signed in after a login that completed: record it, with its time.
+    if (driver.status === null && driver.statusFromRecorded === true) {
+      const checkedAt = yield* Clock.currentTimeMillis
+      yield* deps.store.saveAuth({
+        account: account.id,
+        state: 'authenticated',
+        method: null,
+        detail: `signed in through ${binary} ${driver.login.join(' ')}`,
+        checkedAt,
+      })
+    }
     const checked = yield* status(account.id)
-    if (Option.isNone(exitCode)) return { ...base, status: checked, instructions: `The sign-in did not finish in time. ${base.instructions}` }
     return { ...base, status: checked }
   })
 
