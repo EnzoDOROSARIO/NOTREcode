@@ -89,3 +89,5 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
    starts, not in the middle.
 3. A chunk that cannot finish is handed back with its plan path and what stopped it, never silently abandoned.
 4. Model tiers are interchangeable for plan chunks; quality of the plan decides the result.
+5. Before calling a subagent provider unavailable, check DSH's `subagent-model-selection-settings.allowedModels` and add
+   the route there: "not allowed for this Session" is that gate, not an outage.
