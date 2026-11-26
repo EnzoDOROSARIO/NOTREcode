@@ -8613,7 +8613,7 @@
     },
     {
       "id": "relay",
-      "description": "Reach this installation from a phone through an end-to-end encrypted relay: QR pairing, devices, revocation.",
+      "description": "Reach this installation from a phone or a helper through an end-to-end encrypted relay: QR and code pairing, devices, revocation.",
       "version": "0.1.0",
       "enabledByDefault": false,
       "permissions": [
@@ -8672,6 +8672,68 @@
           "commands": [
             "mao devices self"
           ]
+        },
+        {
+          "id": "pairing.accept",
+          "kind": "mutation",
+          "description": "Joins an offer minted elsewhere: hands the method its value (a link, a code, a blob), presents the caller name, runs the handshake and returns the installation, the device, the code both sides compare and the chosen path. Runs only when the user asked: it makes this installation a device of another.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao pairing accept",
+            "mao join"
+          ]
+        },
+        {
+          "id": "pairing.decide",
+          "kind": "mutation",
+          "description": "Answers one pending pairing request: allows it (the device is let in and the method runs its side) or refuses it. Runs only when the user asked: the person who compares the code is the one who decides, so it needs `confirm: true`.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao pairing decide",
+            "mao get-help"
+          ]
+        },
+        {
+          "id": "pairing.methods",
+          "kind": "query",
+          "description": "The pairing methods installed right now, each with what it can present and whether the owner must decide. Plugins add a method with a `finalize` on this operation; empty means no way to pair.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao pairing methods"
+          ]
+        },
+        {
+          "id": "pairing.offer",
+          "kind": "mutation",
+          "description": "Mints a pairing offer on this installation with the named method: what to show, how long it lives, which carriers a joiner may race, and what the device will be granted. Runs only when the user asked: the offer lets someone else in.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao pairing offer",
+            "mao get-help"
+          ]
+        },
+        {
+          "id": "pairing.requests",
+          "kind": "query",
+          "description": "Joiners waiting for the owner to compare their code and decide, oldest first, for every method that asks one.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao pairing requests",
+            "mao get-help"
+          ]
+        },
+        {
+          "id": "pairing.watch",
+          "kind": "subscription",
+          "description": "Follows one offer from the offering side: `Waiting`, then `Requested` when a joiner asks, `Paired` once it is in, or `Expired`/`Refused`. A client shows the code and the path from here.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": []
         },
         {
           "id": "relay.pair",
@@ -8735,7 +8797,7 @@
             "relay",
             "enabled"
           ],
-          "description": "Load the relay plugin. Reach this installation from a phone through an end-to-end encrypted relay: QR pairing, devices, revocation.",
+          "description": "Load the relay plugin. Reach this installation from a phone or a helper through an end-to-end encrypted relay: QR and code pairing, devices, revocation.",
           "scopes": [
             "installation",
             "project"

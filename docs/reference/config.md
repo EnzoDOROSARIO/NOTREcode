@@ -532,12 +532,12 @@ References: named outside directories and git clones attached to a thread as rea
 
 ## relay
 
-Reach this installation from a phone through an end-to-end encrypted relay: QR pairing, devices, revocation.
+Reach this installation from a phone or a helper through an end-to-end encrypted relay: QR and code pairing, devices, revocation.
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `relay.appUrl` | string |  | installation, project | live |  | relay appUrl. |
-| `relay.enabled` | boolean | `false` | installation, project | live |  | Load the relay plugin. Reach this installation from a phone through an end-to-end encrypted relay: QR pairing, devices, revocation. |
+| `relay.enabled` | boolean | `false` | installation, project | live |  | Load the relay plugin. Reach this installation from a phone or a helper through an end-to-end encrypted relay: QR and code pairing, devices, revocation. |
 | `relay.pairingTtlSeconds` | integer |  | installation, project | live |  | relay pairingTtlSeconds. |
 | `relay.rekeyEvery` | integer |  | installation, project | live |  | relay rekeyEvery. |
 | `relay.revocationCheckSeconds` | integer |  | installation, project | live |  | relay revocationCheckSeconds. |
