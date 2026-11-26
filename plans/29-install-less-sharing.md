@@ -117,6 +117,16 @@ pairing plugin and `mao assist` / `mao get-help` all landed (see plan 17's AS ro
    `DEFERRED`); Firefox/Safari read-only fallback (`<input type=file webkitdirectory>` snapshot, edits back as a
    downloadable patch); IndexedDB handle persistence for "resume this session" (`DEFERRED`).
 
+Rows (2026-11-26 sweep; source `.tmp/plans/instant.md`, unversioned):
+
+| Item                                                              | Status    | Why                                                                                                | Source     | Date       |
+| ----------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------- | ---------- | ---------- |
+| Page origin (canonical static build vs the helper's own `appUrl`) | OPEN      | the page enforces approval, so a helper-hosted page only protects the host from the helper's agent | instant.md | 2026-11-26 |
+| v2 sandbox run (`compute-webcontainer`, `OFF` by default)         | CANDIDATE | needs COOP/COEP and a StackBlitz license decision; Nodebox is the cross-browser alternative        | instant.md | 2026-11-26 |
+| v3 Linux VM (container2wasm/CheerpX)                              | DEFERRED  | heavy downloads, a license, and still not the host's own OS                                        | instant.md | 2026-11-26 |
+| Firefox/Safari read-only fallback                                 | CANDIDATE | `<input type=file webkitdirectory>` snapshot, read only, edits back as a downloadable patch        | instant.md | 2026-11-26 |
+| IndexedDB handle storage for "resume this session"                | DEFERRED  | persistence carries more risk; Chromium 122+ only                                                  | instant.md | 2026-11-26 |
+
 ## 6. Security model
 
 1. The browser sandbox is the hard boundary: one picked folder, readwrite only after the browser's own prompt, gone

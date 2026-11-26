@@ -49,6 +49,7 @@ An assistant recommendation is not a decision until the user accepts it. Do not 
 29. [30-effect-ui.md](30-effect-ui.md) — `DECIDED` 2026-11-26: the web UI migrates from Foldkit to Effect UI (strangler, islands until the full Effect UI shell); Effect UI's own terminal target `OPEN`, a custom renderer over our TUI `CANDIDATE`.
 30. [upstream-issues.md](upstream-issues.md) — upstream bugs, how maocode copes with each, and the draft issue to file.
 31. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
+32. [31-deferred.md](31-deferred.md) — the index of every deferred, candidate and open item from the plans that had no versioned home (portals, spaces, team space, invites, secrets, runtimes, onboarding, obvious, lazy boot, ui parity, remote visibility, profiles, delta, and the assists, ACP, notifications, sharing, browser UI, features and queue holds).
 
 ## Sources
 

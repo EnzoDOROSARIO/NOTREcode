@@ -1,0 +1,211 @@
+# 31 — Deferred, candidate and open items: one index
+
+Status: `DECIDED` 2026-11-26 (user asked whether the "for later" decisions are stored somewhere). Until this sweep they
+lived only in the thread folder (`.tmp/plans/*.md`, `.tmp/wave5-queue.md`), which is not versioned: a cleaned workspace
+would have lost them.
+
+Every row below is one deferred, "later", `CANDIDATE`, unlanded follow-up chunk or open question, with its status tag,
+a one-line reason, the source plan it came from and the date of the decision. Sources are `.tmp/plans/<name>.md` unless
+the Source column names `wave5-queue.md`. The full design stays in its source; this index holds rows only.
+
+Topics that already have a versioned plan record their rows there, not here: the thin client in
+[03-harness.md](03-harness.md#performance-budgets), the TUI renderer and Effect UI in
+[30-effect-ui.md](30-effect-ui.md#6-open-for-later), install-less sharing in
+[29-install-less-sharing.md](29-install-less-sharing.md).
+
+Status tags follow [README.md](README.md#status-legend). A row that needs more than one line needs its own plan.
+
+## Portals
+
+| Item                                                                                 | Status   | Why                                                                                   | Source     | Date       |
+| ------------------------------------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------- | ---------- | ---------- |
+| Public links: `portals.publish { id, until ≤ 7 d, confirm }` over cloudflared/funnel | DEFERRED | `@admin`, approval-gated; deferred in the lead decisions, not v1                      | portals.md | 2026-11-26 |
+| Amp-style services file (`PORTAL_URL`, `.amp/services.yaml`) for multi-port apps     | DEFERRED | v1 is one portal per port; the services file is a follow-up chunk                     | portals.md | 2026-11-26 |
+| Iroh as the first carrier rung                                                       | DEFERRED | stays behind the relay until per-request QUIC streams beat it in `bench/page-load.ts` | portals.md | 2026-11-26 |
+
+## Spaces
+
+| Item                                                                  | Status    | Why                                                               | Source    | Date       |
+| --------------------------------------------------------------------- | --------- | ----------------------------------------------------------------- | --------- | ---------- |
+| Team spaces spanning installations (federation)                       | DEFERRED  | local per installation first, after team-space A2                 | spaces.md | 2026-11-26 |
+| Presigned R2 streaming store for media larger than 20 MiB             | CANDIDATE | raise `maxBytes` per installation now; streaming is a later chunk | spaces.md | 2026-11-26 |
+| Rich editor (ProseMirror + y-prosemirror)                             | CANDIDATE | v1 is Markdown in Y.Text only                                     | spaces.md | 2026-11-26 |
+| Pins for threads with no workspace (agent-loop prompt hook, chunk C8) | DEFERRED  | needs a new prompt seam; chunk C8 after C5, not v1                | spaces.md | 2026-11-26 |
+| Spaces on by default once used                                        | CANDIDATE | opt-in v1; it adds about 20 tools to every agent                  | spaces.md | 2026-11-26 |
+| Public read-only page links through share-links                       | REJECTED  | out of scope, as asked                                            | spaces.md | 2026-11-26 |
+
+## Team space
+
+| Item                                                                        | Status   | Why                                                           | Source        | Date       |
+| --------------------------------------------------------------------------- | -------- | ------------------------------------------------------------- | ------------- | ---------- |
+| Outside-team viewers through the invite flow's guest login                  | DEFERRED | later, not v1                                                 | team-space.md | 2026-11-26 |
+| Commit-trailer injection for git-worktree and the agent's own shell commits | DEFERRED | chunk G after C (`JJ_CONFIG` template, git `commit-msg` hook) | team-space.md | 2026-11-26 |
+
+## Invites
+
+| Item                                           | Status   | Why                                                              | Source           | Date       |
+| ---------------------------------------------- | -------- | ---------------------------------------------------------------- | ---------------- | ---------- |
+| Relay browser invites (chunk R)                | DEFERRED | local-only v1 uses a tailnet or tunnel URL as `publicUrl`        | invite-collab.md | 2026-11-26 |
+| Presence and co-editing for federated invitees | DEFERRED | chat and runs cross installations now, presence and drafts later | invite-collab.md | 2026-11-26 |
+
+## Secrets
+
+| Item                                                               | Status   | Why                                                             | Source           | Date       |
+| ------------------------------------------------------------------ | -------- | --------------------------------------------------------------- | ---------------- | ---------- |
+| Windows credential store (`@napi-rs/keyring`)                      | DEFERRED | opt-in plugin, later                                            | secrets-store.md | 2026-11-26 |
+| Vault writes (`secrets.writeTo`: `secret` CLI, `op`, 1Password, …) | DEFERRED | vaults are read-only in v1; the write target is a later setting | secrets-store.md | 2026-11-26 |
+
+## Runtimes
+
+| Item                                  | Status   | Why                                                                           | Source      | Date       |
+| ------------------------------------- | -------- | ----------------------------------------------------------------------------- | ----------- | ---------- |
+| C0: one real Mistral Vibe turn        | OPEN     | waits for Vibe 3.x from Nix, then a user sign-in; chunk C waits               | runtimes.md | 2026-11-26 |
+| A second account per Copilot/Vibe     | DEFERRED | one account each until a real second login proves the keychain is not shared  | runtimes.md | 2026-11-26 |
+| Re-record C0 with DeepSeek V4.1 Flash | DEFERRED | user uses only V4.1 Flash through Vibe; the recorded turn used Vibe's default | runtimes.md | 2026-11-26 |
+
+## Activity
+
+No rows: all four questions (follow, config-change history, `usage.entries`, decision/trace visibility) were decided
+on 2026-11-26 15:55 and are in the plan's chunks.
+
+## Onboarding
+
+| Item                                                         | Status    | Why                                                            | Source        | Date       |
+| ------------------------------------------------------------ | --------- | -------------------------------------------------------------- | ------------- | ---------- |
+| `mao demo` scripted tour                                     | CANDIDATE | after chunks A–F                                               | onboarding.md | 2026-11-26 |
+| `/init` writes the project's AGENTS.md as an onboarding step | CANDIDATE | optional step, after E                                         | onboarding.md | 2026-11-26 |
+| TUI parity (H: keymap-aware rotating tips)                   | CANDIDATE | lead 14:45: later; X3 after C, only if Q4 says yes             | onboarding.md | 2026-11-26 |
+| Mistral Vibe as an `AccountKind`                             | DEFERRED  | later, not this wave; needs its CLI's detect/status/login argv | onboarding.md | 2026-11-26 |
+
+## Obvious
+
+| Item                                                              | Status   | Why                                                                   | Source         | Date       |
+| ----------------------------------------------------------------- | -------- | --------------------------------------------------------------------- | -------------- | ---------- |
+| Secret storage (obvious chunk F)                                  | DEFERRED | replaced by secrets-store.md, queued as its own task                  | obvious.md     | 2026-11-26 |
+| Plugin option descriptions derived from the option Schema's JSDoc | OPEN     | settings registry shows `relay <key>.`; queued finding, not built yet | wave5-queue.md | 2026-11-26 |
+
+## Lazy boot and memory
+
+| Item                                                                   | Status    | Why                                                                                         | Source          | Date       |
+| ---------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------- | --------------- | ---------- |
+| V8 startup snapshot (`--build-snapshot`) spike                         | CANDIDATE | whole CLI fails at module eval (`createRequire('node:http')`); row in plans/20, not a chunk | lazy-boot.md    | 2026-11-26 |
+| MCP idle heap: find and cut the ~10–12 MB old space                    | OPEN      | follow-up task `mcp-idle-heap`, planner first, measure retainers                            | lazy-plugins.md | 2026-11-25 |
+| Lazy plugin activation (load a built-in's impl on first invoke)        | REJECTED  | measured: the win is too small; recorded as a plans/17 row                                  | lazy-plugins.md | 2026-11-25 |
+| `mao serve` MCP endpoint: lazy `sync`, drop retained `outputSchema`    | CANDIDATE | measure `mao serve` idle with and without the `mcp` route first                             | mcp-heap.md     | 2026-11-26 |
+| `write`'s discarded output schemas; `toolsetFor` per-call schema build | CANDIDATE | measure a scripted 3-step turn before touching either                                       | mcp-heap.md     | 2026-11-26 |
+
+The memory options already indexed in [03-harness.md](03-harness.md#performance-budgets) (`--optimize-for-size`, the
+supervisor daemon's own bundle entry, Node SEA) stay there.
+
+## UI parity
+
+| Item                                                 | Status   | Why                                                                             | Source       | Date       |
+| ---------------------------------------------------- | -------- | ------------------------------------------------------------------------------- | ------------ | ---------- |
+| Vertical settings section list                       | DEFERRED | a Focused island tab focuses General first until then; needs a `main.ts` change | ui-parity.md | 2026-11-26 |
+| Upward island events beyond `IslandEvents.OpenPanel` | OPEN     | a view needing another raises it in its report                                  | ui-parity.md | 2026-11-26 |
+
+## Serve-web
+
+No rows: all four questions (default `@ui` exposure, startup login link, `web-app` on by default, plain HTTP outside a
+tailnet) were decided on 2026-11-26 13:10 and 13:50.
+
+## Remote visibility
+
+| Item                                                              | Status   | Why                                                                       | Source               | Date       |
+| ----------------------------------------------------------------- | -------- | ------------------------------------------------------------------------- | -------------------- | ---------- |
+| Generic `--watch` on generated query commands with a subscription | DEFERRED | separate task after this plan                                             | remote-visibility.md | 2026-11-26 |
+| Chunk D's Foldkit view as an Effect UI plugin module              | DEFERRED | ships as Foldkit v1 now; migrates with plugin modules in plans/30 phase 2 | remote-visibility.md | 2026-11-26 |
+
+## Profiles
+
+| Item                                                      | Status   | Why                                                                                | Source      | Date       |
+| --------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------- | ----------- | ---------- |
+| Three avatar hue tokens (`violet` plus two) in the preset | OPEN     | red and amber are semantic; the palette stays cobalt/green/ink until design agrees | profiles.md | 2026-11-26 |
+| Settings › Profile as an Effect UI plugin module          | DEFERRED | ships as a Foldkit plugin module now, migrates in plans/30 phase 2                 | profiles.md | 2026-11-26 |
+
+## Delta
+
+| Item                                  | Status   | Why                                                                            | Source            | Date       |
+| ------------------------------------- | -------- | ------------------------------------------------------------------------------ | ----------------- | ---------- |
+| Per-VCS interface seam (#3)           | DEFERRED | until a third backend shows up                                                 | delta-research.md | 2026-11-26 |
+| `delta-share` plugin (#4)             | REJECTED | user 18:05: the team does not use Delta                                        | delta-research.md | 2026-11-26 |
+| Small queued chunks: #15, #6, #8, #14 | OPEN     | #15 lands in the session-import plugin; the rest are queued, not in this slice | delta-research.md | 2026-11-26 |
+
+## Assist (get-help)
+
+| Item                                                           | Status    | Why                                                          | Source       | Date       |
+| -------------------------------------------------------------- | --------- | ------------------------------------------------------------ | ------------ | ---------- |
+| Operation names (`assist` / `get-help`)                        | OPEN      | recommended pair, user not asked                             | help-link.md | 2026-11-26 |
+| Per-command approval for reads                                 | OPEN      | auto-allowed and logged is recommended, stricter is possible | help-link.md | 2026-11-26 |
+| iroh relay choice: n0 public, self-hosted on the VPS, or none  | OPEN      | a third party would see IPs; needs the user's call           | help-link.md | 2026-11-26 |
+| Live path upgrade (relay → direct mid-session)                 | OPEN      | v1 or v2 after the ladder ships                              | help-link.md | 2026-11-26 |
+| Release signing: minisign key or SHA256SUMS only               | OPEN      | needs a key holder and its `secret:` alias                   | help-link.md | 2026-11-26 |
+| Windows                                                        | DEFERRED  | row in plans/17                                              | help-link.md | 2026-11-26 |
+| `github` keys (upterm `--authorized-user github:x`)            | CANDIDATE | not in this plan, noted in the README                        | help-link.md | 2026-11-26 |
+| GUI sharing, unattended access, sudo forwarding, our own relay | DEFERRED  | out of scope for the v1 help session, as asked               | help-link.md | 2026-11-26 |
+
+## ACP
+
+| Item                                                                                                                             | Status   | Why                                                                     | Source | Date       |
+| -------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------- | ------ | ---------- |
+| `session/set_mode`, `available_commands_update`, plan updates, `fs/*`/`terminal/*` delegation, `session/resume`, `session/close` | DEFERRED | left for later, after the editor integration lands                      | acp.md | 2026-11-25 |
+| Share the turn driver with `apps/cli/src/turn.ts`                                                                                | DEFERRED | adapted, not shared; a follow-up extracts it into `@maocode/agent-loop` | acp.md | 2026-11-25 |
+
+## Notifications
+
+| Item                                                              | Status   | Why                                                                   | Source    | Date       |
+| ----------------------------------------------------------------- | -------- | --------------------------------------------------------------------- | --------- | ---------- |
+| Optional `participant` on `push.subscribe`, allowed for the owner | OPEN     | a security decision; a phone currently gets only rows for its own did | notify.md | 2026-11-26 |
+| In-app sound and toast                                            | DEFERRED | plugin UI modules have no stream API; needs an `apps/web` edit        | notify.md | 2026-11-26 |
+| Email channel                                                     | DEFERRED | needs an SMTP/provider transport plus a secret                        | notify.md | 2026-11-26 |
+
+## Sharing (share-links)
+
+| Item                                                                   | Status   | Why                                               | Source   | Date       |
+| ---------------------------------------------------------------------- | -------- | ------------------------------------------------- | -------- | ---------- |
+| Publishing through a tunnel (cloudflared / Tailscale Funnel)           | DEFERRED | follow-up, not this wave                          | share.md | 2026-11-25 |
+| Members admit guard so only thread owners create public links          | DEFERRED | follow-up, not this wave                          | share.md | 2026-11-25 |
+| `workspaces.integrate` marks a thread settled at once (workspace hook) | DEFERRED | a workspace-jj hook is a follow-up, not this wave | share.md | 2026-11-25 |
+| Web UI chips (settled, share dialog)                                   | DEFERRED | once `main.ts` is free                            | share.md | 2026-11-25 |
+| Observers that purge runs, artifacts and notes of a purged thread      | DEFERRED | follow-up, not this wave                          | share.md | 2026-11-25 |
+
+## Browser UI
+
+| Item                                                                                                     | Status   | Why                                                                      | Source     | Date       |
+| -------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------ | ---------- | ---------- |
+| Stale phone `top` offset in `thread-branches-body.ts:120`, `thread-context-body.ts:158`, `picker.ts:101` | DEFERRED | those sheets cover the phone header; apply B7 or anchor under the header | browser.md | 2026-11-25 |
+| `web.system.test.ts` keeps its own `openSidebar` / `openMenu`                                            | DEFERRED | switch it to the shared helpers in a cleanup                             | browser.md | 2026-11-25 |
+| Desktop `#thread-title` is 1 px wide (the actions row takes 903 px)                                      | OPEN     | needs a UI look in `thread-panel.ts`, owned by the other session         | browser.md | 2026-11-25 |
+
+## Features catalog
+
+Plan only (the user does not want test friction while the UI churns); each of these is an unanswered default.
+
+| Item                                                                  | Status | Why                                                         | Source      | Date       |
+| --------------------------------------------------------------------- | ------ | ----------------------------------------------------------- | ----------- | ---------- |
+| Where `features.json` lives: `<package>/` or `docs/catalog/<id>.json` | OPEN   | recommended next to code; not ratified                      | features.md | 2026-11-26 |
+| JSON or a typed `features.ts`                                         | OPEN   | JSON keeps tooling from importing plugin code; not ratified | features.md | 2026-11-26 |
+| Replace `## Use cases` with the generated `## Features`               | OPEN   | recommended, or keep both texts                             | features.md | 2026-11-26 |
+| `reach` grammar: `at/expect/phoneTap` now, port dshx steps later      | OPEN   | recommended now                                             | features.md | 2026-11-26 |
+| When to wire `features:check` into `pnpm run lint`                    | OPEN   | proposed when the UI is declared stable                     | features.md | 2026-11-26 |
+| Cap unit: per-plugin `missing` count or a yes/no gated list           | OPEN   | per-plugin count recommended                                | features.md | 2026-11-26 |
+
+## Queue holds
+
+Chunks and asks that are waiting on something, from `wave5-queue.md` (2026-11-26).
+
+| Item                                                       | Status | Why                                                                                                               | Source         | Date       |
+| ---------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------- | -------------- | ---------- |
+| Assist A4 stack (`ytlnzvow` + `synqmtys`), held not pushed | OPEN   | the MCP refusal test times out after the merge                                                                    | wave5-queue.md | 2026-11-26 |
+| `mao assist` needs a published `cli-v*` release            | OPEN   | no `cli-v*` release exists yet, so the one-liner host has nothing to install                                      | wave5-queue.md | 2026-11-26 |
+| Serve-web chunk C (`e26f9cda`) held                        | OPEN   | its release grep needs the route in the graph from x-web-b                                                        | wave5-queue.md | 2026-11-26 |
+| CachyOS trial blocked on ssh                               | OPEN   | `ssh` refused (publickey): the Mac key is not in the remote user's `authorized_keys`                              | wave5-queue.md | 2026-11-26 |
+| Wave 6 holds: models-catalog, shortcuts-sheet              | OPEN   | models-catalog until the agent-loop route work settles, shortcuts-sheet until the other session's `main.ts` lands | wave5-queue.md | 2026-11-26 |
+
+## Already recorded in a topic plan
+
+| Topic                          | Where the rows are                                                                   | Rows |
+| ------------------------------ | ------------------------------------------------------------------------------------ | ---- |
+| Thin client                    | [03-harness.md](03-harness.md#performance-budgets)                                   | 5    |
+| Effect UI and the TUI renderer | [30-effect-ui.md](30-effect-ui.md#6-open-for-later)                                  | 2    |
+| Install-less sharing           | [29-install-less-sharing.md](29-install-less-sharing.md#5-design-unchanged-deferred) | 5    |

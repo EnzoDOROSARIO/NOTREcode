@@ -283,6 +283,13 @@ initial chunk; `pnpm run typecheck`, `pnpm run lint`, `node --run fmt:check`.
    screen behind a flag; the CLI startup budget is re-measured with the real `mao tui` bundle first.
 2. Phase 2's v2 plugin Module API shape (what `pluginUiApi` hands an Effect UI module) needs its own short plan.
 
+Rows (2026-11-26 sweep; sources `.tmp/plans/effect-ui.md` and `.tmp/plans/tui-renderer.md`):
+
+| Item                                                                   | Status    | Why                                                                                                | Source          | Date       |
+| ---------------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------- | --------------- | ---------- |
+| Effect UI `Host` over our `Canvas`/`Paint` (the three gates in item 1) | CANDIDATE | +17 % first-frame instructions and +28 % per update today (3.6× peak memory); ours stays `DECIDED` | tui-renderer.md | 2026-11-26 |
+| v2 plugin Module API shape for Effect UI                               | OPEN      | phase 2 needs its own short plan first                                                             | effect-ui.md    | 2026-11-26 |
+
 ## 7. Traps found while planning
 
 1. `node apps/tui/bench/startup.ts N --bundle` fails on main: rolldown cannot load `@number0/iroh-darwin-arm64`'s `.node`
