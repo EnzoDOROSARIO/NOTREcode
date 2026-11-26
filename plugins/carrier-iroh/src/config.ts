@@ -13,9 +13,14 @@ export const IrohOptions = Schema.Struct({
    * relay at all: only LAN and address-known direct paths, so n0 is never contacted. A self-hosted `iroh-relay` is named
    * here instead (`https://relay.example.com`), one URL per relay.
    */
-  relays: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isPattern(/^https?:\/\//u)))),
+  relays: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isPattern(/^https?:\/\//u)))).annotate({
+    description:
+      "The iroh relays: hole-punch coordination and the last-resort path when UDP cannot get through. Unset means n0's public relays (a third party that sees the endpoint ids and addresses, never the channel's plaintext). `[]` means no relay at all: only LAN and address-known direct paths, so n0 is never contacted. A self-hosted `iroh-relay` is named here instead (`https://relay.example.com`), one URL per relay.",
+  }),
   /** Local address the endpoint binds. Default `0.0.0.0:0`: any interface, an ephemeral port. */
-  bindAddr: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[^\s:]+:\d{1,5}$/u))),
+  bindAddr: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[^\s:]+:\d{1,5}$/u))).annotate({
+    description: 'Local address the endpoint binds. Default `0.0.0.0:0`: any interface, an ephemeral port.',
+  }),
 })
 export type IrohOptions = typeof IrohOptions.Type
 

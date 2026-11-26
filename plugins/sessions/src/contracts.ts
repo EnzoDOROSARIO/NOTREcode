@@ -21,6 +21,7 @@ const SourceSettings = Schema.Struct({
 })
 
 export const SessionsSettings = Schema.Struct({
+  /** Per source (Claude Code, Codex, opencode, pi, maocode threads): whether it is indexed, and extra directories to read. */
   sources: Schema.optionalKey(
     Schema.Struct({
       claude: Schema.optionalKey(SourceSettings),
@@ -28,12 +29,14 @@ export const SessionsSettings = Schema.Struct({
       opencode: Schema.optionalKey(SourceSettings),
       pi: Schema.optionalKey(SourceSettings),
       maocode: Schema.optionalKey(SourceSettings),
-    }),
+    }).annotate({ description: 'Per source (Claude Code, Codex, opencode, pi, maocode threads): whether it is indexed, and extra directories to read.' }),
   ),
   /** The user home the default directories are under. Default `HOME`. */
-  home: Schema.optionalKey(Schema.String),
+  home: Schema.optionalKey(Schema.String).annotate({ description: 'The user home the default directories are under. Default `HOME`.' }),
   /** Sessions written per bulk batch; a waiting search runs between batches. Default 20. */
-  batchSize: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))),
+  batchSize: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))).annotate({
+    description: 'Sessions written per bulk batch; a waiting search runs between batches. Default 20.',
+  }),
 })
 export type SessionsSettings = typeof SessionsSettings.Type
 

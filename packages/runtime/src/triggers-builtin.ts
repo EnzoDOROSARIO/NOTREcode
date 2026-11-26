@@ -9,20 +9,36 @@ const Millis = (maximum: number) => Schema.optionalKey(Schema.Int.check(Schema.i
 
 const TriggersConfig = Schema.Struct({
   /** Trigger hops one outside event may cause (a trigger whose action feeds another trigger) before a fire is refused as a loop. */
-  maxDepth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10 }))),
+  maxDepth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10 }))).annotate({
+    description: 'Trigger hops one outside event may cause (a trigger whose action feeds another trigger) before a fire is refused as a loop.',
+  }),
   /** How often `triggers.run` re-reads triggers another process created or changed. Default 5000. */
-  reconcileIntervalMillis: Millis(3_600_000),
+  reconcileIntervalMillis: Millis(3_600_000).annotate({
+    description: 'How often `triggers.run` re-reads triggers another process created or changed. Default 5000.',
+  }),
   /** Pause before a stopped source (an exited script) restarts; doubles on repeated failures. Default 5000. */
-  restartDelayMillis: Millis(3_600_000),
+  restartDelayMillis: Millis(3_600_000).annotate({
+    description: 'Pause before a stopped source (an exited script) restarts; doubles on repeated failures. Default 5000.',
+  }),
   /** `mao serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true. */
-  supervise: Schema.optionalKey(Schema.Boolean),
+  supervise: Schema.optionalKey(Schema.Boolean).annotate({
+    description: '`mao serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true.',
+  }),
   /** `POST <path><trigger id>` on the server profile delivers to webhook triggers. Default enabled at `/hooks/`. */
-  webhooks: Schema.optionalKey(Schema.Struct({ enabled: Schema.Boolean, path: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\/[\w/-]*\/$/))) })),
+  webhooks: Schema.optionalKey(
+    Schema.Struct({ enabled: Schema.Boolean, path: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\/[\w/-]*\/$/))) }),
+  ).annotate({ description: '`POST <path><trigger id>` on the server profile delivers to webhook triggers. Default enabled at `/hooks/`.' }),
 })
 
 const DelegationConfig = Schema.Struct({
-  maxDepth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 }))),
-  maxChildren: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 }))),
+  /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
+  maxDepth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 }))).annotate({
+    description: "How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2.",
+  }),
+  /** Children one thread may have unreported at once. Default 6. */
+  maxChildren: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 }))).annotate({
+    description: 'Children one thread may have unreported at once. Default 6.',
+  }),
 })
 
 /**

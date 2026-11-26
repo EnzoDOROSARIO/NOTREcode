@@ -8,17 +8,27 @@ import { DiscoveredKind } from './contracts.ts'
  */
 export const DiscoverySettings = Schema.Struct({
   /** The kinds this installation may publish. Default []: nothing is published by default. */
-  publish: Schema.optionalKey(Schema.Array(DiscoveredKind)),
+  publish: Schema.optionalKey(Schema.Array(DiscoveredKind)).annotate({
+    description: 'The kinds this installation may publish. Default []: nothing is published by default.',
+  }),
   /** Peer installation urls `discovery.search` asks by default. Default []. */
-  peers: Schema.optionalKey(Schema.Array(HostUrl)),
+  peers: Schema.optionalKey(Schema.Array(HostUrl)).annotate({ description: 'Peer installation urls `discovery.search` asks by default. Default [].' }),
   /** TTL of a published entry when `discovery.publish` names none. Default 86400 (one day). */
-  ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 31_536_000 }))),
+  ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 31_536_000 }))).annotate({
+    description: 'TTL of a published entry when `discovery.publish` names none. Default 86400 (one day).',
+  }),
   /** Longest TTL a publish may name; a longer one is clamped. Default 2592000 (30 days). */
-  maxTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 31_536_000 }))),
+  maxTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 31_536_000 }))).annotate({
+    description: 'Longest TTL a publish may name; a longer one is clamped. Default 2592000 (30 days).',
+  }),
   /** Entries this installation keeps before publish refuses. Default 500. */
-  maxEntries: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
+  maxEntries: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))).annotate({
+    description: 'Entries this installation keeps before publish refuses. Default 500.',
+  }),
   /** How long one peer answer may take before that source is reported as timed out. Default 5000. */
-  peerTimeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 60_000 }))),
+  peerTimeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 60_000 }))).annotate({
+    description: 'How long one peer answer may take before that source is reported as timed out. Default 5000.',
+  }),
 })
 
 export type DiscoveryOptions = typeof DiscoverySettings.Type

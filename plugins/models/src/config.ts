@@ -6,16 +6,22 @@ export { Account }
 export const ModelsSettings = Schema.Struct({
   accounts: Schema.optionalKey(Schema.Array(Account)),
   /** Each chain starts with the model callers ask for; retryable failures move to the next model. */
-  fallbacks: Schema.optionalKey(Schema.Array(Schema.NonEmptyArray(ModelId))),
+  fallbacks: Schema.optionalKey(Schema.Array(Schema.NonEmptyArray(ModelId))).annotate({
+    description: 'Each chain starts with the model callers ask for; retryable failures move to the next model.',
+  }),
   /** Overrides a provider's default price for a model id. */
-  prices: Schema.optionalKey(Schema.Record(Schema.String, Price)),
+  prices: Schema.optionalKey(Schema.Record(Schema.String, Price)).annotate({ description: "Overrides a provider's default price for a model id." }),
   reasoningEfforts: Schema.optionalKey(Schema.Record(Schema.String, ReasoningEffort)).annotate({
     description: 'Default reasoning effort per model id (or provider prefix) when a request names none; the exact id wins.',
   }),
   /** Tries per model before falling back; 1 means fall back on the first retryable failure. */
-  attemptsPerModel: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  attemptsPerModel: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description: 'Tries per model before falling back; 1 means fall back on the first retryable failure.',
+  }),
   /** Where `models.catalog.refresh` reads: the models.dev JSON document. */
-  catalog: Schema.optionalKey(Schema.Struct({ url: Schema.optionalKey(Schema.String) })),
+  catalog: Schema.optionalKey(Schema.Struct({ url: Schema.optionalKey(Schema.String) })).annotate({
+    description: 'Where `models.catalog.refresh` reads: the models.dev JSON document.',
+  }),
   /**
    * Retry a rate-limited or overloaded call before giving up. On by default (2 retries, 1 s base, 30 s cap): a 429 that
    * fails outright is worse, and a failed attempt costs no tokens. `retries: 0` turns it off.
@@ -26,7 +32,10 @@ export const ModelsSettings = Schema.Struct({
       baseDelayMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
       maxDelayMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
     }),
-  ),
+  ).annotate({
+    description:
+      'Retry a rate-limited or overloaded call before giving up. On by default (2 retries, 1 s base, 30 s cap): a 429 that fails outright is worse, and a failed attempt costs no tokens. `retries: 0` turns it off.',
+  }),
 })
 export type ModelsSettings = typeof ModelsSettings.Type
 

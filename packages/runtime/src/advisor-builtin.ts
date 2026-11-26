@@ -3,11 +3,15 @@ import { builtin, type BuiltinPlugin } from './builtins.ts'
 
 const AdvisorConfig = Schema.Struct({
   /** The model `advisor.ask` calls when its input names none. */
-  model: Schema.optionalKey(Schema.NonEmptyString),
+  model: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The model `advisor.ask` calls when its input names none.' }),
   /** Character budget of the thread excerpt the advisor reads. Default 24000. */
-  maxExcerptChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 200_000 }))),
+  maxExcerptChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 200_000 }))).annotate({
+    description: 'Character budget of the thread excerpt the advisor reads. Default 24000.',
+  }),
   /** Output tokens the advisor may spend on one answer. Default 2000. */
-  maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32_000 }))),
+  maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32_000 }))).annotate({
+    description: 'Output tokens the advisor may spend on one answer. Default 2000.',
+  }),
 })
 
 /**

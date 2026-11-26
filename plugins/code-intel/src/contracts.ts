@@ -67,13 +67,17 @@ export type DiagnosticsSettings = typeof DiagnosticsSettings.Type
 
 export const CodeIntelSettings = Schema.Struct({
   /** Decorates tools-core's file mutations (format, then diagnostics). Defaults to true. */
-  fileMutations: Schema.optionalKey(Schema.Boolean),
+  fileMutations: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "Decorates tools-core's file mutations (format, then diagnostics). Defaults to true.",
+  }),
   formatting: Schema.optionalKey(FormatSettings),
   diagnostics: Schema.optionalKey(DiagnosticsSettings),
   /** Language servers; an entry with the same `language` replaces that default. */
-  servers: Schema.optionalKey(Schema.Array(LanguageServerSpec)),
+  servers: Schema.optionalKey(Schema.Array(LanguageServerSpec)).annotate({
+    description: 'Language servers; an entry with the same `language` replaces that default.',
+  }),
   /** Language whose server answers `code.symbols`. Defaults to `typescript`. */
-  symbolsLanguage: Schema.optionalKey(Schema.String),
+  symbolsLanguage: Schema.optionalKey(Schema.String).annotate({ description: 'Language whose server answers `code.symbols`. Defaults to `typescript`.' }),
 })
 export type CodeIntelSettings = typeof CodeIntelSettings.Type
 

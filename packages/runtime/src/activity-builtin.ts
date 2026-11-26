@@ -13,9 +13,13 @@ const Kind = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))
 /** What `plugins.builtin.activity.config` holds. */
 const ActivityConfig = Schema.Struct({
   /** The kinds to fan out over. Default `run`, `decision`, `trace`, `health`, `trigger`, `plugin`, `session`. */
-  kinds: Schema.optionalKey(Schema.Array(Kind)),
+  kinds: Schema.optionalKey(Schema.Array(Kind)).annotate({
+    description: 'The kinds to fan out over. Default `run`, `decision`, `trace`, `health`, `trigger`, `plugin`, `session`.',
+  }),
   /** Newest n entries `activity.list` returns when the caller names none. Default 100. */
-  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))).annotate({
+    description: 'Newest n entries `activity.list` returns when the caller names none. Default 100.',
+  }),
 })
 
 type ActivityModule = typeof import('@maocode/activity')

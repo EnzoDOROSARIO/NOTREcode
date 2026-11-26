@@ -138,7 +138,9 @@ const memoryEntry = (options: EntryOptions): BuiltinPlugin =>
 
 const WorkspaceConfig = Schema.Struct({
   /** Give every new thread its own JJ workspace when it is created; per thread, before its first message. Default off. */
-  autoWorkspace: Schema.optionalKey(Schema.Boolean),
+  autoWorkspace: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Give every new thread its own JJ workspace when it is created; per thread, before its first message. Default off.',
+  }),
 })
 
 const workspaceEntry = (options: EntryOptions): BuiltinPlugin =>
@@ -176,9 +178,13 @@ const workspaceEntry = (options: EntryOptions): BuiltinPlugin =>
 
 const CheckpointsConfig = Schema.Struct({
   /** `false` keeps manual `checkpoints.create` and skips the automatic checkpoint at every turn start. */
-  eachTurn: Schema.optionalKey(Schema.Boolean),
+  eachTurn: Schema.optionalKey(Schema.Boolean).annotate({
+    description: '`false` keeps manual `checkpoints.create` and skips the automatic checkpoint at every turn start.',
+  }),
   /** Checkpoints kept per thread (default 100); older ones go with the blobs only they used. */
-  retention: Schema.optionalKey(Schema.Struct({ maxPerThread: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))) })),
+  retention: Schema.optionalKey(
+    Schema.Struct({ maxPerThread: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))) }),
+  ).annotate({ description: 'Checkpoints kept per thread (default 100); older ones go with the blobs only they used.' }),
 })
 
 /** After runs, threads (runtime) and workspace-jj (above): its turn seam wraps `runs.start`, its rewind reads the JJ workspace. */
@@ -200,8 +206,13 @@ const ProcessesConfig = Schema.Struct({
   spawnTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 120_000 }))),
   followPollMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 10_000 }))),
   /** Turn the notifications a process prints (OSC 9/99/777) into inbox rows for whoever started it. Default true. */
-  terminalNotifications: Schema.optionalKey(Schema.Boolean),
-  notifyPollMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 60_000 }))),
+  terminalNotifications: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Turn the notifications a process prints (OSC 9/99/777) into inbox rows for whoever started it. Default true.',
+  }),
+  /** How often the supervisor reads the OSC notifications a process printed. Default 1 000 ms. */
+  notifyPollMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 60_000 }))).annotate({
+    description: 'How often the supervisor reads the OSC notifications a process printed. Default 1 000 ms.',
+  }),
 })
 
 const processesEntry = (options: EntryOptions): BuiltinPlugin =>
@@ -396,7 +407,13 @@ const agentRuntimesEntry = (options: EntryOptions): BuiltinPlugin =>
     },
   })
 
-const WatchtowerConfig = Schema.Struct({ ...WatchtowerOptions.fields, weekly: Schema.optionalKey(WeeklyOptions) })
+const WatchtowerConfig = Schema.Struct({
+  ...WatchtowerOptions.fields,
+  /** The weekly run kind (`watchtower.weekly`): when it skips because a scan is fresh, and where it writes the report. */
+  weekly: Schema.optionalKey(WeeklyOptions).annotate({
+    description: 'The weekly run kind (`watchtower.weekly`): when it skips because a scan is fresh, and where it writes the report.',
+  }),
+})
 
 /**
  * Watchtower and its weekly run kind (`watchtower.weekly`) under one id, so `plugins.builtin.watchtower.config` holds both

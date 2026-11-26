@@ -242,6 +242,11 @@ const builtinFieldNotes: Readonly<Record<string, { readonly description: string;
   'code-intel.diagnostics': { description: 'Language-server diagnostics after an edit: wait, limits and files per mutation.' },
   'code-intel.servers': { description: 'Language servers; an entry with the same language replaces the default.' },
   'code-intel.symbolsLanguage': { description: 'Language whose server answers code.symbols.', default: 'typescript' },
+  // `web-app` declares `publicUrl` as `Schema.optionalKey(WebUrl)`, where WebUrl is a filtered String: `makeFilter` replaces
+  // every annotation on the node it wraps, so the field's own `.annotate` never reaches the JSON Schema.
+  'web-app.publicUrl': {
+    description: 'The origin a browser reaches this server at, when the bound address is not it (a VPS, a reverse proxy, a tailnet name).',
+  },
 }
 
 /** Settings whose value holds credentials, so export and import treat them as references only. */

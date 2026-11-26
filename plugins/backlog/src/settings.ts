@@ -23,27 +23,46 @@ const columnsCoherent = (columns: ReadonlyArray<Column>): true | string => {
 /** `plugins.builtin.backlog.config`. Every field has a default; nothing needs configuring before the first item. */
 export const BacklogSettings = Schema.Struct({
   /** Board columns, left to right. Default inbox, todo, doing, review, done, dropped. */
-  columns: Schema.optionalKey(Schema.Array(Column).check(Schema.makeFilter(columnsCoherent))),
+  columns: Schema.optionalKey(
+    Schema.Array(Column)
+      .annotate({ description: 'Board columns, left to right. Default inbox, todo, doing, review, done, dropped.' })
+      .check(Schema.makeFilter(columnsCoherent)),
+  ),
   /** How long a claim lasts without renewal. Default 120. */
-  leaseMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 }))),
+  leaseMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 }))).annotate({
+    description: 'How long a claim lasts without renewal. Default 120.',
+  }),
   /** The review gate an item run gets when no other rule gates it. Default `human`; `off` lets item runs complete ungated. */
-  reviewMode: Schema.optionalKey(Schema.Literals(['off', 'human', 'agent', 'agent-then-human'])),
+  reviewMode: Schema.optionalKey(Schema.Literals(['off', 'human', 'agent', 'agent-then-human'])).annotate({
+    description: 'The review gate an item run gets when no other rule gates it. Default `human`; `off` lets item runs complete ungated.',
+  }),
   /**
    * When accepting an item's review makes it done. `accepted` (default): the accept moves it. `integrated`: the accept
    * moves it only once the attempt's JJ workspace is integrated onto its base (`workspaces.integrate`, or the integration
    * `reviews.accept` already ran); otherwise the item stays in review, flagged, with what to fix.
    */
-  doneWhen: Schema.optionalKey(Schema.Literals(['accepted', 'integrated'])),
+  doneWhen: Schema.optionalKey(Schema.Literals(['accepted', 'integrated'])).annotate({
+    description:
+      "When accepting an item's review makes it done. `accepted` (default): the accept moves it. `integrated`: the accept moves it only once the attempt's JJ workspace is integrated onto its base (`workspaces.integrate`, or the integration `reviews.accept` already ran); otherwise the item stays in review, flagged, with what to fix.",
+  }),
   /** Prompt for a started item when the project has no WORKFLOW.md; `{{ref}}`, `{{title}}`, `{{body}}`, `{{tags}}`, `{{comments}}`. */
-  promptTemplate: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20_000))),
+  promptTemplate: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20_000))).annotate({
+    description: 'Prompt for a started item when the project has no WORKFLOW.md; `{{ref}}`, `{{title}}`, `{{body}}`, `{{tags}}`, `{{comments}}`.',
+  }),
   /** `b:<id>` in a thread message links the item to the thread; `moveToDoing` also moves a todo item to doing. Default both on. */
-  refs: Schema.optionalKey(Schema.Struct({ link: Schema.optionalKey(Schema.Boolean), moveToDoing: Schema.optionalKey(Schema.Boolean) })),
+  refs: Schema.optionalKey(Schema.Struct({ link: Schema.optionalKey(Schema.Boolean), moveToDoing: Schema.optionalKey(Schema.Boolean) })).annotate({
+    description: '`b:<id>` in a thread message links the item to the thread; `moveToDoing` also moves a todo item to doing. Default both on.',
+  }),
   /** Issue trackers synced with the board (`backlog.sync`). */
-  sources: Schema.optionalKey(Schema.Array(TrackerSource)),
+  sources: Schema.optionalKey(Schema.Array(TrackerSource)).annotate({ description: 'Issue trackers synced with the board (`backlog.sync`).' }),
   /** Reconcile (runs, claims and trackers) every N minutes. Off by default: polling a tracker spends API quota. */
-  pollMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1440 }))),
+  pollMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1440 }))).annotate({
+    description: 'Reconcile (runs, claims and trackers) every N minutes. Off by default: polling a tracker spends API quota.',
+  }),
   /** What happens to a parent once every child is closed and one is done: `review` (default, a person moves it to done), `done`, or `off`. */
-  parentWhenChildrenDone: Schema.optionalKey(Schema.Literals(['review', 'done', 'off'])),
+  parentWhenChildrenDone: Schema.optionalKey(Schema.Literals(['review', 'done', 'off'])).annotate({
+    description: 'What happens to a parent once every child is closed and one is done: `review` (default, a person moves it to done), `done`, or `off`.',
+  }),
 })
 export type BacklogSettings = typeof BacklogSettings.Type
 

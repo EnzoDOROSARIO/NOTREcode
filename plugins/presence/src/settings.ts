@@ -9,19 +9,31 @@ const Millis = (minimum: number, maximum: number) => Schema.Int.check(Schema.isB
 
 export const PresenceOptions = Schema.Struct({
   /** How long one heartbeat keeps a watcher listed. A lease past it disappears on the next read. Default 30 000. */
-  ttlMillis: Schema.optionalKey(Millis(1_000, 3_600_000)),
+  ttlMillis: Schema.optionalKey(Millis(1_000, 3_600_000)).annotate({
+    description: 'How long one heartbeat keeps a watcher listed. A lease past it disappears on the next read. Default 30 000.',
+  }),
   /** A watcher not seen for this long is still listed but marked stale (it missed a heartbeat). Default 15 000. */
-  staleAfterMillis: Schema.optionalKey(Millis(500, 3_600_000)),
+  staleAfterMillis: Schema.optionalKey(Millis(500, 3_600_000)).annotate({
+    description: 'A watcher not seen for this long is still listed but marked stale (it missed a heartbeat). Default 15 000.',
+  }),
   /** The heartbeat interval clients are told to use (`heartbeatMillis` in every answer). Default 10 000. */
-  heartbeatMillis: Schema.optionalKey(Millis(500, 3_600_000)),
+  heartbeatMillis: Schema.optionalKey(Millis(500, 3_600_000)).annotate({
+    description: 'The heartbeat interval clients are told to use (`heartbeatMillis` in every answer). Default 10 000.',
+  }),
   /** At most this often a heartbeat also deletes the expired leases of every thread, not only its own. Default 60 000. */
-  sweepEveryMillis: Schema.optionalKey(Millis(1_000, 86_400_000)),
+  sweepEveryMillis: Schema.optionalKey(Millis(1_000, 86_400_000)).annotate({
+    description: 'At most this often a heartbeat also deletes the expired leases of every thread, not only its own. Default 60 000.',
+  }),
   /** List the agent runs active in the thread (from `runs.list`, no write) as `agent` watchers. Default true. */
-  includeRuns: Schema.optionalKey(Schema.Boolean),
+  includeRuns: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'List the agent runs active in the thread (from `runs.list`, no write) as `agent` watchers. Default true.',
+  }),
   /** Watchers one answer lists at most; `watching` still counts every participant. Default 50. */
-  maxWatchers: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
+  maxWatchers: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))).annotate({
+    description: 'Watchers one answer lists at most; `watching` still counts every participant. Default 50.',
+  }),
   /** Contribute the "N watching" chip to the thread header. Default true. */
-  panel: Schema.optionalKey(Schema.Boolean),
+  panel: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Contribute the "N watching" chip to the thread header. Default true.' }),
 })
 export type PresenceOptions = typeof PresenceOptions.Type
 

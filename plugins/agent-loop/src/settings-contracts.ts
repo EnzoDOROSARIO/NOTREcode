@@ -109,31 +109,50 @@ export type SteeringSettings = typeof SteeringSettings.Type
 
 /** Plugin configuration (`plugins.builtin.agent-loop.config` once the runtime lists it). */
 export const AgentLoopSettings = Schema.Struct({
-  steering: Schema.optionalKey(SteeringSettings),
+  /** How `agent.steer { mode: 'now' }` treats a tool call in flight: which operations a `now` steer may cancel. */
+  steering: Schema.optionalKey(SteeringSettings).annotate({
+    description: "How `agent.steer { mode: 'now' }` treats a tool call in flight: which operations a `now` steer may cancel.",
+  }),
   agents: Schema.optionalKey(Schema.Array(AgentDefinition)),
   /** The agent `agent.run` uses without `agent`. Defaults to `default`, which exists even when `agents` does not list it. */
-  defaultAgent: Schema.optionalKey(Schema.String),
+  defaultAgent: Schema.optionalKey(Schema.String).annotate({
+    description: 'The agent `agent.run` uses without `agent`. Defaults to `default`, which exists even when `agents` does not list it.',
+  }),
   /** Model for agents that name none. */
-  defaultModel: Schema.optionalKey(ModelId),
+  defaultModel: Schema.optionalKey(ModelId).annotate({ description: 'Model for agents that name none.' }),
   /** Model calls per run before the loop stops; agents may set their own. */
-  maxSteps: Schema.optionalKey(PositiveCount),
+  maxSteps: Schema.optionalKey(PositiveCount).annotate({ description: 'Model calls per run before the loop stops; agents may set their own.' }),
   /** How the tool catalog reaches the model for agents that set no `deferred` of their own. Default `auto`. */
-  deferred: Schema.optionalKey(DeferredMode),
+  deferred: Schema.optionalKey(DeferredMode).annotate({
+    description: 'How the tool catalog reaches the model for agents that set no `deferred` of their own. Default `auto`.',
+  }),
   compaction: Schema.optionalKey(CompactionSettings),
   memory: Schema.optionalKey(MemorySettings),
   /** `build` (default) or `plan` (read-only); usually set per thread (`agent.mode`, `/plan`). */
-  mode: Schema.optionalKey(AgentMode),
+  mode: Schema.optionalKey(AgentMode).annotate({ description: '`build` (default) or `plan` (read-only); usually set per thread (`agent.mode`, `/plan`).' }),
   /**
    * Model id pattern (`*` matches anything: `openai/*`, `*codex*`) → edit format, first match wins. Replaces the default
    * `{ 'openai/*': 'patch' }`; models that match nothing get `both`.
    */
-  editFormats: Schema.optionalKey(Schema.Record(Schema.String, EditFormat)),
-  promptCache: Schema.optionalKey(PromptCacheSettings),
+  editFormats: Schema.optionalKey(Schema.Record(Schema.String, EditFormat)).annotate({
+    description:
+      "Model id pattern (`*` matches anything: `openai/*`, `*codex*`) → edit format, first match wins. Replaces the default `{ 'openai/*': 'patch' }`; models that match nothing get `both`.",
+  }),
+  /** Prompt caching: the frozen per-thread prefix and the provider breakpoints (`models.invoke { cache }`). */
+  promptCache: Schema.optionalKey(PromptCacheSettings).annotate({
+    description: 'Prompt caching: the frozen per-thread prefix and the provider breakpoints (`models.invoke { cache }`).',
+  }),
   /** How many times per turn a stop check (`agent.stopCheck`, e.g. a Stop hook) may keep a turn going. Default 3; 0 turns it off. */
-  maxStopContinues: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  maxStopContinues: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+    description: 'How many times per turn a stop check (`agent.stopCheck`, e.g. a Stop hook) may keep a turn going. Default 3; 0 turns it off.',
+  }),
   /** The line under each turn and the time of each tool call (`turns.summary`, `turns.timing`); a summary model is off until set. */
-  turnSummary: Schema.optionalKey(TurnSummaryOptions),
+  turnSummary: Schema.optionalKey(TurnSummaryOptions).annotate({
+    description: 'The line under each turn and the time of each tool call (`turns.summary`, `turns.timing`); a summary model is off until set.',
+  }),
   /** Questions agents ask the user and wait for (`questions.ask`). On by default; `{ enabled: false }` removes them. */
-  questions: Schema.optionalKey(QuestionsOptions),
+  questions: Schema.optionalKey(QuestionsOptions).annotate({
+    description: 'Questions agents ask the user and wait for (`questions.ask`). On by default; `{ enabled: false }` removes them.',
+  }),
 })
 export type AgentLoopSettings = typeof AgentLoopSettings.Type

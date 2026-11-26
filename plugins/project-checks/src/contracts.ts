@@ -40,13 +40,13 @@ export type AfterTurn = typeof AfterTurn.Type
 export const ProjectChecksOptions = Schema.Struct({
   checks: Schema.optionalKey(
     Schema.Array(CheckDefinition)
+      .annotate({ description: "The project's checks: [{ id, command, args?, cwd?, timeoutMs?, required? }], run without a shell in the thread workspace." })
       .check(Schema.isMaxLength(maxChecks))
       .check(
         Schema.makeFilter(checks => (new Set(checks.map(check => check.id)).size === checks.length ? undefined : 'check ids must be unique'), {
           description: 'unique check ids',
         }),
-      )
-      .annotate({ description: "The project's checks: [{ id, command, args?, cwd?, timeoutMs?, required? }], run without a shell in the thread workspace." }),
+      ),
   ),
   /** Default `off`: running checks after every turn spends machine time. */
   afterTurn: Schema.optionalKey(

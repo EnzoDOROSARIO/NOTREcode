@@ -9,15 +9,23 @@ const Millis = (minimum: number, maximum: number) => Schema.Int.check(Schema.isB
 
 export const ServerClientsOptions = Schema.Struct({
   /** Days of closed sessions `server.history` keeps; older rows are pruned when they are seen. Default 30. */
-  historyDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))),
+  historyDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))).annotate({
+    description: 'Days of closed sessions `server.history` keeps; older rows are pruned when they are seen. Default 30.',
+  }),
   /** Send the owner's inbox one item the first time a remote client connects from a new (participant, host) pair. Default true. */
-  notifyNewRemoteClient: Schema.optionalKey(Schema.Boolean),
+  notifyNewRemoteClient: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "Send the owner's inbox one item the first time a remote client connects from a new (participant, host) pair. Default true.",
+  }),
   /** At most one `server.activity` snapshot per this many milliseconds: four per second at the default of 250. */
-  activityThrottleMillis: Schema.optionalKey(Millis(10, 60_000)),
+  activityThrottleMillis: Schema.optionalKey(Millis(10, 60_000)).annotate({
+    description: 'At most one `server.activity` snapshot per this many milliseconds: four per second at the default of 250.',
+  }),
   /** How long an HTTP client's record survives without a call before `server.clients` drops it. Default 60 000. */
-  httpIdleMillis: Schema.optionalKey(Millis(1_000, 3_600_000)),
+  httpIdleMillis: Schema.optionalKey(Millis(1_000, 3_600_000)).annotate({
+    description: "How long an HTTP client's record survives without a call before `server.clients` drops it. Default 60 000.",
+  }),
   /** Contribute the clients chip to the status bar and the Clients panel. Default true. */
-  panel: Schema.optionalKey(Schema.Boolean),
+  panel: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Contribute the clients chip to the status bar and the Clients panel. Default true.' }),
 })
 export type ServerClientsOptions = typeof ServerClientsOptions.Type
 

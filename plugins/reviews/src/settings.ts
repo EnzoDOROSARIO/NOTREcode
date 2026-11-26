@@ -4,21 +4,29 @@ import { ReviewMode } from './contracts.ts'
 /** Config of the reviews plugin (`plugins.builtin.reviews.config`). Every gate is off unless a rule turns it on. */
 export const ReviewsSettings = Schema.Struct({
   /** Mode for runs no rule below names. Default `off`. A thread's own `mode` (`config.set reviews.mode … --thread`) wins over every rule. */
-  mode: Schema.optionalKey(ReviewMode),
+  mode: Schema.optionalKey(ReviewMode).annotate({
+    description: "Mode for runs no rule below names. Default `off`. A thread's own `mode` (`config.set reviews.mode … --thread`) wins over every rule.",
+  }),
   /** Per agent id (`agents.list`). */
-  agents: Schema.optionalKey(Schema.Record(Schema.String, ReviewMode)),
+  agents: Schema.optionalKey(Schema.Record(Schema.String, ReviewMode)).annotate({ description: 'Per agent id (`agents.list`).' }),
   /** Per project directory (a thread's `project`). */
-  projects: Schema.optionalKey(Schema.Record(Schema.String, ReviewMode)),
+  projects: Schema.optionalKey(Schema.Record(Schema.String, ReviewMode)).annotate({ description: "Per project directory (a thread's `project`)." }),
   /** Per trigger id, or `*` for every trigger-started run. */
-  triggers: Schema.optionalKey(Schema.Record(Schema.String, ReviewMode)),
+  triggers: Schema.optionalKey(Schema.Record(Schema.String, ReviewMode)).annotate({ description: 'Per trigger id, or `*` for every trigger-started run.' }),
   /** Runs another agent started (subagents from `agent.delegate`). */
-  delegated: Schema.optionalKey(ReviewMode),
+  delegated: Schema.optionalKey(ReviewMode).annotate({ description: 'Runs another agent started (subagents from `agent.delegate`).' }),
   /** The agent that reviews in the `agent` modes; it needs `reviews.submit` (and `fs.read`) in its tools. Default `reviewer`. */
-  reviewer: Schema.optionalKey(Schema.NonEmptyString),
+  reviewer: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description: 'The agent that reviews in the `agent` modes; it needs `reviews.submit` (and `fs.read`) in its tools. Default `reviewer`.',
+  }),
   /** Accepting integrates the thread workspace (`workspaces.integrate`) unless the call says otherwise. Default false. */
-  integrateOnAccept: Schema.optionalKey(Schema.Boolean),
+  integrateOnAccept: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Accepting integrates the thread workspace (`workspaces.integrate`) unless the call says otherwise. Default false.',
+  }),
   /** Largest patch a review keeps, in bytes. Default 60000. */
-  maxPatchBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 5_000_000 }))),
+  maxPatchBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 5_000_000 }))).annotate({
+    description: 'Largest patch a review keeps, in bytes. Default 60000.',
+  }),
 })
 export type ReviewsSettings = typeof ReviewsSettings.Type
 

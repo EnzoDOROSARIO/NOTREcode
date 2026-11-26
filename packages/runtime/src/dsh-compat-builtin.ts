@@ -5,7 +5,9 @@ import { PluginControl } from './plugin-control.ts'
 
 const DshCompatConfig = Schema.Struct({
   /** Where `@dshfiles/<name>` packages live, for `dsh.profile`. Default `~/dev/dshfiles/plugins/@dshfiles`. */
-  pluginsRoot: Schema.optionalKey(Schema.NonEmptyString),
+  pluginsRoot: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description: 'Where `@dshfiles/<name>` packages live, for `dsh.profile`. Default `~/dev/dshfiles/plugins/@dshfiles`.',
+  }),
 })
 
 /**

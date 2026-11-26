@@ -114,14 +114,22 @@ export const operations = [referencesList, referencesSave, referencesRemove, ref
 /** `plugins.builtin.references.config`. */
 export const ReferencesOptions = Schema.Struct({
   /** Where git references are cloned. The runtime passes `<home>/references`; standalone default `~/.maocode/references`. */
-  clonesDirectory: Schema.optionalKey(Schema.NonEmptyString),
+  clonesDirectory: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description: 'Where git references are cloned. The runtime passes `<home>/references`; standalone default `~/.maocode/references`.',
+  }),
   /** The directory `~/` expands to. Default `$HOME`. */
-  home: Schema.optionalKey(Schema.NonEmptyString),
+  home: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The directory `~/` expands to. Default `$HOME`.' }),
   /** The git executable. Default `git` (looked up on `PATH`); an absolute path avoids the lookup. */
-  git: Schema.optionalKey(Schema.NonEmptyString),
+  git: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description: 'The git executable. Default `git` (looked up on `PATH`); an absolute path avoids the lookup.',
+  }),
   /** How long a clone may take. Default 5 minutes, as upstream. */
-  cloneTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 3_600_000 }))),
+  cloneTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 3_600_000 }))).annotate({
+    description: 'How long a clone may take. Default 5 minutes, as upstream.',
+  }),
   /** Add the attached references to the thread's instructions (`instructions.resolve`). Default on. */
-  instructions: Schema.optionalKey(Schema.Boolean),
+  instructions: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "Add the attached references to the thread's instructions (`instructions.resolve`). Default on.",
+  }),
 })
 export type ReferencesOptions = typeof ReferencesOptions.Type

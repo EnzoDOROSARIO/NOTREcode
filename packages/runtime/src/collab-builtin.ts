@@ -3,25 +3,35 @@ import { builtin, type BuiltinPlugin } from './builtins.ts'
 
 const AgentMailConfig = Schema.Struct({
   /** Hops one conversation between agents may take before a message is refused as a loop. Default 6. */
-  maxDepth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
+  maxDepth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))).annotate({
+    description: 'Hops one conversation between agents may take before a message is refused as a loop. Default 6.',
+  }),
   /** Messages one sender may send to one address per window. Default 20 per 3600 seconds. */
   rateLimit: Schema.optionalKey(
     Schema.Struct({
       max: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 })),
       perSeconds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 604_800 })),
     }),
-  ),
+  ).annotate({ description: 'Messages one sender may send to one address per window. Default 20 per 3600 seconds.' }),
   /** How long a woken recipient is followed for the `read` state. Default 600000 (10 minutes). */
-  followMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 86_400_000 }))),
+  followMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 86_400_000 }))).annotate({
+    description: 'How long a woken recipient is followed for the `read` state. Default 600000 (10 minutes).',
+  }),
   /** Answers one mail takes before a further one is refused, so a peer cannot flood a mailbox thread. Default 3. */
-  maxAnswers: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
+  maxAnswers: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))).annotate({
+    description: 'Answers one mail takes before a further one is refused, so a peer cannot flood a mailbox thread. Default 3.',
+  }),
 })
 
 const TaskCollabConfig = Schema.Struct({
   /** A contributor's claim length when tasks.claim names none. Default 120. */
-  leaseMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 }))),
+  leaseMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 }))).annotate({
+    description: "A contributor's claim length when tasks.claim names none. Default 120.",
+  }),
   /** Contributors per task when tasks.publish names none. Default 4. */
-  maxContributors: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 }))),
+  maxContributors: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 }))).annotate({
+    description: 'Contributors per task when tasks.publish names none. Default 4.',
+  }),
 })
 
 /**

@@ -26,39 +26,69 @@ export type R2Options = typeof R2Options.Type
 /** `plugins.builtin.artifacts.config`. Every bound has a default, so the plugin works with `{}`. */
 export const ArtifactsOptions = Schema.Struct({
   /** Where bytes live: files under `<home>/artifacts` (default when the runtime gives a home), the SQLite database, or an R2 bucket. */
-  store: Schema.optionalKey(Schema.Literals(['filesystem', 'sqlite', 'r2'])),
+  store: Schema.optionalKey(Schema.Literals(['filesystem', 'sqlite', 'r2'])).annotate({
+    description: 'Where bytes live: files under `<home>/artifacts` (default when the runtime gives a home), the SQLite database, or an R2 bucket.',
+  }),
   /** The bucket `store: 'r2'` writes to. Its credentials are references, never values; the filesystem stays the default store. */
-  r2: Schema.optionalKey(R2Options),
+  r2: Schema.optionalKey(R2Options).annotate({
+    description: "The bucket `store: 'r2'` writes to. Its credentials are references, never values; the filesystem stays the default store.",
+  }),
   /** Largest single artifact in bytes. Default 20 MiB. */
-  maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 * MiB }))),
+  maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 * MiB }))).annotate({
+    description: 'Largest single artifact in bytes. Default 20 MiB.',
+  }),
   /** Bytes all artifacts may take together; a put past it fails until `artifacts.prune` or a removal frees room. Default 2 GiB. */
-  maxTotalBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 * 1024 * MiB }))),
+  maxTotalBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 * 1024 * MiB }))).annotate({
+    description: 'Bytes all artifacts may take together; a put past it fails until `artifacts.prune` or a removal frees room. Default 2 GiB.',
+  }),
   /** Days an unpinned artifact (a tool screenshot) is kept. Message attachments are pinned and kept. Default 30. */
-  retentionDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 36_500 }))),
+  retentionDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 36_500 }))).annotate({
+    description: 'Days an unpinned artifact (a tool screenshot) is kept. Message attachments are pinned and kept. Default 30.',
+  }),
   /** Seconds a read handle from `artifacts.get` stays valid. Default 300. */
-  handleTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 86_400 }))),
+  handleTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 86_400 }))).annotate({
+    description: 'Seconds a read handle from `artifacts.get` stays valid. Default 300.',
+  }),
   /** Characters of a text attachment inlined into a model prompt. Default 50000. */
-  maxInlineTextChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 2_000_000 }))),
+  maxInlineTextChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 2_000_000 }))).annotate({
+    description: 'Characters of a text attachment inlined into a model prompt. Default 50000.',
+  }),
   /** Images sent with one model request (the most recent ones); older images are described instead. Default 8. */
-  maxImagesPerRequest: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
+  maxImagesPerRequest: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))).annotate({
+    description: 'Images sent with one model request (the most recent ones); older images are described instead. Default 8.',
+  }),
   /** Let `url` sources reach loopback and private networks. Off by default: a model could otherwise probe the LAN. */
-  allowPrivateUrls: Schema.optionalKey(Schema.Boolean),
+  allowPrivateUrls: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Let `url` sources reach loopback and private networks. Off by default: a model could otherwise probe the LAN.',
+  }),
   /** Hosts, IP addresses or CIDR ranges a `url` source may reach although they are private (an intranet, a local dev server). */
-  allowHosts: Schema.optionalKey(Schema.Array(Schema.String)),
+  allowHosts: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description: 'Hosts, IP addresses or CIDR ranges a `url` source may reach although they are private (an intranet, a local dev server).',
+  }),
   /** Redirects a `url` source may follow; every hop passes the address guard. Default 5. */
-  maxRedirects: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20 }))),
+  maxRedirects: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20 }))).annotate({
+    description: 'Redirects a `url` source may follow; every hop passes the address guard. Default 5.',
+  }),
   /**
    * Let remote callers (MCP clients, transport tokens, relay devices: anyone but the installation's own participant and
    * local agents) attach files by `path`, inside the workspace root only, like agents. Off by default.
    */
-  allowRemotePaths: Schema.optionalKey(Schema.Boolean),
+  allowRemotePaths: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      "Let remote callers (MCP clients, transport tokens, relay devices: anyone but the installation's own participant and local agents) attach files by `path`, inside the workspace root only, like agents. Off by default.",
+  }),
   /** Seconds a `url` source may take to download. Default 15. */
-  fetchTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 }))),
+  fetchTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 }))).annotate({
+    description: 'Seconds a `url` source may take to download. Default 15.',
+  }),
   /**
    * Draw a stored `text/html` page or `text/vnd.mermaid` diagram as a sandboxed card under its `artifacts.put` tool row in
    * the web timeline. Default true. A diagram loads the pinned Mermaid build from jsDelivr inside the sandbox.
    */
-  cards: Schema.optionalKey(Schema.Boolean),
+  cards: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Draw a stored `text/html` page or `text/vnd.mermaid` diagram as a sandboxed card under its `artifacts.put` tool row in the web timeline. Default true. A diagram loads the pinned Mermaid build from jsDelivr inside the sandbox.',
+  }),
 })
 export type ArtifactsOptions = typeof ArtifactsOptions.Type
 

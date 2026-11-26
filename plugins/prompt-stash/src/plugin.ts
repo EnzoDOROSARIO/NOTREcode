@@ -11,10 +11,14 @@ import { migrations } from './store.ts'
  * values the DSH plugin shipped, so installing the plugin changes nothing until a configuration narrows them.
  */
 export const PromptStashOptions = Schema.Struct({
-  /** Rows the library keeps; a write past it returns `limit` and changes nothing. */
-  maxPrompts: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))),
-  /** Total title + body characters the library keeps; a write past it returns `limit` and changes nothing. */
-  maxLibraryCharacters: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 10_000_000 }))),
+  /** Rows the library keeps; a write past it returns `limit` and changes nothing. Default 50. */
+  maxPrompts: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))).annotate({
+    description: 'Rows the library keeps; a write past it returns `limit` and changes nothing. Default 50.',
+  }),
+  /** Total title + body characters the library keeps; a write past it returns `limit` and changes nothing. Default 450 000. */
+  maxLibraryCharacters: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 10_000_000 }))).annotate({
+    description: 'Total title + body characters the library keeps; a write past it returns `limit` and changes nothing. Default 450 000.',
+  }),
 })
 export type PromptStashOptions = typeof PromptStashOptions.Type
 

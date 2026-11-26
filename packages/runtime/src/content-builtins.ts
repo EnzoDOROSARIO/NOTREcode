@@ -5,12 +5,20 @@ import { PluginControl } from './plugin-control.ts'
 
 const SkillsConfig = Schema.Struct({
   /** Project folders holding `<name>/SKILL.md`, relative to the project; earlier ones win. Default `.agents/skills`, `.claude/skills`. */
-  projectRoots: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  projectRoots: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
+    description: 'Project folders holding `<name>/SKILL.md`, relative to the project; earlier ones win. Default `.agents/skills`, `.claude/skills`.',
+  }),
 })
 
 const PromptStashConfig = Schema.Struct({
-  maxPrompts: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))),
-  maxLibraryCharacters: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 10_000_000 }))),
+  /** Rows the library keeps; a write past it returns `limit` and changes nothing. Default 50. */
+  maxPrompts: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))).annotate({
+    description: 'Rows the library keeps; a write past it returns `limit` and changes nothing. Default 50.',
+  }),
+  /** Total title + body characters the library keeps; a write past it returns `limit` and changes nothing. Default 450 000. */
+  maxLibraryCharacters: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 10_000_000 }))).annotate({
+    description: 'Total title + body characters the library keeps; a write past it returns `limit` and changes nothing. Default 450 000.',
+  }),
 })
 
 /**

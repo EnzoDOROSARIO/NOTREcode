@@ -112,8 +112,12 @@ const ConfiguredRule = Schema.Struct({
 /** `plugins.builtin.policies.config`. Every field has a default: enabling the plugin with no rules denies nothing. */
 export const PoliciesOptions = Schema.Struct({
   /** Installation rules, read-only through operations. A pattern that does not compile denies every call of its tool. */
-  rules: Schema.optionalKey(Schema.Array(ConfiguredRule)),
+  rules: Schema.optionalKey(Schema.Array(ConfiguredRule)).annotate({
+    description: 'Installation rules, read-only through operations. A pattern that does not compile denies every call of its tool.',
+  }),
   /** Participant kinds policies do not bind. Default `['human']`: a person calling a command directly is not refused. */
-  exempt: Schema.optionalKey(Schema.Array(Schema.String)),
+  exempt: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description: "Participant kinds policies do not bind. Default `['human']`: a person calling a command directly is not refused.",
+  }),
 })
 export type PoliciesOptions = typeof PoliciesOptions.Type

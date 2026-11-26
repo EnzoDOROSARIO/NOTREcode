@@ -9,46 +9,66 @@ const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0))
  * `review.enabled` is set.
  */
 export const SelfImproveOptions = Schema.Struct({
+  /** Which signals the collectors record: failed and slow calls, queries, rejected runs, corrections. */
   collectors: Schema.optionalKey(
     Schema.Struct({
       /** Failed mutation calls (and queries with `queries`), keyed by operation and error tag. Default on. */
-      failures: Schema.optionalKey(Schema.Boolean),
+      failures: Schema.optionalKey(Schema.Boolean).annotate({
+        description: 'Failed mutation calls (and queries with `queries`), keyed by operation and error tag. Default on.',
+      }),
       /** Mutation calls (and queries with `queries`) slower than `slowMs`. Default on. */
-      slow: Schema.optionalKey(Schema.Boolean),
+      slow: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Mutation calls (and queries with `queries`) slower than `slowMs`. Default on.' }),
       /**
        * Time and record queries too. Default off: a failing query is mostly a probe (`workspaces.get` asking whether a
        * thread has a workspace, the top signal of the first dogfooding pass), and unwrapped queries keep the kernel's
        * direct path for reads, the hot path.
        */
-      queries: Schema.optionalKey(Schema.Boolean),
+      queries: Schema.optionalKey(Schema.Boolean).annotate({
+        description:
+          "Time and record queries too. Default off: a failing query is mostly a probe (`workspaces.get` asking whether a thread has a workspace, the top signal of the first dogfooding pass), and unwrapped queries keep the kernel's direct path for reads, the hot path.",
+      }),
       /** Rejected approvals (`runs.reject`) and retried runs (`runs.retry`). Default on. */
-      runs: Schema.optionalKey(Schema.Boolean),
+      runs: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Rejected approvals (`runs.reject`) and retried runs (`runs.retry`). Default on.' }),
       /** A human message right after an agent's that reads as pushback (lexical, first 400 characters). Default on. */
-      corrections: Schema.optionalKey(Schema.Boolean),
-    }),
+      corrections: Schema.optionalKey(Schema.Boolean).annotate({
+        description: "A human message right after an agent's that reads as pushback (lexical, first 400 characters). Default on.",
+      }),
+    }).annotate({ description: 'Which signals the collectors record: failed and slow calls, queries, rejected runs, corrections.' }),
   ),
   /**
    * Error tags that are control flow, not friction. Default `['RunSuspended']` (a durable run parking on an approval).
    */
-  ignoreErrors: Schema.optionalKey(Schema.Array(Schema.String)),
-  /** Default 30 000 ms. */
-  slowMs: Schema.optionalKey(PositiveInt),
+  ignoreErrors: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description: "Error tags that are control flow, not friction. Default `['RunSuspended']` (a durable run parking on an approval).",
+  }),
+  /** A call slower than this counts as friction. Default 30 000 ms. */
+  slowMs: Schema.optionalKey(PositiveInt).annotate({ description: 'A call slower than this counts as friction. Default 30 000 ms.' }),
   /** Events kept; the oldest are dropped beyond it. Default 5 000. */
-  maxEvents: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 1_000_000 }))),
+  maxEvents: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 1_000_000 }))).annotate({
+    description: 'Events kept; the oldest are dropped beyond it. Default 5 000.',
+  }),
   /**
    * When a signal counts as recurring: seen in `threads` threads or `hits` times. Defaults 2 and 3, so one person's
    * session proposes once the same failure comes back (3 and 10 proposed nothing in the first dogfooding pass).
    */
-  recurring: Schema.optionalKey(Schema.Struct({ threads: Schema.optionalKey(PositiveInt), hits: Schema.optionalKey(PositiveInt) })),
+  recurring: Schema.optionalKey(Schema.Struct({ threads: Schema.optionalKey(PositiveInt), hits: Schema.optionalKey(PositiveInt) })).annotate({
+    description:
+      "When a signal counts as recurring: seen in `threads` threads or `hits` times. Defaults 2 and 3, so one person's session proposes once the same failure comes back (3 and 10 proposed nothing in the first dogfooding pass).",
+  }),
+  /** The model review that turns recorded friction into proposals: off until it is enabled. */
   review: Schema.optionalKey(
     Schema.Struct({
       enabled: Schema.Boolean,
       /** A cheap model; default `deepseek/deepseek-chat`. `models.invoke` checks the id. */
-      model: Schema.optionalKey(Schema.NonEmptyString),
+      model: Schema.optionalKey(Schema.NonEmptyString).annotate({
+        description: 'A cheap model; default `deepseek/deepseek-chat`. `models.invoke` checks the id.',
+      }),
       maxOutputTokens: Schema.optionalKey(PositiveInt),
       /** Signals sent to the model per review. Default 10. */
-      maxSignals: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
-    }),
+      maxSignals: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))).annotate({
+        description: 'Signals sent to the model per review. Default 10.',
+      }),
+    }).annotate({ description: 'The model review that turns recorded friction into proposals: off until it is enabled.' }),
   ),
 })
 export type SelfImproveOptions = typeof SelfImproveOptions.Type

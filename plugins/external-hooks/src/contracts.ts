@@ -9,16 +9,25 @@ export const HookSourceKind = Schema.Literals(['maocode', 'claude', 'codex'])
 
 export const ExternalHooksSettings = Schema.Struct({
   /** Which files to read. Default `["maocode"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.maocode/hooks.json`. */
-  sources: Schema.optionalKey(Schema.Array(HookSourceKind)),
+  sources: Schema.optionalKey(Schema.Array(HookSourceKind)).annotate({
+    description: 'Which files to read. Default `["maocode"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.maocode/hooks.json`.',
+  }),
   /** Whose tool calls run `PreToolUse`/`PostToolUse` hooks: `agents` (default, as in Claude Code) or `all` callers. */
-  participants: Schema.optionalKey(Schema.Literals(['agents', 'all'])),
+  participants: Schema.optionalKey(Schema.Literals(['agents', 'all'])).annotate({
+    description: 'Whose tool calls run `PreToolUse`/`PostToolUse` hooks: `agents` (default, as in Claude Code) or `all` callers.',
+  }),
   /** Timeout for a handler without its own `timeout`, in seconds. Default 60, as in Claude Code. */
-  timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 }))),
+  timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 }))).annotate({
+    description: 'Timeout for a handler without its own `timeout`, in seconds. Default 60, as in Claude Code.',
+  }),
   /**
    * Handlers kept in the configuration itself, in the `hooks` shape of Claude Code's settings (a Claude Code plugin's
    * `hooks/hooks.json` imported as a pack lands here). Like every file outside `<home>/hooks.json`, each waits for hooks.approve.
    */
-  hooks: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(HookGroup))),
+  hooks: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(HookGroup))).annotate({
+    description:
+      "Handlers kept in the configuration itself, in the `hooks` shape of Claude Code's settings (a Claude Code plugin's `hooks/hooks.json` imported as a pack lands here). Like every file outside `<home>/hooks.json`, each waits for hooks.approve.",
+  }),
 })
 export type ExternalHooksSettings = typeof ExternalHooksSettings.Type
 

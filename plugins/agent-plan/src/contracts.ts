@@ -83,10 +83,14 @@ export const operations = [todosWrite, todosGet] as const
 /** `plugins.builtin.agent-plan.config`, the DSH settings `dshfiles-agent-plan` that still have a target here. */
 export const AgentPlanOptions = Schema.Struct({
   /** Report how long each step took. Default on. */
-  stepTiming: Schema.optionalKey(Schema.Boolean),
+  stepTiming: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Report how long each step took. Default on.' }),
   /** The pinned step in the thread header ("Step 2 of 3 · Fix the bug · 12s"), opening the whole plan. Default on. */
-  pinnedStep: Schema.optionalKey(Schema.Boolean),
+  pinnedStep: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'The pinned step in the thread header ("Step 2 of 3 · Fix the bug · 12s"), opening the whole plan. Default on.',
+  }),
   /** Newest writes a plan's timing can reach back through. Default 200. */
-  historyLimit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
+  historyLimit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))).annotate({
+    description: "Newest writes a plan's timing can reach back through. Default 200.",
+  }),
 })
 export type AgentPlanOptions = typeof AgentPlanOptions.Type

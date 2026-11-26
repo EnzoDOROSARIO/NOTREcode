@@ -11,8 +11,8 @@ What happened recently in this installation: runs, guard decisions, traces, back
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `activity.enabled` | boolean | `true` | installation, project | live |  | Load the activity plugin. What happened recently in this installation: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions as one newest-first timeline, with the kinds that could not be read and the ones the caller may not read. |
-| `activity.kinds` | string[] |  | installation, project | live |  | activity kinds. |
-| `activity.limit` | integer |  | installation, project | live |  | activity limit. |
+| `activity.kinds` | string[] |  | installation, project | live |  | The kinds to fan out over. Default `run`, `decision`, `trace`, `health`, `trigger`, `plugin`, `session`. |
+| `activity.limit` | integer |  | installation, project | live |  | Newest n entries `activity.list` returns when the caller names none. Default 100. |
 
 ## advisor
 
@@ -21,9 +21,9 @@ Ask a second model for a review or an opinion on a thread: it reads a bounded ex
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `advisor.enabled` | boolean | `false` | installation, project | live |  | Load the advisor plugin. Ask a second model for a review or an opinion on a thread: it reads a bounded excerpt and answers in text. |
-| `advisor.maxExcerptChars` | integer |  | installation, project | live |  | advisor maxExcerptChars. |
-| `advisor.maxOutputTokens` | integer |  | installation, project | live |  | advisor maxOutputTokens. |
-| `advisor.model` | string |  | installation, project | live |  | advisor model. |
+| `advisor.maxExcerptChars` | integer |  | installation, project | live |  | Character budget of the thread excerpt the advisor reads. Default 24000. |
+| `advisor.maxOutputTokens` | integer |  | installation, project | live |  | Output tokens the advisor may spend on one answer. Default 2000. |
+| `advisor.model` | string |  | installation, project | live |  | The model `advisor.ask` calls when its input names none. |
 
 ## agent-loop
 
@@ -33,19 +33,19 @@ The native agent loop (agent.run and the agent.turn run kind).
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `agent-loop.agents` | object[] |  | installation, project | live |  | Agent presets: model, system prompt, tools, approval mode, steps. |
 | `agent-loop.compaction` | object |  | installation, project, thread | live |  | Automatic compaction before a prompt outgrows the context window. |
-| `agent-loop.defaultAgent` | string | `"default"` | installation, project, thread | live |  | The agent agent.run uses without one. |
+| `agent-loop.defaultAgent` | string | `"default"` | installation, project, thread | live |  | The agent `agent.run` uses without `agent`. Defaults to `default`, which exists even when `agents` does not list it. |
 | `agent-loop.defaultModel` | string |  | installation, project, thread | live |  | Model for agents that name none. |
-| `agent-loop.deferred` | "auto" \| "always" \| "off" |  | installation, project, thread | live |  | agent-loop deferred. |
-| `agent-loop.editFormats` | object |  | installation, project | live |  | agent-loop editFormats. |
+| `agent-loop.deferred` | "auto" \| "always" \| "off" |  | installation, project, thread | live |  | How the tool catalog reaches the model for agents that set no `deferred` of their own. Default `auto`. |
+| `agent-loop.editFormats` | object |  | installation, project | live |  | Model id pattern (`*` matches anything: `openai/*`, `*codex*`) → edit format, first match wins. Replaces the default `{ 'openai/*': 'patch' }`; models that match nothing get `both`. |
 | `agent-loop.enabled` | boolean | `false` | installation, project | live |  | Load the agent-loop plugin. The native agent loop (agent.run and the agent.turn run kind). |
 | `agent-loop.maxSteps` | integer |  | installation, project | live |  | Model calls per run before the loop stops; agents may set their own. |
-| `agent-loop.maxStopContinues` | integer |  | installation, project | live |  | agent-loop maxStopContinues. |
+| `agent-loop.maxStopContinues` | integer |  | installation, project | live |  | How many times per turn a stop check (`agent.stopCheck`, e.g. a Stop hook) may keep a turn going. Default 3; 0 turns it off. |
 | `agent-loop.memory` | object |  | installation, project | live |  | The memory digest included in every system prompt. |
-| `agent-loop.mode` | "build" \| "plan" |  | installation, project, thread | live |  | agent-loop mode. |
-| `agent-loop.promptCache` | object |  | installation, project | live |  | agent-loop promptCache. |
-| `agent-loop.questions` | object |  | installation, project | live |  | agent-loop questions. |
-| `agent-loop.steering` | object |  | installation, project | live |  | agent-loop steering. |
-| `agent-loop.turnSummary` | object |  | installation, project | live |  | agent-loop turnSummary. |
+| `agent-loop.mode` | "build" \| "plan" |  | installation, project, thread | live |  | `build` (default) or `plan` (read-only); usually set per thread (`agent.mode`, `/plan`). |
+| `agent-loop.promptCache` | object |  | installation, project | live |  | Prompt caching: the frozen per-thread prefix and the provider breakpoints (`models.invoke { cache }`). |
+| `agent-loop.questions` | object |  | installation, project | live |  | Questions agents ask the user and wait for (`questions.ask`). On by default; `{ enabled: false }` removes them. |
+| `agent-loop.steering` | object |  | installation, project | live |  | How `agent.steer { mode: 'now' }` treats a tool call in flight: which operations a `now` steer may cancel. |
+| `agent-loop.turnSummary` | object |  | installation, project | live |  | The line under each turn and the time of each tool call (`turns.summary`, `turns.timing`); a summary model is off until set. |
 
 ## agent-mail
 
@@ -54,10 +54,10 @@ Agents message each other: agents.send to an agent, thread, run, person or a pee
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `agent-mail.enabled` | boolean | `true` | installation, project | live |  | Load the agent-mail plugin. Agents message each other: agents.send to an agent, thread, run, person or a peer’s shared agent; queued → delivered → read → answered. |
-| `agent-mail.followMillis` | integer |  | installation, project | live |  | agent-mail followMillis. |
-| `agent-mail.maxAnswers` | integer |  | installation, project | live |  | agent-mail maxAnswers. |
-| `agent-mail.maxDepth` | integer |  | installation, project | live |  | agent-mail maxDepth. |
-| `agent-mail.rateLimit` | object |  | installation, project | live |  | agent-mail rateLimit. |
+| `agent-mail.followMillis` | integer |  | installation, project | live |  | How long a woken recipient is followed for the `read` state. Default 600000 (10 minutes). |
+| `agent-mail.maxAnswers` | integer |  | installation, project | live |  | Answers one mail takes before a further one is refused, so a peer cannot flood a mailbox thread. Default 3. |
+| `agent-mail.maxDepth` | integer |  | installation, project | live |  | Hops one conversation between agents may take before a message is refused as a loop. Default 6. |
+| `agent-mail.rateLimit` | object |  | installation, project | live |  | Messages one sender may send to one address per window. Default 20 per 3600 seconds. |
 
 ## agent-plan
 
@@ -66,9 +66,9 @@ Agent plans: todos.write records a thread's steps, todos.get and the thread head
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `agent-plan.enabled` | boolean | `true` | installation, project | live |  | Load the agent-plan plugin. Agent plans: todos.write records a thread's steps, todos.get and the thread header show step N of M with timing. |
-| `agent-plan.historyLimit` | integer |  | installation, project | live |  | agent-plan historyLimit. |
-| `agent-plan.pinnedStep` | boolean |  | installation, project | live |  | agent-plan pinnedStep. |
-| `agent-plan.stepTiming` | boolean |  | installation, project | live |  | agent-plan stepTiming. |
+| `agent-plan.historyLimit` | integer |  | installation, project | live |  | Newest writes a plan's timing can reach back through. Default 200. |
+| `agent-plan.pinnedStep` | boolean |  | installation, project | live |  | The pinned step in the thread header ("Step 2 of 3 · Fix the bug · 12s"), opening the whole plan. Default on. |
+| `agent-plan.stepTiming` | boolean |  | installation, project | live |  | Report how long each step took. Default on. |
 
 ## agent-presets
 
@@ -77,9 +77,9 @@ Agent presets: named roles (prompt, model, tool policy, stricter approvals) chos
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `agent-presets.enabled` | boolean | `true` | installation, project | live |  | Load the agent-presets plugin. Agent presets: named roles (prompt, model, tool policy, stricter approvals) chosen per thread or as the default. |
-| `agent-presets.picker` | boolean |  | installation, project | live |  | agent-presets picker. |
-| `agent-presets.preset` | string |  | installation, project, thread | live |  | agent-presets preset. |
-| `agent-presets.presets` | object[] |  | installation, project | live |  | agent-presets presets. |
+| `agent-presets.picker` | boolean |  | installation, project | live |  | The preset picker in the web thread header. On by default. |
+| `agent-presets.preset` | string |  | installation, project, thread | live |  | The preset a thread without its own runs with: unset (default) leaves every thread as the agent loop configures it. A thread chooses its own with `mao presets set <id> <thread>` (the thread value of this same setting); a thread value `none` opts that thread out of the default. |
+| `agent-presets.presets` | object[] |  | installation, project | live |  | Presets as config, below the home and project files and above the built-ins. |
 
 ## agent-runtimes
 
@@ -96,21 +96,21 @@ AI accounts: Claude Code, Codex, OpenCode and Copilot logins (one CLI profile ea
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `ai-accounts.agents` | object |  | installation, project | live |  | ai-accounts agents. |
-| `ai-accounts.cli` | object |  | installation, project | live |  | ai-accounts cli. |
-| `ai-accounts.cliTimeoutMs` | integer |  | installation, project | live |  | ai-accounts cliTimeoutMs. |
+| `ai-accounts.agents` | object |  | installation, project | live |  | External agent id → account kind it runs as. Default `{ 'claude-code': 'claude', codex: 'codex', opencode: 'opencode', copilot: 'copilot', vibe: 'vibe' }`; `{}` turns the integration off. |
+| `ai-accounts.cli` | object |  | installation, project | live |  | Override a CLI binary (and leading args) per kind. |
+| `ai-accounts.cliTimeoutMs` | integer |  | installation, project | live |  | Per CLI call that is not a probe (a login, a turn's own helper). Default 20 s. |
 | `ai-accounts.enabled` | boolean | `false` | installation, project | live |  | Load the ai-accounts plugin. AI accounts: Claude Code, Codex, OpenCode and Copilot logins (one CLI profile each) and API keys, routed per turn (accounts.*). |
-| `ai-accounts.exhaustedCooldownMs` | integer |  | installation, project | live |  | ai-accounts exhaustedCooldownMs. |
-| `ai-accounts.loginTimeoutMs` | integer |  | installation, project | live |  | ai-accounts loginTimeoutMs. |
-| `ai-accounts.probeDeadlineMs` | integer |  | installation, project | live |  | ai-accounts probeDeadlineMs. |
-| `ai-accounts.probeOnSelect` | boolean |  | installation, project | live |  | ai-accounts probeOnSelect. |
-| `ai-accounts.probeTimeoutMs` | integer |  | installation, project | live |  | ai-accounts probeTimeoutMs. |
-| `ai-accounts.profilesRoot` | string |  | installation, project | live |  | ai-accounts profilesRoot. |
-| `ai-accounts.quotaTtlMs` | integer |  | installation, project | live |  | ai-accounts quotaTtlMs. |
-| `ai-accounts.refreshIntervalMs` | integer |  | installation, project | live |  | ai-accounts refreshIntervalMs. |
-| `ai-accounts.remoteTurns` | boolean |  | installation, project | live |  | ai-accounts remoteTurns. |
-| `ai-accounts.statusTtlMs` | integer |  | installation, project | live |  | ai-accounts statusTtlMs. |
-| `ai-accounts.strategy` | string |  | installation, project | live |  | ai-accounts strategy. |
+| `ai-accounts.exhaustedCooldownMs` | integer |  | installation, project | live |  | How long a runtime-reported exhaustion lasts when the provider reported no reset. Default 15 minutes. |
+| `ai-accounts.loginTimeoutMs` | integer |  | installation, project | live |  | For `accounts.login` in interactive mode. Default 15 minutes. |
+| `ai-accounts.probeDeadlineMs` | integer |  | installation, project | live |  | How long a select waits for its stale reads before routing on the recorded readings; the reads still land. Default 2 s. |
+| `ai-accounts.probeOnSelect` | boolean |  | installation, project | live |  | Re-read stale auth status and quota on `accounts.select` through the CLIs (at most one process per stale account and TTL, no tokens), waiting at most `probeDeadlineMs`. Default true. False: routing uses only what `accounts.status`, `accounts.quota`, turn reports and runtime refusals recorded. |
+| `ai-accounts.probeTimeoutMs` | integer |  | installation, project | live |  | How long a status or quota read may hold the caller. A CLI that never answers (measured: `codex login status` stuck after a fresh login) makes the reading `unknown` with the command to run by hand, never a hung command. Default 5 s. |
+| `ai-accounts.profilesRoot` | string |  | installation, project | live |  | Where new private profiles go (`<root>/<kind>/<id>`). Default: `$MAOCODE_HOME/ai-accounts/profiles`, else `~/.maocode/…`. |
+| `ai-accounts.quotaTtlMs` | integer |  | installation, project | live |  | A recorded quota is re-read after this, or as soon as one of its plan windows resets. Default 5 minutes. |
+| `ai-accounts.refreshIntervalMs` | integer |  | installation, project | live |  | Also refresh stale local accounts in the background every this many milliseconds (`accounts.refresh`), so selects rarely wait. Off by default: it spends process starts while nobody routes. |
+| `ai-accounts.remoteTurns` | boolean |  | installation, project | live |  | Also lease accounts whose CLI profile lives on a fleet worker (`accounts.add { host }`); the turn then runs on that worker, through `fleet.exec`. Off by default: it needs a connected worker, and it spends that machine's time. |
+| `ai-accounts.statusTtlMs` | integer |  | installation, project | live |  | A recorded auth status is re-read after this. Default 5 minutes. |
+| `ai-accounts.strategy` | string |  | installation, project | live |  | The default `accounts.select` strategy: priority (default), most-remaining, round-robin, sticky, or a contributed one. |
 
 ## artifacts
 
@@ -118,21 +118,21 @@ Files and images as content-addressed artifacts: message attachments, tool scree
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `artifacts.allowHosts` | string[] |  | installation, project | live |  | artifacts allowHosts. |
-| `artifacts.allowPrivateUrls` | boolean |  | installation, project | live |  | artifacts allowPrivateUrls. |
-| `artifacts.allowRemotePaths` | boolean |  | installation, project | live |  | artifacts allowRemotePaths. |
-| `artifacts.cards` | boolean |  | installation, project | live |  | artifacts cards. |
+| `artifacts.allowHosts` | string[] |  | installation, project | live |  | Hosts, IP addresses or CIDR ranges a `url` source may reach although they are private (an intranet, a local dev server). |
+| `artifacts.allowPrivateUrls` | boolean |  | installation, project | live |  | Let `url` sources reach loopback and private networks. Off by default: a model could otherwise probe the LAN. |
+| `artifacts.allowRemotePaths` | boolean |  | installation, project | live |  | Let remote callers (MCP clients, transport tokens, relay devices: anyone but the installation's own participant and local agents) attach files by `path`, inside the workspace root only, like agents. Off by default. |
+| `artifacts.cards` | boolean |  | installation, project | live |  | Draw a stored `text/html` page or `text/vnd.mermaid` diagram as a sandboxed card under its `artifacts.put` tool row in the web timeline. Default true. A diagram loads the pinned Mermaid build from jsDelivr inside the sandbox. |
 | `artifacts.enabled` | boolean | `true` | installation, project | live |  | Load the artifacts plugin. Files and images as content-addressed artifacts: message attachments, tool screenshots, size limits and retention. |
-| `artifacts.fetchTimeoutSeconds` | integer |  | installation, project | live |  | artifacts fetchTimeoutSeconds. |
-| `artifacts.handleTtlSeconds` | integer |  | installation, project | live |  | artifacts handleTtlSeconds. |
-| `artifacts.maxBytes` | integer |  | installation, project | live |  | artifacts maxBytes. |
-| `artifacts.maxImagesPerRequest` | integer |  | installation, project | live |  | artifacts maxImagesPerRequest. |
-| `artifacts.maxInlineTextChars` | integer |  | installation, project | live |  | artifacts maxInlineTextChars. |
-| `artifacts.maxRedirects` | integer |  | installation, project | live |  | artifacts maxRedirects. |
-| `artifacts.maxTotalBytes` | integer |  | installation, project | live |  | artifacts maxTotalBytes. |
-| `artifacts.r2` | object |  | installation, project | live |  | artifacts r2. |
-| `artifacts.retentionDays` | integer |  | installation, project | live |  | artifacts retentionDays. |
-| `artifacts.store` | "filesystem" \| "sqlite" \| "r2" |  | installation, project | live |  | artifacts store. |
+| `artifacts.fetchTimeoutSeconds` | integer |  | installation, project | live |  | Seconds a `url` source may take to download. Default 15. |
+| `artifacts.handleTtlSeconds` | integer |  | installation, project | live |  | Seconds a read handle from `artifacts.get` stays valid. Default 300. |
+| `artifacts.maxBytes` | integer |  | installation, project | live |  | Largest single artifact in bytes. Default 20 MiB. |
+| `artifacts.maxImagesPerRequest` | integer |  | installation, project | live |  | Images sent with one model request (the most recent ones); older images are described instead. Default 8. |
+| `artifacts.maxInlineTextChars` | integer |  | installation, project | live |  | Characters of a text attachment inlined into a model prompt. Default 50000. |
+| `artifacts.maxRedirects` | integer |  | installation, project | live |  | Redirects a `url` source may follow; every hop passes the address guard. Default 5. |
+| `artifacts.maxTotalBytes` | integer |  | installation, project | live |  | Bytes all artifacts may take together; a put past it fails until `artifacts.prune` or a removal frees room. Default 2 GiB. |
+| `artifacts.r2` | object |  | installation, project | live |  | The bucket `store: 'r2'` writes to. Its credentials are references, never values; the filesystem stays the default store. |
+| `artifacts.retentionDays` | integer |  | installation, project | live |  | Days an unpinned artifact (a tool screenshot) is kept. Message attachments are pinned and kept. Default 30. |
+| `artifacts.store` | "filesystem" \| "sqlite" \| "r2" |  | installation, project | live |  | Where bytes live: files under `<home>/artifacts` (default when the runtime gives a home), the SQLite database, or an R2 bucket. |
 
 ## backlog
 
@@ -140,16 +140,16 @@ Backlog and kanban: items, claims, item → thread + workspace + agent run → r
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `backlog.columns` | object[] |  | installation, project | live |  | backlog columns. |
-| `backlog.doneWhen` | "accepted" \| "integrated" |  | installation, project | live |  | backlog doneWhen. |
+| `backlog.columns` | object[] |  | installation, project | live |  | Board columns, left to right. Default inbox, todo, doing, review, done, dropped. |
+| `backlog.doneWhen` | "accepted" \| "integrated" |  | installation, project | live |  | When accepting an item's review makes it done. `accepted` (default): the accept moves it. `integrated`: the accept moves it only once the attempt's JJ workspace is integrated onto its base (`workspaces.integrate`, or the integration `reviews.accept` already ran); otherwise the item stays in review, flagged, with what to fix. |
 | `backlog.enabled` | boolean | `false` | installation, project | live |  | Load the backlog plugin. Backlog and kanban: items, claims, item → thread + workspace + agent run → review → done, b:<id> references, GitHub/Linear sync. |
-| `backlog.leaseMinutes` | integer |  | installation, project | live |  | backlog leaseMinutes. |
-| `backlog.parentWhenChildrenDone` | "review" \| "done" \| "off" |  | installation, project | live |  | backlog parentWhenChildrenDone. |
-| `backlog.pollMinutes` | integer |  | installation, project | live |  | backlog pollMinutes. |
-| `backlog.promptTemplate` | string |  | installation, project | live |  | backlog promptTemplate. |
-| `backlog.refs` | object |  | installation, project | live |  | backlog refs. |
-| `backlog.reviewMode` | "off" \| "human" \| "agent" \| "agent-then-human" |  | installation, project | live |  | backlog reviewMode. |
-| `backlog.sources` | object[] |  | installation, project | live |  | backlog sources. |
+| `backlog.leaseMinutes` | integer |  | installation, project | live |  | How long a claim lasts without renewal. Default 120. |
+| `backlog.parentWhenChildrenDone` | "review" \| "done" \| "off" |  | installation, project | live |  | What happens to a parent once every child is closed and one is done: `review` (default, a person moves it to done), `done`, or `off`. |
+| `backlog.pollMinutes` | integer |  | installation, project | live |  | Reconcile (runs, claims and trackers) every N minutes. Off by default: polling a tracker spends API quota. |
+| `backlog.promptTemplate` | string |  | installation, project | live |  | Prompt for a started item when the project has no WORKFLOW.md; `{{ref}}`, `{{title}}`, `{{body}}`, `{{tags}}`, `{{comments}}`. |
+| `backlog.refs` | object |  | installation, project | live |  | `b:<id>` in a thread message links the item to the thread; `moveToDoing` also moves a todo item to doing. Default both on. |
+| `backlog.reviewMode` | "off" \| "human" \| "agent" \| "agent-then-human" |  | installation, project | live |  | The review gate an item run gets when no other rule gates it. Default `human`; `off` lets item runs complete ungated. |
+| `backlog.sources` | object[] |  | installation, project | live |  | Issue trackers synced with the board (`backlog.sync`). |
 
 ## backup
 
@@ -167,11 +167,11 @@ Budgets: refuse calls before they overspend, alert at 80 %, pause runs at 100 % 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `budgets.alertRecipients` | "caller" \| "owner" \| "both" | `"both"` | installation, project | live |  | Who gets an alert for an installation- or project-scoped budget: caller, owner or both. Scoped budgets always alert their person only. |
-| `budgets.budgets` | object[] |  | installation, project | live |  | Spend limits per participant or thread, in micro-dollars over an optional window. |
-| `budgets.cacheMillis` | integer |  | installation, project | live |  | budgets cacheMillis. |
+| `budgets.budgets` | object[] |  | installation, project | live |  | Budgets as config; `mao budgets set` stores more, and a stored budget shadows a config one with the same id. |
+| `budgets.cacheMillis` | integer |  | installation, project | live |  | How long cached spend totals, definitions and prices are trusted before they are read again. Default 5000. |
 | `budgets.enabled` | boolean | `false` | installation, project | live |  | Load the budgets plugin. Budgets: refuse calls before they overspend, alert at 80 %, pause runs at 100 % (cost, tokens, calls, wall time, subscription quota). |
-| `budgets.maxOutputTokens` | integer |  | installation, project | live |  | budgets maxOutputTokens. |
-| `budgets.operations` | string[] |  | installation, project | live |  | Operations the spend budgets guard. |
+| `budgets.maxOutputTokens` | integer |  | installation, project | live |  | Output tokens a model call is estimated at when its request sets none. Default 4096. |
+| `budgets.operations` | string[] |  | installation, project | live |  | Operations the guard checks before they run. Default: models.invoke, agent.run, code.run, triggers.admit. |
 
 ## carrier-iroh
 
@@ -179,9 +179,9 @@ Direct peer-to-peer paths for relay pairing and help sessions over iroh (QUIC ho
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `carrier-iroh.bindAddr` | string |  | installation, project | live |  | carrier-iroh bindAddr. |
+| `carrier-iroh.bindAddr` | string |  | installation, project | live |  | Local address the endpoint binds. Default `0.0.0.0:0`: any interface, an ephemeral port. |
 | `carrier-iroh.enabled` | boolean | `false` | installation, project | live |  | Load the carrier-iroh plugin. Direct peer-to-peer paths for relay pairing and help sessions over iroh (QUIC hole punching), raced against the relay. |
-| `carrier-iroh.relays` | string[] |  | installation, project | live |  | carrier-iroh relays. |
+| `carrier-iroh.relays` | string[] |  | installation, project | live |  | The iroh relays: hole-punch coordination and the last-resort path when UDP cannot get through. Unset means n0's public relays (a third party that sees the endpoint ids and addresses, never the channel's plaintext). `[]` means no relay at all: only LAN and address-known direct paths, so n0 is never contacted. A self-hosted `iroh-relay` is named here instead (`https://relay.example.com`), one URL per relay. |
 
 ## checkpoints
 
@@ -189,9 +189,9 @@ A checkpoint at every agent turn start; rewind files and conversation together.
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `checkpoints.eachTurn` | boolean | `true` | installation, project | live |  | Take a checkpoint at every agent turn start. |
+| `checkpoints.eachTurn` | boolean | `true` | installation, project | live |  | `false` keeps manual `checkpoints.create` and skips the automatic checkpoint at every turn start. |
 | `checkpoints.enabled` | boolean | `false` | installation, project | live |  | Load the checkpoints plugin. A checkpoint at every agent turn start; rewind files and conversation together. |
-| `checkpoints.retention` | object |  | installation, project | live |  | checkpoints retention. |
+| `checkpoints.retention` | object |  | installation, project | live |  | Checkpoints kept per thread (default 100); older ones go with the blobs only they used. |
 
 ## code-intel
 
@@ -201,10 +201,10 @@ Format-on-write and language-server diagnostics on file edits; code.diagnostics 
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `code-intel.diagnostics` | object |  | installation, project | live |  | Language-server diagnostics after an edit: wait, limits and files per mutation. |
 | `code-intel.enabled` | boolean | `false` | installation, project | live |  | Load the code-intel plugin. Format-on-write and language-server diagnostics on file edits; code.diagnostics and code.symbols. |
-| `code-intel.fileMutations` | boolean | `true` | installation, project | live |  | Decorate tools-core's file mutations: format, then diagnostics. |
+| `code-intel.fileMutations` | boolean | `true` | installation, project | live |  | Decorates tools-core's file mutations (format, then diagnostics). Defaults to true. |
 | `code-intel.formatting` | object |  | installation, project | live |  | Format-on-write: detection, timeout and extra formatters. |
-| `code-intel.servers` | object[] |  | installation, project | live |  | Language servers; an entry with the same language replaces the default. |
-| `code-intel.symbolsLanguage` | string | `"typescript"` | installation, project | live |  | Language whose server answers code.symbols. |
+| `code-intel.servers` | object[] |  | installation, project | live |  | Language servers; an entry with the same `language` replaces that default. |
+| `code-intel.symbolsLanguage` | string | `"typescript"` | installation, project | live |  | Language whose server answers `code.symbols`. Defaults to `typescript`. |
 
 ## codemode
 
@@ -212,12 +212,12 @@ Code mode: agents write one TypeScript program against the typed API of their to
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `codemode.agents` | object |  | installation, project | live |  | codemode agents. |
+| `codemode.agents` | object |  | installation, project | live |  | Tool mode per agent id. |
 | `codemode.enabled` | boolean | `false` | installation, project | live |  | Load the codemode plugin. Code mode: agents write one TypeScript program against the typed API of their tools (code.run, code.api). |
-| `codemode.journalRetentionMs` | integer |  | installation, project | live |  | codemode journalRetentionMs. |
-| `codemode.limits` | object |  | installation, project | live |  | codemode limits. |
-| `codemode.toolMode` | "tools" \| "codemode" \| "both" |  | installation, project, thread | live |  | codemode toolMode. |
-| `codemode.wrapper` | string[] |  | installation, project | live |  | codemode wrapper. |
+| `codemode.journalRetentionMs` | integer |  | installation, project | live |  | Paused programs older than this are dropped from the replay journal. Default 7 days. |
+| `codemode.limits` | object |  | installation, project | live |  | Bounds of one sandboxed program: wall time, operation calls, log and result bytes, V8 heap and transferred bytes. |
+| `codemode.toolMode` | "tools" \| "codemode" \| "both" |  | installation, project, thread | live |  | Tool mode of agents without an entry in `agents`. Default `tools`: code mode is opt-in per agent. |
+| `codemode.wrapper` | string[] |  | installation, project | live |  | A command prefix the sandbox process runs under, for OS-level isolation the Node permission model lacks (network): `['sandbox-exec', '-p', '(version 1)(allow default)(deny network*)']` on macOS, `['unshare', '-rn']` on Linux. |
 
 ## compositions
 
@@ -243,7 +243,7 @@ decisions.recent: the last guard refusals, and sampled admissions when `allowed`
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `decisions.allowed` | object |  | installation, project | live |  | decisions allowed. |
+| `decisions.allowed` | object |  | installation, project | live |  | Also record `Allow` verdicts next to denials. Off by default: every guarded call would write a row. |
 | `decisions.enabled` | boolean | `true` | installation, project | live |  | Load the decisions plugin. decisions.recent: the last guard refusals, and sampled admissions when `allowed` is set. |
 
 ## delegation
@@ -253,8 +253,8 @@ Coordinator and subagents: agent.delegate starts child threads and turns; a run 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `delegation.enabled` | boolean | `true` | installation, project | live |  | Load the delegation plugin. Coordinator and subagents: agent.delegate starts child threads and turns; a run trigger wakes the coordinator with their results. |
-| `delegation.maxChildren` | integer |  | installation, project | live |  | delegation maxChildren. |
-| `delegation.maxDepth` | integer |  | installation, project | live |  | delegation maxDepth. |
+| `delegation.maxChildren` | integer |  | installation, project | live |  | Children one thread may have unreported at once. Default 6. |
+| `delegation.maxDepth` | integer |  | installation, project | live |  | How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. |
 
 ## discovery
 
@@ -263,12 +263,12 @@ Public discovery: opt-in, installation-signed, expiring and revocable entries fo
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `discovery.enabled` | boolean | `false` | installation, project | live |  | Load the discovery plugin. Public discovery: opt-in, installation-signed, expiring and revocable entries for agents, skills, packs and compute offers; other installations search them over federation. |
-| `discovery.maxEntries` | integer |  | installation, project | live |  | discovery maxEntries. |
-| `discovery.maxTtlSeconds` | integer |  | installation, project | live |  | discovery maxTtlSeconds. |
-| `discovery.peerTimeoutMillis` | integer |  | installation, project | live |  | discovery peerTimeoutMillis. |
-| `discovery.peers` | string[] |  | installation, project | live |  | discovery peers. |
-| `discovery.publish` | string[] |  | installation, project | live |  | discovery publish. |
-| `discovery.ttlSeconds` | integer |  | installation, project | live |  | discovery ttlSeconds. |
+| `discovery.maxEntries` | integer |  | installation, project | live |  | Entries this installation keeps before publish refuses. Default 500. |
+| `discovery.maxTtlSeconds` | integer |  | installation, project | live |  | Longest TTL a publish may name; a longer one is clamped. Default 2592000 (30 days). |
+| `discovery.peerTimeoutMillis` | integer |  | installation, project | live |  | How long one peer answer may take before that source is reported as timed out. Default 5000. |
+| `discovery.peers` | string[] |  | installation, project | live |  | Peer installation urls `discovery.search` asks by default. Default []. |
+| `discovery.publish` | string[] |  | installation, project | live |  | The kinds this installation may publish. Default []: nothing is published by default. |
+| `discovery.ttlSeconds` | integer |  | installation, project | live |  | TTL of a published entry when `discovery.publish` names none. Default 86400 (one day). |
 
 ## docklayout
 
@@ -294,13 +294,13 @@ Shared drafts: several people and agents co-edit one document with a CRDT, with 
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `drafts.composer` | "auto" \| "off" |  | installation, project | live |  | drafts composer. |
+| `drafts.composer` | "auto" \| "off" |  | installation, project | live |  | Whether a thread's composer becomes the thread's shared draft: `auto` (default) once two people watch it, `off` never. |
 | `drafts.enabled` | boolean | `true` | installation, project | live |  | Load the drafts plugin. Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed per draft. |
-| `drafts.maxCachedDocuments` | integer |  | installation, project | live |  | drafts maxCachedDocuments. |
-| `drafts.maxCharacters` | integer |  | installation, project | live |  | drafts maxCharacters. |
-| `drafts.maxDrafts` | integer |  | installation, project | live |  | drafts maxDrafts. |
-| `drafts.maxLogUpdates` | integer |  | installation, project | live |  | drafts maxLogUpdates. |
-| `drafts.maxUpdateBytes` | integer |  | installation, project | live |  | drafts maxUpdateBytes. |
+| `drafts.maxCachedDocuments` | integer |  | installation, project | live |  | Materialized documents kept in memory for the co-edited drafts. Default 32. |
+| `drafts.maxCharacters` | integer |  | installation, project | live |  | Characters one draft holds; a write past it is refused and changes nothing. Default 200 000. |
+| `drafts.maxDrafts` | integer |  | installation, project | live |  | Drafts one installation keeps; creating past it is refused with a hint to remove one. Default 500. |
+| `drafts.maxLogUpdates` | integer |  | installation, project | live |  | CRDT updates the log keeps before folding into a snapshot. Default 64: the log is a resume window, not a history. |
+| `drafts.maxUpdateBytes` | integer |  | installation, project | live |  | Bytes one `drafts.update` may carry after base64 decoding. Default 8 MiB. |
 
 ## dsh-compat
 
@@ -309,7 +309,7 @@ DSH/Cordis plugin compatibility: inspect, import (isolated, tools as operations)
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `dsh-compat.enabled` | boolean | `false` | installation, project | live |  | Load the dsh-compat plugin. DSH/Cordis plugin compatibility: inspect, import (isolated, tools as operations), sync from upstream, and map DSH profiles. |
-| `dsh-compat.pluginsRoot` | string |  | installation, project | live |  | dsh-compat pluginsRoot. |
+| `dsh-compat.pluginsRoot` | string |  | installation, project | live |  | Where `@dshfiles/<name>` packages live, for `dsh.profile`. Default `~/dev/dshfiles/plugins/@dshfiles`. |
 
 ## external-hooks
 
@@ -318,10 +318,10 @@ Run Claude Code / Codex hooks.json handlers unmodified as typed contributions, e
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `external-hooks.enabled` | boolean | `false` | installation, project | live |  | Load the external-hooks plugin. Run Claude Code / Codex hooks.json handlers unmodified as typed contributions, each approved by a person. |
-| `external-hooks.hooks` | object |  | installation, project | live |  | external-hooks hooks. |
-| `external-hooks.participants` | "agents" \| "all" |  | installation, project | live |  | external-hooks participants. |
-| `external-hooks.sources` | string[] |  | installation, project | live |  | external-hooks sources. |
-| `external-hooks.timeoutSeconds` | integer |  | installation, project | live |  | external-hooks timeoutSeconds. |
+| `external-hooks.hooks` | object |  | installation, project | live |  | Handlers kept in the configuration itself, in the `hooks` shape of Claude Code's settings (a Claude Code plugin's `hooks/hooks.json` imported as a pack lands here). Like every file outside `<home>/hooks.json`, each waits for hooks.approve. |
+| `external-hooks.participants` | "agents" \| "all" |  | installation, project | live |  | Whose tool calls run `PreToolUse`/`PostToolUse` hooks: `agents` (default, as in Claude Code) or `all` callers. |
+| `external-hooks.sources` | string[] |  | installation, project | live |  | Which files to read. Default `["maocode"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.maocode/hooks.json`. |
+| `external-hooks.timeoutSeconds` | integer |  | installation, project | live |  | Timeout for a handler without its own `timeout`, in seconds. Default 60, as in Claude Code. |
 
 ## goals
 
@@ -329,11 +329,11 @@ Long-running goals: continuation rounds until complete, a round budget, stall de
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `goals.blockedAfterRounds` | integer |  | installation, project | live |  | goals blockedAfterRounds. |
-| `goals.defaultMaxRounds` | integer |  | installation, project | live |  | goals defaultMaxRounds. |
+| `goals.blockedAfterRounds` | integer |  | installation, project | live |  | Consecutive rounds an agent must report the same block before the goal blocks. Default 3. |
+| `goals.defaultMaxRounds` | integer |  | installation, project | live |  | Rounds a goal gets when `goals.create` names none. Default 20. |
 | `goals.enabled` | boolean | `true` | installation, project | live |  | Load the goals plugin. Long-running goals: continuation rounds until complete, a round budget, stall detection and the blocked rule. |
-| `goals.roundsPerHour` | integer |  | installation, project | live |  | goals roundsPerHour. |
-| `goals.stallRounds` | integer |  | installation, project | live |  | goals stallRounds. |
+| `goals.roundsPerHour` | integer |  | installation, project | live |  | Rounds per hour one goal may start. Default 120. |
+| `goals.stallRounds` | integer |  | installation, project | live |  | Consecutive rounds without new messages, evidence or diff that pause a goal as stalled. Default 3. |
 
 ## handoff
 
@@ -342,8 +342,8 @@ Hand a thread to another agent, runtime or model: continue it in place, or start
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `handoff.enabled` | boolean | `true` | installation, project | live |  | Load the handoff plugin. Hand a thread to another agent, runtime or model: continue it in place, or start a linked thread from a compact brief. |
-| `handoff.maxBriefBytes` | integer |  | installation, project | live |  | handoff maxBriefBytes. |
-| `handoff.modelSummary` | object |  | installation, project | live |  | handoff modelSummary. |
+| `handoff.maxBriefBytes` | integer |  | installation, project | live |  | Byte budget of a handoff brief. Default 16000. |
+| `handoff.modelSummary` | object |  | installation, project | live |  | A model-written summary in every summarize brief (spends tokens per handoff). Off by default; `model` is the summarizer. |
 
 ## health
 
@@ -352,8 +352,8 @@ health.list: background failures that would otherwise only be logged, each with 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `health.enabled` | boolean | `true` | installation, project | live |  | Load the health plugin. health.list: background failures that would otherwise only be logged, each with a recovery hint; repeated ones notify the inbox. |
-| `health.maxEntries` | integer |  | installation, project | live |  | health maxEntries. |
-| `health.notifyAfter` | integer |  | installation, project | live |  | health notifyAfter. |
+| `health.maxEntries` | integer |  | installation, project | live |  | Entries kept. Default 500. |
+| `health.notifyAfter` | integer |  | installation, project | live |  | Failures in one streak before the inbox gets one notification. Default 3; 0 never notifies. |
 
 ## inbox
 
@@ -361,12 +361,12 @@ Attention inbox: approvals, failures, finished runs, mentions and notifications 
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `inbox.categories` | object[] |  | installation, project | live |  | Notification categories: which rows go to desktop, push and the in-app badge, and which sound plays (null = silent). First match wins; an entry with a default id replaces it. |
-| `inbox.desktopNotifications` | object |  | installation, project | live |  | OS notifications for inbox rows. Off by default: a popup interrupts and spawns a process. |
-| `inbox.directory` | object[] |  | installation, project | live |  | Participants @name mentions resolve to before they post in a thread. |
+| `inbox.categories` | object[] |  | installation, project | live |  | Notification categories, in match order: which rows reach the desktop, web push and the in-app badge, and which OS sound plays (`null` = silent). A configured entry with a default id replaces that default; the remaining defaults follow. Absent = the six defaults (see `notifications.categories`). |
+| `inbox.desktopNotifications` | object |  | installation, project | live |  | OS notifications for inbox rows. Off by default: a popup interrupts the user and spawns a process. |
+| `inbox.directory` | object[] |  | installation, project | live |  | Participants `@name` mentions resolve to before they post in a thread. |
 | `inbox.enabled` | boolean | `true` | installation, project | live |  | Load the inbox plugin. Attention inbox: approvals, failures, finished runs, mentions and notifications per participant. |
-| `inbox.terminalNotifications` | boolean |  | installation, project | live |  | inbox terminalNotifications. |
-| `inbox.webPush` | object |  | installation, project | live |  | Web Push to browsers and installed phones: vapidKey is a secret:ALIAS holding the private VAPID JWK; subject is mailto: or https:. |
+| `inbox.terminalNotifications` | boolean |  | installation, project | live |  | Record the notifications programs send with terminal escapes (OSC 9/99/777). On by default; the escapes are stripped from output either way. |
+| `inbox.webPush` | object |  | installation, project | live |  | Web Push (VISION §6.5): browser and installed-PWA subscriptions for a participant's inbox. Off by default, because it needs a key pair and nothing can be sent until `vapidKey` resolves. `push.publicKey`, `push.subscribe`, `push.list`, `push.unsubscribe` and `push.test` exist only while it is configured. |
 
 ## instructions
 
@@ -396,8 +396,8 @@ What the installation no longer needs: orphaned processes, thread workspaces of 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `leftovers.enabled` | boolean | `true` | installation, project | live |  | Load the leftovers plugin. What the installation no longer needs: orphaned processes, thread workspaces of archived or purged threads, parked runs and expired artifacts. One preview, and a removal that only touches what the preview still shows; processes are stopped through processes.stop, never by pid. |
-| `leftovers.kinds` | string[] |  | installation, project | live |  | leftovers kinds. |
-| `leftovers.olderThanDays` | integer |  | installation, project | live |  | leftovers olderThanDays. |
+| `leftovers.kinds` | string[] |  | installation, project | live |  | The kinds to fan out over. Default `process`, `workspace`, `jj-workspace`, `run`, `artifact`. |
+| `leftovers.olderThanDays` | integer |  | installation, project | live |  | Grace period: a leftover younger than this many days is left alone. Default 7. |
 
 ## mcp
 
@@ -405,13 +405,13 @@ Tool exposure (tools.list), MCP servers as mcp.<server>.<tool> operations (mcp.s
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `mcp.callerWrites` | "ask" \| "guards" |  | installation, project | live |  | mcp callerWrites. |
+| `mcp.callerWrites` | "ask" \| "guards" |  | installation, project | live |  | MCP callers' writes: `ask` (default) asks before every mutation unless `approvals.mode` is `full-access`; `guards` leaves it to the other guards. |
 | `mcp.connectTimeoutSeconds` | integer |  | installation, project | live |  | How long connecting to an MCP server may take. |
-| `mcp.defaultExposures` | boolean |  | installation, project | live |  | Expose the harness's own reads, threads.create, messages.send and the live lists as MCP tools and resources. |
+| `mcp.defaultExposures` | boolean |  | installation, project | live |  | Mark the harness's own reads, `threads.create`, `messages.send` and the live lists as exposed tools and resources. |
 | `mcp.enabled` | boolean | `true` | installation, project | live |  | Load the mcp plugin. Tool exposure (tools.list), MCP servers as mcp.<server>.<tool> operations (mcp.servers.*), events.watch, and the MCP endpoint. |
-| `mcp.http` | object |  | installation, project | live |  | The Streamable HTTP MCP endpoint on the server profile, authenticated by server.tokens. Off by default. |
+| `mcp.http` | object |  | installation, project | live |  | The Streamable HTTP MCP endpoint on the server profile, authenticated by `server.tokens`. Off by default. |
 | `mcp.retainEvents` | integer |  | installation, project | live |  | Events kept for events.watch. |
-| `mcp.surface` | object |  | installation, project | live |  | mcp surface. |
+| `mcp.surface` | object |  | installation, project | live |  | How MCP clients see the tools: `auto` (default) lists a core plus tools.search/describe/call past 40 tools or ~10k tokens; `flatClients` (default `claude-code`, `maocode`) always get every tool. |
 
 ## members
 
@@ -419,11 +419,11 @@ Multiplayer permissions: organizations, projects, members (people, tokens, devic
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `members.cacheMillis` | integer |  | installation, project | live |  | members cacheMillis. |
-| `members.defaultVisibility` | "shared" \| "private" |  | installation, project | live |  | members defaultVisibility. |
+| `members.cacheMillis` | integer |  | installation, project | live |  | How long the membership snapshot a guard decides on is trusted before it is read again (changes made in this process apply at once). Default 1000. |
+| `members.defaultVisibility` | "shared" \| "private" |  | installation, project | live |  | What a new thread is when nobody shared or unshared it: `shared` (default, every member of its organization by role) or `private`. |
 | `members.enabled` | boolean | `true` | installation, project | live |  | Load the members plugin. Multiplayer permissions: organizations, projects, members (people, tokens, devices, peers), roles, invitations, private and shared threads. |
-| `members.invitationTtlMs` | integer |  | installation, project | live |  | members invitationTtlMs. |
-| `members.owners` | string[] |  | installation, project | live |  | members owners. |
+| `members.invitationTtlMs` | integer |  | installation, project | live |  | How long an invitation code stays valid when `members.invite` names no `ttlMs`. Default 7 days. |
+| `members.owners` | string[] |  | installation, project | live |  | Participant ids that own every organization and every thread on this installation, also before any organization exists. The runtime adds the configured `participant` (default `local`), so the person at the keyboard keeps today's behavior with zero config. |
 
 ## memory
 
@@ -441,13 +441,13 @@ Language-model access and provider plugins; accounts come from plugins.builtin.m
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `models.accounts` (secret ref) | object[] |  | installation, project | live |  | Provider accounts; each apiKey is a secret:ALIAS reference. |
-| `models.attemptsPerModel` | integer |  | installation, project | live |  | Tries per model before falling back; 1 falls back on the first retryable failure. |
-| `models.catalog` | object |  | installation, project | live |  | Where models.catalog.refresh reads context windows and prices (models.dev JSON). |
+| `models.attemptsPerModel` | integer |  | installation, project | live |  | Tries per model before falling back; 1 means fall back on the first retryable failure. |
+| `models.catalog` | object |  | installation, project | live |  | Where `models.catalog.refresh` reads: the models.dev JSON document. |
 | `models.enabled` | boolean | `false` | installation, project | live |  | Load the models plugin. Language-model access and provider plugins; accounts come from plugins.builtin.models.config.accounts. |
-| `models.fallbacks` | array[] |  | installation, project | live |  | Fallback chains: each starts with the model callers ask for; retryable failures move to the next. |
+| `models.fallbacks` | array[] |  | installation, project | live |  | Each chain starts with the model callers ask for; retryable failures move to the next model. |
 | `models.prices` | object |  | installation, project | live |  | Overrides a provider's default price for a model id. |
 | `models.reasoningEfforts` | object |  | installation, project | live |  | Default reasoning effort per model id (or provider prefix) when a request names none; the exact id wins. |
-| `models.retry` | object |  | installation, project | live |  | Retry a rate-limited or overloaded call: waits retry-after (else exponential), never longer than maxDelayMillis. On by default (2 retries); retries: 0 turns it off. |
+| `models.retry` | object |  | installation, project | live |  | Retry a rate-limited or overloaded call before giving up. On by default (2 retries, 1 s base, 30 s cap): a 429 that fails outright is worse, and a failed attempt costs no tokens. `retries: 0` turns it off. |
 
 ## participants
 
@@ -455,10 +455,10 @@ Display names, kind badges, colors and avatars for every participant, with a nic
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `participants.acceptPeerAvatars` | boolean |  | installation, project | live |  | participants acceptPeerAvatars. |
+| `participants.acceptPeerAvatars` | boolean |  | installation, project | live |  | Store an avatar a peer announces. Pushed by a capability holder, never fetched; a client that does not store it shows initials and color instead. Default true. |
 | `participants.enabled` | boolean | `true` | installation, project | live |  | Load the participants plugin. Display names, kind badges, colors and avatars for every participant, with a nickname each viewer picks. |
-| `participants.maxAvatarBytes` | integer |  | installation, project | live |  | participants maxAvatarBytes. |
-| `participants.maxPeerProfiles` | integer |  | installation, project | live |  | participants maxPeerProfiles. |
+| `participants.maxAvatarBytes` | integer |  | installation, project | live |  | The largest avatar accepted, in bytes. Default 65 536 (64 KiB). |
+| `participants.maxPeerProfiles` | integer |  | installation, project | live |  | How many peer profiles are kept; the oldest announcement is evicted first. Default 1 000. |
 
 ## plugin-manager
 
@@ -476,8 +476,8 @@ Deny policies: a call matching a rule is refused whatever the approval mode (pol
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `policies.enabled` | boolean | `false` | installation, project | live |  | Load the policies plugin. Deny policies: a call matching a rule is refused whatever the approval mode (policies.list, check, save, remove). |
-| `policies.exempt` | string[] |  | installation, project | live |  | policies exempt. |
-| `policies.rules` | object[] |  | installation, project | live |  | policies rules. |
+| `policies.exempt` | string[] |  | installation, project | live |  | Participant kinds policies do not bind. Default `['human']`: a person calling a command directly is not refused. |
+| `policies.rules` | object[] |  | installation, project | live |  | Installation rules, read-only through operations. A pattern that does not compile denies every call of its tool. |
 
 ## pools
 
@@ -485,11 +485,11 @@ Compute and model capacity pools: members offer capacity, leases bound its use, 
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `pools.boundedOperations` | string[] |  | installation, project | live |  | pools boundedOperations. |
+| `pools.boundedOperations` | string[] |  | installation, project | live |  | Operations a call made under a lease is bounded on. Default models.invoke, fleet.run. |
 | `pools.enabled` | boolean | `false` | installation, project | live |  | Load the pools plugin. Compute and model capacity pools: members offer capacity, leases bound its use, signed receipts feed a given/taken ledger with a reciprocity guard. |
-| `pools.grantTtlMs` | integer |  | installation, project | live |  | pools grantTtlMs. |
-| `pools.maxLeaseMs` | integer |  | installation, project | live |  | pools maxLeaseMs. |
-| `pools.rates` | object |  | installation, project | live |  | pools rates. |
+| `pools.grantTtlMs` | integer |  | installation, project | live |  | How long a pool invitation and an offer's execute grant stay valid. Default 30 days. |
+| `pools.maxLeaseMs` | integer |  | installation, project | live |  | A new pool's longest lease when pools.create names none. Default 3600000 (one hour). |
+| `pools.rates` | object |  | installation, project | live |  | Units per model token and per compute slot-second, so a token and a CPU-second sit in one ledger. Default 1 and 1000. |
 
 ## pr-steward
 
@@ -498,8 +498,8 @@ Watches GitHub PRs for a thread: wakes its agent on review feedback or failing C
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `pr-steward.enabled` | boolean | `false` | installation, project | live |  | Load the pr-steward plugin. Watches GitHub PRs for a thread: wakes its agent on review feedback or failing CI, keeps the branch updated, never merges on its own. |
-| `pr-steward.every` | string |  | installation, project | live |  | pr-steward every. |
-| `pr-steward.gh` | string |  | installation, project | live |  | pr-steward gh. |
+| `pr-steward.every` | string |  | installation, project | live |  | How often a steward's github.pr trigger polls when it names no interval. Default `2m`. |
+| `pr-steward.gh` | string |  | installation, project | live |  | The gh executable when a steward names none. Default `gh`. |
 
 ## presence
 
@@ -508,13 +508,13 @@ Who is watching a thread: heartbeat leases, an "N watching" chip in the thread h
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `presence.enabled` | boolean | `true` | installation, project | live |  | Load the presence plugin. Who is watching a thread: heartbeat leases, an "N watching" chip in the thread header, live join and leave. |
-| `presence.heartbeatMillis` | integer |  | installation, project | live |  | presence heartbeatMillis. |
-| `presence.includeRuns` | boolean |  | installation, project | live |  | presence includeRuns. |
-| `presence.maxWatchers` | integer |  | installation, project | live |  | presence maxWatchers. |
-| `presence.panel` | boolean |  | installation, project | live |  | presence panel. |
-| `presence.staleAfterMillis` | integer |  | installation, project | live |  | presence staleAfterMillis. |
-| `presence.sweepEveryMillis` | integer |  | installation, project | live |  | presence sweepEveryMillis. |
-| `presence.ttlMillis` | integer |  | installation, project | live |  | presence ttlMillis. |
+| `presence.heartbeatMillis` | integer |  | installation, project | live |  | The heartbeat interval clients are told to use (`heartbeatMillis` in every answer). Default 10 000. |
+| `presence.includeRuns` | boolean |  | installation, project | live |  | List the agent runs active in the thread (from `runs.list`, no write) as `agent` watchers. Default true. |
+| `presence.maxWatchers` | integer |  | installation, project | live |  | Watchers one answer lists at most; `watching` still counts every participant. Default 50. |
+| `presence.panel` | boolean |  | installation, project | live |  | Contribute the "N watching" chip to the thread header. Default true. |
+| `presence.staleAfterMillis` | integer |  | installation, project | live |  | A watcher not seen for this long is still listed but marked stale (it missed a heartbeat). Default 15 000. |
+| `presence.sweepEveryMillis` | integer |  | installation, project | live |  | At most this often a heartbeat also deletes the expired leases of every thread, not only its own. Default 60 000. |
+| `presence.ttlMillis` | integer |  | installation, project | live |  | How long one heartbeat keeps a watcher listed. A lease past it disappears on the next read. Default 30 000. |
 
 ## processes
 
@@ -524,10 +524,10 @@ Long-running processes (dev servers, watchers) under a detached supervisor that 
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `processes.enabled` | boolean | `false` | installation, project | live |  | Load the processes plugin. Long-running processes (dev servers, watchers) under a detached supervisor that survives restarts. |
 | `processes.followPollMs` | integer |  | installation, project | live |  | How often `processes logs -f` reads new output. |
-| `processes.notifyPollMs` | integer |  | installation, project | live |  | processes notifyPollMs. |
+| `processes.notifyPollMs` | integer |  | installation, project | live |  | How often the supervisor reads the OSC notifications a process printed. Default 1 000 ms. |
 | `processes.requestTimeoutMs` | integer |  | installation, project | live |  | How long a supervisor request may take. |
 | `processes.spawnTimeoutMs` | integer |  | installation, project | live |  | How long starting the supervisor may take. |
-| `processes.terminalNotifications` | boolean |  | installation, project | live |  | processes terminalNotifications. |
+| `processes.terminalNotifications` | boolean |  | installation, project | live |  | Turn the notifications a process prints (OSC 9/99/777) into inbox rows for whoever started it. Default true. |
 
 ## project-checks
 
@@ -536,7 +536,7 @@ Project checks: declared typecheck/lint/test commands run on demand or after a t
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `project-checks.afterTurn` | "off" \| "report" \| "verify" |  | installation, project | live |  | off (default), report (run when a turn stops) or verify (also keep a failing turn going once). |
-| `project-checks.checks` | object[] |  | installation, project | live |  | project-checks checks. |
+| `project-checks.checks` | object[] |  | installation, project | live |  | The project's checks: [{ id, command, args?, cwd?, timeoutMs?, required? }], run without a shell in the thread workspace. |
 | `project-checks.enabled` | boolean | `false` | installation, project | live |  | Load the project-checks plugin. Project checks: declared typecheck/lint/test commands run on demand or after a turn, with receipts ("done means checks passed"). |
 | `project-checks.historyLimit` | integer |  | installation, project | live |  | Receipts kept per thread. Default 200. |
 | `project-checks.outputTail` | integer |  | installation, project | live |  | Bytes of each check's output kept in the receipt. Default 4000. |
@@ -549,8 +549,8 @@ The prompt library: reusable prompt snippets (prompts.list, prompts.save, prompt
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `prompt-stash.enabled` | boolean | `false` | installation, project | live |  | Load the prompt-stash plugin. The prompt library: reusable prompt snippets (prompts.list, prompts.save, prompts.remove) over SQLite. |
-| `prompt-stash.maxLibraryCharacters` | integer |  | installation, project | live |  | prompt-stash maxLibraryCharacters. |
-| `prompt-stash.maxPrompts` | integer |  | installation, project | live |  | prompt-stash maxPrompts. |
+| `prompt-stash.maxLibraryCharacters` | integer |  | installation, project | live |  | Total title + body characters the library keeps; a write past it returns `limit` and changes nothing. Default 450 000. |
+| `prompt-stash.maxPrompts` | integer |  | installation, project | live |  | Rows the library keeps; a write past it returns `limit` and changes nothing. Default 50. |
 
 ## references
 
@@ -558,12 +558,12 @@ References: named outside directories and git clones attached to a thread as rea
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `references.cloneTimeoutMs` | integer |  | installation, project | live |  | references cloneTimeoutMs. |
-| `references.clonesDirectory` | string |  | installation, project | live |  | references clonesDirectory. |
+| `references.cloneTimeoutMs` | integer |  | installation, project | live |  | How long a clone may take. Default 5 minutes, as upstream. |
+| `references.clonesDirectory` | string |  | installation, project | live |  | Where git references are cloned. The runtime passes `<home>/references`; standalone default `~/.maocode/references`. |
 | `references.enabled` | boolean | `false` | installation, project | live |  | Load the references plugin. References: named outside directories and git clones attached to a thread as read-only material in its instructions. |
-| `references.git` | string |  | installation, project | live |  | references git. |
-| `references.home` | string |  | installation, project | live |  | references home. |
-| `references.instructions` | boolean |  | installation, project | live |  | references instructions. |
+| `references.git` | string |  | installation, project | live |  | The git executable. Default `git` (looked up on `PATH`); an absolute path avoids the lookup. |
+| `references.home` | string |  | installation, project | live |  | The directory `~/` expands to. Default `$HOME`. |
+| `references.instructions` | boolean |  | installation, project | live |  | Add the attached references to the thread's instructions (`instructions.resolve`). Default on. |
 
 ## relay
 
@@ -571,16 +571,16 @@ Reach this installation from a phone or a helper through an end-to-end encrypted
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `relay.appUrl` | string |  | installation, project | live |  | relay appUrl. |
+| `relay.appUrl` | string |  | installation, project | live |  | The web app a phone opens from the pairing link; the link fields travel in its fragment. |
 | `relay.enabled` | boolean | `false` | installation, project | live |  | Load the relay plugin. Reach this installation from a phone or a helper through an end-to-end encrypted relay: QR and code pairing, devices, revocation. |
-| `relay.linkBurst` | integer |  | installation, project | live |  | relay linkBurst. |
-| `relay.linkRecordsPerSecond` | integer |  | installation, project | live |  | relay linkRecordsPerSecond. |
-| `relay.pairingTtlSeconds` | integer |  | installation, project | live |  | relay pairingTtlSeconds. |
-| `relay.portalBurst` | integer |  | installation, project | live |  | relay portalBurst. |
-| `relay.portalRecordsPerSecond` | integer |  | installation, project | live |  | relay portalRecordsPerSecond. |
-| `relay.rekeyEvery` | integer |  | installation, project | live |  | relay rekeyEvery. |
-| `relay.revocationCheckSeconds` | integer |  | installation, project | live |  | relay revocationCheckSeconds. |
-| `relay.url` | string |  | installation, project | live |  | relay url. |
+| `relay.linkBurst` | integer |  | installation, project | live |  | Records the installation's relay socket may send at once before it queues. Default 300, under the hub's burst of 400. |
+| `relay.linkRecordsPerSecond` | integer |  | installation, project | live |  | Records per second the installation's relay socket may send before the rest queue on its side. Keep it under the relay hub's `messagesPerSecond` (200 by default): a burst that trips that limit used to close the socket with 4108, dropping every paired device and peer. Default 150. |
+| `relay.pairingTtlSeconds` | integer |  | installation, project | live |  | How long a pairing link stays valid. Default 600. |
+| `relay.portalBurst` | integer |  | installation, project | live |  | Portal records the installation's relay socket may send at once. Default 240. |
+| `relay.portalRecordsPerSecond` | integer |  | installation, project | live |  | Portal records per second on the installation's relay socket, across every open portal. Default 120: portals leave the hub's 200/s to device traffic, so one page load through a portal never starves a phone. |
+| `relay.rekeyEvery` | integer |  | installation, project | live |  | Records per direction before the channel key ratchets. Default 2^20. |
+| `relay.revocationCheckSeconds` | integer |  | installation, project | live |  | How often an open device session re-reads its revocation written by another process. Default 30. |
+| `relay.url` | string |  | installation, project | live |  | The relay's WebSocket URL, such as `wss://relay.example.com` (a `@maocode/relay/node` relay or the Cloudflare one). |
 
 ## reviews
 
@@ -588,15 +588,15 @@ Review gates (a run ends in review until a human or a reviewer agent decides), d
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `reviews.agents` | object |  | installation, project | live |  | reviews agents. |
-| `reviews.delegated` | "off" \| "human" \| "agent" \| "agent-then-human" |  | installation, project | live |  | reviews delegated. |
+| `reviews.agents` | object |  | installation, project | live |  | Per agent id (`agents.list`). |
+| `reviews.delegated` | "off" \| "human" \| "agent" \| "agent-then-human" |  | installation, project | live |  | Runs another agent started (subagents from `agent.delegate`). |
 | `reviews.enabled` | boolean | `true` | installation, project | live |  | Load the reviews plugin. Review gates (a run ends in review until a human or a reviewer agent decides), diff line comments, and approval envelopes. |
-| `reviews.integrateOnAccept` | boolean |  | installation, project | live |  | reviews integrateOnAccept. |
-| `reviews.maxPatchBytes` | integer |  | installation, project | live |  | reviews maxPatchBytes. |
-| `reviews.mode` | "off" \| "human" \| "agent" \| "agent-then-human" |  | installation, project, thread | live |  | reviews mode. |
-| `reviews.projects` | object |  | installation, project | live |  | reviews projects. |
-| `reviews.reviewer` | string |  | installation, project | live |  | reviews reviewer. |
-| `reviews.triggers` | object |  | installation, project | live |  | reviews triggers. |
+| `reviews.integrateOnAccept` | boolean |  | installation, project | live |  | Accepting integrates the thread workspace (`workspaces.integrate`) unless the call says otherwise. Default false. |
+| `reviews.maxPatchBytes` | integer |  | installation, project | live |  | Largest patch a review keeps, in bytes. Default 60000. |
+| `reviews.mode` | "off" \| "human" \| "agent" \| "agent-then-human" |  | installation, project, thread | live |  | Mode for runs no rule below names. Default `off`. A thread's own `mode` (`config.set reviews.mode … --thread`) wins over every rule. |
+| `reviews.projects` | object |  | installation, project | live |  | Per project directory (a thread's `project`). |
+| `reviews.reviewer` | string |  | installation, project | live |  | The agent that reviews in the `agent` modes; it needs `reviews.submit` (and `fs.read`) in its tools. Default `reviewer`. |
+| `reviews.triggers` | object |  | installation, project | live |  | Per trigger id, or `*` for every trigger-started run. |
 
 ## runs
 
@@ -605,13 +605,13 @@ Durable runs: journal, approvals, pins, recovery at boot.
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `runs.enabled` | boolean | `true` | installation, project | live |  | Load the runs plugin. Durable runs: journal, approvals, pins, recovery at boot. |
-| `runs.heartbeatMillis` | integer |  | installation, project | live |  | runs heartbeatMillis. |
-| `runs.leaseMillis` | integer |  | installation, project | live |  | runs leaseMillis. |
-| `runs.pollIntervalMillis` | integer |  | installation, project | live |  | How often a parked run checks for its approval or cancellation, in milliseconds. |
-| `runs.records` | boolean |  | installation, project | live |  | runs records. |
-| `runs.retention` | object |  | installation, project | live |  | Prune settled runs daily: older than olderThanDays (30), keeping the keepLatest newest. Unset: nothing is deleted. |
-| `runs.storageWarning` | object |  | installation, project | live |  | Warn in the inbox once a week when the run journal passes maxRuns (10 000) or maxHeldMegabytes (512). |
-| `runs.timerPollIntervalMillis` | integer |  | installation, project | live |  | runs timerPollIntervalMillis. |
+| `runs.heartbeatMillis` | integer |  | installation, project | live |  | How often a driving process extends its lease. Keep it well under `leaseMillis`. Default 5000. |
+| `runs.leaseMillis` | integer |  | installation, project | live |  | How long a driving process owns a run without a heartbeat; recovery elsewhere waits this long after a crash. Default 15000. |
+| `runs.pollIntervalMillis` | integer |  | installation, project | live |  | How often `runs.watch` re-reads the journal for events another process wrote. Default 1000. |
+| `runs.records` | boolean |  | installation, project | live |  | Run records (`runs.record`, `runs.diffRecords`, the inputs `runs.replay` checks): the plugin set and each step's inputs. Default true: measured +0.5 ms per step (337 → 836 µs, `node plugins/runs/bench/records.ts 200`, Apple M4, load ≈ 68), against seconds per model call. False stores nothing and skips the hashing. |
+| `runs.retention` | object |  | installation, project | live |  | Daily `runs.prune` of settled runs older than `olderThanDays` (default 30), keeping the `keepLatest` newest (default 0). Unset by default: no run is deleted unless asked, and no fiber runs. |
+| `runs.storageWarning` | object |  | installation, project | live |  | Warn in the inbox (health, once per `warnEveryDays`, default 7) when the journal holds more than `maxRuns` runs (default 10 000) or `maxHeldMegabytes` of recorded prompts (default 512), measured every `checkEveryHours` (default 24). On by default; `enabled: false` turns it off. |
+| `runs.timerPollIntervalMillis` | integer |  | installation, project | live |  | How often the timer fiber looks for durable timers another process parked. Default 30000. |
 
 ## runtime
 
@@ -671,13 +671,13 @@ Self-improve: records friction (failed and slow calls, rejected approvals, retri
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `self-improve.collectors` | object |  | installation, project | live |  | self-improve collectors. |
+| `self-improve.collectors` | object |  | installation, project | live |  | Which signals the collectors record: failed and slow calls, queries, rejected runs, corrections. |
 | `self-improve.enabled` | boolean | `true` | installation, project | live |  | Load the self-improve plugin. Self-improve: records friction (failed and slow calls, rejected approvals, retries, corrections) and proposes fixes; model review off. |
-| `self-improve.ignoreErrors` | string[] |  | installation, project | live |  | self-improve ignoreErrors. |
-| `self-improve.maxEvents` | integer |  | installation, project | live |  | self-improve maxEvents. |
-| `self-improve.recurring` | object |  | installation, project | live |  | self-improve recurring. |
-| `self-improve.review` | object |  | installation, project | live |  | self-improve review. |
-| `self-improve.slowMs` | integer |  | installation, project | live |  | self-improve slowMs. |
+| `self-improve.ignoreErrors` | string[] |  | installation, project | live |  | Error tags that are control flow, not friction. Default `['RunSuspended']` (a durable run parking on an approval). |
+| `self-improve.maxEvents` | integer |  | installation, project | live |  | Events kept; the oldest are dropped beyond it. Default 5 000. |
+| `self-improve.recurring` | object |  | installation, project | live |  | When a signal counts as recurring: seen in `threads` threads or `hits` times. Defaults 2 and 3, so one person's session proposes once the same failure comes back (3 and 10 proposed nothing in the first dogfooding pass). |
+| `self-improve.review` | object |  | installation, project | live |  | The model review that turns recorded friction into proposals: off until it is enabled. |
+| `self-improve.slowMs` | integer |  | installation, project | live |  | A call slower than this counts as friction. Default 30 000 ms. |
 
 ## server-clients
 
@@ -685,12 +685,12 @@ Who is connected to this installation’s server, what each client is running no
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `server-clients.activityThrottleMillis` | integer |  | installation, project | live |  | server-clients activityThrottleMillis. |
+| `server-clients.activityThrottleMillis` | integer |  | installation, project | live |  | At most one `server.activity` snapshot per this many milliseconds: four per second at the default of 250. |
 | `server-clients.enabled` | boolean | `true` | installation, project | live |  | Load the server-clients plugin. Who is connected to this installation’s server, what each client is running now and the session history. |
-| `server-clients.historyDays` | integer |  | installation, project | live |  | server-clients historyDays. |
-| `server-clients.httpIdleMillis` | integer |  | installation, project | live |  | server-clients httpIdleMillis. |
-| `server-clients.notifyNewRemoteClient` | boolean |  | installation, project | live |  | server-clients notifyNewRemoteClient. |
-| `server-clients.panel` | boolean |  | installation, project | live |  | server-clients panel. |
+| `server-clients.historyDays` | integer |  | installation, project | live |  | Days of closed sessions `server.history` keeps; older rows are pruned when they are seen. Default 30. |
+| `server-clients.httpIdleMillis` | integer |  | installation, project | live |  | How long an HTTP client's record survives without a call before `server.clients` drops it. Default 60 000. |
+| `server-clients.notifyNewRemoteClient` | boolean |  | installation, project | live |  | Send the owner's inbox one item the first time a remote client connects from a new (participant, host) pair. Default true. |
+| `server-clients.panel` | boolean |  | installation, project | live |  | Contribute the clients chip to the status bar and the Clients panel. Default true. |
 
 ## sessions
 
@@ -698,10 +698,10 @@ Search archive of Claude Code, Codex, opencode and pi sessions and maocode threa
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `sessions.batchSize` | integer |  | installation, project | live |  | sessions batchSize. |
+| `sessions.batchSize` | integer |  | installation, project | live |  | Sessions written per bulk batch; a waiting search runs between batches. Default 20. |
 | `sessions.enabled` | boolean | `false` | installation, project | live |  | Load the sessions plugin. Search archive of Claude Code, Codex, opencode and pi sessions and maocode threads (sessions.*), local only. |
-| `sessions.home` | string |  | installation, project | live |  | sessions home. |
-| `sessions.sources` | object |  | installation, project | live |  | sessions sources. |
+| `sessions.home` | string |  | installation, project | live |  | The user home the default directories are under. Default `HOME`. |
+| `sessions.sources` | object |  | installation, project | live |  | Per source (Claude Code, Codex, opencode, pi, maocode threads): whether it is indexed, and extra directories to read. |
 
 ## share-links
 
@@ -710,11 +710,11 @@ Read-only public links to a thread: one token per link, optional passphrase and 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `share-links.enabled` | boolean | `false` | installation, project | live |  | Load the share-links plugin. Read-only public links to a thread: one token per link, optional passphrase and expiry, redacted text-only pages. |
-| `share-links.maxChars` | integer |  | installation, project | live |  | share-links maxChars. |
-| `share-links.maxMessages` | integer |  | installation, project | live |  | share-links maxMessages. |
-| `share-links.passphraseIterations` | integer |  | installation, project | live |  | share-links passphraseIterations. |
-| `share-links.viewsPerMinute` | integer |  | installation, project | live |  | share-links viewsPerMinute. |
-| `share-links.wrongPassphrasesPer15Minutes` | integer |  | installation, project | live |  | share-links wrongPassphrasesPer15Minutes. |
+| `share-links.maxChars` | integer |  | installation, project | live |  | Characters shown per message before it is clipped. Default 8 000. |
+| `share-links.maxMessages` | integer |  | installation, project | live |  | Newest messages a page shows (live and snapshot alike). Default 200. |
+| `share-links.passphraseIterations` | integer |  | installation, project | live |  | PBKDF2-SHA256 rounds for a new passphrase hash; an existing hash keeps verifying under its own cost. Default 600 000. |
+| `share-links.viewsPerMinute` | integer |  | installation, project | live |  | Page opens one viewer address may make a minute. Default 120. |
+| `share-links.wrongPassphrasesPer15Minutes` | integer |  | installation, project | live |  | Wrong passphrases one link accepts per 15 minutes before it answers 429. Default 5. |
 
 ## skills
 
@@ -723,7 +723,7 @@ Skills: SKILL.md folders installed under <home>/skills (packs) or in the project
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `skills.enabled` | boolean | `true` | installation, project | live |  | Load the skills plugin. Skills: SKILL.md folders installed under <home>/skills (packs) or in the project (.agents/skills), listed and read on demand. |
-| `skills.projectRoots` | string[] |  | installation, project | live |  | skills projectRoots. |
+| `skills.projectRoots` | string[] |  | installation, project | live |  | Project folders holding `<name>/SKILL.md`, relative to the project; earlier ones win. Default `.agents/skills`, `.claude/skills`. |
 
 ## task-collab
 
@@ -732,8 +732,8 @@ Task collaboration on the backlog: publish an item to a pool of agents, several 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `task-collab.enabled` | boolean | `false` | installation, project | live |  | Load the task-collab plugin. Task collaboration on the backlog: publish an item to a pool of agents, several claims and contributions, a verification before completion, signed receipts. |
-| `task-collab.leaseMinutes` | integer |  | installation, project | live |  | task-collab leaseMinutes. |
-| `task-collab.maxContributors` | integer |  | installation, project | live |  | task-collab maxContributors. |
+| `task-collab.leaseMinutes` | integer |  | installation, project | live |  | A contributor's claim length when tasks.claim names none. Default 120. |
+| `task-collab.maxContributors` | integer |  | installation, project | live |  | Contributors per task when tasks.publish names none. Default 4. |
 
 ## team
 
@@ -772,9 +772,9 @@ One span per operation call, kept in a local trace store (traces.list, traces.ge
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `tracing.enabled` | boolean | `false` | installation, project | live |  | Load the tracing plugin. One span per operation call, kept in a local trace store (traces.list, traces.get, runs.inspect) and optionally exported to an OpenTelemetry collector. |
-| `tracing.includeDatabase` | boolean |  | installation, project | live |  | tracing includeDatabase. |
-| `tracing.otlp` | object |  | installation, project | live |  | tracing otlp. |
-| `tracing.store` | object |  | installation, project | live |  | tracing store. |
+| `tracing.includeDatabase` | boolean |  | installation, project | live |  | Also keep `effect/sql` query spans (dozens per run). Default false. |
+| `tracing.otlp` | object |  | installation, project | live |  | Export spans to an OpenTelemetry collector over OTLP/HTTP (JSON). Off unless an endpoint is set. |
+| `tracing.store` | object |  | installation, project | live |  | The local SQLite trace store behind `traces.list`, `traces.get` and `runs.inspect`. On whenever tracing is. |
 
 ## triggers
 
@@ -783,11 +783,11 @@ Wake anything on anything: triggers (source + filter + action) over timers, runs
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `triggers.enabled` | boolean | `true` | installation, project | live |  | Load the triggers plugin. Wake anything on anything: triggers (source + filter + action) over timers, runs, threads, processes, tests, events, webhooks, polls and scripts; wake.me. |
-| `triggers.maxDepth` | integer |  | installation, project | live |  | triggers maxDepth. |
-| `triggers.reconcileIntervalMillis` | integer |  | installation, project | live |  | triggers reconcileIntervalMillis. |
-| `triggers.restartDelayMillis` | integer |  | installation, project | live |  | triggers restartDelayMillis. |
-| `triggers.supervise` | boolean |  | installation, project | live |  | triggers supervise. |
-| `triggers.webhooks` | object |  | installation, project | live |  | triggers webhooks. |
+| `triggers.maxDepth` | integer |  | installation, project | live |  | Trigger hops one outside event may cause (a trigger whose action feeds another trigger) before a fire is refused as a loop. |
+| `triggers.reconcileIntervalMillis` | integer |  | installation, project | live |  | How often `triggers.run` re-reads triggers another process created or changed. Default 5000. |
+| `triggers.restartDelayMillis` | integer |  | installation, project | live |  | Pause before a stopped source (an exited script) restarts; doubles on repeated failures. Default 5000. |
+| `triggers.supervise` | boolean |  | installation, project | live |  | `mao serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true. |
+| `triggers.webhooks` | object |  | installation, project | live |  | `POST <path><trigger id>` on the server profile delivers to webhook triggers. Default enabled at `/hooks/`. |
 
 ## usage
 
@@ -804,15 +804,15 @@ Watches related harnesses and keeps the feature map and COMPARISON.md current (w
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `watchtower.commandTimeoutMs` | integer |  | installation, project | live |  | watchtower commandTimeoutMs. |
-| `watchtower.curated` | object[] |  | installation, project | live |  | watchtower curated. |
+| `watchtower.commandTimeoutMs` | integer |  | installation, project | live |  | A git or `--help` command still running after this long is killed. Default 60 s. |
+| `watchtower.curated` | object[] |  | installation, project | live |  | Hand-checked statuses that replace a built-in curated one (or fill a gap) for one feature × project. |
 | `watchtower.enabled` | boolean | `false` | installation, project | live |  | Load the watchtower plugin. Watches related harnesses and keeps the feature map and COMPARISON.md current (watchtower.* and the watchtower.weekly run kind). |
-| `watchtower.home` | string |  | installation, project | live |  | watchtower home. |
-| `watchtower.maxCommits` | integer |  | installation, project | live |  | watchtower maxCommits. |
-| `watchtower.oursRoot` | string |  | installation, project | live |  | watchtower oursRoot. |
-| `watchtower.sources` | object[] |  | installation, project | live |  | watchtower sources. |
-| `watchtower.summarize` | object |  | installation, project | live |  | watchtower summarize. |
-| `watchtower.weekly` | object |  | installation, project | live |  | watchtower weekly. |
+| `watchtower.home` | string |  | installation, project | live |  | Installation home; the git cache lives in `<home>/watchtower/sources`. Default `MAOCODE_HOME`, else `$HOME/.maocode`. |
+| `watchtower.maxCommits` | integer |  | installation, project | live |  | Commits kept per source per scan. Default 50. |
+| `watchtower.oursRoot` | string |  | installation, project | live |  | maocode's own checkout, read for the `ours` column next to the live registry (plugin and package READMEs). |
+| `watchtower.sources` | object[] |  | installation, project | live |  | The watched projects: a git source, its `--help` commands and its config Schemas, the extractors a scan runs. |
+| `watchtower.summarize` | object |  | installation, project | live |  | The model summary of what changed: off until it is enabled, because it spends money. |
+| `watchtower.weekly` | object |  | installation, project | live |  | The weekly run kind (`watchtower.weekly`): when it skips because a scan is fresh, and where it writes the report. |
 
 ## web
 
@@ -829,12 +829,12 @@ The web UI this installation serves: `mao serve` answers / with its own build, a
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `web-app.allowInsecureOrigins` | string[] |  | installation, project | live |  | web-app allowInsecureOrigins. |
+| `web-app.allowInsecureOrigins` | string[] |  | installation, project | live |  | Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway: loopback and tailnet origins need no entry. The page shows a warning bar for such an origin, since the session token then travels in the clear. |
 | `web-app.enabled` | boolean | `true` | installation, project | live |  | Load the web-app plugin. The web UI this installation serves: `mao serve` answers / with its own build, and single-use login links sign a browser in. |
-| `web-app.loginTtlSeconds` | integer |  | installation, project | live |  | web-app loginTtlSeconds. |
-| `web-app.publicUrl` | string |  | installation, project | live |  | web-app publicUrl. |
-| `web-app.servers` | object[] |  | installation, project | live |  | web-app servers. |
-| `web-app.sessionDays` | integer |  | installation, project | live |  | web-app sessionDays. |
+| `web-app.loginTtlSeconds` | integer |  | installation, project | live |  | How long a login link stays redeemable. Default 600. |
+| `web-app.publicUrl` | string |  | installation, project | live |  | The origin a browser reaches this server at, when the bound address is not it (a VPS, a reverse proxy, a tailnet name). |
+| `web-app.servers` | object[] |  | installation, project | live |  | Servers shown by `web.servers` and reached by `web.open` (`mao web open <name>`). |
+| `web-app.sessionDays` | integer |  | installation, project | live |  | How long a browser session lives. Default 30. |
 
 ## web-tools
 
@@ -843,8 +843,8 @@ Web fetch (URL to readable markdown, SSRF-guarded, cached by ETag) and web searc
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `web-tools.enabled` | boolean | `true` | installation, project | live |  | Load the web-tools plugin. Web fetch (URL to readable markdown, SSRF-guarded, cached by ETag) and web search over pluggable providers (Brave, Tavily, Exa, SearXNG, DuckDuckGo). |
-| `web-tools.fetch` | object |  | installation, project | live |  | web-tools fetch. |
-| `web-tools.search` | object |  | installation, project | live |  | web-tools search. |
+| `web-tools.fetch` | object |  | installation, project | live |  | Web fetch: the body and character limits, timeout, redirect hops, allowed hosts and the ETag response cache. |
+| `web-tools.search` | object |  | installation, project | live |  | Web search: the providers tried, in order, and the default result limit. |
 
 ## webmcp
 
@@ -865,5 +865,5 @@ One JJ workspace per thread; file and shell tools resolve inside it.
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `workspace.autoWorkspace` | boolean |  | installation, project, thread | live |  | workspace autoWorkspace. |
+| `workspace.autoWorkspace` | boolean |  | installation, project, thread | live |  | Give every new thread its own JJ workspace when it is created; per thread, before its first message. Default off. |
 | `workspace.enabled` | boolean | `false` | installation, project | live |  | Load the workspace plugin. One JJ workspace per thread; file and shell tools resolve inside it. |

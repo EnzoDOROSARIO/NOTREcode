@@ -299,23 +299,38 @@ export type CuratedOverride = typeof CuratedOverride.Type
  * so it is off until `summarize.enabled` is set.
  */
 export const WatchtowerOptions = Schema.Struct({
-  sources: Schema.optionalKey(Schema.Array(SourceSchema)),
+  /** The watched projects: a git source, its `--help` commands and its config Schemas, the extractors a scan runs. */
+  sources: Schema.optionalKey(Schema.Array(SourceSchema)).annotate({
+    description: 'The watched projects: a git source, its `--help` commands and its config Schemas, the extractors a scan runs.',
+  }),
   /** Installation home; the git cache lives in `<home>/watchtower/sources`. Default `MAOCODE_HOME`, else `$HOME/.maocode`. */
-  home: Schema.optionalKey(Schema.String),
+  home: Schema.optionalKey(Schema.String).annotate({
+    description: 'Installation home; the git cache lives in `<home>/watchtower/sources`. Default `MAOCODE_HOME`, else `$HOME/.maocode`.',
+  }),
   /** Commits kept per source per scan. Default 50. */
-  maxCommits: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))),
+  maxCommits: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))).annotate({
+    description: 'Commits kept per source per scan. Default 50.',
+  }),
   /** A git or `--help` command still running after this long is killed. Default 60 s. */
-  commandTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  commandTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description: 'A git or `--help` command still running after this long is killed. Default 60 s.',
+  }),
   /** maocode's own checkout, read for the `ours` column next to the live registry (plugin and package READMEs). */
-  oursRoot: Schema.optionalKey(Schema.String),
-  curated: Schema.optionalKey(Schema.Array(CuratedOverride)),
+  oursRoot: Schema.optionalKey(Schema.String).annotate({
+    description: "maocode's own checkout, read for the `ours` column next to the live registry (plugin and package READMEs).",
+  }),
+  /** Hand-checked statuses that replace a built-in curated one (or fill a gap) for one feature × project. */
+  curated: Schema.optionalKey(Schema.Array(CuratedOverride)).annotate({
+    description: 'Hand-checked statuses that replace a built-in curated one (or fill a gap) for one feature × project.',
+  }),
+  /** The model summary of what changed: off until it is enabled, because it spends money. */
   summarize: Schema.optionalKey(
     Schema.Struct({
       enabled: Schema.Boolean,
       /** A cheap model; default `deepseek/deepseek-chat`. */
-      model: Schema.optionalKey(Schema.String),
+      model: Schema.optionalKey(Schema.String).annotate({ description: 'A cheap model; default `deepseek/deepseek-chat`.' }),
       maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
-    }),
+    }).annotate({ description: 'The model summary of what changed: off until it is enabled, because it spends money.' }),
   ),
 })
 export type WatchtowerOptions = typeof WatchtowerOptions.Type
@@ -325,8 +340,12 @@ export const defaultSummaryModel = 'deepseek/deepseek-chat'
 /** `watchtowerWeeklyPlugin` configuration. */
 export const WeeklyOptions = Schema.Struct({
   /** The weekly run skips when the newest scan is younger than this. Default 7. */
-  intervalDays: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThan(0))),
+  intervalDays: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThan(0))).annotate({
+    description: 'The weekly run skips when the newest scan is younger than this. Default 7.',
+  }),
   /** Where the weekly run writes the report, for example `<repo>/COMPARISON.md`. Unset: the report is recorded, not written. */
-  reportPath: Schema.optionalKey(Schema.String),
+  reportPath: Schema.optionalKey(Schema.String).annotate({
+    description: 'Where the weekly run writes the report, for example `<repo>/COMPARISON.md`. Unset: the report is recorded, not written.',
+  }),
 })
 export type WeeklyOptions = typeof WeeklyOptions.Type

@@ -9,14 +9,19 @@ const Bytes = Schema.Int.check(Schema.isBetween({ minimum: 1_024, maximum: 262_1
 
 export const ParticipantsOptions = Schema.Struct({
   /** The largest avatar accepted, in bytes. Default 65 536 (64 KiB). */
-  maxAvatarBytes: Schema.optionalKey(Bytes),
+  maxAvatarBytes: Schema.optionalKey(Bytes).annotate({ description: 'The largest avatar accepted, in bytes. Default 65 536 (64 KiB).' }),
   /** How many peer profiles are kept; the oldest announcement is evicted first. Default 1 000. */
-  maxPeerProfiles: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
+  maxPeerProfiles: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))).annotate({
+    description: 'How many peer profiles are kept; the oldest announcement is evicted first. Default 1 000.',
+  }),
   /**
    * Store an avatar a peer announces. Pushed by a capability holder, never fetched; a client that does not store it
    * shows initials and color instead. Default true.
    */
-  acceptPeerAvatars: Schema.optionalKey(Schema.Boolean),
+  acceptPeerAvatars: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Store an avatar a peer announces. Pushed by a capability holder, never fetched; a client that does not store it shows initials and color instead. Default true.',
+  }),
 })
 export type ParticipantsOptions = typeof ParticipantsOptions.Type
 

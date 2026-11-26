@@ -3,13 +3,21 @@ import { Schema } from 'effect'
 
 const GoalsConfig = Schema.Struct({
   /** Rounds a goal gets when `goals.create` names none. Default 20. */
-  defaultMaxRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 256 }))),
+  defaultMaxRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 256 }))).annotate({
+    description: 'Rounds a goal gets when `goals.create` names none. Default 20.',
+  }),
   /** Consecutive rounds an agent must report the same block before the goal blocks. Default 3. */
-  blockedAfterRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
+  blockedAfterRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))).annotate({
+    description: 'Consecutive rounds an agent must report the same block before the goal blocks. Default 3.',
+  }),
   /** Consecutive rounds without new messages, evidence or diff that pause a goal as stalled. Default 3. */
-  stallRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 50 }))),
+  stallRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 50 }))).annotate({
+    description: 'Consecutive rounds without new messages, evidence or diff that pause a goal as stalled. Default 3.',
+  }),
   /** Rounds per hour one goal may start. Default 120. */
-  roundsPerHour: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
+  roundsPerHour: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))).annotate({
+    description: 'Rounds per hour one goal may start. Default 120.',
+  }),
 })
 
 /**

@@ -51,7 +51,7 @@
             "config",
             "kinds"
           ],
-          "description": "activity kinds.",
+          "description": "The kinds to fan out over. Default `run`, `decision`, `trace`, `health`, `trigger`, `plugin`, `session`.",
           "scopes": [
             "installation",
             "project"
@@ -73,7 +73,7 @@
             "config",
             "limit"
           ],
-          "description": "activity limit.",
+          "description": "Newest n entries `activity.list` returns when the caller names none. Default 100.",
           "scopes": [
             "installation",
             "project"
@@ -140,7 +140,7 @@
             "config",
             "maxExcerptChars"
           ],
-          "description": "advisor maxExcerptChars.",
+          "description": "Character budget of the thread excerpt the advisor reads. Default 24000.",
           "scopes": [
             "installation",
             "project"
@@ -165,7 +165,7 @@
             "config",
             "maxOutputTokens"
           ],
-          "description": "advisor maxOutputTokens.",
+          "description": "Output tokens the advisor may spend on one answer. Default 2000.",
           "scopes": [
             "installation",
             "project"
@@ -190,7 +190,7 @@
             "config",
             "model"
           ],
-          "description": "advisor model.",
+          "description": "The model `advisor.ask` calls when its input names none.",
           "scopes": [
             "installation",
             "project"
@@ -452,7 +452,7 @@
             "config",
             "defaultAgent"
           ],
-          "description": "The agent agent.run uses without one.",
+          "description": "The agent `agent.run` uses without `agent`. Defaults to `default`, which exists even when `agents` does not list it.",
           "scopes": [
             "installation",
             "project",
@@ -498,7 +498,7 @@
             "config",
             "deferred"
           ],
-          "description": "agent-loop deferred.",
+          "description": "How the tool catalog reaches the model for agents that set no `deferred` of their own. Default `auto`.",
           "scopes": [
             "installation",
             "project",
@@ -526,7 +526,7 @@
             "config",
             "editFormats"
           ],
-          "description": "agent-loop editFormats.",
+          "description": "Model id pattern (`*` matches anything: `openai/*`, `*codex*`) → edit format, first match wins. Replaces the default `{ 'openai/*': 'patch' }`; models that match nothing get `both`.",
           "scopes": [
             "installation",
             "project"
@@ -594,7 +594,7 @@
             "config",
             "maxStopContinues"
           ],
-          "description": "agent-loop maxStopContinues.",
+          "description": "How many times per turn a stop check (`agent.stopCheck`, e.g. a Stop hook) may keep a turn going. Default 3; 0 turns it off.",
           "scopes": [
             "installation",
             "project"
@@ -641,7 +641,7 @@
             "config",
             "mode"
           ],
-          "description": "agent-loop mode.",
+          "description": "`build` (default) or `plan` (read-only); usually set per thread (`agent.mode`, `/plan`).",
           "scopes": [
             "installation",
             "project",
@@ -668,7 +668,7 @@
             "config",
             "promptCache"
           ],
-          "description": "agent-loop promptCache.",
+          "description": "Prompt caching: the frozen per-thread prefix and the provider breakpoints (`models.invoke { cache }`).",
           "scopes": [
             "installation",
             "project"
@@ -690,7 +690,7 @@
             "config",
             "questions"
           ],
-          "description": "agent-loop questions.",
+          "description": "Questions agents ask the user and wait for (`questions.ask`). On by default; `{ enabled: false }` removes them.",
           "scopes": [
             "installation",
             "project"
@@ -712,7 +712,7 @@
             "config",
             "steering"
           ],
-          "description": "agent-loop steering.",
+          "description": "How `agent.steer { mode: 'now' }` treats a tool call in flight: which operations a `now` steer may cancel.",
           "scopes": [
             "installation",
             "project"
@@ -734,7 +734,7 @@
             "config",
             "turnSummary"
           ],
-          "description": "agent-loop turnSummary.",
+          "description": "The line under each turn and the time of each tool call (`turns.summary`, `turns.timing`); a summary model is off until set.",
           "scopes": [
             "installation",
             "project"
@@ -826,7 +826,7 @@
             "config",
             "followMillis"
           ],
-          "description": "agent-mail followMillis.",
+          "description": "How long a woken recipient is followed for the `read` state. Default 600000 (10 minutes).",
           "scopes": [
             "installation",
             "project"
@@ -851,7 +851,7 @@
             "config",
             "maxAnswers"
           ],
-          "description": "agent-mail maxAnswers.",
+          "description": "Answers one mail takes before a further one is refused, so a peer cannot flood a mailbox thread. Default 3.",
           "scopes": [
             "installation",
             "project"
@@ -876,7 +876,7 @@
             "config",
             "maxDepth"
           ],
-          "description": "agent-mail maxDepth.",
+          "description": "Hops one conversation between agents may take before a message is refused as a loop. Default 6.",
           "scopes": [
             "installation",
             "project"
@@ -901,7 +901,7 @@
             "config",
             "rateLimit"
           ],
-          "description": "agent-mail rateLimit.",
+          "description": "Messages one sender may send to one address per window. Default 20 per 3600 seconds.",
           "scopes": [
             "installation",
             "project"
@@ -975,7 +975,7 @@
             "config",
             "historyLimit"
           ],
-          "description": "agent-plan historyLimit.",
+          "description": "Newest writes a plan's timing can reach back through. Default 200.",
           "scopes": [
             "installation",
             "project"
@@ -1000,7 +1000,7 @@
             "config",
             "pinnedStep"
           ],
-          "description": "agent-plan pinnedStep.",
+          "description": "The pinned step in the thread header (\"Step 2 of 3 · Fix the bug · 12s\"), opening the whole plan. Default on.",
           "scopes": [
             "installation",
             "project"
@@ -1022,7 +1022,7 @@
             "config",
             "stepTiming"
           ],
-          "description": "agent-plan stepTiming.",
+          "description": "Report how long each step took. Default on.",
           "scopes": [
             "installation",
             "project"
@@ -1146,7 +1146,7 @@
             "config",
             "picker"
           ],
-          "description": "agent-presets picker.",
+          "description": "The preset picker in the web thread header. On by default.",
           "scopes": [
             "installation",
             "project"
@@ -1168,7 +1168,7 @@
             "config",
             "preset"
           ],
-          "description": "agent-presets preset.",
+          "description": "The preset a thread without its own runs with: unset (default) leaves every thread as the agent loop configures it. A thread chooses its own with `mao presets set <id> <thread>` (the thread value of this same setting); a thread value `none` opts that thread out of the default.",
           "scopes": [
             "installation",
             "project",
@@ -1191,7 +1191,7 @@
             "config",
             "presets"
           ],
-          "description": "agent-presets presets.",
+          "description": "Presets as config, below the home and project files and above the built-ins.",
           "scopes": [
             "installation",
             "project"
@@ -1441,7 +1441,7 @@
             "config",
             "agents"
           ],
-          "description": "ai-accounts agents.",
+          "description": "External agent id → account kind it runs as. Default `{ 'claude-code': 'claude', codex: 'codex', opencode: 'opencode', copilot: 'copilot', vibe: 'vibe' }`; `{}` turns the integration off.",
           "scopes": [
             "installation",
             "project"
@@ -1463,7 +1463,7 @@
             "config",
             "cli"
           ],
-          "description": "ai-accounts cli.",
+          "description": "Override a CLI binary (and leading args) per kind.",
           "scopes": [
             "installation",
             "project"
@@ -1485,7 +1485,7 @@
             "config",
             "cliTimeoutMs"
           ],
-          "description": "ai-accounts cliTimeoutMs.",
+          "description": "Per CLI call that is not a probe (a login, a turn's own helper). Default 20 s.",
           "scopes": [
             "installation",
             "project"
@@ -1531,7 +1531,7 @@
             "config",
             "exhaustedCooldownMs"
           ],
-          "description": "ai-accounts exhaustedCooldownMs.",
+          "description": "How long a runtime-reported exhaustion lasts when the provider reported no reset. Default 15 minutes.",
           "scopes": [
             "installation",
             "project"
@@ -1556,7 +1556,7 @@
             "config",
             "loginTimeoutMs"
           ],
-          "description": "ai-accounts loginTimeoutMs.",
+          "description": "For `accounts.login` in interactive mode. Default 15 minutes.",
           "scopes": [
             "installation",
             "project"
@@ -1581,7 +1581,7 @@
             "config",
             "probeDeadlineMs"
           ],
-          "description": "ai-accounts probeDeadlineMs.",
+          "description": "How long a select waits for its stale reads before routing on the recorded readings; the reads still land. Default 2 s.",
           "scopes": [
             "installation",
             "project"
@@ -1606,7 +1606,7 @@
             "config",
             "probeOnSelect"
           ],
-          "description": "ai-accounts probeOnSelect.",
+          "description": "Re-read stale auth status and quota on `accounts.select` through the CLIs (at most one process per stale account and TTL, no tokens), waiting at most `probeDeadlineMs`. Default true. False: routing uses only what `accounts.status`, `accounts.quota`, turn reports and runtime refusals recorded.",
           "scopes": [
             "installation",
             "project"
@@ -1628,7 +1628,7 @@
             "config",
             "probeTimeoutMs"
           ],
-          "description": "ai-accounts probeTimeoutMs.",
+          "description": "How long a status or quota read may hold the caller. A CLI that never answers (measured: `codex login status` stuck after a fresh login) makes the reading `unknown` with the command to run by hand, never a hung command. Default 5 s.",
           "scopes": [
             "installation",
             "project"
@@ -1653,7 +1653,7 @@
             "config",
             "profilesRoot"
           ],
-          "description": "ai-accounts profilesRoot.",
+          "description": "Where new private profiles go (`<root>/<kind>/<id>`). Default: `$MAOCODE_HOME/ai-accounts/profiles`, else `~/.maocode/…`.",
           "scopes": [
             "installation",
             "project"
@@ -1675,7 +1675,7 @@
             "config",
             "quotaTtlMs"
           ],
-          "description": "ai-accounts quotaTtlMs.",
+          "description": "A recorded quota is re-read after this, or as soon as one of its plan windows resets. Default 5 minutes.",
           "scopes": [
             "installation",
             "project"
@@ -1700,7 +1700,7 @@
             "config",
             "refreshIntervalMs"
           ],
-          "description": "ai-accounts refreshIntervalMs.",
+          "description": "Also refresh stale local accounts in the background every this many milliseconds (`accounts.refresh`), so selects rarely wait. Off by default: it spends process starts while nobody routes.",
           "scopes": [
             "installation",
             "project"
@@ -1725,7 +1725,7 @@
             "config",
             "remoteTurns"
           ],
-          "description": "ai-accounts remoteTurns.",
+          "description": "Also lease accounts whose CLI profile lives on a fleet worker (`accounts.add { host }`); the turn then runs on that worker, through `fleet.exec`. Off by default: it needs a connected worker, and it spends that machine's time.",
           "scopes": [
             "installation",
             "project"
@@ -1747,7 +1747,7 @@
             "config",
             "statusTtlMs"
           ],
-          "description": "ai-accounts statusTtlMs.",
+          "description": "A recorded auth status is re-read after this. Default 5 minutes.",
           "scopes": [
             "installation",
             "project"
@@ -1772,7 +1772,7 @@
             "config",
             "strategy"
           ],
-          "description": "ai-accounts strategy.",
+          "description": "The default `accounts.select` strategy: priority (default), most-remaining, round-robin, sticky, or a contributed one.",
           "scopes": [
             "installation",
             "project"
@@ -1866,7 +1866,7 @@
             "config",
             "allowHosts"
           ],
-          "description": "artifacts allowHosts.",
+          "description": "Hosts, IP addresses or CIDR ranges a `url` source may reach although they are private (an intranet, a local dev server).",
           "scopes": [
             "installation",
             "project"
@@ -1888,7 +1888,7 @@
             "config",
             "allowPrivateUrls"
           ],
-          "description": "artifacts allowPrivateUrls.",
+          "description": "Let `url` sources reach loopback and private networks. Off by default: a model could otherwise probe the LAN.",
           "scopes": [
             "installation",
             "project"
@@ -1910,7 +1910,7 @@
             "config",
             "allowRemotePaths"
           ],
-          "description": "artifacts allowRemotePaths.",
+          "description": "Let remote callers (MCP clients, transport tokens, relay devices: anyone but the installation's own participant and local agents) attach files by `path`, inside the workspace root only, like agents. Off by default.",
           "scopes": [
             "installation",
             "project"
@@ -1932,7 +1932,7 @@
             "config",
             "cards"
           ],
-          "description": "artifacts cards.",
+          "description": "Draw a stored `text/html` page or `text/vnd.mermaid` diagram as a sandboxed card under its `artifacts.put` tool row in the web timeline. Default true. A diagram loads the pinned Mermaid build from jsDelivr inside the sandbox.",
           "scopes": [
             "installation",
             "project"
@@ -1975,7 +1975,7 @@
             "config",
             "fetchTimeoutSeconds"
           ],
-          "description": "artifacts fetchTimeoutSeconds.",
+          "description": "Seconds a `url` source may take to download. Default 15.",
           "scopes": [
             "installation",
             "project"
@@ -2000,7 +2000,7 @@
             "config",
             "handleTtlSeconds"
           ],
-          "description": "artifacts handleTtlSeconds.",
+          "description": "Seconds a read handle from `artifacts.get` stays valid. Default 300.",
           "scopes": [
             "installation",
             "project"
@@ -2025,7 +2025,7 @@
             "config",
             "maxBytes"
           ],
-          "description": "artifacts maxBytes.",
+          "description": "Largest single artifact in bytes. Default 20 MiB.",
           "scopes": [
             "installation",
             "project"
@@ -2050,7 +2050,7 @@
             "config",
             "maxImagesPerRequest"
           ],
-          "description": "artifacts maxImagesPerRequest.",
+          "description": "Images sent with one model request (the most recent ones); older images are described instead. Default 8.",
           "scopes": [
             "installation",
             "project"
@@ -2075,7 +2075,7 @@
             "config",
             "maxInlineTextChars"
           ],
-          "description": "artifacts maxInlineTextChars.",
+          "description": "Characters of a text attachment inlined into a model prompt. Default 50000.",
           "scopes": [
             "installation",
             "project"
@@ -2100,7 +2100,7 @@
             "config",
             "maxRedirects"
           ],
-          "description": "artifacts maxRedirects.",
+          "description": "Redirects a `url` source may follow; every hop passes the address guard. Default 5.",
           "scopes": [
             "installation",
             "project"
@@ -2125,7 +2125,7 @@
             "config",
             "maxTotalBytes"
           ],
-          "description": "artifacts maxTotalBytes.",
+          "description": "Bytes all artifacts may take together; a put past it fails until `artifacts.prune` or a removal frees room. Default 2 GiB.",
           "scopes": [
             "installation",
             "project"
@@ -2150,7 +2150,7 @@
             "config",
             "r2"
           ],
-          "description": "artifacts r2.",
+          "description": "The bucket `store: 'r2'` writes to. Its credentials are references, never values; the filesystem stays the default store.",
           "scopes": [
             "installation",
             "project"
@@ -2172,7 +2172,7 @@
             "config",
             "retentionDays"
           ],
-          "description": "artifacts retentionDays.",
+          "description": "Days an unpinned artifact (a tool screenshot) is kept. Message attachments are pinned and kept. Default 30.",
           "scopes": [
             "installation",
             "project"
@@ -2197,7 +2197,7 @@
             "config",
             "store"
           ],
-          "description": "artifacts store.",
+          "description": "Where bytes live: files under `<home>/artifacts` (default when the runtime gives a home), the SQLite database, or an R2 bucket.",
           "scopes": [
             "installation",
             "project"
@@ -2404,7 +2404,7 @@
             "config",
             "columns"
           ],
-          "description": "backlog columns.",
+          "description": "Board columns, left to right. Default inbox, todo, doing, review, done, dropped.",
           "scopes": [
             "installation",
             "project"
@@ -2426,7 +2426,7 @@
             "config",
             "doneWhen"
           ],
-          "description": "backlog doneWhen.",
+          "description": "When accepting an item's review makes it done. `accepted` (default): the accept moves it. `integrated`: the accept moves it only once the attempt's JJ workspace is integrated onto its base (`workspaces.integrate`, or the integration `reviews.accept` already ran); otherwise the item stays in review, flagged, with what to fix.",
           "scopes": [
             "installation",
             "project"
@@ -2473,7 +2473,7 @@
             "config",
             "leaseMinutes"
           ],
-          "description": "backlog leaseMinutes.",
+          "description": "How long a claim lasts without renewal. Default 120.",
           "scopes": [
             "installation",
             "project"
@@ -2498,7 +2498,7 @@
             "config",
             "parentWhenChildrenDone"
           ],
-          "description": "backlog parentWhenChildrenDone.",
+          "description": "What happens to a parent once every child is closed and one is done: `review` (default, a person moves it to done), `done`, or `off`.",
           "scopes": [
             "installation",
             "project"
@@ -2525,7 +2525,7 @@
             "config",
             "pollMinutes"
           ],
-          "description": "backlog pollMinutes.",
+          "description": "Reconcile (runs, claims and trackers) every N minutes. Off by default: polling a tracker spends API quota.",
           "scopes": [
             "installation",
             "project"
@@ -2550,7 +2550,7 @@
             "config",
             "promptTemplate"
           ],
-          "description": "backlog promptTemplate.",
+          "description": "Prompt for a started item when the project has no WORKFLOW.md; `{{ref}}`, `{{title}}`, `{{body}}`, `{{tags}}`, `{{comments}}`.",
           "scopes": [
             "installation",
             "project"
@@ -2572,7 +2572,7 @@
             "config",
             "refs"
           ],
-          "description": "backlog refs.",
+          "description": "`b:<id>` in a thread message links the item to the thread; `moveToDoing` also moves a todo item to doing. Default both on.",
           "scopes": [
             "installation",
             "project"
@@ -2594,7 +2594,7 @@
             "config",
             "reviewMode"
           ],
-          "description": "backlog reviewMode.",
+          "description": "The review gate an item run gets when no other rule gates it. Default `human`; `off` lets item runs complete ungated.",
           "scopes": [
             "installation",
             "project"
@@ -2622,7 +2622,7 @@
             "config",
             "sources"
           ],
-          "description": "backlog sources.",
+          "description": "Issue trackers synced with the board (`backlog.sync`).",
           "scopes": [
             "installation",
             "project"
@@ -2839,7 +2839,7 @@
             "config",
             "budgets"
           ],
-          "description": "Spend limits per participant or thread, in micro-dollars over an optional window.",
+          "description": "Budgets as config; `mao budgets set` stores more, and a stored budget shadows a config one with the same id.",
           "scopes": [
             "installation",
             "project"
@@ -2861,7 +2861,7 @@
             "config",
             "cacheMillis"
           ],
-          "description": "budgets cacheMillis.",
+          "description": "How long cached spend totals, definitions and prices are trusted before they are read again. Default 5000.",
           "scopes": [
             "installation",
             "project"
@@ -2907,7 +2907,7 @@
             "config",
             "maxOutputTokens"
           ],
-          "description": "budgets maxOutputTokens.",
+          "description": "Output tokens a model call is estimated at when its request sets none. Default 4096.",
           "scopes": [
             "installation",
             "project"
@@ -2932,7 +2932,7 @@
             "config",
             "operations"
           ],
-          "description": "Operations the spend budgets guard.",
+          "description": "Operations the guard checks before they run. Default: models.invoke, agent.run, code.run, triggers.admit.",
           "scopes": [
             "installation",
             "project"
@@ -2966,7 +2966,7 @@
             "config",
             "bindAddr"
           ],
-          "description": "carrier-iroh bindAddr.",
+          "description": "Local address the endpoint binds. Default `0.0.0.0:0`: any interface, an ephemeral port.",
           "scopes": [
             "installation",
             "project"
@@ -3009,7 +3009,7 @@
             "config",
             "relays"
           ],
-          "description": "carrier-iroh relays.",
+          "description": "The iroh relays: hole-punch coordination and the last-resort path when UDP cannot get through. Unset means n0's public relays (a third party that sees the endpoint ids and addresses, never the channel's plaintext). `[]` means no relay at all: only LAN and address-known direct paths, so n0 is never contacted. A self-hosted `iroh-relay` is named here instead (`https://relay.example.com`), one URL per relay.",
           "scopes": [
             "installation",
             "project"
@@ -3082,7 +3082,7 @@
             "config",
             "eachTurn"
           ],
-          "description": "Take a checkpoint at every agent turn start.",
+          "description": "`false` keeps manual `checkpoints.create` and skips the automatic checkpoint at every turn start.",
           "scopes": [
             "installation",
             "project"
@@ -3125,7 +3125,7 @@
             "config",
             "retention"
           ],
-          "description": "checkpoints retention.",
+          "description": "Checkpoints kept per thread (default 100); older ones go with the blobs only they used.",
           "scopes": [
             "installation",
             "project"
@@ -3261,7 +3261,7 @@
             "config",
             "fileMutations"
           ],
-          "description": "Decorate tools-core's file mutations: format, then diagnostics.",
+          "description": "Decorates tools-core's file mutations (format, then diagnostics). Defaults to true.",
           "scopes": [
             "installation",
             "project"
@@ -3305,7 +3305,7 @@
             "config",
             "servers"
           ],
-          "description": "Language servers; an entry with the same language replaces the default.",
+          "description": "Language servers; an entry with the same `language` replaces that default.",
           "scopes": [
             "installation",
             "project"
@@ -3327,7 +3327,7 @@
             "config",
             "symbolsLanguage"
           ],
-          "description": "Language whose server answers code.symbols.",
+          "description": "Language whose server answers `code.symbols`. Defaults to `typescript`.",
           "scopes": [
             "installation",
             "project"
@@ -3376,7 +3376,7 @@
             "config",
             "agents"
           ],
-          "description": "codemode agents.",
+          "description": "Tool mode per agent id.",
           "scopes": [
             "installation",
             "project"
@@ -3419,7 +3419,7 @@
             "config",
             "journalRetentionMs"
           ],
-          "description": "codemode journalRetentionMs.",
+          "description": "Paused programs older than this are dropped from the replay journal. Default 7 days.",
           "scopes": [
             "installation",
             "project"
@@ -3444,7 +3444,7 @@
             "config",
             "limits"
           ],
-          "description": "codemode limits.",
+          "description": "Bounds of one sandboxed program: wall time, operation calls, log and result bytes, V8 heap and transferred bytes.",
           "scopes": [
             "installation",
             "project"
@@ -3466,7 +3466,7 @@
             "config",
             "toolMode"
           ],
-          "description": "codemode toolMode.",
+          "description": "Tool mode of agents without an entry in `agents`. Default `tools`: code mode is opt-in per agent.",
           "scopes": [
             "installation",
             "project",
@@ -3494,7 +3494,7 @@
             "config",
             "wrapper"
           ],
-          "description": "codemode wrapper.",
+          "description": "A command prefix the sandbox process runs under, for OS-level isolation the Node permission model lacks (network): `['sandbox-exec', '-p', '(version 1)(allow default)(deny network*)']` on macOS, `['unshare', '-rn']` on Linux.",
           "scopes": [
             "installation",
             "project"
@@ -3960,7 +3960,7 @@
             "config",
             "allowed"
           ],
-          "description": "decisions allowed.",
+          "description": "Also record `Allow` verdicts next to denials. Off by default: every guarded call would write a row.",
           "scopes": [
             "installation",
             "project"
@@ -4063,7 +4063,7 @@
             "config",
             "maxChildren"
           ],
-          "description": "delegation maxChildren.",
+          "description": "Children one thread may have unreported at once. Default 6.",
           "scopes": [
             "installation",
             "project"
@@ -4088,7 +4088,7 @@
             "config",
             "maxDepth"
           ],
-          "description": "delegation maxDepth.",
+          "description": "How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2.",
           "scopes": [
             "installation",
             "project"
@@ -4193,7 +4193,7 @@
             "config",
             "maxEntries"
           ],
-          "description": "discovery maxEntries.",
+          "description": "Entries this installation keeps before publish refuses. Default 500.",
           "scopes": [
             "installation",
             "project"
@@ -4218,7 +4218,7 @@
             "config",
             "maxTtlSeconds"
           ],
-          "description": "discovery maxTtlSeconds.",
+          "description": "Longest TTL a publish may name; a longer one is clamped. Default 2592000 (30 days).",
           "scopes": [
             "installation",
             "project"
@@ -4243,7 +4243,7 @@
             "config",
             "peerTimeoutMillis"
           ],
-          "description": "discovery peerTimeoutMillis.",
+          "description": "How long one peer answer may take before that source is reported as timed out. Default 5000.",
           "scopes": [
             "installation",
             "project"
@@ -4268,7 +4268,7 @@
             "config",
             "peers"
           ],
-          "description": "discovery peers.",
+          "description": "Peer installation urls `discovery.search` asks by default. Default [].",
           "scopes": [
             "installation",
             "project"
@@ -4290,7 +4290,7 @@
             "config",
             "publish"
           ],
-          "description": "discovery publish.",
+          "description": "The kinds this installation may publish. Default []: nothing is published by default.",
           "scopes": [
             "installation",
             "project"
@@ -4312,7 +4312,7 @@
             "config",
             "ttlSeconds"
           ],
-          "description": "discovery ttlSeconds.",
+          "description": "TTL of a published entry when `discovery.publish` names none. Default 86400 (one day).",
           "scopes": [
             "installation",
             "project"
@@ -4644,7 +4644,7 @@
             "config",
             "composer"
           ],
-          "description": "drafts composer.",
+          "description": "Whether a thread's composer becomes the thread's shared draft: `auto` (default) once two people watch it, `off` never.",
           "scopes": [
             "installation",
             "project"
@@ -4691,7 +4691,7 @@
             "config",
             "maxCachedDocuments"
           ],
-          "description": "drafts maxCachedDocuments.",
+          "description": "Materialized documents kept in memory for the co-edited drafts. Default 32.",
           "scopes": [
             "installation",
             "project"
@@ -4716,7 +4716,7 @@
             "config",
             "maxCharacters"
           ],
-          "description": "drafts maxCharacters.",
+          "description": "Characters one draft holds; a write past it is refused and changes nothing. Default 200 000.",
           "scopes": [
             "installation",
             "project"
@@ -4741,7 +4741,7 @@
             "config",
             "maxDrafts"
           ],
-          "description": "drafts maxDrafts.",
+          "description": "Drafts one installation keeps; creating past it is refused with a hint to remove one. Default 500.",
           "scopes": [
             "installation",
             "project"
@@ -4766,7 +4766,7 @@
             "config",
             "maxLogUpdates"
           ],
-          "description": "drafts maxLogUpdates.",
+          "description": "CRDT updates the log keeps before folding into a snapshot. Default 64: the log is a resume window, not a history.",
           "scopes": [
             "installation",
             "project"
@@ -4791,7 +4791,7 @@
             "config",
             "maxUpdateBytes"
           ],
-          "description": "drafts maxUpdateBytes.",
+          "description": "Bytes one `drafts.update` may carry after base64 decoding. Default 8 MiB.",
           "scopes": [
             "installation",
             "project"
@@ -4902,7 +4902,7 @@
             "config",
             "pluginsRoot"
           ],
-          "description": "dsh-compat pluginsRoot.",
+          "description": "Where `@dshfiles/<name>` packages live, for `dsh.profile`. Default `~/dev/dshfiles/plugins/@dshfiles`.",
           "scopes": [
             "installation",
             "project"
@@ -4999,7 +4999,7 @@
             "config",
             "hooks"
           ],
-          "description": "external-hooks hooks.",
+          "description": "Handlers kept in the configuration itself, in the `hooks` shape of Claude Code's settings (a Claude Code plugin's `hooks/hooks.json` imported as a pack lands here). Like every file outside `<home>/hooks.json`, each waits for hooks.approve.",
           "scopes": [
             "installation",
             "project"
@@ -5021,7 +5021,7 @@
             "config",
             "participants"
           ],
-          "description": "external-hooks participants.",
+          "description": "Whose tool calls run `PreToolUse`/`PostToolUse` hooks: `agents` (default, as in Claude Code) or `all` callers.",
           "scopes": [
             "installation",
             "project"
@@ -5047,7 +5047,7 @@
             "config",
             "sources"
           ],
-          "description": "external-hooks sources.",
+          "description": "Which files to read. Default `[\"maocode\"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.maocode/hooks.json`.",
           "scopes": [
             "installation",
             "project"
@@ -5069,7 +5069,7 @@
             "config",
             "timeoutSeconds"
           ],
-          "description": "external-hooks timeoutSeconds.",
+          "description": "Timeout for a handler without its own `timeout`, in seconds. Default 60, as in Claude Code.",
           "scopes": [
             "installation",
             "project"
@@ -5219,7 +5219,7 @@
             "config",
             "blockedAfterRounds"
           ],
-          "description": "goals blockedAfterRounds.",
+          "description": "Consecutive rounds an agent must report the same block before the goal blocks. Default 3.",
           "scopes": [
             "installation",
             "project"
@@ -5244,7 +5244,7 @@
             "config",
             "defaultMaxRounds"
           ],
-          "description": "goals defaultMaxRounds.",
+          "description": "Rounds a goal gets when `goals.create` names none. Default 20.",
           "scopes": [
             "installation",
             "project"
@@ -5290,7 +5290,7 @@
             "config",
             "roundsPerHour"
           ],
-          "description": "goals roundsPerHour.",
+          "description": "Rounds per hour one goal may start. Default 120.",
           "scopes": [
             "installation",
             "project"
@@ -5315,7 +5315,7 @@
             "config",
             "stallRounds"
           ],
-          "description": "goals stallRounds.",
+          "description": "Consecutive rounds without new messages, evidence or diff that pause a goal as stalled. Default 3.",
           "scopes": [
             "installation",
             "project"
@@ -5402,7 +5402,7 @@
             "config",
             "maxBriefBytes"
           ],
-          "description": "handoff maxBriefBytes.",
+          "description": "Byte budget of a handoff brief. Default 16000.",
           "scopes": [
             "installation",
             "project"
@@ -5427,7 +5427,7 @@
             "config",
             "modelSummary"
           ],
-          "description": "handoff modelSummary.",
+          "description": "A model-written summary in every summarize brief (spends tokens per handoff). Off by default; `model` is the summarizer.",
           "scopes": [
             "installation",
             "project"
@@ -5509,7 +5509,7 @@
             "config",
             "maxEntries"
           ],
-          "description": "health maxEntries.",
+          "description": "Entries kept. Default 500.",
           "scopes": [
             "installation",
             "project"
@@ -5534,7 +5534,7 @@
             "config",
             "notifyAfter"
           ],
-          "description": "health notifyAfter.",
+          "description": "Failures in one streak before the inbox gets one notification. Default 3; 0 never notifies.",
           "scopes": [
             "installation",
             "project"
@@ -5667,7 +5667,7 @@
             "config",
             "categories"
           ],
-          "description": "Notification categories: which rows go to desktop, push and the in-app badge, and which sound plays (null = silent). First match wins; an entry with a default id replaces it.",
+          "description": "Notification categories, in match order: which rows reach the desktop, web push and the in-app badge, and which OS sound plays (`null` = silent). A configured entry with a default id replaces that default; the remaining defaults follow. Absent = the six defaults (see `notifications.categories`).",
           "scopes": [
             "installation",
             "project"
@@ -5689,7 +5689,7 @@
             "config",
             "desktopNotifications"
           ],
-          "description": "OS notifications for inbox rows. Off by default: a popup interrupts and spawns a process.",
+          "description": "OS notifications for inbox rows. Off by default: a popup interrupts the user and spawns a process.",
           "scopes": [
             "installation",
             "project"
@@ -5711,7 +5711,7 @@
             "config",
             "directory"
           ],
-          "description": "Participants @name mentions resolve to before they post in a thread.",
+          "description": "Participants `@name` mentions resolve to before they post in a thread.",
           "scopes": [
             "installation",
             "project"
@@ -5754,7 +5754,7 @@
             "config",
             "terminalNotifications"
           ],
-          "description": "inbox terminalNotifications.",
+          "description": "Record the notifications programs send with terminal escapes (OSC 9/99/777). On by default; the escapes are stripped from output either way.",
           "scopes": [
             "installation",
             "project"
@@ -5776,7 +5776,7 @@
             "config",
             "webPush"
           ],
-          "description": "Web Push to browsers and installed phones: vapidKey is a secret:ALIAS holding the private VAPID JWK; subject is mailto: or https:.",
+          "description": "Web Push (VISION §6.5): browser and installed-PWA subscriptions for a participant's inbox. Off by default, because it needs a key pair and nothing can be sent until `vapidKey` resolves. `push.publicKey`, `push.subscribe`, `push.list`, `push.unsubscribe` and `push.test` exist only while it is configured.",
           "scopes": [
             "installation",
             "project"
@@ -6083,7 +6083,7 @@
             "config",
             "kinds"
           ],
-          "description": "leftovers kinds.",
+          "description": "The kinds to fan out over. Default `process`, `workspace`, `jj-workspace`, `run`, `artifact`.",
           "scopes": [
             "installation",
             "project"
@@ -6105,7 +6105,7 @@
             "config",
             "olderThanDays"
           ],
-          "description": "leftovers olderThanDays.",
+          "description": "Grace period: a leftover younger than this many days is left alone. Default 7.",
           "scopes": [
             "installation",
             "project"
@@ -6287,7 +6287,7 @@
             "config",
             "callerWrites"
           ],
-          "description": "mcp callerWrites.",
+          "description": "MCP callers' writes: `ask` (default) asks before every mutation unless `approvals.mode` is `full-access`; `guards` leaves it to the other guards.",
           "scopes": [
             "installation",
             "project"
@@ -6338,7 +6338,7 @@
             "config",
             "defaultExposures"
           ],
-          "description": "Expose the harness's own reads, threads.create, messages.send and the live lists as MCP tools and resources.",
+          "description": "Mark the harness's own reads, `threads.create`, `messages.send` and the live lists as exposed tools and resources.",
           "scopes": [
             "installation",
             "project"
@@ -6381,7 +6381,7 @@
             "config",
             "http"
           ],
-          "description": "The Streamable HTTP MCP endpoint on the server profile, authenticated by server.tokens. Off by default.",
+          "description": "The Streamable HTTP MCP endpoint on the server profile, authenticated by `server.tokens`. Off by default.",
           "scopes": [
             "installation",
             "project"
@@ -6428,7 +6428,7 @@
             "config",
             "surface"
           ],
-          "description": "mcp surface.",
+          "description": "How MCP clients see the tools: `auto` (default) lists a core plus tools.search/describe/call past 40 tools or ~10k tokens; `flatClients` (default `claude-code`, `maocode`) always get every tool.",
           "scopes": [
             "installation",
             "project"
@@ -6681,7 +6681,7 @@
             "config",
             "cacheMillis"
           ],
-          "description": "members cacheMillis.",
+          "description": "How long the membership snapshot a guard decides on is trusted before it is read again (changes made in this process apply at once). Default 1000.",
           "scopes": [
             "installation",
             "project"
@@ -6706,7 +6706,7 @@
             "config",
             "defaultVisibility"
           ],
-          "description": "members defaultVisibility.",
+          "description": "What a new thread is when nobody shared or unshared it: `shared` (default, every member of its organization by role) or `private`.",
           "scopes": [
             "installation",
             "project"
@@ -6753,7 +6753,7 @@
             "config",
             "invitationTtlMs"
           ],
-          "description": "members invitationTtlMs.",
+          "description": "How long an invitation code stays valid when `members.invite` names no `ttlMs`. Default 7 days.",
           "scopes": [
             "installation",
             "project"
@@ -6778,7 +6778,7 @@
             "config",
             "owners"
           ],
-          "description": "members owners.",
+          "description": "Participant ids that own every organization and every thread on this installation, also before any organization exists. The runtime adds the configured `participant` (default `local`), so the person at the keyboard keeps today's behavior with zero config.",
           "scopes": [
             "installation",
             "project"
@@ -6975,7 +6975,7 @@
             "config",
             "attemptsPerModel"
           ],
-          "description": "Tries per model before falling back; 1 falls back on the first retryable failure.",
+          "description": "Tries per model before falling back; 1 means fall back on the first retryable failure.",
           "scopes": [
             "installation",
             "project"
@@ -7000,7 +7000,7 @@
             "config",
             "catalog"
           ],
-          "description": "Where models.catalog.refresh reads context windows and prices (models.dev JSON).",
+          "description": "Where `models.catalog.refresh` reads: the models.dev JSON document.",
           "scopes": [
             "installation",
             "project"
@@ -7043,7 +7043,7 @@
             "config",
             "fallbacks"
           ],
-          "description": "Fallback chains: each starts with the model callers ask for; retryable failures move to the next.",
+          "description": "Each chain starts with the model callers ask for; retryable failures move to the next model.",
           "scopes": [
             "installation",
             "project"
@@ -7109,7 +7109,7 @@
             "config",
             "retry"
           ],
-          "description": "Retry a rate-limited or overloaded call: waits retry-after (else exponential), never longer than maxDelayMillis. On by default (2 retries); retries: 0 turns it off.",
+          "description": "Retry a rate-limited or overloaded call before giving up. On by default (2 retries, 1 s base, 30 s cap): a 429 that fails outright is worse, and a failed attempt costs no tokens. `retries: 0` turns it off.",
           "scopes": [
             "installation",
             "project"
@@ -7220,7 +7220,7 @@
             "config",
             "acceptPeerAvatars"
           ],
-          "description": "participants acceptPeerAvatars.",
+          "description": "Store an avatar a peer announces. Pushed by a capability holder, never fetched; a client that does not store it shows initials and color instead. Default true.",
           "scopes": [
             "installation",
             "project"
@@ -7263,7 +7263,7 @@
             "config",
             "maxAvatarBytes"
           ],
-          "description": "participants maxAvatarBytes.",
+          "description": "The largest avatar accepted, in bytes. Default 65 536 (64 KiB).",
           "scopes": [
             "installation",
             "project"
@@ -7288,7 +7288,7 @@
             "config",
             "maxPeerProfiles"
           ],
-          "description": "participants maxPeerProfiles.",
+          "description": "How many peer profiles are kept; the oldest announcement is evicted first. Default 1 000.",
           "scopes": [
             "installation",
             "project"
@@ -7665,7 +7665,7 @@
             "config",
             "exempt"
           ],
-          "description": "policies exempt.",
+          "description": "Participant kinds policies do not bind. Default `['human']`: a person calling a command directly is not refused.",
           "scopes": [
             "installation",
             "project"
@@ -7687,7 +7687,7 @@
             "config",
             "rules"
           ],
-          "description": "policies rules.",
+          "description": "Installation rules, read-only through operations. A pattern that does not compile denies every call of its tool.",
           "scopes": [
             "installation",
             "project"
@@ -7868,7 +7868,7 @@
             "config",
             "boundedOperations"
           ],
-          "description": "pools boundedOperations.",
+          "description": "Operations a call made under a lease is bounded on. Default models.invoke, fleet.run.",
           "scopes": [
             "installation",
             "project"
@@ -7911,7 +7911,7 @@
             "config",
             "grantTtlMs"
           ],
-          "description": "pools grantTtlMs.",
+          "description": "How long a pool invitation and an offer's execute grant stay valid. Default 30 days.",
           "scopes": [
             "installation",
             "project"
@@ -7936,7 +7936,7 @@
             "config",
             "maxLeaseMs"
           ],
-          "description": "pools maxLeaseMs.",
+          "description": "A new pool's longest lease when pools.create names none. Default 3600000 (one hour).",
           "scopes": [
             "installation",
             "project"
@@ -7961,7 +7961,7 @@
             "config",
             "rates"
           ],
-          "description": "pools rates.",
+          "description": "Units per model token and per compute slot-second, so a token and a CPU-second sit in one ledger. Default 1 and 1000.",
           "scopes": [
             "installation",
             "project"
@@ -8077,7 +8077,7 @@
             "config",
             "every"
           ],
-          "description": "pr-steward every.",
+          "description": "How often a steward's github.pr trigger polls when it names no interval. Default `2m`.",
           "scopes": [
             "installation",
             "project"
@@ -8099,7 +8099,7 @@
             "config",
             "gh"
           ],
-          "description": "pr-steward gh.",
+          "description": "The gh executable when a steward names none. Default `gh`.",
           "scopes": [
             "installation",
             "project"
@@ -8191,7 +8191,7 @@
             "config",
             "heartbeatMillis"
           ],
-          "description": "presence heartbeatMillis.",
+          "description": "The heartbeat interval clients are told to use (`heartbeatMillis` in every answer). Default 10 000.",
           "scopes": [
             "installation",
             "project"
@@ -8216,7 +8216,7 @@
             "config",
             "includeRuns"
           ],
-          "description": "presence includeRuns.",
+          "description": "List the agent runs active in the thread (from `runs.list`, no write) as `agent` watchers. Default true.",
           "scopes": [
             "installation",
             "project"
@@ -8238,7 +8238,7 @@
             "config",
             "maxWatchers"
           ],
-          "description": "presence maxWatchers.",
+          "description": "Watchers one answer lists at most; `watching` still counts every participant. Default 50.",
           "scopes": [
             "installation",
             "project"
@@ -8263,7 +8263,7 @@
             "config",
             "panel"
           ],
-          "description": "presence panel.",
+          "description": "Contribute the \"N watching\" chip to the thread header. Default true.",
           "scopes": [
             "installation",
             "project"
@@ -8285,7 +8285,7 @@
             "config",
             "staleAfterMillis"
           ],
-          "description": "presence staleAfterMillis.",
+          "description": "A watcher not seen for this long is still listed but marked stale (it missed a heartbeat). Default 15 000.",
           "scopes": [
             "installation",
             "project"
@@ -8310,7 +8310,7 @@
             "config",
             "sweepEveryMillis"
           ],
-          "description": "presence sweepEveryMillis.",
+          "description": "At most this often a heartbeat also deletes the expired leases of every thread, not only its own. Default 60 000.",
           "scopes": [
             "installation",
             "project"
@@ -8335,7 +8335,7 @@
             "config",
             "ttlMillis"
           ],
-          "description": "presence ttlMillis.",
+          "description": "How long one heartbeat keeps a watcher listed. A lease past it disappears on the next read. Default 30 000.",
           "scopes": [
             "installation",
             "project"
@@ -8487,7 +8487,7 @@
             "config",
             "notifyPollMs"
           ],
-          "description": "processes notifyPollMs.",
+          "description": "How often the supervisor reads the OSC notifications a process printed. Default 1 000 ms.",
           "scopes": [
             "installation",
             "project"
@@ -8562,7 +8562,7 @@
             "config",
             "terminalNotifications"
           ],
-          "description": "processes terminalNotifications.",
+          "description": "Turn the notifications a process prints (OSC 9/99/777) into inbox rows for whoever started it. Default true.",
           "scopes": [
             "installation",
             "project"
@@ -8674,7 +8674,7 @@
             "config",
             "checks"
           ],
-          "description": "project-checks checks.",
+          "description": "The project's checks: [{ id, command, args?, cwd?, timeoutMs?, required? }], run without a shell in the thread workspace.",
           "scopes": [
             "installation",
             "project"
@@ -8851,7 +8851,7 @@
             "config",
             "maxLibraryCharacters"
           ],
-          "description": "prompt-stash maxLibraryCharacters.",
+          "description": "Total title + body characters the library keeps; a write past it returns `limit` and changes nothing. Default 450 000.",
           "scopes": [
             "installation",
             "project"
@@ -8876,7 +8876,7 @@
             "config",
             "maxPrompts"
           ],
-          "description": "prompt-stash maxPrompts.",
+          "description": "Rows the library keeps; a write past it returns `limit` and changes nothing. Default 50.",
           "scopes": [
             "installation",
             "project"
@@ -8965,7 +8965,7 @@
             "config",
             "cloneTimeoutMs"
           ],
-          "description": "references cloneTimeoutMs.",
+          "description": "How long a clone may take. Default 5 minutes, as upstream.",
           "scopes": [
             "installation",
             "project"
@@ -8990,7 +8990,7 @@
             "config",
             "clonesDirectory"
           ],
-          "description": "references clonesDirectory.",
+          "description": "Where git references are cloned. The runtime passes `<home>/references`; standalone default `~/.maocode/references`.",
           "scopes": [
             "installation",
             "project"
@@ -9033,7 +9033,7 @@
             "config",
             "git"
           ],
-          "description": "references git.",
+          "description": "The git executable. Default `git` (looked up on `PATH`); an absolute path avoids the lookup.",
           "scopes": [
             "installation",
             "project"
@@ -9055,7 +9055,7 @@
             "config",
             "home"
           ],
-          "description": "references home.",
+          "description": "The directory `~/` expands to. Default `$HOME`.",
           "scopes": [
             "installation",
             "project"
@@ -9077,7 +9077,7 @@
             "config",
             "instructions"
           ],
-          "description": "references instructions.",
+          "description": "Add the attached references to the thread's instructions (`instructions.resolve`). Default on.",
           "scopes": [
             "installation",
             "project"
@@ -9258,7 +9258,7 @@
             "config",
             "appUrl"
           ],
-          "description": "relay appUrl.",
+          "description": "The web app a phone opens from the pairing link; the link fields travel in its fragment.",
           "scopes": [
             "installation",
             "project"
@@ -9301,7 +9301,7 @@
             "config",
             "linkBurst"
           ],
-          "description": "relay linkBurst.",
+          "description": "Records the installation's relay socket may send at once before it queues. Default 300, under the hub's burst of 400.",
           "scopes": [
             "installation",
             "project"
@@ -9326,7 +9326,7 @@
             "config",
             "linkRecordsPerSecond"
           ],
-          "description": "relay linkRecordsPerSecond.",
+          "description": "Records per second the installation's relay socket may send before the rest queue on its side. Keep it under the relay hub's `messagesPerSecond` (200 by default): a burst that trips that limit used to close the socket with 4108, dropping every paired device and peer. Default 150.",
           "scopes": [
             "installation",
             "project"
@@ -9351,7 +9351,7 @@
             "config",
             "pairingTtlSeconds"
           ],
-          "description": "relay pairingTtlSeconds.",
+          "description": "How long a pairing link stays valid. Default 600.",
           "scopes": [
             "installation",
             "project"
@@ -9376,7 +9376,7 @@
             "config",
             "portalBurst"
           ],
-          "description": "relay portalBurst.",
+          "description": "Portal records the installation's relay socket may send at once. Default 240.",
           "scopes": [
             "installation",
             "project"
@@ -9401,7 +9401,7 @@
             "config",
             "portalRecordsPerSecond"
           ],
-          "description": "relay portalRecordsPerSecond.",
+          "description": "Portal records per second on the installation's relay socket, across every open portal. Default 120: portals leave the hub's 200/s to device traffic, so one page load through a portal never starves a phone.",
           "scopes": [
             "installation",
             "project"
@@ -9426,7 +9426,7 @@
             "config",
             "rekeyEvery"
           ],
-          "description": "relay rekeyEvery.",
+          "description": "Records per direction before the channel key ratchets. Default 2^20.",
           "scopes": [
             "installation",
             "project"
@@ -9451,7 +9451,7 @@
             "config",
             "revocationCheckSeconds"
           ],
-          "description": "relay revocationCheckSeconds.",
+          "description": "How often an open device session re-reads its revocation written by another process. Default 30.",
           "scopes": [
             "installation",
             "project"
@@ -9476,7 +9476,7 @@
             "config",
             "url"
           ],
-          "description": "relay url.",
+          "description": "The relay's WebSocket URL, such as `wss://relay.example.com` (a `@maocode/relay/node` relay or the Cloudflare one).",
           "scopes": [
             "installation",
             "project"
@@ -9663,7 +9663,7 @@
             "config",
             "agents"
           ],
-          "description": "reviews agents.",
+          "description": "Per agent id (`agents.list`).",
           "scopes": [
             "installation",
             "project"
@@ -9685,7 +9685,7 @@
             "config",
             "delegated"
           ],
-          "description": "reviews delegated.",
+          "description": "Runs another agent started (subagents from `agent.delegate`).",
           "scopes": [
             "installation",
             "project"
@@ -9734,7 +9734,7 @@
             "config",
             "integrateOnAccept"
           ],
-          "description": "reviews integrateOnAccept.",
+          "description": "Accepting integrates the thread workspace (`workspaces.integrate`) unless the call says otherwise. Default false.",
           "scopes": [
             "installation",
             "project"
@@ -9756,7 +9756,7 @@
             "config",
             "maxPatchBytes"
           ],
-          "description": "reviews maxPatchBytes.",
+          "description": "Largest patch a review keeps, in bytes. Default 60000.",
           "scopes": [
             "installation",
             "project"
@@ -9781,7 +9781,7 @@
             "config",
             "mode"
           ],
-          "description": "reviews mode.",
+          "description": "Mode for runs no rule below names. Default `off`. A thread's own `mode` (`config.set reviews.mode … --thread`) wins over every rule.",
           "scopes": [
             "installation",
             "project",
@@ -9810,7 +9810,7 @@
             "config",
             "projects"
           ],
-          "description": "reviews projects.",
+          "description": "Per project directory (a thread's `project`).",
           "scopes": [
             "installation",
             "project"
@@ -9832,7 +9832,7 @@
             "config",
             "reviewer"
           ],
-          "description": "reviews reviewer.",
+          "description": "The agent that reviews in the `agent` modes; it needs `reviews.submit` (and `fs.read`) in its tools. Default `reviewer`.",
           "scopes": [
             "installation",
             "project"
@@ -9854,7 +9854,7 @@
             "config",
             "triggers"
           ],
-          "description": "reviews triggers.",
+          "description": "Per trigger id, or `*` for every trigger-started run.",
           "scopes": [
             "installation",
             "project"
@@ -10158,7 +10158,7 @@
             "config",
             "heartbeatMillis"
           ],
-          "description": "runs heartbeatMillis.",
+          "description": "How often a driving process extends its lease. Keep it well under `leaseMillis`. Default 5000.",
           "scopes": [
             "installation",
             "project"
@@ -10183,7 +10183,7 @@
             "config",
             "leaseMillis"
           ],
-          "description": "runs leaseMillis.",
+          "description": "How long a driving process owns a run without a heartbeat; recovery elsewhere waits this long after a crash. Default 15000.",
           "scopes": [
             "installation",
             "project"
@@ -10208,7 +10208,7 @@
             "config",
             "pollIntervalMillis"
           ],
-          "description": "How often a parked run checks for its approval or cancellation, in milliseconds.",
+          "description": "How often `runs.watch` re-reads the journal for events another process wrote. Default 1000.",
           "scopes": [
             "installation",
             "project"
@@ -10233,7 +10233,7 @@
             "config",
             "records"
           ],
-          "description": "runs records.",
+          "description": "Run records (`runs.record`, `runs.diffRecords`, the inputs `runs.replay` checks): the plugin set and each step's inputs. Default true: measured +0.5 ms per step (337 → 836 µs, `node plugins/runs/bench/records.ts 200`, Apple M4, load ≈ 68), against seconds per model call. False stores nothing and skips the hashing.",
           "scopes": [
             "installation",
             "project"
@@ -10255,7 +10255,7 @@
             "config",
             "retention"
           ],
-          "description": "Prune settled runs daily: older than olderThanDays (30), keeping the keepLatest newest. Unset: nothing is deleted.",
+          "description": "Daily `runs.prune` of settled runs older than `olderThanDays` (default 30), keeping the `keepLatest` newest (default 0). Unset by default: no run is deleted unless asked, and no fiber runs.",
           "scopes": [
             "installation",
             "project"
@@ -10277,7 +10277,7 @@
             "config",
             "storageWarning"
           ],
-          "description": "Warn in the inbox once a week when the run journal passes maxRuns (10 000) or maxHeldMegabytes (512).",
+          "description": "Warn in the inbox (health, once per `warnEveryDays`, default 7) when the journal holds more than `maxRuns` runs (default 10 000) or `maxHeldMegabytes` of recorded prompts (default 512), measured every `checkEveryHours` (default 24). On by default; `enabled: false` turns it off.",
           "scopes": [
             "installation",
             "project"
@@ -10299,7 +10299,7 @@
             "config",
             "timerPollIntervalMillis"
           ],
-          "description": "runs timerPollIntervalMillis.",
+          "description": "How often the timer fiber looks for durable timers another process parked. Default 30000.",
           "scopes": [
             "installation",
             "project"
@@ -10585,7 +10585,7 @@
             "config",
             "collectors"
           ],
-          "description": "self-improve collectors.",
+          "description": "Which signals the collectors record: failed and slow calls, queries, rejected runs, corrections.",
           "scopes": [
             "installation",
             "project"
@@ -10628,7 +10628,7 @@
             "config",
             "ignoreErrors"
           ],
-          "description": "self-improve ignoreErrors.",
+          "description": "Error tags that are control flow, not friction. Default `['RunSuspended']` (a durable run parking on an approval).",
           "scopes": [
             "installation",
             "project"
@@ -10650,7 +10650,7 @@
             "config",
             "maxEvents"
           ],
-          "description": "self-improve maxEvents.",
+          "description": "Events kept; the oldest are dropped beyond it. Default 5 000.",
           "scopes": [
             "installation",
             "project"
@@ -10675,7 +10675,7 @@
             "config",
             "recurring"
           ],
-          "description": "self-improve recurring.",
+          "description": "When a signal counts as recurring: seen in `threads` threads or `hits` times. Defaults 2 and 3, so one person's session proposes once the same failure comes back (3 and 10 proposed nothing in the first dogfooding pass).",
           "scopes": [
             "installation",
             "project"
@@ -10697,7 +10697,7 @@
             "config",
             "review"
           ],
-          "description": "self-improve review.",
+          "description": "The model review that turns recorded friction into proposals: off until it is enabled.",
           "scopes": [
             "installation",
             "project"
@@ -10719,7 +10719,7 @@
             "config",
             "slowMs"
           ],
-          "description": "self-improve slowMs.",
+          "description": "A call slower than this counts as friction. Default 30 000 ms.",
           "scopes": [
             "installation",
             "project"
@@ -10783,7 +10783,7 @@
             "config",
             "activityThrottleMillis"
           ],
-          "description": "server-clients activityThrottleMillis.",
+          "description": "At most one `server.activity` snapshot per this many milliseconds: four per second at the default of 250.",
           "scopes": [
             "installation",
             "project"
@@ -10829,7 +10829,7 @@
             "config",
             "historyDays"
           ],
-          "description": "server-clients historyDays.",
+          "description": "Days of closed sessions `server.history` keeps; older rows are pruned when they are seen. Default 30.",
           "scopes": [
             "installation",
             "project"
@@ -10854,7 +10854,7 @@
             "config",
             "httpIdleMillis"
           ],
-          "description": "server-clients httpIdleMillis.",
+          "description": "How long an HTTP client's record survives without a call before `server.clients` drops it. Default 60 000.",
           "scopes": [
             "installation",
             "project"
@@ -10879,7 +10879,7 @@
             "config",
             "notifyNewRemoteClient"
           ],
-          "description": "server-clients notifyNewRemoteClient.",
+          "description": "Send the owner's inbox one item the first time a remote client connects from a new (participant, host) pair. Default true.",
           "scopes": [
             "installation",
             "project"
@@ -10901,7 +10901,7 @@
             "config",
             "panel"
           ],
-          "description": "server-clients panel.",
+          "description": "Contribute the clients chip to the status bar and the Clients panel. Default true.",
           "scopes": [
             "installation",
             "project"
@@ -11026,7 +11026,7 @@
             "config",
             "batchSize"
           ],
-          "description": "sessions batchSize.",
+          "description": "Sessions written per bulk batch; a waiting search runs between batches. Default 20.",
           "scopes": [
             "installation",
             "project"
@@ -11072,7 +11072,7 @@
             "config",
             "home"
           ],
-          "description": "sessions home.",
+          "description": "The user home the default directories are under. Default `HOME`.",
           "scopes": [
             "installation",
             "project"
@@ -11094,7 +11094,7 @@
             "config",
             "sources"
           ],
-          "description": "sessions sources.",
+          "description": "Per source (Claude Code, Codex, opencode, pi, maocode threads): whether it is indexed, and extra directories to read.",
           "scopes": [
             "installation",
             "project"
@@ -11186,7 +11186,7 @@
             "config",
             "maxChars"
           ],
-          "description": "share-links maxChars.",
+          "description": "Characters shown per message before it is clipped. Default 8 000.",
           "scopes": [
             "installation",
             "project"
@@ -11211,7 +11211,7 @@
             "config",
             "maxMessages"
           ],
-          "description": "share-links maxMessages.",
+          "description": "Newest messages a page shows (live and snapshot alike). Default 200.",
           "scopes": [
             "installation",
             "project"
@@ -11236,7 +11236,7 @@
             "config",
             "passphraseIterations"
           ],
-          "description": "share-links passphraseIterations.",
+          "description": "PBKDF2-SHA256 rounds for a new passphrase hash; an existing hash keeps verifying under its own cost. Default 600 000.",
           "scopes": [
             "installation",
             "project"
@@ -11261,7 +11261,7 @@
             "config",
             "viewsPerMinute"
           ],
-          "description": "share-links viewsPerMinute.",
+          "description": "Page opens one viewer address may make a minute. Default 120.",
           "scopes": [
             "installation",
             "project"
@@ -11286,7 +11286,7 @@
             "config",
             "wrongPassphrasesPer15Minutes"
           ],
-          "description": "share-links wrongPassphrasesPer15Minutes.",
+          "description": "Wrong passphrases one link accepts per 15 minutes before it answers 429. Default 5.",
           "scopes": [
             "installation",
             "project"
@@ -11405,7 +11405,7 @@
             "config",
             "projectRoots"
           ],
-          "description": "skills projectRoots.",
+          "description": "Project folders holding `<name>/SKILL.md`, relative to the project; earlier ones win. Default `.agents/skills`, `.claude/skills`.",
           "scopes": [
             "installation",
             "project"
@@ -11539,7 +11539,7 @@
             "config",
             "leaseMinutes"
           ],
-          "description": "task-collab leaseMinutes.",
+          "description": "A contributor's claim length when tasks.claim names none. Default 120.",
           "scopes": [
             "installation",
             "project"
@@ -11564,7 +11564,7 @@
             "config",
             "maxContributors"
           ],
-          "description": "task-collab maxContributors.",
+          "description": "Contributors per task when tasks.publish names none. Default 4.",
           "scopes": [
             "installation",
             "project"
@@ -12308,7 +12308,7 @@
             "config",
             "includeDatabase"
           ],
-          "description": "tracing includeDatabase.",
+          "description": "Also keep `effect/sql` query spans (dozens per run). Default false.",
           "scopes": [
             "installation",
             "project"
@@ -12330,7 +12330,7 @@
             "config",
             "otlp"
           ],
-          "description": "tracing otlp.",
+          "description": "Export spans to an OpenTelemetry collector over OTLP/HTTP (JSON). Off unless an endpoint is set.",
           "scopes": [
             "installation",
             "project"
@@ -12352,7 +12352,7 @@
             "config",
             "store"
           ],
-          "description": "tracing store.",
+          "description": "The local SQLite trace store behind `traces.list`, `traces.get` and `runs.inspect`. On whenever tracing is.",
           "scopes": [
             "installation",
             "project"
@@ -12545,7 +12545,7 @@
             "config",
             "maxDepth"
           ],
-          "description": "triggers maxDepth.",
+          "description": "Trigger hops one outside event may cause (a trigger whose action feeds another trigger) before a fire is refused as a loop.",
           "scopes": [
             "installation",
             "project"
@@ -12570,7 +12570,7 @@
             "config",
             "reconcileIntervalMillis"
           ],
-          "description": "triggers reconcileIntervalMillis.",
+          "description": "How often `triggers.run` re-reads triggers another process created or changed. Default 5000.",
           "scopes": [
             "installation",
             "project"
@@ -12595,7 +12595,7 @@
             "config",
             "restartDelayMillis"
           ],
-          "description": "triggers restartDelayMillis.",
+          "description": "Pause before a stopped source (an exited script) restarts; doubles on repeated failures. Default 5000.",
           "scopes": [
             "installation",
             "project"
@@ -12620,7 +12620,7 @@
             "config",
             "supervise"
           ],
-          "description": "triggers supervise.",
+          "description": "`mao serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true.",
           "scopes": [
             "installation",
             "project"
@@ -12642,7 +12642,7 @@
             "config",
             "webhooks"
           ],
-          "description": "triggers webhooks.",
+          "description": "`POST <path><trigger id>` on the server profile delivers to webhook triggers. Default enabled at `/hooks/`.",
           "scopes": [
             "installation",
             "project"
@@ -12797,7 +12797,7 @@
             "config",
             "commandTimeoutMs"
           ],
-          "description": "watchtower commandTimeoutMs.",
+          "description": "A git or `--help` command still running after this long is killed. Default 60 s.",
           "scopes": [
             "installation",
             "project"
@@ -12822,7 +12822,7 @@
             "config",
             "curated"
           ],
-          "description": "watchtower curated.",
+          "description": "Hand-checked statuses that replace a built-in curated one (or fill a gap) for one feature × project.",
           "scopes": [
             "installation",
             "project"
@@ -12865,7 +12865,7 @@
             "config",
             "home"
           ],
-          "description": "watchtower home.",
+          "description": "Installation home; the git cache lives in `<home>/watchtower/sources`. Default `MAOCODE_HOME`, else `$HOME/.maocode`.",
           "scopes": [
             "installation",
             "project"
@@ -12887,7 +12887,7 @@
             "config",
             "maxCommits"
           ],
-          "description": "watchtower maxCommits.",
+          "description": "Commits kept per source per scan. Default 50.",
           "scopes": [
             "installation",
             "project"
@@ -12912,7 +12912,7 @@
             "config",
             "oursRoot"
           ],
-          "description": "watchtower oursRoot.",
+          "description": "maocode's own checkout, read for the `ours` column next to the live registry (plugin and package READMEs).",
           "scopes": [
             "installation",
             "project"
@@ -12934,7 +12934,7 @@
             "config",
             "sources"
           ],
-          "description": "watchtower sources.",
+          "description": "The watched projects: a git source, its `--help` commands and its config Schemas, the extractors a scan runs.",
           "scopes": [
             "installation",
             "project"
@@ -12956,7 +12956,7 @@
             "config",
             "summarize"
           ],
-          "description": "watchtower summarize.",
+          "description": "The model summary of what changed: off until it is enabled, because it spends money.",
           "scopes": [
             "installation",
             "project"
@@ -12978,7 +12978,7 @@
             "config",
             "weekly"
           ],
-          "description": "watchtower weekly.",
+          "description": "The weekly run kind (`watchtower.weekly`): when it skips because a scan is fresh, and where it writes the report.",
           "scopes": [
             "installation",
             "project"
@@ -13107,7 +13107,7 @@
             "config",
             "allowInsecureOrigins"
           ],
-          "description": "web-app allowInsecureOrigins.",
+          "description": "Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway: loopback and tailnet origins need no entry. The page shows a warning bar for such an origin, since the session token then travels in the clear.",
           "scopes": [
             "installation",
             "project"
@@ -13150,7 +13150,7 @@
             "config",
             "loginTtlSeconds"
           ],
-          "description": "web-app loginTtlSeconds.",
+          "description": "How long a login link stays redeemable. Default 600.",
           "scopes": [
             "installation",
             "project"
@@ -13175,7 +13175,7 @@
             "config",
             "publicUrl"
           ],
-          "description": "web-app publicUrl.",
+          "description": "The origin a browser reaches this server at, when the bound address is not it (a VPS, a reverse proxy, a tailnet name).",
           "scopes": [
             "installation",
             "project"
@@ -13197,7 +13197,7 @@
             "config",
             "servers"
           ],
-          "description": "web-app servers.",
+          "description": "Servers shown by `web.servers` and reached by `web.open` (`mao web open <name>`).",
           "scopes": [
             "installation",
             "project"
@@ -13219,7 +13219,7 @@
             "config",
             "sessionDays"
           ],
-          "description": "web-app sessionDays.",
+          "description": "How long a browser session lives. Default 30.",
           "scopes": [
             "installation",
             "project"
@@ -13309,7 +13309,7 @@
             "config",
             "fetch"
           ],
-          "description": "web-tools fetch.",
+          "description": "Web fetch: the body and character limits, timeout, redirect hops, allowed hosts and the ETag response cache.",
           "scopes": [
             "installation",
             "project"
@@ -13331,7 +13331,7 @@
             "config",
             "search"
           ],
-          "description": "web-tools search.",
+          "description": "Web search: the providers tried, in order, and the default result limit.",
           "scopes": [
             "installation",
             "project"
@@ -13652,7 +13652,7 @@
             "config",
             "autoWorkspace"
           ],
-          "description": "workspace autoWorkspace.",
+          "description": "Give every new thread its own JJ workspace when it is created; per thread, before its first message. Default off.",
           "scopes": [
             "installation",
             "project",

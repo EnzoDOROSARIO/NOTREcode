@@ -13,9 +13,13 @@ const Kind = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))
 /** What `plugins.builtin.leftovers.config` holds. */
 const LeftoversConfig = Schema.Struct({
   /** The kinds to fan out over. Default `process`, `workspace`, `jj-workspace`, `run`, `artifact`. */
-  kinds: Schema.optionalKey(Schema.Array(Kind)),
+  kinds: Schema.optionalKey(Schema.Array(Kind)).annotate({
+    description: 'The kinds to fan out over. Default `process`, `workspace`, `jj-workspace`, `run`, `artifact`.',
+  }),
   /** Grace period: a leftover younger than this many days is left alone. Default 7. */
-  olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+    description: 'Grace period: a leftover younger than this many days is left alone. Default 7.',
+  }),
 })
 
 /**

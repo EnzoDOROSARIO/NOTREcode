@@ -3,9 +3,13 @@ import { builtin, type BuiltinPlugin } from './builtins.ts'
 
 const HandoffConfig = Schema.Struct({
   /** Byte budget of a handoff brief. Default 16000. */
-  maxBriefBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_024, maximum: 64_000 }))),
+  maxBriefBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_024, maximum: 64_000 }))).annotate({
+    description: 'Byte budget of a handoff brief. Default 16000.',
+  }),
   /** A model-written summary in every summarize brief (spends tokens per handoff). Off by default; `model` is the summarizer. */
-  modelSummary: Schema.optionalKey(Schema.Struct({ enabled: Schema.Boolean, model: Schema.optionalKey(Schema.NonEmptyString) })),
+  modelSummary: Schema.optionalKey(Schema.Struct({ enabled: Schema.Boolean, model: Schema.optionalKey(Schema.NonEmptyString) })).annotate({
+    description: 'A model-written summary in every summarize brief (spends tokens per handoff). Off by default; `model` is the summarizer.',
+  }),
 })
 
 /**

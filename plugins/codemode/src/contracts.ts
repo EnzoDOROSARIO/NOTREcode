@@ -28,17 +28,27 @@ export type CodemodeLimits = typeof CodemodeLimits.Type
 
 export const CodemodeSettings = Schema.Struct({
   /** Tool mode of agents without an entry in `agents`. Default `tools`: code mode is opt-in per agent. */
-  toolMode: Schema.optionalKey(ToolMode),
+  toolMode: Schema.optionalKey(ToolMode).annotate({
+    description: 'Tool mode of agents without an entry in `agents`. Default `tools`: code mode is opt-in per agent.',
+  }),
   /** Tool mode per agent id. */
-  agents: Schema.optionalKey(Schema.Record(Schema.String, ToolMode)),
-  limits: Schema.optionalKey(CodemodeLimits),
+  agents: Schema.optionalKey(Schema.Record(Schema.String, ToolMode)).annotate({ description: 'Tool mode per agent id.' }),
+  /** Bounds of one sandboxed program: wall time, operation calls, log and result bytes, V8 heap and transferred bytes. */
+  limits: Schema.optionalKey(CodemodeLimits).annotate({
+    description: 'Bounds of one sandboxed program: wall time, operation calls, log and result bytes, V8 heap and transferred bytes.',
+  }),
   /**
    * A command prefix the sandbox process runs under, for OS-level isolation the Node permission model lacks (network):
    * `['sandbox-exec', '-p', '(version 1)(allow default)(deny network*)']` on macOS, `['unshare', '-rn']` on Linux.
    */
-  wrapper: Schema.optionalKey(Schema.Array(Schema.String)),
+  wrapper: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description:
+      "A command prefix the sandbox process runs under, for OS-level isolation the Node permission model lacks (network): `['sandbox-exec', '-p', '(version 1)(allow default)(deny network*)']` on macOS, `['unshare', '-rn']` on Linux.",
+  }),
   /** Paused programs older than this are dropped from the replay journal. Default 7 days. */
-  journalRetentionMs: Schema.optionalKey(PositiveCount),
+  journalRetentionMs: Schema.optionalKey(PositiveCount).annotate({
+    description: 'Paused programs older than this are dropped from the replay journal. Default 7 days.',
+  }),
 })
 export type CodemodeSettings = typeof CodemodeSettings.Type
 

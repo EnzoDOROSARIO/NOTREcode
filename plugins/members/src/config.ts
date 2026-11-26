@@ -7,12 +7,22 @@ export const MembersOptions = Schema.Struct({
    * exists. The runtime adds the configured `participant` (default `local`), so the person at the keyboard keeps today's
    * behavior with zero config.
    */
-  owners: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  owners: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
+    description:
+      "Participant ids that own every organization and every thread on this installation, also before any organization exists. The runtime adds the configured `participant` (default `local`), so the person at the keyboard keeps today's behavior with zero config.",
+  }),
   /** What a new thread is when nobody shared or unshared it: `shared` (default, every member of its organization by role) or `private`. */
-  defaultVisibility: Schema.optionalKey(Schema.Literals(['shared', 'private'])),
+  defaultVisibility: Schema.optionalKey(Schema.Literals(['shared', 'private'])).annotate({
+    description: 'What a new thread is when nobody shared or unshared it: `shared` (default, every member of its organization by role) or `private`.',
+  }),
   /** How long the membership snapshot a guard decides on is trusted before it is read again (changes made in this process apply at once). Default 1000. */
-  cacheMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 }))),
+  cacheMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 }))).annotate({
+    description:
+      'How long the membership snapshot a guard decides on is trusted before it is read again (changes made in this process apply at once). Default 1000.',
+  }),
   /** How long an invitation code stays valid when `members.invite` names no `ttlMs`. Default 7 days. */
-  invitationTtlMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 60_000, maximum: 31_536_000_000 }))),
+  invitationTtlMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 60_000, maximum: 31_536_000_000 }))).annotate({
+    description: 'How long an invitation code stays valid when `members.invite` names no `ttlMs`. Default 7 days.',
+  }),
 })
 export type MembersOptions = typeof MembersOptions.Type
