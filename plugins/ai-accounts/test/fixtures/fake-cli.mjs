@@ -98,6 +98,12 @@ const codex = () => {
   }
   if (rest[0] === 'login') return
   if (rest[0] === 'app-server') {
+    // A state directory SQLite cannot open makes the real app-server exit before it answers anything.
+    if (profile?.appServerError !== undefined) {
+      process.stderr.write(`${profile.appServerError}\n`)
+      process.exitCode = 1
+      return
+    }
     readLines(message => {
       if (message.id === 1) write({ id: 1, result: { userAgent: 'fake-codex' } })
       if (message.id !== 2) return

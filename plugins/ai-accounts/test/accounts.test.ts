@@ -1,17 +1,19 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits } from '@maocode/agent-runtimes'
 import { contribute, defineOperation, definePlugin, type KernelShape } from '@maocode/kernel'
-import { Effect, FileSystem, Schema, Tracer } from 'effect'
+import { Effect, FileSystem, Path, Schema, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import {
   accountsAdd,
+  accountsDeclare,
   accountsDisable,
   accountsEnable,
   accountsList,
   accountsLogin,
   accountsMarkRefused,
   accountsObserveRateLimits,
+  accountsQuota,
   accountsRefresh,
   accountsRemove,
   accountsSelect,
@@ -567,5 +569,29 @@ describe('sign-in state from the last recorded outcome', () => {
         assert.strictEqual(after.checkedAt, signedIn.status?.checkedAt, 'the recorded outcome keeps the time it was seen')
       }),
     spawns,
+  )
+})
+
+describe('a quota probe that cannot start', () => {
+  /**
+   * Measured on this machine (2026-11-26): `~/.codex/state_5.sqlite-shm` and `-wal` were directories, so SQLite could
+   * not open them and `codex app-server` exited 1 with this line before answering. The read is a failure, not a
+   * sign-out, and the hint has to say so: the fix is the CLI's state directory, not accounts.login.
+   */
+  const stateRuntimeError = 'Error: failed to initialize sqlite state runtime under /home/me/.codex: failed to initialize state runtime at /home/me/.codex'
+
+  it.effect("a codex app-server that cannot open its state directory reports the CLI's own reason, not a sign-out", () =>
+    Effect.gen(function* () {
+      const where = yield* scratch
+      const { kernel } = yield* accountsKernel({
+        accounts: { cli: fakeCli(where.fakeCli, { 'codex-1': { loggedIn: true, appServerError: stateRuntimeError } }) },
+      })
+      const account = yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex' })
+      const failure = yield* Effect.flip(kernel.invoke(accountsQuota, { account: account.id }))
+      assert.strictEqual(failure._tag, 'AccountCliFailure')
+      assert.include(failure.message, 'failed to initialize sqlite state runtime', "the CLI's own reason reaches the caller")
+      assert.match(failure.hint ?? '', /state directory/, 'the hint names what to fix')
+      assert.notInclude(failure.hint ?? '', 'signed in')
+    }),
   )
 })

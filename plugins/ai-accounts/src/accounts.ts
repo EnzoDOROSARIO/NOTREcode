@@ -26,7 +26,7 @@ import {
   type Skipped,
 } from './contracts.ts'
 import { type CliKind, type DefaultProfiles, Logins } from './detect.ts'
-import { type Driver, drivers, type ProfileEnvironment, ShellCommands, TurnWindows } from './drivers.ts'
+import { type Driver, drivers, type ProfileEnvironment, quotaProbeFailure, ShellCommands, TurnWindows } from './drivers.ts'
 import type { AccountState, Store, StoredAccount } from './store.ts'
 
 interface CliOverride {
@@ -358,12 +358,10 @@ export const makeAccounts = (deps: AccountsDeps) => {
       })
       .pipe(Effect.mapError(error => cliFailure(account, error.message, error.hint)))
     const reading = driver.quota.parse(output.stdout)
-    if (Option.isNone(reading))
-      return yield* cliFailure(
-        account,
-        `${binary} gave no usage reply (exit ${output.exitCode ?? 'none'})`,
-        `Check the account is signed in (accounts.status) and that ${binary} is recent enough to answer usage reads.`,
-      )
+    if (Option.isNone(reading)) {
+      const failure = quotaProbeFailure({ binary, profileDir: account.profileDir, output })
+      return yield* cliFailure(account, failure.message, failure.hint)
+    }
     if (reading.value.unavailable !== null) return yield* save(unknownQuota(account, reading.value.unavailable, now))
     const value = quotaFrom(account, reading.value, now, deps.settings.exhaustedCooldownMs)
     if (value.exhausted) yield* deps.store.markExhausted(account.id, value.exhaustedUntil, value.reason)

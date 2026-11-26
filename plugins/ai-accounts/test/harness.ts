@@ -36,6 +36,8 @@ export type FakeProfiles = Record<
     readonly secondary?: number
     readonly resetsAtSeconds?: number
     readonly plan?: string
+    /** What the CLI prints before exiting 1 instead of starting its app-server (a broken state directory, …). */
+    readonly appServerError?: string
     /** Claude's get_usage answers after this long: a read slower than a select's deadline. */
     readonly usageDelayMs?: number
     /** OpenCode's `auth list --format json` integration id; `opencode` is the OpenCode Console (Go) one. */
