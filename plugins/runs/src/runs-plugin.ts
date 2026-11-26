@@ -1491,7 +1491,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           refusal === undefined ? Verdict.allow : Verdict.deny(startRefusalText(`starting run kind ${input.kind}`, refusal).reason),
         )
       /** `runs.resume` and `runs.retry` re-drive the run's kind, so they check the same gate as starting it. */
-      const runGranted = (verb: 'resuming' | 'retrying', input: { readonly runId: string }) =>
+      const runGranted = (verb: 'resuming' | 'retrying' | 'skipping', input: { readonly runId: string }) =>
         Effect.map(startRefusalOfRun(input.runId), denial =>
           denial === undefined ? Verdict.allow : Verdict.deny(startRefusalText(`${verb} run ${input.runId} of kind ${denial.kind}`, denial.refusal).reason),
         )
@@ -1502,6 +1502,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsDrive).impl({ name: 'journal', run: engine.drive }),
         contribute(runsResume).admit({ name: 'granted-kind', guard: input => runGranted('resuming', input) }),
         contribute(runsRetry).admit({ name: 'granted-kind', guard: input => runGranted('retrying', input) }),
+        contribute(runsSkip).admit({ name: 'granted-kind', guard: input => runGranted('skipping', input) }),
         contribute(runsResume).impl({
           name: 'journal',
           run: input => engine.exclusiveAdvance(input.runId, { event: 'resume', rePin: input.rePin ?? false, steal: true }),

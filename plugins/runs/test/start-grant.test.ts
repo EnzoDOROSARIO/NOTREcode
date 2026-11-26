@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { CallerGrant, definePlugin, type KernelShape } from '@maocode/kernel'
 import { Effect, Ref, Schema } from 'effect'
-import { awaitEvent, runChild, runKind, runsChildren, runsFork, runsGet, runsList, runsResume, runsRetry, runsStart } from '../src/index.ts'
+import { activity, awaitEvent, runChild, runKind, runsChildren, runsFork, runsGet, runsList, runsResume, runsRetry, runsSkip, runsStart } from '../src/index.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
 /**
@@ -77,8 +77,7 @@ const gatedPlugin = definePlugin({
         run: () =>
           Effect.gen(function* () {
             const left = yield* Ref.getAndUpdate(failures, count => Math.max(0, count - 1))
-            if (left > 0) return yield* Effect.fail(new Error('boom once, then retryable'))
-            return { ok: true }
+            return yield* activity('step', left > 0 ? Effect.fail(new Error('boom once, then retryable')) : Effect.succeed({ ok: true }), { output: Output })
           }),
       }),
       ...runKind({
@@ -240,6 +239,23 @@ describe('runs.start checks a kind against the caller’s grant', () => {
           assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'retry-fail' })).state, 'failed')
           // The owner at the keyboard retries it; the kind's one failure is spent, so this drive completes.
           assert.strictEqual((yield* retry).state, 'completed')
+        }),
+    }),
+  )
+
+  it.effect('runs.skip refuses a restricted caller and permits the owner', () =>
+    session({
+      use: kernel =>
+        Effect.gen(function* () {
+          assert.strictEqual((yield* started(kernel, failKind, 'skip-fail')).state, 'failed')
+          const skip = kernel.invoke(runsSkip, { runId: 'skip-fail', activity: 'step', value: { ok: true } })
+          const refused = yield* Effect.flip(skip.pipe(Effect.provideService(CallerGrant, new Set(['runs.skip']))))
+          assert.strictEqual(refused._tag, 'OperationDenied')
+          if (refused._tag !== 'OperationDenied') return
+          assert.include(refused.reason, 'agent.run')
+          assert.include(refused.reason, 'mao pair --expose agent.run')
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'skip-fail' })).state, 'failed')
+          assert.strictEqual((yield* skip).state, 'completed')
         }),
     }),
   )
