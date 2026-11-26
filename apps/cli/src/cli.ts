@@ -1188,10 +1188,9 @@ const assistCommand = () =>
         Flag.withDefault(60),
         Flag.withDescription('How long the host is asked to admit this session, in minutes (1–525600). Default 60.'),
       ),
-      releaseUrl: Flag.String('release-url').pipe(
-        Flag.withDefault(`https://github.com/astahmer/maocode/releases/download/cli-v${version}`),
+      releaseUrl: Flag.optional(Flag.String('release-url')).pipe(
         Flag.withDescription(
-          'Where the one-liner downloads `mao` and where this command reads SHA256SUMS: this version’s GitHub Release by default, or a mirror.',
+          'Where the one-liner downloads `mao` and where this command reads SHA256SUMS: `assist.releaseBaseUrl` when set, else this version’s GitHub Release; this flag wins over both.',
         ),
       ),
     },
@@ -1203,7 +1202,7 @@ const assistCommand = () =>
             name: config.name,
             scope: config.scope,
             minutes: config.minutes,
-            releaseUrl: config.releaseUrl,
+            releaseUrl: Option.getOrUndefined(config.releaseUrl),
           }),
       ),
   ).pipe(

@@ -211,6 +211,8 @@ export const InstallationConfigFile = Schema.Struct({
   cli: Schema.optionalKey(Schema.Struct({ defaultInterface: Schema.optionalKey(Schema.Literals(['repl', 'tui'])) })),
   /** `mao tui`: `mouse` turns SGR mouse reporting on (the default) or off; `--mouse` / `--no-mouse` override it. */
   tui: Schema.optionalKey(Schema.Struct({ mouse: Schema.optionalKey(Schema.Boolean) })),
+  /** `mao assist`: `releaseBaseUrl` is where the printed one-liner downloads `mao` and where this command reads SHA256SUMS; `--release-url` wins. */
+  assist: Schema.optionalKey(Schema.Struct({ releaseBaseUrl: Schema.optionalKey(Schema.NonEmptyString) })),
   participant: Schema.optionalKey(ConfiguredParticipant),
   trust: Schema.optionalKey(TrustSettings),
   fleet: Schema.optionalKey(FleetSettings),

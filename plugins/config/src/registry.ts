@@ -129,6 +129,11 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
       'Mouse in `mao tui`: clicks and the wheel (on) or none (off). With it on, shift+drag selects text in most terminals. `--mouse` / `--no-mouse` override it.',
     default: true,
   },
+  {
+    path: ['assist', 'releaseBaseUrl'],
+    description:
+      'Where `mao assist` downloads the binary and reads SHA256SUMS for its one-liner: a public mirror, because GitHub Release assets need a token when the repository is private. `--release-url` wins; unset uses this version’s GitHub Release.',
+  },
   { path: ['server', 'host'], description: 'The address `mao serve` binds.', default: '127.0.0.1' },
   { path: ['server', 'port'], description: 'The port `mao serve` binds; 0 picks a free one.', default: 7340 },
   {

@@ -167,6 +167,31 @@ describe('mao assist: the helper’s session for a machine with nothing installe
   )
 
   live(
+    'assist.releaseBaseUrl points the line at a mirror, and --release-url wins over it',
+    () =>
+      Effect.gen(function* () {
+        const helper = yield* scratch
+        const relay = yield* serveRelay({})
+        yield* installRelay(helper, relay)
+        const release = yield* releaseServer()
+        const configured = yield* settle(helper.home, helper.project, ['config', 'set', 'assist.releaseBaseUrl', release.baseUrl])
+        assert.isTrue(configured.success, configured.output)
+
+        const fromSetting = yield* startCli({ home: helper.home, project: helper.project, args: ['assist'] })
+        const settingLine = yield* fromSetting.nextLine.pipe(Effect.timeout(Duration.seconds(20)))
+        assert.include(settingLine, `${release.baseUrl}/mao-`, 'the one-liner downloads from assist.releaseBaseUrl')
+        yield* fromSetting.stop
+
+        const flagBase = `${release.baseUrl}/flag`
+        const fromFlag = yield* startCli({ home: helper.home, project: helper.project, args: ['assist', '--release-url', flagBase] })
+        const flagLine = yield* fromFlag.nextLine.pipe(Effect.timeout(Duration.seconds(20)))
+        assert.include(flagLine, `${flagBase}/mao-`, '--release-url wins over the configured base')
+        yield* fromFlag.stop
+      }),
+    30_000,
+  )
+
+  live(
     'a blob that is not an invite, and a session id that does not exist, fail while naming what to do',
     () =>
       Effect.gen(function* () {

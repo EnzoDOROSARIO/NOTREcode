@@ -7,12 +7,13 @@ import {
   Invites,
   type Invite,
   oneLiner,
+  ReleaseBaseUrl,
   ReleaseSums,
 } from '@maocode/assist'
 import { PairingLinks, pairDevice, RelaySocket, relayCryptoLayer } from '@maocode/relay/client'
 import { RelayOptions } from '@maocode/relay/config'
 import { devicesPair, relayServe } from '@maocode/relay/contracts'
-import { runtimePaths } from '@maocode/runtime'
+import { loadInstallation, runtimePaths } from '@maocode/runtime'
 import { connect } from '@maocode/transport/client'
 import { Clock, Deferred, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientResponse } from 'effect/http'
@@ -21,6 +22,7 @@ import { cliErrors } from '../errors.ts'
 import { readTerminalLine } from '../line.ts'
 import { Output, render } from '../output.ts'
 import { type CliEnvironment, withCliRuntime } from '../runtime.ts'
+import { version } from '../version.ts'
 
 /**
  * `mao assist`: the helper's side of a help session someone else hosts.
@@ -37,8 +39,8 @@ export interface AssistInviteOptions {
   readonly name: string
   readonly scope: AssistScope
   readonly minutes: number
-  /** Where the release assets and `SHA256SUMS` live: this version's GitHub Release, or a self-hosted mirror. */
-  readonly releaseUrl: string
+  /** `--release-url`: where the release assets and `SHA256SUMS` live, ahead of `assist.releaseBaseUrl` and the GitHub Release default. */
+  readonly releaseUrl: string | undefined
 }
 
 const relaySettings = (runtime: {
@@ -74,7 +76,7 @@ const releaseSums = (releaseUrl: string) =>
       Effect.mapError(() =>
         cliErrors.failure(
           `could not read SHA256SUMS from ${base}`,
-          'The one-liner embeds the hashes, so `mao assist` reads them once: check that this machine is online, or pass the release base with --release-url.',
+          'The one-liner embeds the hashes, so `mao assist` reads them once: check that this machine is online, or set assist.releaseBaseUrl / pass --release-url.',
         ),
       ),
     )
@@ -82,7 +84,7 @@ const releaseSums = (releaseUrl: string) =>
       Effect.mapError(() =>
         cliErrors.failure(
           `${base}/SHA256SUMS answered ${response.status}, not 200`,
-          'The release may not be published yet: check the version this build names, or pass the release base with --release-url.',
+          'The release may not be published yet: check the version this build names, or set assist.releaseBaseUrl / pass --release-url.',
         ),
       ),
     )
@@ -151,7 +153,10 @@ const assistInvite = (options: AssistInviteOptions) =>
                 'Pass a whole number of minutes, for example --minutes 60.',
               )
             const relay = yield* requireRelay(runtime)
-            const sums = yield* releaseSums(options.releaseUrl)
+            const paths = yield* runtimePaths()
+            const installation = yield* loadInstallation({ home: paths.home })
+            const releaseUrl = ReleaseBaseUrl.resolve({ version, flag: options.releaseUrl, setting: installation.value.assist?.releaseBaseUrl })
+            const sums = yield* releaseSums(releaseUrl)
             const peer = yield* kernel
               .invoke(devicesPair, { peer: true, expose: ['assist.deliver'], ttlSeconds: 600 })
               .pipe(Effect.mapError(cliErrors.renderError))
@@ -163,7 +168,7 @@ const assistInvite = (options: AssistInviteOptions) =>
               minutes: options.minutes,
               relayAppUrl: relay.appUrl,
             }
-            const line = oneLiner({ invite: Invites.encode(invite), baseUrl: options.releaseUrl, sums })
+            const line = oneLiner({ invite: Invites.encode(invite), baseUrl: releaseUrl, sums })
             yield* out.status(
               `Assist someone: send them this one line. It downloads nothing permanently, needs no sudo, and asks to start the host side of this session. Your name (${options.name}) and the ${options.scope} scope appear on their consent screen; they may narrow the scope and the lifetime.`,
             )
@@ -192,7 +197,6 @@ const assistInvite = (options: AssistInviteOptions) =>
             )
 
             const paired = yield* pairToHost(delivery.link, options.name)
-            const paths = yield* runtimePaths()
             const now = yield* Clock.currentTimeMillis
             const sessionId = `sess_${crypto.randomUUID()}`
             const record = {

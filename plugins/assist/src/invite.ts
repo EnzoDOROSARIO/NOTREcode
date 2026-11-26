@@ -82,6 +82,30 @@ export const ReleaseSums = {
   },
 }
 
+export interface ReleaseBaseUrlOptions {
+  /** This build's version, for the GitHub Release default. */
+  readonly version: string
+  /** `--release-url`: an explicit mirror for this run, ahead of the setting. */
+  readonly flag: string | undefined
+  /** `assist.releaseBaseUrl` from the installation's config.json. */
+  readonly setting: string | undefined
+}
+
+/** Where this build's release assets live: a public mirror by setting, this version's GitHub Release otherwise. */
+export const ReleaseBaseUrl = {
+  /** The GitHub Release that carries this version's `mao` binaries and `SHA256SUMS`. */
+  github: (version: string) => `https://github.com/astahmer/maocode/releases/download/cli-v${version}`,
+  /**
+   * Where the one-liner downloads `mao` and where `mao assist` reads `SHA256SUMS`: the flag, then the configured setting,
+   * then this version's GitHub Release. A private repository serves GitHub Release assets only to authenticated callers, so
+   * a public mirror is the setting that makes the one-liner work for a host with nothing installed.
+   */
+  resolve: (options: ReleaseBaseUrlOptions): string => {
+    const chosen = [options.flag, options.setting].map(value => value?.trim()).find(value => value !== undefined && value !== '')
+    return (chosen ?? ReleaseBaseUrl.github(options.version)).replace(/\/+$/u, '')
+  },
+}
+
 export interface OneLinerOptions {
   /** The `mao-invite-1:` blob, quoted into the final command. */
   readonly invite: string

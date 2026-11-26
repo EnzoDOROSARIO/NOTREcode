@@ -48,6 +48,8 @@ export const runtimeSettings: Readonly<Record<string, RuntimeSetting>> = {
   'cli.defaultInterface': live,
   // Read by `mao tui` each time it starts.
   'tui.mouse': live,
+  // Read by `mao assist` each time it mints a line, so a mirror applies on the next run.
+  'assist.releaseBaseUrl': live,
   // The user profile layer (`mao profiles use`): the next generation loads with the newly selected profile.
   'profile.default': live,
   'profile.projects': live,

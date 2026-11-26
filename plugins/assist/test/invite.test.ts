@@ -4,7 +4,7 @@ import { Effect, FileSystem, Layer, Option, Path, Ref, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess } from 'effect/process'
-import { Invites, type Invite, ReleaseSums, oneLiner } from '../src/invite.ts'
+import { Invites, type Invite, ReleaseBaseUrl, ReleaseSums, oneLiner } from '../src/invite.ts'
 
 const invite: Invite = {
   id: 'inv_01',
@@ -75,6 +75,28 @@ describe('help-session invite', () => {
     const text = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'].map(name => `${fakeSum(name)}  mao-${name}`).join('\n')
     assert.deepStrictEqual(Object.keys(Option.getOrThrow(ReleaseSums.parse(text))).sort(), ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'])
     assert.isTrue(Option.isNone(ReleaseSums.parse(text.split('\n').slice(0, 2).join('\n'))))
+  })
+
+  it('the one-liner uses the configured release base, and the flag wins over it', () => {
+    const text = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'].map(name => `${fakeSum(name)}  mao-${name}`).join('\n')
+    const sums = Option.getOrThrow(ReleaseSums.parse(text))
+    const encoded = Invites.encode(invite)
+    const configured = 'https://releases.example.test/cli/0.0.1/'
+
+    const fromSetting = oneLiner({ invite: encoded, baseUrl: ReleaseBaseUrl.resolve({ version: '0.0.1', flag: undefined, setting: configured }), sums })
+    assert.include(fromSetting, 'https://releases.example.test/cli/0.0.1/mao-', 'assist.releaseBaseUrl is where the line downloads from')
+    assert.notInclude(fromSetting, 'github.com/astahmer/maocode', 'the configured mirror replaces the GitHub Release default')
+
+    const fromFlag = oneLiner({
+      invite: encoded,
+      baseUrl: ReleaseBaseUrl.resolve({ version: '0.0.1', flag: 'https://flag.example.test/cli/9.9.9', setting: configured }),
+      sums,
+    })
+    assert.include(fromFlag, 'https://flag.example.test/cli/9.9.9/mao-', '--release-url wins over the setting')
+    assert.notInclude(fromFlag, 'releases.example.test')
+
+    const fromDefault = oneLiner({ invite: encoded, baseUrl: ReleaseBaseUrl.resolve({ version: '0.0.1', flag: undefined, setting: undefined }), sums })
+    assert.include(fromDefault, 'https://github.com/astahmer/maocode/releases/download/cli-v0.0.1/mao-')
   })
 
   it.live(
