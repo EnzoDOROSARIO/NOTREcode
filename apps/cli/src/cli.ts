@@ -2475,7 +2475,9 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
   const settings = settingsFromArgs(argv, options.environment ?? { stdoutIsTerminal: false, noColor: false, dumbTerminal: false })
   const leading = leadingOptions(argv)
   const safe = leading.safe
-  const args = leading.args
+  // `mao help` is the word for the global --help flag, never a prompt: without this, a terminal opened the REPL with
+  // "help" as its first message and created a thread titled after it.
+  const args = leading.args.length === 1 && leading.args[0] === 'help' ? ['--help'] : leading.args
   const command = Effect.gen(function* () {
     yield* refuseMistypedCommand(args)
     const generated = yield* generatedFor.args(args)
