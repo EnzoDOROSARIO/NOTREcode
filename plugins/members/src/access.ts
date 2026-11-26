@@ -50,14 +50,22 @@ export interface CachedSnapshot {
   readonly at: number
 }
 
-/** The state guards share across generations of one database: the cached snapshot and what they learned about threads and runs. */
+/** What a shared draft or a space names: the thread and project its rights are decided on (both null when it names none). */
+export interface TargetFacts {
+  readonly thread: string | null
+  readonly project: string | null
+}
+
+/** The state guards share across generations of one database: the cached snapshot and what they learned about threads, runs, drafts and spaces. */
 export interface AccessState {
   readonly bus: EventBusShape
   readonly cache: Ref.Ref<CachedSnapshot | undefined>
   readonly threads: Map<string, ThreadFacts>
   readonly runs: Map<string, string | null>
-  /** Draft id → the thread it belongs to (`null`: linked to none), learned through `drafts.get`. */
-  readonly drafts: Map<string, string | null>
+  /** Draft id → the thread and project it belongs to (`null`s: linked to none), learned through `drafts.get`. */
+  readonly drafts: Map<string, TargetFacts>
+  /** A space id or page path → the thread and project its scope names, learned through `spaces.scopeOf`. */
+  readonly spaces: Map<string, TargetFacts>
 }
 
 const remember = <V>(map: Map<string, V>, key: string, value: V) => {
@@ -78,9 +86,20 @@ const Target = Schema.Struct({
   resource: Schema.optionalKey(Schema.String),
   threadId: Schema.optionalKey(Schema.String),
   runId: Schema.optionalKey(Schema.String),
-  /** The shared drafts family: decided on the thread the draft belongs to. */
+  /** The shared drafts family: decided on the thread and project the draft belongs to. */
   draftId: Schema.optionalKey(Schema.String),
   project: Schema.optionalKey(Schema.String),
+  /** The spaces family: a space named by id or slug (`spaces.get`, `spaces.page.create`), and the scope a new space names. */
+  spaceId: Schema.optionalKey(Schema.String),
+  space: Schema.optionalKey(Schema.String),
+  /** A page by uuid or path (`spaces.page.*`): its scope decides the call, resolved through `spaces.scopeOf`. */
+  page: Schema.optionalKey(Schema.String),
+  scope: Schema.optionalKey(
+    Schema.Struct({
+      kind: Schema.Literals(['thread', 'project', 'team']),
+      ref: Schema.optionalKey(Schema.String),
+    }),
+  ),
 })
 type Target = typeof Target.Type
 const decodeTarget = Schema.decodeUnknownOption(Target)
@@ -92,9 +111,29 @@ const Element = Schema.Struct({
 })
 const decodeElement = Schema.decodeUnknownOption(Element)
 
-/** Just the reference a draft carries, so members never depends on the drafts package. */
-const DraftThread = Schema.Struct({ draft: Schema.Struct({ thread: Schema.NullOr(Schema.String) }) })
+/** Just the references a draft carries, so members never depends on the drafts package. */
+const DraftThread = Schema.Struct({
+  draft: Schema.Struct({ thread: Schema.NullOr(Schema.String), project: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
+})
 const decodeDraftThread = Schema.decodeUnknownOption(DraftThread)
+
+/** Just what `spaces.scopeOf` answers, so members never depends on the spaces package (it invokes it by id). */
+const SpaceScope = Schema.Struct({ thread: Schema.NullOr(Schema.String), project: Schema.NullOr(Schema.String) })
+const decodeSpaceScope = Schema.decodeUnknownOption(SpaceScope)
+
+/** One row of `spaces.list`, decoded structurally for the same reason: the filter needs its scope and its id, not the package. */
+const SpacesListRow = Schema.Struct({
+  id: Schema.String,
+  slug: Schema.String,
+  title: Schema.String,
+  scope: Schema.Struct({ kind: Schema.Literals(['thread', 'project', 'team']), ref: Schema.NullOr(Schema.String) }),
+  createdBy: Schema.String,
+  createdAt: Schema.Number,
+  updatedAt: Schema.Number,
+})
+const SpacesList = Schema.Struct({ spaces: Schema.Array(SpacesListRow) })
+const decodeSpacesList = Schema.decodeUnknownOption(SpacesList)
+type SpacesListRow = typeof SpacesListRow.Type
 
 /** A draft's own not-found, as it crosses the encoded boundary: an `OperationFailed` envelope around the tagged error. */
 const DraftNotFoundOnTheWire = Schema.Struct({ _tag: Schema.Literal('DraftNotFound') })
@@ -171,11 +210,12 @@ export const makeAccess = (options: AccessOptions) => {
   }
 
   /**
-   * The thread a shared draft belongs to, as `drafts.get` records it: `null` when it is linked to none, `undefined` when
-   * there is no such draft here. A failure rather than a guess when the read cannot answer (fail closed).
+   * The thread and project a shared draft belongs to, as `drafts.get` records them: `null`s when it is linked to none,
+   * `undefined` when there is no such draft here. A failure rather than a guess when the read cannot answer (fail closed).
    */
-  const threadOfDraft = (draftId: string): Effect.Effect<string | null | undefined, MembersFailure, Kernel> => {
-    if (state.drafts.has(draftId)) return Effect.succeed(state.drafts.get(draftId))
+  const draftOf = (draftId: string): Effect.Effect<TargetFacts | undefined, MembersFailure, Kernel> => {
+    const known = state.drafts.get(draftId)
+    if (known !== undefined) return Effect.succeed(known)
     return Effect.gen(function* () {
       const kernel = yield* Kernel
       const output = yield* kernel.invokeEncoded('drafts.get', { draftId }).pipe(
@@ -189,7 +229,50 @@ export const makeAccess = (options: AccessOptions) => {
       if (output === undefined) return undefined
       const decoded = Option.getOrUndefined(decodeDraftThread(output))
       if (decoded === undefined) return yield* Effect.fail(unavailable(`read draft ${draftId}`))
-      return remember(state.drafts, draftId, decoded.draft.thread)
+      return remember(state.drafts, draftId, { thread: decoded.draft.thread, project: decoded.draft.project ?? null })
+    })
+  }
+
+  /**
+   * The thread and project a space or a page belongs to, as `spaces.scopeOf` resolves them: a team space names neither.
+   * `undefined` when the lookup cannot answer at all (spaces off), and a failure when it answers with an error (an
+   * unknown page or space, or storage): a guard fails closed rather than guess a scope.
+   */
+  const scopeOfSpace = (input: {
+    readonly spaceId?: string | undefined
+    readonly page?: string | undefined
+  }): Effect.Effect<TargetFacts | undefined, MembersFailure, Kernel> => {
+    const named = input.spaceId ?? input.page ?? ''
+    const request = input.page === undefined ? { spaceId: named } : { page: named }
+    const known = state.spaces.get(named)
+    if (known !== undefined) return Effect.succeed(known)
+    return Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const output = yield* kernel.invokeEncoded('spaces.scopeOf', request).pipe(
+        asLookup,
+        Effect.catch(error =>
+          error._tag === 'ResolutionError'
+            ? Effect.succeed(undefined)
+            : Effect.fail(
+                new MembersFailure({
+                  reason: 'not-found',
+                  message: `the scope of ${named} could not be resolved, so ${input.page === undefined ? 'the space' : 'the page'} could not be checked`,
+                  hint: 'Read the tree with `mao spaces list` and `mao spaces get`, or enable spaces (`mao plugins enable spaces`), then retry.',
+                }),
+              ),
+        ),
+      )
+      if (output === undefined) return undefined
+      const decoded = Option.getOrUndefined(decodeSpaceScope(output))
+      if (decoded === undefined)
+        return yield* Effect.fail(
+          new MembersFailure({
+            reason: 'storage',
+            message: `the scope of ${named} came back unreadable`,
+            hint: 'Retry; if it keeps failing, run `mao doctor`.',
+          }),
+        )
+      return remember(state.spaces, named, { thread: decoded.thread, project: decoded.project })
     })
   }
 
@@ -225,22 +308,51 @@ export const makeAccess = (options: AccessOptions) => {
     return !Policy.enforced(snapshot) || options.installationOwners.has(subject)
   }
 
-  /** The thread a call names (directly, through its run or through its shared draft) and its project; `missing` when the named one does not exist. */
+  /**
+   * The thread and project a call names: directly, through its run, through its shared draft, through the scope a new
+   * space names, or through the scope `spaces.scopeOf` resolves for a page or a space. `missing` when a named thread does
+   * not exist (the operation itself then reports its own not-found); `unresolved` when a named page or space could not be
+   * resolved at all, which a guard refuses rather than guess.
+   */
   const targetOf = (decoded: Target | undefined, invocation: Invocation) =>
     Effect.gen(function* () {
       const resource = decoded?.resource === undefined || !threadResource.test(decoded.resource) ? undefined : decoded.resource
-      const named = decoded?.thread ?? decoded?.threadId ?? resource
+      const scope = decoded?.scope
+      const named = decoded?.thread ?? decoded?.threadId ?? resource ?? (scope?.kind === 'thread' ? scope.ref : undefined)
       const runId = decoded?.runId
       const draftId = decoded?.draftId
+      const spaceNamed = decoded?.spaceId ?? decoded?.space ?? decoded?.page
       const fromRun = named === undefined && runId !== undefined ? yield* threadOfRun(runId) : undefined
-      const fromDraft = named === undefined && fromRun === undefined && draftId !== undefined ? yield* threadOfDraft(draftId) : undefined
-      const threadId = named !== undefined ? named : fromRun !== undefined ? fromRun : fromDraft
+      const fromDraft = named === undefined && fromRun === undefined && draftId !== undefined ? yield* draftOf(draftId) : undefined
+      const fromSpace =
+        named === undefined && fromRun === undefined && draftId === undefined && spaceNamed !== undefined
+          ? yield* scopeOfSpace({ spaceId: decoded?.spaceId ?? decoded?.space, page: decoded?.page })
+          : undefined
+      const threadIdOf = (): string | null | undefined => {
+        if (named !== undefined) return named
+        if (fromRun !== undefined) return fromRun
+        if (fromDraft !== undefined) return fromDraft.thread
+        if (fromSpace !== undefined) return fromSpace.thread
+        return undefined
+      }
+      const threadId = threadIdOf()
       const thread = threadId === undefined || threadId === null ? undefined : yield* factsOf(threadId)
       const missing =
         (runId !== undefined && threadId === undefined) ||
         (draftId !== undefined && threadId === undefined) ||
         (typeof threadId === 'string' && thread === undefined)
-      return { thread, missing, project: thread?.project ?? decoded?.project ?? invocation.scope.project ?? null }
+      // A page or space whose scope cannot be resolved (an unknown one, a thread that went away) is refused: a guard
+      // never falls back to the invocation's project for it, and never lets the call through unchecked.
+      const unresolved = spaceNamed !== undefined && (fromSpace === undefined || (fromSpace.thread !== null && thread === undefined))
+      const project = (): string | null => {
+        if (thread !== undefined) return thread.project
+        if (decoded?.project !== undefined) return decoded.project
+        if (scope?.kind === 'project') return scope.ref ?? null
+        if (fromDraft !== undefined) return fromDraft.project ?? invocation.scope.project ?? null
+        if (fromSpace !== undefined) return fromSpace.project
+        return invocation.scope.project ?? null
+      }
+      return { thread, missing, unresolved, project: project() }
     })
 
   const denied = (operation: string, reason: string) =>
@@ -259,6 +371,10 @@ export const makeAccess = (options: AccessOptions) => {
       if (exempt(snapshot, invocation)) return Verdict.allow
       const target = yield* targetOf(decoded, invocation)
       if (target.missing) return Verdict.allow
+      if (target.unresolved)
+        return Verdict.deny(
+          `${operation} names a page or a space whose scope could not be resolved, so its access could not be checked; nothing was changed. Read the tree with \`mao spaces list\` (or enable spaces with \`mao plugins enable spaces\`), then retry.`,
+        )
       if (target.thread === undefined && (resolvesOwnThread.has(operation) || filteredWhenUnscoped.has(operation))) return Verdict.allow
       const decision = decide({ snapshot, invocation, operation, right, thread: target.thread, project: target.project })
       return decision.allowed ? Verdict.allow : Verdict.deny(decision.reason)
@@ -293,6 +409,36 @@ export const makeAccess = (options: AccessOptions) => {
 
   const readableThread = (options_: { readonly thread: Thread; readonly snapshot: Snapshot; readonly invocation: Invocation; readonly operation: string }) =>
     readableFacts({ facts: factsOfThread(options_.thread), snapshot: options_.snapshot, invocation: options_.invocation, operation: options_.operation })
+
+  /**
+   * Whether the caller may read one space, decided on the scope the row names: a thread space by its thread (private,
+   * grants and role, exactly like `threads.list`), a project space by the project role, a team space by the organization
+   * role. A space whose thread is gone is not readable; a guest reads none.
+   */
+  const readableSpace = (options_: { readonly row: SpacesListRow; readonly snapshot: Snapshot; readonly invocation: Invocation }) =>
+    Effect.gen(function* () {
+      if (exempt(options_.snapshot, options_.invocation)) return true
+      if (options_.row.scope.kind === 'thread') {
+        const facts = options_.row.scope.ref === null ? undefined : yield* factsOf(options_.row.scope.ref)
+        if (facts === undefined) return false
+        return decide({
+          snapshot: options_.snapshot,
+          invocation: options_.invocation,
+          operation: 'spaces.get',
+          right: 'read',
+          thread: facts,
+          project: facts.project,
+        }).allowed
+      }
+      return decide({
+        snapshot: options_.snapshot,
+        invocation: options_.invocation,
+        operation: 'spaces.get',
+        right: 'read',
+        thread: undefined,
+        project: options_.row.scope.kind === 'project' ? options_.row.scope.ref : null,
+      }).allowed
+    }).pipe(Effect.orElseSucceed(() => false))
 
   /**
    * A live subscription to one thread: it ends with `OperationDenied` as soon as a membership or sharing change takes
@@ -397,6 +543,25 @@ export const makeAccess = (options: AccessOptions) => {
           }).pipe(Effect.orElseSucceed(() => ({ hits: [] }))),
       }),
     ),
+    // A spaces row is filtered by the scope it names, never refused for naming no thread: the family spans threads,
+    // projects and the team. An answer the guard cannot read shows nothing, like a failed `threads.list` shows no thread.
+    contributeEach({
+      select: operation => operation.id === 'spaces.list',
+      build: operation => ({
+        phase: 'finalize',
+        name: `filter-${operation.id}`,
+        band: 'policy',
+        map: output =>
+          Effect.gen(function* () {
+            const invocation = yield* CurrentInvocation
+            const snapshot = yield* current
+            const decoded = Option.getOrUndefined(decodeSpacesList(output))
+            if (decoded === undefined) return { spaces: [] }
+            const readable = yield* Effect.filter(decoded.spaces, row => readableSpace({ row, snapshot, invocation }))
+            return { spaces: readable }
+          }).pipe(Effect.orElseSucceed(() => ({ spaces: [] }))),
+      }),
+    }),
     whenLoaded(
       contribute(runsList).finalize({
         name: 'filter-runs-list',

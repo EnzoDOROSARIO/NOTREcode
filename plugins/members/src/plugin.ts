@@ -66,6 +66,7 @@ const stateFor = (sql: SqlClient.SqlClient) =>
       threads: new Map(),
       runs: new Map(),
       drafts: new Map(),
+      spaces: new Map(),
     }
     const state = states.get(sql) ?? created
     states.set(sql, state)

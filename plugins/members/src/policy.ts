@@ -66,6 +66,22 @@ export const defaultOperationRights = {
   'drafts.open': 'queue',
   'drafts.snapshot': 'manage',
   'drafts.remove': 'manage',
+  // Spaces: decided on the scope the space belongs to, resolved through `spaces.scopeOf` (a thread's rights, a project
+  // role or the organization role for a team space). A page body is an owned draft, so `drafts.get`/`drafts.update` above
+  // decide on the same project. Creating a team space is a role decision: there is no thread grant to carry `manage`.
+  'spaces.create': 'queue',
+  'spaces.get': 'read',
+  'spaces.remove': 'manage',
+  'spaces.page.create': 'queue',
+  'spaces.page.read': 'read',
+  'spaces.page.write': 'queue',
+  'spaces.page.append': 'queue',
+  'spaces.page.patch': 'queue',
+  'spaces.page.history': 'read',
+  'spaces.page.restore': 'queue',
+  'spaces.page.remove': 'manage',
+  'spaces.page.move': 'queue',
+  'spaces.page.rename': 'queue',
   'messages.send': 'queue',
   'threads.create': 'queue',
   'agent.run': 'steer',
