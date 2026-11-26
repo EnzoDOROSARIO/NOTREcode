@@ -150,7 +150,7 @@ describe('mao setup --web', () => {
           launched => Effect.promise(() => launched.close()),
         )
         for (const each of [
-          { name: 'desktop', viewport: { width: 1280, height: 860 }, plugin: 'drafts' },
+          { name: 'desktop', viewport: { width: 1280, height: 860 }, plugin: 'backlog' },
           { name: 'phone', viewport: { width: 390, height: 844 }, plugin: 'prompt-stash' },
         ] as const) {
           const server = yield* setupWeb
