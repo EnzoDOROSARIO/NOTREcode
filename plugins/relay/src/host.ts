@@ -369,6 +369,29 @@ const serveDevice = (
       }),
       writer: Effect.succeed({ write, writeAll: chunks => Effect.forEach(chunks, write, { discard: true }) }),
     })
+    /** Refuses a device row that no longer admits calls: about this instant, never a moment before it. */
+    const admits = (found: Device) =>
+      Effect.gen(function* () {
+        const refusal = deviceRefusal(found, yield* Clock.currentTimeMillis)
+        if (refusal === 'revoked') return yield* Effect.fail(new Unauthenticated({ reason: 'this device was revoked; pair it again with mao pair' }))
+        if (refusal === 'expired')
+          return yield* Effect.fail(new Unauthenticated({ reason: `this device's access expired ${expiryOf(found)}; pair it again with mao pair` }))
+        // The same for a device the owner has not let in yet: no call runs before the code check.
+        if (refusal === 'unconfirmed')
+          return yield* Effect.fail(
+            new Unauthenticated({
+              reason: 'this device is waiting for its owner to confirm the match code; the owner runs mao devices confirm <id> --code XXXX-XXXX',
+            }),
+          )
+      })
+    // Every call re-reads the row, whatever operation it names: a revocation or expiry written by any process (or a
+    // lifetime that ran out) refuses the next call, not only the next handshake or the session's periodic check.
+    const recheck = options.store.byId(device.id).pipe(
+      Effect.mapError(error => new Unauthenticated({ reason: `${error.message}; ask the owner to check mao devices list` })),
+      Effect.flatMap(current =>
+        current === undefined ? Effect.fail(new Unauthenticated({ reason: 'this device was revoked; pair it again with mao pair' })) : admits(current),
+      ),
+    )
     const authenticate = Authenticate.of({
       authenticate: token =>
         Effect.gen(function* () {
@@ -378,20 +401,8 @@ const serveDevice = (
           )
           if (found === undefined || found.id !== device.id)
             return yield* Effect.fail(new Unauthenticated({ reason: 'this token does not belong to the paired device; pair again with mao pair' }))
-          // Read once per call: every refusal below is about this instant, never a moment before it.
-          const refusal = deviceRefusal(found, yield* Clock.currentTimeMillis)
-          if (refusal === 'revoked') return yield* Effect.fail(new Unauthenticated({ reason: 'this device was revoked; pair it again with mao pair' }))
-          // Every call of a device whose lifetime ran out is refused, not only its next handshake.
-          if (refusal === 'expired')
-            return yield* Effect.fail(new Unauthenticated({ reason: `this device's access expired ${expiryOf(found)}; pair it again with mao pair` }))
-          // The same for a device the owner has not let in yet: no call runs before the code check.
-          if (refusal === 'unconfirmed')
-            return yield* Effect.fail(
-              new Unauthenticated({
-                reason: 'this device is waiting for its owner to confirm the match code; the owner runs mao devices confirm <id> --code XXXX-XXXX',
-              }),
-            )
-          return { participant: { id: found.did, kind: 'human' as const }, scope: {}, granted: options.exposureOf(found) }
+          yield* admits(found)
+          return { participant: { id: found.did, kind: 'human' as const }, scope: {}, granted: options.exposureOf(found), recheck }
         }),
     })
     const exposure = options.exposureOf(device)

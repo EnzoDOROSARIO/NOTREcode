@@ -113,8 +113,28 @@ const invocationOf = (dispatch: Dispatch, request: Request): Invocation => ({
   correlationId: request.correlationId,
 })
 
+/** The caller's credential as of this call (`Authenticated.recheck`), then the exposure: both before anything runs. */
 const exposed = (dispatch: Dispatch, operationId: string) =>
-  ensureExposed({ kernel: dispatch.kernel, exposure: dispatch.exposure, operationId, participant: dispatch.authenticated.participant })
+  Effect.andThen(
+    stillAuthenticated(dispatch, operationId),
+    ensureExposed({ kernel: dispatch.kernel, exposure: dispatch.exposure, operationId, participant: dispatch.authenticated.participant }),
+  )
+
+const stillAuthenticated = (dispatch: Dispatch, operationId: string): Effect.Effect<void, OperationDenied> =>
+  dispatch.authenticated.recheck === undefined
+    ? Effect.void
+    : dispatch.authenticated.recheck.pipe(
+        Effect.catchTag('Unauthenticated', error =>
+          Effect.fail(
+            new OperationDenied({
+              operationId,
+              by: 'transport',
+              reason: error.reason,
+              hint: 'The credential this connection opened with no longer holds: ask the installation’s owner for a new one, then reconnect.',
+            }),
+          ),
+        ),
+      )
 
 /** The caller's grant, for the operations that must check what they start against it; a caller without one is unrestricted. */
 const grantEffect = <A, E, R>(dispatch: Dispatch, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>

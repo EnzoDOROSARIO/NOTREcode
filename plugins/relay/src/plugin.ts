@@ -130,8 +130,9 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
        * (`exposureOf`), plus this plugin's own operations (a device reaches `devices.self`, and a stale one must be refused
        * wherever it calls). The guard below is installed only on these and on the operations that decide a parked gate, so
        * an unrelated operation keeps compiling to its bare implementation instead of paying a row read per call
-       * (architecture rule 7). A device's lifetime, revocation and confirmation are also refused per call by the relay
-       * host's `Authenticate`, so no call of a stale device slips through where this guard is absent.
+       * (architecture rule 7). An operation granted by literal id (an assist scope's `fs.*`, `shell.*`) is outside this
+       * selection: the relay host's `Authenticate.recheck` re-reads the device row before every call on its session, so a
+       * device revoked or expired by any process is refused on its next call wherever this guard is absent.
        */
       const reachableByDevice = new Set([...expand(['@default', '@ui', '@admin']), ...operations.map(operation => operation.id)])
       const withCrypto = Effect.provide(relayCryptoLayer)

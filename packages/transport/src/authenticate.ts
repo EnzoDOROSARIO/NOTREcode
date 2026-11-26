@@ -12,6 +12,11 @@ export interface Authenticated {
    * a caller granted the operation but not what it starts. Absent means no restriction beyond the exposure itself.
    */
   readonly granted?: ReadonlySet<string>
+  /**
+   * Run again before every call on the connection this token opened. A credential revoked or expired after `Hello` is
+   * then refused on its very next call, whatever operation it names. Absent: the token is checked once, at `Hello`.
+   */
+  readonly recheck?: Effect.Effect<void, Unauthenticated>
 }
 
 /** Maps a bearer token to a participant and its scope. Replace the layer to plug in sessions, API keys or signed tokens. */
