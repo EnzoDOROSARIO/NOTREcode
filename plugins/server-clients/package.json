@@ -10,6 +10,7 @@
     "./settings": "./src/settings.ts"
   },
   "dependencies": {
+    "@maocode/docklayout": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",

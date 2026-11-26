@@ -1,0 +1,298 @@
+import { assert, describe, it } from '@effect/vitest'
+import { pageTools } from '@maocode/webmcp/driver'
+import type { Page } from '@playwright/test'
+import { Effect, FileSystem, Option, Path, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { openSession, platform, seeAttached, seeText, webmcpBrowser, type Viewport } from './dev-session.ts'
+
+/**
+ * The `server-clients` web surface on the real thing: a real `mao serve` process tracks its connections, a real `mao`
+ * command from another home calls it over this machine's own address (`--remote-url http://<lan-ip>:<port>`, so the
+ * server records a remote session, not loopback), and the page — served by the dev Vite server, pointed at that server
+ * — shows it live: the status-bar chip counts it, the Clients panel lists who, what client, where, since when and the
+ * calls in flight, and a History tab reads the closed session. `MAOCODE_SCREENSHOTS=1` writes
+ * `plugins/server-clients/artifacts/server-clients-{desktop,phone}-0{1,2}-*.png`.
+ */
+
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+const screenshots = globalThis.process?.env.MAOCODE_SCREENSHOTS === '1'
+
+const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
+
+const script = JSON.stringify([{ text: ['Nothing to run here.'] }])
+
+const chip = '[data-server-clients="chip"]'
+const panel = '[data-server-clients-panel]'
+const hiddenChip = '[data-server-clients="hidden"]'
+
+/** One command in a scratch installation: the CLI reads its own home, so it never sees this checkout's config. */
+const runIn = (options: { readonly home: string; readonly args: ReadonlyArray<string>; readonly env: Readonly<Record<string, string>> }) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    return yield* spawner.spawn(
+      ChildProcess.make(globalThis.process.execPath, options.args, {
+        env: { HOME: options.home, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0', ...options.env },
+        extendEnv: false,
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      }),
+    )
+  })
+
+/** `mao serve --json` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
+const startServe = (options: { readonly home: string; readonly env: Readonly<Record<string, string>> }) =>
+  Effect.gen(function* () {
+    const child = yield* runIn({ home: options.home, args: [cliMain, 'serve', '--json', '--port', '0'], env: options.env })
+    yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
+    const line = yield* child.stdout.pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.filter(candidate => candidate.startsWith('http://')),
+      Stream.runHead,
+    )
+    if (Option.isNone(line)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
+    return { child, url: line.value }
+  })
+
+/** One shell command in this checkout's environment, for the machine facts the test needs (no `node:*` here). */
+const shell = (command: string) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const child = yield* spawner.spawn(ChildProcess.make('sh', ['-c', command], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' }))
+    const text = yield* child.stdout.pipe(Stream.decodeText, Stream.mkString)
+    yield* child.exitCode
+    return text.trim()
+  })
+
+/** The address this machine answers on, so the CLI's call reaches the server from a non-loopback one: the point. */
+const localAddress = shell('ipconfig getifaddr en0 2>/dev/null || hostname -I 2>/dev/null | cut -d" " -f1')
+
+/** A watcher stream from another installation: a real remote client that stays in flight until it is stopped. */
+const watchServer = (options: { readonly home: string; readonly url: string; readonly env: Readonly<Record<string, string>> }) =>
+  Effect.gen(function* () {
+    const child = yield* runIn({ home: options.home, args: [cliMain, 'ops', 'watch', 'server.activity', '--remote-url', options.url], env: options.env })
+    yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
+    yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
+    return child
+  })
+
+/** The app registers a service worker on every load, and a worker answers navigations before a Playwright route. */
+const dropServiceWorker = (page: Page) =>
+  Effect.promise(() =>
+    page
+      .evaluate(async () => {
+        const registrations = await navigator.serviceWorker?.getRegistrations?.()
+        await Promise.all((registrations ?? []).map(registration => registration.unregister()))
+        const keys = await caches?.keys?.()
+        await Promise.all((keys ?? []).map(key => caches.delete(key)))
+      })
+      .catch(() => undefined),
+  )
+
+/**
+ * The page the Vite server built, connected to this `mao serve` instead of the dev runtime: only the transport's meta
+ * tag changes, so the app under test is the real one. The navigation goes through the route on a fresh load (a reload
+ * may be answered from the page's own cache); a worker that grabbed the first load is dropped and asked again.
+ */
+const pointAtServer = (page: Page, wsUrl: string) =>
+  Effect.gen(function* () {
+    const devUrl = page.url()
+    const navigate = () =>
+      Effect.promise(async () => {
+        await page.route('**/*', async route => {
+          if (route.request().resourceType() !== 'document') return route.continue()
+          const response = await route.fetch()
+          const body = (await response.text()).replace(/(<meta name="maocode-ws" content=")[^"]*(")/u, `$1${wsUrl}$2`)
+          await route.fulfill({ response, body })
+        })
+        await page.goto(devUrl)
+        // The wide layout shows the connection dot; a phone hides it until its drawer opens, so wait on presence.
+        await page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 })
+        return page.locator('meta[name="maocode-ws"]').getAttribute('content')
+      })
+    yield* dropServiceWorker(page)
+    yield* Effect.promise(() => page.goto('about:blank'))
+    let meta = yield* navigate()
+    if (meta !== wsUrl) {
+      yield* Effect.promise(() => page.goto(devUrl))
+      yield* dropServiceWorker(page)
+      yield* Effect.promise(() => page.goto('about:blank'))
+      meta = yield* navigate()
+    }
+    if (meta !== wsUrl) return yield* Effect.die(new Error(`the page still points at ${String(meta)}, not ${wsUrl}`))
+  })
+
+/** The chip and the panel draw every control as a 44 px target, and neither scrolls sideways at 390 px. */
+const assertTargets = (page: Page) =>
+  Effect.promise(async () => {
+    for (const control of await page.locator(`${chip} button, ${panel} button`).all()) {
+      const box = await control.boundingBox()
+      assert.isNotNull(box)
+      assert.isAtLeast(box.height, 44, 'a control is a 44 px target')
+      assert.isAtLeast(box.width, 44, 'a control is a 44 px target')
+    }
+    const overflow = await page.evaluate(() => {
+      const target = (selector: string) => {
+        const node = document.querySelector(selector)
+        return [node?.scrollWidth ?? 0, node?.clientWidth ?? 0]
+      }
+      return { panel: target('[data-server-clients-panel]'), root: target('[data-wb-root]') }
+    })
+    assert.isAtMost(overflow.panel[0] ?? 0, overflow.panel[1] ?? 0, 'the panel does not scroll sideways')
+    assert.isAtMost(overflow.root[0] ?? 0, overflow.root[1] ?? 0, 'the layout does not scroll sideways')
+  })
+
+const shoot = (page: Page, name: string) =>
+  Effect.gen(function* () {
+    if (!screenshots) return
+    const directory = yield* Path.Path.pipe(Effect.map(path => path.resolve(import.meta.dirname, '..', '..', '..', 'plugins', 'server-clients', 'artifacts')))
+    const fs = yield* FileSystem.FileSystem
+    yield* fs.makeDirectory(directory, { recursive: true })
+    yield* Effect.promise(() => page.screenshot({ path: `${directory}/${name}`, fullPage: true, animations: 'disabled' }))
+  })
+
+/** A click on a control, by keyboard: focus it, press Enter. */
+const pressControl = (control: ReturnType<Page['getByRole']>) =>
+  Effect.promise(async () => {
+    await control.focus()
+    await control.press('Enter')
+  })
+
+/** The wider screen opens a panel from its group menu; a phone has no chooser in v1, so it uses the page action. */
+const openClientsPanel = (page: Page, viewport: Viewport) =>
+  Effect.promise(async () => {
+    if (viewport.width >= 768) {
+      await page.locator('[aria-label="Group actions"]').first().focus()
+      await page.keyboard.press('Enter')
+      await page.locator('[data-wb-open-kind="server-clients.clients"]').focus()
+      await page.keyboard.press('Enter')
+      return
+    }
+    const tools = pageTools(page)
+    await tools.ready(['page.layout.open'])
+    await tools.call('page.layout.open', { kind: 'server-clients.clients' })
+    await page.locator('[data-wb-switch]', { hasText: /^Clients$/u }).click()
+  })
+
+describe('web: server clients', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'a remote mao call shows live in the chip and the Clients panel, and its closed session reads in History, at 1280 and 390 px',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-clients-' })
+          const serveHome = path.join(scratch, 'serve')
+          const cliHome = path.join(scratch, 'cli')
+          const webToken = `web-${crypto.randomUUID()}`
+          const remoteToken = `remote-${crypto.randomUUID()}`
+          const secrets = { MAOCODE_SECRET_WEB: webToken, MAOCODE_SECRET_REMOTE: remoteToken }
+          yield* fs.makeDirectory(serveHome, { recursive: true })
+          yield* fs.makeDirectory(cliHome, { recursive: true })
+          yield* fs.writeFileString(
+            path.join(serveHome, 'config.json'),
+            `${JSON.stringify(
+              {
+                participant: { id: 'owner', kind: 'human' },
+                server: {
+                  host: '0.0.0.0',
+                  port: 0,
+                  tokens: [
+                    { token: 'secret:WEB', participant: { id: 'owner', kind: 'human' } },
+                    { token: 'secret:REMOTE', participant: { id: 'remote-cli', kind: 'human' } },
+                  ],
+                  // Who is connected is @admin only (rule 11): the server must serve it to this token.
+                  expose: ['@default', '@ui', '@admin', '@tools'],
+                },
+              },
+              null,
+              2,
+            )}\n`,
+          )
+          yield* fs.writeFileString(
+            path.join(cliHome, 'config.json'),
+            `${JSON.stringify({ server: { tokens: [{ token: 'secret:REMOTE', participant: { id: 'remote-cli', kind: 'human' } }] } }, null, 2)}\n`,
+          )
+
+          const serve = yield* Effect.acquireRelease(startServe({ home: serveHome, env: secrets }), ({ child }) => child.kill().pipe(Effect.ignore))
+          const port = serve.url.slice(serve.url.lastIndexOf(':') + 1)
+          const address = yield* localAddress
+          if (address === '') return yield* Effect.die(new Error('this machine has no non-loopback address, so a remote session cannot be proven'))
+          const remoteUrl = `http://${address}:${port}`
+          const host = yield* shell('uname -n')
+          const remoteEnv = { MAOCODE_SECRET_REMOTE: remoteToken }
+          // Chromium 159's local-network check refuses the page's own loopback WebSocket; this suite drives a real server
+          // on this machine, so the check is off for the browser (the app itself is unchanged).
+          const { openAt, pageErrors } = yield* openSession(script, {
+            browserArgs: [...webmcpBrowser, '--disable-features=LocalNetworkAccessChecks'],
+            devArgs: ['--token', webToken],
+          })
+
+          for (const viewport of viewports) {
+            const page = yield* openAt(viewport, '/')
+            yield* pointAtServer(page, `ws://127.0.0.1:${port}`)
+            if (viewport.width < 768) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
+            // Nothing remote is connected yet: the status bar shows nothing, not an empty chip.
+            yield* seeAttached(page, hiddenChip)
+            assert.strictEqual(yield* Effect.promise(() => page.locator(chip).count()), 0, 'no chip while nothing remote is connected')
+
+            const watcher = yield* watchServer({ home: cliHome, url: remoteUrl, env: remoteEnv })
+            yield* Effect.addFinalizer(() => watcher.kill().pipe(Effect.ignore))
+            yield* seeText(page, chip, '1 remote · 0 running')
+            yield* assertTargets(page)
+
+            // Keyboard only: the chip opens its list of sessions.
+            yield* pressControl(page.locator(`${chip} button`))
+            yield* seeText(page, 'ul[aria-label="Connected clients"]', 'remote-cli')
+            yield* pressControl(page.locator(`${chip} button`))
+
+            yield* openClientsPanel(page, viewport)
+            yield* seeAttached(page, panel)
+            yield* seeText(page, panel, 'remote-cli')
+            yield* seeText(page, panel, 'mao')
+            yield* seeText(page, panel, host)
+            yield* seeText(page, panel, address)
+            yield* seeText(page, panel, 'server.activity')
+            yield* assertTargets(page)
+            yield* shoot(page, `server-clients-${viewport.name}-01-live.png`)
+
+            // Keyboard: History is a real tab, selected with Enter.
+            yield* pressControl(page.getByRole('tab', { name: 'History', exact: true }))
+            yield* Effect.promise(() => page.locator(`${panel}[data-server-clients-panel="history"]`).waitFor({ timeout: 0 }))
+
+            // The watcher stops: its session closes, the chip hides, and Refresh reads the closed row once it is recorded.
+            yield* watcher.kill()
+            yield* watcher.exitCode
+            // A phone draws one panel at a time: the chip lives in the Threads panel, so look at it before History.
+            if (viewport.width < 768) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
+            yield* seeAttached(page, hiddenChip)
+            if (viewport.width < 768) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Clients$/u }).click())
+            yield* Effect.promise(async () => {
+              for (let attempt = 0; attempt < 10; attempt++) {
+                await page.getByRole('button', { name: 'Refresh', exact: true }).focus()
+                await page.keyboard.press('Enter')
+                if ((await page.locator(panel, { hasText: 'closed' }).count()) > 0) return
+                await page.waitForTimeout(500)
+              }
+              throw new Error('the closed session never reached the history tab')
+            })
+            yield* seeText(page, panel, 'closed')
+            yield* seeText(page, panel, 'remote-cli')
+            yield* assertTargets(page)
+            yield* shoot(page, `server-clients-${viewport.name}-02-history.png`)
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      // Boots Vite and its runtime, a real `mao serve`, Chromium and, per viewport, a remote CLI watcher that must start,
+      // connect, show up, stop and close; the work is cross-process by design and the machine may be loaded.
+      240_000,
+    )
+  })
+})

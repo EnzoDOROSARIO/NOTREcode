@@ -11,6 +11,7 @@ Who is connected to this installation's `mao serve` right now, what each client 
 2. **Check from a script or a reviewer agent**: `mao server clients` prints the same list and `server.activity` streams the answer on each open, close, or call boundary (at most four per second); `self` marks the caller's own session.
 3. **Audit after the fact**: `mao server history` lists one row per session, never per call, with when it opened and closed and how many calls it made, from any process on the installation's home. Rows past `historyDays` are pruned.
 4. **Notice a leaked token**: the first remote session of a never-seen `(participant, host)` pair puts one item in the owner's inbox; `notifyNewRemoteClient: false` turns it off.
+5. **Watch it in the web UI**: a status-bar chip counts the remote sessions and the turns running and opens the list of sessions, and a Clients panel shows who, what client, where, since when and the calls in flight with a History tab; both hide themselves when the token lacks `@admin` and work at 390 px.
 
 ## Key settings
 

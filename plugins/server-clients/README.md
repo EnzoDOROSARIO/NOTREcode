@@ -65,7 +65,33 @@ The notification names the participant id only. A token or `secret:` value never
 | `notifyNewRemoteClient`  | `true`  | Inbox item for the first remote session of a `(participant, host)` pair.                                                                                       |
 | `activityThrottleMillis` | `250`   | Shortest interval between `server.activity` answers (four per second at the default).                                                                          |
 | `httpIdleMillis`         | `60000` | How long an HTTP client's record survives without a call before `server.clients` drops it; the registry is built at boot, so a change applies after a restart. |
-| `panel`                  | `true`  | Contribute the status-bar chip and the Clients panel (the panel half lands with the web UI chunk).                                                             |
+| `panel`                  | `true`  | Contribute the status-bar chip and the Clients panel to the web UI.                                                                                            |
+
+## Web UI: the status-bar chip and the Clients panel
+
+Both are Foldkit modules on the plugin UI API v1 (the API presence's watching chip uses), served from this plugin's
+`ui/` folder through `ui.module`:
+
+1. `ui/clients-chip.js` (`statusbar.items`): `<remote> remote · <activeTurns> running` while a remote session is
+   connected or an agent turn runs; a click lists every session (who, what client, where, since, the calls in flight).
+   It renders nothing for a process that serves no server or a token without `@admin` — a denial is not an error in the
+   status bar — and stops asking in those cases. Otherwise it asks `server.clients` on a timer (`pollMillis`, default 3 s;
+   v1 module bodies have no stream invoke, so the `server.activity` subscription serves CLI and agent followers).
+2. `ui/clients-panel.js` (`PanelKind` `server-clients.clients`, "Clients"): one row per session with who, the client's
+   name and host plus the address it comes from, since when, and the in-flight operations with the thread each touches;
+   a History tab reads `server.history`, and two instances keep their own tab. A denied token gets the recovery line
+   `Add "@admin" to server.expose for this token, or run mao server clients on the server.` instead of an empty list.
+3. Phone: rows stack, every control is a 44 px target, nothing scrolls sideways at 390 px; the tabs, Refresh and the
+   chip are keyboard-operable. On a phone the panel opens from the layout's panel action (`page.layout.open`), because
+   the phone layout has no panel chooser in v1: the status-bar chip's list is the phone's touch path.
+
+Every image below was captured by the system test against a real `mao serve` and a real remote `mao` call:
+`MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/web/test/server-clients.system.test.ts`.
+
+![The Clients panel listing the page's own session and the remote mao call, with the chip in the status bar](artifacts/server-clients-desktop-01-live.png)
+![The History tab listing the closed remote session](artifacts/server-clients-desktop-02-history.png)
+![The Clients panel at 390 px](artifacts/server-clients-phone-01-live.png)
+![The History tab at 390 px](artifacts/server-clients-phone-02-history.png)
 
 ## Tests
 
@@ -76,3 +102,10 @@ row and `server.activity` answers after open and after close; the never-seen not
 `notifyNewRemoteClient: false`, never for loopback; a row past `historyDays` pruned on the next open; and the
 `@default`/`@ui` denial with the `@admin` answer. The notification test loads the real inbox, threads and runs plugins,
 with a `runtime.info` fixture standing in for the runtime's owner participant.
+
+`plugins/server-clients/test/ui.test.ts` loads both web bodies through the layout registry against the real plugin and a
+real `ConnectionRegistry`: the chip hidden with nothing remote, then `2 remote · 1 running` and its list, hidden and
+silent when a denial comes back; the panel's rows, its own History tab per instance, and the recovery line when the
+token lacks `@admin`. `apps/web/test/server-clients.system.test.ts` is the cross-process proof: a real `mao serve` on a
+scratch home, a real `mao ops watch server.activity --remote-url http://<lan-ip>:<port>` from another home, the page
+pointed at that server, and the chip, the live row and the closed history row asserted at 1280 and 390 px.

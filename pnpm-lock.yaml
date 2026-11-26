@@ -3505,6 +3505,9 @@ importers:
 
   plugins/server-clients:
     dependencies:
+      '@maocode/docklayout':
+        specifier: workspace:*
+        version: link:../../packages/docklayout
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -3526,6 +3529,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/docklayout':
+        specifier: workspace:*
+        version: link:../../../packages/docklayout
       '@maocode/inbox':
         specifier: workspace:*
         version: link:../../inbox

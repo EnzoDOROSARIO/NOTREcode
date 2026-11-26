@@ -1,0 +1,102 @@
+{
+  "plugin": "server-clients",
+  "features": [
+    {
+      "id": "live",
+      "title": "See who is connected right now",
+      "summary": "A serving installation lists every session it tracks: the participant, the transport, how it proved who it is, the client it says it is, its address and host, when it opened, the calls it runs in flight with the thread each touches, and which session is the caller's own.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": ["server.clients"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/server-clients/test/server-clients.test.ts",
+          "test": "lists every tracked session, counts remote ones and running turns, and marks the caller"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/server-clients/test/server-clients.test.ts",
+          "test": "a process that runs no server answers serving: false with the command that reaches one, and creates no table"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/server-clients/test/server-clients.test.ts",
+          "test": "serveSocket refuses the server-clients family for a @default token and serves it to @admin"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/server-clients/artifacts/server-clients-session.txt"
+        }
+      ]
+    },
+    {
+      "id": "history",
+      "title": "Read the sessions of past clients",
+      "summary": "One row per session (never per call): who connected, how, from which address and host, when it opened and closed, and how many calls it made. Rows outlive the process that recorded them, and old closed rows are pruned.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": ["server.history"],
+      "settings": ["plugins.builtin.server-clients.config.historyDays"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/server-clients/test/server-clients.test.ts",
+          "test": "server.activity answers a snapshot, then one per change, and server.history records the closed session with its calls"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/server-clients/artifacts/server-clients-session.txt"
+        }
+      ]
+    },
+    {
+      "id": "notify",
+      "title": "Tell the owner when a new machine connects",
+      "summary": "The owner's inbox gets one item the first time a remote client connects from a (participant, host) pair never seen before; the owner's own machine reconnecting sends nothing.",
+      "surfaces": ["server"],
+      "operations": ["server.clients"],
+      "settings": ["plugins.builtin.server-clients.config.notifyNewRemoteClient"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/server-clients/test/server-clients.test.ts",
+          "test": "notifies the owner once for a never-seen (participant, host) remote pair"
+        }
+      ]
+    },
+    {
+      "id": "panel",
+      "title": "Watch it from the status bar and the Clients panel",
+      "summary": "A status-bar chip counts the remote sessions and the turns running, and opens the list of sessions; a Clients panel lists who, what client, where, since when and the calls in flight, with a History tab for past sessions. Both hide themselves when the caller's token lacks @admin or the process serves no server.",
+      "surfaces": ["web"],
+      "operations": ["server.clients", "server.history"],
+      "settings": ["plugins.builtin.server-clients.config.panel"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/server-clients/test/ui.test.ts",
+          "test": "the chip stays hidden with nothing remote connected, shows \"<remote> remote \u00b7 <turns> running\" with two remote sessions and one turn"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/server-clients/test/ui.test.ts",
+          "test": "the panel lists who, what client, where, since when and the in-flight calls, and two instances keep their own tab"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/server-clients.system.test.ts",
+          "test": "a remote mao call shows live in the chip and the Clients panel, and its closed session reads in History, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/server-clients/artifacts/server-clients-desktop-01-live.png",
+          "phone": "plugins/server-clients/artifacts/server-clients-phone-01-live.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/server-clients/artifacts/server-clients-desktop-02-history.png",
+          "phone": "plugins/server-clients/artifacts/server-clients-phone-02-history.png"
+        }
+      ]
+    }
+  ]
+}

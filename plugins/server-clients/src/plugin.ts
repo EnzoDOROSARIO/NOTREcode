@@ -1,7 +1,9 @@
+import { contributeUi } from '@maocode/docklayout/contracts'
+import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { contribute, CurrentInvocation, definePlugin, KernelHandle, type KernelHandleShape, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import type { ConnectionRegistry, SessionRecord } from '@maocode/transport'
-import { Clock, Duration, Effect, Option, Queue, Ref, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type ClientSession, notServingHint, operations, serverActivity, serverClients, serverHistory, turnOperations } from './contracts.ts'
 import { ServerConnections } from './registry-service.ts'
@@ -27,6 +29,12 @@ const pruneEveryMillis = 3_600_000
 const millisPerDay = 86_400_000
 
 const OwnerInfo = Schema.decodeUnknownOption(Schema.Struct({ participant: Schema.Struct({ id: Schema.String }) }))
+
+/** The `ui/` folder next to `src/`, served to the page through `ui.module`. */
+const uiRoot = Effect.gen(function* () {
+  const path = yield* Path.Path
+  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
+})
 
 const sessionOf = (record: SessionRecord, self: boolean): ClientSession => ({
   id: record.id,
@@ -233,6 +241,35 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
     setup: Effect.gen(function* () {
       const settings = settingsOf(yield* Schema.decodeUnknownEffect(ServerClientsOptions)(options))
       const registry = yield* Effect.serviceOption(ServerConnections)
+      // The chip is the phone's read of the same answer (a panel needs the layout); both hide themselves when the
+      // caller lacks @admin or this process serves no server, so the status bar never shows an error.
+      const ui = settings.panel
+        ? [
+            yield* serveUiFolder({ plugin: 'server-clients', root: yield* uiRoot }),
+            contributeUi({
+              plugin: 'server-clients',
+              entries: [
+                {
+                  _tag: 'SlotItem',
+                  plugin: 'server-clients',
+                  slot: 'statusbar.items',
+                  id: 'server-clients.remote',
+                  title: 'Connected clients',
+                  source: { _tag: 'Module', path: 'ui/clients-chip.js' },
+                },
+                {
+                  _tag: 'PanelKind',
+                  plugin: 'server-clients',
+                  id: 'server-clients.clients',
+                  title: 'Clients',
+                  icon: 'users',
+                  multiple: true,
+                  source: { _tag: 'Module', path: 'ui/clients-panel.js' },
+                },
+              ],
+            }),
+          ]
+        : []
       const handle = yield* KernelHandle
       const sql = yield* SqlClient.SqlClient
       const store = yield* makeSessionStore(sql)
@@ -246,6 +283,7 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
           contribute(serverActivity).impl({ name: 'registry', strength: 'default', run: () => Stream.make(notServingView) }),
           contribute(serverHistory).impl({ name: 'registry', strength: 'default', run: history }),
           whenLoaded(exposures),
+          ...ui,
         ]
       }
 
@@ -282,6 +320,7 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
         contribute(serverActivity).impl({ name: 'registry', strength: 'default', run: () => activity }),
         contribute(serverHistory).impl({ name: 'registry', strength: 'default', run: history }),
         whenLoaded(exposures),
+        ...ui,
       ]
     }),
   })
