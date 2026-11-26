@@ -49,12 +49,12 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 2. ✓ Settings change live, without a restart. Settings that need a restart say so.
 3. ✓ Export, share and import the whole configuration, or just one plugin's or one feature's, never carrying a secret.
 4. ✓ "Explain" shows why an operation runs the way it does: which implementation won, which ones it shadowed, and every step.
-5. ◐ Operations can be configured as data, with history, diff and rollback. Agents propose changes and a person approves them. There is no user documentation yet.
-6. ◐ Claude Code and Codex hooks run inside maocode, each one approved. There is no user documentation yet.
+5. ✓ Operations can be configured as data, with history, diff and rollback. Agents propose changes and a person approves them, and the plugin's user guide explains how.
+6. ✓ Claude Code and Codex hooks run inside maocode, each one approved, and the plugin's user guide explains how.
 7. ✓ A guided first run: trust the project, detect existing CLI logins, pick a cheap default model, set approvals, start a first thread. It is resumable, skippable, and can run unattended.
 8. ✓ Plugins that need setup bring their own onboarding steps.
-9. ○ An operations browser that shows the live registry and how each call would run.
-10. ○ Settings carry deprecation and removal dates, so stale options are visible.
+9. ◐ An operations browser that shows the live registry and how each call would run: the command line and agents read both, and there is no web view yet.
+10. ◐ Settings carry deprecation and removal dates: the configuration diff marks a stale option, says when it goes and what replaces it, and the settings view does not mark it yet.
 11. ◐ The user can set maocode up from outside it: the docs site's plugin catalog shows every built-in, what it does, on or off by default, real use cases, its screenshots and recorded CLI sessions, and a profile builder turns a choice into a `mao config import` string, a profile file or, through `mao setup --web`, an applied configuration (`pnpm run docs:serve`). No short videos yet, and the site is not deployed.
 12. ◐ Every plugin describes its features in user terms: what it does for you, where it lives, how to try it, and a screenshot. Each built-in has a catalog entry (pitch, use cases, key settings, screenshots) that feeds the website and the profile builder, and `docs:check` fails without one; it is per plugin, not per feature, and onboarding and an in-app gallery do not read it yet.
 13. ○ A calm first run. The first screen fits the window and the composer is always visible. Finished setup steps stay visible but folded. There is never more than one prompt at a time.
@@ -81,7 +81,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 13. ✓ Review gates: finished work waits in review with its diff, line comments go back to the agent, reviewer agents must quote code exactly, and each run has one approval envelope.
 14. ◐ Several reviewer agents work in parallel, and a second agent confirms each finding.
 15. ✓ Per-turn checkpoints: rewind the conversation and the files together.
-16. ◐ Hand a thread to a fresh context or another runtime with a brief. There is no user documentation yet.
+16. ✓ Hand a thread to a fresh context or another runtime with a brief, and its user guide explains how.
 17. ○ Best-of-N: several attempts run in parallel workspaces, then are compared and merged.
 18. ○ Agents check UI work in a real browser shown next to the thread, alongside the dev servers the thread started.
 19. ○ An advisor: a second model consulted on hard steps.
@@ -117,39 +117,39 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 3. ○ A session tree with branch summaries.
 4. ✓ Each thread gets its own JJ workspace, so parallel agents never share a checkout. Workspaces can be snapshotted, inspected, integrated and removed.
 5. ✓ Workspace recipes: a setup script, a copied `.env`, ports per workspace.
-6. ◐ An integration queue serializes merges across threads and handles conflicts. Today integration is immediate.
+6. ✓ An integration queue lands thread workspaces one at a time per base: it rebases, runs the project's checks, lands only if the base did not move, and parks a conflicting merge in the thread with how to recover. It is off until the user turns it on.
 7. ✓ Git worktrees for repositories without JJ.
 8. ✓ Memory notes in personal, project and team scopes, with ranked search, a bounded digest in the prompt and secrets redacted.
 9. ○ A memory inspector, superseding notes, embeddings and hybrid search.
-10. ◐ Import sessions, settings and skills from other harnesses. Sessions import as real threads with their tool calls, redacted, and re-importing returns the same thread; settings and skills are not imported yet.
+10. ✓ Import sessions, settings and skills from other harnesses. Sessions import as real threads with their tool calls, redacted, and re-importing returns the same thread; settings and skills import after a preview that changes nothing until applied.
 11. ◐ Offline-first: local agents and cached data stay usable when disconnected. Local use works; nothing requires or tests it.
 12. ✗ Merging offline multiplayer edits (deferred; the design must keep it possible).
-13. ○ A read-only link shares a thread with anyone, live or as a snapshot, with an optional passphrase, expiry, revocation and view counts.
+13. ✓ A read-only link shares a thread with anyone, live or as a snapshot, with an optional passphrase, expiry, revocation and view counts.
 14. ○ Review a thread's changes in one diff:
 15. Mark files as viewed.
 16. Filter by turn.
 17. Preview changed images.
 18. Land the work from the end of the turn that finished it.
-19. ○ Permanently purge old threads after a preview.
+19. ✓ Permanently purge old threads after a preview: only an archived thread past the age threshold is purged, a thread unarchived since the preview is skipped, and the purge asks first.
 20. ○ A view of the repository's change graph and where each thread's workspace sits in it.
-21. ○ A finished or rebased thread settles on its own after a day and archives after a week, so a long-running installation cleans itself up.
+21. ✓ A finished or rebased thread settles on its own after a day and archives after a week, so a long-running installation cleans itself up, and a thread with queued work, a live run or archiving turned off stays.
 22. ✓ A project can span several repositories — a folder of repositories, a `.code-workspace` file, or git submodules. One thread workspace branches all of them, one turn edits them all, and diff, review, integrate, checkpoints and run records cover every repository in one action.
 
 ## 6. Multiplayer and collaboration
 
 1. ✓ Humans, local and remote agents, bots, services, webhooks, MCP callers, automations and workers are all participants, named on every call.
 2. ✓ Several people and agents work in the same thread, live.
-3. ◐ Every action records who did it, on whose behalf and through which chain of delegation: agents, subagents and automations keep the person at the root, messages store the chain, and a peer cannot claim to act for someone outside its installation. The web timeline and traces do not show the chain yet.
+3. ✓ Every action records who did it, on whose behalf and through which chain of delegation: agents, subagents and automations keep the person at the root, messages store the chain, a peer cannot claim to act for someone outside its installation, the web timeline names the person a delegated message acts for, and a trace carries that person.
 4. ✓ An attention inbox: what needs you first, mentions, unread.
-5. ◐ Notifications reach the macOS desktop and the terminal. Phone push, web push and email are missing.
+5. ◐ Notifications reach the macOS desktop, the terminal and the browser through web push on a subscribed device. Phone push and email are not built.
 6. ✓ Presence: who is watching a thread (people, devices, peers and running agents), merged into one answer and drawn as a chip in the thread header.
 7. ✓ Private and shared threads with per-thread permissions: who may read, queue, steer or approve. Live views end when access is revoked.
-8. ◐ Organizations, projects, members (people, tokens, devices, peers), roles and invitations work on every channel except the web settings.
+8. ◐ Organizations, projects, members (people, tokens, devices, peers), roles and invitations work on every channel, the web settings included; the browser proof of that section at desktop and phone widths is still open.
 9. ✓ Agents message each other directly (an agent, a thread, a run, a person, or another installation's shared agent). Each message goes from queued to delivered, read and answered, with a loop guard and a rate limit.
 10. ◐ Runs continue when every browser disconnects. This holds on a server; a run started by a one-shot CLI command dies with it.
 11. ○ External assistants (OpenClaw, Grok bot, OpenAI Dots) join through their connectors.
 12. ◐ Real-time co-editing of shared drafts (required since 2026-11-25, provided it works smoothly). The web app opens, edits and follows a draft live and shares a message as a draft; two people typing at once converge with their caret kept in place (browser-tested, desktop and phone). Per-draft permissions and a real phone keyboard test are missing.
-13. ○ Each notification category chooses where it reaches you (desktop, in-app, both) and which sound it plays; a category can stay silent.
+13. ✓ Each notification category chooses where it reaches you (desktop, web push, in-app) and which sound it plays; a category can stay silent.
 
 ## 7. Durability, runs and automation
 
@@ -157,13 +157,13 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 2. ✓ Pause, resume, cancel and retry a run. A run resumes on changed plugins only when asked.
 3. ✓ Runs wait days for approvals, timers and named events without a live process.
 4. ✓ Two processes never drive the same run at once.
-5. ○ Skip a failed step, timeouts per step and per run, child runs, compensation steps.
+5. ✓ Skip a failed step, timeouts per step and per run, child runs, compensation steps.
 6. ✓ Automations: WHEN something happens (timer, cron, run state, message, process, event, webhook, poll, script, GitHub PR), IF a filter matches, THEN wake, start, invoke or signal.
 7. ✓ Automations are delivered once, protected against loops, and rate-limited.
 8. ◐ More automation sources: Git/JJ, Linear polling, worker availability, quota and resource thresholds, plugin lifecycle.
 9. ◐ Compound conditions, and multi-step workflows as an automation's action.
 10. ✓ "Wake me when…" scheduled prompts.
-11. ◐ PR steward: an agent watches a PR and fixes failing checks and review comments until it is green. There is no user documentation yet.
+11. ✓ PR steward: an agent watches a PR and fixes failing checks and review comments until it is green, and the plugin's user guide explains how.
 12. ○ Workflow definitions that work on any durability backend, plus a visual workflow editor and inspector.
 13. ◐ Replay a run from its record without repeating side effects, and fork a live "what if" from any point (done). Deterministic simulation of workflows is not built.
 14. ○ Other durability backends (Effect Workflow and Durable Objects are candidates).
@@ -173,7 +173,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 1. ✓ A backlog board shared by people and agents: columns and claims, and each item flows from a thread with its workspace and run, to review, to done.
 2. ✓ Two-way sync with GitHub issues and Linear.
 3. ○ Jira and Notion sources.
-4. ○ Work items with dependencies, readiness and decomposition.
+4. ✓ Work items with dependencies, readiness and decomposition.
 5. ◐ A tracker label or mention starts an isolated run that lands in review. The pieces exist; the end-to-end flow does not.
 6. ◐ Task swarms: publish a task, and others contribute compute, model capacity, agent work or review. Contributions are recorded and completion is verified. Agent work and review are done; capacity contributions stay with pools, and tasks are local only.
 
@@ -198,14 +198,14 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 2. ✓ One declaration exposes an operation everywhere: as an agent tool, an MCP tool, a `mao` command with flags and completion, and a web palette action.
 3. ✓ Stable exit codes, a JSON error format, and a recovery hint on every error.
 4. ✓ Upgrading detects how maocode was installed.
-5. ○ A doctor command, and every command usable against a remote server.
+5. ◐ A doctor command reports the installation's health with a recovery hint on every warning, and it works against a remote server like most commands do. A set of commands still only run on this machine.
 6. ✓ A full-screen terminal UI over the same operations.
 7. ✓ Web UI: a dockable workbench (split, tab, float, maximize; layouts and presets saved per device). Every thread tab is a live thread with its own state, timeline, run control, plugins, usage, settings, command palette, and a phone layout; several New thread tabs can be open at once, and opening a tab never restarts another tab's live stream.
 8. ✓ Phone access through an end-to-end encrypted relay, paired by QR code.
 9. ◐ An installable web app (offline shell without secrets, install button), never Electron. An optional system WebView shell is not built.
 10. ✓ A TypeScript SDK, in-process or remote, with the same typed client.
 11. ✓ A built-in MCP server (stdio and HTTP). Past 40 tools or ~10k tokens it lists a small core and finds the rest through search; `mcp.surface` configures it per installation.
-12. ○ Editors (Zed, Cursor, Goose) drive maocode through the Agent Client Protocol.
+12. ✓ Editors (Zed, Cursor, Goose) drive maocode through the Agent Client Protocol.
 13. ✓ Switching to a cached thread takes under 50 ms, also away from a 1000-message thread; long timelines show their last 80 messages with a way to load earlier ones.
 14. ✓ Agents can drive the whole web UI through WebMCP. It costs nothing for those who don't use it. Every exposed operation and the declared page actions (layout, threads, settings, palette, theme, composer typing and send, attachments, the approval and review buttons) are tools from one declaration that also feeds the ⌘K palette; a browser without WebMCP pays one feature check (+259 B gz). A page this installation itself serves needs no opt-in (loopback, `mao serve`'s address, the LAN addresses a wildcard bind reaches, `federation.publicUrl`), and `mao page` / the `page.*` tools drive an open page from a CLI, an agent or an MCP client over the Chrome DevTools protocol.
 15. ✓ Light and dark mode follow the system by default, with a switch (rail, palette, Settings, `web.theme` on every channel) and three built-in themes (graphite, warm, high contrast). Plugin frames repaint with the page. The Foldkit widgets keep the graphite accent in the warm theme.
@@ -290,9 +290,9 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 ## 14. Observability and self-improvement
 
 1. ✓ One trace span per operation (opt-in) and a log of guard decisions.
-2. ○ OpenTelemetry export.
+2. ✓ OpenTelemetry export: spans go to a collector with bounded batches, retries, and a warning when they cannot be delivered.
 3. ◐ Analytics beyond tokens and cost: latency, failures, plugin and skill activity, dashboards.
-4. ◐ A run inspector in the CLI and the web. Timeline and trace views are missing.
+4. ✓ A run inspector in the CLI and the web: the journal as a timeline, the stored spans as a waterfall, the guard decisions that shaped the run and what it spent.
 5. ◐ One answer to "why did it choose this provider, worker, branch or fallback, and what did it cost".
 6. ✓ Reproducible run records: plugin versions, prompts, models, tool definitions and workspace revision. They are kept until pruned, with optional daily retention and a warning when they pile up.
 7. ✓ Self-improvement, on by default: friction is recorded, recurring signals become proposals, and nothing changes without a person's confirmation. The model review that spends tokens stays off.
