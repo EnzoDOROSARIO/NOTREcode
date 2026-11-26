@@ -74,6 +74,8 @@ export const commandGroups: Readonly<Record<string, string>> = {
   budgets:
     'Budgets: limits on cost, tokens, calls, wall time or subscription quota per installation, project, thread, agent, participant, trigger or run tree.',
   config: 'Settings: what differs from the defaults and where each value comes from; set, unset, search, export, import, edit.',
+  secrets:
+    'Stored keys: put a pasted credential on this machine behind a backend (OS keyring, plain 0600 file, a vault), delete one, and see every store with the one command that makes it usable.',
   checkpoints: 'Rewind points taken at every agent turn start: list them, see what changed, rewind files and conversation.',
   processes: 'Long-running processes (dev servers, watchers) under a supervisor that survives restarts.',
   code: 'Code intelligence: language-server diagnostics.',
@@ -608,6 +610,27 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Trust this project so its .maocode/ config, plugins and hooks load: shows what would load and asks once (--yes skips).',
     target: ops('trust.status', 'trust.grant'),
     json: 'TrustReport {project, status, source, fingerprint, trustedFingerprint, reaskOnChange, loads, hint}',
+    remote: { via: 'remote' },
+  },
+  {
+    path: 'secrets',
+    summary: 'The secret references this installation has: each alias, whether it is set and where it is used; store or delete one beside it.',
+    target: ops('secrets.list'),
+    json: 'SecretsReport {secrets[] {alias, variable, state, store, uses[]}, problems[]}',
+    remote: { localOnly: "lists this machine's configuration and stores; `mao secrets set --remote` stores a key on a server" },
+  },
+  {
+    path: 'secrets set',
+    summary: 'Store a pasted key on this machine: the value comes from a masked prompt or stdin, never a flag; says which store took it and where.',
+    target: ops('secrets.set'),
+    json: 'SetSecret {alias, reference, store, location}',
+    remote: { via: 'remote' },
+  },
+  {
+    path: 'secrets remove',
+    summary: 'Delete a stored key from the store that holds it; asks unless --yes (a destructive removal fails closed).',
+    target: ops('secrets.remove'),
+    json: 'RemoveSecret {alias, store}',
     remote: { via: 'remote' },
   },
   {

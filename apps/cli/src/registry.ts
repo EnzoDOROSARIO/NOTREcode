@@ -24,6 +24,16 @@ import { processOperations } from '@maocode/processes/contracts'
 import { promptsList, promptsRemove, promptsSave } from '@maocode/prompt-stash/contracts'
 import { operations as pairingOperations } from '@maocode/pairing/contracts'
 import { operations as relayOperations } from '@maocode/relay/contracts'
+import { secretsList } from '@maocode/runtime-contracts/secrets'
+import {
+  secretsBackendGet,
+  secretsBackendNames,
+  secretsBackendRemove,
+  secretsBackendSet,
+  secretBackends,
+  secretsRemove,
+  secretsSet,
+} from '@maocode/runtime-contracts/secret-backends'
 import { operations as skillsOperations } from '@maocode/skills/contracts'
 import { operations as sessionsOperations } from '@maocode/sessions/contracts'
 import { operations as sessionsSettingsOperations } from '@maocode/sessions/settings-contracts'
@@ -133,6 +143,14 @@ const cliContracts = [
   ...reviewOperations,
   ...envelopeOperations,
   ...skillsOperations,
+  secretsList,
+  secretBackends,
+  secretsSet,
+  secretsRemove,
+  secretsBackendGet,
+  secretsBackendNames,
+  secretsBackendSet,
+  secretsBackendRemove,
   promptsList,
   promptsSave,
   promptsRemove,

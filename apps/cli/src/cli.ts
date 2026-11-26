@@ -942,6 +942,63 @@ const trust = (generated: Generated) =>
     ),
   ).pipe(described('trust'), generatedCommands.withGenerated(generated, 'trust', []))
 
+const secretAliasArgument = Argument.optional(Argument.String('alias')).pipe(
+  Argument.withDescription('The alias to store it under (default: derived from --for, `anthropic` becoming ANTHROPIC_API_KEY, with _2 while taken).'),
+)
+
+/** The two hand-written verbs: the key comes from a prompt or stdin, so neither can be generated from its schema. */
+const secretVerbs = [
+  Command.make(
+    'set',
+    {
+      alias: secretAliasArgument,
+      provider: Flag.optional(Flag.String('for')).pipe(
+        Flag.withDescription('The provider the key belongs to: the alias is derived from it (`anthropic` → ANTHROPIC_API_KEY).'),
+      ),
+      replace: Flag.Boolean('replace').pipe(
+        Flag.withDefault(false),
+        Flag.withDescription('Overwrite an alias this installation already stores (default: refuse, and name --replace).'),
+      ),
+      ...remoteFlags,
+    },
+    config =>
+      run(
+        () => import('./commands/secrets.ts'),
+        module =>
+          module.secrets.set(targetOf(config), {
+            alias: Option.getOrUndefined(config.alias),
+            provider: Option.getOrUndefined(config.provider),
+            replace: config.replace,
+          }),
+      ),
+  ).pipe(described('secrets set')),
+  Command.make(
+    'remove',
+    {
+      alias: Argument.String('alias').pipe(Argument.withDescription('The alias to delete (`mao secrets backends` says which store holds it).')),
+      yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Delete without asking; required without a terminal.')),
+      ...remoteFlags,
+    },
+    config =>
+      run(
+        () => import('./commands/secrets.ts'),
+        module => module.secrets.remove(targetOf(config), { alias: config.alias, yes: config.yes }),
+      ),
+  ).pipe(described('secrets remove')),
+]
+
+/**
+ * `mao secrets` lists the aliases this installation references, and carries the two hand-written verbs beside it
+ * (`backends` is generated from the @admin exposure).
+ */
+const secrets = (generated: Generated) =>
+  Command.make('secrets', {}, () =>
+    run(
+      () => import('./commands/secrets.ts'),
+      module => module.secrets.list(),
+    ),
+  ).pipe(described('secrets'), generatedCommands.withGenerated(generated, 'secrets', secretVerbs))
+
 const checkpointArgument = Argument.String('checkpoint').pipe(Argument.withDescription('Checkpoint id from `mao checkpoints list`.'))
 
 const checkpoints = (generated: Generated) =>
@@ -2284,6 +2341,7 @@ const builders = [
   ['setup', (generated: Generated) => generatedCommands.attach(generated, setup)],
   ['workspaces', (generated: Generated) => workspaces(generated)],
   ['trust', (generated: Generated) => trust(generated)],
+  ['secrets', (generated: Generated) => secrets(generated)],
   ['checkpoints', (generated: Generated) => checkpoints(generated)],
   ['processes', (generated: Generated) => processes(generated)],
   ['inbox', (generated: Generated) => inbox(generated)],
