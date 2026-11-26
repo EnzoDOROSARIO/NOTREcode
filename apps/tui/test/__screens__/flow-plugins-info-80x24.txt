@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ plugins.info ───────────────────────────────────────────────────────────┐ │
+│ │ health.list: background failures that would otherwise only be logged,    │ │
+│ │ each with a recovery hint; repeated ones notify the inbox.               │ │
+│ │                                                                          │ │
+│ │ enabled · builtin · 1.0.0                                                │ │
+│ │ source: builtin                                                          │ │
+│ │ serves: 3 operations (health.report, health.list, health.dismiss)        │ │
+│ │ config: the defaults                                                     │ │
+│ │ settings: installation inherits                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  ctrl+k palette · ctrl+o model · ctrl+n new · tab focus
