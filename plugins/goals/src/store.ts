@@ -137,6 +137,15 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
 
   const byId = (id: string) => Effect.map(read(sql`SELECT * FROM goals WHERE id = ${id}`), rows => Option.fromUndefinedOr(rows[0]))
 
+  /**
+   * The goals whose id starts with `prefix`, newest first: what a command resolves a copied prefix against. The range
+   * holds even for a prefix carrying `%` or `_`, which `LIKE` would widen.
+   */
+  const matching = (prefix: string) =>
+    Effect.map(read(sql`SELECT * FROM goals WHERE id >= ${prefix} AND id < ${`${prefix}\uffff`} ORDER BY created_at DESC, rowid DESC LIMIT 10`), rows =>
+      rows.map(row => row.goal.id),
+    )
+
   /** The newest goal of a thread, open or not: what the thread header shows. */
   const latest = (threadId: string) =>
     Effect.map(read(sql`SELECT * FROM goals WHERE thread_id = ${threadId} ORDER BY created_at DESC, rowid DESC LIMIT 1`), rows =>
@@ -188,7 +197,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(storageFailure),
     )
 
-  return { byId, latest, list, save, events }
+  return { byId, latest, list, matching, save, events }
 }
 
 export type Store = ReturnType<typeof makeStore>

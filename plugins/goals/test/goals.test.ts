@@ -9,6 +9,7 @@ import type { ModelRequest } from '@maocode/models/contracts'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { triggersGet, triggersHistory } from '@maocode/triggers'
 import { Effect, FileSystem, Queue, type Scope } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { GoalRules, goalsBlock, goalsComplete, goalsCreate, goalsExtend, goalsGet, goalsPause, goalsResume } from '../src/index.ts'
 import { afterTool, agentIn, goalWhere, roundOf, runEnded, session, supervise } from './harness.ts'
 
@@ -427,6 +428,62 @@ describe('goals', () => {
   )
 
   it.live(
+    'a goal id works by any unique prefix of at least 8 characters, and a short or shared one is refused with its candidates',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          yield* session({
+            home,
+            script: (): ScriptedTurn => ({ text: ['idle'] }),
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const first = yield* kernel.invoke(threadsCreate, { title: 'prefix one' })
+              const second = yield* kernel.invoke(threadsCreate, { title: 'prefix two' })
+              const one = yield* kernel.invoke(goalsCreate, { threadId: first.id, objective: 'First goal.', start: false })
+              const two = yield* kernel.invoke(goalsCreate, { threadId: second.id, objective: 'Second goal.', start: false })
+              // Two random uuids practically never share eight characters, so the shared prefix is seeded.
+              const sql = yield* SqlClient.SqlClient
+              const firstId = 'aaaaaaaa-1111-4111-8111-111111111111'
+              const secondId = 'aaaaaaaa-2222-4222-8222-222222222222'
+              yield* sql`UPDATE goals SET id = ${firstId} WHERE id = ${one.id}`
+              yield* sql`UPDATE goals SET id = ${secondId} WHERE id = ${two.id}`
+              yield* sql`UPDATE goal_events SET goal_id = ${firstId} WHERE goal_id = ${one.id}`
+              yield* sql`UPDATE goal_events SET goal_id = ${secondId} WHERE goal_id = ${two.id}`
+
+              const short = yield* Effect.flip(kernel.invoke(goalsPause, { id: 'aaaa' }))
+              assert.strictEqual(short._tag, 'GoalIdInvalid')
+              if (short._tag === 'GoalIdInvalid') {
+                assert.strictEqual(short.reason, 'too-short')
+                assert.deepStrictEqual([...short.matches], [])
+                assert.include(short.hint, 'at least the first 8 characters')
+              }
+
+              const ambiguous = yield* Effect.flip(kernel.invoke(goalsPause, { id: 'aaaaaaaa' }))
+              assert.strictEqual(ambiguous._tag, 'GoalIdInvalid')
+              if (ambiguous._tag === 'GoalIdInvalid') {
+                assert.strictEqual(ambiguous.reason, 'ambiguous')
+                assert.deepStrictEqual([...ambiguous.matches].sort(), [firstId, secondId].sort(), 'the refusal names every candidate')
+                assert.include(ambiguous.hint, firstId)
+                assert.include(ambiguous.hint, secondId)
+              }
+
+              const paused = yield* kernel.invoke(goalsPause, { id: 'aaaaaaaa-2' })
+              assert.strictEqual(paused.id, secondId)
+              assert.strictEqual(paused.phase, 'paused')
+              const byFullId = yield* kernel.invoke(goalsGet, { id: firstId })
+              assert.strictEqual(byFullId.goal?.phase, 'active', 'the full id still works')
+
+              const missing = yield* Effect.flip(kernel.invoke(goalsPause, { id: 'bbbbbbbb' }))
+              assert.strictEqual(missing._tag, 'GoalNotFound')
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
     'an agent may extend only on its last round; nobody passes the 256-round ceiling',
     () =>
       live(
@@ -451,7 +508,7 @@ describe('goals', () => {
               assert.strictEqual(over._tag, 'GoalsRefused')
               const ok = yield* kernel.invoke(goalsExtend, { threadId: thread.id, rounds: 6, justification: 'a person asks for six more rounds' })
               assert.strictEqual(ok.maxRounds, 256)
-              const missing = yield* Effect.flip(kernel.invoke(goalsGet, { id: 'nope' }))
+              const missing = yield* Effect.flip(kernel.invoke(goalsGet, { id: 'nopenope' }))
               assert.strictEqual(missing._tag, 'GoalNotFound')
               assert.deepStrictEqual(yield* kernel.invoke(goalsGet, { threadId: 'no-such-thread' }), { goal: null, events: [] })
             }),

@@ -2,7 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { minIdPrefix, resolveIdPrefix } from '../src/id-prefix.ts'
 
-const ids = ['aaaaaaaa-1111-4111-8111-111111111111', 'aaaaaaaa-2222-4222-8222-222222222222', 'bbbbbbbb-3333-4333-8333-333333333333']
+const [first, second, third] = ['aaaaaaaa-1111-4111-8111-111111111111', 'aaaaaaaa-2222-4222-8222-222222222222', 'bbbbbbbb-3333-4333-8333-333333333333'] as const
+const ids = [first, second, third] as const
 
 /** A store stand-in: the real queries slice by the same range the plugins use. */
 const candidates =
@@ -14,14 +15,14 @@ describe('resolveIdPrefix', () => {
   it.effect('takes any unique prefix of at least the printed length', () =>
     Effect.gen(function* () {
       const resolution = yield* resolveIdPrefix({ raw: ' bbbbbbbb ', candidates: candidates(ids) })
-      assert.deepStrictEqual(resolution, { _tag: 'Found', id: ids[2] })
+      assert.deepStrictEqual(resolution, { _tag: 'Found', id: third })
     }),
   )
 
   it.effect('takes the full id', () =>
     Effect.gen(function* () {
-      const resolution = yield* resolveIdPrefix({ raw: ids[0], candidates: candidates(ids) })
-      assert.deepStrictEqual(resolution, { _tag: 'Found', id: ids[0] })
+      const resolution = yield* resolveIdPrefix({ raw: first, candidates: candidates(ids) })
+      assert.deepStrictEqual(resolution, { _tag: 'Found', id: first })
     }),
   )
 
@@ -34,8 +35,8 @@ describe('resolveIdPrefix', () => {
 
   it.effect('refuses a shared prefix and lists every candidate in store order', () =>
     Effect.gen(function* () {
-      const resolution = yield* resolveIdPrefix({ raw: ids[0]?.slice(0, minIdPrefix) ?? '', candidates: candidates(ids) })
-      assert.deepStrictEqual(resolution, { _tag: 'Ambiguous', prefix: 'aaaaaaaa', candidates: [ids[0], ids[1]] })
+      const resolution = yield* resolveIdPrefix({ raw: first.slice(0, minIdPrefix), candidates: candidates(ids) })
+      assert.deepStrictEqual(resolution, { _tag: 'Ambiguous', prefix: 'aaaaaaaa', candidates: [first, second] })
     }),
   )
 

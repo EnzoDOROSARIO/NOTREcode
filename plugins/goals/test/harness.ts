@@ -8,6 +8,7 @@ import { runsWatch } from '@maocode/runs'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
 import { type Fire, triggersPlugin, triggersRun } from '@maocode/triggers'
 import { ConfigProvider, Effect, Layer, Option, Queue, Schema, type Scope, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { type Goal, goalsPlugin, type GoalsOptions, goalsWatch } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
@@ -43,7 +44,7 @@ export const session = <A, E>(input: {
   readonly budgets?: boolean
   /** The default agent's definition; by default it has the goal tools always loaded. */
   readonly agent?: { readonly tools: ReadonlyArray<string>; readonly deferredTools?: ReadonlyArray<string>; readonly deferred?: 'always' }
-  readonly use: Effect.Effect<A, E, Kernel | Scope.Scope>
+  readonly use: Effect.Effect<A, E, Kernel | Scope.Scope | SqlClient.SqlClient>
 }) => {
   const extra = [
     builtin({

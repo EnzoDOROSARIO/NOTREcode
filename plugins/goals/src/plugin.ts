@@ -1,4 +1,4 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, minIdPrefix, type Participant, resolveIdPrefix, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type RunState, runsGet, runsList } from '@maocode/runs'
 import { migrate } from '@maocode/storage-sqlite'
@@ -12,6 +12,7 @@ import {
   defaultMaxRounds,
   type Goal,
   type GoalEvent,
+  GoalIdInvalid,
   GoalNotFound,
   type GoalReason,
   goalsBlock,
@@ -117,8 +118,28 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
       const resolve = (target: { readonly id?: string | undefined; readonly threadId?: string | undefined }) =>
         Effect.gen(function* () {
           if (target.id !== undefined) {
-            const found = yield* store.byId(target.id)
-            if (Option.isNone(found)) return yield* new GoalNotFound({ message: `no goal ${target.id}`, hint: 'List goals with goals.list (mao goals list).' })
+            const resolution = yield* resolveIdPrefix({ raw: target.id, candidates: store.matching })
+            if (resolution._tag === 'TooShort')
+              return yield* new GoalIdInvalid({
+                id: resolution.prefix,
+                reason: 'too-short',
+                matches: [],
+                message: `goal id ${resolution.prefix} is too short to name one goal`,
+                hint: `Pass at least the first ${minIdPrefix} characters \`mao goals list\` prints, or the full id.`,
+              })
+            if (resolution._tag === 'Ambiguous')
+              return yield* new GoalIdInvalid({
+                id: resolution.prefix,
+                reason: 'ambiguous',
+                matches: resolution.candidates,
+                message: `goal id ${resolution.prefix} matches ${resolution.candidates.length} goals`,
+                hint: `Pass a longer prefix or the full id: ${resolution.candidates.join(', ')}.`,
+              })
+            if (resolution._tag === 'None')
+              return yield* new GoalNotFound({ message: `no goal ${resolution.prefix}`, hint: 'List goals with goals.list (mao goals list).' })
+            const found = yield* store.byId(resolution.id)
+            if (Option.isNone(found))
+              return yield* new GoalNotFound({ message: `no goal ${resolution.id}`, hint: 'List goals with goals.list (mao goals list).' })
             return found.value
           }
           const threadId = target.threadId ?? (yield* CurrentInvocation).scope.thread

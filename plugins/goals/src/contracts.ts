@@ -108,11 +108,27 @@ export class GoalsStorageFailure extends Schema.TaggedError<GoalsStorageFailure>
   hint: Schema.String,
 }) {}
 
-const GoalsError = Schema.Union([GoalNotFound, GoalsRefused, GoalsStorageFailure])
+/**
+ * The id cannot name one goal: shorter than the prefix `goals.list` prints, or a prefix several goals share. Every
+ * command that takes a goal id accepts the first 8+ characters `mao goals list` prints.
+ */
+export class GoalIdInvalid extends Schema.TaggedError<GoalIdInvalid>()('GoalIdInvalid', {
+  /** What the caller passed, trimmed. */
+  id: Schema.String,
+  reason: Schema.Literals(['too-short', 'ambiguous']),
+  /** The goals the prefix matches, in list order; empty when the prefix is too short to look one up. */
+  matches: Schema.Array(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const GoalsError = Schema.Union([GoalNotFound, GoalsRefused, GoalIdInvalid, GoalsStorageFailure])
 
 /** Which goal: `id`, else the newest goal of `threadId`, else of the calling thread (an agent's turn). */
 const Target = {
-  id: Schema.optionalKey(Schema.NonEmptyString),
+  id: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description: 'The full id, or any unique prefix of at least 8 characters that `mao goals list` prints.',
+  }),
   threadId: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'Defaults to the calling thread.' }),
 }
 
