@@ -9,7 +9,8 @@
     "./contracts": "./src/contracts.ts",
     "./settings": "./src/settings.ts",
     "./store": "./src/store.ts",
-    "./wire": "./src/wire.ts"
+    "./wire": "./src/wire.ts",
+    "./mux": "./src/mux.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
