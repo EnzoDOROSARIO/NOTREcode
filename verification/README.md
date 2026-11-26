@@ -112,7 +112,7 @@ plans/23 §3). The agent-facing instructions are [.agents/skills/verify-maocode/
 | `doctor`                                                                        | read-only: process group alive, page served with its transport meta, home written, kernel on the scripted model                                                                                                                                                                                                          |
 | `mao -- <args>`                                                                 | the real CLI on the scratch home, from an empty project dir; appended to `<evidence>/cli.txt`                                                                                                                                                                                                                            |
 | `shot --name <n> [--at] [--expect] [--click] [--select] [--role] [--phone-tap]` | Playwright Chromium, 1280×800 and 390×844 (touch); waits for the connection and visible `--expect` text; runs the ordered `--click`/`--select <css>`/`--role <role>:<name>` steps on each viewport, the selector and role ones scoped to the topmost open dialog and refusing unless exactly one visible element matches |
-| `shot --url <url> --token secret:ALIAS`                                         | the same captures against an already-running `mao serve` elsewhere: the repo's web app is served locally against that transport, or the URL's own page is opened; nothing is started or torn down there                                                                                                                  |
+| `shot --url <url> --token secret:ALIAS`                                         | the same captures against an already-running `mao serve` elsewhere: the URL's own page is opened (the web app is embedded), or, for a transport-only URL, the repo's web app is served locally against that transport; nothing is started or torn down there                                                             |
 | `smoke --url <url> --token secret:ALIAS`                                        | remote: `runtime.info`, `threads.create`, both viewports, `threads.get`, `threads.archive`; no local instance                                                                                                                                                                                                            |
 | `down [--dry-run]`                                                              | SIGTERM to the process group (SIGKILL after 15 s), removes the scratch dir, fails if any process still names it                                                                                                                                                                                                          |
 | `map --check [--registry <ops.json>]`                                           | the skill's feature map against every operation (all built-ins on, see 4.): unmapped, stale, duplicate, unresolved paths                                                                                                                                                                                                 |
@@ -133,10 +133,10 @@ Decisions:
    contracts a default boot loads (256 of 476 on 2026-11-25) and missed off-by-default plugins such as presence.
 
 5. **Remote mode is a capture, not a server.** `shot`/`smoke` take `--url` (what `mao serve` printed) and `--token
-   secret:ALIAS` (read from `$MAOCODE_SECRET_<ALIAS>`, never printed). A `mao serve` serves no page, so the repo's web
-   app is served on a loopback port and wired to that transport by its meta tags; a URL that already serves the app is
-   opened as is (tags injected only when missing). `up`, `down`, `doctor`, `mao`, `map` and `processes` refuse `--url`:
-   `up --remote` does not exist.
+   secret:ALIAS` (read from `$MAOCODE_SECRET_<ALIAS>`, never printed). A `mao serve` serves its own page (the web app is
+   embedded), so a URL that serves the app is opened as is; a transport-only URL (an older build, or the web app
+   switched off) gets the repo's dev web app on a loopback port, wired to that transport by its meta tags. `up`, `down`,
+   `doctor`, `mao`, `map` and `processes` refuse `--url`: `up --remote` does not exist.
 
 **Skill or check?** Use the skill (`up` … `down`) while working on a change: you drive the feature you touched and keep
 its screenshots and CLI output as the feature's evidence. The `scratch/map` and `scratch/smoke` periodic checks only
