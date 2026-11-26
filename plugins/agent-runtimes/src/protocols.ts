@@ -4,6 +4,7 @@ import {
   codexProtocolId,
   copilotProtocolId,
   opencodeProtocolId,
+  vibeProtocolId,
   type ExternalProtocolId,
   type ExternalEvent,
   type ExternalProtocol,
@@ -11,9 +12,10 @@ import {
 } from './contracts.ts'
 import { copilotProtocol } from './protocol-copilot.ts'
 import { opencodeProtocol } from './protocol-opencode.ts'
+import { vibeProtocol } from './protocol-vibe.ts'
 import { jsonOf, short } from './protocol-lines.ts'
 
-export { copilotProtocol, opencodeProtocol }
+export { copilotProtocol, opencodeProtocol, vibeProtocol }
 
 const claudeTextBlock = Schema.Struct({ type: Schema.Literal('text'), text: Schema.String })
 const claudeThinkingBlock = Schema.Struct({ type: Schema.Literal('thinking'), thinking: Schema.String })
@@ -319,6 +321,7 @@ const protocols = {
   [codexProtocolId]: codexProtocol,
   [opencodeProtocolId]: opencodeProtocol,
   [copilotProtocolId]: copilotProtocol,
+  [vibeProtocolId]: vibeProtocol,
 } satisfies Record<ExternalProtocolId, ExternalProtocol>
 
 export const protocolOf = (id: ExternalProtocolId): ExternalProtocol => protocols[id]

@@ -20,6 +20,10 @@ export interface ProcessRequest<E> {
   readonly protocol: ExternalProtocol
   readonly prompt: string
   readonly sessionId: string | null
+  /** The model the runtime asks for; the CLI's own default when null. */
+  readonly model: string | null
+  /** The directory the CLI writes its report to (`protocol.report.flag`), or null when it reports nothing. */
+  readonly exportDir: string | null
   /** The thread's approval mode lets tools run unasked; see `ExternalProtocolArgs.fullAccess`. */
   readonly fullAccess: boolean
   /** Registers the way to stop the CLI, before it can produce output. */
@@ -55,7 +59,13 @@ export const runExternalProcess = <E>(
   Effect.scoped(
     Effect.gen(function* () {
       const stdin = request.protocol.stdin(request.prompt)
-      const args = request.protocol.args({ prompt: request.prompt, sessionId: request.sessionId, fullAccess: request.fullAccess })
+      const args = request.protocol.args({
+        prompt: request.prompt,
+        sessionId: request.sessionId,
+        fullAccess: request.fullAccess,
+        model: request.model,
+        exportDir: request.exportDir,
+      })
       // The account's profile variables select its CLI session; the base is the calling thread's terminal environment, so
       // a shared server runs this CLI with the terminal that started the turn, not with its own allowlist alone.
       const terminal = yield* Effect.gen(function* () {

@@ -7,7 +7,7 @@ import { activity, RunScope } from '@maocode/runs'
 import { type MessagePart, messagesSend } from '@maocode/threads/contracts'
 import { approvalsGetMode, isFullAccess, workspaceRoot } from '@maocode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
-import { Effect, Option, Ref, Schema } from 'effect'
+import { Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
@@ -15,8 +15,9 @@ import {
   type ExternalAccountLease,
   ExternalAgentFailure,
   type ExternalEvent,
-  ExternalProcessResult,
   type ExternalProtocol,
+  type ExternalProtocolReport,
+  ExternalProcessResult,
   type ExternalTurnInput,
   sessionMarkerKind,
 } from './contracts.ts'
@@ -25,6 +26,9 @@ import { runExternalProcess } from './process.ts'
 import { runRemoteExternalProcess } from './remote-process.ts'
 
 const participantIdOf = (agent: string) => `agent:${agent}`
+
+/** A CLI's report file, decoded once at the boundary: JSON first, then the protocol's own shape. */
+const decodeReport = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 
 const partOf = (event: ExternalEvent): MessagePart | undefined => {
   switch (event._tag) {
@@ -41,8 +45,8 @@ const partOf = (event: ExternalEvent): MessagePart | undefined => {
   }
 }
 
-const failureHint = (binary: string, fullAccess: boolean) =>
-  `Check that ${binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. To start a fresh CLI session, load the runtime with { resume: false }.${fullAccess ? '' : ' This thread is not in full-access mode, so the CLI refuses any tool it would have to ask about: switch it with approvals.setMode (or `mao config set approvals.mode full-access --thread <id>`), then retry agent.run.'}`
+const failureHint = (binary: string, fullAccess: boolean, protocolHint: string | undefined) =>
+  `Check that ${binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. To start a fresh CLI session, load the runtime with { resume: false }.${protocolHint === undefined ? '' : ` ${protocolHint}`}${fullAccess ? '' : ' This thread is not in full-access mode, so the CLI refuses any tool it would have to ask about: switch it with approvals.setMode (or `mao config set approvals.mode full-access --thread <id>`), then retry agent.run.'}`
 
 /** Quota first: a provider's rate-limit text often also says "sign in to upgrade". */
 const refusalOf = (text: string): 'quota' | 'auth' | null => {
@@ -55,6 +59,8 @@ const noAccount: ExternalAccountLease = { account: null, environment: {} }
 
 export interface TurnDeps {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
+  readonly fileSystem: FileSystem.FileSystem
+  readonly path: Path.Path
   readonly binary: string
   readonly args: ReadonlyArray<string>
   readonly protocol: ExternalProtocol
@@ -209,6 +215,57 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       )
     }
 
+    /**
+     * What a CLI that reports in a file rather than on its stream said: the session to resume, the tokens it spent and
+     * the failure text of a run that ended before answering. A missing or unreadable report leaves the turn's own outcome
+     * intact (its answer is already posted), but this turn keeps no session and its usage is not counted: say so.
+     */
+    const readReport = (dir: string, report: ExternalProtocolReport, interrupted: boolean) =>
+      Effect.gen(function* () {
+        const file = deps.path.join(dir, report.file)
+        const text = yield* Effect.option(deps.fileSystem.readFileString(file))
+        // A CLI killed before it could write (an interrupt) writes none: that is the cancel, not a broken runtime.
+        if (Option.isNone(text) && interrupted)
+          return yield* Effect.logDebug('the interrupted CLI wrote no report; the cancelled turn keeps no session or usage', { file })
+        if (Option.isNone(text))
+          return yield* reportHealth({
+            source: 'agent.external.report',
+            problem: 'the external agent CLI wrote no report, so this turn kept no session to resume and its usage was not counted',
+            hint: `Check that ${deps.binary} is version 3 or later and that the ${report.flag} directory is writable, then retry the turn.`,
+          })
+        const decoded = decodeReport(text.value)
+        if (Option.isNone(decoded))
+          return yield* reportHealth({
+            source: 'agent.external.report',
+            problem: `the external agent CLI wrote a report this runtime cannot read (${report.file})`,
+            hint: 'Update maocode and the CLI together: the report format is part of the version this runtime was written for.',
+          })
+        yield* onEvents(report.read(decoded.value))
+      })
+
+    const report = deps.protocol.report
+
+    /**
+     * A directory for one attempt's CLI report, removed however that attempt ends. The CLI writes it there itself; none is
+     * asked for when the protocol reports everything on its stream.
+     */
+    const withReportDir = <A, E, R>(use: (dir: string | null) => Effect.Effect<A, E, R>): Effect.Effect<A, E | ExternalAgentFailure, R> =>
+      report === undefined
+        ? use(null)
+        : Effect.acquireUseRelease(
+            deps.fileSystem.makeTempDirectory({ prefix: 'maocode-agent-runtimes-' }).pipe(
+              Effect.mapError(
+                error =>
+                  new ExternalAgentFailure({
+                    message: `could not create a directory for the CLI's report: ${error.message}`,
+                    hint: 'Check that the system temporary directory is writable (TMPDIR), then retry agent.run.',
+                  }),
+              ),
+            ),
+            use,
+            dir => Effect.ignore(deps.fileSystem.remove(dir, { recursive: true })),
+          )
+
     /** One CLI process per account, until one is not refused or the attempts run out. */
     const attempts = Effect.gen(function* () {
       const failed: Array<string> = []
@@ -220,25 +277,35 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         yield* Ref.set(sessionId, resumable)
         yield* Ref.set(failure, null)
         const producedBefore = yield* Ref.get(produced)
-        const request = {
-          binary: deps.binary,
-          extraArgs: deps.args,
-          cwd: root.root,
-          environment: leased.environment,
-          protocol: deps.protocol,
-          prompt,
-          sessionId: resumable,
-          fullAccess,
-          register: (kill: Effect.Effect<void>) => deps.register(runId, kill),
-          unregister: () => deps.unregister(runId),
-          onEvents,
-          onNotifications,
-        }
-        // A lease naming a worker means the profile (and its quota) lives there: the CLI runs in that worker's snapshot.
-        const host = leased.host
-        const result = yield* host === undefined || host === 'local'
-          ? Effect.map(runExternalProcess(deps.spawner, request), outcome => ({ ...outcome, ranOn: 'local' }))
-          : runRemoteExternalProcess({ ...request, workerId: host, workspace: root.root })
+        const attempt = (exportDir: string | null) =>
+          Effect.gen(function* () {
+            const request = {
+              binary: deps.binary,
+              extraArgs: deps.args,
+              cwd: root.root,
+              environment: leased.environment,
+              protocol: deps.protocol,
+              prompt,
+              sessionId: resumable,
+              fullAccess,
+              model: deps.model ?? null,
+              exportDir,
+              register: (kill: Effect.Effect<void>) => deps.register(runId, kill),
+              unregister: () => deps.unregister(runId),
+              onEvents,
+              onNotifications,
+            }
+            // A lease naming a worker means the profile (and its quota) lives there: the CLI runs in that worker's snapshot.
+            const host = leased.host
+            const outcome = yield* host === undefined || host === 'local'
+              ? Effect.map(runExternalProcess(deps.spawner, request), ran => ({ ...ran, ranOn: 'local' }))
+              : runRemoteExternalProcess({ ...request, workerId: host, workspace: root.root })
+            // The report lands after the process exits, and before the outcome is read: its failure text feeds the refusal check.
+            if (report !== undefined && exportDir !== null && (host === undefined || host === 'local'))
+              yield* readReport(exportDir, report, outcome.signal !== null)
+            return outcome
+          })
+        const result = yield* withReportDir(attempt)
         const reported = yield* Ref.get(failure)
         const silent = (yield* Ref.get(produced)) === producedBefore
         const refusal =
@@ -268,12 +335,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     if (reportedFailure !== null)
       return yield* new ExternalAgentFailure({
         message: `the external agent reported a failure: ${reportedFailure}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
-        hint: failureHint(deps.binary, fullAccess),
+        hint: failureHint(deps.binary, fullAccess, deps.protocol.failureHint),
       })
     if (outcome.exitCode !== 0)
       return yield* new ExternalAgentFailure({
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
-        hint: failureHint(deps.binary, fullAccess),
+        hint: failureHint(deps.binary, fullAccess, deps.protocol.failureHint),
       })
     return {
       sessionId: storedSession,

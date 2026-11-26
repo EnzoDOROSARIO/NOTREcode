@@ -15,7 +15,7 @@ import { runKind, runsCancel, runsGet, runsList, runsStart, type RunSummary, run
 import { messagesSend, ThreadArchived, threadsGet } from '@maocode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { Effect, Option, Schema, Semaphore, Stream } from 'effect'
+import { Effect, FileSystem, Option, Path, Schema, Semaphore, Stream } from 'effect'
 import {
   type ExternalAgentDefinition,
   ExternalAgentDefinition as ExternalAgentDefinitionSchema,
@@ -74,6 +74,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
     setup: Effect.gen(function* () {
       const definition = yield* Schema.decodeUnknownEffect(ExternalAgentDefinitionSchema)(options)
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      // A CLI whose stream cannot name its session or its usage writes a report file instead: its directory and its
+      // contents are the caller's filesystem, once per attempt.
+      const fileSystem = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
       const forkScope = yield* Effect.scope
       const protocol = protocolOf(definition.protocol)
       const binary = definition.binary ?? protocol.binary
@@ -95,6 +99,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
         model: definition.model,
         accountAttempts: definition.accountAttempts ?? 3,
         spawner,
+        fileSystem,
+        path,
         register: (runId, kill) => {
           kills.set(runId, kill)
         },

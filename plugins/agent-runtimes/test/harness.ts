@@ -4,7 +4,7 @@ import { contribute, CurrentInvocation, definePlugin, type Kernel, type Plugin }
 import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@maocode/runtime'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { claudeCodeRuntime, codexRuntime, copilotRuntime, opencodeRuntime } from '../src/index.ts'
+import { claudeCodeRuntime, codexRuntime, copilotRuntime, opencodeRuntime, vibeRuntime } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -55,10 +55,23 @@ export const scratch = Effect.gen(function* () {
     fakeCli: yield* path.fromFileUrl(new URL('./fixtures/fake-cli.mjs', import.meta.url)),
     fakeCopilot: yield* path.fromFileUrl(new URL('./fixtures/fake-copilot.mjs', import.meta.url)),
     fakeOpencode: yield* path.fromFileUrl(new URL('./fixtures/fake-opencode.mjs', import.meta.url)),
+    fakeVibe: yield* path.fromFileUrl(new URL('./fixtures/fake-vibe.mjs', import.meta.url)),
   }
 })
 
-export type RuntimeMode = 'claude' | 'claude-fresh' | 'codex' | 'both' | 'hang' | 'hang-with-codex' | 'opencode' | 'opencode-hang' | 'copilot' | 'copilot-hang'
+export type RuntimeMode =
+  | 'claude'
+  | 'claude-fresh'
+  | 'codex'
+  | 'both'
+  | 'hang'
+  | 'hang-with-codex'
+  | 'opencode'
+  | 'opencode-hang'
+  | 'copilot'
+  | 'copilot-hang'
+  | 'vibe'
+  | 'vibe-hang'
 
 export interface SessionOptions {
   readonly home: string
@@ -66,6 +79,7 @@ export interface SessionOptions {
   readonly fakeCli: string
   readonly fakeCopilot: string
   readonly fakeOpencode: string
+  readonly fakeVibe: string
   readonly mode: RuntimeMode
   /** Extra plugins next to the runtimes (an account router, …). */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
@@ -96,6 +110,10 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   if (options.mode === 'copilot' || options.mode === 'copilot-hang') {
     const copilot = { binary: process.execPath, args: [options.fakeCopilot, ...(options.mode === 'copilot-hang' ? ['--fake-hang'] : [])] }
     runtimes.push(withSpawner(copilotRuntime(copilot), NodeServices.layer))
+  }
+  if (options.mode === 'vibe' || options.mode === 'vibe-hang') {
+    const vibe = { binary: process.execPath, args: [options.fakeVibe, ...(options.mode === 'vibe-hang' ? ['--fake-hang'] : [])] }
+    runtimes.push(withSpawner(vibeRuntime(vibe), NodeServices.layer))
   }
   const runtime = local({
     project: null,

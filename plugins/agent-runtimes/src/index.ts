@@ -7,6 +7,8 @@ import {
   copilotProtocolId,
   opencodeAgentId,
   opencodeProtocolId,
+  vibeAgentId,
+  vibeProtocolId,
   type ExternalRuntimeOptions,
 } from './contracts.ts'
 import { externalAgentPlugin } from './plugin.ts'
@@ -23,6 +25,8 @@ export {
   copilotProtocolId,
   opencodeAgentId,
   opencodeProtocolId,
+  vibeAgentId,
+  vibeProtocolId,
   ExternalAccountLease,
   ExternalAccountUnavailable,
   ExternalAgentDefinition,
@@ -39,7 +43,8 @@ export {
 } from './contracts.ts'
 export type { ExternalProtocol } from './contracts.ts'
 export { externalAgentPlugin } from './plugin.ts'
-export { claudeCodeProtocol, codexProtocol, copilotProtocol, opencodeProtocol, protocolOf } from './protocols.ts'
+export { claudeCodeProtocol, codexProtocol, copilotProtocol, opencodeProtocol, vibeProtocol, protocolOf } from './protocols.ts'
+export { vibeDefaultModel } from './protocol-vibe.ts'
 
 /** Claude Code headless (`claude -p --output-format stream-json --input-format stream-json --verbose`). */
 export const claudeCodeRuntime = (options: ExternalRuntimeOptions = {}) =>
@@ -74,5 +79,17 @@ export const copilotRuntime = (options: ExternalRuntimeOptions = {}) =>
     id: copilotAgentId,
     description: 'GitHub Copilot through `copilot -p --output-format json`, resuming its session per thread and running in the thread workspace.',
     protocol: copilotProtocolId,
+    ...options,
+  })
+
+/**
+ * Mistral Vibe non-interactive (`vibe -p --output streaming --output-dir`), resuming its session per maocode thread. Its
+ * default model is DeepSeek V4.1 Flash, asked for per turn; `model` overrides it and never touches the user's config.
+ */
+export const vibeRuntime = (options: ExternalRuntimeOptions = {}) =>
+  externalAgentPlugin({
+    id: vibeAgentId,
+    description: 'Mistral Vibe through `vibe -p --output streaming`, resuming its session per thread and running in the thread workspace.',
+    protocol: vibeProtocolId,
     ...options,
   })

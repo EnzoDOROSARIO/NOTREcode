@@ -77,7 +77,23 @@ export const runRemoteExternalProcess = <E>(request: RemoteProcessRequest<E>) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const stdin = request.protocol.stdin(request.prompt)
-      const args = [...request.extraArgs, ...request.protocol.args({ prompt: request.prompt, sessionId: request.sessionId, fullAccess: request.fullAccess })]
+      // A report file is a path on the machine this process runs on: a worker cannot hand one back, so a protocol that
+      // needs it (Vibe) keeps no session or usage for a remote turn.
+      if (request.protocol.report !== undefined)
+        yield* Effect.logWarning('this CLI reports its session and usage in a file, which a fleet worker cannot return; this turn keeps neither', {
+          binary: request.binary,
+          worker: request.workerId,
+        })
+      const args = [
+        ...request.extraArgs,
+        ...request.protocol.args({
+          prompt: request.prompt,
+          sessionId: request.sessionId,
+          fullAccess: request.fullAccess,
+          model: request.model,
+          exportDir: null,
+        }),
+      ]
       const scanner = makeOscScanner()
       const stderr = yield* Ref.make<ReadonlyArray<string>>([])
       const stderrPending = yield* Ref.make('')

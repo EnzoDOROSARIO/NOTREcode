@@ -17,6 +17,7 @@ export const claudeCodeAgentId = 'claude-code'
 export const codexAgentId = 'codex'
 export const opencodeAgentId = 'opencode'
 export const copilotAgentId = 'copilot'
+export const vibeAgentId = 'vibe'
 
 /** The `Extension` part kind that stores a CLI's own session id in the thread, so the next turn can `--resume` it. */
 export const sessionMarkerKind = 'agent.external.session'
@@ -25,7 +26,8 @@ export const claudeCodeProtocolId = 'claude-code'
 export const codexProtocolId = 'codex'
 export const opencodeProtocolId = 'opencode'
 export const copilotProtocolId = 'copilot'
-export const ExternalProtocolId = Schema.Literals([claudeCodeProtocolId, codexProtocolId, opencodeProtocolId, copilotProtocolId])
+export const vibeProtocolId = 'vibe'
+export const ExternalProtocolId = Schema.Literals([claudeCodeProtocolId, codexProtocolId, opencodeProtocolId, copilotProtocolId, vibeProtocolId])
 export type ExternalProtocolId = typeof ExternalProtocolId.Type
 
 /** Plugin options shared by both runtimes. `args` come before the protocol's own flags. */
@@ -154,6 +156,23 @@ export interface ExternalProtocolArgs {
    * its own auto-approve flag: a headless CLI refuses a tool it would have to ask about, which is the default.
    */
   readonly fullAccess: boolean
+  /** The model the runtime asks for (`ExternalRuntimeOptions.model`); the CLI's own default when null or absent. */
+  readonly model?: string | null
+  /** Where the CLI must write `ExternalProtocol.report.file`; null or absent when it reports nothing or cannot (a remote worker). */
+  readonly exportDir?: string | null
+}
+
+/**
+ * A JSON report the CLI writes to a directory instead of its output lines, because its stream does not name the session
+ * or the tokens it spent (Vibe's `export.json`). The runtime reads it after the CLI exits.
+ */
+export interface ExternalProtocolReport {
+  /** The flag whose value is that directory. */
+  readonly flag: string
+  /** The report's file name inside it. */
+  readonly file: string
+  /** The events the report carries; a report this protocol does not use returns none. */
+  readonly read: (json: Schema.Json) => ReadonlyArray<ExternalEvent>
 }
 
 /** @internal One decoded JSON line, as the protocol parser returns it. */
@@ -169,6 +188,13 @@ export interface ExternalProtocol {
   readonly defaultModel: string
   /** Decodes one stdout line. None for non-JSON and shapes this protocol does not know. */
   readonly parseLine: (line: string) => Option.Option<ReadonlyArray<ExternalEvent>>
+  /** A report the CLI writes to a directory, read after it exits; absent when every event fits on its stream. */
+  readonly report?: ExternalProtocolReport
+  /**
+   * The way out of a failure this protocol's own flags can cause, appended to the run's hint (a model alias the CLI's
+   * catalog does not know, when the runtime asks for a model by default).
+   */
+  readonly failureHint?: string
 }
 
 /** No account can run this agent's turn; the message lists why each one was skipped. */
