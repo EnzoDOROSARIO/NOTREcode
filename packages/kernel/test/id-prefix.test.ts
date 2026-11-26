@@ -1,0 +1,51 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import { minIdPrefix, resolveIdPrefix } from '../src/id-prefix.ts'
+
+const ids = ['aaaaaaaa-1111-4111-8111-111111111111', 'aaaaaaaa-2222-4222-8222-222222222222', 'bbbbbbbb-3333-4333-8333-333333333333']
+
+/** A store stand-in: the real queries slice by the same range the plugins use. */
+const candidates =
+  (stored: ReadonlyArray<string>) =>
+  (prefix: string): Effect.Effect<ReadonlyArray<string>> =>
+    Effect.succeed(stored.filter(id => id >= prefix && id < `${prefix}\uffff`))
+
+describe('resolveIdPrefix', () => {
+  it.effect('takes any unique prefix of at least the printed length', () =>
+    Effect.gen(function* () {
+      const resolution = yield* resolveIdPrefix({ raw: ' bbbbbbbb ', candidates: candidates(ids) })
+      assert.deepStrictEqual(resolution, { _tag: 'Found', id: ids[2] })
+    }),
+  )
+
+  it.effect('takes the full id', () =>
+    Effect.gen(function* () {
+      const resolution = yield* resolveIdPrefix({ raw: ids[0], candidates: candidates(ids) })
+      assert.deepStrictEqual(resolution, { _tag: 'Found', id: ids[0] })
+    }),
+  )
+
+  it.effect('refuses a prefix shorter than the printed id, and names nothing', () =>
+    Effect.gen(function* () {
+      const resolution = yield* resolveIdPrefix({ raw: 'bbbb', candidates: candidates(ids) })
+      assert.deepStrictEqual(resolution, { _tag: 'TooShort', prefix: 'bbbb' })
+    }),
+  )
+
+  it.effect('refuses a shared prefix and lists every candidate in store order', () =>
+    Effect.gen(function* () {
+      const resolution = yield* resolveIdPrefix({ raw: ids[0]?.slice(0, minIdPrefix) ?? '', candidates: candidates(ids) })
+      assert.deepStrictEqual(resolution, { _tag: 'Ambiguous', prefix: 'aaaaaaaa', candidates: [ids[0], ids[1]] })
+    }),
+  )
+
+  it.effect('reports an unknown prefix, and filters a looser query than the caller typed', () =>
+    Effect.gen(function* () {
+      const unknown = yield* resolveIdPrefix({ raw: 'deadbeef', candidates: candidates(ids) })
+      assert.deepStrictEqual(unknown, { _tag: 'None', prefix: 'deadbeef' })
+      const looser = (prefix: string) => Effect.succeed(ids.filter(id => id.toUpperCase().includes(prefix.toUpperCase())))
+      const filtered = yield* resolveIdPrefix({ raw: 'AAAAAAAA', candidates: looser })
+      assert.strictEqual(filtered._tag, 'None', 'a case-insensitive query does not widen what the caller typed')
+    }),
+  )
+})

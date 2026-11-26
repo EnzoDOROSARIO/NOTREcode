@@ -28,6 +28,7 @@ export {
   type ResolutionErrorKind,
 } from './errors.ts'
 export { errorHints } from './hints.ts'
+export { minIdPrefix, resolveIdPrefix, type IdPrefixResolution } from './id-prefix.ts'
 export { CurrentPin } from './pin.ts'
 export { DecisionLog, makeDecisionRing, type Decision, type DecisionLogShape, type PlanExplanation, type PlanStep } from './explain.ts'
 export { makePlanCache, type PlanCache, type PlanCachePolicy, type PlanCacheStats } from './plan-cache.ts'
