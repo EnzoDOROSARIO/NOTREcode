@@ -23,6 +23,7 @@ import {
   teamRemove,
   operations,
 } from './contracts.ts'
+import { CommitLinks } from './commit-links.ts'
 import { Roster, readRepoKey } from './roster.ts'
 import { makeTeamStore, migrateTeam, type TeamRow } from './store.ts'
 
@@ -480,6 +481,8 @@ export const teamPlugin = definePlugin({
       contribute(teamPeerJoin).impl({ name: 'roster', strength: 'default', run: peerJoin }),
       contribute(teamPeerRoster).impl({ name: 'roster', strength: 'default', run: peerRoster }),
       whenLoaded(allowPeerOperations({ name: 'team', entries: [{ operation: teamPeerJoin.id }, { operation: teamPeerRoster.id }] })),
+      // The commit link: a workspace snapshot or integrate stamps `Maocode-Thread: mao://<this installation>/thread/<id>`.
+      ...CommitLinks.contributions({ owner: local.identity.did }),
       whenLoaded(
         exposeTools({
           name: 'team',
