@@ -85,6 +85,15 @@ export const activityKindReads = {
   session: 'server.history',
 } satisfies Readonly<Record<string, string>>
 
+/**
+ * Kinds whose rows name what other participants did, without recording which participant did it: a `decision` names the
+ * operation and the guard, a `trace` the spans of a call, and neither carries the caller. A caller that reached this
+ * kernel through a server cannot prove an entry is its own, so it gets no rows from them and the kind is reported
+ * `withheld`; only a caller on the host (no `CallerGrant`, the person at the keyboard) reads them. Attributing them would
+ * mean recording the participant on every verdict and every trace.
+ */
+export const activityHostOnlyKinds: ReadonlySet<string> = new Set(['decision', 'trace'])
+
 const readsByKind = new Map(Object.entries(activityKindReads))
 
 /** The read a kind needs, or undefined when it declares none: `activity.list` withholds an undeclared kind. */

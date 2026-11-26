@@ -3,6 +3,7 @@ import { Clock, Effect } from 'effect'
 import {
   type ActivityEntry,
   activityFailure,
+  activityHostOnlyKinds,
   activityKindRead,
   activityList,
   type ActivityLevel,
@@ -44,6 +45,15 @@ const withheld = (kind: string, read: string | undefined): KindBucket => ({
   entries: [],
 })
 
+/** A kind that names other participants' work without recording who did it: a restricted caller cannot prove one is its own. */
+const hostOnly = (kind: string): KindBucket => ({
+  kind,
+  state: 'withheld',
+  count: 0,
+  message: `Kind ${kind} entries name other participants' operations and carry no participant of their own, so a restricted caller cannot prove one is its own. Ask an admin, or run \`mao activity\` on the host.`,
+  entries: [],
+})
+
 /**
  * The activity timeline: `activity.list` fans out over the configured kinds, merges newest first and reports each kind,
  * so one unreadable kind never hides the others. Each owner (runs, observability, triggers, plugin-host, server-clients)
@@ -75,6 +85,7 @@ export const activityPlugin = (options: ActivityOptions = {}) =>
           if (grant !== undefined) {
             const read = activityKindRead(kind)
             if (read === undefined || !grant.has(read)) return withheld(kind, read)
+            if (activityHostOnlyKinds.has(kind)) return hostOnly(kind)
           }
           const kernel = yield* Kernel
           return yield* kernel.invoke(activityScan, { kind, since, limit }).pipe(
