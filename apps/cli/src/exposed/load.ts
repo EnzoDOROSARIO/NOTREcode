@@ -43,7 +43,7 @@ export const needsCurrent = (args: ReadonlyArray<string>) => {
  * The generated commands for this invocation, from the per-project manifest. When it must be current and is stale (or
  * missing), the full runtime boots once to rebuild it (`tools.list`), then the command runs as usual.
  */
-const load = (current: boolean) =>
+const load = (current: boolean, group?: string) =>
   Effect.gen(function* () {
     const operations = yield* exposedManifest.load({
       mode: current ? 'fresh' : 'cached',
@@ -53,8 +53,19 @@ const load = (current: boolean) =>
           module => module.withCliRuntime(({ kernel }) => refresh(kernel)),
         ),
     })
-    return { commands: exposedPlan.commands({ operations }) } satisfies Generated
+    const grouped = group === undefined ? [] : exposedPlan.commands({ operations, group })
+    return { commands: grouped.length > 0 ? grouped : exposedPlan.commands({ operations }) } satisfies Generated
   })
+
+/**
+ * The first command word, the only group `runCli` builds when generated commands live under it (`op` is `ops`). With
+ * none there, the word may be a prompt, whose help lists every command: then the whole table is planned.
+ */
+const groupOf = (args: ReadonlyArray<string>) => {
+  const word = args.find(arg => !leadingSettings.has(arg))
+  if (word === undefined || word.startsWith('-') || /\s/u.test(word)) return undefined
+  return word === 'op' ? 'ops' : word
+}
 
 /**
  * For one argv (`runCli`); `current` for a caller that lists every command (`mao guide commands`, the REPL's `/help`).
@@ -62,6 +73,7 @@ const load = (current: boolean) =>
  * only completing an argument does, for the id lists of generated commands.
  */
 export const generatedFor = {
-  args: (args: ReadonlyArray<string>) => (needsCurrent(args) ? load(true) : args[0] === '__complete' ? load(false) : Effect.succeed(generatedCommands.none)),
+  args: (args: ReadonlyArray<string>) =>
+    needsCurrent(args) ? load(true, groupOf(args)) : args[0] === '__complete' ? load(false) : Effect.succeed(generatedCommands.none),
   current: load(true),
 }

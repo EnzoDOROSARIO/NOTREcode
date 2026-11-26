@@ -180,8 +180,11 @@ const commandOf = (options: {
  * 3. two primaries on one path: neither gets it; both stay reachable with `mao tool <id>`;
  * 4. a third-party plugin (installed or hot) generates commands only under its own group, the first segment of its
  *    operation id, and never under a built-in group or a reserved word (`reservedRoots`).
+ *
+ * `group`: build only the commands with a path or alias under that first word. Every rule still runs over all the
+ * operations (a clash elsewhere can drop an alias here), so the kept ones are exactly those of the whole plan.
  */
-const planAll = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) => {
+const planAll = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten; readonly group?: string }) => {
   const written = options.handWritten ?? handWritten()
   const exposed = new Set(options.operations.map(each => each.operation))
   const dropped: Array<DroppedCommand> = []
@@ -247,8 +250,9 @@ const planAll = (options: { readonly operations: ReadonlyArray<ExposedOperation>
   }))
   const aliasCount = new Map<string, number>()
   for (const each of ownAliases) for (const alias of each.aliases) aliasCount.set(alias.join(' '), (aliasCount.get(alias.join(' ')) ?? 0) + 1)
-  const commands = ownAliases.map(each => {
-    const aliases = each.aliases.filter(alias => {
+  const placed = ownAliases.map(each => ({
+    ...each,
+    aliases: each.aliases.filter(alias => {
       const spelled = alias.join(' ')
       const reason = written.paths.has(spelled)
         ? `\`mao ${spelled}\` is a hand-written command`
@@ -259,14 +263,18 @@ const planAll = (options: { readonly operations: ReadonlyArray<ExposedOperation>
             : undefined
       if (reason !== undefined) drop(each.operation, alias, reason, `mao ${each.path.join(' ')}`)
       return reason === undefined
-    })
-    return commandOf({ operation: each.operation, path: each.path, aliases, exposed })
-  })
+    }),
+  }))
+  const under = (path: ReadonlyArray<string>) => options.group === undefined || path[0] === options.group
+  const commands = placed
+    .filter(each => under(each.path) || each.aliases.some(under))
+    .map(each => commandOf({ operation: each.operation, path: each.path, aliases: each.aliases, exposed }))
   return { commands, dropped }
 }
 
 /** The generated commands the clash policy keeps (`planAll`). */
-const planCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) => planAll(options).commands
+const planCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten; readonly group?: string }) =>
+  planAll(options).commands
 
 /** What the clash policy left out, each with its reason and the way to run it anyway (`planAll`). */
 const droppedCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) => planAll(options).dropped

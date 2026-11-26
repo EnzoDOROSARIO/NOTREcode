@@ -203,6 +203,34 @@ describe('planning commands from exposure', () => {
     })
   })
 
+  it('planning one group keeps exactly the commands with a path or alias under it, as the whole plan does', () => {
+    const empty = { type: 'object', properties: {} }
+    const fixture = [
+      ...operations,
+      exposed('notes.find', empty, { cli: { aliases: [['tasks', 'find']] } }),
+      exposed('backlog.list', empty),
+      exposed('acme.show', empty, { origin: { plugin: 'acme', kind: 'hot' } }),
+      exposed('acme.display', empty, { origin: { plugin: 'acme', kind: 'hot' }, cli: { path: ['acme', 'show'] } }),
+      // Both primaries at `extra item` are dropped, so `jobs` keeps no alias of theirs.
+      exposed('extra.item', empty, { cli: { aliases: [['jobs', 'item']] } }),
+      exposed('other.item', empty, { cli: { path: ['extra', 'item'] } }),
+      exposed('jobs.list', { type: 'object', properties: { threadId: { type: 'string' } }, required: ['threadId'] }),
+      exposed('threads.list', empty),
+    ]
+    const whole = exposedPlan.commands({ operations: fixture })
+    const words = new Set(
+      fixture.flatMap(each => [(each.cli?.path ?? exposedPlan.pathOf(each.operation))[0] ?? '', ...(each.cli?.aliases ?? []).map(alias => alias[0] ?? '')]),
+    )
+    for (const group of words) {
+      const under = (path: ReadonlyArray<string>) => path[0] === group
+      assert.deepStrictEqual(
+        exposedPlan.commands({ operations: fixture, group }),
+        whole.filter(command => under(command.path) || command.aliases.some(under)),
+        group,
+      )
+    }
+  })
+
   it("ops exposed names the hand-written command at an exposure's cli.path, not only at the id-derived path", () => {
     // `agents show` hand-written while agents.get is spelled `agents show`: the planner skips the operation, and the
     // report must name the command that took its place (it looked up `agents get` and found nothing).
