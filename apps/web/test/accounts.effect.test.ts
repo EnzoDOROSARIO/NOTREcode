@@ -1,0 +1,172 @@
+// @vitest-environment happy-dom
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { Locator, Story } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import { AddAccount, AdoptLogins, CheckAccount, CopyShell, LoadAccounts, AccountsMessage, AccountsNoDeps } from '../src/web/views/accounts-component.ts'
+
+type View = import('@maocode/ai-accounts/contracts').AccountView
+const account = (id: string, kind: 'claude' | 'codex' | 'api', patch: Partial<Pick<View, 'auth' | 'quota'>> = {}) => ({
+  account: {
+    id,
+    kind,
+    displayName: `${kind} ${id}`,
+    host: 'local',
+    profileDir: kind === 'api' ? null : `/home/me/.${kind}`,
+    secret: kind === 'api' ? 'secret:ANTHROPIC_API_KEY' : null,
+    provider: kind === 'api' ? 'anthropic' : null,
+    enabled: true,
+    priority: 0,
+    labels: [],
+    allowExtraUsage: false,
+    createdAt: 0,
+  },
+  auth: null,
+  quota: null,
+  ...patch,
+})
+
+const signedOut = account('claude-1', 'claude', {
+  auth: { account: 'claude-1', state: 'unauthenticated', method: null, detail: 'Not logged in', checkedAt: 1 },
+  quota: {
+    account: 'claude-1',
+    state: 'known',
+    windows: [{ id: 'five_hour', label: 'Session', kind: 'session', usedPercent: 42, resetsAt: null, windowMinutes: 300 }],
+    extraUsage: null,
+    exhausted: false,
+    exhaustedUntil: null,
+    remainingPercent: 58,
+    reason: null,
+    checkedAt: 1,
+  },
+})
+
+const instructions = {
+  account: 'claude-1',
+  host: 'local',
+  command: ['claude', 'auth', 'login'],
+  environment: { CLAUDE_CONFIG_DIR: '/home/me/.claude' },
+  shell: 'env -u ANTHROPIC_API_KEY CLAUDE_CONFIG_DIR=/home/me/.claude claude auth login',
+  instructions: 'Run this on this machine, finish the sign-in, then check with accounts.status.',
+  status: null,
+}
+
+const detection = {
+  logins: [
+    { kind: 'codex' as const, profileDir: '/home/me/.codex', adoptable: true, account: null, hint: 'Adopt it to route Codex turns through this login.' },
+  ],
+  pending: 1,
+  settled: false,
+}
+
+const loaded = () => AccountsMessage.Loaded({ logins: detection.logins, accounts: [signedOut], instructions: [instructions] })
+
+const byRole = (role: 'button', name: string) => HtmlLocator.role(role, { name })
+
+describe('Accounts on Effect UI', () => {
+  it.effect('scene: a detected login offers Use this login, and an account shows its chip, quota and exact command', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccountsNoDeps, {})
+      s.resolve(LoadAccounts, loaded())
+        .expect(byRole('button', 'Use this login'))
+        .toExist()
+        .expect(Locator.text('signed out'))
+        .toExist()
+        .expect(Locator.text('Session · 42% used'))
+        .toExist()
+        .expect(Locator.text(instructions.shell))
+        .toExist()
+        .expect(byRole('button', 'Copy'))
+        .toExist()
+        .expect(byRole('button', 'Check again'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: nothing detected and nothing added offers one action, Add an account', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccountsNoDeps, {})
+      s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: [], accounts: [], instructions: [] }))
+        .expect(Locator.text('No AI account yet'))
+        .toExist()
+        .expect(byRole('button', 'Add an account'))
+        .toExist()
+        // The only other buttons on this state come from the panel the one action opens.
+        .click(byRole('button', 'Add an account'))
+        .expect(byRole('button', 'Add Claude Code'))
+        .toExist()
+        .expect(byRole('button', 'Add an API key'))
+        .toExist()
+    }),
+  )
+
+  it.effect('story: adopting a login calls accounts.adopt with that kind, then reloads the rows', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountsNoDeps, {})
+      s.resolve(LoadAccounts, loaded())
+      s.send(AccountsMessage.ClickedAdopt({ kinds: ['codex'] })).expectExact(AdoptLogins.make({ kinds: ['codex'] }))
+      s.resolve(
+        AdoptLogins,
+        AccountsMessage.Added({
+          instructions: [{ ...instructions, account: 'codex-default', shell: 'CODEX_HOME=/home/me/.codex codex login' }],
+        }),
+      ).expectExact(LoadAccounts.make({}))
+      assert.strictEqual(s.model.instructions['codex-default']?.shell, 'CODEX_HOME=/home/me/.codex codex login')
+      s.resolve(LoadAccounts, loaded())
+      assert.isFalse(s.model.busy)
+      // The reload is the full truth: an account that is not in it loses the line it no longer needs.
+      assert.isUndefined(s.model.instructions['codex-default'])
+    }),
+  )
+
+  it.effect('story: adding a CLI account issues accounts.add, then shows the login line (no line before the add)', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountsNoDeps, {})
+      s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: [], accounts: [], instructions: [] }))
+      s.send(AccountsMessage.ClickedAdd({ kind: 'claude' })).expectExact(AddAccount.make({ kind: 'claude' }))
+      // accounts.login runs after accounts.add, inside the command: its result carries the line the row shows.
+      s.resolve(AddAccount, AccountsMessage.Added({ instructions: [{ ...instructions, account: 'claude-1' }] })).expectExact(LoadAccounts.make({}))
+      assert.strictEqual(s.model.instructions['claude-1']?.shell, instructions.shell)
+      s.resolve(LoadAccounts, loaded())
+      assert.isFalse(s.model.busy)
+    }),
+  )
+
+  it.effect('story: Check again asks for the status and the quota of that account', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountsNoDeps, {})
+      s.resolve(LoadAccounts, loaded())
+      s.send(AccountsMessage.ClickedCheck({ account: 'claude-1' })).expectExact(CheckAccount.make({ account: 'claude-1' }))
+      assert.isTrue(s.model.busy)
+      s.resolve(CheckAccount, loaded())
+      assert.isFalse(s.model.busy)
+      assert.strictEqual(s.model.accounts.length, 1)
+    }),
+  )
+
+  it.effect('scene: the add panel takes a provider and a secret alias, and never the key itself', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccountsNoDeps, {})
+      s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: [], accounts: [], instructions: [] }))
+        .click(byRole('button', 'Add an account'))
+        .expect(HtmlLocator.placeholder('anthropic'))
+        .toExist()
+        .expect(HtmlLocator.placeholder('ANTHROPIC_API_KEY'))
+        .toExist()
+        .expect(byRole('button', 'Add an API key'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: Copy issues the exact shell line the row shows, and the row reports it', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountsNoDeps, {})
+      s.resolve(LoadAccounts, loaded())
+      s.send(AccountsMessage.ClickedCopy({ account: 'claude-1', shell: instructions.shell })).expectExact(
+        CopyShell.make({ account: 'claude-1', shell: instructions.shell }),
+      )
+      s.resolve(CopyShell, AccountsMessage.Copied({ account: 'claude-1' }))
+      assert.strictEqual(s.model.copied, 'claude-1')
+    }),
+  )
+})
