@@ -19,6 +19,8 @@ the built-in on is the opt-in.
 | Operation         | Kind         | What                                                                                                                                                                                |
 | ----------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `drafts.create`   | mutation     | Creates a draft from an optional text, optionally linked to a thread and a message (references, not copies). The title defaults to the first line. Returns the whole state, base64. |
+| `drafts.open`     | mutation     | Opens a thread's shared composer draft: get-or-create, so however many editors open it at once there is one draft per thread. `drafts.list` leaves it out.                          |
+| `drafts.cursor`   | mutation     | Announces the caller's live caret in one draft, as Yjs relative positions. Nothing is stored; it reaches the other watchers as a `Cursor` element of `drafts.watch`.                |
 | `drafts.get`      | query        | One draft's metadata, its whole text and its CRDT state. `Y.applyUpdate(doc, state)` opens it for editing.                                                                          |
 | `drafts.list`     | query        | Most recently edited first; `search` matches the title or the id, `thread` keeps one thread's drafts, `limit` caps the rows.                                                        |
 | `drafts.update`   | mutation     | Applies one edit: a CRDT update as base64 (one `doc.on("update")` delta). Concurrent editors never conflict. Returns the new log position.                                          |
@@ -70,7 +72,7 @@ disagree on binary values and a draft is small next to a portable contract.
 
 ## Every channel
 
-The six unary operations are marked with `exposeTools` (`plugin.ts`), so from that one declaration they are agent tools,
+The eight unary operations are marked with `exposeTools` (`plugin.ts`), so from that one declaration they are agent tools,
 MCP tools, generated `mao drafts …` commands (flags from their Schema, the draft id as the first argument, completed from
 `drafts.list`) and web
 palette actions. `drafts.watch` is a subscription, so like every other watch in the harness it is an `Internal` exposure
@@ -80,18 +82,41 @@ palette actions. `drafts.watch` is a subscription, so like every other watch in 
 `drafts.snapshot` and `drafts.remove` stay out of the default client exposure: compaction is a storage detail and removal
 is destructive, both for the caller that asked.
 
+## Shared composer and live cursors
+
+1. **One composer draft per thread.** `drafts.open { thread, purpose: 'composer' }` is the get-or-create every editor of that
+   thread binds to: the first call creates the draft, every later one returns the same row. Concurrency is the store's job,
+   not a read-then-insert: the `002` migration adds `draft_documents.purpose` plus a partial unique index on
+   `(thread, purpose) WHERE purpose IS NOT NULL`, and `openForThread` runs `INSERT … ON CONFLICT DO NOTHING` then `SELECT`,
+   so two opens racing in two processes land on the same draft. A named draft of the same thread is never reused, and
+   `drafts.list` excludes every `purpose` row: the composer is not a named draft.
+2. **Cursors are live, never stored.** `drafts.cursor { draftId, session, anchor, head }` puts one announcement on the
+   `drafts.cursors` bus topic and writes nothing: no log row, no column, no table. The participant comes from the
+   invocation, never from the input, so a caller cannot announce a caret as somebody else. A repeat inside 100 ms for the
+   same draft and session is dropped, and a lag on that topic drops a caret rather than costing a re-read.
+3. **Cursors join the draft's stream.** `drafts.watch` merges the cursor topic into the same stream as the edits: a
+   `Cursor` element carries the participant, the session, the two relative positions and their time. A watcher filters by
+   draft and by its own `session` (input field), so an editor never receives its own caret back. The event has no `seq`,
+   so it leaves the resume cursor where it was.
+4. **A left editor leaves no caret behind.** The plugin keeps the announced sessions in memory only, and when a watcher's
+   stream ends it publishes a `Cursor` for that session with `anchor` and `head` null: the other viewers drop the caret
+   instead of rendering a departed participant. A viewer also drops a caret it stopped hearing about, using `at`.
+5. **Switchable.** `plugins.builtin.drafts.config.composer` is `auto` (the default: the thread composer binds to the shared
+   draft) or `off`; with `off`, `drafts.open` fails with reason `composer-off` and a hint naming the setting.
+
 ## Configuration
 
 `plugins.builtin.drafts` (`config.json`). The built-in is **off by default**; `enabled: true` (or `mao plugins enable
 drafts`) turns it on, and nothing else is required.
 
-| Field                | Default | Meaning                                                                              |
-| -------------------- | ------- | ------------------------------------------------------------------------------------ |
-| `maxCharacters`      | 200 000 | Characters one draft holds; a write past it is refused with `DraftTooLarge`.         |
-| `maxLogUpdates`      | 64      | CRDT updates the log keeps before folding into a snapshot.                           |
-| `maxDrafts`          | 500     | Drafts one installation keeps; creating past it is refused with `DraftLimitReached`. |
-| `maxUpdateBytes`     | 8 MiB   | Decoded bytes one `drafts.update` may carry.                                         |
-| `maxCachedDocuments` | 32      | Materialized documents kept in memory for the co-edited drafts.                      |
+| Field                | Default | Meaning                                                                                                    |
+| -------------------- | ------- | ---------------------------------------------------------------------------------------------------------- |
+| `maxCharacters`      | 200 000 | Characters one draft holds; a write past it is refused with `DraftTooLarge`.                               |
+| `maxLogUpdates`      | 64      | CRDT updates the log keeps before folding into a snapshot.                                                 |
+| `maxDrafts`          | 500     | Drafts one installation keeps; creating past it is refused with `DraftLimitReached`.                       |
+| `maxUpdateBytes`     | 8 MiB   | Decoded bytes one `drafts.update` may carry.                                                               |
+| `maxCachedDocuments` | 32      | Materialized documents kept in memory for the co-edited drafts.                                            |
+| `composer`           | `auto`  | `auto` shares the thread composer as the thread's one draft; `off` keeps it local (reason `composer-off`). |
 
 ## Use
 
@@ -148,7 +173,14 @@ reload resumes from the last `seq` and re-sends the snapshot, so the client's vi
 12. `drafts.snapshot` folds now and returns a state usable as a fresh base;
 13. a watcher whose cursor fell into the folded range gets a fresh snapshot (driven on `makeFollower`, deterministic);
 14. two editors sharing one bounded log converge, with every edit present;
-15. removing a draft ends its watcher with `Removed`.
+15. removing a draft ends its watcher with `Removed`;
+16. **`drafts.open` returns one draft per thread**, creating it on the first call and the same row on every later one, while
+    a named draft of that thread stays listed and the composer stays out of every list (also the thread filter);
+17. **two concurrent opens over one SQLite file create exactly one row** (two kernels, two connections, the unique index);
+18. `composer: 'off'` fails `drafts.open` with reason `composer-off` and a hint naming the setting;
+19. **a caret reaches the other participant with the caller's identity**: the session's own announcement is not echoed,
+    another draft's caret is not delivered, a repeat inside 100 ms is dropped and the next one after it arrives, nothing is
+    written (no log row, no position, no table), and a departed participant's caret is cleared with a null anchor and head.
 
 The CLI channel has recorded evidence next to it: [drafts-session.txt](../../apps/cli/artifacts/drafts-session.txt) is one
 session that enables the built-in, creates a draft linked to a thread message, applies an editor's CRDT delta through
@@ -173,7 +205,8 @@ pass.
    remote peer.
 4. **Body search.** `drafts.list` searches the title and the id only, so a keystroke never rewrites the whole body into a
    search column.
-5. **Undo, comments, presence and cursors.** A CRDT makes them possible (`Y.UndoManager`, awareness); none is built.
+5. **Undo, comments and presence.** Cursors are built (§Shared composer and live cursors); a CRDT makes undo
+   (`Y.UndoManager`) and comments possible, none is built.
 
 ## Provenance
 

@@ -7,10 +7,13 @@ import { SqlClient } from 'effect/sql'
 import type { Doc } from 'yjs'
 import {
   type DraftEvent,
+  DraftComposerOff,
   DraftNotFound,
   draftsCreate,
+  draftsCursor,
   draftsGet,
   draftsList,
+  draftsOpen,
   draftsRemove,
   draftsSnapshot,
   DraftStorageFailure,
@@ -52,6 +55,26 @@ export const draftsTopicName = 'drafts.changes'
 
 const DraftNotice = Schema.Struct({ draft: Schema.String, seq: Schema.Number, removed: Schema.Boolean })
 export const draftsTopic = EventTopic.make({ name: draftsTopicName, schema: DraftNotice })
+
+/**
+ * The live cursor feed. Nothing here is stored: a caret is an ephemeral bus message, so a viewer that missed one is
+ * simply missing a caret, never an edit. The participant comes from the invocation, never from the caller's input.
+ */
+const CursorNotice = Schema.Struct({
+  draft: Schema.String,
+  participant: Schema.Struct({ id: Schema.String, kind: Schema.String }),
+  session: Schema.String,
+  anchor: Schema.NullOr(Schema.String),
+  head: Schema.NullOr(Schema.String),
+  at: Schema.Number,
+})
+const draftsCursorsTopic = EventTopic.make({ name: 'drafts.cursors', schema: CursorNotice })
+
+/** The shortest gap between two announcements for one draft and session: ten a second is faster than a caret moves. */
+const cursorIntervalMillis = 100
+
+/** Live sessions one process tracks before it forgets the oldest, so the ephemeral maps stay bounded. */
+const maxLiveCursors = 512
 
 /** The bus for one database, kept across kernel reloads by the shared `SqlClient` (as the inbox does). */
 const buses = new WeakMap<SqlClient.SqlClient, EventBusShape>()
@@ -108,6 +131,23 @@ const exposures = exposeTools({
           '{text}',
         ],
       },
+    },
+    {
+      _tag: 'Tool',
+      operation: draftsOpen.id,
+      title: "Open the thread's shared composer draft",
+      cli: { positional: ['thread'], capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: ['{draft.title}', { status: '{draft.characters} characters · thread {draft.thread} · seq {seq}' }, '', '{text}'],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: draftsCursor.id,
+      title: 'Announce your caret in a shared draft',
+      cli: { positional: ['draftId', 'session'], capabilities: [] },
+      complete: { draftId: { list: draftsList.id, rows: 'drafts' } },
     },
     { _tag: 'Tool', operation: draftsCreate.id, title: 'Create a shared draft', cli: { capabilities: [] } },
     {
@@ -223,24 +263,48 @@ export const makeFollower = (options: {
     return { opened, catchUp }
   })
 
-/** Follows one draft: subscribe first, then snapshot, then every log row after the position reached. */
+/** Follows one draft: subscribe first, then snapshot, then every log row after the position reached, plus the live
+ * carets of the other participants. */
 const follow = (options: {
   readonly id: string
   readonly after: number | undefined
+  readonly session: string | undefined
   readonly store: DraftStore
   readonly bus: EventBusShape
+  /** Runs when the stream ends: a departed participant's caret is cleared for the others, never left on screen. */
+  readonly leave: Effect.Effect<void>
 }): Stream.Stream<DraftEvent, DraftNotFound | DraftStorageFailure> =>
   Stream.unwrap(
     Effect.gen(function* () {
       // Subscribe before the snapshot: a write committed in between is in the snapshot or has a later log position.
       const subscription = yield* options.bus.subscribe(draftsTopic)
+      const cursorSubscription = yield* options.bus.subscribe(draftsCursorsTopic)
       const follower = yield* makeFollower({ id: options.id, after: options.after, store: options.store })
       const notices = subscription.pipe(
         Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value.draft === options.id),
         Stream.mapEffect(() => follower.catchUp()),
         Stream.flattenIterable,
       )
-      return Stream.concat(Stream.succeed(follower.opened), notices).pipe(Stream.takeUntil(event => event._tag === 'Removed'))
+      // A caret is ephemeral: a lag drops one, never an edit, so there is nothing to re-read.
+      const cursors = cursorSubscription.pipe(
+        Stream.filterMap(delivery => {
+          if (delivery._tag !== 'Event') return Result.fail(undefined)
+          const notice = delivery.value
+          if (notice.draft !== options.id || notice.session === options.session) return Result.fail(undefined)
+          return Result.succeed({
+            _tag: 'Cursor',
+            participant: notice.participant,
+            session: notice.session,
+            anchor: notice.anchor,
+            head: notice.head,
+            at: notice.at,
+          } satisfies DraftEvent)
+        }),
+      )
+      return Stream.concat(Stream.succeed(follower.opened), Stream.merge(notices, cursors)).pipe(
+        Stream.takeUntil(event => event._tag === 'Removed'),
+        Stream.ensuring(options.leave),
+      )
     }),
   )
 
@@ -263,6 +327,38 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
       const serialized = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(writes)(effect)
       const announce = (notice: { readonly draft: string; readonly seq: number; readonly removed: boolean }) => bus.publish(draftsTopic, notice)
 
+      const composer = settings.composer ?? defaultsOf.composer
+      /** Live carets announced in this process, per draft and session: memory only, so a caret never reaches storage. */
+      const liveCursors = new Map<string, { readonly id: string; readonly kind: string }>()
+      /** When each draft and session last announced, for the rate limit. */
+      const announcedAt = new Map<string, number>()
+      const cursorKey = (draft: string, session: string) => `${draft}\u0000${session}`
+      const rememberCursor = (key: string, participant: { readonly id: string; readonly kind: string }, at: number) => {
+        liveCursors.delete(key)
+        liveCursors.set(key, participant)
+        announcedAt.delete(key)
+        announcedAt.set(key, at)
+        while (liveCursors.size > maxLiveCursors) {
+          const oldest = liveCursors.keys().next()
+          if (oldest.done === true) break
+          liveCursors.delete(oldest.value)
+          announcedAt.delete(oldest.value)
+        }
+      }
+      const publishCursor = (notice: typeof CursorNotice.Type) => bus.publish(draftsCursorsTopic, notice)
+      /** Clears one session's caret for the others once its watcher ends, so nobody keeps rendering a departed editor. */
+      const leaveCursor = (input: { readonly draft: string; readonly session: string | undefined }): Effect.Effect<void> =>
+        Effect.gen(function* () {
+          if (input.session === undefined) return
+          const key = cursorKey(input.draft, input.session)
+          const previous = liveCursors.get(key)
+          if (previous === undefined) return
+          liveCursors.delete(key)
+          announcedAt.delete(key)
+          const at = yield* Clock.currentTimeMillis
+          yield* publishCursor({ draft: input.draft, participant: previous, session: input.session, anchor: null, head: null, at })
+        })
+
       return [
         contribute(draftsList).impl({
           name: 'sqlite',
@@ -279,6 +375,53 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
               state: DraftDocuments.state(doc),
               seq: summary.seq,
             })),
+        }),
+        contribute(draftsOpen).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            composer === 'off'
+              ? Effect.fail(
+                  new DraftComposerOff({
+                    reason: 'composer-off',
+                    hint: 'set plugins.builtin.drafts.config.composer to auto to share the thread composer, or open a named draft with drafts.create',
+                  }),
+                )
+              : serialized(
+                  Effect.gen(function* () {
+                    const invocation = yield* CurrentInvocation
+                    const at = yield* Clock.currentTimeMillis
+                    const opened = yield* store.openForThread({
+                      thread: input.thread,
+                      purpose: input.purpose,
+                      createdBy: invocation.participant.id,
+                      at,
+                    })
+                    // Announcing only a creation keeps an open of an existing composer draft off the feed.
+                    if (opened.created) yield* announce({ draft: opened.summary.id, seq: opened.summary.seq, removed: false })
+                    return { draft: opened.summary, text: opened.text, state: opened.state, seq: opened.summary.seq }
+                  }),
+                ),
+        }),
+        contribute(draftsCursor).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const at = yield* Clock.currentTimeMillis
+              // A caret names a draft that must still exist, so a removed draft never keeps a live session alive.
+              if ((yield* store.head(input.draftId)) === undefined)
+                return yield* Effect.fail(
+                  new DraftNotFound({ draftId: input.draftId, hint: 'open the draft with drafts.list or drafts.open; a caret names a draft that exists' }),
+                )
+              const key = cursorKey(input.draftId, input.session)
+              const last = announcedAt.get(key)
+              if (last !== undefined && at - last < cursorIntervalMillis) return
+              const participant = { id: invocation.participant.id, kind: invocation.participant.kind }
+              rememberCursor(key, participant, at)
+              yield* publishCursor({ draft: input.draftId, participant, session: input.session, anchor: input.anchor, head: input.head, at })
+            }),
         }),
         contribute(draftsCreate).impl({
           name: 'sqlite',
@@ -354,7 +497,15 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
         contribute(draftsWatch).impl({
           name: 'sqlite',
           strength: 'default',
-          run: input => follow({ id: input.draftId, after: input.after, store, bus }),
+          run: input =>
+            follow({
+              id: input.draftId,
+              after: input.after,
+              session: input.session,
+              store,
+              bus,
+              leave: leaveCursor({ draft: input.draftId, session: input.session }),
+            }),
         }),
         whenLoaded(exposures),
       ]

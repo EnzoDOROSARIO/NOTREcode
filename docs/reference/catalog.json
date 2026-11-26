@@ -4405,6 +4405,16 @@
           ]
         },
         {
+          "id": "drafts.cursor",
+          "kind": "mutation",
+          "description": "Announce the caller's live cursor and selection in one shared draft, as Yjs relative positions (base64) or null once the editor blurred or left. A client calls it as the caret moves. Nothing is stored: it is fanned out as a `Cursor` element of `drafts.watch` and dropped when the participant's watch ends, so a viewer never renders a caret that outlived its editor. Rate-limited: a repeat within 100 ms for the same draft and session is dropped.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao drafts cursor"
+          ]
+        },
+        {
           "id": "drafts.get",
           "kind": "query",
           "description": "Read one shared draft: its metadata, its whole text and its CRDT state as base64. Apply the state to a Yjs document (`Y.applyUpdate`) to edit it offline, then send each `doc.on(\"update\")` delta to `drafts.update`. Read-only.",
@@ -4422,6 +4432,16 @@
           "readOnly": true,
           "commands": [
             "mao drafts list"
+          ]
+        },
+        {
+          "id": "drafts.open",
+          "kind": "mutation",
+          "description": "Open a thread's shared composer draft: the get-or-create every editor of that thread binds to, so it exists once per thread however many people open it at the same time (a first open creates it, every later one returns the same draft). Runs only when the user asked. Returns the whole state, ready to open as a Yjs document with `drafts.get`'s shape; `drafts.list` leaves composer drafts out, they are not named drafts. Fails with reason `composer-off` when `plugins.builtin.drafts.config.composer` is `off`.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao drafts open"
           ]
         },
         {
@@ -4457,7 +4477,7 @@
         {
           "id": "drafts.watch",
           "kind": "subscription",
-          "description": "Follow one shared draft live: a snapshot (whole state, base64) first, then one delta per edit, in log order. Reconnect with the last `seq` you saw (`after`) to resume without gaps or duplicates; a watcher that fell past the retained log gets a fresh snapshot instead. Ends with `Removed` when the draft is deleted.",
+          "description": "Follow one shared draft live: a snapshot (whole state, base64) first, then one delta per edit, in log order. The other participants' live carets arrive on the same stream as ephemeral `Cursor` elements; pass your own `session` so yours are not echoed back. Reconnect with the last `seq` you saw (`after`) to resume without gaps or duplicates; a watcher that fell past the retained log gets a fresh snapshot instead. Ends with `Removed` when the draft is deleted.",
           "destructive": false,
           "readOnly": false,
           "commands": [
@@ -4466,6 +4486,32 @@
         }
       ],
       "settings": [
+        {
+          "key": "drafts.composer",
+          "path": [
+            "plugins",
+            "builtin",
+            "drafts",
+            "config",
+            "composer"
+          ],
+          "description": "drafts composer.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Choice",
+            "choices": [
+              "auto",
+              "off"
+            ]
+          }
+        },
         {
           "key": "drafts.enabled",
           "path": [

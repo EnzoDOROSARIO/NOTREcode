@@ -1,13 +1,16 @@
 export {
   defaultMaxLogUpdates,
+  DraftComposerOff,
   DraftDocument,
   DraftEvent,
   DraftInputInvalid,
   DraftLimitReached,
   DraftNotFound,
   draftsCreate,
+  draftsCursor,
   draftsGet,
   draftsList,
+  draftsOpen,
   draftsRemove,
   draftsSnapshot,
   DraftStorageFailure,
@@ -20,6 +23,6 @@ export {
   maxUpdateBytes,
   operations,
 } from './contracts.ts'
-export { defaultsOf, defaultMaxCachedDocuments, defaultMaxDrafts, DraftsOptions } from './settings.ts'
+export { defaultMaxCachedDocuments, defaultMaxDrafts, defaultsOf, DraftsOptions } from './settings.ts'
 export { draftsPlugin, draftsTopic, draftsTopicName, type Follower, makeDraftsPlugin, makeFollower } from './plugin.ts'
 export { type DraftBounds, type DraftStore, makeStore } from './store.ts'

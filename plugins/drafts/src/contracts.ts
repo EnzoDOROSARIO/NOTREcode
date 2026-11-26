@@ -49,6 +49,18 @@ export type DraftTitle = typeof DraftTitle.Type
 /** A reference to something else (a thread, a message): the id only, never a copy of its content. */
 const DraftReference = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
 
+/** What a thread's one shared draft is for. Today a single purpose: the composer. */
+const DraftPurpose = Schema.Literal('composer')
+
+/** One editor tab's cursor session: the client chooses it, so its own carets are not echoed back to it. */
+const CursorSession = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(64))
+
+/** A caret offset as a Yjs relative position (base64), or null when the editor has no caret (blurred, or left). */
+const CursorAnchor = Schema.NullOr(Schema.String.check(Schema.isMaxLength(512)))
+
+/** The title a thread's composer draft is created with; the CRDT owns it afterwards, like any other draft title. */
+export const composerDraftTitle = 'Composer'
+
 /** Base64 of a Yjs update: a full state (`encodeStateAsUpdate`) or a delta a client produced from one. */
 const DraftBytes = Schema.String.check(Schema.isMaxLength(maxUpdateBase64Length))
 
@@ -102,6 +114,18 @@ export const DraftEvent = Schema.Union([
     seq: Count,
   }),
   Schema.TaggedStruct('Removed', { draftId: Schema.String }),
+  // Live, never stored: a caret announcement is an ephemeral element of the same stream as the edits.
+  Schema.TaggedStruct('Cursor', {
+    participant: Schema.Struct({ id: Schema.String, kind: Schema.String }),
+    /** The tab that moved: a viewer keys its carets by it, and a session's departure clears exactly that one. */
+    session: Schema.String,
+    /** The caret start, or null once the editor blurred or left. */
+    anchor: Schema.NullOr(Schema.String),
+    /** The caret end of the selection. */
+    head: Schema.NullOr(Schema.String),
+    /** When it was announced, so a viewer drops a caret it stopped hearing about. */
+    at: Millis,
+  }),
 ])
 export type DraftEvent = typeof DraftEvent.Type
 
@@ -132,6 +156,12 @@ export class DraftStorageFailure extends Schema.TaggedError<DraftStorageFailure>
   hint: Schema.String,
 }) {}
 
+/** The shared composer is switched off in the configuration, so no draft is opened or created. */
+export class DraftComposerOff extends Schema.TaggedError<DraftComposerOff>()('DraftComposerOff', {
+  reason: Schema.Literal('composer-off'),
+  hint: Schema.String,
+}) {}
+
 const WriteError = Schema.Union([DraftInputInvalid, DraftTooLarge, DraftLimitReached, DraftStorageFailure])
 /** An edit names a draft that may be gone, so a missing one is a contract error of its own. */
 const UpdateError = Schema.Union([DraftInputInvalid, DraftTooLarge, DraftNotFound, DraftStorageFailure])
@@ -158,6 +188,16 @@ export const draftsGet = defineOperation({
   input: Schema.Struct({ draftId: DraftId }),
   output: DraftDocument,
   error: Schema.Union([DraftNotFound, DraftStorageFailure]),
+})
+
+export const draftsOpen = defineOperation({
+  id: 'drafts.open',
+  kind: 'mutation',
+  description:
+    "Open a thread's shared composer draft: the get-or-create every editor of that thread binds to, so it exists once per thread however many people open it at the same time (a first open creates it, every later one returns the same draft). Runs only when the user asked. Returns the whole state, ready to open as a Yjs document with `drafts.get`'s shape; `drafts.list` leaves composer drafts out, they are not named drafts. Fails with reason `composer-off` when `plugins.builtin.drafts.config.composer` is `off`.",
+  input: Schema.Struct({ thread: DraftReference, purpose: DraftPurpose }),
+  output: DraftDocument,
+  error: Schema.Union([DraftComposerOff, DraftStorageFailure]),
 })
 
 export const draftsCreate = defineOperation({
@@ -193,6 +233,16 @@ export const draftsUpdate = defineOperation({
   error: UpdateError,
 })
 
+export const draftsCursor = defineOperation({
+  id: 'drafts.cursor',
+  kind: 'mutation',
+  description:
+    "Announce the caller's live cursor and selection in one shared draft, as Yjs relative positions (base64) or null once the editor blurred or left. A client calls it as the caret moves. Nothing is stored: it is fanned out as a `Cursor` element of `drafts.watch` and dropped when the participant's watch ends, so a viewer never renders a caret that outlived its editor. Rate-limited: a repeat within 100 ms for the same draft and session is dropped.",
+  input: Schema.Struct({ draftId: DraftId, session: CursorSession, anchor: CursorAnchor, head: CursorAnchor }),
+  output: Schema.Void,
+  error: Schema.Union([DraftNotFound, DraftStorageFailure]),
+})
+
 export const draftsSnapshot = defineOperation({
   id: 'drafts.snapshot',
   kind: 'mutation',
@@ -224,13 +274,17 @@ export const draftsWatch = defineOperation({
   id: 'drafts.watch',
   kind: 'subscription',
   description:
-    'Follow one shared draft live: a snapshot (whole state, base64) first, then one delta per edit, in log order. Reconnect with the last `seq` you saw (`after`) to resume without gaps or duplicates; a watcher that fell past the retained log gets a fresh snapshot instead. Ends with `Removed` when the draft is deleted.',
-  input: Schema.Struct({ draftId: DraftId, after: Schema.optionalKey(Count) }),
+    "Follow one shared draft live: a snapshot (whole state, base64) first, then one delta per edit, in log order. The other participants' live carets arrive on the same stream as ephemeral `Cursor` elements; pass your own `session` so yours are not echoed back. Reconnect with the last `seq` you saw (`after`) to resume without gaps or duplicates; a watcher that fell past the retained log gets a fresh snapshot instead. Ends with `Removed` when the draft is deleted.",
+  input: Schema.Struct({ draftId: DraftId, after: Schema.optionalKey(Count), session: Schema.optionalKey(CursorSession) }),
   output: DraftEvent,
   error: Schema.Union([DraftNotFound, DraftStorageFailure]),
   // A reload restarts from the last seq and re-sends the snapshot, so new contributions apply without replaying.
   onGenerationChange: 'restart',
-  resume: { cursor: event => (event._tag === 'Removed' ? undefined : String(event.seq)), from: (input, cursor) => ({ ...input, after: Number(cursor) }) },
+  resume: {
+    // A cursor is ephemeral: it carries no log position, so it leaves the resume cursor where it was.
+    cursor: event => (event._tag === 'Snapshot' || event._tag === 'Updated' ? String(event.seq) : undefined),
+    from: (input, cursor) => ({ ...input, after: Number(cursor) }),
+  },
 })
 
-export const operations = [draftsList, draftsGet, draftsCreate, draftsUpdate, draftsSnapshot, draftsRemove, draftsWatch]
+export const operations = [draftsList, draftsGet, draftsCreate, draftsOpen, draftsCursor, draftsUpdate, draftsSnapshot, draftsRemove, draftsWatch]

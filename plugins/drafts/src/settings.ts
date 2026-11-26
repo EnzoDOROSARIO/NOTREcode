@@ -11,6 +11,11 @@ import { defaultMaxLogUpdates, maxDraftCharacters, maxUpdateBytes } from './cont
 export const defaultMaxDrafts = 500
 /** Materialized documents the process keeps in memory by default (one per co-edited draft, most recently used last). */
 export const defaultMaxCachedDocuments = 32
+/** The thread composer binds to the thread's shared draft by default; `off` keeps it local to each person. */
+const defaultComposer = 'auto'
+
+/** `auto` binds the composer to the thread's shared draft once two people watch the thread; `off` never does. */
+const ComposerMode = Schema.Literals(['auto', 'off'])
 
 export const DraftsOptions = Schema.Struct({
   /** Characters one draft holds; a write past it is refused and changes nothing. Default 200 000. */
@@ -23,6 +28,8 @@ export const DraftsOptions = Schema.Struct({
   maxUpdateBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_024, maximum: 64 * 1024 * 1024 }))),
   /** Materialized documents kept in memory for the co-edited drafts. Default 32. */
   maxCachedDocuments: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))),
+  /** Whether a thread's composer becomes the thread's shared draft: `auto` (default) once two people watch it, `off` never. */
+  composer: Schema.optionalKey(ComposerMode),
 })
 export type DraftsOptions = typeof DraftsOptions.Type
 
@@ -32,4 +39,5 @@ export const defaultsOf = {
   maxDrafts: defaultMaxDrafts,
   maxUpdateBytes,
   maxCachedDocuments: defaultMaxCachedDocuments,
+  composer: defaultComposer,
 } as const

@@ -1,0 +1,189 @@
+import { assert, describe, it } from '@effect/vitest'
+import { makeKernel } from '@maocode/kernel'
+import { Effect } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { TestClock } from 'effect/testing'
+import { draftsCursor, draftsGet } from '../src/contracts.ts'
+import { draftsPlugin } from '../src/index.ts'
+import { alice, bob, createDraft, database, sendCursor, takeUntil, watchDraft } from './harness.ts'
+
+/** Log rows one draft holds, read from SQLite: a cursor must never write one. */
+const logRows = (draft: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const rows = yield* sql<{ readonly count: number }>`SELECT COUNT(*) AS count FROM draft_updates WHERE draft_id = ${draft}`
+    return rows[0]?.count ?? 0
+  })
+
+const tables = () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    return yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name ASC`
+  })
+
+describe('live cursors on a shared draft', () => {
+  it.effect("two participants see each other's cursor, and a session is never echoed to itself", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(1_000)
+      const kernel = yield* makeKernel([draftsPlugin])
+      const created = yield* createDraft(kernel, { text: 'write together' })
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const aliceWatching = yield* watchDraft(kernel, { draftId: created.draft.id, session: 'alice-tab' }, alice)
+          const bobWatching = yield* watchDraft(kernel, { draftId: created.draft.id, session: 'bob-tab' }, bob)
+          assert.strictEqual(aliceWatching.first._tag, 'Snapshot')
+          assert.strictEqual(bobWatching.first._tag, 'Snapshot')
+
+          // Alice announces first, then Bob. Each receives the other's, and neither receives its own back.
+          yield* sendCursor(kernel, { draftId: created.draft.id, session: 'alice-tab', anchor: 'YQ==', head: 'Yg==' }, alice)
+          yield* sendCursor(kernel, { draftId: created.draft.id, session: 'bob-tab', anchor: 'Yw==', head: 'ZA==' }, bob)
+
+          const seenByAlice = yield* takeUntil(aliceWatching.next, event => event._tag === 'Cursor')
+          assert.strictEqual(seenByAlice._tag, 'Cursor')
+          if (seenByAlice._tag !== 'Cursor') return
+          assert.deepStrictEqual(seenByAlice.participant, { id: 'bob', kind: 'human' }, 'the participant comes from the caller, never the input')
+          assert.strictEqual(seenByAlice.session, 'bob-tab')
+          assert.strictEqual(seenByAlice.anchor, 'Yw==', 'the caret start travels as the client sent it')
+          assert.strictEqual(seenByAlice.head, 'ZA==', 'the selection head travels with it')
+          assert.strictEqual(seenByAlice.at, 1_000, 'the announcement time is the clock, so a viewer can expire it')
+
+          // Bob's first cursor element is Alice's: his own announcement was filtered out for his session.
+          const seenByBob = yield* takeUntil(bobWatching.next, event => event._tag === 'Cursor')
+          assert.strictEqual(seenByBob._tag === 'Cursor' ? seenByBob.participant.id : 'wrong event', 'alice')
+          assert.strictEqual(seenByBob._tag === 'Cursor' ? seenByBob.session : '', 'alice-tab')
+          assert.strictEqual(seenByBob._tag === 'Cursor' ? seenByBob.anchor : '', 'YQ==')
+        }),
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('keeps one draft and one session apart from the others', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(1_000)
+      const kernel = yield* makeKernel([draftsPlugin])
+      const first = yield* createDraft(kernel, { text: 'first' })
+      const second = yield* createDraft(kernel, { text: 'second' })
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const watching = yield* watchDraft(kernel, { draftId: first.draft.id }, alice)
+          assert.strictEqual(watching.first._tag, 'Snapshot')
+
+          // A cursor for another draft, then one for the watched draft: only the second one is delivered.
+          yield* sendCursor(kernel, { draftId: second.draft.id, session: 'bob-tab', anchor: 'b3RoZXI=', head: null }, bob)
+          yield* sendCursor(kernel, { draftId: first.draft.id, session: 'bob-tab', anchor: 'dGhpcyBvbmU=', head: null }, bob)
+
+          const seen = yield* takeUntil(watching.next, event => event._tag === 'Cursor')
+          assert.strictEqual(seen._tag === 'Cursor' ? seen.anchor : 'wrong event', 'dGhpcyBvbmU=', "another draft's cursor never reaches this stream")
+        }),
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('drops a repeated announcement for the same draft and session, and delivers the next one after the interval', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(1_000)
+      const kernel = yield* makeKernel([draftsPlugin])
+      const created = yield* createDraft(kernel, { text: '' })
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const watching = yield* watchDraft(kernel, { draftId: created.draft.id, session: 'alice-tab' }, alice)
+          assert.strictEqual(watching.first._tag, 'Snapshot')
+
+          const announce = (anchor: string) => sendCursor(kernel, { draftId: created.draft.id, session: 'bob-tab', anchor, head: null }, bob)
+          yield* announce('b25l')
+          yield* announce('dHdv')
+          yield* announce('dGhyZWU=')
+
+          const first = yield* takeUntil(watching.next, event => event._tag === 'Cursor')
+          assert.strictEqual(first._tag === 'Cursor' ? first.anchor : 'wrong event', 'b25l', 'the first announcement is delivered')
+          // The two repeats landed inside the 100 ms window: the next cursor is the one sent after it.
+          yield* TestClock.setTime(1_200)
+          yield* announce('Zm91cg==')
+          const next = yield* takeUntil(watching.next, event => event._tag === 'Cursor')
+          assert.strictEqual(next._tag === 'Cursor' ? next.anchor : 'wrong event', 'Zm91cg==', 'a dropped repeat does not queue up')
+          assert.strictEqual(next._tag === 'Cursor' ? next.at : -1, 1_200)
+        }),
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('persists nothing: no log row, no position, no new table', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(2_000)
+      const kernel = yield* makeKernel([draftsPlugin])
+      const created = yield* createDraft(kernel, { text: 'unchanged' })
+      const before = yield* kernel.invoke(draftsGet, { draftId: created.draft.id })
+      const beforeTables = (yield* tables()).map(row => row.name)
+
+      yield* sendCursor(kernel, { draftId: created.draft.id, session: 'alice-tab', anchor: 'YQ==', head: 'Yg==' }, alice)
+      yield* sendCursor(kernel, { draftId: created.draft.id, session: 'bob-tab', anchor: 'Yw==', head: 'ZA==' }, bob)
+
+      assert.strictEqual(yield* logRows(created.draft.id), 0, 'a caret announces itself, it does not append to the CRDT log')
+      const after = yield* kernel.invoke(draftsGet, { draftId: created.draft.id })
+      assert.strictEqual(after.seq, before.seq, 'the log position did not move')
+      assert.strictEqual(after.draft.updatedAt, before.draft.updatedAt, 'the draft was not touched')
+      assert.strictEqual(after.text, before.text)
+      assert.deepStrictEqual(
+        (yield* tables()).map(row => row.name),
+        beforeTables,
+        'no cursor table was added',
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect("clears a departed participant's cursor for the others", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(3_000)
+      const kernel = yield* makeKernel([draftsPlugin])
+      const created = yield* createDraft(kernel, { text: '' })
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const watching = yield* watchDraft(kernel, { draftId: created.draft.id, session: 'alice-tab' }, alice)
+          assert.strictEqual(watching.first._tag, 'Snapshot')
+
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const bobWatching = yield* watchDraft(kernel, { draftId: created.draft.id, session: 'bob-tab' }, bob)
+              assert.strictEqual(bobWatching.first._tag, 'Snapshot')
+              yield* sendCursor(kernel, { draftId: created.draft.id, session: 'bob-tab', anchor: 'YQ==', head: 'Yg==' }, bob)
+              const seen = yield* takeUntil(watching.next, event => event._tag === 'Cursor')
+              assert.strictEqual(seen._tag === 'Cursor' ? seen.participant.id : '', 'bob')
+            }),
+          )
+
+          // Bob's watch ended: Alice is told to drop his caret, with no stored row involved.
+          const cleared = yield* takeUntil(watching.next, event => event._tag === 'Cursor')
+          assert.strictEqual(cleared._tag, 'Cursor')
+          if (cleared._tag !== 'Cursor') return
+          assert.deepStrictEqual(cleared.participant, { id: 'bob', kind: 'human' })
+          assert.strictEqual(cleared.session, 'bob-tab')
+          assert.strictEqual(cleared.anchor, null, 'a departed caret has no anchor')
+          assert.strictEqual(cleared.head, null)
+        }),
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('refuses a caret position past its bound, and an announcement on a draft that does not exist', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([draftsPlugin])
+      const created = yield* createDraft(kernel, { text: '' })
+
+      const tooLong = yield* kernel
+        .invokeEncoded(draftsCursor.id, { draftId: created.draft.id, session: 'alice-tab', anchor: 'x'.repeat(513), head: null })
+        .pipe(Effect.flip)
+      assert.strictEqual(tooLong._tag, 'InvalidInput', 'a 513-character anchor is refused by the contract')
+
+      const missing = yield* sendCursor(
+        kernel,
+        { draftId: '00000000-0000-4000-8000-000000000000', session: 'alice-tab', anchor: null, head: null },
+        alice,
+      ).pipe(Effect.flip)
+      assert.strictEqual(missing._tag, 'DraftNotFound', 'a cursor names a draft that must exist')
+    }).pipe(Effect.provide(database)),
+  )
+})

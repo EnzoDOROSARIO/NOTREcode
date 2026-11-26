@@ -15,6 +15,9 @@ const describeEvent = (event: DraftEvent): string => {
       return `${event.seq}\tupdated\t${event.title}\t${event.text.length} characters`
     case 'Removed':
       return 'removed'
+    case 'Cursor':
+      // Live carets are ephemeral: print who moved, with no log position and no stored row.
+      return `cursor\t${event.participant.id}\t${event.session}\tanchor ${event.anchor ?? '-'}\thead ${event.head ?? '-'}`
   }
 }
 

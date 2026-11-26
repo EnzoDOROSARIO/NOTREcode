@@ -2,7 +2,7 @@ import type { Migration } from '@maocode/storage-sqlite'
 import { Effect, Result, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Doc } from 'yjs'
-import { DraftInputInvalid, DraftLimitReached, DraftNotFound, DraftStorageFailure, type DraftSummary, DraftTooLarge } from './contracts.ts'
+import { composerDraftTitle, DraftInputInvalid, DraftLimitReached, DraftNotFound, DraftStorageFailure, type DraftSummary, DraftTooLarge } from './contracts.ts'
 import { DraftDocuments } from './document.ts'
 
 /**
@@ -53,6 +53,19 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '002-drafts-composer',
+    // One draft per thread and purpose (today the composer): the unique index makes two concurrent opens converge on one
+    // row instead of racing a read-then-insert. Named drafts keep `purpose` NULL and are not constrained.
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`ALTER TABLE draft_documents ADD COLUMN purpose TEXT`,
+          sql`CREATE UNIQUE INDEX draft_documents_thread_purpose ON draft_documents (thread, purpose) WHERE purpose IS NOT NULL`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 /** The bounds one plugin instance runs with; each is a config field, `plugin.ts` supplies the defaults. */
@@ -90,6 +103,7 @@ const decodeUpdates = Schema.decodeUnknownEffect(Schema.Array(UpdateRow))
 const decodeCounts = Schema.decodeUnknownEffect(Schema.Array(CountRow))
 const decodeHeads = Schema.decodeUnknownEffect(Schema.Array(HeadRow))
 const decodeRemoved = Schema.decodeUnknownEffect(Schema.Array(RemovedRow))
+const decodeInserted = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
 
 const failStorage = (cause: { readonly message: string }) => Effect.fail(storageFailure(cause))
 
@@ -231,6 +245,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         FROM draft_documents
         WHERE (${pattern} IS NULL OR lower(title) LIKE ${pattern} ESCAPE '\\' OR lower(id) LIKE ${pattern} ESCAPE '\\')
           AND (${thread} IS NULL OR thread = ${thread})
+          AND purpose IS NULL
         ORDER BY updated_at DESC, id ASC
         LIMIT ${input.limit}`.pipe(
         Effect.flatMap(decodeRows),
@@ -292,6 +307,49 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             } satisfies DraftSummary,
             state,
           }
+        }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage))
+      }),
+
+    /**
+     * The thread's one draft for a purpose, creating it on the first call. `INSERT … ON CONFLICT DO NOTHING` then
+     * `SELECT` is what makes two concurrent opens converge: the unique index picks the winner, both callers read its row.
+     */
+    openForThread: (input: {
+      readonly thread: string
+      readonly purpose: string
+      readonly createdBy: string
+      readonly at: number
+    }): Effect.Effect<{ readonly summary: DraftSummary; readonly text: string; readonly state: string; readonly created: boolean }, DraftStorageFailure> =>
+      Effect.gen(function* () {
+        return yield* Effect.gen(function* () {
+          const id = crypto.randomUUID()
+          const inserted =
+            yield* sql`INSERT INTO draft_documents (id, title, thread, message, created_by, created_at, updated_at, characters, seq, compacted_through, purpose)
+            VALUES (${id}, ${composerDraftTitle}, ${input.thread}, ${null}, ${input.createdBy}, ${input.at}, ${input.at}, 0, 0, 0, ${input.purpose})
+            ON CONFLICT DO NOTHING
+            RETURNING id`.pipe(Effect.flatMap(decodeInserted), Effect.mapError(storageFailure))
+          const rows = yield* sql`SELECT id, title, thread, message, created_by, created_at, updated_at, characters, seq, compacted_through
+            FROM draft_documents WHERE thread = ${input.thread} AND purpose = ${input.purpose}`.pipe(
+            Effect.flatMap(decodeRows),
+            Effect.mapError(storageFailure),
+          )
+          const row = rows[0]
+          if (row === undefined)
+            return yield* Effect.fail(
+              new DraftStorageFailure({
+                message: `the ${input.purpose} draft of ${input.thread} could not be created or read back`,
+                hint: 'check that the SQLite database file is writable and not locked by another process, then retry',
+              }),
+            )
+          if (inserted.length > 0) {
+            const doc = DraftDocuments.of({ text: '', title: composerDraftTitle })
+            const state = DraftDocuments.state(doc)
+            doc.destroy()
+            yield* writeSnapshot(row.id, 0, state)
+            return { summary: toSummary(row), text: '', state, created: true }
+          }
+          const current = yield* documentFor(row)
+          return { summary: current.summary, text: DraftDocuments.text(current.doc), state: DraftDocuments.state(current.doc), created: false }
         }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage))
       }),
 

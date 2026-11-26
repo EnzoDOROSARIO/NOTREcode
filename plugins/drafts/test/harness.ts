@@ -6,7 +6,17 @@ import { Base64 } from 'effect/encoding'
 import type { SqlError } from 'effect/sql/SqlError'
 import type { SqlClient } from 'effect/sql'
 import * as Y from 'yjs'
-import { type DraftEvent, draftsCreate, draftsGet, draftsRemove, draftsSnapshot, draftsUpdate, draftsWatch } from '../src/contracts.ts'
+import {
+  type DraftEvent,
+  draftsCreate,
+  draftsCursor,
+  draftsGet,
+  draftsOpen,
+  draftsRemove,
+  draftsSnapshot,
+  draftsUpdate,
+  draftsWatch,
+} from '../src/contracts.ts'
 
 /** A fresh SQLite file per test; scoped to the test that created it. */
 const temporaryDatabaseFile = Effect.gen(function* () {
@@ -35,6 +45,14 @@ export const bob: Invocation = { participant: { id: 'bob', kind: 'human' }, scop
 
 export const createDraft = (kernel: KernelShape, input: typeof draftsCreate.input.Type = {}, as: Invocation = alice) =>
   kernel.invoke(draftsCreate, input).pipe(withInvocation(as))
+
+/** Opens the thread's shared composer draft; the same call an editor makes when it binds to the thread. */
+export const openComposer = (kernel: KernelShape, thread: string, as: Invocation = alice) =>
+  kernel.invoke(draftsOpen, { thread, purpose: 'composer' }).pipe(withInvocation(as))
+
+/** Announces one caret, as a client sends it on a keystroke or a selection change. */
+export const sendCursor = (kernel: KernelShape, input: typeof draftsCursor.input.Type, as: Invocation = alice) =>
+  kernel.invoke(draftsCursor, input).pipe(withInvocation(as))
 
 export const getDraft = (kernel: KernelShape, draft: string, as: Invocation = alice) => kernel.invoke(draftsGet, { draftId: draft }).pipe(withInvocation(as))
 
@@ -113,8 +131,11 @@ const open = <A>(stream: Stream.Stream<A, unknown>, as: Invocation) =>
     return { first: yield* Queue.take(events), next: Queue.take(events) }
   })
 
-export const watchDraft = (kernel: KernelShape, input: { readonly draftId: string; readonly after?: number }, as: Invocation = alice) =>
-  open<DraftEvent>(kernel.stream(draftsWatch, input), as)
+export const watchDraft = (
+  kernel: KernelShape,
+  input: { readonly draftId: string; readonly after?: number; readonly session?: string },
+  as: Invocation = alice,
+) => open<DraftEvent>(kernel.stream(draftsWatch, input), as)
 
 /** Takes events until one matches; a missing event fails the test by timing out on the test's own timeout. */
 export const takeUntil = <A, E>(take: Effect.Effect<A, E>, predicate: (value: A) => boolean): Effect.Effect<A, E> =>
