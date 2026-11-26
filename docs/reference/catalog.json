@@ -13301,6 +13301,30 @@
       ],
       "operations": [
         {
+          "id": "web.guestLogin",
+          "kind": "mutation",
+          "description": "Mint a browser invitation link for one thread's guests: each use signs in the next guest:<inviteId>:<n> session, capped by maxUses, expiring, and the session credential carries the @guest ceiling. The invites plugin calls it; the code is stored only as a hash. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": []
+        },
+        {
+          "id": "web.guestRevoke",
+          "kind": "mutation",
+          "description": "End every browser session and unused link of one invitation's guests: their next call is refused by the transport, so a revoked guest keeps nothing. The invites plugin calls it after unsharing the thread. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": []
+        },
+        {
+          "id": "web.guestSessions",
+          "kind": "query",
+          "description": "The browser sessions one invitation minted, by its guest prefix: who, when it first signed in and when it was last seen, revoked or not. Never a token, a code or an address. The invites plugin reads it.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": []
+        },
+        {
           "id": "web.login",
           "kind": "mutation",
           "description": "Mint a single-use browser login link for this server's web UI: the code lives 10 minutes and is stored only as a hash. Runs only when the user asked.",
