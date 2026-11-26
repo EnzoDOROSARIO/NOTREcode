@@ -650,6 +650,9 @@ export const resolveBuiltins = (options: {
         if (entry === undefined) continue
         for (const required of requiredPlugins(entry.manifest ?? {})) {
           if (!byId.has(required.id) || closed.has(required.id)) continue
+          // An explicit `enabled: false` wins over another entry's requirement: the user turned that built-in off, and a
+          // dependency must not turn it back on behind their back (the plugin's own setup then reports the gap).
+          if (options.config.plugins.builtin[required.id]?.enabled === false) continue
           closed.add(required.id)
           pending.push(required.id)
         }
