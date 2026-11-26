@@ -1,5 +1,6 @@
 import { contribute, definePlugin, Kernel, KernelHandle, type Contribution, type EachContribution } from '@maocode/kernel'
 import { Effect } from 'effect'
+import { tracesActivity } from './activity.ts'
 import { reportHealth } from './health-contracts.ts'
 import { inspectRun } from './inspector.ts'
 import { makeOtlpExporter, type OtlpExporterOptions, type OtlpOutcome } from './otlp.ts'
@@ -89,6 +90,8 @@ export const makeTracingPlugin = (options: TracingOptions = {}) => {
           contribute(tracesList).impl({ name: 'store', run: input => Effect.map(traces.list(input), found => ({ traces: found })) }),
           contribute(tracesGet).impl({ name: 'store', run: input => traces.get(input.traceId) }),
           contribute(runsInspect).impl({ name: 'store', run: input => inspectRun({ runId: input.runId, list: traces.list, get: traces.get }) }),
+          // The activity kind exists only while the store does: with tracing off, `trace` is reported unavailable.
+          ...tracesActivity,
         )
       }
       if (options.otlp !== undefined) {

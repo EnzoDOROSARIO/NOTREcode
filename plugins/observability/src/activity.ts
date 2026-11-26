@@ -3,15 +3,16 @@ import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { type DecisionEntry, decisionsRecent } from './contracts.ts'
 import { type HealthEntry, healthList } from './health-contracts.ts'
+import { type TraceSummary, tracesList } from './traces-contracts.ts'
 
 /**
  * The observability kinds of the activity timeline, one bounded read each over a read this plugin already serves:
- * `decision` over `decisions.recent`, `health` over `health.list`. Nothing is stored for the timeline; every scan asks
- * its own operation and maps the rows field by field.
+ * `decision` over `decisions.recent`, `health` over `health.list`, `trace` over `traces.list`. Nothing is stored for the
+ * timeline; every scan asks its own operation and maps the rows field by field.
  *
- * `decision` is a host-only kind (`activityHostOnlyKinds`): its rows name what other participants did without recording
- * which participant did it, so `activity.list` withholds them from a caller that reached the kernel through a server.
- * Attributing them would mean recording the participant on every verdict.
+ * `decision` and `trace` are host-only kinds (`activityHostOnlyKinds`): their rows name what other participants did
+ * without recording which participant did it, so `activity.list` withholds them from a caller that reached the kernel
+ * through a server. Attributing them would mean recording the participant on every verdict and every trace.
  */
 
 type ScanInput = typeof activityScan.input.Type
@@ -59,6 +60,18 @@ const scanDecisions = (input: ScanInput) =>
     return inWindow(entries.toReversed(), input, entry => entry.at).map(decisionEntry)
   }).pipe(Effect.mapError(activityFailure))
 
+const traceEntry = (trace: TraceSummary): ActivityEntry => ({
+  id: `trace:${trace.traceId}`,
+  kind: 'trace',
+  at: trace.startedAt,
+  level: 'error',
+  title: `${trace.name} failed (${trace.errors} error span${trace.errors === 1 ? '' : 's'})`,
+  detail: null,
+  thread: trace.thread,
+  project: null,
+  inspect: `mao traces get ${trace.traceId}`,
+})
+
 const scanHealth = (input: ScanInput) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
@@ -67,11 +80,18 @@ const scanHealth = (input: ScanInput) =>
   }).pipe(Effect.mapError(activityFailure))
 
 /** `decision`: the guard verdicts this installation recorded, newest first. Host-only (see the module comment). */
-export const decisionsActivity = [
-  whenLoaded(contribute(activityScan).impl({ name: 'activity-decisions', match: { keys: ['decision'] }, run: scanDecisions })),
-]
+export const decisionsActivity = [whenLoaded(contribute(activityScan).impl({ name: 'activity-decisions', match: { keys: ['decision'] }, run: scanDecisions }))]
+
+const scanTraces = (input: ScanInput) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const query = { errors: true, limit: input.limit }
+    const { traces } = yield* kernel.invoke(tracesList, input.since === null ? query : { ...query, since: input.since })
+    return inWindow(traces, input, trace => trace.startedAt).map(traceEntry)
+  }).pipe(Effect.mapError(activityFailure))
 
 /** `health`: background failures that would otherwise only be logged, each with its recovery hint. */
-export const healthActivity = [
-  whenLoaded(contribute(activityScan).impl({ name: 'activity-health', match: { keys: ['health'] }, run: scanHealth })),
-]
+export const healthActivity = [whenLoaded(contribute(activityScan).impl({ name: 'activity-health', match: { keys: ['health'] }, run: scanHealth }))]
+
+/** `trace`: traces that hold an error span, so the timeline carries failures and not one row per successful call. */
+export const tracesActivity = [whenLoaded(contribute(activityScan).impl({ name: 'activity-traces', match: { keys: ['trace'] }, run: scanTraces }))]
