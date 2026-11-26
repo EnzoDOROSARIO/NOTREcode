@@ -345,6 +345,8 @@ describe('agent loop', () => {
           assert.strictEqual(noModel._tag, 'AgentModelMissing')
           const unknown = yield* Effect.flip(kernel.invoke(agentRun, { threadId, agent: 'nobody' }))
           assert.deepInclude(unknown, { _tag: 'AgentNotFound', known: ['default', 'reviewer'] })
+          // A Claude Code or Codex agent is not an agent-loop setting: the recovery path names the plugin that adds it.
+          assert.match(unknown.hint ?? '', /mao plugins enable agent-runtimes/)
           const context = yield* kernel.invoke(agentContext, { threadId, agent: 'reviewer' })
           assert.deepStrictEqual(
             context.tools.map(tool => tool.name),

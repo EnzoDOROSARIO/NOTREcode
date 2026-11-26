@@ -171,7 +171,11 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     if (found) return Effect.succeed(found)
     const known = agents.map(entry => entry.id)
     return Effect.fail(
-      new AgentNotFound({ agent: id ?? defaultId, known, hint: `Use one of ${known.join(', ')} (agents.list), or add the agent to the agent-loop config.` }),
+      new AgentNotFound({
+        agent: id ?? defaultId,
+        known,
+        hint: `Use one of ${known.join(', ')} (agents.list). Claude Code and Codex are not agent-loop agents: \`mao plugins enable agent-runtimes\` loads them by id (claude-code, codex). To add an agent to the loop itself, configure agent-loop.agents.`,
+      }),
     )
   }
 
