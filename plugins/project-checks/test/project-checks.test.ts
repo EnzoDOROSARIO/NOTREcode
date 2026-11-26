@@ -1,13 +1,16 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { agentStopCheck } from '@maocode/agent-loop/seams'
+import { agentRun } from '@maocode/agent-loop/contracts'
 import { createRegistry, slotItemKey } from '@maocode/docklayout'
 import { uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { PluginUi } from '@maocode/docklayout/sources'
-import { contribute, defineOperation, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, type Invocation, type KernelShape, makeKernel, type Plugin, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { node } from '@maocode/storage-sqlite/node'
+import { threadsPlugin } from '@maocode/threads'
+import { messagesList, threadsCreate } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { workspacesRevision } from '@maocode/workspace-jj/contracts'
 import { Effect, FileSystem, Option, Path, Ref, Schema, type Scope } from 'effect'
@@ -37,6 +40,64 @@ const vitestFailure = [
   '',
   ' Test Files  1 failed (1)',
   '      Tests  1 failed | 1 passed (2)',
+].join('\n')
+
+/** dshfiles `src/fixtures/vitest-default.txt` (Vitest 4.1.11), byte for byte. */
+const vitestDefault = [
+  '',
+  ' RUN  v4.1.11 /repo/shop',
+  '',
+  ' ❯ src/cart/pricing.test.ts (4 tests | 1 failed | 1 skipped) 33ms',
+  '     × applies a coupon only once 26ms',
+  ' ❯ src/cart/sync.test.ts (2 tests | 1 failed) 533ms',
+  '   × syncs the cart across tabs 524ms',
+  '',
+  '⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯',
+  '',
+  ' FAIL  src/cart/pricing.test.ts > applyCoupon > applies a coupon only once',
+  'AssertionError: expected { subtotal: 4200, discount: 840, …(1) } to deeply equal { subtotal: 4200, discount: 420, …(1) }',
+  '',
+  '- Expected',
+  '+ Received',
+  '',
+  '  {',
+  '-   "discount": 420,',
+  '+   "discount": 840,',
+  '    "subtotal": 4200,',
+  '-   "total": 3780,',
+  '+   "total": 3360,',
+  '  }',
+  '',
+  ' ❯ src/cart/pricing.test.ts:9:75',
+  "      7|   it('applies a coupon only once', () => {",
+  '      8|     const repriced = applyCoupon(applyCoupon({ subtotal: 4200, discoun…',
+  '      9|     expect({ ...repriced, total: repriced.subtotal - repriced.discount…',
+  '       |                                                                           ^',
+  '     10|   })',
+  "     11|   it.skip('stacks with gift cards', () => {})",
+  '',
+  '⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯',
+  '',
+  ' FAIL  src/cart/sync.test.ts > syncs the cart across tabs',
+  'Error: Test timed out in 500ms.',
+  'If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".',
+  ' ❯ src/cart/sync.test.ts:3:1',
+  "      1| import { expect, it } from 'vitest'",
+  "      2| it('loads the cart from storage', () => { expect(1).toBe(1) })",
+  "      3| it('syncs the cart across tabs', async () => {",
+  '       | ^',
+  '      4|   await new Promise(() => {})',
+  '      5| })',
+  '',
+  '⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯',
+  '',
+  '',
+  ' Test Files  2 failed | 1 passed (3)',
+  '      Tests  2 failed | 5 passed | 1 skipped (8)',
+  '   Start at  18:28:54',
+  '   Duration  4.67s (transform 1.23s, setup 0ms, import 2.22s, tests 1.00s, environment 0ms)',
+  '',
+  '',
 ].join('\n')
 
 const agent = (thread: string): Invocation => ({
@@ -80,13 +141,15 @@ const finishTask = defineOperation({
 })
 
 /** One kernel per test on a temp SQLite file: the layout, the workspace fixture and the plugin under test. */
-const withChecks = <A, E>(
+// oxlint-disable-next-line typescript/no-explicit-any -- extra plugins carry their own service requirements, as in makeKernel
+const withChecks = <A, E, const P extends ReadonlyArray<Plugin<any>> = readonly []>(
   options: ProjectChecksOptions,
   body: (context: {
     readonly kernel: KernelShape
     readonly root: string
     readonly revision: Ref.Ref<string>
   }) => Effect.Effect<A, E, Scope.Scope | FileSystem.FileSystem>,
+  ...extra: P
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -95,70 +158,32 @@ const withChecks = <A, E>(
     yield* fs.makeDirectory(path.join(root, 'pkg'))
     const revision = yield* Ref.make('r1')
     return yield* Effect.gen(function* () {
-      const kernel = yield* makeKernel([exposureBase, layoutPlugin(), workspace(root, revision), projectChecksPlugin(options)])
+      const kernel = yield* makeKernel([exposureBase, layoutPlugin(), workspace(root, revision), projectChecksPlugin(options), ...extra])
       return yield* body({ kernel, root, revision })
     }).pipe(Effect.provide(node({ filename: path.join(root, 'checks.db') })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
-describe('test report (adapted from @dshfiles/test-runs)', () => {
-  /** dshfiles `src/fixtures/vitest-default.txt` (Vitest 4.1.11), byte for byte. */
-  const vitestDefault = [
-  "",
-  " RUN  v4.1.11 /repo/shop",
-  "",
-  " ❯ src/cart/pricing.test.ts (4 tests | 1 failed | 1 skipped) 33ms",
-  "     × applies a coupon only once 26ms",
-  " ❯ src/cart/sync.test.ts (2 tests | 1 failed) 533ms",
-  "   × syncs the cart across tabs 524ms",
-  "",
-  "⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯",
-  "",
-  " FAIL  src/cart/pricing.test.ts > applyCoupon > applies a coupon only once",
-  "AssertionError: expected { subtotal: 4200, discount: 840, …(1) } to deeply equal { subtotal: 4200, discount: 420, …(1) }",
-  "",
-  "- Expected",
-  "+ Received",
-  "",
-  "  {",
-  "-   \"discount\": 420,",
-  "+   \"discount\": 840,",
-  "    \"subtotal\": 4200,",
-  "-   \"total\": 3780,",
-  "+   \"total\": 3360,",
-  "  }",
-  "",
-  " ❯ src/cart/pricing.test.ts:9:75",
-  "      7|   it('applies a coupon only once', () => {",
-  "      8|     const repriced = applyCoupon(applyCoupon({ subtotal: 4200, discoun…",
-  "      9|     expect({ ...repriced, total: repriced.subtotal - repriced.discount…",
-  "       |                                                                           ^",
-  "     10|   })",
-  "     11|   it.skip('stacks with gift cards', () => {})",
-  "",
-  "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯",
-  "",
-  " FAIL  src/cart/sync.test.ts > syncs the cart across tabs",
-  "Error: Test timed out in 500ms.",
-  "If this is a long-running test, pass a timeout value as the last argument or configure it globally with \"testTimeout\".",
-  " ❯ src/cart/sync.test.ts:3:1",
-  "      1| import { expect, it } from 'vitest'",
-  "      2| it('loads the cart from storage', () => { expect(1).toBe(1) })",
-  "      3| it('syncs the cart across tabs', async () => {",
-  "       | ^",
-  "      4|   await new Promise(() => {})",
-  "      5| })",
-  "",
-  "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯",
-  "",
-  "",
-  " Test Files  2 failed | 1 passed (3)",
-  "      Tests  2 failed | 5 passed | 1 skipped (8)",
-  "   Start at  18:28:54",
-  "   Duration  4.67s (transform 1.23s, setup 0ms, import 2.22s, tests 1.00s, environment 0ms)",
-  "",
-  "",
-  ].join('\n')
+/** Stands for the agent loop's `agent.run`: records the thread a turn was asked for and returns a running run. */
+const turnOutput: typeof agentRun.output.Type = { runId: 'r1', started: true, state: 'running' }
+const turnFixture = (turns: Ref.Ref<ReadonlyArray<string>>) =>
+  definePlugin({
+    id: 'turn-fixture',
+    version: '1.0.0',
+    operations: [agentRun],
+    setup: Effect.succeed([
+      contribute(agentRun).impl({
+        name: 'fixture',
+        strength: 'default',
+        run: input =>
+          Effect.as(
+            Ref.update(turns, seen => [...seen, input.threadId]),
+            turnOutput,
+          ),
+      }),
+    ]),
+  })
 
+describe('test report (adapted from @dshfiles/test-runs)', () => {
   it('reads the tallies and each failure with its message and location', () => {
     const report = TestReport.parse(vitestFailure)
     assert.deepStrictEqual(report?.files, { passed: 0, failed: 1, skipped: 0, total: 1 })
@@ -408,6 +433,49 @@ describe('checks operations', () => {
         assert.deepInclude(again, { _tag: 'Loaded' })
       }),
     ),
+  )
+
+  it.live('Ask to fix posts the failure with its diff and excerpt to the thread and starts a turn', () =>
+    Effect.gen(function* () {
+      const turns = yield* Ref.make<ReadonlyArray<string>>([])
+      return yield* withChecks(
+        { checks: [sh('test', `printf '%s\\n' "$1"; exit 1`, { label: 'Unit tests' }, vitestDefault)] },
+        ({ kernel }) =>
+          Effect.gen(function* () {
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'Ask to fix' })
+            const receipt = yield* kernel.invoke(checksRun, { threadId: thread.id })
+            const entries = yield* kernel.invoke(uiContributions, { slot: 'timeline.card:checks.run' })
+            const registry = createRegistry()
+            PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: (operation, input) => kernel.invoke(operation, input) })
+            const body = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'timeline.card:checks.run', id: 'project-checks.results-card' })))
+            const input = { threadId: thread.id, callId: 'call-1' }
+            const started = Option.getOrThrow(body?.init(input) ?? Option.none())
+            const loaded = Option.getOrThrow(body?.update(started.state, { _tag: 'Loaded', receipt }, input) ?? Option.none())
+            const asked = Option.getOrThrow(body?.update(loaded.state, { _tag: 'AskedToFix', checkId: 'test', index: 0 }, input) ?? Option.none())
+            assert.strictEqual(asked.commands?.length, 1)
+            const [answer] = yield* Effect.forEach(asked.commands ?? [], command => command.effect)
+            assert.deepInclude(answer, { _tag: 'Asked', key: 'test:0' })
+
+            const page = yield* kernel.invoke(messagesList, { thread: thread.id })
+            const text = page.messages
+              .flatMap(message => message.parts)
+              .flatMap(part => (part._tag === 'Text' ? [part.text] : []))
+              .join('\n')
+            assert.include(text, 'src/cart/pricing.test.ts')
+            assert.include(text, 'applies a coupon only once')
+            assert.include(text, '-   "discount": 420')
+            assert.include(text, '+   "discount": 840')
+            assert.include(text, '9|')
+            assert.include(text, 'checks_run')
+            assert.deepStrictEqual(yield* Ref.get(turns), [thread.id], 'one turn started on the thread')
+
+            const twice = Option.getOrThrow(body?.update(asked.state, { _tag: 'AskedToFix', checkId: 'test', index: 0 }, input) ?? Option.none())
+            assert.deepStrictEqual(twice.commands ?? [], [], 'no second post while the first is asking')
+          }),
+        threadsPlugin,
+        turnFixture(turns),
+      )
+    }),
   )
 })
 

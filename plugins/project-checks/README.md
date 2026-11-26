@@ -16,9 +16,9 @@ All exposed: agent tool (`checks_run`, …), MCP tool, generated `mao checks …
 | `checks.get`  | query    | One receipt by `runId`, or the receipt a `checks.run` tool call produced (`threadId` + `callId`, what the card asks).                                             |
 | `checks.done` | query    | "Done means checks passed": the newest receipt covered every required check, all passed, and the workspace revision did not move since; else why and what to run. |
 
-A receipt holds, per check: status (`passed`, `failed`, `timed-out`, `error`), exit code, start and duration, the tail of its output (`outputTail` bytes) and, when the output is a Vitest report, the tallies and each failing test with its message and location. The run records the thread, the workspace root, the revision (`workspaces.revision` when workspace-jj is loaded), who ran it and why (`manual`, `after-turn`).
+A receipt holds, per check: status (`passed`, `failed`, `timed-out`, `error`), exit code, start and duration, the tail of its output (`outputTail` bytes) and, when the output is a Vitest report, the tallies, one result per file (path, status, tests, failed, skipped, duration), and each failing test with its message, location, expected/actual diff and code excerpt. Every kept text is redacted (`[REDACTED:api-key]`, `password=[REDACTED:secret]`) then bounded (40 diff lines, 7 excerpt lines, 200 characters a line); a receipt stored before these fields still decodes. The run records the thread, the workspace root, the revision (`workspaces.revision` when workspace-jj is loaded), who ran it and why (`manual`, `after-turn`).
 
-Recorded CLI output: [checks-list](../../apps/cli/artifacts/checks-list.txt), [checks-run](../../apps/cli/artifacts/checks-run.txt), [checks-done](../../apps/cli/artifacts/checks-done.txt), [checks-runs](../../apps/cli/artifacts/checks-runs.txt), [checks-none](../../apps/cli/artifacts/checks-none.txt) (`apps/cli/test/dshfiles-adopt.test.ts`).
+Recorded CLI output: [checks-list](../../apps/cli/artifacts/checks-list.txt), [checks-run](../../apps/cli/artifacts/checks-run.txt), [checks-done](../../apps/cli/artifacts/checks-done.txt), [checks-runs](../../apps/cli/artifacts/checks-runs.txt), [checks-get](../../apps/cli/artifacts/checks-get.txt) (per-file results, the diff and the `❯ 9|` excerpt line), [checks-none](../../apps/cli/artifacts/checks-none.txt) (`apps/cli/test/dshfiles-adopt.test.ts`).
 
 ## Configuration (`project-checks.*`, `plugins.builtin.project-checks.config`)
 
@@ -34,7 +34,7 @@ Checks are declared per project: a trusted project's `.maocode/config.json` repl
 
 ## UI: the results card
 
-`timeline.card:checks.run` (`contributeUi`, Module `ui/results-card.js`, served by `serveUiFolder`): under each `checks.run` tool row, the summary, one 44 px row per check (status, exit code, tests, duration) that opens the failing tests and the output tail, and **Run again** (a person's click calls `checks.run`). Not drawn in a browser yet: [plans/17-verification-debt.md](../../plans/17-verification-debt.md) AD2.
+`timeline.card:checks.run` (`contributeUi`, Module `ui/results-card.js`, served by `serveUiFolder`): under each `checks.run` tool row, the summary, one 44 px row per check (status, exit code, tests, duration) that opens the per-file results (failed first), each failure with its message, its expected/actual diff (`-` expected, `+` actual, `·` context) and its code excerpt (the failing line bold with a `❯` gutter), and the output tail; **Run again** (a person's click calls `checks.run`) and **Ask to fix** per failure (posts the failure, its diff and excerpt to the thread with `messages.send` then starts a turn with `agent.run`; it reads Asking… then Sent, disabled, and a refused post shows its message and hint). Not drawn in a browser yet: [plans/17-verification-debt.md](../../plans/17-verification-debt.md) AD2.
 
 ## Design decisions and deltas from upstream
 
@@ -47,8 +47,8 @@ Checks are declared per project: a trusted project's `.maocode/config.json` repl
 
 ## Tests
 
-`pnpm exec vitest run plugins/project-checks` (6): the Vitest report parser on a real failure block; run, receipt, `done` through every reason (no receipt, failed, skipped required, stale revision, passed) with `/bin/sh` checks in a temp workspace; timeout, missing binary and a `cwd` leaving the workspace recorded as results, not thrown; `afterTurn: verify` keeps a failing turn going once and `requireFor` refuses an agent until the checks pass (mutation check: with the verify branch disabled the test fails); the card loaded through the real docklayout registry; JSON-Schema tool inputs and the unique-id rule.
+`pnpm exec vitest run plugins/project-checks` (9): the Vitest report parser on a real failure block, the per-file lines, the expected/actual diff and the code excerpt (and the redaction and bounds on the dshfiles fixture); run, receipt, `done` through every reason (no receipt, failed, skipped required, stale revision, passed) with `/bin/sh` checks in a temp workspace; timeout, missing binary and a `cwd` leaving the workspace recorded as results, not thrown; `afterTurn: verify` keeps a failing turn going once and `requireFor` refuses an agent until the checks pass (mutation check: with the verify branch disabled the test fails); the card loaded through the real docklayout registry, and **Ask to fix** posts the failure with its diff and excerpt once and starts a turn on the thread; a receipt stored before the new fields decodes with their defaults; JSON-Schema tool inputs and the unique-id rule.
 
 ## Provenance
 
-`src/model.ts` ports `ProjectChecksModel` (`verificationPrompt`, `receiptFreshness`) from `src/core.ts`; `src/report.ts` adapts `src/vitest-report.ts` of test-runs (line patterns kept, diffs and code frames dropped); `ui/results-card.js` reimplements `src/test-run-card.tsx` as a Foldkit module. MIT, astahmer/dshfiles at `c1d7c1701e`.
+`src/model.ts` ports `ProjectChecksModel` (`verificationPrompt`, `receiptFreshness`) from `src/core.ts`; `src/report.ts` adapts `src/vitest-report.ts` of test-runs (the same line patterns, with the per-file lines, diffs and code frames kept, redacted and bounded); `ui/results-card.js` reimplements `src/test-run-card.tsx` as a Foldkit module (per-file list, diff, excerpt and Ask to fix). MIT, astahmer/dshfiles at `c1d7c1701e`.
