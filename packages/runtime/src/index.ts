@@ -53,7 +53,17 @@ export {
   TrustSettings,
 } from './config.ts'
 export { type ProfileDocument, type ResolvedProfile, UserProfileProblem, UserProfiles } from './user-profiles.ts'
-export { adminExposure, adminOperations, clientOperations, exposureOf, toolsExposure, uiExposure, uiOperations } from './exposure.ts'
+export {
+  adminExposure,
+  adminOperations,
+  clientOperations,
+  exposureOf,
+  guestExposure,
+  guestOperations,
+  toolsExposure,
+  uiExposure,
+  uiOperations,
+} from './exposure.ts'
 export {
   ConfigStore,
   ConfigStoreFailure,

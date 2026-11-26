@@ -170,6 +170,9 @@ export const clientOperations: ReadonlyArray<string> = [
   'drafts.watch',
   'drafts.create',
   'drafts.update',
+  // The thread's shared composer draft and its carets: opening it creates it once, and a cursor is bus-only, never stored.
+  'drafts.open',
+  'drafts.cursor',
   // A paired phone sees itself and can revoke itself; listing or revoking other devices stays @admin.
   'devices.self',
   // Processes this installation runs: what is running. Its output is @admin (see below).
@@ -297,6 +300,9 @@ export const adminOperations: ReadonlyArray<string> = [
   // federation allowlist reaches it.
   'participants.setFor',
   'participants.list',
+  // Who joined an invitation, from where and with what client: other people's addresses, so @admin (rule 11). Creating,
+  // listing and revoking invitations is the thread header's job and stays in `uiOperations`.
+  'invites.audit',
 ]
 
 export const adminExposure = '@admin'
@@ -325,6 +331,12 @@ export const uiOperations: ReadonlyArray<string> = [
   'threads.fork',
   'threads.handoff',
   'handoff.list',
+  // Invitations (invites built-in): the thread header's Invite sheet creates, lists and revokes them, and an invitee
+  // redeems an installation link. A guest never reaches any of them (see `guestOperations`).
+  'invites.create',
+  'invites.list',
+  'invites.revoke',
+  'invites.accept',
   // Layout: this device's panel arrangement, named presets, and the UI plugins contribute (panel kinds, slot items, their files).
   'docklayout.get',
   'docklayout.set',
@@ -340,6 +352,62 @@ export const uiOperations: ReadonlyArray<string> = [
 export const uiExposure = '@ui'
 
 /**
+ * What a guest invited into one thread may call, and the most its credential can ever reach whatever the server
+ * exposes: the transport refuses anything outside this list with the unexposed refusal. It is a subset of `@default` and
+ * `@ui` by design, so a guest is never the only route to an operation and never reaches `@admin`, configuration, the
+ * invite family or credentials. Adding a read here is a permission change: name the caller, and add it to
+ * `guest-exposure.test.ts` in its own commit.
+ */
+export const guestOperations: ReadonlyArray<string> = [
+  'runtime.info',
+  'operations.contracts',
+  // The one thread it was invited to, with its members and its message history. `threads.create` is deliberately absent:
+  // a guest acts on the thread its invitation names, never on a new one.
+  'threads.get',
+  'threads.list',
+  'threads.watch',
+  'threads.access',
+  'messages.list',
+  'messages.watch',
+  'messages.send',
+  // Who is in the thread, including the guest itself and the profile it may edit.
+  'presence.list',
+  'presence.watch',
+  'presence.leave',
+  'participants.get',
+  'participants.resolve',
+  'participants.set',
+  'participants.avatar',
+  'artifacts.get',
+  // The runs on that thread: reading one, following it, and the human review the invitation's rights allow.
+  'runs.get',
+  'runs.list',
+  'runs.watch',
+  'runs.timeline',
+  'runs.approve',
+  'runs.reject',
+  // Starting and steering an agent turn (lead decision: a member guest may start one; approvals stay the owner's).
+  'agent.events',
+  'agent.run',
+  'agent.steer',
+  'agent.interrupt',
+  'agent.context',
+  // Co-editing the thread's composer draft (invite-collab §2.8). Listing, creating or removing drafts stays with a full
+  // client: a guest only ever opens and follows this thread's shared one.
+  'drafts.open',
+  'drafts.get',
+  'drafts.watch',
+  'drafts.update',
+  'drafts.cursor',
+  // The page itself: the thread view's contributions, its plugin modules and the layout it renders.
+  'ui.contributions',
+  'ui.module',
+  'docklayout.get',
+]
+
+export const guestExposure = '@guest'
+
+/**
  * Every operation `tools.list` offers in the current generation (agent tool, MCP tool, `mao` command), so a palette can
  * run each one. Resolved per generation by the server, not here; operations in `adminOperations` still need `@admin`.
  */
@@ -349,6 +417,9 @@ const groups = new Map<string, ReadonlyArray<string>>([
   [defaultExposure, clientOperations],
   [adminExposure, adminOperations],
   [uiExposure, uiOperations],
+  // A guest credential carries this set as its ceiling: the server's exposure and the credential's ceiling both have to
+  // name an operation, which is why a widened `server.expose` never widens a guest.
+  [guestExposure, guestOperations],
   // `@tools` has no static ids: what it stands for depends on the kernel generation. The server profile resolves it
   // through `tools.ids` (`server.ts`); a paired device asking for it gets the same resolution through the relay plugin
   // (`plugins/relay/src/plugin.ts`). Expanding it to nothing here is the answer for every other caller.

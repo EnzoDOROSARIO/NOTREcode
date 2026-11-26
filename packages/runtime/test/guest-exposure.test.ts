@@ -1,0 +1,79 @@
+import { assert, describe, it } from '@effect/vitest'
+import { adminOperations, exposureOf, guestExposure, guestOperations, uiOperations } from '../src/index.ts'
+
+/**
+ * Exactly what a guest browser may call (invite-collab C1). The door refuses anything else whatever the server
+ * exposes, so this list is the whole of a guest's reach: every addition here is a permission change, not a feature.
+ */
+const guest = [
+  'runtime.info',
+  'operations.contracts',
+  'threads.get',
+  'threads.list',
+  'threads.watch',
+  'threads.access',
+  'messages.list',
+  'messages.watch',
+  'messages.send',
+  'presence.list',
+  'presence.watch',
+  'presence.leave',
+  'participants.get',
+  'participants.resolve',
+  'participants.set',
+  'participants.avatar',
+  'artifacts.get',
+  'runs.get',
+  'runs.list',
+  'runs.watch',
+  'runs.timeline',
+  'runs.approve',
+  'runs.reject',
+  'agent.events',
+  'agent.run',
+  'agent.steer',
+  'agent.interrupt',
+  'agent.context',
+  'drafts.open',
+  'drafts.get',
+  'drafts.watch',
+  'drafts.update',
+  'drafts.cursor',
+  'ui.contributions',
+  'ui.module',
+  'docklayout.get',
+] as const
+
+describe('@guest exposure', () => {
+  it('expands to exactly the operations a guest needs to read, chat and co-edit one thread', () => {
+    assert.deepStrictEqual(guestOperations, guest)
+    assert.deepStrictEqual(exposureOf([guestExposure]), [...guest])
+  })
+
+  it('serves nothing beyond what a full client already serves, so a guest is never the only route to an operation', () => {
+    const full = exposureOf(['@default', '@ui'])
+    assert.includeMembers([...full], [...guest])
+  })
+
+  it('shares no operation with @admin, and names no configuration, invite, credential or thread start', () => {
+    const admin = new Set(exposureOf(['@admin']))
+    assert.deepStrictEqual(
+      guest.filter(operation => admin.has(operation)),
+      [],
+    )
+    for (const operation of guest) {
+      assert.isFalse(operation.startsWith('config.'), `${operation} would hand a guest the installation's settings`)
+      assert.isFalse(operation.startsWith('invites.'), `${operation} would let a guest invite further people`)
+      assert.isFalse(operation.startsWith('web.'), `${operation} would mint or list browser credentials`)
+    }
+    for (const operation of ['threads.create', 'drafts.list', 'drafts.create', 'docklayout.set', 'threads.share']) assert.notInclude(guest, operation)
+  })
+
+  it('files the invites and shared-draft operations the invitation flow adds where their callers can reach them', () => {
+    // A guest is never an inviter and never audits; only an owner token and a UI client reach these.
+    assert.includeMembers([...uiOperations], ['invites.create', 'invites.list', 'invites.revoke', 'invites.accept'])
+    assert.includeMembers([...adminOperations], ['invites.audit'])
+    for (const operation of ['invites.create', 'invites.list', 'invites.revoke', 'invites.accept', 'invites.audit']) assert.notInclude(guest, operation)
+    assert.includeMembers(exposureOf(['@default']), ['drafts.open', 'drafts.cursor'])
+  })
+})

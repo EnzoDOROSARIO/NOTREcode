@@ -120,11 +120,20 @@ const invocationOf = (dispatch: Dispatch, request: Request): Invocation => ({
   correlationId: request.correlationId,
 })
 
-/** The caller's credential as of this call (`Authenticated.recheck`), then the exposure: both before anything runs. */
+/**
+ * The caller's credential as of this call (`Authenticated.recheck`), then the exposure, which also enforces the
+ * credential's own ceiling. Both run before anything else, on every invoke and every stream, over both channels.
+ */
 const exposed = (dispatch: Dispatch, operationId: string) =>
   Effect.andThen(
     stillAuthenticated(dispatch, operationId),
-    ensureExposed({ kernel: dispatch.kernel, exposure: dispatch.exposure, operationId, participant: dispatch.authenticated.participant }),
+    ensureExposed({
+      kernel: dispatch.kernel,
+      exposure: dispatch.exposure,
+      operationId,
+      participant: dispatch.authenticated.participant,
+      ceiling: dispatch.authenticated.ceiling,
+    }),
   )
 
 const stillAuthenticated = (dispatch: Dispatch, operationId: string): Effect.Effect<void, OperationDenied> =>
@@ -143,13 +152,28 @@ const stillAuthenticated = (dispatch: Dispatch, operationId: string): Effect.Eff
         ),
       )
 
+/**
+ * What the caller may use, as the kernel's `CallerGrant`: its grant, narrowed by its own ceiling when it has one, so a
+ * guest's ceiling also caps what it may start. Absent only when the credential has neither (an unrestricted caller).
+ */
+const callerGrantOf = (authenticated: Authenticated): ReadonlySet<string> | undefined => {
+  const { granted, ceiling } = authenticated
+  if (ceiling === undefined) return granted
+  if (granted === undefined) return ceiling
+  return new Set([...granted].filter(operationId => ceiling.has(operationId)))
+}
+
 /** The caller's grant, for the operations that must check what they start against it; a caller without one is unrestricted. */
-const grantEffect = <A, E, R>(dispatch: Dispatch, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-  dispatch.authenticated.granted === undefined ? effect : Effect.provideService(effect, CallerGrant, dispatch.authenticated.granted)
+const grantEffect = <A, E, R>(dispatch: Dispatch, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => {
+  const grant = callerGrantOf(dispatch.authenticated)
+  return grant === undefined ? effect : Effect.provideService(effect, CallerGrant, grant)
+}
 
 /** The same grant on a stream's environment: provided for the whole stream, so every element reads it. */
-const grantStream = <A, E, R>(dispatch: Dispatch, stream: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> =>
-  dispatch.authenticated.granted === undefined ? stream : Stream.provideService(stream, CallerGrant, dispatch.authenticated.granted)
+const grantStream = <A, E, R>(dispatch: Dispatch, stream: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> => {
+  const grant = callerGrantOf(dispatch.authenticated)
+  return grant === undefined ? stream : Stream.provideService(stream, CallerGrant, grant)
+}
 
 const invalidResume = (operationId: string, step: 'decode' | 'encode', message: string) =>
   new InvalidInput({
@@ -257,8 +281,11 @@ const exposedContracts = (dispatch: Dispatch): Effect.Effect<ContractFingerprint
   Effect.gen(function* () {
     const exposure = dispatch.exposure
     const participant = dispatch.authenticated.participant
-    const operations = (yield* dispatch.kernel.operations).filter(operation =>
-      typeof exposure === 'function' ? exposure(operation, participant) : exposure.includes(operation.id),
+    const ceiling = dispatch.authenticated.ceiling
+    const operations = (yield* dispatch.kernel.operations).filter(
+      operation =>
+        (ceiling === undefined || ceiling.has(operation.id)) &&
+        (typeof exposure === 'function' ? exposure(operation, participant) : exposure.includes(operation.id)),
     )
     const entries = yield* Effect.forEach(operations, operation =>
       Effect.map(contractFingerprint(operation), fingerprint => [operation.id, fingerprint] as const),

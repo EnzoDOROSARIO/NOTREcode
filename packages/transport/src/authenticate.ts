@@ -13,6 +13,12 @@ export interface Authenticated {
    */
   readonly granted?: ReadonlySet<string>
   /**
+   * The most this credential may call, whatever the server exposes; checked with the exposure on every call. A guest
+   * credential minted by an invitation carries its exposure group here, so an operation the server serves but the
+   * invitation never named is refused as "not exposed". Absent means no restriction beyond the exposure itself.
+   */
+  readonly ceiling?: ReadonlySet<string>
+  /**
    * Run again before every call on the connection this token opened. A credential revoked or expired after `Hello` is
    * then refused on its very next call, whatever operation it names. Absent: the token is checked once, at `Hello`.
    */
