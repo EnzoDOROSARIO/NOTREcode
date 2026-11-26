@@ -2355,6 +2355,16 @@ const usageCodeOf = (tag: string): ErrorCode | undefined => {
   }
 }
 
+/** The global flags a mistyped one may have meant: `--profile` is read before Effect CLI, the rest are global flags. */
+const globalFlags = ['--json', '--quiet', '--no-color', '--help', '--version', '--safe', '--profile']
+
+/** The flag the first unrecognized option probably meant, when Effect CLI found no local flag to suggest. */
+const globalFlagSuggestion = (error: CliError.ShowHelp): string | undefined => {
+  const [first] = error.errors
+  if (first?._tag !== 'UnrecognizedOption' || first.suggestions.length > 0) return undefined
+  return mistypedCommand({ words: [first.option], paths: globalFlags.map(flag => [flag]) })?.suggestion
+}
+
 /** effect/cli's parse errors become the same `CliFailure` every other error is: one renderer, exit 2. */
 const fromParseError = (error: CliError.ShowHelp) =>
   Effect.gen(function* () {
@@ -2369,9 +2379,11 @@ const fromParseError = (error: CliError.ShowHelp) =>
           .trim(),
       )
       .join('; ')
+    const suggestion = globalFlagSuggestion(error)
+    const hint = `Run \`${path} --help\` for its arguments and flags; \`mao guide commands\` lists every command.`
     return cliErrors.failure(
       message.length === 0 ? `invalid invocation of ${path}` : message,
-      `Run \`${path} --help\` for its arguments and flags; \`mao guide commands\` lists every command.`,
+      suggestion === undefined ? hint : `Did you mean ${suggestion}? ${hint}`,
       usageCodeOf(first?._tag ?? '') ?? 'invalid_value',
     )
   })
