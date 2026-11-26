@@ -35,6 +35,7 @@
           "test": "a protected link asks for its passphrase, refuses a wrong one and lets a right one in with a grant"
         },
         { "kind": "unit", "file": "plugins/share-links/test/share-links.test.ts", "test": "an expired link is a 404" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/share-links-protect.txt" },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/share-links-desktop-02-passphrase.png",
