@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { createServer } from 'vite'
 import { buildWeb } from '../src/build.ts'
+import { buttonClasses } from '../src/web/ui/button-classes.ts'
 import { cssExtractor, webViteConfig } from '../src/vite-config.ts'
 
 /** Raw color literals: views name semantic tokens (`fg`, `bg-raised`, `accent`…) and only the preset holds values. */
@@ -125,6 +126,33 @@ describe('web styles', () => {
         }
         assert.deepStrictEqual(offenders, [], 'move the color into src/web/design/preset.ts and use its semantic token')
       }),
+    )
+
+    // The button classes are shared: a Foldkit view passes one to `attributes: { button: [h.Class(…)] }` and an Effect
+    // UI component uses one as its `class`, so both draw the same button. The extractor folds a `css.class` call into the
+    // one atomic stylesheet at build time, and its scan of the sources is what proves these classes fold at all: nothing
+    // imports them yet (each view's own migration chunk swaps its recipe for one), so no view would render broken to
+    // show a call the extractor left unfolded — and a class it leaves unfolded ships no rule.
+    it(
+      'folds every shared button class into the atomic stylesheet',
+      () => {
+        const sheet = cssExtractor().load('\0yumcss:css.css') ?? ''
+        /** A class name that starts with a digit is written as its hex escape (`3obni5` → `\33 obni5`). */
+        const selector = (name: string) => name.replace(/^\d/u, digit => `\\${digit.codePointAt(0)!.toString(16)} `)
+        const unfolded = Object.entries(buttonClasses).flatMap(([name, classes]) =>
+          classes
+            .split(' ')
+            .filter(className => !sheet.includes(`.${selector(className)}`))
+            .map(className => `${name}: ${className}`),
+        )
+        assert.deepStrictEqual(unfolded, [], 'a class the extractor did not fold ships no CSS: keep the css.class call literal')
+        // What a view cannot get anywhere else: the inverse fill on tokens, its hover blend, and the phone floor.
+        assert.include(sheet, 'background-color:var(--mao-color-fg)')
+        assert.include(sheet, 'color-mix(in oklab, var(--mao-color-fg) 85%')
+        assert.match(sheet, /@media \(max-width: 767px\)\{[^@]*min-height:44px/u)
+      },
+      // The scan of every view source, once: ~1 s on an M-series laptop.
+      10_000,
     )
 
     // Guards patches/yumcss@0.0.0.patch (upstream-issues rows 2 and 3), with the shell's extractor (scan rooted at the

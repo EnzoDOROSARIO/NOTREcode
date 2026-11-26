@@ -1,0 +1,96 @@
+import { css } from '../design/css.ts'
+
+/**
+ * The button as YumCSS classes, beside `ButtonStyles` (DESIGN.md, "Components"): the same variants, the same tokens, but
+ * a plain class string instead of a Foldkit Plus recipe, so a Foldkit view (`attributes: { button: [h.Class(…)] }`) and
+ * an Effect UI component (`class: buttonClasses.primarySm`) draw the same button while the UI moves. One entry per
+ * `ButtonStyles` key; swapping a view's `style: ButtonStyles.x` for `h.Class(buttonClasses.x)` is the whole change.
+ *
+ * Sizes follow what the recipe renders today (xs 24 / sm 28 / md 36), and the phone condition lifts every one to the
+ * 44 px target. Nothing is imported from `ui/button.ts`: that module loads Foldkit Plus at module scope, and these
+ * classes must not pull a framework into an Effect UI island's chunk, so the press treatment is declared here.
+ */
+const press = {
+  transitionProperty: 'background-color, color, border-color, transform, opacity',
+  transitionDuration: 'fast',
+  transitionTimingFunction: 'out',
+  _active: { transform: 'scale(0.98)' },
+  phone: { minHeight: '44px', minWidth: '44px' },
+} as const
+
+const base = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  boxSizing: 'border-box',
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'transparent',
+  borderRadius: 'md',
+  // A button does not inherit the page's font, so name it: the views' sans, medium weight, one line.
+  fontFamily: 'sans',
+  fontWeight: 'medium',
+  lineHeight: 'none',
+  textAlign: 'center',
+  textDecoration: 'none',
+  whiteSpace: 'nowrap',
+  verticalAlign: 'middle',
+  cursor: 'pointer',
+  _disabled: { opacity: 0.5, cursor: 'not-allowed' },
+} as const
+
+const sizeXs = { minHeight: '24px', paddingInline: 0.5, gap: 0.25, fontSize: '2xs' } as const
+const sizeSm = { minHeight: '28px', paddingInline: 1.25, gap: 0.5, fontSize: 'sm' } as const
+const sizeMd = { minHeight: '36px', paddingInline: 1.5, gap: 1, fontSize: 'md' } as const
+
+/** The icon forms hide their words past the box; the accessible name stays on the control (`aria-label`). */
+const squareMd = { width: '36px', minWidth: '36px', height: '36px', padding: 0, gap: 0, $raw: { fontSize: '0' } } as const
+const squareSm = { width: '28px', minWidth: '28px', height: '28px', padding: 0, gap: 0, $raw: { fontSize: '0' } } as const
+
+/**
+ * A filled button's hover moves its fill away from the page: the inverse fill (the page's ink, inverted) blends toward
+ * the surface, the accent blends toward the ink. Tokens only — the preset has no `accent-hover` fill yet.
+ */
+const primaryHover = { $raw: { backgroundColor: 'color-mix(in oklab, var(--mao-color-fg) 85%, var(--mao-color-bg))' } } as const
+const accentHover = { $raw: { backgroundColor: 'color-mix(in oklab, var(--mao-color-accent) 90%, var(--mao-color-fg))' } } as const
+
+/** The raised edge a filled or outlined button carries (DESIGN.md, "Radius and elevation": elevation `control`). */
+const raisedEdge = { boxShadow: 'control' } as const
+
+export const buttonClasses = {
+  /** The main action: the page's ink as the fill, the page as the text. */
+  primary: css.class(base, press, sizeMd, raisedEdge, { backgroundColor: 'fg', color: 'bg', _hover: primaryHover }),
+  primarySm: css.class(base, press, sizeSm, raisedEdge, { backgroundColor: 'fg', color: 'bg', _hover: primaryHover }),
+  accent: css.class(base, press, sizeMd, raisedEdge, { backgroundColor: 'accent', color: 'bg', _hover: accentHover }),
+  accentSm: css.class(base, press, sizeSm, raisedEdge, { backgroundColor: 'accent', color: 'bg', _hover: accentHover }),
+  /** The secondary action: a raised surface with a hairline. */
+  secondary: css.class(base, press, sizeMd, raisedEdge, {
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    borderColor: 'border-strong',
+    _hover: { backgroundColor: 'bg-hover' },
+  }),
+  secondarySm: css.class(base, press, sizeSm, raisedEdge, {
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    borderColor: 'border-strong',
+    _hover: { backgroundColor: 'bg-hover' },
+  }),
+  /** Text on the page: toolbars, rows, the dialog's dismissive action. */
+  ghost: css.class(base, press, sizeMd, { color: 'fg', _hover: { backgroundColor: 'bg-hover' } }),
+  ghostSm: css.class(base, press, sizeSm, { color: 'fg', _hover: { backgroundColor: 'bg-hover' } }),
+  ghostXs: css.class(base, press, sizeXs, { color: 'fg-muted', _hover: { backgroundColor: 'bg-hover', color: 'fg' } }),
+  /** A destructive action states its tone at rest, not only under the pointer. */
+  danger: css.class(base, press, sizeSm, { color: 'danger-ink', borderColor: 'danger', _hover: { backgroundColor: 'danger-subtle' } }),
+  dangerGhost: css.class(base, press, sizeSm, { color: 'danger-ink', _hover: { backgroundColor: 'danger-subtle' } }),
+  /** An icon alone in a transparent square; the words stay the accessible name, so pass `aria-label`. */
+  icon: css.class(base, press, squareMd, { color: 'fg-muted', _hover: { backgroundColor: 'bg-hover', color: 'fg' } }),
+  iconSm: css.class(base, press, squareSm, { color: 'fg-muted', _hover: { backgroundColor: 'bg-hover', color: 'fg' } }),
+  /** A square with a face, for a toolbar's icon button that must show its edge. */
+  iconSquare: css.class(base, press, squareMd, raisedEdge, {
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    borderColor: 'border-strong',
+    _hover: { backgroundColor: 'bg-hover' },
+  }),
+} as const
