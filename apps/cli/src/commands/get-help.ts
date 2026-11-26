@@ -304,9 +304,9 @@ const admitJoined = (args: {
   Effect.gen(function* () {
     const out = yield* Output
     const pairing = yield* mintSessionPairing(args.kernel, args.options)
-    const catalog = yield* args.kernel
-      .invoke(toolsList, { include: [...AssistScopes.operations(args.options.scope)] })
-      .pipe(Effect.mapError(cliErrors.renderError))
+    // `include` adds the granted ids that no plugin marked; `operations` drops every marked tool the scope does not grant.
+    const granted = [...AssistScopes.operations(args.options.scope)]
+    const catalog = yield* args.kernel.invoke(toolsList, { include: granted, operations: granted }).pipe(Effect.mapError(cliErrors.renderError))
     const tools: ReadonlyArray<AssistTool> = catalog.tools.map(tool => {
       const base: AssistTool = {
         operation: tool.operation,

@@ -1,6 +1,6 @@
 import { NodeServices, NodeHttpServer } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { Invites, type Invite } from '@maocode/assist'
+import { AssistScopes, Invites, type Invite } from '@maocode/assist'
 import { makeKernel } from '@maocode/kernel'
 import { mcpPlugin } from '@maocode/mcp/plugin'
 import { serveRelay } from '@maocode/relay/node'
@@ -200,6 +200,9 @@ describe('mao assist: the helper’s session for a machine with nothing installe
         assert.include(listed, 'mcp.assist.fs.read')
         assert.include(listed, 'mcp.assist.fs.write', 'files scope: a change is a granted tool, and the host still answers each call')
         assert.notInclude(listed, 'mcp.assist.shell.run', 'the bridge lists what the host granted, not what a scope could')
+        const granted = new Set([...AssistScopes.operations('files')].map(id => `mcp.assist.${id}`))
+        const bridged = new Set(listed.match(/mcp\.assist\.[\w.]+/gu) ?? [])
+        assert.deepStrictEqual([...bridged].filter(id => !granted.has(id)), [], 'no tool the host did not grant is listed')
 
         const target = path.join(opened.host.project, 'helped.txt')
         yield* fs.writeFileString(target, 'the host let this be read\n')
@@ -213,7 +216,8 @@ describe('mao assist: the helper’s session for a machine with nothing installe
         const writing = yield* kernel
           .invokeEncoded('mcp.assist.fs.write', { path: 'from-helper.txt', content: 'the host said no\n' })
           .pipe(Effect.flatMap(Schema.decodeUnknownEffect(ToolOutput)), Effect.timeout(Duration.seconds(30)), Effect.result, Effect.forkScoped)
-        yield* awaitStatus(opened.helped, 'fs.write')
+        // The prompt line, not the consent screen (which also names fs.write among the scope's grants).
+        yield* awaitStatus(opened.helped, '? fs.write')
         yield* opened.helped.send('n')
         const refused = yield* Fiber.join(writing)
         assert.strictEqual(refused._tag, 'Failure', 'the host’s refusal is an error at the MCP client, never a quiet success')
