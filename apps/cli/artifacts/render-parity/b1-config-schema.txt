@@ -97,6 +97,11 @@ handoff: Hand a thread to another agent, runtime or model: continue it in place,
   handoff.enabled (boolean; installation/project; live) default true
   handoff.maxBriefBytes (integer; installation/project; live) default (plugin default)
   handoff.modelSummary (object; installation/project; live) default (plugin default)
+advisor: Ask a second model for a review or an opinion on a thread: it reads a bounded excerpt and answers in text.
+  advisor.enabled (boolean; installation/project; live) default false
+  advisor.model (string; installation/project; live) default (plugin default)
+  advisor.maxExcerptChars (integer; installation/project; live) default (plugin default)
+  advisor.maxOutputTokens (integer; installation/project; live) default (plugin default)
 reviews: Review gates (a run ends in review until a human or a reviewer agent decides), diff line comments, and approval envelopes.
   reviews.enabled (boolean; installation/project; live) default true
   reviews.mode (string; installation/project/thread; live) default (plugin default)
@@ -107,7 +112,7 @@ reviews: Review gates (a run ends in review until a human or a reviewer agent de
   reviews.reviewer (string; installation/project; live) default (plugin default)
   reviews.integrateOnAccept (boolean; installation/project; live) default (plugin default)
   reviews.maxPatchBytes (integer; installation/project; live) default (plugin default)
-relay: Reach this installation from a phone through an end-to-end encrypted relay: QR pairing, devices, revocation.
+relay: Reach this installation from a phone or a helper through an end-to-end encrypted relay: QR and code pairing, devices, revocation.
   relay.enabled (boolean; installation/project; live) default false
   relay.url (string; installation/project; live) default (plugin default)
   relay.appUrl (string; installation/project; live) default (plugin default)
@@ -298,6 +303,8 @@ models: Language-model access and provider plugins; accounts come from plugins.b
   models.prices (object; installation/project; live) default (plugin default)
   models.reasoningEfforts (object; installation/project; live) default (plugin default)
   models.attemptsPerModel (integer; installation/project; live) default (plugin default)
+  models.catalog (object; installation/project; live) default (plugin default)
+  models.retry (object; installation/project; live) default (plugin default)
 tools: File and shell tools, scoped to the project (or the thread workspace when workspace-jj records one).
   tools.enabled (boolean; installation/project; live) default false
   tools.config (json; installation/project; live) default (plugin default)
