@@ -9,9 +9,14 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 /**
  * One config file for both cases: `mao federation id` is an installation identity command, and with federation off it
- * explains how to turn it on instead of printing the did:key. The parity server merges its own `server` section into it.
+ * explains how to turn it on instead of printing the did:key. One built-in setting is written, so the scoped
+ * `config get` baseline prints a modified row (`*`) beside its defaults. The parity server merges its own `server`
+ * section into it.
  */
-const federationOn = { federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' } }
+const federationOn = {
+  federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' },
+  plugins: { builtin: { threads: { config: { autoArchive: false } } } },
+}
 
 const writeHomeConfig = (dirs: { readonly home: string }) =>
   Effect.gen(function* () {
@@ -26,12 +31,15 @@ const writeHomeConfig = (dirs: { readonly home: string }) =>
  * made reachable over `--remote-url`.
  */
 const cases: ReadonlyArray<{ readonly name: string; readonly args: ReadonlyArray<string> }> = [
-  { name: 'b1-config-get', args: ['config', 'get'] },
+  // Scoped to one built-in: an unscoped `config get` or `config schema` prints every setting the installation has, so its
+  // baseline moved whenever a built-in, a built-in setting or a runtime setting was added. These two prove the format of
+  // a listing (marker, value, source, default, scopes), and the full-set assertion lives in `remote-plugins.test.ts`.
+  { name: 'b1-config-get', args: ['config', 'get', '--plugin', 'threads'] },
   { name: 'b1-config-get-key', args: ['config', 'get', 'server.port'] },
   { name: 'b1-config-get-missing', args: ['config', 'get', 'nope.nope'] },
   { name: 'b1-config-search', args: ['config', 'search', 'port'] },
   { name: 'b1-config-search-none', args: ['config', 'search', 'zzzunmatched'] },
-  { name: 'b1-config-schema', args: ['config', 'schema'] },
+  { name: 'b1-config-schema', args: ['config', 'schema', '--plugin', 'runs'] },
   { name: 'b1-config-diff-default', args: ['config', 'diff'] },
   { name: 'b1-config-unset-absent', args: ['config', 'unset', 'server.port'] },
   { name: 'b1-usage', args: ['usage'] },

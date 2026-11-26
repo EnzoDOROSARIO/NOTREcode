@@ -2,4 +2,6 @@ $ mao config diff
 runtime
   federation.enabled = true  [installation]  default false
   federation.publicUrl = http://127.0.0.1:7340  [installation]  default (plugin default)
+threads
+  threads.autoArchive = false  [installation]  default true
 
