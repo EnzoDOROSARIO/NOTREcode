@@ -268,21 +268,20 @@ const serveDevice = (
         }),
         Effect.mapError(error => refused(error.message)),
       )
-      if (decided === undefined || decided.status !== 'allowed' || decided.deviceId === null || decided.token === null) {
+      // The token is minted here, in memory, for this channel only: the approval stored none.
+      const handed =
+        decided !== undefined && decided.status === 'allowed'
+          ? yield* options.store.handOverToken(parked.id).pipe(Effect.mapError(error => refused(error.message)))
+          : undefined
+      if (handed === undefined) {
         yield* options.store
           .refuseRequest(parked.id)
           .pipe(Effect.catchTag('RelayFailure', error => Effect.logWarning('relay request could not be refused', error.message)))
         yield* answer({ _tag: 'Refused', reason: 'the owner did not approve this pairing request' })
         return yield* new DeviceClosed({ code: HostCloseCodes.refused, reason: 'pairing request not approved' })
       }
-      const deviceId = decided.deviceId
-      const token = decided.token
-      yield* answer({ _tag: 'Paired', deviceId, token, installation: options.identity.did, sas })
-      // The token reached its joiner: nothing is left for a later reader of the request row to steal.
-      yield* options.store
-        .clearRequestToken(parked.id)
-        .pipe(Effect.catchTag('RelayFailure', error => Effect.logWarning('the request token could not be cleared', error.message)))
-      const device = yield* options.store.byId(deviceId)
+      yield* answer({ _tag: 'Paired', deviceId: handed.deviceId, token: handed.token, installation: options.identity.did, sas })
+      const device = yield* options.store.byId(handed.deviceId)
       if (options.paired !== undefined && device !== undefined) yield* options.paired(device, options.carrier.path)
       return yield* new DeviceClosed({ code: HostCloseCodes.paired, reason: 'paired; reconnect with the device credentials' })
     }

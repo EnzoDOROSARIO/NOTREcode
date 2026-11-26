@@ -108,7 +108,8 @@ rendezvous, the installation did to pin, the door id and when it expires — **n
 handshake still pins the installation's did and authenticates the joiner by a signature over the transcript, and the
 match code comes out of that transcript on both sides. The host parks the request in `relay_requests` and waits; the
 joiner reads its code out; the owner compares it and answers `pairing.decide { allow, confirm: true }`, which is what
-creates the device (confirmed: the decision _is_ the consent) and what the serving channel hands the token to. Until
+creates the device (confirmed: the decision _is_ the consent). The approval stores no token: the serving channel that
+holds the joiner mints one in memory and hands it over, so a joiner that hung up leaves a device no token opens. Until
 then **no device exists**, so an unapproved code has nothing to admit.
 
 The door stops answering when its offer expires, when five requests have been refused (`maxRefusedRequests`), or when
@@ -295,8 +296,8 @@ apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
    confirmation still admits its device at once.
 9. `pairing-code.test.ts` (Node relay, loopback): the door round-trips through its prefix only; the joiner reads a
    Crockford code off its own handshake and the owner sees that same code on its request; **no device exists before the
-   approval**, and the approval creates a confirmed one whose token reaches the joiner through the channel (and is then
-   cleared from the request row); a refusal pairs nothing; five refusals burn the door; an expired door is refused, as is
+   approval**, and the approval creates a confirmed one whose token the channel mints and hands to the joiner (no token is ever written to
+   the request row; `pairing-methods.test.ts` checks a joiner that hung up before the approval); a refusal pairs nothing; five refusals burn the door; an expired door is refused, as is
    a joiner pinning another installation's key.
 10. `pairing-methods.test.ts` (through `@maocode/pairing`): `pairing.methods` lists `link` (link + QR, no decision) and
     `code` (one code, owner decides); a link offer pairs through `pairing.accept` and `pairing.watch` reports the device;

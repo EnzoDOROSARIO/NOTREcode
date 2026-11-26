@@ -6,8 +6,9 @@ import { pairingPlugin } from '@maocode/pairing'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
 import { connect } from '@maocode/transport/client'
-import { Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Queue, Schedule, Scope, Stream } from 'effect'
+import { Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Queue, Schedule, Schema, Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
+import { SqlClient } from 'effect/sql'
 import { relayCryptoLayer } from '../src/channel.ts'
 import { type DeviceCredentials, pairDevice, RelaySocket } from '../src/client.ts'
 import { devicesConfirm, devicesList, relayServe } from '../src/contracts.ts'
@@ -209,6 +210,35 @@ describe('pairing methods', () => {
             [['laptop', accepted.deviceId, false]],
           )
           assert.deepStrictEqual(yield* kernel.invoke(pairingRequests, { offer: offer.id }), [])
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a joiner that disconnects before the owner approves leaves no device token at rest',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel } = yield* installation
+          const sql = yield* SqlClient.SqlClient
+          const offer = yield* codeOffer(kernel)
+          const code = offer.present[0]?.value ?? ''
+          const joining = yield* Effect.forkChild(kernel.invoke(pairingAccept, { method: 'code', value: code, name: 'gone' }))
+          const [request] = yield* awaitRequest(kernel, offer.id)
+          if (request === undefined) throw new Error('no request')
+          // The joiner hangs up while its request waits: no channel is left to hand a token to.
+          yield* Fiber.interrupt(joining)
+          const decided = yield* kernel.invoke(pairingDecide, { request: request.id, method: 'code', allow: true, confirm: true })
+          assert.strictEqual(decided.decision, 'allowed')
+          const stored = yield* sql`SELECT token FROM relay_requests`.pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ token: Schema.NullOr(Schema.String) })))),
+          )
+          assert.deepStrictEqual(
+            stored.map(row => row.token),
+            [null],
+            'the request row never holds the bearer token',
+          )
         }),
       ),
     20_000,

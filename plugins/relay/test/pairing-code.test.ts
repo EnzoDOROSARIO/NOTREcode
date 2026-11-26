@@ -135,8 +135,6 @@ describe('the code pairing method', () => {
             devices.map(device => [device.name, device.id, device.confirmedAt === null]),
             [['laptop', credentials.deviceId, false]],
           )
-          // The token never stayed in the request row once it reached the joiner.
-          assert.isNull((yield* store.request(request.id))?.token ?? null)
           assert.deepStrictEqual(yield* store.pendingRequests({}), [])
           // And the paired device reaches the installation.
           assert.deepStrictEqual((yield* (yield* clientOf(credentials)).invoke(threadsList, {})).threads, [])
