@@ -114,9 +114,14 @@ const fileNameOf = (flavor: ServiceFlavor): string => (flavor === 'systemd' ? `$
 
 const labelOf = (flavor: ServiceFlavor): string => (flavor === 'systemd' ? `${serviceName}.service` : 'com.maocode.serve')
 
-/** Where a user installs it: `$XDG_CONFIG_HOME/systemd/user` (else `~/.config/systemd/user`), or `~/Library/LaunchAgents`. */
-const unitsDirectory = (input: { readonly flavor: ServiceFlavor; readonly home: string; readonly xdgConfigHome: string | undefined }): string =>
-  input.flavor === 'launchd' ? `${input.home}/Library/LaunchAgents` : `${input.xdgConfigHome ?? `${input.home}/.config`}/systemd/user`
+/** Where a user installs it: `$XDG_CONFIG_HOME/systemd/user` (else `~/.config/systemd/user`), or `~/Library/LaunchAgents`.
+ *
+ * The OS user's home, never the installation home: systemd and launchd only read their own directory, and MAOCODE_HOME
+ * relocates maocode's data. The VPS trial wrote the unit under the installation home and `systemctl --user enable`
+ * answered `Unit maocode-serve.service does not exist`.
+ */
+const unitsDirectory = (input: { readonly flavor: ServiceFlavor; readonly userHome: string; readonly xdgConfigHome: string | undefined }): string =>
+  input.flavor === 'launchd' ? `${input.userHome}/Library/LaunchAgents` : `${input.xdgConfigHome ?? `${input.userHome}/.config`}/systemd/user`
 
 /** The exact command that turns linger on (literal `$USER`, so it copy-pastes from any shell). */
 const lingerCommand = 'sudo loginctl enable-linger $USER'
@@ -146,7 +151,9 @@ const serverHints = Effect.gen(function* () {
   return { home: paths.home, host: hints.server?.host, port: hints.server?.port }
 })
 
-const failure = (message: string, hint: string) => cliErrors.failure(message, hint, 'not_applied')
+type FailureCode = Parameters<typeof cliErrors.failure>[2]
+
+const failure = (message: string, hint: string, code: FailureCode = 'not_applied') => cliErrors.failure(message, hint, code)
 
 /** One external command: its exit code and both streams. A process the platform cannot spawn is a failure with its message. */
 const runProcess = (argv: ReadonlyArray<string>) =>
@@ -185,8 +192,15 @@ export const installServe = (options: InstallOptions) =>
       )
     const hints = yield* serverHints
     const environment = yield* host.env
+    const userHome = environment.HOME
+    if (userHome === undefined || userHome.length === 0)
+      return yield* failure(
+        'cannot find the OS user config directory: HOME is not set',
+        'Set HOME to your account home, or pass --dir to write the unit yourself.',
+        'config_invalid',
+      )
     const resolved = { host: options.host ?? hints.host ?? '127.0.0.1', port: options.port ?? hints.port ?? 7340 }
-    const directory = options.directory ?? unitsDirectory({ flavor, home: hints.home, xdgConfigHome: environment.XDG_CONFIG_HOME ?? undefined })
+    const directory = options.directory ?? unitsDirectory({ flavor, userHome, xdgConfigHome: environment.XDG_CONFIG_HOME ?? undefined })
     const file = path.join(directory, fileNameOf(flavor))
     const runnable = currentCommand(host, serviceArgs(resolved))
     const unit = { command: runnable, home: hints.home, host: resolved.host, port: resolved.port }

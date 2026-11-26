@@ -58,6 +58,14 @@ describe('mao serve install', () => {
     assert.include(text, 'ExecStart="/opt/mao home/mao" serve --host 127.0.0.1')
   })
 
+  it('units: writes where the service manager reads, never under MAOCODE_HOME', () => {
+    // The installation home moves with MAOCODE_HOME; the service manager only reads the *OS user's* config directory. The
+    // VPS trial wrote `$MAOCODE_HOME/.config/systemd/user` and `systemctl --user enable` answered "Unit does not exist".
+    assert.strictEqual(serveUnit.unitsDirectory({ flavor: 'systemd', userHome: '/home/alice', xdgConfigHome: undefined }), '/home/alice/.config/systemd/user')
+    assert.strictEqual(serveUnit.unitsDirectory({ flavor: 'systemd', userHome: '/home/alice', xdgConfigHome: '/srv/xdg' }), '/srv/xdg/systemd/user')
+    assert.strictEqual(serveUnit.unitsDirectory({ flavor: 'launchd', userHome: '/Users/alice', xdgConfigHome: '/Users/alice/.config' }), '/Users/alice/Library/LaunchAgents')
+  })
+
   live(
     'writes the unit to a directory and removes it, and --now is what touches the service manager',
     () =>
