@@ -142,6 +142,12 @@ describe('mao lkg (built bundle, real processes)', () => {
           const startChunk = (yield* fs.readDirectory(path.join(brokenStart, 'chunks'))).find(name => name.startsWith('start-'))
           assert.isDefined(startChunk, 'the CLI loads from its own start chunk')
           yield* fs.writeFileString(path.join(brokenStart, 'chunks', startChunk ?? ''), "throw new Error('deliberately broken start')\n")
+          // The entry answers `--version` without a chunk, so broken chunks pass `boots`: `ops`, the first check that loads
+          // them, refuses the build.
+          const startRefused = yield* mao('lkg', 'promote', '--from', brokenStart)
+          assert.strictEqual(startRefused.exitCode, 5, startRefused.stderr)
+          assert.include(startRefused.stderr, 'refused by the health gate: ops (node)')
+          assert.strictEqual((yield* status).current?.id, id2, 'current did not move')
           yield* fs.remove(dist, { recursive: true })
           yield* fs.remove(dist2, { recursive: true })
           const nodeDirectory = path.dirname((yield* exec('node', ['-p', 'process.execPath'], { cwd: elsewhere, env })).stdout.trim())

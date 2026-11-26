@@ -108,6 +108,15 @@ describe('mao bundle', () => {
             'the bundle caps the V8 young generation (plans/03-harness.md Performance budgets)',
           )
 
+          // `--version` loads no chunk: the entry imports none statically, and answers it alone, without `chunks/`.
+          const entry = yield* fs.readFileString(path.join(dist, 'mao.mjs'))
+          assert.deepStrictEqual([...entry.matchAll(staticImport)], [], 'the entry imports a chunk eagerly')
+          const alone = path.join(home, 'entry-alone')
+          yield* fs.makeDirectory(alone)
+          yield* fs.copyFile(path.join(dist, 'mao.mjs'), path.join(alone, 'mao.mjs'))
+          const version = yield* node([path.join(alone, 'mao.mjs'), '--version'], { cwd: alone, env: { MAOCODE_HOME: home } })
+          assert.deepStrictEqual(version, { stdout: 'mao 0.0.1\n', stderr: '', exitCode: ChildProcessSpawner.ExitCode(0) })
+
           const ran = yield* node([path.join(dist, 'mao.mjs'), 'ops', '--json'], {
             cwd: project,
             env: { MAOCODE_HOME: home, MAOCODE_PROJECT: project },

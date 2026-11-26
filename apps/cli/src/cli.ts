@@ -8,8 +8,7 @@ import { remoteFlags, targetOf } from './remote-flags.ts'
 import type { CliRequirements } from './runtime.ts'
 import { Output } from './output.ts'
 import { CliSettings, leadingOptions, type SettingsEnvironment, settingsFromArgs } from './settings.ts'
-
-export const version = '0.0.1'
+import { version } from './version.ts'
 
 /**
  * Every command imports its implementation on demand, so a command never pays for the others' modules.

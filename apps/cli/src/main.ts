@@ -1,9 +1,13 @@
 #!/usr/bin/env -S node --max-semi-space-size=2
 /**
- * The entry imports nothing eagerly: the CLI loads from `start.ts` on demand, so a build whose modules fail to load or
- * evaluate still reaches the last-known-good fallback instead of a bare stack trace (README "Last known good build").
- * If even the fallback cannot load (the breakage is in a chunk it shares), the hint is printed without it.
+ * The entry imports only `version.ts` eagerly (import-free, so the bundler inlines it): the CLI loads from `start.ts` on
+ * demand, so a build whose modules fail to load or evaluate still reaches the last-known-good fallback instead of a bare
+ * stack trace (README "Last known good build"). If even the fallback cannot load (the breakage is in a chunk it
+ * shares), the hint is printed without it. A bare `mao --version` answers here, loading no chunk; `--json --version`,
+ * a build `mao-lkg` started and everything else take the full path.
  */
+import { version } from './version.ts'
+
 const bootFailed = (error: unknown) =>
   import('./lkg/boot-failure.ts').then(
     module => module.handleBootFailure(error),
@@ -13,4 +17,8 @@ const bootFailed = (error: unknown) =>
     },
   )
 
-import('./start.ts').then(module => module.start({ onBootFailure: bootFailed }), bootFailed)
+const args = globalThis.process?.argv.slice(2) ?? []
+// The build `mao-lkg` starts takes the full path even here: its boot warns when the installation's data is newer.
+const launchedAsLkg = (globalThis.process?.env.MAOCODE_LKG_ID ?? '') !== ''
+if (args.length === 1 && args[0] === '--version' && !launchedAsLkg) console.log(`mao ${version}`)
+else import('./start.ts').then(module => module.start({ onBootFailure: bootFailed }), bootFailed)

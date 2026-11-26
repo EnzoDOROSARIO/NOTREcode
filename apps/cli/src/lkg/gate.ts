@@ -62,8 +62,9 @@ const prepareDataHome = (options: { readonly input: GateInput; readonly home: st
  * The health gate. Each check runs the candidate as a separate process on its own home, never on the live one, and the
  * first failure stops the gate:
  *
- * 1. `boots` — `--version` exits 0 and names a version.
- * 2. `ops` — `ops --json` lists the registry, `threads.create` included.
+ * 1. `boots` — `--version` exits 0 and names a version. The entry answers it alone, so this proves only the entry file.
+ * 2. `ops` — `ops --json` lists the registry, `threads.create` included: the first check that loads the CLI chunks, so
+ *    a build whose chunks are missing or fail to evaluate stops here.
  * 3. `storage` — `status --json` and `threads list --json` on a snapshot of the live data and config.
  * 3b. `serve` — `serve --port 0` on a home of its own prints its URL (then the gate stops it). The server path loads
  *    code no short command does: a Bun binary once crashed on `serve` alone while 1–3 passed.
