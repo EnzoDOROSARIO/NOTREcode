@@ -244,6 +244,31 @@ describe.concurrent('fleet', () => {
   )
 
   it.live(
+    'a snapshot of an explicit workspace excludes secrets before anything is synced',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const cluster = yield* startCluster({ workers: 1 })
+          const workspace = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-secrets-' })
+          for (const directory of ['src', 'data', '.git']) yield* fs.makeDirectory(path.join(workspace, directory), { recursive: true })
+          yield* fs.writeFileString(path.join(workspace, 'notes.txt'), 'shipped\n')
+          yield* fs.writeFileString(path.join(workspace, 'src', 'app.mjs'), 'export const app = 1\n')
+          yield* fs.writeFileString(path.join(workspace, 'data', 'maocode.sqlite'), 'installation identity seeds')
+          yield* fs.writeFileString(path.join(workspace, '.env'), 'REMOTE_TOKEN=secret')
+          yield* fs.writeFileString(path.join(workspace, 'id_ed25519'), '-----BEGIN OPENSSH PRIVATE KEY-----')
+          yield* fs.writeFileString(path.join(workspace, '.git', 'HEAD'), 'ref: refs/heads/main\n')
+
+          const listed = yield* cluster.kernel.invoke(fleetRun, { workspace, command: 'find . -type f | sort', placement: 'remote' })
+          assert.strictEqual(listed.result.ranOn, 'worker-1')
+          assert.deepStrictEqual(listed.result.stdout.trim().split('\n'), ['./notes.txt', './src/app.mjs'])
+        }),
+      ),
+    deadline,
+  )
+
+  it.live(
     'fleet.run runs here when asked, refuses an unknown worker and a cwd escape, and times out',
     () =>
       live(

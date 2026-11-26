@@ -36,3 +36,67 @@ it.live('a snapshot skips ignored directories and refuses a blob whose file chan
     assert.include(changed.message, 'changed after the snapshot')
   }).pipe(Effect.provide(platformLayer), Effect.scoped),
 )
+
+/** Credentials and installation state never cross machines: the deny-list skips them wherever they appear. */
+it.live('a snapshot skips databases, .env files, credentials and VCS internals', () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-snapshot-denied-' })
+    for (const directory of ['src', 'data', '.jj', '.ssh']) yield* fs.makeDirectory(path.join(root, directory), { recursive: true })
+    yield* fs.writeFileString(path.join(root, 'notes.txt'), 'kept\n')
+    yield* fs.writeFileString(path.join(root, 'src', 'app.mjs'), 'export const app = 1\n')
+    for (const [file, content] of [
+      ['maocode.sqlite', 'identity seeds'],
+      ['data/app.sqlite', 'rows'],
+      ['data/app.sqlite-wal', 'wal'],
+      ['app.db', 'rows'],
+      ['.env', 'TOKEN=secret'],
+      ['.env.local', 'TOKEN=secret'],
+      ['id_rsa', '-----BEGIN PRIVATE KEY-----'],
+      ['secret.pem', '-----BEGIN PRIVATE KEY-----'],
+      ['service.key', 'key material'],
+      ['.netrc', 'machine example.com login x password y'],
+      ['data/.env.production', 'TOKEN=secret'],
+      ['.git', 'gitdir: /elsewhere/.git/worktrees/thread'],
+      ['.jj/repo', 'repo'],
+      ['.ssh/id_ed25519', '-----BEGIN OPENSSH PRIVATE KEY-----'],
+    ] as const)
+      yield* fs.writeFileString(path.join(root, file), content)
+
+    const snapshot = yield* takeSnapshot(root)
+    assert.deepStrictEqual(
+      snapshot.manifest.map(entry => entry.path),
+      ['notes.txt', 'src/app.mjs'],
+    )
+    assert.strictEqual(snapshot.bytes, 'kept\n'.length + 'export const app = 1\n'.length)
+  }).pipe(Effect.provide(platformLayer), Effect.scoped),
+)
+
+/** A snapshot that would carry the installation home is refused, never quietly filtered. */
+it.live('a snapshot refuses a root that is, is inside, or contains the maocode home', () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-snapshot-home-' })
+    const home = path.join(parent, 'home')
+    const inside = path.join(home, 'workspace')
+    const sibling = path.join(parent, 'project')
+    for (const directory of [home, inside, sibling]) yield* fs.makeDirectory(directory, { recursive: true })
+    yield* fs.writeFileString(path.join(home, 'config.json'), '{}')
+    yield* fs.writeFileString(path.join(sibling, 'notes.txt'), 'kept\n')
+
+    for (const root of [home, inside, parent]) {
+      const refused = yield* Effect.flip(takeSnapshot(root, { maocodeHome: home }))
+      assert.strictEqual(refused._tag, 'SnapshotFailed')
+      assert.include(refused.message, 'maocode home')
+      assert.include(refused.hint, 'workspace')
+    }
+
+    const allowed = yield* takeSnapshot(sibling, { maocodeHome: home })
+    assert.deepStrictEqual(
+      allowed.manifest.map(entry => entry.path),
+      ['notes.txt'],
+    )
+  }).pipe(Effect.provide(platformLayer), Effect.scoped),
+)

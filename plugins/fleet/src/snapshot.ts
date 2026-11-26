@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
 import type { FileEntry } from './protocol.ts'
 
@@ -19,7 +19,46 @@ export interface Snapshot {
   readonly readBlob: (hash: string) => Effect.Effect<Uint8Array, SnapshotFailed>
 }
 
-const ignoredDirectories = new Set(['node_modules', '.git', '.jj'])
+/** How a snapshot decides what not to carry; the installation home is refused, every sensitive name is skipped. */
+export interface SnapshotOptions {
+  /**
+   * The installation home a snapshot must never carry: `MAOCODE_HOME`, else `$HOME/.maocode`. Defaults to the current
+   * process's home; a test passes the home it built.
+   */
+  readonly maocodeHome?: string | undefined
+}
+
+const ignoredDirectories = new Set(['node_modules'])
+/** VCS internals, as directories and as the `.git` file a worktree has. */
+const vcsNames = new Set(['.git', '.jj', '.hg', '.svn'])
+/** Credential stores that live in directories of their own. */
+const credentialDirectories = new Set(['.ssh', '.aws'])
+/** Files whose whole name marks them as keys, tokens or logins. */
+const credentialNames = new Set([
+  '.git-credentials',
+  '.netrc',
+  '.npmrc',
+  '.pypirc',
+  'credentials',
+  'credentials.json',
+  'id_dsa',
+  'id_ecdsa',
+  'id_ed25519',
+  'id_rsa',
+])
+const credentialExtensions = /\.(pem|key|p12|pfx|jks|keystore|der|crt)$/i
+const sqliteDatabase = /\.(sqlite|sqlite3|db|db3)(-(wal|shm|journal))?$/i
+const envFile = /^\.env/i
+
+/**
+ * Names no snapshot carries: SQLite databases (the installation's identity keys live in one), `.env*`, private keys and
+ * credential files, and VCS internals. A project that needs one of these on the worker must ship it as an explicit input.
+ */
+const deniedFile = (name: string) =>
+  vcsNames.has(name) || credentialNames.has(name) || credentialExtensions.test(name) || sqliteDatabase.test(name) || envFile.test(name)
+
+const deniedDirectory = (name: string) => ignoredDirectories.has(name) || vcsNames.has(name) || credentialDirectories.has(name)
+
 const textEncoder = new TextEncoder()
 
 const failure = (path: string, message: string) =>
@@ -42,6 +81,54 @@ export const emptySnapshot: Snapshot = {
   readBlob: contentHash => Effect.fail(failure(contentHash, 'an empty snapshot has no blobs to read')),
 }
 
+const homeVariable = (name: string) =>
+  Config.option(Config.String(name)).pipe(
+    Effect.mapError(
+      error =>
+        new SnapshotFailed({
+          path: name,
+          message: `${name} could not be read: ${error.message}`,
+          hint: 'Check the environment the coordinator runs in (MAOCODE_HOME, HOME), then retry: a snapshot never carries an installation home.',
+        }),
+    ),
+  )
+
+/** The installation home this process belongs to (`MAOCODE_HOME`, else `$HOME/.maocode`), when it is knowable. */
+const maocodeHomeOf = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const explicit = yield* homeVariable('MAOCODE_HOME')
+  if (Option.isSome(explicit)) return path.resolve(explicit.value)
+  const userHome = yield* homeVariable('HOME')
+  return Option.isSome(userHome) ? path.join(path.resolve(userHome.value), '.maocode') : undefined
+})
+
+/** True when `target` is `base` or a descendant of it. */
+const related = (path: Path.Path, base: string, target: string) => {
+  const relative = path.relative(base, target)
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
+}
+
+/**
+ * Refuses a snapshot whose root is the installation home, sits inside it, or contains it. It fails closed: the guard
+ * would rather stop a run than copy `data/maocode.sqlite` to another machine (the 2026-11-26 CachyOS trial did exactly
+ * that). A root outside the home is normal; both sides are compared on their real path so a symlink cannot slip past.
+ */
+const refuseSharedHome = Effect.fn('snapshot home guard')(function* (root: string, options: SnapshotOptions) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const configured = options.maocodeHome ?? (yield* maocodeHomeOf)
+  if (configured === undefined) return
+  const resolved = (target: string) => fs.realPath(target).pipe(Effect.option, Effect.map(Option.getOrElse(() => path.resolve(target))))
+  const home = yield* resolved(configured)
+  const candidate = yield* resolved(root)
+  if (!related(path, candidate, home) && !related(path, home, candidate)) return
+  return yield* new SnapshotFailed({
+    path: root,
+    message: `the snapshot root ${root} overlaps the maocode home ${home}`,
+    hint: 'Fleet snapshots never include the installation home. Pass a project directory as `workspace`, or run the command with `placement: "local"`.',
+  })
+})
+
 /** Walks `root` without descending into ignored directories; paths are `/`-separated and relative to `root`. */
 const listFiles = Effect.fn('snapshot list-files')(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
@@ -54,8 +141,8 @@ const listFiles = Effect.fn('snapshot list-files')(function* (root: string) {
           entries,
           entry => {
             const child = relative === '' ? entry.name : `${relative}/${entry.name}`
-            if (entry.type === 'Directory') return ignoredDirectories.has(entry.name) ? Effect.succeed([]) : walk(child)
-            return Effect.succeed(entry.type === 'File' ? [child] : [])
+            if (entry.type === 'Directory') return deniedDirectory(entry.name) ? Effect.succeed([]) : walk(child)
+            return Effect.succeed(entry.type === 'File' && !deniedFile(entry.name) ? [child] : [])
           },
           { concurrency: 16 },
         ),
@@ -66,13 +153,14 @@ const listFiles = Effect.fn('snapshot list-files')(function* (root: string) {
 })
 
 /** Snapshots the working copy as it is on disk: one sha256 per file, uncommitted and untracked files included. */
-export const takeSnapshot = Effect.fn('snapshot take')(function* (root: string) {
+export const takeSnapshot = Effect.fn('snapshot take')(function* (root: string, options: SnapshotOptions = {}) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const digest = yield* Digest.Digest
   const hash = (content: Uint8Array) => digest.digestHex(Digest.sha256, content)
   const readWorkspaceFile = (relative: string) => fs.readFile(path.join(root, relative)).pipe(Effect.mapError(error => failure(relative, error.message)))
 
+  yield* refuseSharedHome(root, options)
   const startedAt = performance.now()
   const paths = yield* listFiles(root)
   const manifest = yield* Effect.forEach(
