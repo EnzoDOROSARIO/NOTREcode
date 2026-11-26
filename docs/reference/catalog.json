@@ -9460,6 +9460,14 @@
           "commands": []
         },
         {
+          "id": "runs.driving",
+          "kind": "query",
+          "description": "Runs this runtime drives right now (holds a live lease on).",
+          "destructive": false,
+          "readOnly": true,
+          "commands": []
+        },
+        {
           "id": "runs.fork",
           "kind": "mutation",
           "description": "A \"what if\" branch of a run: a new run on the current plugins that keeps the first `through` journaled steps (answered from a copy of the journal, not repeated) and runs the rest live. The run kind decides what else forks: an agent turn continues in a fork of its thread (`threads.fork`, linked in `threads.tree`), so the original thread is never touched. Runs only when the user asked.",
@@ -11214,6 +11222,14 @@
           "description": "Creates or replaces a whole file, creating parent directories. Replacing an existing file requires reading it first with fs.read in this thread. Mutates the workspace: runs only when the user asked for this change.",
           "destructive": false,
           "readOnly": false,
+          "commands": []
+        },
+        {
+          "id": "shell.environment",
+          "kind": "query",
+          "description": "The environment shell commands start from (before secrets are removed): this process's, or the attached terminal's for the current thread.",
+          "destructive": false,
+          "readOnly": true,
           "commands": []
         },
         {
