@@ -1,0 +1,26 @@
+{
+  "name": "@maocode/portals",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts",
+    "./settings": "./src/settings.ts",
+    "./store": "./src/store.ts"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/members": "workspace:*",
+    "@maocode/processes": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@maocode/threads": "workspace:*",
+    "@maocode/transport": "workspace:*"
+  }
+}

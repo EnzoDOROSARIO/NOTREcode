@@ -1,0 +1,162 @@
+# @maocode/portals
+
+A portal is one local port of a thread owner's machine, reachable by every participant who may read the thread, with an
+expiry, a revoke and an audit trail. Amp Portals parity without a central server: the target is always `127.0.0.1`, a
+caller names a port and never a host, and the plugin composes with `members` and `processes` instead of assuming them.
+
+Off by default: a portal exposes a local server, so the built-in wiring is opt-in (`mao plugins enable portals`). Nothing
+is opened, forwarded or exposed unless someone asks. Public links (Amp's "Make Public For") are deferred and land as
+`portals.publish` later.
+
+This package is chunk A of the portals plan: the operations, the SQLite store, the settings and the audit. The carriers
+(the relay's `portal` channel, `portals.attach`, the `mao serve` gateway) and the web/TUI surfaces are later chunks; the
+contracts already name what they call (`portals.connect` is the single access check).
+
+## What a portal is
+
+| Field       | Meaning                                                                                                      |
+| ----------- | ------------------------------------------------------------------------------------------------------------ |
+| `id`        | `ptl_` plus 12 base32 characters.                                                                            |
+| `thread`    | The thread whose readers may reach it.                                                                       |
+| `owner`     | The participant that opened it (an agent acting for a manager records the agent, not installed as owner).    |
+| `port`      | The local TCP port on the owner's machine; always `127.0.0.1`.                                               |
+| `process`   | The `processes.list` name the port was resolved through, or `null` when the port was given.                  |
+| `title`     | What the portal carries; defaults to `127.0.0.1:<port>`.                                                     |
+| `createdAt` | Open time (epoch ms).                                                                                        |
+| `expiresAt` | Lifetime end (epoch ms).                                                                                     |
+| `closedAt`  | Set by `portals.close`; `null` while open.                                                                   |
+| `status`    | Derived on every read: `closed` when `closedAt` is set, else `expired` when `expiresAt <= now`, else `open`. |
+
+No sweeper runs: an expired portal is refused and listed as `expired` by derivation, so a stopped process can never
+leave a live portal behind.
+
+## Port rules
+
+1. **Loopback only.** The target host is `127.0.0.1`, never a caller-chosen host. Ports are `1024`–`65535`.
+2. **Probed first.** `portals.open` establishes a TCP connection to `127.0.0.1:<port>` (1 s timeout) and closes it at
+   once. Nothing listening → `PortalRefused` with `reason: 'not-listening'` and the port in the message.
+3. **Never maocode's own ports.** The runtime passes `reservedPorts` (its server and transport listeners); opening one is
+   refused with `reason: 'reserved'` before any probe runs.
+4. **Processes.** Without a port, `portals.open { process, portName? }` resolves through `processes.list`
+   (`ports[portName]`, the first exported port when `portName` is omitted). Processes not loaded or no such process →
+   `PortalRefused` with `reason: 'invalid'` and the exact recovery (`mao plugins enable processes`, or `--port`).
+
+## Rights
+
+Every operation checks the members guard's decision for the caller on the portal's thread, by calling
+`threads.access` as that caller. Because the members policy follows `onBehalfOf`, an agent acting for a manager holds the
+manager's rights and none other; a guest on a browser holds the invitation's grant.
+
+| Operation         | Right on the thread  | Exposed as                                                       |
+| ----------------- | -------------------- | ---------------------------------------------------------------- |
+| `portals.open`    | `manage`             | tool, CLI `mao portals open`, palette (runs only when asked)     |
+| `portals.close`   | `manage`             | tool, CLI `mao portals close --confirm`, destructive             |
+| `portals.extend`  | `manage`             | tool, CLI `mao portals extend`                                   |
+| `portals.audit`   | `manage`             | tool, CLI `mao portals audit`                                    |
+| `portals.list`    | `read`               | tool, CLI `mao portals list`; `port`/`process` only for managers |
+| `portals.ticket`  | `read`               | tool, CLI `mao portals ticket` (browser gateway)                 |
+| `portals.link`    | `read`               | tool, CLI `mao portals link` (`mao-portal:<id>`)                 |
+| `portals.connect` | `read` as the viewer | internal: every carrier calls it, never offered as a tool        |
+
+1. **`portals.connect` is the single access check.** Carriers invoke it as the viewer participant (a device's did, a
+   guest's `guest:<invite>:<n>`, a federated participant), so the members guard decides `read` on the portal's thread.
+   Closed and expired portals are refused there too, and the refusal carries the reason.
+2. **Opening needs `manage`, or the agent acting for its holder.** `portals.list` is `read` so every reader sees the
+   portal; a reader without `manage` gets the record **without** `port` or `process`, so the owner's machine layout
+   never leaks to a viewer.
+3. **Membership off.** When the members plugin is not loaded, only the installation owner participant (or an agent
+   acting for it) may open, list, connect or extend; everyone else gets `PortalRefused { reason: 'members-off' }`.
+   Turning membership on (`mao orgs create <id>`) delegates the decision back to the members guard.
+
+Every refusal is a `PortalRefused` with `reason`, `message` and `hint`, or a `PortalNotFound` with a `hint`; storage and
+row-decode failures are `PortalStorageFailure` so a domain refusal never masquerades as a database error.
+
+## Lifetime
+
+1. **8 hours by default** (`portals.defaultTtlSeconds`).
+2. **7 days by default is the maximum** (`portals.maxTtlSeconds`). `portals.open` refuses a `ttlSeconds` past it; the
+   refusal names the setting to raise.
+3. **`portals.extend` pushes the expiry out** to `ttlSeconds` from now, never backwards. It refuses a closed or expired
+   portal (open a new one; reopening a dead portal is not a thing).
+4. **Past `portals.maxTtlSeconds` an approval is needed.** The plugin adds one `admit` guard to `portals.extend` only:
+   within the maximum it allows, past it it asks (`Verdict.ask`). A person's grant for exactly that call admits it; a
+   hand-built grant does not, because the kernel only recognizes its own issuer's grants.
+
+## Operations
+
+```
+portals.open     { thread, port?, process?, portName?, title?, ttlSeconds? } → Portal
+portals.close    { id, confirm: true }                                      → Portal   (idempotent on closed)
+portals.extend   { portal, ttlSeconds }                                     → Portal
+portals.list     { thread }                                                 → PortalListed[]
+portals.ticket   { id }                                                      → { url }  (60 s, single use)
+portals.link     { id }                                                      → { link }
+portals.audit    { thread }                                                  → PortalEvent[] (newest 1000)
+portals.connect  { id }                                                      → { port } (internal)
+```
+
+`portals.ticket` mints a single-use 60 s gateway ticket and returns `/__mao_portal/enter?t=<ticket>`; only its SHA-256
+hash is kept, in process memory. The gateway that consumes it and sets the `HttpOnly; SameSite=Lax` cookie is chunk E.
+
+## Audit
+
+`portal_events` keeps `portal, thread, at, kind, participant, carrier, streams, bytes_in, bytes_out`; `portals.audit`
+returns the newest 1000 for a thread. Kinds: `opened`, `closed`, `extended`, `expired`, `connected`, `refused`. This
+chunk records the plugin's own events (`opened`, `closed`, `extended`, `expired`, `connected` gets participant only);
+carriers fill `carrier`, `streams` and the byte counters. Spans are `portal open`, `portal close`, `portal extend`,
+`portal list`, `portal audit`, `portal ticket` and `portal connect`, with ids and counts only.
+
+## Configuration (`plugins.builtin.portals.config`)
+
+| Key                 | Default  | Meaning                                                              |
+| ------------------- | -------- | -------------------------------------------------------------------- |
+| `defaultTtlSeconds` | `28800`  | Lifetime of a new portal (8 hours).                                  |
+| `maxTtlSeconds`     | `604800` | Longest lifetime and the `extend` bound before an approval (7 days). |
+
+The host seams are not configuration: `reservedPorts` (the runtime's own listeners), `owner` (the installation owner
+participant, for the members-off fallback) and `now` (a test clock) are plugin options, filled by `portals-builtin.ts`.
+
+## Tests
+
+`pnpm exec vitest run plugins/portals/test/portals.test.ts` — a real loopback listener and a real SQLite file, no mocks:
+
+1. open probes the port and records the default 8 hour TTL;
+2. a closed port is `not-listening`;
+3. a reserved port is `reserved` (never maocode's own server);
+4. `TestClock` past `expiresAt` makes `connect` `expired`, and `list` marks it;
+5. `close` without `confirm: true` is an `InvalidInput`, and closing twice is idempotent;
+6. a participant without a members grant is `forbidden`;
+7. with members off, a non-owner is `members-off`;
+8. a reader without `manage` sees no `port`/`process` in `list`;
+9. `extend` moves the expiry forward within `maxTtlSeconds`;
+10. `extend` past `maxTtlSeconds` is `ApprovalRequired`, then reaches the requested lifetime with the issuer's grant;
+11. an agent acting for a manager opens, an agent acting for a reader does not.
+
+Each guard was removed once to prove its test can fail (2026-11-26, this workspace):
+
+| Guard removed                         | Test that failed                                    |
+| ------------------------------------- | --------------------------------------------------- |
+| the TCP probe                         | a closed port is `not-listening`                    |
+| the `reservedPorts` check             | a reserved port is `reserved`                       |
+| the `expiresAt` check                 | `connect` after `TestClock` is `expired`            |
+| the `threads.access` right check      | a participant without a grant is `forbidden`        |
+| the members-off fallback              | a non-owner with members off is `members-off`       |
+| `port`/`process` stripped for readers | a reader without `manage` sees no port              |
+| the `maxTtlSeconds` admit guard       | `extend` past `maxTtlSeconds` is `ApprovalRequired` |
+
+## What is not built here
+
+1. **No carrier yet.** The relay `portal` channel (`Resume { channel: 'portal' }`), `portals.attach` and the
+   `raceCarriers` dial are chunks C and E.
+2. **No gateway yet.** `portals.ticket` mints the ticket; the listener, cookie and 302 are chunk E, wired by
+   `packages/runtime/src/portals-builtin.ts`.
+3. **No web panel or TUI slash.** Chunk F.
+4. **No public links.** Deferred: a later `portals.publish`, approval-gated, through cloudflared or Tailscale Funnel.
+5. **No multi-port services file.** One portal per port in v1; an app's own proxy reaches its backend locally.
+6. **The wire protocol, mux and forwarder live in chunk B**, not here.
+
+## Provenance
+
+The behavior is modeled on [Amp Portals](https://ampcode.com/docs/orbs/portals) (authenticated per-port URLs scoped to
+thread access, explicit expiry) and its runner portals, reimplemented on maocode operations, the kernel's own approval
+issuer and the members guard; no central server and no public tunnel.

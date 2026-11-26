@@ -1,0 +1,31 @@
+import { Schema } from 'effect'
+
+/**
+ * The plugin configuration (`plugins.builtin.portals.config`), schema-only so the runtime reads it without loading the
+ * plugin. Every field has a default: enabling portals needs nothing else.
+ */
+
+const Seconds = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }))
+
+export const PortalsOptions = Schema.Struct({
+  /** Lifetime of a new portal when `portals.open` names no `ttlSeconds`. Default 28 800 (8 hours). */
+  defaultTtlSeconds: Schema.optionalKey(Seconds(60, 31_536_000)),
+  /** The longest a portal may live, and what `portals.extend` may reach without an approval. Default 604 800 (7 days). */
+  maxTtlSeconds: Schema.optionalKey(Seconds(60, 31_536_000)),
+})
+export type PortalsOptions = typeof PortalsOptions.Type
+
+export interface PortalsSettings {
+  readonly defaultTtlSeconds: number
+  readonly maxTtlSeconds: number
+}
+
+export const portalsDefaults = {
+  defaultTtlSeconds: 8 * 60 * 60,
+  maxTtlSeconds: 7 * 24 * 60 * 60,
+} as const
+
+export const settingsOf = (options: PortalsOptions): PortalsSettings => ({
+  defaultTtlSeconds: options.defaultTtlSeconds ?? portalsDefaults.defaultTtlSeconds,
+  maxTtlSeconds: options.maxTtlSeconds ?? portalsDefaults.maxTtlSeconds,
+})
