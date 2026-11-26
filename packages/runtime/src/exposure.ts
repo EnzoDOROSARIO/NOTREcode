@@ -175,6 +175,21 @@ export const clientOperations: ReadonlyArray<string> = [
   // The thread's shared composer draft and its carets: opening it creates it once, and a cursor is bus-only, never stored.
   'drafts.open',
   'drafts.cursor',
+  // Spaces (spaces built-in, opt-in): the tree and its pages, edited live by people and agents. Deleting a space or a
+  // page removes its draft and its media, so those two stay @admin; `spaces.scopeOf` is the members guard seam and is in
+  // no group at all. A guest reaches none of them: a space is not part of a guest's invitation (v1).
+  'spaces.create',
+  'spaces.list',
+  'spaces.get',
+  'spaces.page.create',
+  'spaces.page.read',
+  'spaces.page.write',
+  'spaces.page.append',
+  'spaces.page.patch',
+  'spaces.page.history',
+  'spaces.page.restore',
+  'spaces.page.move',
+  'spaces.page.rename',
   // A paired phone sees itself and can revoke itself; listing or revoking other devices stays @admin.
   'devices.self',
   // Processes this installation runs: what is running. Its output is @admin (see below).
@@ -316,6 +331,10 @@ export const adminOperations: ReadonlyArray<string> = [
   'secrets.remove',
   'secrets.backends',
   'leftovers.list',
+  // Deleting a space or a page removes every body under it (owned drafts) and the media they hold. An owner decision,
+  // like every destructive family; the page and space reads and edits stay @default.
+  'spaces.remove',
+  'spaces.page.remove',
   // Participant profiles: `setFor` edits another identity's name, color or avatar, and `list` names every participant
   // this installation stores, including what peers announced (rule 11). `announce` is in no group: only the
   // federation allowlist reaches it.
