@@ -53,7 +53,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 6. ✓ Claude Code and Codex hooks run inside maocode, each one approved, and the plugin's user guide explains how.
 7. ✓ A guided first run: trust the project, detect existing CLI logins, pick a cheap default model, set approvals, start a first thread. It is resumable, skippable, and can run unattended.
 8. ✓ Plugins that need setup bring their own onboarding steps.
-9. ◐ An operations browser that shows the live registry and how each call would run: the command line and agents read both, and there is no web view yet.
+9. ✓ An operations browser that shows the live registry and how each call would run, in the command line, for agents and as an Operations panel in the web app.
 10. ◐ Settings carry deprecation and removal dates: the configuration diff marks a stale option, says when it goes and what replaces it, and the settings view does not mark it yet.
 11. ◐ The user can set maocode up from outside it: the docs site's plugin catalog shows every built-in, what it does, on or off by default, real use cases, its screenshots and recorded CLI sessions, and a profile builder turns a choice into a `mao config import` string, a profile file or, through `mao setup --web`, an applied configuration (`pnpm run docs:serve`). No short videos yet, and the site is not deployed.
 12. ◐ Every plugin describes its features in user terms: what it does for you, where it lives, how to try it, and a screenshot. Each built-in has a catalog entry (pitch, use cases, key settings, screenshots) that feeds the website and the profile builder, and `docs:check` fails without one; it is per plugin, not per feature, and onboarding and an in-app gallery do not read it yet.
@@ -161,7 +161,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 6. ✓ Automations: WHEN something happens (timer, cron, run state, message, process, event, webhook, poll, script, GitHub PR), IF a filter matches, THEN wake, start, invoke or signal.
 7. ✓ Automations are delivered once, protected against loops, and rate-limited.
 8. ◐ More automation sources: Git/JJ, Linear polling, worker availability, quota and resource thresholds, plugin lifecycle.
-9. ◐ Compound conditions, and multi-step workflows as an automation's action.
+9. ◐ Compound conditions (any of, not) and multi-step workflows as an automation's action. A retried automation runs its earlier steps again: the steps are not durable yet.
 10. ✓ "Wake me when…" scheduled prompts.
 11. ✓ PR steward: an agent watches a PR and fixes failing checks and review comments until it is green, and the plugin's user guide explains how.
 12. ○ Workflow definitions that work on any durability backend, plus a visual workflow editor and inspector.
@@ -174,7 +174,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 2. ✓ Two-way sync with GitHub issues and Linear.
 3. ○ Jira and Notion sources.
 4. ✓ Work items with dependencies, readiness and decomposition.
-5. ◐ A tracker label or mention starts an isolated run that lands in review. The pieces exist; the end-to-end flow does not.
+5. ✓ A tracker label, or a mention by a listed person, starts an isolated run that lands in review (off unless configured, with a cap on active runs).
 6. ◐ Task swarms: publish a task, and others contribute compute, model capacity, agent work or review. Contributions are recorded and completion is verified. Agent work and review are done; capacity contributions stay with pools, and tasks are local only.
 
 ## 9. Accounts, models and budgets
