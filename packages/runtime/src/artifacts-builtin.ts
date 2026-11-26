@@ -5,11 +5,13 @@ import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { nodeDns } from './lazy-dns.ts'
 import { RuntimeConfig } from './config.ts'
 import { PluginControl } from './plugin-control.ts'
+import { Secrets } from './secrets.ts'
 
 /**
  * Content-addressed artifacts and message attachments (`artifacts.*`). On by default: attaching an image or a file is
  * part of a first chat, and the plugin spends nothing on its own (one migration and an expiry sweep at start). Bytes go
- * under `<home>/artifacts` unless `store: 'sqlite'`; relative attachment paths resolve against the project.
+ * under `<home>/artifacts` unless `store: 'sqlite'` or `store: 'r2'` (whose credentials are `secret:` references resolved
+ * by the runtime's Secrets); relative attachment paths resolve against the project.
  */
 export const artifactsBuiltin = (): BuiltinPlugin =>
   builtin({
@@ -30,6 +32,7 @@ export const artifactsBuiltin = (): BuiltinPlugin =>
             const control = yield* PluginControl
             const path = yield* Path.Path
             const active = yield* control.active
+            const secrets = yield* Secrets
             return yield* artifactsPlugin({
               ...config,
               root: path.join(control.home, 'artifacts'),
@@ -39,6 +42,8 @@ export const artifactsBuiltin = (): BuiltinPlugin =>
               // Only the installation's own identity reads `path` sources anywhere; token, relay and MCP callers are remote.
               localParticipant: (yield* RuntimeConfig).participant,
               dns: nodeDns,
+              // `store: 'r2'` keeps its credentials as references; they resolve here, server-side, never in config.
+              resolveSecret: ref => secrets.resolve(ref),
             }).setup
           }),
         }),

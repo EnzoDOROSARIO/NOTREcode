@@ -16,7 +16,7 @@ import { runsFork, runsPrune, runsStorage } from '@maocode/runs/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { makeResolver } from '@maocode/tools-core/workspace'
 import { allowListOf, checkUrl } from '@maocode/web-tools/address-guard'
-import { Clock, Context, Effect, FileSystem, identity, Layer, Option, Path, Schema } from 'effect'
+import { Clock, Context, Effect, FileSystem, identity, Layer, Option, Path, Redacted, Schema } from 'effect'
 import { Digest, Mac, SecureRandom } from 'effect/crypto'
 import { Base64 } from 'effect/encoding'
 import { FetchHttpClient, HttpClient } from 'effect/http'
@@ -44,10 +44,14 @@ import {
 import { makeHandles } from './handles.ts'
 import { artifactLeftovers } from './leftovers.ts'
 import { modelsAttachments } from './model-attachments.ts'
-import { ArtifactsOptions, resolveOptions } from './options.ts'
+import { ArtifactsOptions, type R2Options, resolveOptions } from './options.ts'
+import { r2ArtifactStore } from './r2-store.ts'
 import { isTextual, sniffMediaType } from './sniff.ts'
 import { loadSource } from './sources.ts'
 import { threadsAttachments } from './thread-attachments.ts'
+
+/** Resolves `secret:ALIAS` server-side; the runtime passes its Secrets service (`compute-hetzner`'s contract). */
+type ResolveSecret = (ref: string) => Effect.Effect<Redacted.Redacted<string>, { readonly message: string }>
 
 export interface ArtifactsPluginOptions extends ArtifactsOptions {
   /** Directory of the filesystem store. Given: `store` defaults to `filesystem`; omitted: to `sqlite`. */
@@ -60,6 +64,8 @@ export interface ArtifactsPluginOptions extends ArtifactsOptions {
   readonly localParticipant?: Participant | undefined
   /** Name resolution for the URL address guard. Default: a `Dns` service from the context; without one only literals are checked. */
   readonly dns?: Layer.Layer<Dns.Dns> | undefined
+  /** Resolves the `store: 'r2'` credential references. Given by the runtime's Secrets; `store: 'r2'` fails setup without it. */
+  readonly resolveSecret?: ResolveSecret | undefined
 }
 
 const dayMillis = 86_400_000
@@ -72,6 +78,54 @@ const blobFailure = (error: BlobStoreFailure) =>
 
 const notFound = (id: string) =>
   new ArtifactNotFound({ id, hint: 'List what is stored with artifacts.list; a removed or pruned artifact has to be attached again.' })
+
+/** Where a `store: 'r2'` installation writes its bucket and the credential variables, when setup cannot use it. */
+const r2ConfigHint =
+  'Set plugins.builtin.artifacts.config.r2: { "accountId": "<account id>", "bucket": "<bucket>", "accessKeyId": "secret:<ALIAS>", "secretAccessKey": "secret:<ALIAS>" } and export MAOCODE_SECRET_<ALIAS> on the server, then retry. The filesystem store stays the default.'
+
+const aliasOf = (ref: string) => (ref.startsWith('secret:') ? ref.slice('secret:'.length) : ref).toUpperCase()
+
+/**
+ * The R2 store layer `store: 'r2'` selects: credentials come from `secret:` references resolved here, and a missing bucket
+ * setting or resolver fails setup with the recovery path instead of falling back to another store.
+ */
+const r2LayerOf = (input: {
+  readonly r2: R2Options | undefined
+  readonly resolveSecret: ResolveSecret | undefined
+  readonly now: () => Date
+}): Effect.Effect<Layer.Layer<ArtifactStore, never, HttpClient.HttpClient | Digest.Digest | Mac.Mac>, ArtifactStorageFailure> =>
+  Effect.gen(function* () {
+    const r2 = input.r2
+    if (r2 === undefined)
+      return yield* new ArtifactStorageFailure({
+        message: 'the artifact store is r2 but plugins.builtin.artifacts.config.r2 is not set',
+        hint: r2ConfigHint,
+      })
+    const resolveSecret = input.resolveSecret
+    if (resolveSecret === undefined)
+      return yield* new ArtifactStorageFailure({
+        message: `the artifact store is r2 but nothing resolves ${r2.accessKeyId} and ${r2.secretAccessKey} to credentials`,
+        hint: r2ConfigHint,
+      })
+    const resolve = (ref: string) =>
+      resolveSecret(ref).pipe(
+        Effect.mapError(
+          error =>
+            new ArtifactStorageFailure({
+              message: `${ref} does not resolve: ${error.message}`,
+              hint: `Export the variable ${ref} names (MAOCODE_SECRET_${aliasOf(ref)} unless the secrets mapping renames it) on the server, then retry.`,
+            }),
+        ),
+      )
+    const credentials = yield* Effect.all({ accessKeyId: resolve(r2.accessKeyId), secretAccessKey: resolve(r2.secretAccessKey) })
+    return r2ArtifactStore({
+      endpoint: `https://${r2.accountId}.r2.cloudflarestorage.com`,
+      bucket: r2.bucket,
+      prefix: r2.prefix ?? 'artifacts/',
+      credentials: Effect.succeed({ accessKeyId: Redacted.value(credentials.accessKeyId), secretAccessKey: Redacted.value(credentials.secretAccessKey) }),
+      now: input.now,
+    })
+  })
 
 const exposures = exposeTools({
   name: 'artifacts',
@@ -150,26 +204,35 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
     version: '0.1.0',
     operations,
     setup: Effect.gen(function* () {
-      const settings = resolveOptions(yield* Schema.decodeUnknownEffect(ArtifactsOptions)(configOf(options)))
+      const config = yield* Schema.decodeUnknownEffect(ArtifactsOptions)(configOf(options))
+      const settings = resolveOptions(config)
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'artifacts', migrations: catalogMigrations })
       const entries = makeCatalog(sql)
       const root = options.root
-      const kind = options.store ?? (root === undefined ? 'sqlite' : 'filesystem')
+      const kind = config.store ?? (root === undefined ? 'sqlite' : 'filesystem')
       if (kind === 'sqlite') yield* migrate({ plugin: 'artifacts-blobs', migrations: blobMigrations })
       const provided = yield* Effect.serviceOption(ArtifactStore)
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const storeLayer: Layer.Layer<ArtifactStore> =
-        kind === 'filesystem' && root !== undefined
-          ? filesystemArtifactStore({ root }).pipe(Layer.provide(Layer.mergeAll(Layer.succeed(FileSystem.FileSystem, fs), Layer.succeed(Path.Path, path))))
-          : sqliteArtifactStore.pipe(Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)))
-      const store = Option.isSome(provided) ? provided.value : Context.get(yield* Layer.build(storeLayer), ArtifactStore)
       const providedHttp = yield* Effect.serviceOption(HttpClient.HttpClient)
       const http = Option.isSome(providedHttp) ? providedHttp.value : Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient)
       const crypto = yield* Layer.build(Layer.mergeAll(Digest.layerWebCrypto, Mac.layerWebCrypto).pipe(Layer.provideMerge(SecureRandom.layerWebCrypto)))
       const digest = Context.get(crypto, Digest.Digest)
       const mac = Context.get(crypto, Mac.Mac)
+      const clock = yield* Clock.Clock
+      const buildStore = Effect.fn('artifacts store')(function* () {
+        const layer: Layer.Layer<ArtifactStore> =
+          kind === 'r2'
+            ? (yield* r2LayerOf({ r2: options.r2, resolveSecret: options.resolveSecret, now: () => new Date(clock.currentTimeMillisUnsafe()) })).pipe(
+                Layer.provide(Layer.mergeAll(Layer.succeed(HttpClient.HttpClient, http), Layer.succeed(Digest.Digest, digest), Layer.succeed(Mac.Mac, mac))),
+              )
+            : kind === 'filesystem' && root !== undefined
+              ? filesystemArtifactStore({ root }).pipe(Layer.provide(Layer.mergeAll(Layer.succeed(FileSystem.FileSystem, fs), Layer.succeed(Path.Path, path))))
+              : sqliteArtifactStore.pipe(Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)))
+        return Context.get(yield* Layer.build(layer), ArtifactStore)
+      })
+      const store = Option.isSome(provided) ? provided.value : yield* buildStore()
       const keyBytes = yield* entries.handleKey(yield* Context.get(crypto, SecureRandom.SecureRandom).randomBytes(32))
       const handles = makeHandles({ key: yield* Effect.orDie(Mac.key(Mac.hmacSha256, keyBytes)), mac })
       const platform = Effect.provideService(FileSystem.FileSystem, fs)

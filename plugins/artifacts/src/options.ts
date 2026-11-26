@@ -2,10 +2,33 @@ import { Schema } from 'effect'
 
 const MiB = 1024 * 1024
 
+/** `secret:ALIAS`, resolved server-side through the runtime's Secrets (`MAOCODE_SECRET_<ALIAS>` by default). */
+const SecretRef = Schema.String.check(
+  Schema.isPattern(/^secret:[A-Za-z0-9_]+$/, {
+    message: 'the credential is a secret reference such as secret:R2_ACCESS_KEY_ID, never the credential itself',
+  }),
+)
+
+/** Where R2 bytes live: `<endpoint>/<bucket>/<prefix><sha256 hex>`. */
+const R2Options = Schema.Struct({
+  /** The Cloudflare account id: the endpoint is `https://<accountId>.r2.cloudflarestorage.com`. */
+  accountId: Schema.NonEmptyString,
+  bucket: Schema.NonEmptyString,
+  /** Key prefix inside the bucket. Default `artifacts/`. */
+  prefix: Schema.optionalKey(Schema.NonEmptyString),
+  /** The R2 access key id as a reference. Default none: `store: 'r2'` then fails setup with a hint. */
+  accessKeyId: SecretRef,
+  /** The R2 secret access key as a reference. */
+  secretAccessKey: SecretRef,
+})
+export type R2Options = typeof R2Options.Type
+
 /** `plugins.builtin.artifacts.config`. Every bound has a default, so the plugin works with `{}`. */
 export const ArtifactsOptions = Schema.Struct({
-  /** Where bytes live: files under `<home>/artifacts` (default when the runtime gives a home) or the SQLite database. */
-  store: Schema.optionalKey(Schema.Literals(['filesystem', 'sqlite'])),
+  /** Where bytes live: files under `<home>/artifacts` (default when the runtime gives a home), the SQLite database, or an R2 bucket. */
+  store: Schema.optionalKey(Schema.Literals(['filesystem', 'sqlite', 'r2'])),
+  /** The bucket `store: 'r2'` writes to. Its credentials are references, never values; the filesystem stays the default store. */
+  r2: Schema.optionalKey(R2Options),
   /** Largest single artifact in bytes. Default 20 MiB. */
   maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 * MiB }))),
   /** Bytes all artifacts may take together; a put past it fails until `artifacts.prune` or a removal frees room. Default 2 GiB. */

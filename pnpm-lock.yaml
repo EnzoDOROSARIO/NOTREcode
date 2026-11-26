@@ -1783,9 +1783,6 @@ importers:
 
   plugins/artifacts:
     dependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
       '@maocode/docklayout':
         specifier: workspace:*
         version: link:../../packages/docklayout
@@ -1819,10 +1816,24 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+
+  plugins/artifacts/test:
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/conformance':
+        specifier: workspace:*
+        version: link:../../../packages/conformance
       '@maocode/observability':
         specifier: workspace:*
-        version: link:../observability
+        version: link:../../observability
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
 
   plugins/assist:
     dependencies:

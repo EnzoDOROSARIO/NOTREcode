@@ -2107,6 +2107,28 @@
           }
         },
         {
+          "key": "artifacts.r2",
+          "path": [
+            "plugins",
+            "builtin",
+            "artifacts",
+            "config",
+            "r2"
+          ],
+          "description": "artifacts r2.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        },
+        {
           "key": "artifacts.retentionDays",
           "path": [
             "plugins",
@@ -2153,7 +2175,8 @@
             "_tag": "Choice",
             "choices": [
               "filesystem",
-              "sqlite"
+              "sqlite",
+              "r2"
             ]
           }
         }

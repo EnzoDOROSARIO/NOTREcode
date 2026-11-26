@@ -10,7 +10,6 @@
     "./options": "./src/options.ts"
   },
   "dependencies": {
-    "@effect/platform-node": "catalog:",
     "@maocode/docklayout": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/leftovers": "workspace:*",
@@ -23,7 +22,5 @@
     "@maocode/web-tools": "workspace:*",
     "effect": "catalog:"
   },
-  "devDependencies": {
-    "@maocode/observability": "workspace:*"
-  }
+  "devDependencies": {}
 }
