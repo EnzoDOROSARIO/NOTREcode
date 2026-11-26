@@ -181,4 +181,51 @@ export const teamPeerRoster = defineOperation({
   error: TeamFailure,
 })
 
-export const operations = [teamCreate, teamInvite, teamJoin, teamList, teamLeave, teamRemove, teamPromote, teamDemote, teamPeerJoin, teamPeerRoster] as const
+/** What a commit or a link resolves to: this thread, whether this installation holds it, and how to get it. */
+export const TeamResolution = Schema.Struct({
+  /** The ref as the caller passed it (`HEAD`, a revision, a `mao://` id or a served URL). */
+  ref: Schema.String,
+  /** The owner-keyed thread id the ref names, or null when the commit has no trailer and the ref is not a link. */
+  thread: Schema.NullOr(ResourceId),
+  /** `local`: this installation holds it; `held`: a peer does and this installation was granted read access; `none`: neither. */
+  access: Schema.Literals(['local', 'held', 'none']),
+  title: Schema.NullOr(Schema.String),
+  /** What to do when `access` is `none`; null when the thread resolved here. */
+  hint: Schema.NullOr(Schema.String),
+})
+export type TeamResolution = typeof TeamResolution.Type
+
+/**
+ * A commit or a link back to its thread. A commit carries the link as the `Maocode-Thread` trailer a workspace snapshot
+ * or integrate stamps; a link is `mao://<owner key>/thread/<id>` itself, or a served UI URL that carries it. Read-only.
+ */
+export const teamResolve = defineOperation({
+  id: 'team.resolve',
+  kind: 'query',
+  description:
+    'Resolves a commit (`mao thread-of <commit>`) or a maocode thread link (pass the link instead of a commit) to the thread it names: reads the commit description with `jj log -r <ref> -T description`, falling back to `git log -1 --format=%B`, parses the `Maocode-Thread` trailer the team plugin stamps, and answers whether this installation holds the thread, a peer does, or nothing matches, with the next step. Read-only.',
+  input: Schema.Struct({
+    ref: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2_000)).annotate({
+      description: 'A revision (`HEAD`, a commit id, a bookmark) or a thread link (`mao://…/thread/…`, or the served UI URL that carries one).',
+    }),
+    project: Schema.optionalKey(Schema.String).annotate({
+      description: 'The project whose commits are read; default: the project this call runs in.',
+    }),
+  }),
+  output: TeamResolution,
+  error: TeamFailure,
+})
+
+export const operations = [
+  teamCreate,
+  teamInvite,
+  teamJoin,
+  teamList,
+  teamLeave,
+  teamRemove,
+  teamPromote,
+  teamDemote,
+  teamPeerJoin,
+  teamPeerRoster,
+  teamResolve,
+] as const

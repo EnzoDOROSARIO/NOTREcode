@@ -21,9 +21,11 @@ import {
   teamPeerRoster,
   teamPromote,
   teamRemove,
+  teamResolve,
   operations,
 } from './contracts.ts'
 import { CommitLinks } from './commit-links.ts'
+import { Resolve } from './resolve.ts'
 import { Roster, readRepoKey } from './roster.ts'
 import { makeTeamStore, migrateTeam, type TeamRow } from './store.ts'
 
@@ -480,6 +482,11 @@ export const teamPlugin = definePlugin({
       contribute(teamDemote).impl({ name: 'roster', strength: 'default', run: input => setRole({ ...input, role: 'member' }) }),
       contribute(teamPeerJoin).impl({ name: 'roster', strength: 'default', run: peerJoin }),
       contribute(teamPeerRoster).impl({ name: 'roster', strength: 'default', run: peerRoster }),
+      contribute(teamResolve).impl({
+        name: 'resolve',
+        strength: 'default',
+        run: input => Resolve.resolve({ input, installation: local.identity.did, spawner }),
+      }),
       whenLoaded(allowPeerOperations({ name: 'team', entries: [{ operation: teamPeerJoin.id }, { operation: teamPeerRoster.id }] })),
       // The commit link: a workspace snapshot or integrate stamps `Maocode-Thread: mao://<this installation>/thread/<id>`.
       ...CommitLinks.contributions({ owner: local.identity.did }),
@@ -495,6 +502,11 @@ export const teamPlugin = definePlugin({
             { _tag: 'Tool', operation: teamRemove.id, destructive: true, cli: { path: ['team', 'remove'], positional: ['team', 'member'] } },
             { _tag: 'Tool', operation: teamPromote.id, cli: { path: ['team', 'promote'], positional: ['team', 'member'] } },
             { _tag: 'Tool', operation: teamDemote.id, cli: { path: ['team', 'demote'], positional: ['team', 'member'] } },
+            {
+              _tag: 'Tool',
+              operation: teamResolve.id,
+              cli: { path: ['thread-of'], aliases: [['open']], positional: ['ref'] },
+            },
             {
               _tag: 'Internal',
               operation: teamPeerJoin.id,
