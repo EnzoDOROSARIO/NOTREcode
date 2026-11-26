@@ -122,6 +122,9 @@ describe('mao server run: one daemon, one runtime per project', () => {
         assert.strictEqual(info.mode & 0o777, 0o600, 'server.json is 0600')
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
         assert.strictEqual(token.length, 64, 'the token is 32 bytes hex')
+        // The slot token is the only credential: a terminal that does not hold it reaches no project runtime.
+        const refused = yield* Effect.flip(Effect.scoped(connect(wsFor({ file: slot.file, project: paReal }), { token: `${token}00` })))
+        assert.strictEqual(refused._tag, 'Unauthenticated', 'an unknown token is refused before any operation runs')
 
         yield* Effect.scoped(
           Effect.gen(function* () {
