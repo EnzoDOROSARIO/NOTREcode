@@ -7,7 +7,9 @@ import { RelayPeerApp } from '@maocode/relay/config'
 import { type RecoveryReport, runsRecover } from '@maocode/runs/contracts'
 import { platformSqlite } from '@maocode/storage-sqlite/platform'
 import type { PluginHost, PluginHostOptions, PluginSource } from '@maocode/plugin-host'
-import type { RunningServer } from '@maocode/transport'
+import { makeConnectionRegistry, type RunningServer } from '@maocode/transport'
+import { ServerConnections } from '@maocode/server-clients'
+import { settingsFrom } from '@maocode/server-clients/settings'
 import { Cause, Clock, Config, Context, Effect, Fiber, FileSystem, Layer, Option, Path, PubSub, Redacted, Ref, Semaphore, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -420,8 +422,15 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
 
       // Storage is provided to the kernel layer, so one connection lives exactly as long as the runtime.
       const storage = (options.sqlite ?? (filename => platformSqlite({ filename })))(config.sqlite)
+      // One connection registry per serving process: the transport reports sessions and their in-flight calls to it and
+      // the server-clients plugin reads and persists them. A profile that serves nothing pays no tracking.
+      const connections =
+        profile === 'server' && config.plugins.builtin['server-clients']?.enabled !== false
+          ? yield* makeConnectionRegistry({ httpIdleMillis: settingsFrom(config).httpIdleMillis })
+          : undefined
       const services = Layer.mergeAll(
         Layer.succeed(RuntimeConfig, config),
+        ...(connections === undefined ? [] : [Layer.succeed(ServerConnections, connections)]),
         Layer.succeed(TrustStore, trust),
         // Read per resolve, so a changed `secrets` mapping applies to the next lookup.
         layerEnvSecrets({ mapping: Effect.map(currentConfig, each => each.secrets) }),
@@ -699,6 +708,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           const control = yield* module.startServer({
             config,
             kernel: shape,
+            connections,
             extraExpose: hosted.expose,
             mounts: [...(yield* federationRoutes), ...webhookRoutes(config), artifactsRoute({ kernel: shape }), shareLinksRoute({ kernel: shape })],
             mcpPath: mcpEndpoint(config),

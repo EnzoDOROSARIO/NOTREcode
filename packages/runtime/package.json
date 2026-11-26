@@ -60,6 +60,7 @@
     "@maocode/runs": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/self-improve": "workspace:*",
+    "@maocode/server-clients": "workspace:*",
     "@maocode/share-links": "workspace:*",
     "@maocode/skills": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",

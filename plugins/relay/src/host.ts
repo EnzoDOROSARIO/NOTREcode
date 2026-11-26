@@ -1,6 +1,7 @@
 import type { KeyIdentity } from '@maocode/federation/identity'
 import { KeyIdentities } from '@maocode/federation/identity'
 import { Kernel, type KernelShape } from '@maocode/kernel'
+import { ServerConnections } from '@maocode/server-clients'
 import { Authenticate, serveSocket, Unauthenticated } from '@maocode/transport'
 import { Cause, Clock, Data, Duration, Effect, Option, type PubSub, Queue, Ref, Schedule, Stream } from 'effect'
 import { Digest, Signature } from 'effect/crypto'
@@ -406,11 +407,16 @@ const serveDevice = (
         }),
     })
     const exposure = options.exposureOf(device)
+    // A relay channel is always remote, and the peer it speaks for is the paired device, not the socket's address.
+    const connections = Option.getOrUndefined(yield* Effect.serviceOption(ServerConnections))
     const transport = serveSocket({
       socket,
       connectionId: `relay:${device.id}:${options.client}`,
       expose: operation => exposure.has(operation.id),
       helloTimeout: options.helloTimeout,
+      connections,
+      transport: 'relay',
+      remoteAddress: `relay:${device.id}`,
     }).pipe(Effect.provideService(Kernel, options.kernel), Effect.provideService(Authenticate, authenticate))
 
     const pump = next.pipe(

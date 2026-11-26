@@ -1,5 +1,13 @@
 import { Kernel, type KernelShape } from '@maocode/kernel'
-import { Authenticate, type Authenticated, makeNodeHttpServer, makeTransportApp, type RunningServer, Unauthenticated } from '@maocode/transport'
+import {
+  Authenticate,
+  type Authenticated,
+  type ConnectionRegistry,
+  makeNodeHttpServer,
+  makeTransportApp,
+  type RunningServer,
+  Unauthenticated,
+} from '@maocode/transport'
 import { Effect, Exit, Layer, Path, Redacted, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, type HttpServerResponse } from 'effect/http'
 import { invalidConfig, type MaocodeConfig } from './config.ts'
@@ -28,6 +36,8 @@ export interface ServerSettings {
 
 export interface StartServerOptions extends ServerSettings {
   readonly kernel: KernelShape
+  /** The process's connection registry when it tracks clients (the server-clients plugin); absent keeps today's path. */
+  readonly connections?: ConnectionRegistry | undefined
 }
 
 /**
@@ -115,6 +125,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     health: true,
     maxFrameBytes: options.config.server.maxFrameBytes,
     maxInFlight: options.config.server.maxInFlight,
+    connections: options.connections,
   }).pipe(Effect.provideService(Kernel, options.kernel), Effect.provide(authenticate))
   const app: MountedApp = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest

@@ -13,6 +13,8 @@ import type { LiveConfig } from './live-config.ts'
 import type { FederationMount } from './federation-mount.ts'
 import { McpConfig } from './mcp-endpoint.ts'
 import type { PluginManifest } from './manifest.ts'
+import { ServerClientsOptions } from '@maocode/server-clients/settings'
+import type { ServerConnections } from '@maocode/server-clients'
 import { drainObserversOnClose } from './observers.ts'
 import type { PluginControl } from './plugin-control.ts'
 import { Secrets } from './secrets.ts'
@@ -69,6 +71,7 @@ export type RuntimeServices =
   | PluginControl
   | ConfigStore
   | LiveConfig
+  | ServerConnections
 
 /** What a built-in says about itself beyond its id, description and config: requirements, capabilities, onboarding. */
 export type BuiltinManifest = Omit<PluginManifest, 'id' | 'entry' | 'config'>
@@ -469,6 +472,16 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
     config: PresenceOptions,
     manifest: { name: 'Presence', capabilities: { operations: ['presence.watch', 'presence.list', 'presence.leave', 'presence.changed'] } },
     load: async config => [(await import('@maocode/presence')).makePresencePlugin(config)],
+  }),
+  // On by default: setup does no I/O and starts no fiber in a process that serves nothing; a serving process keeps one
+  // registry, one row per session and a bounded queue drained by one fiber (plugins/server-clients/README.md).
+  builtin({
+    id: 'server-clients',
+    description: 'Who is connected to this installation’s server, what each client is running now and the session history.',
+    enabledByDefault: true,
+    config: ServerClientsOptions,
+    manifest: { name: 'Server clients', capabilities: { operations: ['server.clients', 'server.activity', 'server.history'] } },
+    load: async config => [(await import('@maocode/server-clients')).makeServerClientsPlugin(config)],
   }),
   layoutBuiltin(),
   // After the layout: the web UI's WebMCP tools (the page half loads only in a browser that has WebMCP).
