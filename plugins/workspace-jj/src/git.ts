@@ -1,6 +1,7 @@
 import { Duration, Effect, Option, Stream, type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { GitCommandFailed, type Revision } from './contracts.ts'
+import { withTrailers, type Trailer } from './trailers.ts'
 
 /** Keeps a command's output bounded: a diff can be large. */
 const maxOutputBytes = 64 * 1024
@@ -35,6 +36,8 @@ interface GitResult {
 
 export interface GitRunOptions {
   readonly cwd: string
+  /** Extra environment for this one command, on top of the plugin's. */
+  readonly environment?: Readonly<Record<string, string | undefined>>
 }
 
 export interface GitOptions {
@@ -89,6 +92,8 @@ export interface Git {
     readonly branch: string
     /** false: rebase and stop, leaving the base branch where it is. */
     readonly land?: boolean | undefined
+    /** Git-style trailers stamped into the pending commit messages before the base moves. */
+    readonly trailers?: ReadonlyArray<Trailer> | undefined
   }) => Effect.Effect<GitIntegration, GitCommandFailed>
   /** Initializes and checks out nested submodules of a superproject worktree. */
   readonly submoduleUpdate: (cwd: string) => Effect.Effect<void, GitCommandFailed>
@@ -120,7 +125,13 @@ export const makeGit = (options: GitOptions = {}) =>
       Effect.scoped(
         Effect.gen(function* () {
           const handle = yield* spawner.spawn(
-            ChildProcess.make(command, args, { cwd: runOptions.cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }),
+            ChildProcess.make(command, args, {
+              cwd: runOptions.cwd,
+              env: runOptions.environment === undefined ? env : { ...env, ...runOptions.environment },
+              extendEnv: true,
+              stdin: 'ignore',
+              forceKillAfter: '1 second',
+            }),
           )
           return yield* Effect.all([handle.exitCode, capture(handle.stdout), capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
             Effect.map(([exitCode, stdout, stderr]): GitResult => ({ stdout, stderr, exitCode: Number(exitCode) })),
@@ -192,6 +203,52 @@ export const makeGit = (options: GitOptions = {}) =>
           .filter(line => line.length > 0),
       )
 
+    /**
+     * Rewrites the commit messages above `base` that lack a trailer, keeping trees and authors. A commit whose parent was
+     * rewritten is recreated even when its own message already matches, so the chain stays linear. Nothing is rewritten
+     * when every message already carries the trailers, which keeps a second integrate idempotent.
+     */
+    const stampTrailers = ({ cwd, base, trailers }: { readonly cwd: string; readonly base: string; readonly trailers: ReadonlyArray<Trailer> }) =>
+      Effect.gen(function* () {
+        const commits = (yield* text(['rev-list', '--reverse', `${base}..HEAD`], { cwd }))
+          .split('\n')
+          .map(line => line.trim())
+          .filter(line => line.length > 0)
+        const rewritten = new Map<string, string>()
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a commit's rewritten parent must exist before the commit that builds on it
+        for (const commit of commits) {
+          const [message, tree, parents, author] = yield* Effect.all(
+            [
+              text(['log', '-1', '--format=%B', commit], { cwd }),
+              text(['rev-parse', `${commit}^{tree}`], { cwd }),
+              text(['show', '-s', '--format=%P', commit], { cwd }),
+              text(['log', '-1', '--format=%an%x00%ae%x00%aI', commit], { cwd }),
+            ],
+            { concurrency: 'unbounded' },
+          )
+          const [name, email, date] = author.split('\u0000')
+          // Keep the original author; a field git printed empty stays unset so commit-tree reads it from config.
+          const authorEnvironment: Record<string, string> = {}
+          if (name !== undefined && name.length > 0) authorEnvironment.GIT_AUTHOR_NAME = name
+          if (email !== undefined && email.length > 0) authorEnvironment.GIT_AUTHOR_EMAIL = email
+          if (date !== undefined && date.length > 0) authorEnvironment.GIT_AUTHOR_DATE = date
+          const next = withTrailers({ message, trailers })
+          const oldParents = parents.split(/\s+/u).filter(parent => parent.length > 0)
+          const newParents = oldParents.map(parent => rewritten.get(parent) ?? parent)
+          if (next === message && newParents.every((parent, index) => parent === oldParents[index])) continue
+          const commitId = yield* text(['commit-tree', tree, ...newParents.flatMap(parent => ['-p', parent]), '-m', next], {
+            cwd,
+            environment: authorEnvironment,
+          })
+          rewritten.set(commit, commitId)
+        }
+        const head = yield* text(['rev-parse', 'HEAD'], { cwd })
+        const stamped = rewritten.get(head)
+        if (stamped === undefined) return
+        // The trees are byte-identical: only messages moved, so the working copy and index still match.
+        yield* text(['reset', '--hard', stamped], { cwd })
+      })
+
     /** Untracked files are part of a thread's work: a plain `git diff <base>` misses them, so each gets its own patch. */
     const untrackedPatch = (cwd: string) =>
       Effect.gen(function* () {
@@ -221,12 +278,14 @@ export const makeGit = (options: GitOptions = {}) =>
       base,
       branch,
       land,
+      trailers,
     }: {
       readonly project: string
       readonly cwd: string
       readonly base: string
       readonly branch: string
       readonly land?: boolean | undefined
+      readonly trailers?: ReadonlyArray<Trailer> | undefined
     }): Effect.Effect<GitIntegration, GitCommandFailed> =>
       Effect.gen(function* () {
         const above = yield* text(['rev-list', '--count', `${base}..HEAD`], { cwd })
@@ -263,15 +322,17 @@ export const makeGit = (options: GitOptions = {}) =>
               : `git rebase ${base} found nothing to move; inspect with \`git status\` in ${cwd}.`,
           }
         }
-        const revisions = parseGitLog(yield* text(['log', '--format=%H%x09%s', `${base}..HEAD`], { cwd }))
+        const revisionsBefore = parseGitLog(yield* text(['log', '--format=%H%x09%s', `${base}..HEAD`], { cwd }))
         if (unmerged.length > 0)
           return {
-            revisions,
+            revisions: revisionsBefore,
             conflicts: unmerged,
             baseAdvanced: false,
             upToDate: false,
             note: 'The rebase left conflicts. Resolve them in the thread workspace (`git status`, `git add`, `git rebase --continue`), then run `workspaces.integrate` again; the base branch was not moved.',
           }
+        if (trailers !== undefined && trailers.length > 0) yield* stampTrailers({ cwd, base, trailers })
+        const revisions = parseGitLog(yield* text(['log', '--format=%H%x09%s', `${base}..HEAD`], { cwd }))
         if (land === false) return { revisions, conflicts: [], baseAdvanced: false, upToDate: false, note: null }
         // Advance the base: through the project's own checkout when it holds the branch (git refuses `branch -f` on a
         // checked-out branch), else by moving the branch ref, which fails with a hint when another worktree holds it.

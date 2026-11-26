@@ -135,4 +135,51 @@ describe('git thread workspaces', () => {
       }).pipe(Effect.provide(services)),
     60_000,
   )
+
+  it.live(
+    'a git worktree snapshot and integrate stamp the same trailer once, and integrate stamps an older description',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const git = yield* testGit
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-git-trailer-' })
+        const repo = yield* initGitRepo(path.join(root, 'app'))
+        const kernel = yield* workspaceKernel()
+        const trailers = [{ key: 'Maocode-Thread', value: 'mao://k/thread/t' }]
+        const count = (message: string) => message.split('\n').filter(line => line === 'Maocode-Thread: mao://k/thread/t').length
+        const messageOf = (cwd: string) => git.text(['log', '-1', '--format=%B'], { cwd })
+
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'g1', project: repo.root })
+        yield* fs.writeFileString(path.join(workspace.path, 'feature.txt'), 'git work\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 'g1', message: 'feat: git feature', trailers })
+        assert.strictEqual(count(yield* messageOf(workspace.path)), 1)
+
+        const rebasedOnly = yield* kernel.invoke(workspacesIntegrate, { thread: 'g1', land: false, trailers })
+        assert.isFalse(rebasedOnly.baseAdvanced)
+        assert.strictEqual(count(yield* messageOf(workspace.path)), 1)
+        const integrated = yield* kernel.invoke(workspacesIntegrate, { thread: 'g1', trailers })
+        assert.isTrue(integrated.baseAdvanced)
+        assert.strictEqual(count(yield* messageOf(repo.root)), 1)
+        const again = yield* kernel.invoke(workspacesIntegrate, { thread: 'g1', trailers })
+        assert.isTrue(again.upToDate)
+        assert.strictEqual(count(yield* messageOf(repo.root)), 1)
+
+        // A snapshot made without trailers is stamped on integrate, and a second integrate does not duplicate the line.
+        yield* fs.writeFileString(path.join(workspace.path, 'feature.txt'), 'git work again\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 'g1', message: 'feat: no trailer' })
+        const stamped = yield* kernel.invoke(workspacesIntegrate, { thread: 'g1', land: false, trailers })
+        assert.isFalse(stamped.baseAdvanced)
+        assert.strictEqual(yield* messageOf(workspace.path), 'feat: no trailer\n\nMaocode-Thread: mao://k/thread/t')
+        assert.strictEqual(yield* git.text(['log', '-1', '--format=%an'], { cwd: workspace.path }), 'Maocode Test')
+        const stampedTwice = yield* kernel.invoke(workspacesIntegrate, { thread: 'g1', land: false, trailers })
+        assert.isFalse(stampedTwice.baseAdvanced)
+        assert.strictEqual(count(yield* messageOf(workspace.path)), 1)
+        const landed = yield* kernel.invoke(workspacesIntegrate, { thread: 'g1', trailers })
+        assert.isTrue(landed.baseAdvanced)
+        assert.strictEqual(count(yield* messageOf(repo.root)), 1)
+        assert.strictEqual(yield* git.text(['log', '-1', '--format=%an'], { cwd: repo.root }), 'Maocode Test')
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
 })

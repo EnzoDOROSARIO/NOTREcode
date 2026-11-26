@@ -1,11 +1,22 @@
 import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
+import { Trailer } from './trailers.ts'
 
 const mutates = 'Mutates the project repository: runs only when the user asked for this change.'
 
 const ThreadId = Schema.String.annotate({ description: 'The thread this workspace is isolated for.' })
 const RevisionName = Schema.Trimmed.check(Schema.isNonEmpty())
 const SnapshotMessage = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2000))
+
+/**
+ * Git-style trailers appended to the description a snapshot or an integrate writes. Opt-in: without the field the
+ * description is stored verbatim. A trailer already present with the same key is replaced, so two integrations keep one
+ * line, and no commit message is ever built from caller-controlled data beyond these lines.
+ */
+const Trailers = Schema.optionalKey(Schema.Array(Trailer).check(Schema.isMaxLength(16))).annotate({
+  description:
+    'Git-style trailers to append to the commit description, for example `[{ key: "Maocode-Thread", value: "mao://k/thread/t" }]`. Idempotent: a trailer already present is replaced, never duplicated.',
+})
 
 /** The version control system of one member repository. */
 export const RepoVcs = Schema.Literals(['jj', 'git'])
@@ -355,7 +366,7 @@ export const workspacesSnapshot = defineOperation({
   id: 'workspaces.snapshot',
   kind: 'mutation',
   description: `Describes the workspace's current change with \`message\` (a git worktree is committed) and starts a new empty change on top, so the described revision is what \`workspaces.integrate\` will land. A multi-repo project snapshots every member repository in one call. ${mutates}`,
-  input: Schema.Struct({ thread: ThreadId, message: SnapshotMessage }),
+  input: Schema.Struct({ thread: ThreadId, message: SnapshotMessage, trailers: Trailers }),
   output: Schema.Struct({ changeId: Schema.String, description: Schema.String, repos: Schema.Array(WorkspaceRepoSnapshot) }),
   error: Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, JjCommandFailed, GitCommandFailed]),
 })
@@ -396,6 +407,7 @@ export const workspacesIntegrate = defineOperation({
       description:
         "Repository name → the commit its base must still point at (a previous call's `baseCommits`); a repository whose base moved is left alone and `baseMoved` is true.",
     }),
+    trailers: Trailers,
   }),
   output: Schema.Struct({
     thread: Schema.String,

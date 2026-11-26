@@ -42,6 +42,7 @@ import { projectValue, resolveProject, type ResolvedProject, type ResolvedRepo }
 import { WorkspaceRecipes, type RecipeDefinition } from './recipe.ts'
 import { runSetupCommands } from './provision.ts'
 import type { RecipeStore, WorkspaceStore } from './store.ts'
+import { withTrailers } from './trailers.ts'
 
 export interface AutoWorkspace {
   /** Absolute path of the project new threads get a workspace in (a repository, a folder of repositories, or a .code-workspace file). */
@@ -646,6 +647,7 @@ export const workspaceContributions = ({
         Effect.gen(function* () {
           const workspace = yield* load(input.thread)
           yield* requireDirectory(workspace)
+          const message = input.trailers === undefined ? input.message : withTrailers({ message: input.message, trailers: input.trailers })
           const repos = workspaceRepos(workspace)
           const snapshots = new Map<string, WorkspaceRepoSnapshot>()
           // Submodules first: a superproject's snapshot records the commit its submodules are at, so they must be committed
@@ -653,16 +655,16 @@ export const workspaceContributions = ({
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a submodule must be committed before its superproject records the gitlink
           for (const repo of repos.toReversed()) {
             if (isGit(repo)) {
-              const committed = yield* git.snapshot({ cwd: repo.path, message: input.message })
-              snapshots.set(repo.name, { name: repo.name, changeId: committed?.commitId ?? (yield* git.head(repo.path)), description: input.message })
+              const committed = yield* git.snapshot({ cwd: repo.path, message })
+              snapshots.set(repo.name, { name: repo.name, changeId: committed?.commitId ?? (yield* git.head(repo.path)), description: message })
               continue
             }
             const [current] = yield* jj.log('@', { cwd: repo.path })
             if (current === undefined) return yield* Effect.die(new Error('jj log -r @ returned no revision for an existing workspace'))
             // The change id survives the describe, so the described revision is exactly what was just recorded.
-            yield* jj.text(['describe', '-m', input.message], { cwd: repo.path })
+            yield* jj.text(['describe', '-m', message], { cwd: repo.path })
             yield* jj.text(['new'], { cwd: repo.path })
-            snapshots.set(repo.name, { name: repo.name, changeId: current.changeId, description: input.message })
+            snapshots.set(repo.name, { name: repo.name, changeId: current.changeId, description: message })
           }
           const perRepo = repos.flatMap(repo => {
             const entry = snapshots.get(repo.name)
@@ -671,7 +673,7 @@ export const workspaceContributions = ({
           const [first] = perRepo
           return {
             changeId: first?.changeId ?? '',
-            description: input.message,
+            description: message,
             repos: workspace.repos.length > 0 ? perRepo : ([] satisfies ReadonlyArray<WorkspaceRepoSnapshot>),
           }
         }),
@@ -723,6 +725,22 @@ export const workspaceContributions = ({
                   pending.filter(revision => !revision.empty && revision.description.trim() === ''),
                   revision => jj.text(['describe', '-r', revision.changeId, '-m', description], { cwd: repo.path }),
                   { discard: true },
+                )
+              // Stamp after the empty-description fill: a description that is still empty stays the user's to write. A
+              // revision that already carries the trailers keeps its text, so a second integrate over it rewrites nothing.
+              const trailers = input.trailers
+              if (trailers !== undefined && trailers.length > 0)
+                yield* Effect.forEach(
+                  pending.filter(revision => !revision.empty),
+                  revision =>
+                    Effect.gen(function* () {
+                      const current = yield* jj.text(['log', '--no-graph', '-r', revision.changeId, '-T', 'description'], { cwd: repo.path })
+                      if (current.trim().length === 0) return
+                      const next = withTrailers({ message: current, trailers })
+                      if (next === current) return
+                      yield* jj.text(['describe', '-r', revision.changeId, '-m', next], { cwd: repo.path })
+                    }),
+                  { concurrency: 1, discard: true },
                 )
               // `-s` moves the oldest thread revision and everything above it onto the base; it never pushes.
               yield* jj.text(['rebase', '-s', `roots(${range})`, '-d', repo.base], { cwd: repo.project })
@@ -778,7 +796,14 @@ export const workspaceContributions = ({
                   baseMoved: true,
                   note: `\`${repo.base}\` moved since the rebase (${expected.slice(0, 12)} → ${baseCommit.slice(0, 12)}); nothing was landed. Integrate again so the rebase and the checks see the new base.`,
                 } satisfies WorkspaceRepoIntegration
-              const result = yield* git.integrate({ project: repo.project, cwd: repo.path, base: repo.base, branch: workspace.name, land: input.land })
+              const result = yield* git.integrate({
+                project: repo.project,
+                cwd: repo.path,
+                base: repo.base,
+                branch: workspace.name,
+                land: input.land,
+                trailers: input.trailers,
+              })
               return {
                 name: repo.name,
                 vcs: repo.vcs,

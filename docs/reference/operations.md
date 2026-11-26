@@ -7222,6 +7222,7 @@ Rebases the workspace's revisions onto its base, then advances that base when it
 | `description` | `--description` | string |  |  |
 | `land` | `--land` | boolean |  | false: rebase onto the base and stop, leaving the base where it is (the integration queue runs the checks in between). Default true. |
 | `expectedBaseCommits` | `--expected-base-commits` | json |  | Repository name → the commit its base must still point at (a previous call's `baseCommits`); a repository whose base moved is left alone and `baseMoved` is true. JSON value. |
+| `trailers` | `--trailers` | json |  | Git-style trailers to append to the commit description, for example `[{ key: "Maocode-Thread", value: "mao://k/thread/t" }]`. Idempotent: a trailer already present is replaced, never duplicated. JSON value. |
 
 Schemas: [input](schemas/workspaces.integrate.input.json) · [output](schemas/workspaces.integrate.output.json)
 
@@ -7298,6 +7299,7 @@ Describes the workspace's current change with `message` (a git worktree is commi
 | ----- | ---- | ---- | -------- | ----------- |
 | `thread` | `--thread` | string | yes | The thread this workspace is isolated for. |
 | `message` | `--message` | string | yes |  |
+| `trailers` | `--trailers` | json |  | Git-style trailers to append to the commit description, for example `[{ key: "Maocode-Thread", value: "mao://k/thread/t" }]`. Idempotent: a trailer already present is replaced, never duplicated. JSON value. |
 
 Schemas: [input](schemas/workspaces.snapshot.input.json) · [output](schemas/workspaces.snapshot.output.json)
 

@@ -213,4 +213,72 @@ describe.concurrent('jj thread workspaces', () => {
       }).pipe(Effect.provide(services)),
     45_000,
   )
+
+  it.live(
+    'snapshot and integrate stamp the same trailer once, however many times they run',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const trailers = [{ key: 'Maocode-Thread', value: 'mao://k/thread/t' }]
+        const count = (description: string) => description.split('\n').filter(line => line === 'Maocode-Thread: mao://k/thread/t').length
+        const descriptionOf = (revset: string) => jj.text(['log', '--no-graph', '-r', revset, '-T', 'description'], { cwd: root })
+
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 't1', project: root })
+        yield* fs.writeFileString(path.join(workspace.path, 'work.txt'), 'thread work\n')
+        const snapshot = yield* kernel.invoke(workspacesSnapshot, { thread: 't1', message: 'feat: thread work', trailers })
+        assert.strictEqual(snapshot.description, 'feat: thread work\n\nMaocode-Thread: mao://k/thread/t')
+        assert.strictEqual(count(yield* descriptionOf(snapshot.changeId)), 1)
+
+        const integrated = yield* kernel.invoke(workspacesIntegrate, { thread: 't1', trailers })
+        assert.isTrue(integrated.baseAdvanced)
+        assert.include(
+          integrated.revisions.map(revision => revision.changeId),
+          snapshot.changeId,
+        )
+        assert.strictEqual(count(yield* descriptionOf(snapshot.changeId)), 1)
+
+        const again = yield* kernel.invoke(workspacesIntegrate, { thread: 't1', trailers })
+        assert.isTrue(again.upToDate)
+        assert.strictEqual(count(yield* descriptionOf(snapshot.changeId)), 1)
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'integrate stamps a snapshot that carried no trailer, and a second integrate keeps exactly one line',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const trailers = [{ key: 'Maocode-Thread', value: 'mao://k/thread/t' }]
+        const count = (description: string) => description.split('\n').filter(line => line === 'Maocode-Thread: mao://k/thread/t').length
+        const descriptionOf = (revset: string) => jj.text(['log', '--no-graph', '-r', revset, '-T', 'description'], { cwd: root })
+
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 't1', project: root })
+        yield* fs.writeFileString(path.join(workspace.path, 'work.txt'), 'thread work\n')
+        const snapshot = yield* kernel.invoke(workspacesSnapshot, { thread: 't1', message: 'feat: thread work' })
+        assert.strictEqual(count(yield* descriptionOf(snapshot.changeId)), 0)
+
+        const rebased = yield* kernel.invoke(workspacesIntegrate, { thread: 't1', land: false, trailers })
+        assert.isFalse(rebased.baseAdvanced)
+        assert.include(
+          rebased.revisions.map(revision => revision.changeId),
+          snapshot.changeId,
+        )
+        assert.strictEqual(count(yield* descriptionOf(snapshot.changeId)), 1)
+
+        yield* kernel.invoke(workspacesIntegrate, { thread: 't1', land: false, trailers })
+        assert.strictEqual(count(yield* descriptionOf(snapshot.changeId)), 1)
+
+        const landed = yield* kernel.invoke(workspacesIntegrate, { thread: 't1', trailers })
+        assert.isTrue(landed.baseAdvanced)
+        assert.strictEqual(count(yield* descriptionOf(snapshot.changeId)), 1)
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
 })
