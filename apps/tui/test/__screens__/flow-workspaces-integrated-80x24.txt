@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Workspaces · atelier · 2 ───────────────────────────────────────────────┐ │
+│ │   thread-t-1 · jj base main · /p/maocode-threads/thread-t-1              │ │
+│ │ › thread-t-2 · jj base main · /p/atelier-threads/thread-t-2              │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ [s] Status  [d] Diff  [i] Integrate twice  [x] Remove twice  [esc] close │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  ctrl+k palette · ctrl+o model · ctrl+n new · tab focus

@@ -248,7 +248,14 @@ export type Command =
   | { readonly _tag: 'LoadQuestions'; readonly thread: string; readonly attempts: number }
   | { readonly _tag: 'AnswerQuestion'; readonly thread: string; readonly id: string; readonly selected: ReadonlyArray<string>; readonly custom: string }
   | { readonly _tag: 'LoadScreen'; readonly id: string; readonly operation: string; readonly input: Schema.Json }
-  | { readonly _tag: 'ScreenAction'; readonly id: string; readonly operation: string; readonly input: Schema.Json; readonly after: 'reload' | 'result'; readonly format?: (output: Schema.Json) => string }
+  | {
+      readonly _tag: 'ScreenAction'
+      readonly id: string
+      readonly operation: string
+      readonly input: Schema.Json
+      readonly after: 'reload' | 'result'
+      readonly format?: ((output: Schema.Json) => string) | undefined
+    }
   | { readonly _tag: 'Invoke'; readonly operation: string; readonly input: string; readonly render?: RenderSpec | undefined }
 
 /** A long-lived kernel stream the model wants open; the runtime diffs the set by key after every update. */

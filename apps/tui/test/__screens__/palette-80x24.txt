@@ -13,9 +13,9 @@
 │ │   Quit                  ctrl+q                                           │ │
 │ │   Open Health           /health · health.list                            │ │
 │ │   Open Checkpoints      /checkpoints · checkpoints.list                  │ │
+│ │   Open Workspaces       /workspaces · workspaces.list                    │ │
 │ │   threads.list          One page of threads, most recently updated firs… │ │
 │ │   threads.rename        Rename a thread.                                 │ │
-│ │   runs.list             Runs, most recently updated first, filtered by … │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐

@@ -12,7 +12,7 @@ import {
 import { contribute, definePlugin } from '@maocode/kernel'
 import { localConnection } from '@maocode/sdk'
 import { threadsCreate } from '@maocode/threads/contracts'
-import { Effect, Fiber, Ref, type Scope } from 'effect'
+import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
@@ -27,7 +27,7 @@ import { frameMatching } from './screen-frames.ts'
 
 interface Call {
   readonly operation: string
-  readonly input: unknown
+  readonly input: Schema.Json
 }
 
 const checkpoint = (change: Pick<Checkpoint, 'id' | 'messageSeq' | 'runId' | 'kind' | 'label'> & Partial<Checkpoint>): Checkpoint => ({
@@ -80,8 +80,8 @@ const rewind: RewindResult = {
 
 /** The real contracts, with an implementation that answers the samples above and records what the TUI really sent. */
 const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>) => {
-  const record = (operation: string) => (input: unknown) => Ref.update(calls, all => [...all, { operation, input }])
-  const answer = (operation: string, input: unknown, output: unknown) => Effect.andThen(record(operation)(input), Effect.succeed(output))
+  const record = (operation: string) => (input: Schema.Json) => Ref.update(calls, all => [...all, { operation, input }])
+  const answer = <A extends Schema.Json>(operation: string, input: Schema.Json, output: A) => Effect.andThen(record(operation)(input), Effect.succeed(output))
   return definePlugin({
     id: 'checkpoints-fixture',
     version: '0.1.0',
@@ -99,8 +99,7 @@ const snapshot = (name: string, seen: Seen) =>
 
 /** The status line reads the context percentage once `agent.context` answers: wait for it so a frame is not a race. */
 const settled = (seen: Seen) => seen.model.context !== null
-const inScreen = (seen: Seen) =>
-  seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'checkpoints' && seen.text.includes('⟲') && settled(seen)
+const inScreen = (seen: Seen) => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'checkpoints' && seen.text.includes('⟲') && settled(seen)
 const shows = (seen: Seen, text: string) => seen.model.overlay._tag === 'OpResult' && seen.text.includes(text) && settled(seen)
 
 /** A real clock: the TUI's own frames are the signal a wait needs, so a timer here only ever bounds a failure. */
@@ -114,7 +113,13 @@ describe('the checkpoints screen', () => {
       Effect.gen(function* () {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
-        const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['Ready.'] }], plugins: [fixture(calls)] })
+        const connection = localConnection({
+          home,
+          project: null,
+          capabilities: ['models', 'agent-loop'],
+          scripted: [{ text: ['Ready.'] }],
+          plugins: [fixture(calls)],
+        })
         yield* Effect.addFinalizer(() => connection.close)
         const thread = yield* connection.invoke(threadsCreate, { title: 'Fix the watcher test' })
 

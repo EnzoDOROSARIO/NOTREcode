@@ -197,12 +197,22 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
     case 'ScreenAction':
       return Effect.gen(function* () {
         const result = yield* connection.invokeEncoded(command.operation, command.input).pipe(Effect.result)
+        if (result._tag === 'Failure')
+          return yield* emit({
+            _tag: 'ScreenActionDone',
+            id: command.id,
+            operation: command.operation,
+            text: describe(result.failure),
+            isError: true,
+            after: command.after,
+          })
+        const output = yield* Schema.decodeUnknownEffect(Schema.Json)(result.success)
         yield* emit({
           _tag: 'ScreenActionDone',
           id: command.id,
           operation: command.operation,
-          text: result._tag === 'Failure' ? describe(result.failure) : resultText(command.format, result.success),
-          isError: result._tag === 'Failure',
+          text: resultText(command.format, output),
+          isError: false,
           after: command.after,
         })
       })
