@@ -1,0 +1,289 @@
+import { contribute, CurrentInvocation, definePlugin, KernelHandle, type KernelHandleShape, whenLoaded } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import type { ConnectionRegistry, SessionRecord } from '@maocode/transport'
+import { Clock, Duration, Effect, Option, Queue, Ref, Schema, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { type ClientSession, notServingHint, operations, serverActivity, serverClients, serverHistory, turnOperations } from './contracts.ts'
+import { ServerConnections } from './registry-service.ts'
+import { ServerClientsOptions, type ServerClientsSettings, settingsOf } from './settings.ts'
+import { makeSessionStore, type SessionStore, type StoredSession } from './store.ts'
+
+/**
+ * The server's connected clients: the transport reports every session it opens and closes (chunk A's
+ * `ConnectionRegistry`), this plugin persists one row per session, reads the live list from memory and notifies the
+ * owner the first time a remote client connects from a new (participant, host) pair.
+ *
+ * Nothing runs in a process that serves no server: setup finds no `ServerConnections`, answers `serving: false` and
+ * starts no table, fiber or timer. History is the only read that touches SQLite, and its table appears with the first
+ * session it records.
+ */
+
+/** Persisted events are a signal, not a log: a burst older than the queue's cap is dropped, the next read re-reads memory. */
+const queueCapacity = 256
+
+/** History is pruned at most this often, on a session opening: no timer runs for retention. */
+const pruneEveryMillis = 3_600_000
+
+const millisPerDay = 86_400_000
+
+const OwnerInfo = Schema.decodeUnknownOption(Schema.Struct({ participant: Schema.Struct({ id: Schema.String }) }))
+
+const sessionOf = (record: SessionRecord, self: boolean): ClientSession => ({
+  id: record.id,
+  transport: record.transport,
+  participant: record.participant,
+  via: record.via,
+  client: record.client,
+  remoteAddress: record.remoteAddress,
+  remote: record.remote,
+  openedAt: record.openedAt,
+  lastSeenAt: record.lastSeenAt,
+  closedAt: record.closedAt,
+  calls: record.calls,
+  inFlight: record.inFlight.map(call => ({
+    requestId: call.requestId,
+    operation: call.operation,
+    kind: call.kind,
+    thread: call.thread,
+    since: call.since,
+  })),
+  self,
+})
+
+/**
+ * The caller's own session. HTTP tracks a call under the correlation id itself; a socket tracks it under its frame id,
+ * and the transport's correlation id for that frame is `<connection id>:<frame id>`.
+ */
+const selfOf = (record: SessionRecord, correlationId: string) =>
+  record.inFlight.some(call => call.requestId === correlationId || correlationId === `${record.id}:${call.requestId}`)
+
+const viewOf = (registry: ConnectionRegistry, correlationId: string) => {
+  const records = registry.snapshot()
+  return {
+    serving: true,
+    hint: null,
+    clients: records.map(record => sessionOf(record, selfOf(record, correlationId))),
+    remote: records.filter(record => record.remote).length,
+    activeTurns: records.reduce((total, record) => total + record.inFlight.filter(call => turnOperations.has(call.operation)).length, 0),
+  }
+}
+
+const notServingView = { serving: false, hint: notServingHint, clients: [], remote: 0, activeTurns: 0 }
+
+/** The host a notification names: the client's own host, else the address it came from. */
+const hostOf = (record: SessionRecord) => record.client?.host ?? record.remoteAddress ?? ''
+
+const storedOf = (record: SessionRecord): StoredSession => ({
+  id: record.id,
+  transport: record.transport,
+  participant: record.participant,
+  via: record.via,
+  client: record.client,
+  remoteAddress: record.remoteAddress,
+  remote: record.remote,
+  openedAt: record.openedAt,
+  lastSeenAt: record.lastSeenAt,
+  calls: record.calls,
+})
+
+type SessionEvent = { readonly _tag: 'opened'; readonly record: SessionRecord } | { readonly _tag: 'closed'; readonly record: SessionRecord }
+
+/**
+ * Writes what the registry announces. The listeners are plain callbacks, so they only enqueue; one scoped fiber drains
+ * the bounded queue in order, which keeps SQLite writes off the transport's path and out of its failure modes.
+ */
+const makeWriter = (options: {
+  readonly settings: ServerClientsSettings
+  readonly store: SessionStore
+  readonly handle: KernelHandleShape
+  readonly queue: Queue.Queue<SessionEvent>
+  readonly lastPrune: Ref.Ref<number>
+}) => {
+  const { settings, store, handle, queue, lastPrune } = options
+
+  /** The owner is the runtime's configured participant. Read through `runtime.info`, not `RuntimeConfig`: this plugin is
+   * loaded by the runtime itself, so importing that package would be a workspace cycle. */
+  const ownerId = Effect.gen(function* () {
+    const kernel = yield* handle.current
+    const found = yield* Effect.option(kernel.operation('runtime.info'))
+    if (Option.isNone(found)) return Option.none<string>()
+    const info = yield* kernel.invokeEncoded('runtime.info', {})
+    return Option.map(OwnerInfo(info), each => each.participant.id)
+  })
+
+  const notifyOwner = (record: SessionRecord) =>
+    Effect.gen(function* () {
+      const owner = yield* ownerId
+      if (Option.isNone(owner)) return yield* Effect.logDebug(`server clients: no runtime.info, so no new-client notification for ${record.id}`)
+      const host = hostOf(record) === '' ? 'an unknown address' : hostOf(record)
+      const kernel = yield* handle.current
+      yield* kernel.invokeEncoded('notifications.send', {
+        participant: { id: owner.value, kind: 'human', installation: null },
+        title: 'New remote client',
+        body: `${record.client?.name ?? record.transport} on ${host} as ${record.participant.id}`.slice(0, 2_000),
+        source: { kind: 'server', id: record.id },
+      })
+    }).pipe(Effect.catchCause(cause => Effect.logDebug(`server clients: no inbox notification for ${record.id} (load the inbox plugin to get one)`, cause)))
+
+  /** Retention needs no timer: the first session open after an hour prunes closed rows older than `historyDays`. */
+  const pruneIfDue = (now: number) =>
+    Effect.gen(function* () {
+      const due = yield* Ref.modify(lastPrune, last => (now - last >= pruneEveryMillis ? [true, now] : [false, last]))
+      if (!due) return
+      const removed = yield* store.prune(now - settings.historyDays * millisPerDay)
+      if (removed > 0) yield* Effect.logDebug(`server clients: pruned ${removed} closed sessions older than ${settings.historyDays} days`)
+    })
+
+  const opened = (record: SessionRecord) =>
+    Effect.gen(function* () {
+      yield* pruneIfDue(record.openedAt)
+      // Never-seen pairs only: the owner's own Mac reconnecting is not news, a leaked token on a new machine is.
+      if (!settings.notifyNewRemoteClient || !record.remote) return yield* store.insertOpened(storedOf(record))
+      const seen = yield* store.seenBefore({ participant: record.participant.id, host: hostOf(record), excludeId: record.id })
+      if (!seen) yield* notifyOwner(record)
+      // Recorded last: the row is how a reader (and `server.history`) sees that this session was fully handled.
+      yield* store.insertOpened(storedOf(record))
+    })
+
+  const closed = (record: SessionRecord) =>
+    store.markClosed({ id: record.id, closedAt: record.closedAt ?? record.lastSeenAt, lastSeenAt: record.lastSeenAt, calls: record.calls })
+
+  const write = (event: SessionEvent) => (event._tag === 'opened' ? opened(event.record) : closed(event.record))
+
+  const subscribe = (registry: ConnectionRegistry) =>
+    Effect.gen(function* () {
+      const unsubscribeOpened = registry.subscribeOpened(record => void Queue.offerUnsafe(queue, { _tag: 'opened', record }))
+      const unsubscribeClosed = registry.subscribeClosed(record => void Queue.offerUnsafe(queue, { _tag: 'closed', record }))
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          unsubscribeOpened()
+          unsubscribeClosed()
+        }),
+      )
+      // A broken database must not silence the plugin for good: one warning with its hint per failed row, then the next.
+      const drain = Effect.forever(
+        Queue.take(queue).pipe(
+          Effect.flatMap(event =>
+            write(event).pipe(Effect.catchTag('ServerClientsStorageFailure', error => Effect.logWarning(`${error.message} ${error.hint}`))),
+          ),
+        ),
+      )
+      yield* Effect.forkScoped(drain)
+    })
+
+  return { subscribe }
+}
+
+const exposures = exposeTools({
+  name: 'server-clients',
+  entries: [
+    {
+      _tag: 'Tool',
+      operation: serverClients.id,
+      title: 'Who is connected to this server',
+      cli: { path: ['server', 'clients'], positional: [], capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          { when: 'hint', lines: ['{hint}'] },
+          '{clients|count} connected[[ · {remote} remote]][[ · {activeTurns} running]]',
+          {
+            each: 'clients',
+            lines: [
+              '{id} · {participant.id} · {transport} via {via}[[ · {client.name}]][[ · {remoteAddress}]][[ · {inFlight|count} in flight]][[ · {self|yes:this session}]]',
+            ],
+            empty: 'Nobody is connected.',
+          },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: serverHistory.id,
+      title: 'Past client sessions of this server',
+      cli: { path: ['server', 'history'], positional: [], capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          '{sessions|count} sessions',
+          {
+            each: 'sessions',
+            lines: [
+              '{id} · {participant.id} · {transport} via {via}[[ · {client.name}]] · calls {calls} · opened {openedAt|time}[[ · closed {closedAt|time}]]',
+            ],
+            empty: 'No session recorded yet.',
+          },
+        ],
+      },
+    },
+    {
+      _tag: 'Internal',
+      operation: serverActivity.id,
+      reason: 'subscription: tools are unary calls; follow it with `mao ops watch server.activity`',
+    },
+  ],
+})
+
+/** The three reads over one registry (when this process serves) and one session table. */
+export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
+  definePlugin({
+    id: 'server-clients',
+    version: '0.1.0',
+    operations,
+    setup: Effect.gen(function* () {
+      const settings = settingsOf(yield* Schema.decodeUnknownEffect(ServerClientsOptions)(options))
+      const registry = yield* Effect.serviceOption(ServerConnections)
+      const handle = yield* KernelHandle
+      const sql = yield* SqlClient.SqlClient
+      const store = yield* makeSessionStore(sql)
+
+      const history = (input: typeof serverHistory.input.Type) =>
+        Effect.map(store.history({ limit: input.limit ?? 50, participant: input.participant }), sessions => ({ sessions }))
+
+      if (Option.isNone(registry)) {
+        return [
+          contribute(serverClients).impl({ name: 'registry', strength: 'default', run: () => Effect.succeed(notServingView) }),
+          contribute(serverActivity).impl({ name: 'registry', strength: 'default', run: () => Stream.make(notServingView) }),
+          contribute(serverHistory).impl({ name: 'registry', strength: 'default', run: history }),
+          whenLoaded(exposures),
+        ]
+      }
+
+      // A row left open by a crashed server would read as live: close them once, when this process starts serving.
+      yield* store.closeDangling(yield* Clock.currentTimeMillis)
+      const queue = yield* Queue.sliding<SessionEvent>(queueCapacity)
+      const lastPrune = yield* Ref.make(Number.NEGATIVE_INFINITY)
+      yield* makeWriter({ settings, store, handle, queue, lastPrune }).subscribe(registry.value)
+
+      const activity = Stream.unwrap(
+        Effect.gen(function* () {
+          const correlationId = (yield* CurrentInvocation).correlationId
+          const updates = registry.value.changes.pipe(
+            Stream.mapEffect(() => Effect.sync(() => viewOf(registry.value, correlationId))),
+            // Shape, not enforce: at most four answers a second and the latest state always arrives (the registry's
+            // changes are a sliding signal, so a delayed pull skips to the newest instead of replaying a burst).
+            Stream.throttle({
+              cost: batch => batch.length,
+              units: 1,
+              duration: Duration.millis(settings.activityThrottleMillis),
+              strategy: 'shape',
+            }),
+          )
+          return Stream.concat(Stream.succeed(viewOf(registry.value, correlationId)), updates)
+        }),
+      )
+
+      return [
+        contribute(serverClients).impl({
+          name: 'registry',
+          strength: 'default',
+          run: () => Effect.flatMap(CurrentInvocation, invocation => Effect.sync(() => viewOf(registry.value, invocation.correlationId))),
+        }),
+        contribute(serverActivity).impl({ name: 'registry', strength: 'default', run: () => activity }),
+        contribute(serverHistory).impl({ name: 'registry', strength: 'default', run: history }),
+        whenLoaded(exposures),
+      ]
+    }),
+  })
+
+export const serverClientsPlugin = makeServerClientsPlugin()

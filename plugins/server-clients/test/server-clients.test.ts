@@ -1,0 +1,324 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { inboxList } from '@maocode/inbox/contracts'
+import { makeInboxPlugin } from '@maocode/inbox'
+import { runsPlugin } from '@maocode/runs'
+import { threadsPlugin } from '@maocode/threads'
+import { contribute, defineOperation, definePlugin, type Invocation, Kernel, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { makeServerClientsPlugin, serverActivity, serverClients, ServerConnections, serverHistory } from '@maocode/server-clients'
+import { node } from '@maocode/storage-sqlite/node'
+import { ClientFrame, ServerFrame, layerStaticTokens, makeConnectionRegistry, serveSocket } from '@maocode/transport'
+import type { Participant } from '@maocode/kernel'
+import { Cause, Clock, Duration, Effect, Fiber, Layer, Queue, Schedule, Schema, Stream } from 'effect'
+import type { NonEmptyReadonlyArray } from 'effect/Array'
+import { Socket } from 'effect/socket'
+import { SqlClient } from 'effect/sql'
+import { exposureOf } from '@maocode/runtime'
+
+const database = Layer.mergeAll(node({ filename: ':memory:' }), NodeServices.layer)
+
+const person = (id: string, kind: Participant['kind'] = 'human'): Participant => ({ id, kind })
+
+const as = (id: string, correlationId = `corr-${id}`): Invocation => ({ participant: person(id), scope: {}, correlationId })
+
+/** One row count from the SQLite schema, to prove a read never creates a table. */
+const schemaRows = (name: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    return yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${name}`
+  })
+
+/** Real-clock wait: the plugin persists through a fiber, so a read retries until the row is there (10 ms, 5 s cap). */
+const eventually = <A, E, R>(read: Effect.Effect<A, E, R>, done: (value: A) => boolean) =>
+  read.pipe(Effect.repeat({ until: done, schedule: Schedule.spaced(Duration.millis(10)) }), Effect.timeout(Duration.seconds(5)))
+
+/** The runtime's configured participant, as the plugin reads it: the owner whose inbox gets the notification. */
+const runtimeInfo = defineOperation({
+  id: 'runtime.info',
+  kind: 'query',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ participant: Schema.Struct({ id: Schema.String }) }),
+})
+const runtimeInfoFixture = definePlugin({
+  id: 'runtime-info-fixture',
+  version: '1.0.0',
+  operations: [runtimeInfo],
+  setup: Effect.succeed([contribute(runtimeInfo).impl({ name: 'fixture', strength: 'default', run: () => Effect.succeed({ participant: { id: 'root' } }) })]),
+})
+
+const tokens = new Map([['root-token', { participant: person('root'), scope: {} }]])
+
+/** Two ends of an in-memory socket: what a relay channel or a page's in-memory pipe looks like to the frame protocol. */
+const socketPair = Effect.gen(function* () {
+  const toServer = yield* Queue.unbounded<string, Cause.Done>()
+  const toClient = yield* Queue.unbounded<string, Cause.Done>()
+  const closed = new Socket.SocketError({ reason: new Socket.SocketCloseError({ code: 1000 }) })
+  const upgrade = () => Effect.fail(new Socket.SocketError({ reason: new Socket.SocketUpgradeError({}) }))
+  const reader = (inbox: Queue.Queue<string, Cause.Done>) =>
+    Effect.succeed({
+      pull: Queue.takeAll(inbox).pipe(Effect.catchTag('Done', () => Effect.fail(closed))),
+      upgrade,
+    })
+  const write =
+    (outbox: Queue.Queue<string, Cause.Done>) =>
+    (chunk: Uint8Array | string | Socket.CloseEvent): Effect.Effect<void, Socket.SocketError> => {
+      if (Socket.isCloseEvent(chunk)) return Effect.sync(() => void Queue.endUnsafe(outbox))
+      const text = typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk)
+      return Queue.offer(outbox, text).pipe(Effect.flatMap(offered => (offered ? Effect.void : Effect.fail(closed))))
+    }
+  const writer = (outbox: Queue.Queue<string, Cause.Done>) =>
+    Effect.succeed({
+      write: write(outbox),
+      writeAll: (chunks: NonEmptyReadonlyArray<string | Uint8Array>) => Effect.forEach(chunks, chunk => write(outbox)(chunk), { discard: true }),
+    })
+  const server = Socket.make({ reader: reader(toServer), writer: writer(toClient) })
+  return {
+    server,
+    send: (frame: ClientFrame) => Queue.offer(toServer, Schema.encodeSync(Schema.fromJsonString(ClientFrame))(frame)).pipe(Effect.orDie),
+    read: () => Queue.take(toClient).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(ServerFrame)))),
+    close: () => Effect.sync(() => void Queue.endUnsafe(toServer)),
+  }
+})
+
+/** One end of the in-memory pair, as `socketPair` builds it. */
+type Pair = Effect.Success<typeof socketPair>
+
+/** Serve the frame protocol on one end of an in-memory pair, with the exposure under test. */
+const servePair = (options: { readonly exposure: ReadonlyArray<string>; readonly kernel: KernelShape }) =>
+  Effect.gen(function* () {
+    const pair = yield* socketPair
+    yield* serveSocket({ socket: pair.server, connectionId: 'c1', expose: options.exposure }).pipe(
+      Effect.provideService(Kernel, options.kernel),
+      Effect.provide(layerStaticTokens(tokens)),
+      Effect.forkScoped,
+    )
+    yield* pair.send({ _tag: 'Hello', token: 'root-token' })
+    assert.strictEqual((yield* pair.read())._tag, 'Welcome')
+    return pair
+  })
+
+const call = (pair: Pair, id: string, operation: string) =>
+  Effect.gen(function* () {
+    yield* pair.send({ _tag: 'Invoke', id, operation, input: {} })
+    return yield* pair.read()
+  })
+
+describe('server clients', () => {
+  it.effect('a process that runs no server answers serving: false with the command that reaches one, and creates no table', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([makeServerClientsPlugin()])
+      const view = yield* kernel.invoke(serverClients, {})
+      assert.isFalse(view.serving)
+      assert.include(view.hint ?? '', 'mao serve')
+      assert.deepStrictEqual(view.clients, [])
+      assert.lengthOf(yield* schemaRows('server_client_sessions'), 0, 'a read in a process that serves nothing touches no storage')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('lists every tracked session, counts remote ones and running turns, and marks the caller', () =>
+    Effect.gen(function* () {
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* makeKernel([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
+      const loopback = registry.open({
+        id: 'c1',
+        transport: 'websocket',
+        participant: person('owner'),
+        remoteAddress: '127.0.0.1',
+        client: { kind: 'cli', name: 'mao' },
+      })
+      const relayed = registry.open({
+        id: 'relay:did:mac:web',
+        transport: 'relay',
+        participant: person('alice'),
+        remoteAddress: 'relay:did:mac',
+        client: { kind: 'web', name: 'maocode web', host: 'mac-studio' },
+      })
+      loopback.started({ requestId: 'corr-owner', operation: 'agent.run', kind: 'stream', input: { thread: 't1' } })
+      relayed.started({ requestId: 'r2', operation: 'threads.get', kind: 'invoke', input: {} })
+
+      const view = yield* kernel.invoke(serverClients, {}).pipe(withInvocation(as('owner', 'corr-owner')))
+      assert.isTrue(view.serving)
+      assert.isNull(view.hint)
+      assert.strictEqual(view.remote, 1, 'the relayed web client is remote, the loopback one is not')
+      assert.lengthOf(view.clients, 2)
+      assert.strictEqual(view.activeTurns, 1, 'only agent.run is a turn operation')
+      const own = view.clients.find(client => client.id === 'c1')
+      assert.isTrue(own?.self, 'the call rides in the owner session')
+      assert.deepInclude(own, { via: 'token', remote: false, calls: 1 })
+      assert.deepStrictEqual(
+        own?.inFlight.map(flight => [flight.operation, flight.thread]),
+        [['agent.run', 't1']],
+      )
+      const alice = view.clients.find(client => client.id === 'relay:did:mac:web')
+      assert.isFalse(alice?.self)
+      assert.deepInclude(alice, { via: 'device', remote: true, transport: 'relay' })
+      assert.deepInclude(alice?.client, { kind: 'web', host: 'mac-studio' })
+
+      // A socket call's correlation id is `<connection id>:<frame id>` while the registry keys the call by its frame id.
+      const fromRelay = yield* kernel.invoke(serverClients, {}).pipe(withInvocation(as('alice', 'relay:did:mac:web:r2')))
+      assert.isTrue(fromRelay.clients.find(client => client.id === 'relay:did:mac:web')?.self, 'a socket caller is its session')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live(
+    'server.activity answers a snapshot, then one per change, and server.history records the closed session with its calls',
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* makeConnectionRegistry()
+        const kernel = yield* makeKernel([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
+        type View = { readonly serving: boolean; readonly clients: ReadonlyArray<{ readonly id: string }>; readonly activeTurns: number }
+        const snapshots = yield* Queue.unbounded<View>()
+        const fiber = yield* kernel.stream(serverActivity, {}).pipe(
+          Stream.take(4),
+          Stream.runForEach(snapshot => Queue.offer(snapshots, snapshot)),
+          Effect.forkChild,
+        )
+        assert.deepStrictEqual([(yield* Queue.take(snapshots)).clients.length], [0], 'the first answer is the snapshot')
+        const session = registry.open({ id: 'c1', transport: 'websocket', participant: person('alice'), remoteAddress: '203.0.113.7' })
+        assert.lengthOf((yield* Queue.take(snapshots)).clients, 1, 'opening a session sends an answer')
+        session.started({ requestId: 'r1', operation: 'agent.run', kind: 'stream', input: { thread: 't1' } })
+        assert.strictEqual((yield* Queue.take(snapshots)).activeTurns, 1, 'starting a turn sends an answer')
+        session.close()
+        assert.lengthOf((yield* Queue.take(snapshots)).clients, 0, 'closing a session sends an answer')
+        yield* Fiber.join(fiber)
+
+        const history = yield* eventually(kernel.invoke(serverHistory, {}), view => view.sessions.length === 1)
+        assert.deepInclude(history.sessions[0], { id: 'c1', via: 'token', remote: true, calls: 1 })
+        assert.isNotNull(history.sessions[0]?.closedAt)
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    10_000, // three throttled snapshots at the 250 ms default, then the persistence fiber
+  )
+
+  it.live(
+    'notifies the owner once for a never-seen (participant, host) remote pair',
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* makeConnectionRegistry()
+        const kernel = yield* makeKernel([threadsPlugin, runsPlugin(), runtimeInfoFixture, makeInboxPlugin(), makeServerClientsPlugin()]).pipe(
+          Effect.provideService(ServerConnections, registry),
+        )
+        const first = registry.open({
+          id: 'a',
+          transport: 'relay',
+          participant: person('alice'),
+          remoteAddress: 'relay:did:a',
+          client: { kind: 'web', name: 'safari', host: 'mac' },
+        })
+        const inbox = yield* eventually(kernel.invoke(inboxList, {}).pipe(withInvocation(as('root'))), view => view.items.length === 1)
+        assert.deepInclude(inbox.items[0], { title: 'New remote client', body: 'safari on mac as alice' })
+        assert.deepStrictEqual(inbox.items[0]?.source, { kind: 'server', id: 'a' })
+
+        first.close()
+        registry.open({
+          id: 'b',
+          transport: 'relay',
+          participant: person('alice'),
+          remoteAddress: 'relay:did:a',
+          client: { kind: 'cli', name: 'mao', host: 'mac' },
+        })
+        const history = yield* eventually(kernel.invoke(serverHistory, {}), view => view.sessions.length === 2)
+        assert.deepStrictEqual(history.sessions.map(session => session.id).sort(), ['a', 'b'])
+        assert.lengthOf((yield* kernel.invoke(inboxList, {}).pipe(withInvocation(as('root')))).items, 1, 'the second session is not news')
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    10_000,
+  )
+
+  it.live(
+    'notifyNewRemoteClient: false records the session but sends no notification',
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* makeConnectionRegistry()
+        const kernel = yield* makeKernel([
+          threadsPlugin,
+          runsPlugin(),
+          runtimeInfoFixture,
+          makeInboxPlugin(),
+          makeServerClientsPlugin({ notifyNewRemoteClient: false }),
+        ]).pipe(Effect.provideService(ServerConnections, registry))
+        registry.open({ id: 'remote', transport: 'relay', participant: person('alice'), remoteAddress: 'relay:did:a', client: { kind: 'web', host: 'mac' } })
+        // The row is written last, so seeing it means the notification path was taken (or skipped) to its end.
+        yield* eventually(kernel.invoke(serverHistory, {}), view => view.sessions.length === 1)
+        assert.lengthOf((yield* kernel.invoke(inboxList, {}).pipe(withInvocation(as('root')))).items, 0)
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    10_000,
+  )
+
+  it.live(
+    'a loopback session records no notification',
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* makeConnectionRegistry()
+        const kernel = yield* makeKernel([threadsPlugin, runsPlugin(), runtimeInfoFixture, makeInboxPlugin(), makeServerClientsPlugin()]).pipe(
+          Effect.provideService(ServerConnections, registry),
+        )
+        registry.open({ id: 'loopback', transport: 'http', participant: person('alice'), remoteAddress: '127.0.0.1' })
+        yield* eventually(kernel.invoke(serverHistory, {}), view => view.sessions.length === 1)
+        assert.lengthOf((yield* kernel.invoke(inboxList, {}).pipe(withInvocation(as('root')))).items, 0, 'loopback is not remote')
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    10_000,
+  )
+
+  it.live(
+    'closes rows a crashed server left open when this process starts serving',
+    () =>
+      Effect.gen(function* () {
+        const first = yield* makeConnectionRegistry()
+        yield* makeKernel([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, first))
+        const sql = yield* SqlClient.SqlClient
+        const now = yield* Clock.currentTimeMillis
+        // A serving process that died without closing its session leaves exactly this row behind.
+        yield* sql`INSERT INTO server_client_sessions
+          (id, transport, participant, participant_kind, installation, via, client_kind, client_name, client_version, host, os_user, remote_address, remote, opened_at, last_seen_at, closed_at, calls)
+          VALUES ('crashed', 'websocket', 'alice', 'human', NULL, 'token', NULL, NULL, NULL, NULL, NULL, '203.0.113.7', 1, ${now - 10_000}, ${now - 9_000}, NULL, 2)`
+        const second = yield* makeConnectionRegistry()
+        const restarted = yield* makeKernel([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, second))
+        const history = yield* restarted.invoke(serverHistory, {})
+        assert.strictEqual(history.sessions[0]?.id, 'crashed')
+        assert.isNotNull(history.sessions[0]?.closedAt, 'the next serve closes what the crash left open')
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    10_000,
+  )
+
+  it.live(
+    'a closed session older than historyDays is pruned when the next session opens',
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* makeConnectionRegistry()
+        const kernel = yield* makeKernel([makeServerClientsPlugin({ historyDays: 1 })]).pipe(Effect.provideService(ServerConnections, registry))
+        yield* kernel.invoke(serverHistory, {})
+        const now = yield* Clock.currentTimeMillis
+        const sql = yield* SqlClient.SqlClient
+        const old = now - 3 * 86_400_000
+        yield* sql`INSERT INTO server_client_sessions
+          (id, transport, participant, participant_kind, installation, via, client_kind, client_name, client_version, host, os_user, remote_address, remote, opened_at, last_seen_at, closed_at, calls)
+          VALUES ('old', 'http', 'bob', 'human', NULL, 'token', NULL, NULL, NULL, NULL, NULL, '203.0.113.9', 1, ${old}, ${old}, ${old}, 4)`
+        registry.open({ id: 'fresh', transport: 'websocket', participant: person('alice'), remoteAddress: '203.0.113.7' })
+        const history = yield* eventually(kernel.invoke(serverHistory, {}), view => view.sessions.length === 1 && view.sessions[0]?.id === 'fresh')
+        assert.deepStrictEqual(
+          history.sessions.map(session => session.id),
+          ['fresh'],
+          'the row past historyDays is gone; the open one stays',
+        )
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    10_000,
+  )
+
+  it.effect('serveSocket refuses the server-clients family for a @default token and serves it to @admin', () =>
+    Effect.gen(function* () {
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* makeKernel([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
+
+      const refused = yield* servePair({ exposure: exposureOf(['@default', '@ui']), kernel })
+      for (const [index, operation] of ['server.clients', 'server.history', 'server.activity'].entries()) {
+        const answer = yield* call(refused, `r${index}`, operation)
+        assert.strictEqual(answer._tag, 'Failure', `${operation} must not answer a @default token`)
+        if (answer._tag === 'Failure') assert.strictEqual(answer.error._tag, 'OperationDenied', `${operation} is admin-only`)
+      }
+
+      const served = yield* servePair({ exposure: exposureOf(['@admin']), kernel })
+      const answer = yield* call(served, 'ok', 'server.clients')
+      assert.strictEqual(answer._tag, 'Result')
+      if (answer._tag === 'Result') assert.deepInclude(answer.output, { serving: true, hint: null, remote: 0, activeTurns: 0 })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})
