@@ -548,6 +548,18 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
         ),
       ),
 
+      /**
+       * Parked runs that still have an unconsumed signal: a crash between recording a signal and the drive that applies
+       * it leaves the run there, and no list calls it stranded. Recovery drives these.
+       */
+      parkedWithSignals: query('parkedWithSignals')(
+        Effect.flatMap(
+          sql`SELECT DISTINCT r.* FROM runs r JOIN run_signals s ON s.run_id = r.run_id
+            WHERE s.consumed_at IS NULL AND s.kind != 'skip' AND r.state IN ('waiting', 'waitingApproval', 'paused') LIMIT 1000`,
+          decodeRuns,
+        ),
+      ),
+
       /** Not fenced: a record describes what a step saw, and a superseded driver's view is still what it saw. */
       putRecord: (options: { readonly runId: string; readonly name: string; readonly data: typeof Schema.Json.Type }) =>
         query('putRecord')(

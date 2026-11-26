@@ -906,32 +906,50 @@ const makeEngine = (options: {
       Option.flatten,
     ).pipe(Effect.tap(result => (Option.isSome(result) && result.value._tag === 'Advanced' ? notifyParent(result.value.run) : Effect.void)))
 
+  /**
+   * A parked run whose signal was recorded but never applied: a crash between the two (`B4`) leaves it there, and no
+   * list calls it stranded. Driving it applies the signal, exactly like the kick that never ran.
+   */
+  const driveParked = (listed: RunRow) =>
+    exclusiveIfFree(listed.run_id, advanceOrLeased(listed.run_id, { rePin: false, steal: false, respectLease: true })).pipe(
+      Effect.tap(result => (result._tag === 'Advanced' ? notifyParent(result.run) : Effect.void)),
+    )
+
+  /** How one listed run's recovery went, as `runs.recover` reports it. */
+  const recoveredAs = (runId: string) => (listed: Option.Option<Advanced>) =>
+    Option.match(listed, {
+      onNone: () => ({ _tag: 'live' as const }),
+      onSome: (result: Advanced) =>
+        result._tag === 'Advanced'
+          ? { _tag: 'resumed' as const, run: result.run }
+          : { _tag: 'leased' as const, lease: { runId, owner: result.owner, until: result.until } },
+    })
+
+  /** A recovery that failed: drift keeps its own tag (the caller can re-pin), anything else is a failure. */
+  const failedAs = (runId: string) => (error: EngineError) =>
+    Effect.succeed(
+      error._tag === 'PlanDrift'
+        ? { _tag: 'drifted' as const, drift: { runId, added: error.added, removed: error.removed } }
+        : { _tag: 'failed' as const, failure: { runId, error: `${error._tag}: ${error.message}` } },
+    )
+
   const recover = (input: { readonly concurrency?: number }) =>
     Effect.gen(function* () {
       const stranded = yield* journal.listRuns({ states: ['queued', 'running'], limit: 1000 })
       const results = yield* Effect.forEach(
         stranded,
-        row =>
-          resumeStranded(row).pipe(
-            Effect.map(
-              Option.match({
-                onNone: () => ({ _tag: 'live' as const }),
-                onSome: (result: Advanced) =>
-                  result._tag === 'Advanced'
-                    ? { _tag: 'resumed' as const, run: result.run }
-                    : { _tag: 'leased' as const, lease: { runId: row.run_id, owner: result.owner, until: result.until } },
-              }),
-            ),
-            Effect.catch(error =>
-              Effect.succeed(
-                error._tag === 'PlanDrift'
-                  ? { _tag: 'drifted' as const, drift: { runId: row.run_id, added: error.added, removed: error.removed } }
-                  : { _tag: 'failed' as const, failure: { runId: row.run_id, error: `${error._tag}: ${error.message}` } },
-              ),
-            ),
-          ),
+        row => resumeStranded(row).pipe(Effect.map(recoveredAs(row.run_id)), Effect.catch(failedAs(row.run_id))),
         { concurrency: input.concurrency ?? 4 },
       )
+      // A parked run a crash left with an unconsumed signal: driving it drains the signal like the kick that never ran.
+      // A signal for a wait that is no longer pending is consumed without effect, so a redelivery would do the same.
+      const parked = yield* journal.parkedWithSignals
+      const applied = yield* Effect.forEach(
+        parked,
+        row => driveParked(row).pipe(Effect.map(recoveredAs(row.run_id)), Effect.catch(failedAs(row.run_id))),
+        { concurrency: input.concurrency ?? 4 },
+      )
+      results.push(...applied)
       // Sagas a crash interrupted continue where their journal stopped; a run another process drives is left to it.
       const sagas = yield* journal.listRuns({ compensations: ['pending', 'running'], limit: 1000 })
       const compensated = yield* Effect.forEach(
