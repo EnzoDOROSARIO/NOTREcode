@@ -31,15 +31,16 @@ host is asked, and what the host's log keeps.
 
 ## Scopes
 
-| Scope   | What the helper may reach                                                        | The consent screen says                                                         |
-| ------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `read`  | `fs.read`, `fs.glob`, `fs.grep`, `shell.output`, `workspace.root`, process reads | reads files, searches them and reads shell output; changes nothing              |
-| `files` | `read` plus `fs.write`, `fs.edit`, `fs.applyPatch`                               | reads files and creates, edits, moves or deletes files under the workspace root |
-| `shell` | `files` plus `shell.run`, `shell.kill`, `processes.start/stop/restart/shutdown`  | …your whole user account, not just this project                                 |
+| Scope   | What the helper may reach                                                                                | The consent screen says                                                             |
+| ------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `read`  | `fs.read`, `fs.glob`, `fs.grep`, `shell.output`, `workspace.root`, `processes.list`                      | reads files, searches them, reads shell output and lists processes; changes nothing |
+| `files` | `read` plus `fs.write`, `fs.edit`, `fs.applyPatch`                                                       | reads files and creates, edits, moves or deletes files under the workspace root     |
+| `shell` | `files` plus `shell.run`, `shell.kill`, `processes.logs/follow`, `processes.start/stop/restart/shutdown` | …your whole user account, not just this project                                     |
 
 Reads are classified by the operation's own kind (`query`/`subscription`), not by an id list, so a new query in a family
 is a read without touching this plugin. The guard is contributed only for the operations a scope can expose, never for
-the whole registry.
+the whole registry. Process logs print environment dumps and tokens, so only `shell` grants them, and the consent screen lists every
+operation the chosen scope grants.
 
 ## What it is not
 

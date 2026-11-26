@@ -32,6 +32,20 @@ describe('help-session scopes', () => {
     assert.isFalse(AssistScopes.assisted.has('threads.create'))
   })
 
+  it('keeps process logs out of read and files: they print environment dumps and tokens, so only shell grants them', () => {
+    for (const scope of ['read', 'files'] as const) {
+      assert.isFalse(AssistScopes.operations(scope).has('processes.logs'), `${scope} grants no process logs`)
+      assert.isFalse(AssistScopes.operations(scope).has('processes.follow'), `${scope} follows no process logs`)
+    }
+    assert.isTrue(AssistScopes.operations('shell').has('processes.logs'))
+    assert.isTrue(AssistScopes.operations('shell').has('processes.follow'))
+  })
+
+  it('the consent text lists every operation a scope grants, so the host sees what they hand over', () => {
+    for (const scope of AssistScopes.all)
+      for (const id of AssistScopes.operations(scope)) assert.include(AssistScopes.describe(scope), id, `${scope} names ${id} on the consent screen`)
+  })
+
   it('names the account-level cost of shell on the consent screen, and the limits of the narrower scopes', () => {
     assert.include(AssistScopes.describe('read'), 'changes nothing')
     assert.include(AssistScopes.describe('files'), 'under the workspace root')

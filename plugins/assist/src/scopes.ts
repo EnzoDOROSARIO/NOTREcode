@@ -4,51 +4,42 @@
  * A scope is a closed noun the host picks before pairing (`read`, `files`, `shell`), never a free-form exposure list: the
  * person being helped should not have to remember operation ids. Reads are queries and subscriptions (they change
  * nothing), changes are mutations, so the split is the operation's own kind and every operation family
- * (`fs.*`, `shell.*`, `processes.*`) lands on the right side without this module naming each one twice.
+ * (`fs.*`, `shell.*`, `processes.*`) lands on the right side. Each wider scope extends the narrower one's list.
  */
 
 /** The scopes a host can grant, narrowest first. */
 export type AssistScope = 'read' | 'files' | 'shell'
 
+// Reads: file contents, search, background job output, the workspace root and which processes run. No process logs:
+// they print environment dumps and tokens, which is why `@default` leaves them to `@admin` too.
+const readOperations = ['fs.read', 'fs.glob', 'fs.grep', 'shell.output', 'workspace.root', 'processes.list']
+// Reads plus file changes. Paths are resolved by the tools' own workspace root, so a helper never edits outside it.
+const fileOperations = [...readOperations, 'fs.write', 'fs.edit', 'fs.applyPatch']
+// Everything: commands, process control and process logs. The consent screen says this is the account's shell.
+const shellOperations = [
+  ...fileOperations,
+  'shell.run',
+  'shell.kill',
+  'processes.logs',
+  'processes.follow',
+  'processes.start',
+  'processes.stop',
+  'processes.restart',
+  'processes.shutdown',
+]
+
 /** The operations each scope exposes to the helper's device. */
 const scopeOperationsById = {
-  // Reads: file contents, search, background job output, the workspace root. No process management, no commands.
-  read: new Set(['fs.read', 'fs.glob', 'fs.grep', 'shell.output', 'workspace.root', 'processes.list', 'processes.logs', 'processes.follow']),
-  // Reads plus file changes. Paths are resolved by the tools' own workspace root, so a helper never edits outside it.
-  files: new Set([
-    'fs.read',
-    'fs.glob',
-    'fs.grep',
-    'shell.output',
-    'workspace.root',
-    'processes.list',
-    'processes.logs',
-    'processes.follow',
-    'fs.write',
-    'fs.edit',
-    'fs.applyPatch',
-  ]),
-  // Everything: reads, file changes, commands and process control. The consent screen says this is the account's shell.
-  shell: new Set([
-    'fs.read',
-    'fs.glob',
-    'fs.grep',
-    'shell.output',
-    'workspace.root',
-    'processes.list',
-    'processes.logs',
-    'processes.follow',
-    'fs.write',
-    'fs.edit',
-    'fs.applyPatch',
-    'shell.run',
-    'shell.kill',
-    'processes.start',
-    'processes.stop',
-    'processes.restart',
-    'processes.shutdown',
-  ]),
+  read: new Set(readOperations),
+  files: new Set(fileOperations),
+  shell: new Set(shellOperations),
 } satisfies Record<AssistScope, ReadonlySet<string>>
+
+const scopeSummaries = {
+  read: 'reads files, searches them, reads shell output and lists processes; changes nothing',
+  files: 'reads files, and creates, edits, moves or deletes files under the workspace root',
+  shell: 'reads files, changes files, runs shell commands, reads process logs and manages processes: your whole user account, not just this project',
+} satisfies Record<AssistScope, string>
 
 /** The scopes' vocabulary and operation sets, in one place: what `mao get-help --scope` and the guard both read. */
 export class AssistScopes {
@@ -73,15 +64,8 @@ export class AssistScopes {
     return operation.kind !== 'mutation'
   }
 
-  /** The consent screen's description of a scope, as the host reads it before anything dials. */
+  /** The consent screen's description of a scope, with every operation it grants, as the host reads it before anything dials. */
   static describe(scope: AssistScope): string {
-    switch (scope) {
-      case 'read':
-        return 'reads files, searches them and reads shell output; changes nothing'
-      case 'files':
-        return 'reads files, and creates, edits, moves or deletes files under the workspace root'
-      case 'shell':
-        return 'reads files, changes files, runs shell commands and manages processes: your whole user account, not just this project'
-    }
+    return `${scopeSummaries[scope]} (grants ${[...scopeOperationsById[scope]].join(', ')})`
   }
 }
