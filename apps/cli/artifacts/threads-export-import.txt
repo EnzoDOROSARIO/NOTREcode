@@ -1,0 +1,104 @@
+$ mao threads new|send|export|import|list|tree (one session)
+$ mao threads new 'zebra migration'
+<id1>
+zebra migration
+
+$ mao threads send <id1> 'The zebra escaped the pen.'
+1	<id2>
+
+$ mao threads send <id1> 'Move it to the north field.'
+2	<id3>
+
+$ mao threads export <id1>
+{
+  "format": "maocode.threads.export",
+  "version": 1,
+  "exportedAt": <ms>,
+  "thread": {
+    "id": "<id1>",
+    "title": "zebra migration",
+    "project": "<project>",
+    "createdBy": {
+      "id": "local",
+      "kind": "human",
+      "installation": null
+    },
+    "createdAt": <ms>,
+    "updatedAt": <ms>,
+    "archivedAt": null,
+    "forkedFrom": null,
+    "importedFrom": null
+  },
+  "messages": [
+    {
+      "id": "<id2>",
+      "thread": "<id1>",
+      "seq": 1,
+      "parts": [
+        {
+          "_tag": "Text",
+          "text": "The zebra escaped the pen."
+        }
+      ],
+      "author": {
+        "id": "local",
+        "kind": "human",
+        "installation": null
+      },
+      "onBehalfOf": null,
+      "correlationId": "<id4>",
+      "at": <ms>
+    },
+    {
+      "id": "<id3>",
+      "thread": "<id1>",
+      "seq": 2,
+      "parts": [
+        {
+          "_tag": "Text",
+          "text": "Move it to the north field."
+        }
+      ],
+      "author": {
+        "id": "local",
+        "kind": "human",
+        "installation": null
+      },
+      "onBehalfOf": null,
+      "correlationId": "<id5>",
+      "at": <ms>
+    }
+  ]
+}
+
+$ mao threads import - --json
+{
+  "id": "<id6>",
+  "title": "zebra migration",
+  "project": "<project>",
+  "createdBy": {
+    "id": "local",
+    "kind": "human",
+    "installation": null
+  },
+  "createdAt": <ms>,
+  "updatedAt": <ms>,
+  "archivedAt": null,
+  "forkedFrom": null,
+  "importedFrom": {
+    "threadId": "<id1>",
+    "exportedAt": <ms>,
+    "messageIds": [
+      "<id2>",
+      "<id3>"
+    ]
+  }
+}
+
+$ mao threads list
+<id6>	<time>	zebra migration
+<id1>	<time>	zebra migration
+
+$ mao threads tree <id6>
+<id1>  zebra migration  2 msg
+└ <id6>  zebra migration  (import)  2 msg
