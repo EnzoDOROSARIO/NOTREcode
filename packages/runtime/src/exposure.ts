@@ -18,6 +18,7 @@ export const clientOperations: ReadonlyArray<string> = [
   'config.schema',
   // Effective settings for a thread (references and variable names only, never a secret value).
   'config.resolve',
+  'secrets.list',
   'installation.doctor',
   'threads.create',
   'threads.get',

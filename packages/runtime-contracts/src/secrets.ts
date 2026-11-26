@@ -1,3 +1,4 @@
+import { defineOperation } from '@maocode/kernel'
 import { Config, ConfigProvider, Context, Effect, Layer, type Redacted, Schema } from 'effect'
 
 // audit-justified error-hint: `message` names the variable to export and the config key to change
@@ -18,7 +19,7 @@ export class Secrets extends Context.Service<Secrets, SecretsShape>()('maocode/r
 const prefix = 'secret:'
 
 /** The environment variable a reference reads: the alias's mapping, else `MAOCODE_SECRET_<ALIAS>` (upper-cased). */
-const secretVariable = (ref: string, mapping: Readonly<Record<string, string>>) => {
+export const secretVariable = (ref: string, mapping: Readonly<Record<string, string>>) => {
   const alias = ref.startsWith(prefix) ? ref.slice(prefix.length) : ref
   return mapping[alias] ?? `MAOCODE_SECRET_${alias.toUpperCase()}`
 }
@@ -55,3 +56,66 @@ export const layerEnvSecrets = (
         }),
     })),
   )
+
+/**
+ * One place a `secret:ALIAS` reference is written. The name only: the value lives in the server's environment, never in
+ * a config document or a database row.
+ */
+export const SecretUse = Schema.Struct({
+  /** The alias the reference names (`secret:VAPID` is `VAPID`). */
+  alias: Schema.NonEmptyString,
+  /** `installation`, `project`, `profile:<name>`, or `accounts`. */
+  source: Schema.NonEmptyString,
+  /** The dotted path inside that document (`plugins.builtin.inbox.config.webPush.vapidKey`, `server.tokens[0].token`), or `accounts.<id>`. */
+  where: Schema.NonEmptyString,
+})
+export type SecretUse = typeof SecretUse.Type
+
+/**
+ * `secrets.references`: every reference the configuration and the loaded plugins hold, flattened. Internal: it is the
+ * seam other plugins append to, while people and agents read the answer through `secrets.list`.
+ */
+export const secretsReferences = defineOperation({
+  id: 'secrets.references',
+  kind: 'query',
+  description:
+    'Every secret:ALIAS reference the configuration documents and the loaded plugins hold, with where it is written. A plugin-to-plugin seam: a plugin that stores references outside the configuration appends its own with a finalize contribution. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Array(SecretUse),
+})
+
+/** Whether the server's environment can resolve an alias's variable right now. */
+const SecretState = Schema.Literals(['set', 'missing'])
+
+/** Where one alias is referenced: the alias itself is the entry it belongs to. */
+const SecretPlace = Schema.Struct({
+  /** `installation`, `project`, `profile:<name>`, or `accounts`. */
+  source: Schema.NonEmptyString,
+  where: Schema.NonEmptyString,
+})
+
+/** One alias: the variable it resolves from, whether that variable is set, and every place the alias is referenced. */
+export const SecretEntry = Schema.Struct({
+  alias: Schema.NonEmptyString,
+  /** The environment variable the alias reads: the `secrets` mapping's name, else `MAOCODE_SECRET_<ALIAS>`. */
+  variable: Schema.NonEmptyString,
+  state: SecretState,
+  uses: Schema.Array(SecretPlace),
+})
+export type SecretEntry = typeof SecretEntry.Type
+
+export const SecretsReport = Schema.Struct({ secrets: Schema.Array(SecretEntry) })
+export type SecretsReport = typeof SecretsReport.Type
+
+/**
+ * The secrets browser (VISION §13.12): aliases, their variable names, whether each is set, and where each is used. A
+ * value, its length and a hash are never part of it, so the answer is safe to show, log or export.
+ */
+export const secretsList = defineOperation({
+  id: 'secrets.list',
+  kind: 'query',
+  description:
+    'Every secret:ALIAS the configuration and plugins reference, where, and whether its variable is set on the server. Never returns a value, its length or a hash. Read-only.',
+  input: Schema.Struct({}),
+  output: SecretsReport,
+})

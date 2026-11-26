@@ -42,6 +42,7 @@ describe.concurrent('W1 wiring', () => {
           'artifacts',
           'backup',
           'doctor',
+          'secrets',
           'presence',
           'docklayout',
           'webmcp',

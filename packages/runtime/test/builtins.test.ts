@@ -47,6 +47,7 @@ describe('built-in plugins', () => {
             'artifacts',
             'backup',
             'doctor',
+            'secrets',
             'presence',
             'docklayout',
             'webmcp',

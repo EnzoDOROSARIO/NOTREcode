@@ -100,6 +100,7 @@ describe('local profile', () => {
               'artifacts',
               'backup',
               'doctor',
+              'secrets',
               'presence',
               'docklayout',
               'webmcp',

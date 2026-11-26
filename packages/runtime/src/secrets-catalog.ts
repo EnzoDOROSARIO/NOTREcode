@@ -1,0 +1,189 @@
+import { contribute, definePlugin, Kernel } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { Effect, Option, Path, Schema } from 'effect'
+import { RuntimeConfig } from './config.ts'
+import { ConfigStore, type ConfigStoreShape, type ConfigTarget } from './config-store.ts'
+import { LiveConfig } from './live-config.ts'
+import { PluginControl } from './plugin-control.ts'
+import { Secrets, secretsList, secretsReferences, type SecretUse, secretVariable } from './secrets.ts'
+
+/** A written reference: the alias is the whole string, so an empty or decorated one is not a reference at all. */
+const referenceAt = /^secret:([A-Za-z0-9_]+)$/
+
+const aliasOf = (reference: string) => {
+  const match = referenceAt.exec(reference)
+  return match === null ? undefined : match[1]
+}
+
+/**
+ * Every string in one config document that is a `secret:ALIAS` reference, with its path (`a.b[2].c`). Documents are
+ * raw JSON, so the walk is over unknown values; a value never enters the result, only the alias it names.
+ */
+const collectUses = (value: Schema.Json, where: string, source: string, into: Array<SecretUse>) => {
+  if (typeof value === 'string') {
+    const alias = aliasOf(value)
+    if (alias !== undefined) into.push({ alias, source, where })
+    return
+  }
+  if (Array.isArray(value)) {
+    value.forEach((each, index) => collectUses(each, `${where}[${index}]`, source, into))
+    return
+  }
+  if (typeof value !== 'object' || value === null) return
+  for (const [key, each] of Object.entries(value)) collectUses(each, where === '' ? key : `${where}.${key}`, source, into)
+}
+
+/** One config layer's references. An unreadable document is skipped: one broken file never hides the others. */
+const documentUses = (store: ConfigStoreShape, target: ConfigTarget, source: string) =>
+  Effect.gen(function* () {
+    const document = yield* store.read(target)
+    if (Option.isNone(document)) return []
+    const uses: Array<SecretUse> = []
+    collectUses(document.value, '', source, uses)
+    return uses
+  }).pipe(Effect.orElseSucceed((): ReadonlyArray<SecretUse> => []))
+
+/** The installation, the project when one is open, and every home profile: the documents the runtime boots from. */
+const configUses = Effect.gen(function* () {
+  const config = yield* RuntimeConfig
+  const store = yield* ConfigStore
+  const documents: Array<{ target: ConfigTarget; source: string }> = [{ target: { scope: 'installation' }, source: 'installation' }]
+  if (config.project !== null) documents.push({ target: { scope: 'project', project: config.project }, source: 'project' })
+  const profiles = yield* store.listProfiles({ project: null }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  for (const name of profiles) documents.push({ target: { scope: 'profile', name, project: null }, source: `profile:${name}` })
+  const perDocument = yield* Effect.forEach(documents, document => documentUses(store, document.target, document.source), { concurrency: 4 })
+  return perDocument.flat()
+})
+
+/** The account rows a secret reference: decoded locally, so this seam needs no ai-accounts dependency. */
+const AccountsView = Schema.Array(
+  Schema.Struct({
+    account: Schema.Struct({ id: Schema.String, secret: Schema.NullOr(Schema.String) }),
+  }),
+)
+
+/** AI accounts store `secret:ALIAS` outside the configuration: appended when ai-accounts is loaded, nothing without it. */
+const accountUses = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  const accounts = yield* kernel.invokeEncoded('accounts.list', {}).pipe(
+    Effect.flatMap(encoded => Schema.decodeUnknownEffect(AccountsView)(encoded)),
+    Effect.orElseSucceed((): ReadonlyArray<(typeof AccountsView.Type)[number]> => []),
+  )
+  const uses: Array<SecretUse> = []
+  for (const view of accounts) {
+    const secret = view.account.secret
+    if (secret === null) continue
+    const alias = aliasOf(secret)
+    if (alias === undefined) continue
+    uses.push({ alias, source: 'accounts', where: `accounts.${view.account.id}` })
+  }
+  return uses
+})
+
+const byPlace = (left: { source: string; where: string }, right: { source: string; where: string }) =>
+  left.source.localeCompare(right.source) === 0 ? left.where.localeCompare(right.where) : left.source.localeCompare(right.source)
+
+/** Every alias, sorted and deduplicated, with its variable, whether that variable resolves, and every place it is used. */
+const listSecrets = Effect.gen(function* () {
+  const live = yield* LiveConfig
+  const secrets = yield* Secrets
+  const kernel = yield* Kernel
+  const mapping = (yield* live.current).secrets
+  const uses = yield* kernel.invoke(secretsReferences, {})
+  const aliases = [...new Set([...uses.map(use => use.alias), ...Object.keys(mapping)])].sort()
+  const entries = yield* Effect.forEach(
+    aliases,
+    alias =>
+      Effect.gen(function* () {
+        const reference = `secret:${alias}`
+        // The resolved value is dropped inside `Effect.as`: binding it would let a later edit leak it.
+        const state = yield* secrets.resolve(reference).pipe(
+          Effect.as('set' as const),
+          Effect.orElseSucceed(() => 'missing' as const),
+        )
+        return {
+          alias,
+          variable: secretVariable(reference, mapping),
+          state,
+          uses: uses
+            .filter(use => use.alias === alias)
+            .map(use => ({ source: use.source, where: use.where }))
+            .sort(byPlace),
+        }
+      }),
+    { concurrency: 4 },
+  )
+  return { secrets: entries }
+})
+
+const exposures = exposeTools({
+  name: 'secrets',
+  entries: [
+    {
+      _tag: 'Tool',
+      operation: secretsList.id,
+      title: 'Secret references',
+      cli: { path: ['secrets'] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          {
+            each: 'secrets',
+            lines: ['{alias|pad:24}{state|pad:9}{variable}', { each: 'uses', lines: ['  {source}: {where}'] }],
+          },
+        ],
+      },
+    },
+    {
+      _tag: 'Internal',
+      operation: secretsReferences.id,
+      reason: 'plugin seam: plugins append the references they store outside config',
+    },
+  ],
+})
+
+/** Settings › Secrets: the browser over `secrets.list`, served as a page module the runtime provides. */
+const settingsSection = {
+  _tag: 'SlotItem',
+  plugin: 'secrets',
+  slot: 'settings.sections',
+  id: 'secrets.settings',
+  title: 'Secrets',
+  icon: 'key',
+  source: { _tag: 'Module', path: 'ui/secrets.js' },
+} as const
+
+/**
+ * The browser over every `secret:ALIAS` the installation references: its variable, whether the variable is set on the
+ * server, and where the alias is written. Values never leave the server, not even their length, so the answer is safe
+ * for a client, a log or an export. Plugins that store references outside the configuration append theirs through the
+ * `secrets.references` finalize seam.
+ */
+export const secretsPlugin = definePlugin({
+  id: 'secrets',
+  version: '0.1.0',
+  operations: [secretsReferences, secretsList],
+  setup: Effect.gen(function* () {
+    const path = yield* Path.Path
+    const control = yield* PluginControl
+    // The contributions run inside any caller's fiber; these services are the setup's, resolved once.
+    const services = yield* Effect.context<RuntimeConfig | ConfigStore | LiveConfig | Secrets>()
+    const contributions = [
+      contribute(secretsReferences).impl({ name: 'config', run: () => configUses.pipe(Effect.provideContext(services)) }),
+      contribute(secretsReferences).finalize({
+        name: 'accounts',
+        map: (uses: ReadonlyArray<SecretUse>) => Effect.map(accountUses, accounts => [...uses, ...accounts]),
+      }),
+      contribute(secretsList).impl({ name: 'env', run: () => listSecrets.pipe(Effect.provideContext(services)) }),
+    ]
+    // `tools.exposed` belongs to the mcp built-in and the slot to the layout plugin: marking either without it would
+    // target an operation this generation lacks.
+    const active = (yield* control.active).builtin
+    const exposed = active.includes('mcp') ? [exposures] : []
+    if (!active.includes('docklayout')) return [...contributions, ...exposed]
+    const { contributeUi } = yield* Effect.promise(() => import('@maocode/docklayout/contracts'))
+    const { serveUiFolder } = yield* Effect.promise(() => import('@maocode/docklayout/serve-ui'))
+    const root = path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
+    return [...contributions, ...exposed, yield* serveUiFolder({ plugin: 'secrets', root }), contributeUi({ plugin: 'secrets', entries: [settingsSection] })]
+  }),
+})

@@ -1,0 +1,108 @@
+import { assert, describe, it } from '@effect/vitest'
+import { createRegistry, slotItemKey } from '@maocode/docklayout'
+import { uiContributions } from '@maocode/docklayout/contracts'
+import { PluginUi } from '@maocode/docklayout/sources'
+import { Kernel } from '@maocode/kernel'
+import { toolsList } from '@maocode/mcp/contracts'
+import { renderOutput } from '@maocode/mcp/render'
+import { Effect, Layer, Option } from 'effect'
+import { local, type ProfileOptions, Runtime } from '../src/index.ts'
+import { environment, platform, scratch } from './harness.ts'
+
+/** The one value this installation has: it must never appear in `secrets.list`, in any form (not even its length). */
+const value = 'tok-3f9a-very-secret'
+
+/** One alias written by a plugin's config, one only mapped, and the variable that holds the value. */
+const installation = {
+  secrets: { UNUSED: 'NOPE_VAR' },
+  plugins: { builtin: { inbox: { config: { webPush: { vapidKey: 'secret:VAPID', subject: 'mailto:n@maocode.test' } } } } },
+}
+
+/** One process lifetime on `home`, as an entry point runs it: `use` runs inside the runtime layer, closed when it ends. */
+const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
+  options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ MAOCODE_HOME: options.home, MAOCODE_SECRET_VAPID: value })))))
+
+describe('secrets.list', () => {
+  it.live(
+    'names every referenced alias, its variable and whether it is set, with where it is used and never the value',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, installation)
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const output = yield* kernel.invokeEncoded('secrets.list', {})
+            assert.deepStrictEqual(output, {
+              secrets: [
+                { alias: 'UNUSED', variable: 'NOPE_VAR', state: 'missing', uses: [] },
+                {
+                  alias: 'VAPID',
+                  variable: 'MAOCODE_SECRET_VAPID',
+                  state: 'set',
+                  uses: [{ source: 'installation', where: 'plugins.builtin.inbox.config.webPush.vapidKey' }],
+                },
+              ],
+            })
+            // A client, a log or an export only ever sees names: not the value, not its length, not a hash of it.
+            const wire = JSON.stringify(output)
+            assert.notInclude(wire, value)
+            assert.notInclude(wire, String(value.length))
+            const listed = yield* kernel.invoke(toolsList, {})
+            const secret = listed.tools.find(tool => tool.operation === 'secrets.list')
+            assert.isDefined(secret, 'secrets.list is exposed as a tool')
+            assert.deepStrictEqual(secret?.cli?.path, ['secrets'])
+            // The CLI and the palette print the alias row and each place under it (the nested `each`).
+            if (secret?.render === undefined) throw new Error('secrets.list carries a render spec')
+            const rendered = renderOutput({ spec: secret.render, output })
+            if (rendered === undefined) throw new Error('secrets.list renders text')
+            const text = rendered.lines.map(line => line.text).join('\n')
+            assert.include(text, 'VAPID')
+            assert.include(text, '  installation: plugins.builtin.inbox.config.webPush.vapidKey')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+
+  it.live(
+    'Settings › Secrets is a plugin section whose body lists the aliases and never a value',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, installation)
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const entries = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
+            const section = entries.find(entry => entry._tag === 'SlotItem' && entry.id === 'secrets.settings')
+            assert.isDefined(section, 'the secrets section is contributed to settings.sections')
+            assert.deepInclude(section, {
+              plugin: 'secrets',
+              slot: 'settings.sections',
+              title: 'Secrets',
+              icon: 'key',
+              source: { _tag: 'Module', path: 'ui/secrets.js' },
+            })
+            // The page loads the module the runtime serves, and its first command is the read the section shows.
+            const registry = createRegistry()
+            PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: (operation, input) => kernel.invoke(operation, input) })
+            const body = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'settings.sections', id: 'secrets.settings' })))
+            const started = Option.getOrThrow(body?.init({}) ?? Option.none())
+            const [loaded] = yield* Effect.forEach(started.commands, command => command.effect)
+            assert.deepInclude(loaded, { _tag: 'Loaded' })
+            const wire = JSON.stringify(loaded)
+            assert.notInclude(wire, value, 'the settings section never shows a secret value')
+            assert.include(wire, 'VAPID')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+})
