@@ -2,6 +2,7 @@ import { Kernel } from '@maocode/kernel'
 import { Cause, Clock, Effect, Option } from 'effect'
 import { BoardRules } from './board.ts'
 import {
+  backlogStart,
   backlogTrackerFetch,
   backlogTrackerPush,
   type Comment,
@@ -17,6 +18,17 @@ import { ItemRefs } from './refs.ts'
 import type { Backlog } from './service.ts'
 
 const tagPattern = /^[\p{L}\p{N}][\p{L}\p{N}._/-]{0,39}$/u
+
+/** The report a sync fills while it runs; `syncSource` adds the source id and the error to make the contract's `SyncReport`. */
+type SyncDraft = {
+  imported: Array<string>
+  updated: Array<string>
+  pushed: Array<{ id: string; change: string }>
+  flagged: Array<ReconcileFlag>
+  started: Array<{ id: string; runId: string }>
+  deferred: Array<ReconcileFlag>
+}
+
 const tagsOf = (labels: ReadonlyArray<string>) =>
   labels
     .map(label => label.trim().replace(/\s+/gu, '-'))
@@ -32,14 +44,7 @@ export const syncSource = (backlog: Backlog, source: TrackerSource) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const actor: Principal = { id: `tracker:${source.id}`, kind: 'service' }
-    const report: {
-      imported: Array<string>
-      updated: Array<string>
-      pushed: Array<{ id: string; change: string }>
-      flagged: Array<ReconcileFlag>
-      started: Array<{ id: string; runId: string }>
-      deferred: Array<ReconcileFlag>
-    } = {
+    const report: SyncDraft = {
       imported: [],
       updated: [],
       pushed: [],
@@ -147,6 +152,8 @@ export const syncSource = (backlog: Backlog, source: TrackerSource) =>
         ),
       { discard: true },
     )
+    // After the pull loop and outside `serialized`: each start claims its item and takes the lock itself.
+    if (source.autoStart !== undefined) yield* autoStartStep(backlog, source, source.autoStart, fetched.issues, actor, report)
     return report
   }).pipe(
     Effect.flatMap(report =>
@@ -265,3 +272,85 @@ const pullIssue = (backlog: Backlog, source: TrackerSource, item: Item, issue: T
       return { updated: notes.length > 0 || added > 0, flags }
     }),
   )
+
+/**
+ * §8.5: start an isolated run for an issue this source picked up by label or by an allowed author's mention, so a
+ * tracker event becomes item → thread + JJ workspace → agent run → review gate. Off unless the source sets `autoStart`;
+ * it spends tokens on outside input, so a bounded `maxActive` (default 1) limits concurrent runs. A candidate that is
+ * not ready or over the cap is deferred with the reason, and a failed start never fails the sync.
+ */
+const autoStartStep = (
+  backlog: Backlog,
+  source: TrackerSource,
+  options: NonNullable<TrackerSource['autoStart']>,
+  issues: ReadonlyArray<TrackerIssue>,
+  actor: Principal,
+  report: SyncDraft,
+) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const board = backlog.board
+    const items = yield* backlog.store.all()
+    const at = board.index(items)
+    const now = yield* Clock.currentTimeMillis
+    const mine = items.filter(item => item.external?.source === source.id && item.external.state === 'open')
+    const issuesByKey = new Map(issues.map(issue => [issue.key, issue]))
+    const label = options.label
+    const mention = options.mention
+    const labeled = (item: Item) => label !== undefined && (issuesByKey.get(item.external?.key ?? '')?.labels ?? []).includes(label)
+    const mentioned = (comments: ReadonlyArray<Comment>) =>
+      mention !== undefined &&
+      comments.some(
+        comment =>
+          comment.externalId !== null &&
+          mention.authors.some(author => comment.author.id === `${source.kind}:${author}`) &&
+          comment.body.toLowerCase().includes(mention.text.toLowerCase()),
+      )
+    const candidates = (yield* Effect.forEach(
+      mine.filter(item => !item.links.some(link => link.relation === 'attempt')),
+      item => Effect.map(backlog.store.comments(item.id), comments => ({ item, wanted: labeled(item) || mentioned(comments) })),
+    ))
+      .filter(entry => entry.wanted)
+      .map(entry => entry.item)
+      .sort(BoardRules.byPriority)
+    const max = options.maxActive ?? 1
+    // A run already under way holds its slot: the item is doing and links its attempt's thread.
+    const active = mine.filter(
+      item => board.categoryOf(item.status) === 'doing' && item.links.some(link => link.type === 'thread' && link.relation === 'attempt'),
+    )
+    let slots = max - active.length
+    yield* Effect.forEach(
+      candidates,
+      item =>
+        Effect.gen(function* () {
+          const reasons = board.readiness(item, at, now)
+          if (reasons.length > 0) {
+            report.deferred.push({ id: item.id, reason: `not ready: ${reasons.map(reason => reason._tag).join(', ')}` })
+            return
+          }
+          if (slots <= 0) {
+            report.deferred.push({ id: item.id, reason: `maxActive ${max} reached` })
+            return
+          }
+          const started = yield* Effect.gen(function* () {
+            if (item.budgetMicros === null && options.budgetMicros !== undefined)
+              yield* backlog.serialized(
+                Effect.flatMap(backlog.load(item.id), latest =>
+                  backlog.commit({ ...latest, budgetMicros: options.budgetMicros ?? null }, { actor, kind: 'updated', text: 'auto-start budget' }),
+                ),
+              )
+            const base = { id: item.id, project: options.project }
+            const withAgent = options.agent === undefined ? base : { ...base, agent: options.agent }
+            return yield* kernel.invoke(backlogStart, options.model === undefined ? withAgent : { ...withAgent, model: options.model })
+          }).pipe(Effect.result)
+          if (started._tag === 'Failure') {
+            report.deferred.push({ id: item.id, reason: `start failed: ${started.failure._tag}` })
+            return
+          }
+          report.started.push({ id: item.id, runId: started.success.runId })
+          slots -= 1
+        }),
+      { discard: true },
+    )
+    yield* Effect.annotateCurrentSpan({ started: report.started.length, deferred: report.deferred.length })
+  }).pipe(Effect.withSpan('backlog auto-start', { attributes: { source: source.id } }))

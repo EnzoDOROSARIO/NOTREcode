@@ -1,66 +1,13 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
-import { Effect, Layer, Redacted, Schema, type Scope } from 'effect'
-import { HttpClient, HttpClientResponse } from 'effect/http'
+import { Effect, Redacted, type Scope } from 'effect'
 import { backlogList, backlogMove, backlogSync, type TrackerSource } from '../src/contracts.ts'
+import { fakeLinear } from './fake-linear.ts'
 import { scratch, session } from './harness.ts'
 
 const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
-  it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)))
-
-const GraphqlRequest = Schema.Struct({ query: Schema.String, variables: Schema.Record(Schema.String, Schema.String) })
-const decodeRequest = Schema.decodeUnknownSync(Schema.fromJsonString(GraphqlRequest))
-
-/** An in-process Linear GraphQL endpoint: answers the four documents the tracker sends and records what it received. */
-const fakeLinear = () => {
-  const received: Array<{ readonly authorization: string | undefined; readonly query: string; readonly variables: Readonly<Record<string, string>> }> = []
-  const issue = { state: 'started' }
-  const client = HttpClient.make(request =>
-    Effect.sync(() => {
-      const body = request.body._tag === 'Uint8Array' ? new TextDecoder().decode(request.body.body) : '{}'
-      const parsed = decodeRequest(body)
-      received.push({ authorization: request.headers['authorization'], query: parsed.query, variables: parsed.variables })
-      const answer = (data: unknown) =>
-        HttpClientResponse.fromWeb(request, new Response(JSON.stringify({ data }), { headers: { 'content-type': 'application/json' } }))
-      if (parsed.query.startsWith('query Issues'))
-        return answer({
-          issues: {
-            nodes: [
-              {
-                identifier: 'ENG-7',
-                url: 'https://linear.app/acme/issue/ENG-7',
-                title: 'Speed up search',
-                description: null,
-                updatedAt: '2026-01-01T00:00:00Z',
-                state: { type: issue.state },
-                labels: { nodes: [{ name: 'perf' }] },
-                comments: { nodes: [{ id: 'c1', body: 'p95 is 2 s', createdAt: '2026-01-01T00:00:00Z', user: { name: 'Ana' } }] },
-              },
-            ],
-          },
-        })
-      if (parsed.query.startsWith('query States'))
-        return answer({
-          issue: {
-            id: 'uuid-7',
-            team: {
-              states: {
-                nodes: [
-                  { id: 's-started', type: 'started' },
-                  { id: 's-done', type: 'completed' },
-                ],
-              },
-            },
-          },
-        })
-      if (parsed.query.startsWith('mutation Comment')) return answer({ commentCreate: { comment: { id: 'c2' } } })
-      issue.state = 'completed'
-      return answer({ issueUpdate: { success: true } })
-    }),
-  )
-  return { received, layer: Layer.succeed(HttpClient.HttpClient, client) }
-}
+  it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)), 20_000) // boots the local runtime
 
 const source: TrackerSource = { id: 'lin', kind: 'linear', team: 'ENG', token: 'secret:LINEAR', endpoint: 'https://linear.test/graphql' }
 
@@ -79,6 +26,7 @@ describe('linear sync', () => {
           const kernel = yield* Kernel
           const [first] = yield* kernel.invoke(backlogSync, {})
           assert.isNull(first?.error ?? null)
+          assert.deepStrictEqual(first?.started, [], 'without autoStart no run is started')
           const [item] = (yield* kernel.invoke(backlogList, {})).items
           assert.strictEqual(item?.external?.key, 'ENG-7')
           assert.deepStrictEqual(item?.tags, ['perf'])
