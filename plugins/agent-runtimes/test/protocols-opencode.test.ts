@@ -1,0 +1,110 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Option, Schema } from 'effect'
+import { opencodeProtocol, protocolOf } from '../src/index.ts'
+
+/** Recorded line shapes: `opencode run --format json` writes `{ type, timestamp, sessionID, part | error }`. */
+const eventsOf = (line: typeof Schema.Json.Type) => {
+  const parsed = opencodeProtocol.parseLine(JSON.stringify(line))
+  assert.isTrue(Option.isSome(parsed), `expected ${JSON.stringify(line)} to be recognized`)
+  return Option.isSome(parsed) ? parsed.value : []
+}
+
+const textLine = (text: string) => ({
+  type: 'text',
+  timestamp: 1_764_000_000_000,
+  sessionID: 'ses-1',
+  part: { id: 'prt-1', sessionID: 'ses-1', messageID: 'msg-1', type: 'text', text, time: { start: 1, end: 2 } },
+})
+
+const toolLine = (state: typeof Schema.Json.Type) => ({
+  type: 'tool_use',
+  timestamp: 1_764_000_000_000,
+  sessionID: 'ses-1',
+  part: { partID: 'prt-2', sessionID: 'ses-1', messageID: 'msg-1', type: 'tool', id: 'call-1', tool: 'bash', state },
+})
+
+describe('opencode run --format json', () => {
+  it('reads the session id every line carries', () => {
+    assert.deepStrictEqual(eventsOf(textLine('hello')), [
+      { _tag: 'Session', sessionId: 'ses-1' },
+      { _tag: 'Text', text: 'hello' },
+    ])
+  })
+
+  it('turns a reasoning part into reasoning', () => {
+    const { part } = textLine('considering')
+    assert.deepStrictEqual(eventsOf({ ...textLine('considering'), type: 'reasoning', part: { ...part, type: 'reasoning', metadata: {} } }), [
+      { _tag: 'Session', sessionId: 'ses-1' },
+      { _tag: 'Reasoning', text: 'considering' },
+    ])
+  })
+
+  it('turns a completed tool into a call and its result', () => {
+    assert.deepStrictEqual(
+      eventsOf(toolLine({ status: 'completed', input: { command: 'ls' }, output: 'README.md', title: 'bash', metadata: {}, time: { start: 1, end: 2 } })),
+      [
+        { _tag: 'Session', sessionId: 'ses-1' },
+        { _tag: 'ToolCall', callId: 'call-1', tool: 'bash', input: { command: 'ls' } },
+        { _tag: 'ToolResult', callId: 'call-1', output: { output: 'README.md', error: null }, isError: false },
+      ],
+    )
+  })
+
+  it('keeps a failed tool as an error result, whether its error is text or a structured part', () => {
+    const failed = (error: typeof Schema.Json.Type) =>
+      eventsOf(toolLine({ status: 'error', input: { command: 'false' }, error, metadata: {}, time: { start: 1, end: 2 } }))[2]
+    assert.deepStrictEqual(failed('exit 1'), { _tag: 'ToolResult', callId: 'call-1', output: { output: null, error: 'exit 1' }, isError: true })
+    assert.deepStrictEqual(failed({ message: 'exit 2' }), { _tag: 'ToolResult', callId: 'call-1', output: { output: null, error: 'exit 2' }, isError: true })
+  })
+
+  it('records a step finish as usage, with the cost in micros', () => {
+    const events = eventsOf({
+      type: 'step_finish',
+      timestamp: 1_764_000_000_000,
+      sessionID: 'ses-1',
+      part: {
+        id: 'prt-3',
+        sessionID: 'ses-1',
+        messageID: 'msg-1',
+        type: 'step-finish',
+        reason: 'stop',
+        snapshot: 'snap-1',
+        cost: 0.0123,
+        tokens: { input: 120, output: 30, reasoning: 5, cache: { read: 20, write: 10 } },
+      },
+    })
+    assert.deepStrictEqual(events, [
+      { _tag: 'Session', sessionId: 'ses-1' },
+      { _tag: 'Usage', provider: 'opencode', model: null, inputTokens: 120, outputTokens: 30, cachedTokens: 20, costMicros: 12_300 },
+    ])
+  })
+
+  it('turns an error line into a Failure carrying the CLI message', () => {
+    const events = eventsOf({
+      type: 'error',
+      timestamp: 1_764_000_000_000,
+      sessionID: 'ses-1',
+      error: { type: 'unknown', message: 'OpenCode Go usage limit reached' },
+    })
+    assert.deepStrictEqual(events, [
+      { _tag: 'Session', sessionId: 'ses-1' },
+      { _tag: 'Failure', message: 'OpenCode Go usage limit reached' },
+    ])
+  })
+
+  it('ignores lines that are not JSON or not an event this protocol knows', () => {
+    assert.isTrue(Option.isNone(opencodeProtocol.parseLine('Warning: something')))
+    assert.isTrue(Option.isNone(opencodeProtocol.parseLine('{"type":"step_start","sessionID":"ses-1","part":{}}')))
+    assert.isTrue(Option.isNone(opencodeProtocol.parseLine('')))
+  })
+
+  it('runs a private server with the prompt on stdin, resuming its session', () => {
+    assert.deepStrictEqual(opencodeProtocol.args({ prompt: 'hi', sessionId: null }), ['run', '--format', 'json', '--standalone'])
+    assert.deepStrictEqual(opencodeProtocol.args({ prompt: 'hi', sessionId: 'ses-1' }).slice(-2), ['--session', 'ses-1'])
+    assert.strictEqual(opencodeProtocol.stdin('hi'), 'hi')
+  })
+
+  it('resolves its own CLI name', () => {
+    assert.strictEqual(protocolOf('opencode').binary, 'opencode')
+  })
+})

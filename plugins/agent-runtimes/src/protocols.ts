@@ -2,20 +2,16 @@ import { Option, Schema } from 'effect'
 import {
   claudeCodeProtocolId,
   codexProtocolId,
+  opencodeProtocolId,
   type ExternalProtocolId,
   type ExternalEvent,
   type ExternalProtocol,
   type ExternalRateLimitWindow,
 } from './contracts.ts'
+import { opencodeProtocol } from './protocol-opencode.ts'
+import { jsonOf, short } from './protocol-lines.ts'
 
-const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
-
-/** One stdout line as JSON, or None for blank output, a warning printed to stdout, or a cut line. */
-const jsonOf = (line: string): Option.Option<unknown> => {
-  const trimmed = line.trim()
-  if (trimmed === '') return Option.none()
-  return decodeJson(trimmed)
-}
+export { opencodeProtocol }
 
 const claudeTextBlock = Schema.Struct({ type: Schema.Literal('text'), text: Schema.String })
 const claudeThinkingBlock = Schema.Struct({ type: Schema.Literal('thinking'), thinking: Schema.String })
@@ -75,8 +71,6 @@ const ClaudeLine = Schema.Union([
   }),
 ])
 const decodeClaudeLine = Schema.decodeUnknownOption(ClaudeLine)
-
-const short = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit)}…` : text)
 
 const claudeToolOutput = (content: string | ReadonlyArray<Schema.Json> | undefined): Schema.Json => {
   if (content === undefined) return null
@@ -318,6 +312,9 @@ export const codexProtocol: ExternalProtocol = {
   parseLine: codexEvents,
 }
 
-const protocols = { [claudeCodeProtocolId]: claudeCodeProtocol, [codexProtocolId]: codexProtocol } satisfies Record<ExternalProtocolId, ExternalProtocol>
+const protocols = { [claudeCodeProtocolId]: claudeCodeProtocol, [codexProtocolId]: codexProtocol, [opencodeProtocolId]: opencodeProtocol } satisfies Record<
+  ExternalProtocolId,
+  ExternalProtocol
+>
 
 export const protocolOf = (id: ExternalProtocolId): ExternalProtocol => protocols[id]

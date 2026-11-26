@@ -15,13 +15,15 @@ export const externalTurnKindOf = (agentId: string) => `${externalTurnKind}.${ag
 /** The agent ids the built-in runtimes serve. `agent.run`'s match key is the agent id, so each one is its own impl. */
 export const claudeCodeAgentId = 'claude-code'
 export const codexAgentId = 'codex'
+export const opencodeAgentId = 'opencode'
 
 /** The `Extension` part kind that stores a CLI's own session id in the thread, so the next turn can `--resume` it. */
 export const sessionMarkerKind = 'agent.external.session'
 
 export const claudeCodeProtocolId = 'claude-code'
 export const codexProtocolId = 'codex'
-export const ExternalProtocolId = Schema.Literals([claudeCodeProtocolId, codexProtocolId])
+export const opencodeProtocolId = 'opencode'
+export const ExternalProtocolId = Schema.Literals([claudeCodeProtocolId, codexProtocolId, opencodeProtocolId])
 export type ExternalProtocolId = typeof ExternalProtocolId.Type
 
 /** Plugin options shared by both runtimes. `args` come before the protocol's own flags. */
