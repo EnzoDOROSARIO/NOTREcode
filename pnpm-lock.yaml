@@ -434,6 +434,9 @@ importers:
       '@maocode/acp':
         specifier: workspace:*
         version: link:../../plugins/acp
+      '@maocode/activity':
+        specifier: workspace:*
+        version: link:../../plugins/activity
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../../plugins/agent-loop

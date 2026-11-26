@@ -237,7 +237,7 @@ describe('activity exposures', () => {
       title: 'Activity',
       icon: 'clock',
       multiple: true,
-      source: { _tag: 'Module', path: 'activity.js' },
+      source: { _tag: 'Module', path: 'ui/activity.js' },
     })
   })
 })

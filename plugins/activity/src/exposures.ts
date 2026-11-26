@@ -31,7 +31,7 @@ export const activityExposureEntries = [
       lines: [
         {
           each: 'entries',
-          lines: ['{at|time} {level|pad:6}{kind|pad:10}{title}', { status: '  [[{detail}]]' }, { status: '  [[→ {inspect}]]' }],
+          lines: ['{at|time} {level|pad:6}{kind|pad:10}{title}', { status: '[[  {detail}]]' }, { status: '  [[→ {inspect}]]' }],
           empty: 'No activity in this window.',
         },
         // A non-ok kind carries a message and an ok one does not, so only the kinds that could not be read print.

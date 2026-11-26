@@ -14,6 +14,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-bun": "catalog:",
     "@maocode/acp": "workspace:*",
+    "@maocode/activity": "workspace:*",
     "@maocode/agent-loop": "workspace:*",
     "@maocode/agent-runtimes": "workspace:*",
     "@maocode/ai-accounts": "workspace:*",

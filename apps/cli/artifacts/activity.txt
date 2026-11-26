@@ -1,0 +1,3 @@
+$ mao activity --since 2h --kinds plugin
+<time> info  plugin    <manifest1> active
+  → mao plugins history
