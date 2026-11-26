@@ -1,8 +1,19 @@
-import { type AssistScope, AssistSessions, assistInvitePlugin, type AssistDelivery, Invites, type Invite, oneLiner, ReleaseSums } from '@maocode/assist'
-import { PairingLinks, pairDevice, relayCryptoLayer } from '@maocode/relay/client'
+import {
+  type AssistScope,
+  AssistSessions,
+  assistInvitePlugin,
+  assistMcpLayer,
+  type AssistDelivery,
+  Invites,
+  type Invite,
+  oneLiner,
+  ReleaseSums,
+} from '@maocode/assist'
+import { PairingLinks, pairDevice, RelaySocket, relayCryptoLayer } from '@maocode/relay/client'
 import { RelayOptions } from '@maocode/relay/config'
 import { devicesPair, relayServe } from '@maocode/relay/contracts'
 import { runtimePaths } from '@maocode/runtime'
+import { connect } from '@maocode/transport/client'
 import { Clock, Deferred, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -252,5 +263,28 @@ const assistList = () =>
     )
   })
 
-/** `mao assist` and `mao assist list`: the helper's side of a help session, from an invite to its live session. */
-export const assist = { invite: assistInvite, list: assistList }
+/**
+ * `mao assist mcp <session>`: the host's granted operations as an MCP server on stdin/stdout. The session file is the
+ * only source of tool names and of the device credential, so a name the host did not grant is not listed, and the host's
+ * refusal of one call is an MCP error result, never a silent success.
+ */
+const assistMcp = (options: { readonly session: string }) =>
+  Effect.gen(function* () {
+    const paths = yield* runtimePaths()
+    const record = yield* AssistSessions.read({ home: paths.home, sessionId: options.session })
+    if (Option.isNone(record))
+      return yield* cliErrors.failure(
+        `no live help session ${options.session}`,
+        'Run `mao assist list`; a session removes its credentials when it ends, so start a new one with `mao assist` if the list is empty.',
+      )
+    const session = record.value
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const client = yield* connect(RelaySocket.url(session.credentials), { token: session.credentials.token })
+        yield* Layer.launch(assistMcpLayer({ record: session, client }))
+      }),
+    ).pipe(Effect.provide(RelaySocket.layer(session.credentials)), Effect.provide(Socket.layerWebSocketConstructorGlobal))
+  })
+
+/** `mao assist`, `mao assist list` and `mao assist mcp`: one helper's side of a help session, three commands. */
+export const assist = { invite: assistInvite, list: assistList, mcp: assistMcp }

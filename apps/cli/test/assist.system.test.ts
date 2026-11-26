@@ -1,8 +1,12 @@
 import { NodeServices, NodeHttpServer } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { Invites, type Invite } from '@maocode/assist'
+import { makeKernel } from '@maocode/kernel'
+import { mcpPlugin } from '@maocode/mcp/plugin'
 import { serveRelay } from '@maocode/relay/node'
-import { Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, type Scope } from 'effect'
+import { layerEnvSecrets } from '@maocode/runtime'
+import { node } from '@maocode/storage-sqlite/node'
+import { ConfigProvider, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { type CliResult, type CliStream, runCliIn, scratch, type Scratch, startCli } from './harness.ts'
@@ -152,14 +156,84 @@ describe('mao assist: the helper’s session for a machine with nothing installe
   )
 
   live(
-    'a blob that is not an invite fails while naming what to do',
+    'a blob that is not an invite, and a session id that does not exist, fail while naming what to do',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const bogus = yield* settle(dirs.home, dirs.project, ['get-help', '--join', 'mao-invite-1:not-base64url', '--yes'])
         assert.isFalse(bogus.success)
         assert.include(bogus.failure?.message ?? '', 'not a `mao-invite-1:` line')
+        const missing = yield* settle(dirs.home, dirs.project, ['assist', 'mcp', 'sess_00000000-0000-0000-0000-000000000000'])
+        assert.isFalse(missing.success)
+        assert.include(missing.failure?.message ?? '', 'no live help session')
+        assert.include(missing.failure?.hint ?? '', 'mao assist list')
       }),
     20_000,
+  )
+
+  live(
+    'mao assist mcp lists exactly the granted operations, runs a read on the host, and turns the host’s refusal into an MCP error',
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* openSession('files')
+        yield* opened.helped.send('y')
+        yield* awaitStatus(opened.helped, 'session live for alex')
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const files = yield* fs.readDirectory(path.join(opened.helper.home, 'assist'))
+        const sessionId = path.basename(files[0] ?? '', '.json')
+
+        // A real MCP client, the same plugin `mao mcp` uses: it spawns `mao assist mcp <session>` and lists its tools.
+        const kernel = yield* makeKernel([mcpPlugin({ connectTimeout: '20 seconds' })])
+        const status = yield* kernel.invokeEncoded('mcp.servers.add', {
+          server: {
+            name: 'assist',
+            transport: {
+              _tag: 'Stdio',
+              command: 'node',
+              args: [path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'assist', 'mcp', sessionId],
+              env: { MAOCODE_HOME: opened.helper.home, MAOCODE_PROJECT: opened.helper.project },
+            },
+          },
+        })
+        const listed = JSON.stringify(status)
+        assert.include(listed, 'mcp.assist.fs.read')
+        assert.include(listed, 'mcp.assist.fs.write', 'files scope: a change is a granted tool, and the host still answers each call')
+        assert.notInclude(listed, 'mcp.assist.shell.run', 'the bridge lists what the host granted, not what a scope could')
+
+        const target = path.join(opened.host.project, 'helped.txt')
+        yield* fs.writeFileString(target, 'the host let this be read\n')
+        const ToolOutput = Schema.Struct({ text: Schema.String })
+        const read = yield* kernel
+          .invokeEncoded('mcp.assist.fs.read', { path: target })
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(ToolOutput)), Effect.timeout(Duration.seconds(20)))
+        assert.include(read.text, 'the host let this be read')
+
+        // A change is granted, but the host refuses this one: the refusal is the MCP caller's answer, not a silent skip.
+        const writing = yield* kernel
+          .invokeEncoded('mcp.assist.fs.write', { path: 'from-helper.txt', content: 'the host said no\n' })
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(ToolOutput)), Effect.timeout(Duration.seconds(30)), Effect.result, Effect.forkScoped)
+        yield* awaitStatus(opened.helped, 'fs.write')
+        yield* opened.helped.send('n')
+        const refused = yield* Fiber.join(writing)
+        assert.strictEqual(refused._tag, 'Failure', 'the host’s refusal is an error at the MCP client, never a quiet success')
+        const refusal = JSON.stringify(refused)
+        assert.match(refusal, /host refused|denied/iu)
+        assert.isFalse(yield* fs.exists(path.join(opened.host.project, 'from-helper.txt')), 'refused: the host wrote nothing')
+
+        yield* opened.helped.send('q')
+        yield* opened.assisting.send('q')
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            node({ filename: ':memory:' }),
+            NodeServices.layer,
+            layerEnvSecrets().pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
+          ),
+        ),
+      ),
+    // The MCP client spawns the real CLI, which boots every capability before it answers initialize; the host session is live.
+    90_000,
   )
 })

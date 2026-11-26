@@ -824,6 +824,14 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: '{session, scope, lifetime, tools, state}[]',
   },
   {
+    path: 'assist mcp',
+    summary:
+      'Serve one live help session’s granted operations as an MCP server on stdin/stdout, so an agent here can use the host’s tools; the list is exactly the host’s grant and the host’s refusal comes back as an MCP error.',
+    target: { kind: 'local', action: 'assist mcp' },
+    json: 'MCP over stdin/stdout',
+    repl: false,
+  },
+  {
     path: 'devices list',
     summary:
       'Devices paired through the relay, newest first, with their exposure, expiry, approval grant, match code while they wait for you and last use; --all adds revoked ones.',

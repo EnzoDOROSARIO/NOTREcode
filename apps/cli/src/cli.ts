@@ -1208,6 +1208,17 @@ const assistCommand = () =>
           module => module.assist.list(),
         ),
       ).pipe(described('assist list')),
+      Command.make(
+        'mcp',
+        {
+          session: Argument.String('session').pipe(Argument.withDescription('The session id `mao assist` printed and `mao assist list` shows, e.g. sess_…')),
+        },
+        config =>
+          run(
+            () => import('./commands/assist.ts'),
+            module => module.assist.mcp({ session: config.session }),
+          ),
+      ).pipe(described('assist mcp')),
     ]),
   )
 

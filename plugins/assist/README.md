@@ -61,9 +61,13 @@ The same plugin holds the helper's half of the reverse direction: someone helps 
    over, the granted scope, the lifetime and the host's tool list. It is never printed, never in the config, written with
    mode 0600 in a 0700 directory, and removed when the session process ends (or pruned by `mao assist list` once its
    device expiry passed). `mao assist list` shows the live sessions without either secret.
-   `assist.deliver` states who may call it: a paired device of this installation (the host an invite was handed to), never a
-   local caller; an invite delivers once. `plugins/assist/test/invite-plugin.test.ts` covers both refusals and
-   `apps/cli/test/assist.system.test.ts` drives the whole flow through two CLI processes and a real relay.
+4. **`mao assist mcp <session>`** serves exactly that tool list as an MCP server on stdin/stdout, each call over the
+   session's device credentials with `invokeById`: an operation the host did not grant is not listed, and the host's
+   refusal (its `n`, a scope the transport refuses, a revoked device) reaches the MCP client as an error result.
+
+`assist.deliver` states who may call it: a paired device of this installation (the host an invite was handed to), never a
+local caller; an invite delivers once. `plugins/assist/test/invite-plugin.test.ts` covers both refusals and
+`apps/cli/test/assist.system.test.ts` drives the whole flow through two CLI processes and a real relay.
 
 ## What it is not
 
