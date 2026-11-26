@@ -66,6 +66,20 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '003-drafts-owner',
+    // A draft an operation owns (a space page body) carries its owner and the scope that owns it, so `drafts.list` stays
+    // the list of named drafts, `maxDrafts` bounds only those, and a guard can decide an edit on `project` alone.
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`ALTER TABLE draft_documents ADD COLUMN owner TEXT`,
+          sql`ALTER TABLE draft_documents ADD COLUMN project TEXT`,
+          sql`CREATE INDEX draft_documents_by_owner ON draft_documents (owner)`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 /** The bounds one plugin instance runs with; each is a config field, `plugin.ts` supplies the defaults. */
@@ -82,6 +96,8 @@ const DraftRow = Schema.Struct({
   title: Schema.String,
   thread: Schema.NullOr(Schema.String),
   message: Schema.NullOr(Schema.String),
+  owner: Schema.NullOr(Schema.String),
+  project: Schema.NullOr(Schema.String),
   created_by: Schema.String,
   created_at: Schema.Number,
   updated_at: Schema.Number,
@@ -126,6 +142,8 @@ const toSummary = (row: DraftRow): DraftSummary => ({
   title: row.title,
   thread: row.thread,
   message: row.message,
+  owner: row.owner,
+  project: row.project,
   createdBy: row.created_by,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
@@ -160,7 +178,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   }
 
   const readRow = (id: string) =>
-    sql`SELECT id, title, thread, message, created_by, created_at, updated_at, characters, seq, compacted_through
+    sql`SELECT id, title, thread, message, owner, project, created_by, created_at, updated_at, characters, seq, compacted_through
         FROM draft_documents WHERE id = ${id}`.pipe(
       Effect.flatMap(decodeRows),
       Effect.map(rows => rows[0]),
@@ -233,7 +251,10 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         return yield* documentFor(row, yield* DraftDocuments.load())
       }),
 
-    /** Most recently edited first; `search` matches the title or the id, case-insensitively. */
+    /**
+     * Most recently edited first; `search` matches the title or the id, case-insensitively. Owned drafts are left out: the
+     * operation that owns one indexes it itself, and a person's list would only be noise.
+     */
     list: (input: {
       readonly search?: string | undefined
       readonly thread?: string | undefined
@@ -241,11 +262,12 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     }): Effect.Effect<ReadonlyArray<DraftSummary>, DraftStorageFailure> => {
       const pattern = input.search === undefined ? null : likePatternOf(input.search)
       const thread = input.thread ?? null
-      return sql`SELECT id, title, thread, message, created_by, created_at, updated_at, characters, seq, compacted_through
+      return sql`SELECT id, title, thread, message, owner, project, created_by, created_at, updated_at, characters, seq, compacted_through
         FROM draft_documents
         WHERE (${pattern} IS NULL OR lower(title) LIKE ${pattern} ESCAPE '\\' OR lower(id) LIKE ${pattern} ESCAPE '\\')
           AND (${thread} IS NULL OR thread = ${thread})
           AND purpose IS NULL
+          AND owner IS NULL
         ORDER BY updated_at DESC, id ASC
         LIMIT ${input.limit}`.pipe(
         Effect.flatMap(decodeRows),
@@ -260,6 +282,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly text?: string | undefined
       readonly thread?: string | undefined
       readonly message?: string | undefined
+      readonly owner?: string | undefined
+      readonly project?: string | undefined
       readonly createdBy: string
       readonly at: number
     }): Effect.Effect<{ readonly summary: DraftSummary; readonly state: string }, DraftTooLarge | DraftLimitReached | DraftStorageFailure> =>
@@ -280,7 +304,10 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         const state = crdt.state(doc)
         doc.destroy()
         return yield* Effect.gen(function* () {
-          const counts = yield* sql`SELECT COUNT(*) AS count FROM draft_documents`.pipe(Effect.flatMap(decodeCounts), Effect.mapError(storageFailure))
+          const counts = yield* sql`SELECT COUNT(*) AS count FROM draft_documents WHERE owner IS NULL`.pipe(
+            Effect.flatMap(decodeCounts),
+            Effect.mapError(storageFailure),
+          )
           const drafts = counts[0]?.count ?? 0
           if (drafts >= bounds.maxDrafts)
             return yield* Effect.fail(
@@ -290,8 +317,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
                 hint: 'remove a draft with drafts.remove (confirm: true), or raise plugins.builtin.drafts.config.maxDrafts',
               }),
             )
-          yield* sql`INSERT INTO draft_documents (id, title, thread, message, created_by, created_at, updated_at, characters, seq, compacted_through)
-            VALUES (${id}, ${title}, ${input.thread ?? null}, ${input.message ?? null}, ${input.createdBy}, ${input.at}, ${input.at}, ${text.length}, 0, 0)`
+          yield* sql`INSERT INTO draft_documents (id, title, thread, message, owner, project, created_by, created_at, updated_at, characters, seq, compacted_through)
+            VALUES (${id}, ${title}, ${input.thread ?? null}, ${input.message ?? null}, ${input.owner ?? null}, ${input.project ?? null}, ${input.createdBy}, ${input.at}, ${input.at}, ${text.length}, 0, 0)`
           yield* writeSnapshot(id, 0, state)
           return {
             summary: {
@@ -299,6 +326,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
               title,
               thread: input.thread ?? null,
               message: input.message ?? null,
+              owner: input.owner ?? null,
+              project: input.project ?? null,
               createdBy: input.createdBy,
               createdAt: input.at,
               updatedAt: input.at,
@@ -330,7 +359,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             VALUES (${id}, ${composerDraftTitle}, ${input.thread}, ${null}, ${input.createdBy}, ${input.at}, ${input.at}, 0, 0, 0, ${input.purpose})
             ON CONFLICT DO NOTHING
             RETURNING id`.pipe(Effect.flatMap(decodeInserted), Effect.mapError(storageFailure))
-          const rows = yield* sql`SELECT id, title, thread, message, created_by, created_at, updated_at, characters, seq, compacted_through
+          const rows = yield* sql`SELECT id, title, thread, message, owner, project, created_by, created_at, updated_at, characters, seq, compacted_through
             FROM draft_documents WHERE thread = ${input.thread} AND purpose = ${input.purpose}`.pipe(
             Effect.flatMap(decodeRows),
             Effect.mapError(storageFailure),

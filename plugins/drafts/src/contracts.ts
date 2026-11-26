@@ -49,6 +49,12 @@ export type DraftTitle = typeof DraftTitle.Type
 /** A reference to something else (a thread, a message): the id only, never a copy of its content. */
 const DraftReference = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
 
+/**
+ * The operation that owns a draft, for a body another plugin addresses by id rather than a person by name (a space page
+ * body is owned by `spaces`). Owned drafts are left out of `drafts.list` and out of `maxDrafts`.
+ */
+const DraftOwner = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/u), Schema.isMaxLength(64))
+
 /** What a thread's one shared draft is for. Today a single purpose: the composer. */
 const DraftPurpose = Schema.Literal('composer')
 
@@ -72,6 +78,10 @@ export const DraftSummary = Schema.Struct({
   thread: Schema.NullOr(DraftReference),
   /** The message this draft was started from (a shared prompt or plan), or null: a reference, not a copy. */
   message: Schema.NullOr(DraftReference),
+  /** The operation that owns this draft (its body is addressed by id, not listed), or null for a named draft. */
+  owner: Schema.NullOr(DraftOwner),
+  /** The project scope an owned draft belongs to, so a guard decides a body edit on it, or null. */
+  project: Schema.NullOr(DraftReference),
   /** The participant id that created it, kept as a reference. */
   createdBy: Schema.String,
   createdAt: Millis,
@@ -170,7 +180,7 @@ export const draftsList = defineOperation({
   id: 'drafts.list',
   kind: 'query',
   description:
-    'List shared drafts, most recently edited first, with their log position (the `drafts.watch` cursor). `search` keeps drafts whose id, title and body hold every character of the query in order (case-insensitive); `thread` keeps the drafts linked to one thread; `limit` caps the rows (default 50). Read-only.',
+    'List shared drafts, most recently edited first, with their log position (the `drafts.watch` cursor). `search` keeps drafts whose id, title and body hold every character of the query in order (case-insensitive); `thread` keeps the drafts linked to one thread; `limit` caps the rows (default 50). An owned draft (a space page body) is not listed: read it with `drafts.get` by id. Read-only.',
   input: Schema.Struct({
     search: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
     thread: Schema.optionalKey(DraftReference),
@@ -204,7 +214,7 @@ export const draftsCreate = defineOperation({
   id: 'drafts.create',
   kind: 'mutation',
   description:
-    'Create a shared draft from an optional starting text, optionally linked to a thread and a message (a shared prompt or plan: references, not copies). Runs only when the user asked. The title defaults to the first line of the text and is a CRDT value like the body, so a co-editor can rename it with an update. Returns the draft with its whole state, ready to open as a Yjs document. Past the draft count or character bound nothing is created.',
+    'Create a shared draft from an optional starting text, optionally linked to a thread and a message (a shared prompt or plan: references, not copies). `owner` marks the draft as owned by another operation (a space page body): its body is addressed by id with `drafts.get`, it stays out of `drafts.list` and out of the draft count, and `project` names the project scope a guard decides its edits on. Runs only when the user asked. The title defaults to the first line of the text and is a CRDT value like the body, so a co-editor can rename it with an update. Returns the draft with its whole state, ready to open as a Yjs document. Past the draft count or character bound nothing is created.',
   input: Schema.Struct({
     /** Omit to label the draft from the first line of `text`. */
     title: Schema.optionalKey(DraftTitle),
@@ -213,6 +223,10 @@ export const draftsCreate = defineOperation({
     thread: Schema.optionalKey(DraftReference),
     /** The message this draft was started from. */
     message: Schema.optionalKey(DraftReference),
+    /** The operation that owns this draft: an owned draft is for an operation to address by id, not for `drafts.list`. */
+    owner: Schema.optionalKey(DraftOwner),
+    /** The project scope an owned draft belongs to, so a guard decides an edit on the page's scope. */
+    project: Schema.optionalKey(DraftReference),
   }),
   output: DraftDocument,
   error: WriteError,

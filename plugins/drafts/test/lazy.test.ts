@@ -20,6 +20,9 @@ const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: 
 describe('the CRDT loads lazily', () => {
   it.effect('a drafts kernel evaluates no Yjs until an operation needs a document', () =>
     Effect.gen(function* () {
+      // Test files share one module graph, so a file another worker already ran may have evaluated Yjs: forget it here, or
+      // the assertion would depend on the worker's file order instead of on this boot.
+      DraftDocuments.forgetLoaded()
       const kernel = yield* makeKernel([draftsPlugin])
       assert.isFalse(DraftDocuments.loaded(), 'the plugin setup creates no CRDT document')
 

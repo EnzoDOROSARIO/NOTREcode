@@ -16,17 +16,17 @@ the built-in on is the opt-in.
 | `@maocode/drafts/contracts` | Operation definitions, Schemas (`DraftSummary`, `DraftDocument`, `DraftEvent`), errors, `operations`: schema-only, so a page or another plugin imports no Yjs |
 | `@maocode/drafts/settings`  | `DraftsOptions`: the config Schema the runtime's settings registry reads                                                                                      |
 
-| Operation         | Kind         | What                                                                                                                                                                                |
-| ----------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `drafts.create`   | mutation     | Creates a draft from an optional text, optionally linked to a thread and a message (references, not copies). The title defaults to the first line. Returns the whole state, base64. |
-| `drafts.open`     | mutation     | Opens a thread's shared composer draft: get-or-create, so however many editors open it at once there is one draft per thread. `drafts.list` leaves it out.                          |
-| `drafts.cursor`   | mutation     | Announces the caller's live caret in one draft, as Yjs relative positions. Nothing is stored; it reaches the other watchers as a `Cursor` element of `drafts.watch`.                |
-| `drafts.get`      | query        | One draft's metadata, its whole text and its CRDT state. `Y.applyUpdate(doc, state)` opens it for editing.                                                                          |
-| `drafts.list`     | query        | Most recently edited first; `search` matches the title or the id, `thread` keeps one thread's drafts, `limit` caps the rows.                                                        |
-| `drafts.update`   | mutation     | Applies one edit: a CRDT update as base64 (one `doc.on("update")` delta). Concurrent editors never conflict. Returns the new log position.                                          |
-| `drafts.watch`    | subscription | A snapshot (whole state, base64) then one `Updated` per edit in log order; reconnect with the last `seq` (`after`). Ends with `Removed`.                                            |
-| `drafts.snapshot` | mutation     | Folds the update log into a snapshot now and returns the compacted state. The plugin also does this on its own, so this is for a caller that wants it earlier.                      |
-| `drafts.remove`   | mutation     | Deletes the draft and its log; `confirm: true` is required.                                                                                                                         |
+| Operation         | Kind         | What                                                                                                                                                                                                                                |
+| ----------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `drafts.create`   | mutation     | Creates a draft from an optional text, optionally linked to a thread and a message (references, not copies). An `owner` marks it owned by another operation. The title defaults to the first line. Returns the whole state, base64. |
+| `drafts.open`     | mutation     | Opens a thread's shared composer draft: get-or-create, so however many editors open it at once there is one draft per thread. `drafts.list` leaves it out.                                                                          |
+| `drafts.cursor`   | mutation     | Announces the caller's live caret in one draft, as Yjs relative positions. Nothing is stored; it reaches the other watchers as a `Cursor` element of `drafts.watch`.                                                                |
+| `drafts.get`      | query        | One draft's metadata, its whole text and its CRDT state. `Y.applyUpdate(doc, state)` opens it for editing.                                                                                                                          |
+| `drafts.list`     | query        | Named drafts, most recently edited first; `search` matches the title or the id, `thread` keeps one thread's drafts, `limit` caps the rows. An owned draft is not listed.                                                            |
+| `drafts.update`   | mutation     | Applies one edit: a CRDT update as base64 (one `doc.on("update")` delta). Concurrent editors never conflict. Returns the new log position.                                                                                          |
+| `drafts.watch`    | subscription | A snapshot (whole state, base64) then one `Updated` per edit in log order; reconnect with the last `seq` (`after`). Ends with `Removed`.                                                                                            |
+| `drafts.snapshot` | mutation     | Folds the update log into a snapshot now and returns the compacted state. The plugin also does this on its own, so this is for a caller that wants it earlier.                                                                      |
+| `drafts.remove`   | mutation     | Deletes the draft and its log; `confirm: true` is required.                                                                                                                                                                         |
 
 A draft is one Yjs document with two parts: its body (a text) and its title (a map), so a rename is an ordinary edit
 that travels the same way as the body and merges the same way. The thread and message links are plain reference columns:
@@ -81,6 +81,24 @@ palette actions. `drafts.watch` is a subscription, so like every other watch in 
 
 `drafts.snapshot` and `drafts.remove` stay out of the default client exposure: compaction is a storage detail and removal
 is destructive, both for the caller that asked.
+
+## Owned drafts
+
+A body another plugin addresses by id (a space page body) is a draft too, but not a draft a person listed. `drafts.create`
+with an `owner` (a lowercase operation name, today `spaces`) stores it in `draft_documents.owner`, and:
+
+1. **`drafts.list` leaves it out**, next to the `purpose` rows: the operation that owns it indexes it itself, so a person's
+   list stays the list of shared drafts they made.
+2. **`maxDrafts` counts named drafts only** (`WHERE owner IS NULL`), so a page tree never spends the quota a person's drafts
+   need.
+3. **It is still a draft**: `drafts.get` / `drafts.update` / `drafts.watch` / `drafts.cursor` reach it by id, with the same
+   CRDT merge, the same bounded log and the same character bound.
+4. **`project` names the scope** an owned draft belongs to, so a member guard can decide an edit on the page's project
+   without reading the owning plugin. The members side of that guard ships with the spaces chunk, not here: today any caller
+   that may invoke `drafts.*` may still edit any draft, owned or not (see Not built 2).
+
+The columns come from the `003` migration (`owner`, `project`, an index on `owner`); an installed database keeps its rows
+with both null, and nothing reads them for a named draft.
 
 ## Shared composer and live cursors
 
@@ -182,7 +200,9 @@ reload resumes from the last `seq` and re-sends the snapshot, so the client's vi
 18. `composer: 'off'` fails `drafts.open` with reason `composer-off` and a hint naming the setting;
 19. **a caret reaches the other participant with the caller's identity**: the session's own announcement is not echoed,
     another draft's caret is not delivered, a repeat inside 100 ms is dropped and the next one after it arrives, nothing is
-    written (no log row, no position, no table), and a departed participant's caret is cleared with a null anchor and head.
+    written (no log row, no position, no table), and a departed participant's caret is cleared with a null anchor and head;
+20. **an owned draft stays out of `drafts.list` and out of `maxDrafts`** (one named draft still fits a cap of one, a second
+    is refused), its `project` round-trips through `drafts.get`, and two owned drafts of the same thread coexist.
 
 The CLI channel has recorded evidence next to it: [drafts-session.txt](../../apps/cli/artifacts/drafts-session.txt) is one
 session that enables the built-in, creates a draft linked to a thread message, applies an editor's CRDT delta through
@@ -201,7 +221,9 @@ pass.
    the shell while this plugin is on, not declared here with `contributeUi` (a Builtin source would move the
    declaration into this plugin).
 2. **Per-draft permissions.** Any caller that may invoke `drafts.*` may read any draft, like the backlog board; the
-   members plugin guards threads and messages, not drafts. Sharing a draft is sharing its id.
+   members plugin guards threads and messages, not drafts. Sharing a draft is sharing its id. An owned draft carries `owner`
+   and `project` so a guard can decide it on the owning scope: the members side (a `drafts.update` on a page body denied on
+   the page's project) ships with the spaces chunk.
 3. **A socket transport for remote installations.** Watchers share one home through the events-bus `sqlite` backend; the
    bus's transport for a remote installation is the events-bus plugin's open item, so a draft does not yet follow a
    remote peer.

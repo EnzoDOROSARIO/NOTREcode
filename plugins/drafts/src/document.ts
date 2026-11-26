@@ -77,6 +77,14 @@ export const DraftDocuments = {
   load: (): Effect.Effect<DraftCrdt> => Effect.map(Effect.promise(moduleOf), crdtOf),
   /** Whether Yjs has been evaluated. The boot test asserts a runtime that calls no CRDT operation keeps this false. */
   loaded: (): boolean => yjs !== undefined,
+  /**
+   * Testing seam: forget the cached evaluation so a test observes whether one boot evaluates Yjs. Test files share one
+   * module graph (`isolate: false`), so without it the answer only depends on which file the worker ran first; the
+   * runtime keeps the module evaluated, so this changes nothing a caller can see.
+   */
+  forgetLoaded: (): void => {
+    yjs = undefined
+  },
   /** A title from the first line of the body, for a draft created without one. */
   titleFromText,
 } as const

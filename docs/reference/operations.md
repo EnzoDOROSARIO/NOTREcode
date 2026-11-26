@@ -2085,7 +2085,7 @@ Schemas: [input](schemas/docklayout.set.input.json) · [output](schemas/docklayo
 
 mutation · exposed · `mao drafts create`
 
-Create a shared draft from an optional starting text, optionally linked to a thread and a message (a shared prompt or plan: references, not copies). Runs only when the user asked. The title defaults to the first line of the text and is a CRDT value like the body, so a co-editor can rename it with an update. Returns the draft with its whole state, ready to open as a Yjs document. Past the draft count or character bound nothing is created.
+Create a shared draft from an optional starting text, optionally linked to a thread and a message (a shared prompt or plan: references, not copies). `owner` marks the draft as owned by another operation (a space page body): its body is addressed by id with `drafts.get`, it stays out of `drafts.list` and out of the draft count, and `project` names the project scope a guard decides its edits on. Runs only when the user asked. The title defaults to the first line of the text and is a CRDT value like the body, so a co-editor can rename it with an update. Returns the draft with its whole state, ready to open as a Yjs document. Past the draft count or character bound nothing is created.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
@@ -2093,6 +2093,8 @@ Create a shared draft from an optional starting text, optionally linked to a thr
 | `text` | `--text` | string |  |  |
 | `thread` | `--thread` | string |  |  |
 | `message` | `--message` | string |  |  |
+| `owner` | `--owner` | string |  |  |
+| `project` | `--project` | string |  |  |
 
 Schemas: [input](schemas/drafts.create.input.json) · [output](schemas/drafts.create.output.json)
 
@@ -2127,7 +2129,7 @@ Schemas: [input](schemas/drafts.get.input.json) · [output](schemas/drafts.get.o
 
 query · exposed · `mao drafts list` · render: Table
 
-List shared drafts, most recently edited first, with their log position (the `drafts.watch` cursor). `search` keeps drafts whose id, title and body hold every character of the query in order (case-insensitive); `thread` keeps the drafts linked to one thread; `limit` caps the rows (default 50). Read-only.
+List shared drafts, most recently edited first, with their log position (the `drafts.watch` cursor). `search` keeps drafts whose id, title and body hold every character of the query in order (case-insensitive); `thread` keeps the drafts linked to one thread; `limit` caps the rows (default 50). An owned draft (a space page body) is not listed: read it with `drafts.get` by id. Read-only.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |

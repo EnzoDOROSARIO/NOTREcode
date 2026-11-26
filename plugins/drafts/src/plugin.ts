@@ -436,6 +436,8 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
                   text: input.text,
                   thread: input.thread,
                   message: input.message,
+                  owner: input.owner,
+                  project: input.project,
                   createdBy: invocation.participant.id,
                   at,
                 })
