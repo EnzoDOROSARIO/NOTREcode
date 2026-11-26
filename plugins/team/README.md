@@ -38,6 +38,28 @@ a team (`TeamFailure reason: 'no-remote'`).
 | `team.promote` / `team.demote {team, member}`   | several admins; the last admin cannot be demoted                                     |
 | `team.peer.join {code, url, participant, name}` | served to peers: checks the code, adds the member, answers the signed roster         |
 | `team.peer.roster {team}`                       | served to peers: the signed roster, to member installations only                     |
+| `team.resolve {ref, project?}`                  | a commit or a thread link → `{thread, access, title, hint}`; backs `mao thread-of`   |
+
+## Commit links
+
+Every commit a thread workspace lands through `workspaces.snapshot` or `workspaces.integrate` carries one Git trailer:
+
+```
+Maocode-Thread: mao://<installation key>/thread/<id>
+```
+
+The owner-keyed id survives a thread move (the host records resolve it), so a pushed commit names the thread that made
+it with no server involved. The team plugin only fills the `trailers` input `@maocode/workspace-jj` already takes, and
+`withTrailers` replaces a line with the same key, so a second integrate rewrites nothing.
+
+`team.commitTrailers` decides: on by default, switchable per installation, project and thread
+(`mao config set team.commitTrailers false --project`), and `MAOCODE_NO_TRAILERS=1` turns it off for one shell. Off means
+no trailer at all: the plugin adds none, and it never strips a trailer already in a description.
+
+`team.resolve` reads them back: `mao thread-of <commit>` runs `jj log -r <ref> -T description` (falling back to
+`git log -1 --format=%B`), parses the trailer, and answers `{thread, access: 'local'|'held'|'none', title, hint}`; a
+`mao://…/thread/…` link (or the served UI URL that carries it) resolves the same way with no project. An unknown commit,
+a commit without the trailer and a malformed trailer each get their own refusal with the command that fixes it.
 
 ## Authorization
 
@@ -45,10 +67,12 @@ a team (`TeamFailure reason: 'no-remote'`).
    when the call arrives through federation (`FederatedRequest`): a roster changes only on the installation that owns it.
 2. A roster write on the owner side requires this installation to be the creator (`own`). A joined installation can read
    and leave, never edit.
-3. `team.peer.join` needs a valid, unexpired, unused code. Reuse is `forbidden`, expiry is `expired`, an unknown code is
+3. `team.resolve` is a read: it reveals which thread a commit names and whether this installation holds it, never a
+   transcript.
+4. `team.peer.join` needs a valid, unexpired, unused code. Reuse is `forbidden`, expiry is `expired`, an unknown code is
    `invalid`.
-4. `team.peer.roster` needs the caller installation's did in the roster; a non-member gets `forbidden`.
-5. A roster always has at least one admin: demoting or removing the last one is `invalid`.
+5. `team.peer.roster` needs the caller installation's did in the roster; a non-member gets `forbidden`.
+6. A roster always has at least one admin: demoting or removing the last one is `invalid`.
 
 The caller's installation did comes from the signed federation request, never from the payload of `team.peer.join`.
 
