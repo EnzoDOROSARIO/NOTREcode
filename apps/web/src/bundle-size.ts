@@ -46,6 +46,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * `@maocode/triggers/contracts`, 11 309 B rendered) now loads with the menu's first call, the WB7 pattern; the header still
  * draws its button before any wake exists. Initial 317 791 → 316 084. The budgets stay: the next view that needs more goes
  * lazy, like this one.
+ *
+ * Entry 65 299 → 64 774 and initial 321 269 → 319 741 on 2026-11-26 (x-web-budget-2, `node apps/web/src/bundle-size.ts`,
+ * same Mac): the registry islands (Workspaces, Processes, Checkpoints, Accounts, Health, Backup, Activity) landed between
+ * W2 (64 324 entry) and this, and their components are lazy (`load: () => import(...)`, pinned by
+ * `apps/web/test/bundle-budget.test.ts`), but the plain-HTTP boot fix (`fix(transport): hash contract fingerprints
+ * without a secure context`) put the whole error path in the page: the 4.2 kB pure SHA-256 fallback in the client chunk
+ * and the boot failure screen in the entry. Both now load where they are used — the fallback only where there is no
+ * `crypto.subtle`, the screen only once boot threw — and neither is in an initial chunk. The budgets stay: an island
+ * component in the page is a bug, not a reason to raise the number.
  */
 export const webBudgets = { entryGzipBytes: 65_000, initialGzipBytes: 320_000 } as const
 

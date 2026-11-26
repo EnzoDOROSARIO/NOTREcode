@@ -1,6 +1,5 @@
 import type { AnyOperation } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
-import { sha256Hex } from './sha256.ts'
 
 /**
  * Operation contracts as JSON Schema with a fingerprint (ported from `poc/interop`, moved here from
@@ -39,11 +38,24 @@ const standalone = (schema: Schema.Top) => {
 }
 
 // The generator emits keys deterministically, so plain JSON.stringify is a stable hash input.
+const encoder = new TextEncoder()
+const hex = (bytes: Uint8Array): string => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+
+/**
+ * The fingerprint hex, over WebCrypto where the context has it. A page opened over plain HTTP from a LAN or tailnet
+ * address has no `crypto.subtle`: it fetches the pure implementation (`sha256.ts`, a chunk of its own) then, so the
+ * ~4 kB fallback is not in every boot. Both produce the same hex, so fingerprints never drift by context.
+ */
+const fingerprintHex = (text: string): Effect.Effect<string> =>
+  Effect.suspend(() => {
+    const subtle = globalThis.crypto?.subtle
+    if (subtle === undefined) return Effect.promise(() => import('./sha256.ts')).pipe(Effect.flatMap(module => module.sha256Hex(text, undefined)))
+    return Effect.promise(async () => hex(new Uint8Array(await subtle.digest('SHA-256', encoder.encode(text)))))
+  })
+
 const fingerprintOf = Effect.fn('contract fingerprint')(function* (parts: typeof Schema.JsonObject.Type) {
-  // The served page has no `crypto.subtle` when the browser opened it over plain HTTP from a LAN or tailnet address:
-  // `sha256Hex` then runs the pure implementation. Both produce the same hex, so fingerprints never drift by context.
-  const hex = yield* sha256Hex(JSON.stringify(parts), globalThis.crypto?.subtle)
-  return hex.slice(0, 16)
+  const digestHex = yield* fingerprintHex(JSON.stringify(parts))
+  return digestHex.slice(0, 16)
 })
 
 const contractOf = Effect.fn('contract export')(function* (operation: AnyOperation) {

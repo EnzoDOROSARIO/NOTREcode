@@ -63,6 +63,22 @@ describe('web bundle budget', () => {
           [],
           'the wake contract loads with the first call, not with the page',
         )
+        // An island's component is a chunk of its own, never part of the page: the registry carries its metadata only
+        // (`id`, `label`, `icon`, `place`, `params`) and each `load` is a dynamic `import()`. A component imported
+        // statically by the registry, by a contract its metadata names, or by main.ts would land in an initial chunk
+        // (the entry included) and make every island eager.
+        assert.deepStrictEqual(
+          initialModules.filter(id => /\/web\/views\/islands\/[^/]+-component\.ts$/u.test(id)),
+          [],
+          'an island component module loads with the page: keep every registry `load` a dynamic import()',
+        )
+        // The plain-HTTP path: a page that boots keeps its WebCrypto fingerprints, and only a boot failure or a missing
+        // `crypto.subtle` fetches the failure screen and the pure SHA-256 fallback.
+        assert.deepStrictEqual(
+          initialModules.filter(id => /\/web\/boot-failure\.ts$|\/transport\/src\/sha256\.ts$/u.test(id)),
+          [],
+          'the boot failure screen and the pure SHA-256 fallback load only when boot fails or crypto.subtle is missing',
+        )
         const sizes = `entry ${measured.entryGzipBytes} B gz, initial ${measured.initialGzipBytes} B gz (run \`node apps/web/src/bundle-size.ts\` for the largest modules)`
         assert.isAtMost(measured.entryGzipBytes, webBudgets.entryGzipBytes, `entry chunk over its budget: ${sizes}`)
         assert.isAtMost(measured.initialGzipBytes, webBudgets.initialGzipBytes, `initial chunks over their budget: ${sizes}`)

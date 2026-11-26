@@ -10,7 +10,6 @@ import { Module } from 'foldkit-surface'
 import { kernelClientLayer, pageClient } from './kernel-client.ts'
 import { threadsApplication, uiModule } from './main.ts'
 import { layoutStoreLayer } from './layout.ts'
-import { bootFailureView, showBootFailure } from './boot-failure.ts'
 import { registerServiceWorker } from './install.ts'
 import { PageTheme } from './theme.ts'
 import { viewer } from './viewer.ts'
@@ -158,7 +157,9 @@ const start = async () => {
 
 registerServiceWorker()
 // A blank tab is the worst failure mode: anything `start` throws becomes a readable screen with the next step
-// (over plain HTTP, that step is an HTTPS origin or an SSH tunnel: there is no `crypto.subtle` on this one).
-void start().catch(error =>
-  showBootFailure(container, bootFailureView({ error, secureContext: globalThis.isSecureContext, origin: globalThis.location.origin })),
-)
+// (over plain HTTP, that step is an HTTPS origin or an SSH tunnel: there is no `crypto.subtle` on this one). The screen's
+// wording is a chunk of its own, fetched by a page that failed to boot and never by one that boots.
+void start().catch(async error => {
+  const { bootFailureView, showBootFailure } = await import('./boot-failure.ts')
+  showBootFailure(container, bootFailureView({ error, secureContext: globalThis.isSecureContext, origin: globalThis.location.origin }))
+})

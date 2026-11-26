@@ -27,6 +27,9 @@ const processReaders = [
   'apps/cli/src/main.ts',
   // The release build spawns the web UI build with the interpreter running it, before any Effect runtime owns that path.
   'apps/cli/web-assets.ts',
+  // The web build pins `NODE_ENV=production` around Vite, which decides `isProduction` from that variable and not from
+  // `mode`; a test runner's `NODE_ENV=test` would otherwise build a bundle (and a budget) nobody downloads.
+  'apps/web/src/build.ts',
   // The supervisor daemon runs itself only when started as `node daemon.ts` (a source checkout); a compiled binary
   // imports it through `mao __supervisor` instead, before any Effect runtime exists.
   'plugins/processes/src/supervisor/daemon.ts',

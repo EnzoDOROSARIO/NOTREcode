@@ -30,10 +30,24 @@ export type BuiltFile = BuiltAsset | BuiltChunk
 /**
  * The production build of the web UI, with the dev server's plugins. `write: false` keeps the output in memory, so a
  * test can read what would ship without touching `dist/`.
+ *
+ * "Production" is pinned for the build's own run: Vite decides `isProduction` from `process.env.NODE_ENV` (it ignores
+ * `mode` for it), and a test runner sets that to `test`. Under Vitest the build kept Foldkit's dev-only styles in the
+ * vendor chunk (measured +735 B gz of initial), so the budget test measured a bundle no one downloads. The script, the
+ * budget test and the CLI's embedded assets now measure the same artifact, whichever process runs the build.
  */
 export const buildWeb = Effect.fn('web build')(function* (options: { readonly write: boolean }) {
   const config = webViteConfig({ root: packageDirectory })
-  const result = yield* Effect.promise(() => build({ ...config, build: { ...config.build, outDir: 'dist', emptyOutDir: true, write: options.write } }))
+  const result = yield* Effect.promise(async () => {
+    const previous = globalThis.process.env['NODE_ENV']
+    globalThis.process.env['NODE_ENV'] = 'production'
+    try {
+      return await build({ ...config, build: { ...config.build, outDir: 'dist', emptyOutDir: true, write: options.write } })
+    } finally {
+      if (previous === undefined) delete globalThis.process.env['NODE_ENV']
+      else globalThis.process.env['NODE_ENV'] = previous
+    }
+  })
   const outputs = Array.isArray(result) ? result : 'output' in result ? [result] : []
   return outputs.flatMap(output =>
     output.output.map((file): BuiltFile =>
