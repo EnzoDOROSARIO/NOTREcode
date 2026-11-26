@@ -7,6 +7,8 @@ import {
   CurrentInvocation,
   contribute,
   definePlugin,
+  minIdPrefix,
+  resolveIdPrefix,
   whenLoaded,
   withInvocation,
 } from '@maocode/kernel'
@@ -40,9 +42,6 @@ import { makeEntryStore, migrations } from './store.ts'
 
 const runKindId = 'integrations.entry'
 const serviceId = 'service:integrations'
-
-/** The shortest prefix of an entry id a command accepts: what `integrations.list` prints, never less. */
-const minEntryPrefix = 8
 
 /** What a landing run needs: the entry, and the target to drain again when it ends. */
 const EntryRunInput = Schema.Struct({
@@ -372,34 +371,40 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
        */
       const resolveEntry = (raw: string) =>
         Effect.gen(function* () {
-          const id = raw.trim()
-          const exact = yield* store.get(id)
-          if (exact !== undefined) return exact
-          if (id.length < minEntryPrefix)
+          const resolution = yield* resolveIdPrefix({
+            raw,
+            candidates: prefix => Effect.map(store.matching(prefix), entries => entries.map(entry => entry.id)),
+          })
+          if (resolution._tag === 'TooShort')
             return yield* new IntegrationIdInvalid({
-              id,
+              id: resolution.prefix,
               reason: 'too-short',
               matches: [],
-              message: `integration id ${id} is too short to name one entry`,
-              hint: `Pass at least the first ${minEntryPrefix} characters \`mao integrations list\` prints, or the full id.`,
+              message: `integration id ${resolution.prefix} is too short to name one entry`,
+              hint: `Pass at least the first ${minIdPrefix} characters \`mao integrations list\` prints, or the full id.`,
             })
-          const matches = yield* store.matching(id)
-          const [only, ...rest] = matches
-          if (only === undefined)
+          if (resolution._tag === 'Ambiguous')
+            return yield* new IntegrationIdInvalid({
+              id: resolution.prefix,
+              reason: 'ambiguous',
+              matches: resolution.candidates,
+              message: `integration id ${resolution.prefix} matches ${resolution.candidates.length} entries`,
+              hint: `Pass a longer prefix or the full id: ${resolution.candidates.join(', ')}.`,
+            })
+          if (resolution._tag === 'None')
             return yield* new IntegrationNotFound({
-              id,
-              message: `no integration ${id}`,
+              id: resolution.prefix,
+              message: `no integration ${resolution.prefix}`,
               hint: 'List the queue with `mao integrations list`.',
             })
-          if (rest.length > 0)
-            return yield* new IntegrationIdInvalid({
-              id,
-              reason: 'ambiguous',
-              matches: matches.map(entry => entry.id),
-              message: `integration id ${id} matches ${matches.length} entries`,
-              hint: `Pass a longer prefix or the full id: ${matches.map(entry => entry.id).join(', ')}.`,
+          const entry = yield* store.get(resolution.id)
+          if (entry === undefined)
+            return yield* new IntegrationNotFound({
+              id: resolution.id,
+              message: `no integration ${resolution.id}`,
+              hint: 'List the queue with `mao integrations list`.',
             })
-          return only
+          return entry
         })
 
       const cancel = (input: typeof integrationsCancel.input.Type) =>
