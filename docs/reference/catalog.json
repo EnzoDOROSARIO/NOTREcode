@@ -12325,7 +12325,7 @@
         {
           "id": "threads.create",
           "kind": "mutation",
-          "description": "Create a thread, recorded as created by the calling participant. Runs only when the user asked.",
+          "description": "Create a thread, recorded as created by the calling participant. An absolute project path is checked on the machine that records the thread; a relative one is stored as a label. Runs only when the user asked.",
           "destructive": false,
           "readOnly": false,
           "commands": [

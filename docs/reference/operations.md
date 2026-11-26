@@ -6849,12 +6849,12 @@ Schemas: [input](schemas/threads.archive.input.json) · [output](schemas/threads
 
 mutation · exposed · `mao ` · `mao acp`
 
-Create a thread, recorded as created by the calling participant. Runs only when the user asked.
+Create a thread, recorded as created by the calling participant. An absolute project path is checked on the machine that records the thread; a relative one is stored as a label. Runs only when the user asked.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
 | `title` | `--title` | string | yes |  |
-| `project` | `--project` | string |  |  |
+| `project` | `--project` | string |  | The project to record: an absolute path on the machine that records the thread (it must exist there), or a label. Omit it for the server’s own project. |
 
 Schemas: [input](schemas/threads.create.input.json) · [output](schemas/threads.create.output.json)
 
