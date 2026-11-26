@@ -1,6 +1,7 @@
 import type { KeyIdentity } from '@maocode/federation/identity'
 import { contribute, type Contribution } from '@maocode/kernel'
 import {
+  PairingCodes,
   type PairingAccepted,
   PairingFailure,
   type PairingMethod,
@@ -207,13 +208,17 @@ export const relayPairingMethods = (deps: PairingMethodDeps): ReadonlyArray<Cont
 
   const accepting = Layer.mergeAll(relayCryptoLayer, Socket.layerWebSocketConstructorGlobal)
 
+  /** Where the caller shows the code the handshake fixed, when it provided one: before anyone decides, not after. */
+  const codeSink = Effect.map(Effect.serviceOption(PairingCodes), Option.getOrUndefined)
+
   const acceptOf = (input: AcceptInput): Effect.Effect<PairingAccepted, PairingFailure> => {
     if (input.method === 'link')
       return Effect.gen(function* () {
         const link = PairingLinks.parse(input.value)
         if (Option.isNone(link)) return yield* notALink
+        const codes = yield* codeSink
         return accepted(
-          yield* pairDevice({ link: link.value, name: input.name }).pipe(
+          yield* pairDevice({ link: link.value, name: input.name, onCode: codes === undefined ? undefined : codes.show }).pipe(
             Effect.provide(accepting),
             Effect.mapError(error => failure(error.message, hintOf(error))),
           ),
@@ -222,8 +227,15 @@ export const relayPairingMethods = (deps: PairingMethodDeps): ReadonlyArray<Cont
     return Effect.gen(function* () {
       const door = PairingDoors.parse(input.value)
       if (Option.isNone(door)) return yield* notACode
+      const codes = yield* codeSink
       return accepted(
-        yield* pairByCode({ door: door.value, name: input.name, carriers: yield* deps.carriers, headStarts: deps.headStarts }).pipe(
+        yield* pairByCode({
+          door: door.value,
+          name: input.name,
+          onCode: codes === undefined ? undefined : codes.show,
+          carriers: yield* deps.carriers,
+          headStarts: deps.headStarts,
+        }).pipe(
           Effect.provide(accepting),
           Effect.mapError(error => failure(error.message, hintOf(error))),
         ),

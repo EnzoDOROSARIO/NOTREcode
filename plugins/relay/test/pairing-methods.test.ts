@@ -1,12 +1,21 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel, type KernelShape } from '@maocode/kernel'
-import { pairingAccept, pairingDecide, pairingMethods, pairingOffer, pairingRequests, pairingWatch, type PairingWatchEvent } from '@maocode/pairing/contracts'
+import {
+  PairingCodes,
+  pairingAccept,
+  pairingDecide,
+  pairingMethods,
+  pairingOffer,
+  pairingRequests,
+  pairingWatch,
+  type PairingWatchEvent,
+} from '@maocode/pairing/contracts'
 import { pairingPlugin } from '@maocode/pairing'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
 import { connect } from '@maocode/transport/client'
-import { Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Queue, Schedule, Schema, Scope, Stream } from 'effect'
+import { Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
 import { relayCryptoLayer } from '../src/channel.ts'
@@ -75,6 +84,19 @@ const awaitRequest = (kernel: KernelShape, offer: string) =>
     .invoke(pairingRequests, { method: 'code', offer })
     .pipe(Effect.repeat({ until: requests => requests.length > 0, schedule: Schedule.spaced(Duration.millis(5)) }), Effect.timeout(Duration.seconds(2)))
 
+/** The joiner's side of `pairing.accept`: it shows the code at the handshake, before the installation registers anything. */
+const showingCodes = (kernel: KernelShape) =>
+  Effect.gen(function* () {
+    const shown = yield* Ref.make<{ readonly sas: string; readonly devices: ReadonlyArray<string> } | undefined>(undefined)
+    const codes = {
+      show: (sas: string) =>
+        Effect.andThen(kernel.invoke(devicesList, {}).pipe(Effect.orDie), listed =>
+          Ref.set(shown, { sas, devices: listed.devices.map(device => device.name) }),
+        ),
+    }
+    return { codes, shown }
+  })
+
 const clientOf = (credentials: DeviceCredentials) =>
   connect(RelaySocket.url(credentials), { token: credentials.token }).pipe(Effect.provide(RelaySocket.layer(credentials)))
 
@@ -135,7 +157,13 @@ describe('pairing methods', () => {
           const { kernel } = yield* installation
           const offer = yield* linkOffer(kernel)
           const events = yield* watching(kernel, offer.id, 'link')
-          const accepted = yield* kernel.invoke(pairingAccept, { method: 'link', value: offer.present[0]?.value ?? '', name: 'phone' })
+          const codes = yield* showingCodes(kernel)
+          const accepted = yield* kernel
+            .invoke(pairingAccept, { method: 'link', value: offer.present[0]?.value ?? '', name: 'phone' })
+            .pipe(Effect.provideService(PairingCodes, codes.codes))
+          // The code is shown while the handshake runs, before the installation registered any device.
+          const early = yield* Ref.get(codes.shown)
+          assert.deepStrictEqual(early, { sas: accepted.sas, devices: [] }, 'the link joiner shows its code before anything is registered')
           assert.strictEqual(accepted.path.kind, 'relay')
           assert.isNull(accepted.credentials, 'the joiner keeps its token; the contract hands back no credential')
           assert.match(accepted.sas, /^[0-9A-Z]{4}-[0-9A-Z]{4}$/u)
@@ -183,10 +211,19 @@ describe('pairing methods', () => {
           assert.isTrue(Option.isSome(PairingDoors.parse(code)))
           const events = yield* watching(kernel, offer.id, 'code')
 
-          const joining = yield* Effect.forkChild(kernel.invoke(pairingAccept, { method: 'code', value: code, name: 'laptop' }))
+          const codes = yield* showingCodes(kernel)
+          const joining = yield* Effect.forkChild(
+            kernel.invoke(pairingAccept, { method: 'code', value: code, name: 'laptop' }).pipe(Effect.provideService(PairingCodes, codes.codes)),
+          )
           const [request] = yield* awaitRequest(kernel, offer.id)
           if (request === undefined) throw new Error('no request')
           assert.match(request.code ?? '', /^[0-9A-Z]{4}-[0-9A-Z]{4}$/u)
+          // The joiner showed that code before the owner decided: nothing is registered while it waits.
+          assert.deepStrictEqual(
+            yield* Ref.get(codes.shown),
+            { sas: request.code ?? '', devices: [] },
+            'the code joiner shows its code before the owner decides',
+          )
           assert.deepStrictEqual([request.name, request.method, request.offer], ['laptop', 'code', offer.id])
           // Nothing exists to admit before the decision: the request is all there is.
           assert.deepStrictEqual((yield* kernel.invoke(devicesList, {})).devices, [])

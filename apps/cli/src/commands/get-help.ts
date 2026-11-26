@@ -132,7 +132,7 @@ const compareAndAsk = (name: string, sas: string, scope: AssistScope) =>
   Effect.gen(function* () {
     const out = yield* Output
     yield* out.status(
-      `helper ${name} is joining (${scope}) and shows code ${sas}; compare it with their screen, then answer. A different code means someone is between you: answer n.`,
+      `helper ${name} is joining (${scope}) and shows code ${sas}; its screen printed the same code before you answer. Compare the two, then answer: a different code means someone is between you, so answer n.`,
     )
     const answered = yield* readTerminalLine
     return Option.map(answered, answer => answer === '' || answer === 'y' || answer === 'yes')

@@ -39,6 +39,15 @@ needs none). A method may narrow a grant, never widen it.
 The SAS (`XXXX-XXXX`, 40 bits) is a code two people compare, never a secret a machine checks; an offer that leaks is
 still useless without the owner's `pairing.decide`.
 
+## Showing the code before the owner decides
+
+A method's join derives the code at its handshake, which is before the owner answers. `pairing.accept` returns it only
+when the decision is over, so a caller that prints it from the answer compares nothing: the person read it after the
+door was already open. A method that can show it earlier resolves the optional `PairingCodes` service (like
+`RelayCarriers` in `@maocode/relay`) and calls `show(sas)` the moment the handshake fixes it; the caller provides it and
+prints the code. `mao join` does, for both `link` and `code`; a remote caller that provides nothing still gets the code
+in the answer, after the decision.
+
 ## Adding a method
 
 A method plugin contributes three things and never touches this plugin or the kernel:

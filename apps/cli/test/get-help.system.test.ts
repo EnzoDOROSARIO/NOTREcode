@@ -107,6 +107,11 @@ describe('mao get-help: the host side of a help session', () => {
 
         const joining = yield* startCli({ home: helper.home, project: helper.project, args: ['join', code, '--name', 'laptop'] })
         yield* awaitStatus(help, 'helper laptop is joining')
+        // Read BEFORE the owner answers: the joiner must show the code its own handshake fixed while the owner is still
+        // deciding, otherwise comparing the two screens protects nothing (the core of a stranger's one-liner).
+        yield* awaitStatus(joining, 'match code')
+        const helperCode = /match code ([0-9A-Z]{4}-[0-9A-Z]{4})/u.exec(yield* joining.stderr)?.[1] ?? ''
+        assert.match(helperCode, /^[0-9A-Z]{4}-[0-9A-Z]{4}$/u, 'the joiner printed its match code before the owner answered')
         // The owner has a code to compare but has not compared it: still no device to reach anything.
         const pending = yield* settle(dirs.home, dirs.project, ['devices', 'list'])
         assert.include(pending.output, 'No paired devices', 'unapproved: the code admitted nothing')
@@ -114,6 +119,7 @@ describe('mao get-help: the host side of a help session', () => {
         const hostScreen = yield* help.stderr
         const shown = /shows code ([0-9A-Z]{4}-[0-9A-Z]{4})/u.exec(hostScreen)?.[1] ?? ''
         assert.match(shown, /^[0-9A-Z]{4}-[0-9A-Z]{4}$/u)
+        assert.strictEqual(helperCode, shown, 'both screens show the same code before the owner decides')
         yield* help.send('y')
         yield* awaitStatus(help, 'session live')
         const joined = yield* joining.nextLine.pipe(Effect.timeout(Duration.seconds(20)))

@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { Effect, Schema } from 'effect'
+import { Context, Effect, Schema } from 'effect'
 
 /**
  * Pairing: how a person (and their agent) becomes a scoped, expiring, consented device of another installation, and how
@@ -121,6 +121,19 @@ export const PairingRequest = Schema.Struct({
   createdAt: Millis,
 })
 export type PairingRequest = typeof PairingRequest.Type
+
+/**
+ * Where a joining method reports the match code the moment its handshake fixes it, before the owner decides: the caller
+ * that runs `pairing.accept` (a CLI, a client) provides it and prints the code, which is what the person on the other
+ * screen compares. A method resolves it with `Effect.serviceOption`, so a caller that provides nothing still gets the
+ * code in `pairing.accept`'s answer, only after the decision.
+ */
+interface PairingCodesShape {
+  /** Shows one match code to the person joining. It is not a secret: the owner compares it, the handshake fixed it. */
+  readonly show: (sas: string) => Effect.Effect<void>
+}
+
+export class PairingCodes extends Context.Service<PairingCodes, PairingCodesShape>()('maocode/pairing/PairingCodes') {}
 
 /** What a joiner gets once a method paired it: which installation, which device, the code both sides compare, the path. */
 export const PairingAccepted = Schema.Struct({

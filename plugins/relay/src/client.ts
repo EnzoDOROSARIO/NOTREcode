@@ -187,6 +187,8 @@ export const pairDevice = Effect.fn('relay device pair')(function* (options: {
   readonly name: string
   /** The key the device proves; default a fresh one. An installation pairing as a peer passes its own installation key. */
   readonly device?: KeyIdentity | undefined
+  /** Called as soon as the handshake fixed the code, before the installation registers the device: it is what a person compares. */
+  readonly onCode?: ((sas: string) => Effect.Effect<void>) | undefined
 }) {
   const secret = Bytes.fromBase64Url(options.link.secret)
   if (secret === undefined) return yield* handshakeFailed('the pairing link secret is malformed; open the link again')
@@ -202,6 +204,8 @@ export const pairDevice = Effect.fn('relay device pair')(function* (options: {
     mode: 'pair',
     pairing: { id: options.link.pairing, secret },
   })
+  // The same code the installation's side of this transcript fixes, shown before it registers anything.
+  if (options.onCode !== undefined) yield* options.onCode(yield* sasOf(channel.session.transcriptHash))
   const auth: ClientAuth = {
     _tag: 'Pair',
     device: device.did,
