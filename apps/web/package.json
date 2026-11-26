@@ -20,6 +20,7 @@
     "@effect/ui-kit": "catalog:",
     "@foldkit/ui": "catalog:",
     "@maocode/agent-loop": "workspace:*",
+    "@maocode/ai-accounts": "workspace:*",
     "@maocode/backlog": "workspace:*",
     "@maocode/budgets": "workspace:*",
     "@maocode/config": "workspace:*",

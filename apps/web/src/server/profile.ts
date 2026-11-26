@@ -1,4 +1,5 @@
 import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@maocode/agent-loop'
+import { AiAccountsOptions } from '@maocode/ai-accounts/options'
 import { modelsPlugins, ModelsSettings, scriptedModels, type ScriptedStep } from '@maocode/models'
 import { withConfigBuiltin } from '@maocode/config/builtin'
 import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
@@ -9,6 +10,7 @@ import { definePlugin, type Plugin } from '@maocode/kernel'
 import { Effect, type FileSystem, Layer, type Path, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
+import type { SqlClient } from 'effect/sql'
 
 const NoConfig = Schema.Struct({})
 
@@ -94,6 +96,18 @@ export const webBuiltins = (options: WebProfileOptions): ReadonlyArray<BuiltinPl
       config: AgentLoopSettings,
       threadSettings: ThreadSettings.fields,
       plugins: config => [agentLoopPlugin({ ...settings, ...config })],
+    }),
+    builtin({
+      id: 'ai-accounts',
+      description:
+        'AI accounts: Claude Code, Codex, OpenCode, Copilot and Mistral Vibe logins (one CLI profile each) and API keys, routed per turn (accounts.*).',
+      enabledByDefault: true,
+      config: AiAccountsOptions,
+      manifest: { name: 'AI accounts', capabilities: { operations: ['accounts.*'], permissions: ['fs', 'process'] } },
+      load: async config => {
+        const { aiAccountsPlugin, aiAccountsModelsPlugin } = await import('@maocode/ai-accounts')
+        return [withSetupServices<SqlClient.SqlClient, PlatformServices>(aiAccountsPlugin(config), NodeServices.layer), aiAccountsModelsPlugin()]
+      },
     }),
   ])
 }
