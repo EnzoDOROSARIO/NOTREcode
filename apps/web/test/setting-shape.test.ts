@@ -2,7 +2,7 @@ import { describe, expect, it } from '@effect/vitest'
 import { Option, Schema } from 'effect'
 import { SettingShape } from '../src/web/views/setting-shape.ts'
 
-const { defaultFor, getIn, isWide, parseText, problemOf, removeAt, renameKey, setIn, at: shapeAt, of: shapeOf } = SettingShape
+const { applyAt, defaultFor, getIn, isWide, issueOf, parseText, problemOf, removeAt, renameKey, setIn, variantIndex, at: shapeAt, of: shapeOf } = SettingShape
 
 /** The JSON Schema `config.schema` sends for an Effect Schema (the registry uses `toJsonSchemaDocument(...).schema`). */
 const jsonOf = (schema: Schema.Top): Schema.Json =>
@@ -45,9 +45,35 @@ describe('setting shapes from Effect JSON Schemas', () => {
     expect(isWide(shapeOf(jsonOf(Schema.Boolean)))).toBe(false)
   })
 
+  it('reads lists of objects and unions', () => {
+    expect(shapeOf(jsonOf(Schema.Array(Schema.Struct({ id: Schema.String }))))).toEqual({
+      kind: 'list',
+      item: { kind: 'object', fields: [{ name: 'id', shape: { kind: 'string', secret: false }, required: true, description: '' }] },
+    })
+    const provider = shapeOf(
+      jsonOf(
+        Schema.Union([
+          Schema.Struct({ id: Schema.Literal('brave'), key: Schema.String }),
+          Schema.Struct({ id: Schema.Literal('searxng'), url: Schema.String }),
+        ]),
+      ),
+    )
+    expect(provider.kind).toBe('union')
+    expect(provider.kind === 'union' ? provider.tag : 'none').toBe('id')
+    expect(provider.kind === 'union' ? provider.variants.map(variant => variant.label) : []).toEqual(['brave', 'searxng'])
+    const mixed = shapeOf(jsonOf(Schema.Union([Schema.String, Schema.Struct({ a: Schema.Number })])))
+    expect(mixed.kind).toBe('union')
+    expect(mixed.kind === 'union' ? mixed.tag : 'none').toBeUndefined()
+    expect(mixed.kind === 'union' ? mixed.variants.map(variant => variant.label) : []).toEqual(['Text', 'Fields'])
+    expect(variantIndex(provider, { id: 'searxng', url: 'x' })).toBe(1)
+    expect(variantIndex(mixed, 'hi')).toBe(0)
+    expect(variantIndex(provider, 42)).toBe(-1)
+    expect(SettingShape.at(provider, ['url'], { id: 'searxng', url: 'x' })).toEqual({ kind: 'string', secret: false })
+    expect(defaultFor(provider)).toEqual({ id: 'brave', key: '' })
+    expect(problemOf(provider, { id: 'nope' })).toContain('matches none of its kinds')
+  })
+
   it('falls back to JSON only for shapes no control draws', () => {
-    expect(shapeOf(jsonOf(Schema.Array(Schema.Struct({ id: Schema.String }))))).toEqual({ kind: 'json' })
-    expect(shapeOf(jsonOf(Schema.Union([Schema.String, Schema.Struct({ a: Schema.Number })])))).toEqual({ kind: 'json' })
     expect(shapeOf('not a schema')).toEqual({ kind: 'json' })
   })
 })
@@ -63,6 +89,22 @@ describe('editing a setting value', () => {
     expect(removeAt(['a', 'b', 'c'], '1')).toEqual(['a', 'c'])
     expect(renameKey({ x: 1, y: 2 }, 'x', 'z')).toEqual({ z: 1, y: 2 })
     expect(defaultFor(shape)).toEqual({ windowSeconds: 1, maxDefects: 0 })
+  })
+
+  it('names the field path a problem comes from, and applies a value at a path', () => {
+    expect(issueOf(shape, { windowSeconds: 120, maxDefects: 3 })).toBeUndefined()
+    expect(issueOf(shape, { windowSeconds: 0, maxDefects: 3 })).toEqual({
+      path: ['windowSeconds'],
+      message: problemOf(shape, { windowSeconds: 0, maxDefects: 3 }),
+    })
+    const probation = shapeOf(jsonOf(Schema.NullOr(Schema.Struct({ windowSeconds: Schema.Int, maxDefects: Schema.Int }))))
+    const inner = probation.kind === 'nullable' ? probation.inner : probation
+    expect(applyAt({ shape: probation, root: null, path: ['$on'], value: true })).toEqual(defaultFor(inner))
+    expect(applyAt({ shape: probation, root: { windowSeconds: 1, maxDefects: 2 }, path: ['$on'], value: false })).toBeNull()
+    expect(applyAt({ shape, root: { windowSeconds: 120, maxDefects: 3 }, path: ['maxDefects'], value: 5 })).toEqual({
+      windowSeconds: 120,
+      maxDefects: 5,
+    })
   })
 
   it('parses field text by its shape and refuses what it cannot be', () => {
