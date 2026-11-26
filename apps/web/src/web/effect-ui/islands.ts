@@ -56,6 +56,14 @@ export const islands: ReadonlyArray<IslandEntry> = [
     load: () => import('../views/islands/health-component.ts').then(module => ({ component: module.Health, events: module.HealthEvents })),
   },
   {
+    id: 'backup',
+    label: 'Backup',
+    icon: h => icon('install', h, 'sm'),
+    // A panel for the same reason as Health: two registered Settings islands collide on one host slot in main.ts.
+    place: 'panel',
+    load: () => import('../views/islands/backup-component.ts').then(module => ({ component: module.Backup, events: module.BackupEvents })),
+  },
+  {
     id: 'checkpoints',
     label: 'Checkpoints',
     icon: h => icon('clock', h, 'sm'),

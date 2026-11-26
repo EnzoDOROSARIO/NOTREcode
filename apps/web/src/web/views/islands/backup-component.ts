@@ -1,0 +1,343 @@
+import { Command, Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
+import { BackupResult, installationBackup, installationRestore, installationRestorePreview, RestorePlan } from '@maocode/runtime/backup-contracts'
+import { Effect, Schema } from 'effect'
+import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
+import { css } from '../../design/css.ts'
+import { IslandEvents } from '../../effect-ui/island.ts'
+import { describeError } from '../../errors.ts'
+import { KernelClient } from '../../kernel-client.ts'
+import { buttonClasses } from '../../ui/button-classes.ts'
+
+/**
+ * The Backup section (`plans/ui-parity.md` §4.12): back up the whole installation (`installation.backup`), and restore
+ * an archive only after `installation.restorePreview` showed what it would overwrite, behind a confirmation, because
+ * `installation.restore` replaces the files it lists and the database. An Effect UI island (`effect-ui/island.ts`)
+ * opened as a Settings tab; it reads no list — the operations name the archive, and the next backup's path is the field's.
+ */
+
+export const BackupMessage = UiSchema.TaggedEnum({
+  ClickedBackup: {},
+  BackedUp: { result: BackupResult },
+  TypedArchive: { value: Schema.String },
+  ClickedPreview: {},
+  Previewed: { plan: RestorePlan },
+  ClickedRestore: { archive: Schema.String },
+  Cancelled: {},
+  Confirmed: {},
+  Restored: { plan: RestorePlan },
+  Failed: { message: Schema.String },
+})
+
+/** `installation.backup`: one archive of the database snapshot, config, plugins, trust and onboarding state. */
+export class BackUp extends Command.Service<BackUp>()('backup-island/BackUp', {
+  args: {},
+  success: BackupMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        client.invoke(installationBackup, {}).pipe(
+          Effect.match({
+            onSuccess: result => BackupMessage.BackedUp({ result }),
+            onFailure: error => BackupMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** `installation.restorePreview`: verifies every checksum and says what each entry would do. Writes nothing. */
+export class PreviewRestore extends Command.Service<PreviewRestore>()('backup-island/PreviewRestore', {
+  args: { archive: Schema.String },
+  success: BackupMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ archive }: { readonly archive: string }) =>
+        client.invoke(installationRestorePreview, { archive }).pipe(
+          Effect.match({
+            onSuccess: plan => BackupMessage.Previewed({ plan }),
+            onFailure: error => BackupMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** `installation.restore`: applies the previewed plan; the database this runtime has open is swapped in at the next start. */
+export class Restore extends Command.Service<Restore>()('backup-island/Restore', {
+  args: { archive: Schema.String },
+  success: BackupMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ archive }: { readonly archive: string }) =>
+        client.invoke(installationRestore, { archive, confirm: true }).pipe(
+          Effect.match({
+            onSuccess: plan => BackupMessage.Restored({ plan }),
+            onFailure: error => BackupMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+const styles = {
+  form: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    paddingBlock: 1.25,
+    paddingInline: 1.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+  }),
+  result: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, padding: 1.25, backgroundColor: 'bg-muted', borderRadius: 'md' }),
+  path: css.class({ margin: 0, fontFamily: 'mono', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  facts: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
+  fields: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 1.5 }),
+  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, flex: '1 1 260px', fontSize: 'sm', color: 'fg-muted' }),
+  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
+  plan: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    paddingBlock: 1.25,
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+  }),
+  files: css.class({ margin: 0, padding: 0, listStyle: 'none', fontFamily: 'mono', fontSize: 'xs', lineHeight: 'code', maxHeight: '240px', overflow: 'auto' }),
+  file: css.class({ display: 'flex', gap: 1.5, overflowWrap: 'anywhere' }),
+  change: css.class({ flex: 'none', width: '80px', color: 'fg-muted' }),
+  confirm: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    paddingBlock: 1.25,
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'danger',
+    borderRadius: 'md',
+  }),
+}
+
+const BackupModel = Schema.Struct({
+  /** The archive the restore field names; the last backup fills it, so a restore of it is one click away. */
+  archive: Schema.String,
+  result: Schema.NullOr(BackupResult),
+  /** What the preview found; `null` until one ran, and cleared when the field names another archive. */
+  plan: Schema.NullOr(RestorePlan),
+  /** The archive whose restore waits for its confirmation; `null` when none does. */
+  pending: Schema.NullOr(Schema.String),
+  notice: Schema.String,
+  error: Schema.String,
+  busy: Schema.Boolean,
+})
+
+type BackupModel = typeof BackupModel.Type
+type BackupResultValue = typeof BackupResult.Type
+type RestorePlanValue = typeof RestorePlan.Type
+
+const BackupDef = Html.component({ name: 'Backup', model: BackupModel, message: BackupMessage, events: IslandEvents })
+
+/** A size a person reads: `48.2 kB` rather than a byte count they have to divide. */
+const sizeText = (bytes: number): string => {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} kB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+/** `2026-11-26 18:02` in UTC: the same moment in every reader's browser. */
+const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
+
+const countOf = (plan: RestorePlanValue): string => {
+  const count = (action: RestorePlanValue['files'][number]['action']) => plan.files.filter(file => file.action === action).length
+  return `${count('add')} added, ${count('change')} changed, ${count('unchanged')} unchanged`
+}
+
+const databaseText = (plan: RestorePlanValue): string => {
+  if (plan.database.action === 'unchanged') return 'The database is unchanged.'
+  const verb = plan.database.action === 'add' ? 'added' : 'replaced'
+  return plan.database.atRestart
+    ? `The database would be ${verb} at the next start: this runtime has it open, so the restored copy is staged.`
+    : `The database would be ${verb}.`
+}
+
+/** The plan the preview showed: what is verified, what changes, and the one next step. */
+const planView = BackupDef.fragment((h, plan: RestorePlanValue) =>
+  h.div
+    .attr('data-restore-plan', '')
+    .class(styles.plan)
+    .children(
+      h.p
+        .class(styles.facts)
+        .children(
+          `${plan.verified ? 'checksums verified' : 'checksums not verified'} · ${plan.fresh ? 'a fresh home' : `restores into ${plan.home}`} · from ${moment(plan.createdAt)}`,
+        ),
+      h.p.class(settingsNote).children(countOf(plan)),
+      h.p.class(settingsNote).children(databaseText(plan)),
+      plan.files.length === 0
+        ? []
+        : h.ul
+            .attr('data-restore-files', '')
+            .class(styles.files)
+            .children(
+              ...plan.files.map(file =>
+                h.li.key(file.path).class(styles.file).children(h.span.class(styles.change).children(file.action), h.span.children(file.path)),
+              ),
+            ),
+      h.p.class(settingsNote).children(plan.next),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button', disabled: plan.applied }, onPress: BackupMessage.ClickedRestore({ archive: plan.archive }) })
+          .attr('data-action', 'restore')
+          .class(buttonClasses.danger)
+          .children('Restore'),
+      ),
+    ),
+)
+
+/** The confirmation: files and the database are replaced, and nothing is restored until the user answers it. */
+const confirmView = BackupDef.fragment((h, archive: string) =>
+  h.div
+    .attr('data-confirm', 'restore')
+    .attr('role', 'alertdialog')
+    .attr('aria-label', 'Restore the backup')
+    .class(styles.confirm)
+    .children(
+      h.p
+        .class(settingsNote)
+        .children(`Restore ${archive}? The files the archive lists are overwritten and its database replaces this one. Files it does not hold stay.`),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button' }, onPress: BackupMessage.Confirmed() })
+          .attr('data-action', 'confirm')
+          .class(buttonClasses.danger)
+          .children('Restore'),
+        Button(h, { props: { type: 'button' }, onPress: BackupMessage.Cancelled() })
+          .attr('data-action', 'cancel')
+          .class(buttonClasses.secondarySm)
+          .children('Cancel'),
+      ),
+    ),
+)
+
+/** What the last backup wrote: its path, its size and what it left out. */
+const resultView = BackupDef.fragment((h, result: BackupResultValue) =>
+  h.div
+    .attr('data-backup-result', '')
+    .class(styles.result)
+    .children(
+      h.p.class(styles.path).children(result.archive),
+      h.p
+        .class(styles.facts)
+        .children(
+          `${result.files} file(s) · ${sizeText(result.bytes)} · database ${sizeText(result.database.bytes)} · ${result.database.migrations} migration(s)`,
+        ),
+      result.skipped.length === 0
+        ? []
+        : h.p.class(settingsNote).children(`Left out ${result.skipped.length} path(s): ${result.skipped.map(skipped => skipped.path).join(', ')}`),
+      h.p.class(settingsNote).children(`Not in any backup: ${result.excluded.join('; ')}`),
+    ),
+)
+
+export const BackupNoDeps = BackupDef.make({
+  init: $ => $.set({ archive: '', result: null, plan: null, pending: null, notice: '', error: '', busy: false }),
+  update: {
+    ClickedBackup: $ => $.evolve({ busy: true, notice: '', error: '' }).run(BackUp.make({})),
+    // The new archive becomes the restore field's value: restoring the backup just written is the common next step.
+    BackedUp: ($, { result }) =>
+      $.evolve({
+        busy: false,
+        result,
+        archive: result.archive,
+        plan: null,
+        notice: `Backed up to ${result.archive}.`,
+      }),
+    TypedArchive: ($, { value }) =>
+      // The plan described the archive the field held: another one drops it rather than restore the wrong backup.
+      $.evolve({ archive: value, plan: value === $.model.plan?.archive ? $.model.plan : null }),
+    ClickedPreview: $ => $.evolve({ busy: true, notice: '', error: '' }).run(PreviewRestore.make({ archive: $.model.archive.trim() })),
+    Previewed: ($, { plan }) => $.evolve({ busy: false, plan, error: '' }),
+    ClickedRestore: ($, { archive }) => $.evolve({ pending: archive, notice: '' }),
+    Cancelled: $ => $.evolve({ pending: null }),
+    Confirmed: $ => {
+      const pending = $.model.pending
+      if (pending === null) return $.evolve({})
+      return $.evolve({ pending: null, busy: true, error: '' }).run(Restore.make({ archive: pending }))
+    },
+    Restored: ($, { plan }) => $.evolve({ busy: false, plan, notice: plan.next }),
+    Failed: ($, { message }) => $.evolve({ busy: false, pending: null, error: message }),
+  },
+  view: (h, model) => {
+    const empty = model.result === null && model.plan === null && model.error === ''
+    return h.section
+      .attr('id', 'backup-panel')
+      .attr('aria-busy', String(model.busy))
+      .class(settingsPanel)
+      .children(
+        model.error === '' ? h.p.attr('id', 'backup-error') : h.p.attr('id', 'backup-error').attr('role', 'alert').class(inlineError).children(model.error),
+        model.notice === '' ? [] : h.p.attr('id', 'backup-notice').attr('role', 'status').class(settingsNote).children(model.notice),
+        empty
+          ? h.p
+              .attr('id', 'backup-empty')
+              .class(settingsNote)
+              .children(
+                'No backup written from here yet: Back up now writes one archive of the database snapshot, config, plugins, trust and onboarding state, under MAOCODE_HOME/backups.',
+              )
+          : [],
+        model.result === null ? [] : resultView(h, model.result),
+        h.div
+          .attr('data-backup-form', '')
+          .class(styles.form)
+          .children(
+            h.div.class(styles.actions).children(
+              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BackupMessage.ClickedBackup() })
+                .attr('data-action', 'backup')
+                .class(buttonClasses.primarySm)
+                .children('Back up now'),
+            ),
+            h.div.class(styles.fields).children(
+              h.label.class(styles.field).children(
+                'Archive',
+                h.input
+                  .attr('id', 'backup-archive')
+                  .attr('type', 'text')
+                  .attr('aria-label', 'Archive')
+                  .attr('placeholder', '/home/me/.maocode/backups/maocode-20261126T201500Z.tar.gz')
+                  .value(model.archive)
+                  .on('input', ({ value }) => BackupMessage.TypedArchive({ value })),
+              ),
+              Button(h, {
+                props: { type: 'button', disabled: model.busy || model.archive.trim() === '' },
+                onPress: BackupMessage.ClickedPreview(),
+              })
+                .attr('data-action', 'preview')
+                .class(buttonClasses.secondarySm)
+                .children('Preview restore'),
+            ),
+            h.p
+              .class(settingsNote)
+              .children('A restore previews first: it verifies every checksum and lists what would change, and nothing is written until you confirm.'),
+          ),
+        model.plan === null ? [] : planView(h, model.plan),
+        model.pending === null ? [] : confirmView(h, model.pending),
+      )
+  },
+})
+
+/** What the section tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
+export const BackupEvents = IslandEvents
+
+/** Backup on Effect UI: its Commands read and write through the page's connection. */
+export const Backup = BackupNoDeps.pipe(Component.provide([BackUp.layer, PreviewRestore.layer, Restore.layer]))
