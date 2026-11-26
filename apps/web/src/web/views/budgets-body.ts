@@ -11,6 +11,7 @@ import {
 import { configSet } from '@maocode/config/contracts'
 import { Effect, Schema } from 'effect'
 import { Command, type Update } from 'foldkit'
+import * as Dom from 'foldkit/dom'
 import type { HtmlBuilder } from 'foldkit/html'
 import { defineView } from 'foldkit/submodel'
 import type { Bundle } from 'foldkit-bundle'
@@ -20,7 +21,7 @@ import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { amount, Draft, type DraftField, load, Load, Message, type Model } from './budgets.ts'
-import { ButtonStyles } from '../ui/button.ts'
+import { ButtonStyles, pressable } from '../ui/button.ts'
 
 const writeThenLoad = <A, E>(write: Effect.Effect<A, E, KernelClient>) =>
   write.pipe(
@@ -57,6 +58,15 @@ const Resume = Command.define('ResumeBudget', {
   execute: ({ id }: { readonly id: string }) => writeThenLoad(KernelClient.use(client => client.invoke(budgetsResume, { id }))),
 })
 
+/** The empty list's one action: the caret goes to the form's first field, so typing sets the budget up. */
+const FocusForm = Command.define('FocusBudgetForm', {
+  messages: [Message.FormFocused],
+  execute: Dom.focus('#budget-id').pipe(
+    Effect.as(Message.FormFocused()),
+    Effect.catchTag('ElementNotFound', () => Effect.succeed(Message.FormFocused())),
+  ),
+})
+
 const update = (model: Model, message: Message) =>
   Message.match<Update.Return<Model, Message, KernelClient>>(message, {
     Refresh: () => ({ model, commands: [Load()] }),
@@ -70,6 +80,8 @@ const update = (model: Model, message: Message) =>
         : { model: { ...model, busy: true, error: '' }, commands: [Save({ draft: model.draft, enable: model.available === 'off' })] },
     Removed: ({ id }) => (model.busy ? { model } : { model: { ...model, busy: true }, commands: [Remove({ id })] }),
     Resumed: ({ id }) => (model.busy ? { model } : { model: { ...model, busy: true }, commands: [Resume({ id })] }),
+    AddAsked: () => ({ model, commands: [FocusForm()] }),
+    FormFocused: () => ({ model }),
   })
 
 const ActionStyle = ButtonStyles.secondarySm
@@ -204,7 +216,26 @@ const view = defineView<Model, Message>((model, h) => {
     [h.Id('budgets'), h.Class(settingsPanel)],
     [
       model.statuses.length === 0
-        ? h.p([h.Id('budgets-empty'), h.Class(settingsNote)], [model.entries.length === 0 ? 'No budgets yet.' : 'No spend in the current windows.'])
+        ? h.div(
+            [h.Id('budgets-empty-block')],
+            [
+              h.p([h.Id('budgets-empty'), h.Class(settingsNote)], [model.entries.length === 0 ? 'No budgets yet.' : 'No spend in the current windows.']),
+              // No budget at all: the form under this line is the next step, so its action puts the caret in it.
+              ...(model.entries.length === 0
+                ? [
+                    Button.view(
+                      {
+                        label: 'Add a budget',
+                        style: PrimaryStyle,
+                        onClick: Message.AddAsked(),
+                        attributes: { button: [h.Id('budgets-add'), h.Class(pressable)] },
+                      },
+                      h,
+                    ),
+                  ]
+                : []),
+            ],
+          )
         : h.ul(
             [h.Id('budgets-list'), h.Class(styles.list)],
             model.statuses.map(status => statusRow(status, byId.get(status.id), h)),

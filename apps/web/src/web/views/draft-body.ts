@@ -10,7 +10,7 @@ import { classes, inlineError, phoneTargets, truncate } from '../design/common.t
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient, pageClient } from '../kernel-client.ts'
-import { ButtonStyles } from '../ui/button.ts'
+import { ButtonStyles, pressable } from '../ui/button.ts'
 import type { DraftSyncEvent } from './draft-sync.ts'
 
 /**
@@ -43,6 +43,7 @@ const Message = defineMessageUnion({
   Failed: { message: Schema.String },
 })
 type Message = typeof Message.Type
+export { Message }
 
 const Input = Schema.Struct({ draftId: Schema.optionalKey(Schema.String), title: Schema.optionalKey(Schema.String) })
 type Input = typeof Input.Type
@@ -230,14 +231,33 @@ const pickerView = (state: State, h: HtmlBuilder<Message>): Html =>
         [h.Class(styles.header)],
         [
           h.h2([h.Class(styles.heading)], ['Shared drafts']),
-          Button.view(
-            { label: 'New draft', style: NewStyle, onClick: Message.NewDraft(), attributes: { button: [h.Id('draft-new'), h.Class(styles.meta)] } },
-            h,
-          ),
+          // No draft yet: the empty state below carries the one action, so it is not drawn twice.
+          ...(state.drafts.length === 0
+            ? []
+            : [
+                Button.view(
+                  { label: 'New draft', style: NewStyle, onClick: Message.NewDraft(), attributes: { button: [h.Id('draft-new'), h.Class(styles.meta)] } },
+                  h,
+                ),
+              ]),
         ],
       ),
       state.drafts.length === 0
-        ? h.p([h.Class(styles.empty)], ['No shared drafts yet. Start one, or share a message as a draft from a thread.'])
+        ? h.div(
+            [h.Id('drafts-empty')],
+            [
+              h.p([h.Class(styles.empty)], ['No shared drafts yet.']),
+              Button.view(
+                {
+                  label: 'New draft',
+                  style: NewStyle,
+                  onClick: Message.NewDraft(),
+                  attributes: { button: [h.Id('draft-new'), h.Class(pressable)] },
+                },
+                h,
+              ),
+            ],
+          )
         : h.ul(
             [h.Class(styles.list)],
             state.drafts.map(draft =>

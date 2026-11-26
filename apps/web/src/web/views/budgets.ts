@@ -34,6 +34,10 @@ export const Message = defineMessageUnion({
   Saved: {},
   Removed: { id: Schema.String },
   Resumed: { id: Schema.String },
+  /** The empty list's "Add a budget": focus the form's first field. */
+  AddAsked: {},
+  /** The form's first field has the caret (the focus Command's result). */
+  FormFocused: {},
 })
 export type Message = typeof Message.Type
 

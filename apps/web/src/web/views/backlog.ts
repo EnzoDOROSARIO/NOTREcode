@@ -57,6 +57,10 @@ export const Message = defineMessageUnion({
   Reconciled: {},
   AcceptConfirmed: {},
   AcceptCancelled: {},
+  /** The empty board's "Add an item": focus the new-item field in the header. */
+  AddAsked: {},
+  /** The new-item field has the caret (the focus Command's result). */
+  AddFocused: {},
 })
 export type Message = typeof Message.Type
 

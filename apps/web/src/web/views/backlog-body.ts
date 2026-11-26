@@ -12,6 +12,7 @@ import {
 import { configSet } from '@maocode/config/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { Command, type Update } from 'foldkit'
+import * as Dom from 'foldkit/dom'
 import type { Html, HtmlBuilder } from 'foldkit/html'
 import { defineView } from 'foldkit/submodel'
 import type { Bundle } from 'foldkit-bundle'
@@ -22,7 +23,7 @@ import { describeError } from '../errors.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { Message, type Model } from './backlog.ts'
-import { ButtonStyles } from '../ui/button.ts'
+import { ButtonStyles, pressable } from '../ui/button.ts'
 
 const load = KernelClient.use(client =>
   Effect.map(client.invoke(backlogList, {}), board => Message.Loaded({ columns: board.columns, items: board.items })),
@@ -81,6 +82,15 @@ const Enable = write(
 
 const closedModel = (model: Model): Model => ({ ...model, open: false, selected: '', detail: null, dragging: '', confirming: null })
 
+/** The empty board's one action: the caret goes to the new-item field, so typing adds the first item. */
+const FocusNewItem = Command.define('FocusNewItem', {
+  messages: [Message.AddFocused],
+  execute: Dom.focus('#backlog-new').pipe(
+    Effect.as(Message.AddFocused()),
+    Effect.catchTag('ElementNotFound', () => Effect.succeed(Message.AddFocused())),
+  ),
+})
+
 /** Done while the item's review waits for a decision asks first: the move accepts that review (`acceptReview`). */
 const moveOrConfirm = (model: Model, id: string, status: string): Update.Return<Model, Message, KernelClient> => {
   const item = model.items.find(each => each.id === id)
@@ -121,6 +131,8 @@ const update = (model: Model, message: Message) =>
         ? { model }
         : { model: { ...model, busy: true, confirming: null }, commands: [Move(model.confirming.id, model.confirming.status, true)] },
     AcceptCancelled: () => ({ model: { ...model, confirming: null } }),
+    AddAsked: () => ({ model, commands: [FocusNewItem()] }),
+    AddFocused: () => ({ model }),
   })
 
 const ActionStyle = ButtonStyles.secondarySm
@@ -208,6 +220,7 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   cardMeta: css.class({ display: 'flex', gap: 1, color: 'fg-muted', fontSize: 'xs', fontFamily: 'mono' }),
+  emptyBoard: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1, alignSelf: 'flex-start', minWidth: '12rem', padding: 1 }),
   sheet: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -514,7 +527,29 @@ const board = (model: Model, h: HtmlBuilder<Message>): Html =>
             [
               h.div(
                 [h.Class(styles.columns)],
-                model.columns.map(column => columnView(model, column, h)),
+                [
+                  // No item yet: one line and the action that adds the first one.
+                  ...(model.items.length === 0
+                    ? [
+                        h.div(
+                          [h.Id('backlog-empty'), h.Class(styles.emptyBoard)],
+                          [
+                            h.p([h.Class(settingsNote)], ['No item yet.']),
+                            Button.view(
+                              {
+                                label: 'Add an item',
+                                style: PrimaryStyle,
+                                onClick: Message.AddAsked(),
+                                attributes: { button: [h.Id('backlog-add-empty'), h.Class(pressable)] },
+                              },
+                              h,
+                            ),
+                          ],
+                        ),
+                      ]
+                    : []),
+                  ...model.columns.map(column => columnView(model, column, h)),
+                ],
               ),
               sheet(model, h),
             ],

@@ -14,7 +14,7 @@ import { describeError } from '../errors.ts'
 import { Format } from '../format.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { ButtonStyles } from '../ui/button.ts'
+import { ButtonStyles, pressable } from '../ui/button.ts'
 import { listRefreshesOn, unreadCountFor } from './thread-list-helpers.ts'
 
 /** One page of the sidebar: small enough to page, large enough that most lists never ask for a second. */
@@ -253,6 +253,7 @@ const subscriptions = () =>
 
 const NewThreadStyle = ButtonStyles.ghost
 const ArchiveStyle = ButtonStyles.iconSm
+const ClearStyle = ButtonStyles.primarySm
 
 const selectBase = {
   display: 'flex',
@@ -434,7 +435,26 @@ const listView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html =
   const searchActive = model.query.trim() !== ''
   if (searchActive)
     return model.hits.length === 0
-      ? h.p([h.Id('threads-empty'), h.Class(styles.empty)], [model.searching ? 'Searching…' : 'No threads found.'])
+      ? h.div(
+          [h.Id('threads-empty-block')],
+          [
+            h.p([h.Id('threads-empty'), h.Class(styles.empty)], [model.searching ? 'Searching…' : 'No threads found.']),
+            // The search found nothing: the one next action is to drop the query and see every thread again.
+            ...(model.searching
+              ? []
+              : [
+                  Button.view(
+                    {
+                      label: 'Clear search',
+                      style: ClearStyle,
+                      onClick: Message.ClearedQuery(),
+                      attributes: { button: [h.Id('threads-clear-search'), h.Class(pressable)] },
+                    },
+                    h,
+                  ),
+                ]),
+          ],
+        )
       : h.ul(
           [h.Id('threads'), h.Class(styles.threads), h.AriaLabel('Search results')],
           model.hits.map(hit => hitRow(model, hit, inputs, h)),
