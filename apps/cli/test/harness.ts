@@ -99,6 +99,10 @@ const environment = (options: CliRunOptions) =>
           HOME: options.home,
           MAOCODE_HOME: options.home,
           MAOCODE_PROJECT: options.project,
+          // These tests drive one command in this process, so they pin the in-process path: a REPL would otherwise attach
+          // to a shared daemon and boot a second runtime. The thin path is a spawned-process system test
+          // (`thin-repl.system.test.ts`), and a test that wants it passes `MAOCODE_SHARED_SERVER: 'auto'` itself.
+          MAOCODE_SHARED_SERVER: 'off',
           ...options.env,
         },
       }),

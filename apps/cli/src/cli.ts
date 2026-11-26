@@ -2042,20 +2042,40 @@ const tui = Command.make(
     }),
 ).pipe(described('tui'))
 
+/**
+ * `mao repl`, bare `mao` and `mao "<prompt>"`: the shared server's client when one may serve this project
+ * (`cli.sharedServer`), the in-process REPL otherwise. `runThinRepl` answers `false` for `off`, no daemon under `attach`,
+ * a failure to reach one, `--safe`, `--profile` and an LKG rollback; every other failure is a hint, never a silent second
+ * runtime.
+ */
+const replCommand = (options: {
+  readonly agent: string | undefined
+  readonly model: string | undefined
+  readonly thread: string | undefined
+  readonly initialPrompt: string | undefined
+}) =>
+  Effect.gen(function* () {
+    const thin = yield* Effect.flatMap(
+      Effect.promise(() => import('./shared-server/thin-repl.ts')),
+      module => module.runThinRepl(options),
+    ).pipe(Effect.mapError(cliErrors.renderError))
+    if (thin) return
+    return yield* run(
+      () => import('./commands/repl.ts'),
+      module => module.runRepl(options),
+    )
+  })
+
 const repl = Command.make(
   'repl',
   { agent: agentFlag, model: modelFlag, resume: Flag.optional(Flag.String('resume')).pipe(Flag.withDescription('Open this thread.')) },
   config =>
-    run(
-      () => import('./commands/repl.ts'),
-      module =>
-        module.runRepl({
-          agent: Option.getOrUndefined(config.agent),
-          model: Option.getOrUndefined(config.model),
-          thread: Option.getOrUndefined(config.resume),
-          initialPrompt: undefined,
-        }),
-    ),
+    replCommand({
+      agent: Option.getOrUndefined(config.agent),
+      model: Option.getOrUndefined(config.model),
+      thread: Option.getOrUndefined(config.resume),
+      initialPrompt: undefined,
+    }),
 ).pipe(described('repl'))
 
 /** Bare `mao` and `mao -p`: the REPL on a terminal, one headless turn with -p, help otherwise (plan 13 decision 1). */
@@ -2150,16 +2170,12 @@ const rootHandler = (config: {
     // `cli.defaultInterface: tui` opens the full-screen UI; a prompt, an agent, a model or --resume keep the REPL.
     const plain = prompt === undefined && Option.isNone(config.agent) && Option.isNone(config.model) && Option.isNone(config.resume)
     if (plain && (yield* defaultInterface) === 'tui') return yield* tuiCommand({ url: undefined, tokenEnv: undefined, color: undefined, mouse: undefined })
-    return yield* run(
-      () => import('./commands/repl.ts'),
-      module =>
-        module.runRepl({
-          agent: Option.getOrUndefined(config.agent),
-          model: Option.getOrUndefined(config.model),
-          thread: Option.getOrUndefined(config.resume),
-          initialPrompt: prompt,
-        }),
-    )
+    return yield* replCommand({
+      agent: Option.getOrUndefined(config.agent),
+      model: Option.getOrUndefined(config.model),
+      thread: Option.getOrUndefined(config.resume),
+      initialPrompt: prompt,
+    })
   })
 
 const wake = Command.make(
