@@ -2,12 +2,12 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin } from '@maocode/agent-loop'
 import { backlogCreate, backlogDone, backlogGet, backlogList, backlogMove, backlogPlugin } from '@maocode/backlog'
-import { CurrentInvocation, definePlugin, Kernel, type Participant, type Plugin, withInvocation } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, type Participant, type Plugin, withInvocation } from '@maocode/kernel'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local, type RuntimeServices } from '@maocode/runtime'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
-import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
+import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Ref, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { tasksClaim, tasksContribute, tasksGet, tasksList, tasksPublish, tasksReceipts, tasksVerify, taskCollabPlugin } from '../src/index.ts'
 
@@ -32,6 +32,7 @@ const reviewer = (request: ModelRequest): ScriptedTurn =>
 
 const session = <A, E>(
   use: (dirs: { readonly workspace: string }) => Effect.Effect<A, E, Kernel | Scope.Scope | FileSystem.FileSystem | Path.Path | SqlClient.SqlClient>,
+  extraPlugins: ReadonlyArray<Plugin<RuntimeServices>> = [],
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -54,7 +55,7 @@ const session = <A, E>(
         ]),
         entry('backlog', () => [backlogPlugin({})]),
       ],
-      plugins: [taskCollabPlugin()],
+      plugins: [taskCollabPlugin(), ...extraPlugins],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: path.join(root, 'home') } })))
     return yield* use({ workspace }).pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
@@ -226,6 +227,93 @@ describe('task collaboration', () => {
         }),
       ),
     // Boots the local runtime and runs two scripted reviewer turns.
+    15_000,
+  )
+
+  it.live(
+    'creates the installation key when the first receipt is signed, not at setup',
+    () =>
+      session(() =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient
+          const kernel = yield* Kernel
+          const federationTables = () =>
+            sql<{ readonly name: string }>`
+              SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('identities', 'issued_capabilities', 'federation_remote_threads')
+            `
+          assert.deepStrictEqual(yield* federationTables(), [], 'setup runs no federation migration')
+
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Ship the parser' })
+          yield* kernel.invoke(tasksPublish, { item: `b:${item.id}`, verification: { _tag: 'Command', command: 'true' } })
+          yield* kernel.invoke(tasksClaim, { task: item.id }).pipe(as(agent('alpha')))
+          assert.deepStrictEqual(yield* federationTables(), [], 'publishing and claiming sign nothing')
+
+          const contributed = yield* kernel.invoke(tasksContribute, { task: item.id, summary: 'parser written' }).pipe(as(agent('alpha')))
+          assert.isTrue(contributed.receipt.verified, 'the first receipt is signed with the key created for it')
+          assert.isNotEmpty(yield* federationTables(), 'signing migrates federation first')
+          assert.deepStrictEqual(yield* sql<{ readonly count: number }>`SELECT COUNT(*) AS count FROM identities`, [{ count: 1 }], 'one installation key')
+        }),
+      ),
+    // Boots the local runtime (SQLite, every built-in) and signs one receipt.
+    15_000,
+  )
+
+  it.live(
+    'two signing calls that start together create one installation key',
+    () =>
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>()
+        const arrivals = yield* Ref.make(0)
+        // Both contributions reach `tasksContribute` before either loads the key: the second one releases the gate.
+        const holdUntilBothStarted = definePlugin<RuntimeServices>({
+          id: 'fixture-signing-gate',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(tasksContribute).around({
+              name: 'hold-until-both-started',
+              wrap: next => input =>
+                Effect.gen(function* () {
+                  const arrived = yield* Ref.updateAndGet(arrivals, count => count + 1)
+                  if (arrived === 2) yield* Deferred.succeed(gate, void 0)
+                  yield* Deferred.await(gate)
+                  return yield* next(input)
+                }),
+            }),
+          ]),
+        })
+        return yield* session(
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const sql = yield* SqlClient.SqlClient
+              const item = yield* kernel.invoke(backlogCreate, { title: 'Ship both parts' })
+              yield* kernel.invoke(tasksPublish, {
+                item: `b:${item.id}`,
+                pool: ['alpha', 'beta'],
+                maxContributors: 2,
+                verification: { _tag: 'Command', command: 'true' },
+              })
+              yield* kernel.invoke(tasksClaim, { task: item.id }).pipe(as(agent('alpha')))
+              yield* kernel.invoke(tasksClaim, { task: item.id }).pipe(as(agent('beta')))
+              const [alpha, beta] = yield* Effect.all(
+                [
+                  kernel.invoke(tasksContribute, { task: item.id, summary: 'parser written' }).pipe(as(agent('alpha'))),
+                  kernel.invoke(tasksContribute, { task: item.id, summary: 'tests added' }).pipe(as(agent('beta'))),
+                ],
+                { concurrency: 'unbounded' },
+              )
+              assert.isTrue(alpha.receipt.verified && beta.receipt.verified, 'both receipts verify')
+              assert.strictEqual(alpha.receipt.signer, beta.receipt.signer, 'one key signed both')
+              assert.deepStrictEqual(
+                yield* sql<{ readonly count: number }>`SELECT COUNT(*) AS count FROM identities`,
+                [{ count: 1 }],
+                'the concurrent first signs created one key, not two',
+              )
+            }),
+          [holdUntilBothStarted],
+        )
+      }),
+    // Boots the local runtime (SQLite, every built-in) and signs two receipts.
     15_000,
   )
 })

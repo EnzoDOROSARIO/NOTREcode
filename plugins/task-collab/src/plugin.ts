@@ -5,7 +5,8 @@ import { contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, t
 import { contributeUi } from '@maocode/docklayout/contracts'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { Clock, Effect, Layer, Option, Schema } from 'effect'
+import { Clock, Duration, Effect, Exit, Layer, Option, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { SecureRandom, Signature } from 'effect/crypto'
 import {
   type Contribution,
@@ -78,8 +79,23 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
     operations,
     setup: Effect.gen(function* () {
       const store = yield* makeStore
-      const identity = yield* loadInstallationIdentity.pipe(Effect.provide(cryptoLayer))
-      const keys = yield* KeyIdentities.pipe(Effect.provide(cryptoLayer))
+      const sql = yield* SqlClient.SqlClient
+      /**
+       * The installation key and federation's tables exist once a receipt needs signing: loading them in setup ran the
+       * federation migrations and read or created the key on every command, 47-75 ms of the boot for commands that never
+       * sign. A success is kept for the generation's life; a failure is retried on the next sign instead of poisoning it.
+       */
+      const cacheLoaded = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        Effect.cachedWithTTL(effect, exit => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero))
+      const cachedIdentity = yield* cacheLoaded(loadInstallationIdentity.pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.provide(cryptoLayer)))
+      const cachedKeys = yield* cacheLoaded(KeyIdentities.pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.provide(cryptoLayer)))
+      // A storage failure is not an operation error: the task failure names the missing thing and where to look.
+      const signingIdentity = cachedIdentity.pipe(
+        Effect.mapError(failure('loading the installation key', 'Check the SQLite file the installation keeps its data in (mao doctor), then retry.')),
+      )
+      const verifyingKeys = cachedKeys.pipe(
+        Effect.mapError(failure('loading the installation keys', 'Check the SQLite file the installation keeps its data in (mao doctor), then retry.')),
+      )
       const defaultLease = options.leaseMinutes ?? 120
       const defaultMax = options.maxContributors ?? 4
 
@@ -87,10 +103,17 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
       const asTask = (id: string, invocation: Invocation) => withInvocation({ ...invocation, participant: taskParticipant(id, invocation.participant) })
 
       const sign = (body: ReceiptBody) =>
-        Effect.map(identity.sign(Schema.encodeSync(ReceiptBody)(body)), signature => ({ ...body, signature }) satisfies ReceiptRow)
+        Effect.flatMap(signingIdentity, identity =>
+          Effect.map(identity.sign(Schema.encodeSync(ReceiptBody)(body)), signature => ({ ...body, signature }) satisfies ReceiptRow),
+        )
 
-      const verify = (row: ReceiptRow): Effect.Effect<TaskReceipt> =>
-        Effect.map(keys.verify({ did: row.signer, payload: Schema.encodeSync(ReceiptBody)(row), signature: row.signature }), verified => ({ ...row, verified }))
+      const verify = (row: ReceiptRow): Effect.Effect<TaskReceipt, TaskFailure> =>
+        Effect.flatMap(verifyingKeys, keys =>
+          Effect.map(keys.verify({ did: row.signer, payload: Schema.encodeSync(ReceiptBody)(row), signature: row.signature }), verified => ({
+            ...row,
+            verified,
+          })),
+        )
 
       const receipt = (input: {
         readonly task: string
@@ -101,6 +124,7 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
         readonly at: number
       }) =>
         Effect.gen(function* () {
+          const signer = (yield* signingIdentity).did
           const row = yield* sign({
             id: crypto.randomUUID(),
             task: input.task,
@@ -109,7 +133,7 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
             participant: { id: input.participant.id, kind: input.participant.kind },
             text: input.text,
             at: input.at,
-            signer: identity.did,
+            signer,
           })
           yield* store.saveReceipt(row)
           return yield* verify(row)

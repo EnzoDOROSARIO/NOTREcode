@@ -64,6 +64,41 @@ the C chunk (capability entries load their plugins on demand).
 `threads list` was measured with the same `MAOCODE_HOME` kind on both sides; the plan's larger absolute counts (1 113 →
 965 modules) came from a home whose profile enabled every capability, which this base commit cannot boot here.
 
+## 2026-11-26 19:00, load 20.8–34.2 (E chunk: task-collab's installation key)
+
+`node apps/cli/src/main.ts tasks list --json` with a home whose config turns on the two entries that command needs:
+
+    {"plugins":{"builtin":{"task-collab":{"enabled":true},"backlog":{"enabled":true}}}}
+
+The command signs nothing, so "before" (the C chunk) loaded the installation key and ran federation's
+migrations in setup, and "after" (C+E) loads neither.
+
+| Measure                                                     | before (C) | after (C+E) |
+| ----------------------------------------------------------- | ---------- | ----------- |
+| Loaded modules                                              | 537        | 537         |
+| Steady state: retired instructions (median of 8)            | 6 900.7 M  | 6 963.1 M   |
+| Steady state: CPU (median of 8)                             | 1.521 s    | 1.557 s     |
+| Federation state absent: retired instructions (median of 6) | 6 994.6 M  | 6 874.6 M   |
+| Federation state absent: CPU (median of 6)                  | 1.574 s    | 1.213 s     |
+
+Steady state is inside the run-to-run spread (±2 % on instructions, load 20.8–34.2): a migrated home costs one
+`migrate` transaction and one `identities` SELECT per boot, which the whole-command A/B cannot resolve. The second row
+drops federation's tables and key before every run (fresh install, or state lost), so each "before" run migrates and
+generates the Ed25519 key: −361 ms CPU. RSA/Ed25519 and SQLite are native code, so that work shows in CPU time, not in
+V8 instructions (−1.7 %).
+
+`--prepare` script for the second row (`HOME_SQLITE` points at `<home>/data/maocode.sqlite`):
+
+    import { DatabaseSync } from 'node:sqlite'
+    const db = new DatabaseSync(process.env.HOME_SQLITE, { readOnly: false })
+    for (const name of ['identities', 'host_records', 'held_capabilities', 'revocations', 'federation_remote_threads',
+      'issued_capabilities', 'share_audit', 'shared_runs']) db.exec(`DROP TABLE IF EXISTS ${name}`)
+    db.exec("DELETE FROM _migrations WHERE plugin = 'federation'")
+    db.close()
+
+The behaviour is stronger than the timing: after one `tasks list` on a fresh home, `sqlite_master` holds the 8 federation
+tables and 3 federation migrations before the chunk, and none after it (the unit tests read the same tables).
+
 ## Reproduce
 
 1. Two jj workspaces on the same base: `main@origin` for "before", the chunk for "after"; `pnpm install --offline
