@@ -22,44 +22,50 @@ type ActivityModule = typeof import('@maocode/activity')
 type PluginHostContracts = typeof import('@maocode/plugin-host/contracts')
 
 /** A plugin generation as the timeline shows it: a rejected or reverted one is a warning, every other an info row. */
-const scanPlugins = (activity: ActivityModule, host: PluginHostContracts) => ({
-  run: (input: { readonly since: number | null; readonly limit: number }) =>
-    Effect.gen(function* () {
-      const kernel = yield* Kernel
-      const history = yield* kernel.invoke(host.pluginsHistory, {})
-      return history
-        .filter(entry => input.since === null || entry.at >= input.since)
-        .toSorted((left, right) => right.at - left.at || right.id - left.id)
-        .slice(0, input.limit)
-        .map(entry => ({
-          id: `plugin:${entry.id}`,
-          kind: 'plugin',
-          at: entry.at,
-          level: entry.status === 'rejected' || entry.status === 'reverted' ? ('warn' as const) : ('info' as const),
-          title: `${entry.manifest} ${entry.status}`,
-          detail: entry.reason ?? null,
-          thread: null,
-          project: null,
-          inspect: 'mao plugins history',
-        }))
-    }).pipe(
-      Effect.withSpan('activity scan plugins'),
-      // The host is a process-level service: a one-shot process that did not load it can still show every other kind.
-      Effect.catchTag('ResolutionError', error =>
-        Effect.fail(
-          new activity.ActivityFailure(
-            error.kind === 'MissingImpl' || error.kind === 'UnknownOperation'
-              ? {
-                  message: 'Plugin history needs the plugin host, which this process did not load.',
-                  hint: 'Run it where plugin files load (`plugins.load` is not `off`, the default for `mao serve`), or drop `plugin` from activity.kinds.',
-                }
-              : { message: `Reading plugin history failed: ${error.message}`, hint: error.hint },
+const scanPlugins = (activity: ActivityModule) => {
+  // Imported on the first scan, never at boot: a process that does not load plugin files (`plugins.load: off`) must not
+  // evaluate the plugin host, exactly as its own boot path promises.
+  let contracts: Promise<PluginHostContracts> | undefined
+  const hostContracts = () => (contracts ??= import('@maocode/plugin-host/contracts'))
+  return {
+    run: (input: { readonly since: number | null; readonly limit: number }) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const history = yield* kernel.invoke((yield* Effect.promise(hostContracts)).pluginsHistory, {})
+        return history
+          .filter(entry => input.since === null || entry.at >= input.since)
+          .toSorted((left, right) => right.at - left.at || right.id - left.id)
+          .slice(0, input.limit)
+          .map(entry => ({
+            id: `plugin:${entry.id}`,
+            kind: 'plugin',
+            at: entry.at,
+            level: entry.status === 'rejected' || entry.status === 'reverted' ? ('warn' as const) : ('info' as const),
+            title: `${entry.manifest} ${entry.status}`,
+            detail: entry.reason ?? null,
+            thread: null,
+            project: null,
+            inspect: 'mao plugins history',
+          }))
+      }).pipe(
+        Effect.withSpan('activity scan plugins'),
+        // The host is a process-level service: a one-shot process that did not load it can still show every other kind.
+        Effect.catchTag('ResolutionError', error =>
+          Effect.fail(
+            new activity.ActivityFailure(
+              error.kind === 'MissingImpl' || error.kind === 'UnknownOperation'
+                ? {
+                    message: 'Plugin history needs the plugin host, which this process did not load.',
+                    hint: 'Run it where plugin files load (`plugins.load` is not `off`, the default for `mao serve`), or drop `plugin` from activity.kinds.',
+                  }
+                : { message: `Reading plugin history failed: ${error.message}`, hint: error.hint },
+            ),
           ),
         ),
+        Effect.mapError(activity.activityFailure),
       ),
-      Effect.mapError(activity.activityFailure),
-    ),
-})
+  }
+}
 
 /**
  * `activity.list` (`mao activity`): one newest-first timeline over the kinds owners contribute to `activity.scan`. On by
@@ -79,14 +85,10 @@ export const activityBuiltin = (): BuiltinPlugin =>
     manifest: { capabilities: { operations: ['activity.list', 'activity.scan'], permissions: ['fs'] } },
     // Imported with the config Schema only; the plugin module loads when the entry is enabled.
     load: async config => {
-      const [activity, exposures, host] = await Promise.all([
-        import('@maocode/activity'),
-        import('@maocode/activity/exposures'),
-        import('@maocode/plugin-host/contracts'),
-      ])
+      const [activity, exposures] = await Promise.all([import('@maocode/activity'), import('@maocode/activity/exposures')])
       const tools = exposeTools({ name: 'activity', entries: exposures.activityExposureEntries })
       const plugin = activity.activityPlugin(config)
-      const plugins = scanPlugins(activity, host)
+      const plugins = scanPlugins(activity)
       return [
         definePlugin({
           id: 'activity',
