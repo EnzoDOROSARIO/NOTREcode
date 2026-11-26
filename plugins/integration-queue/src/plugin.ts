@@ -12,7 +12,7 @@ import {
 } from '@maocode/kernel'
 import type { Participant } from '@maocode/kernel'
 import { checksDone, checksRun, NoChecksDeclared } from '@maocode/project-checks/contracts'
-import { activity, runKind } from '@maocode/runs/authoring'
+import { activity, RunScope, runKind } from '@maocode/runs/authoring'
 import { runsCancel, runsGet, runsStart, type RunSummary } from '@maocode/runs/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { messagesSend, type ParticipantRef } from '@maocode/threads/contracts'
@@ -23,6 +23,7 @@ import {
   type IntegrationEntry,
   IntegrationNotCancellable,
   IntegrationNotFound,
+  IntegrationStorageFailure,
   IntegrationQueueOptions,
   type IntegrationStatus,
   IntegrationWorkspaceUnavailable,
@@ -153,6 +154,9 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       const paused = settings.paused === true
       const requireChecks = settings.requireChecks === true
       const notify = settings.notify !== false
+      // Run ids a queue pump in this process is driving right now. The run's own `ensuring` only pumps when it ended a
+      // run nobody here drives (one a restart recovered); otherwise the pump that started it continues the loop itself.
+      const driving = new Set<string>()
 
       const serviceInvocation = (entry: IntegrationEntry): Invocation => ({
         participant: { id: serviceId, kind: 'service', onBehalfOf: asParticipant(entry.requestedBy) },
@@ -233,6 +237,14 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           Effect.catchCause(cause => Effect.succeed(checksCrashed(Cause.squash(cause)))),
         )
 
+      /** The run ended: continue its target's queue, unless the pump that started it is still here and will loop itself. */
+      const pumpAfterRun = (runId: Option.Option<string>, target: string) =>
+        Effect.gen(function* () {
+          if (Option.exists(runId, current => driving.has(current))) return
+          const kernel = yield* Kernel
+          yield* Effect.forkIn(drain(kernel, target), forkScope)
+        })
+
       /** A run that ended without settling its entry (it failed, was cancelled, or its driver died) settles it here. */
       const settleAfterRun = (entry: IntegrationEntry, run: RunSummary) =>
         run.state === 'cancelled'
@@ -240,7 +252,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           : settle(entry, { status: 'failed', note: `run ${run.runId} ended ${run.state}${run.reason === null ? '' : `: ${run.reason}`}` })
 
       /** One landing at a time per target: claim the oldest queued entry, run it, then look again. */
-      const drain = (kernel: KernelShape, target: string): Effect.Effect<void, never, never> =>
+      const drainLoop = (kernel: KernelShape, target: string): Effect.Effect<void, IntegrationStorageFailure> =>
         Effect.gen(function* () {
           if (paused) return
           const claimed = yield* store.claimNext(target, yield* Clock.currentTimeMillis)
@@ -250,16 +262,26 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           yield* PubSub.publish(changes, { ...claimed, status: 'running', runId, startedAt: claimed.startedAt })
           const runBase = { entryId: claimed.id, thread: claimed.thread, target: claimed.target }
           const input: EntryRunInput = claimed.description === null ? runBase : { ...runBase, description: claimed.description }
+          driving.add(runId)
           const started = yield* Effect.result(
-            kernel.invoke(runsStart, { kind: runKindId, input, threadId: claimed.thread, runId }).pipe(withInvocation(serviceInvocation(claimed))),
+            kernel
+              .invoke(runsStart, { kind: runKindId, input, threadId: claimed.thread, runId })
+              .pipe(withInvocation(serviceInvocation(claimed)), Effect.ensuring(Effect.sync(() => driving.delete(runId)))),
           )
           const after = yield* store.get(claimed.id)
           if (after !== undefined && !isSettled(after.status)) {
             if (started._tag === 'Failure') yield* settle(after, { status: 'failed', note: `the run did not start: ${describeFailure(started.failure)}` })
             else yield* settleAfterRun(after, started.success)
           }
-          return yield* drain(kernel, target)
-        }).pipe(Effect.catchCause(cause => Effect.logWarning(`integration target ${target}: the queue could not claim its next entry`, cause)))
+          return yield* drainLoop(kernel, target)
+        })
+
+      /** One pump per target: the loop above, as the unit of work a span (and the test) can count. */
+      const drain = (kernel: KernelShape, target: string): Effect.Effect<void, never, never> =>
+        drainLoop(kernel, target).pipe(
+          Effect.withSpan('integration queue drain', { attributes: { target } }),
+          Effect.catchCause(cause => Effect.logWarning(`integration target ${target}: the queue could not claim its next entry`, cause)),
+        )
 
       /** A `running` entry a restart found: settle it, or leave it to the run that still drives it. */
       const recoverOne = (kernel: KernelShape, entry: IntegrationEntry) =>
@@ -448,7 +470,16 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
               if (land.baseAdvanced) return yield* finish('landed', null, { checkRunId: checks.checkRunId })
               // A moved base refused the landing on purpose: the next entry rebases onto the new base.
               return yield* finish('failed', failedText(entry, land.note), {})
-            }).pipe(Effect.ensuring(Effect.flatMap(Kernel, kernel => Effect.forkIn(drain(kernel, input.target), forkScope)))),
+            }).pipe(
+              Effect.ensuring(
+                Effect.flatMap(Effect.serviceOption(RunScope), scope =>
+                  pumpAfterRun(
+                    Option.map(scope, current => current.runId),
+                    input.target,
+                  ),
+                ),
+              ),
+            ),
         }),
         whenLoaded(exposures),
       ]

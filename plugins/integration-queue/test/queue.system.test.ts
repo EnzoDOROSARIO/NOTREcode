@@ -11,7 +11,7 @@ import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { workspaceJjPlugin } from '@maocode/workspace-jj'
 import { workspacesCreate, workspacesSnapshot } from '@maocode/workspace-jj/contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Deferred, Effect, Fiber, FileSystem, Layer, Path, Stream } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Layer, Path, Stream, Tracer } from 'effect'
 import {
   type IntegrationEntry,
   type IntegrationQueueOptions,
@@ -90,6 +90,20 @@ const boot = (input: {
       integrationQueuePlugin(options),
     ]).pipe(Effect.provideContext(services))
   })
+
+/** Every span an effect tree starts, by name: a fiber forked from it inherits the tracer, so a pump's own spans show. */
+const recordingTracer = () => {
+  const spans: Array<string> = []
+  return {
+    spans,
+    tracer: Tracer.make({
+      span: options => {
+        spans.push(options.name)
+        return new Tracer.NativeSpan(options)
+      },
+    }),
+  }
+}
 
 /** A project-checks stand-in whose `checks.run` dies: the queue must refuse, never call it "nothing to check". */
 const crashingChecksPlugin = definePlugin({
@@ -304,6 +318,28 @@ describe('integration queue (real jj)', () => {
           .join('\n')
         assert.include(text, 'the checks could not run', 'the thread is told the checks crashed')
         assert.include(text, 'mao integrations enqueue', 'the thread is told how to recover')
+      }).pipe(Effect.provide(platform)),
+    60_000,
+  )
+
+  it.live(
+    'a landing starts one pump per target, not two: the run does not fork a second drain',
+    () =>
+      Effect.gen(function* () {
+        const { root } = yield* initRepo
+        const kernel = yield* boot({ filename: yield* database })
+        const thread = yield* preparedThread(kernel, { root, title: 'one pump', file: 'pump.txt', content: 'pump\n', message: 'adds pump.txt' })
+        const { spans, tracer } = recordingTracer()
+
+        const watched = yield* collect(kernel, 1)
+        yield* kernel.invoke(integrationsEnqueue, { thread: thread.id }).pipe(withInvocation(asThread(thread.id)), Effect.provideService(Tracer.Tracer, tracer))
+        const outcome = yield* Fiber.join(watched)
+        assert.strictEqual([...outcome.latest.values()][0]?.status, 'landed')
+
+        // The entry settles inside the run; give the run's fiber its turns so a pump it forks would have started.
+        yield* Effect.forEach(Array.from({ length: 8 }), () => Effect.yieldNow, { discard: true })
+        const pumps = spans.filter(name => name === 'integration queue drain')
+        assert.strictEqual(pumps.length, 1, `a landing runs one drain; saw ${pumps.length}`)
       }).pipe(Effect.provide(platform)),
     60_000,
   )
