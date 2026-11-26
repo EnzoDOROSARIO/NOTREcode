@@ -41,6 +41,7 @@ import { withLocalParticipant } from './participant.ts'
 import { type ActivePlugins, PluginApplyFailed, PluginControl, type PluginControlShape } from './plugin-control.ts'
 import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.ts'
 import { layerEnvSecrets, Secrets } from './secrets.ts'
+import { backendSecretsLookup } from '@maocode/runtime-contracts/secret-backends'
 import type { MountedRoute, ServerControl } from './server.ts'
 import { makeProjectTrust, type TrustChange, type TrustInfo, type TrustReport, TrustStore } from './trust.ts'
 import { approvalIssuers, contributionArrangers, coreScopeModel } from './vocabulary.ts'
@@ -448,9 +449,11 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         Layer.succeed(RuntimeConfig, config),
         ...(connections === undefined ? [] : [Layer.succeed(ServerConnections, connections)]),
         Layer.succeed(TrustStore, trust),
-        // Read per resolve, so a changed `secrets` mapping applies to the next lookup. The owner token `mao serve` mints on
-        // loopback lives in `<home>/secrets` (0600), so a login link keeps working after a restart without an export.
-        layerEnvSecrets({ mapping: Effect.map(currentConfig, each => each.secrets), homeSecrets: `${paths.home}/secrets` }),
+        layerEnvSecrets({
+          mapping: Effect.map(currentConfig, each => each.secrets),
+          homeSecrets: `${paths.home}/secrets`,
+          lookup: backendSecretsLookup({ kernel: Ref.get(kernelRef), mapping: Effect.map(currentConfig, each => each.secrets) }),
+        }),
         // Persisted, so `decisions.recent` (and `mao decisions`) also lists what another process recorded.
         sqlDecisionRing(),
         sqlUsageStore,

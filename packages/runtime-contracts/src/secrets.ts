@@ -1,12 +1,20 @@
 import { defineOperation } from '@maocode/kernel'
 import { Config, ConfigProvider, Context, Effect, FileSystem, Layer, Option, Path, Redacted, Schema } from 'effect'
 
-// audit-justified error-hint: `message` names the variable to export and the config key to change
+// audit-justified error-hint: `message` names the variable to export and the config key to change, `hint` the one command
 export class SecretNotFound extends Schema.TaggedError<SecretNotFound>()('SecretNotFound', {
   ref: Schema.String,
   variable: Schema.String,
   message: Schema.String,
+  /** The one next step in the user's words: `mao secrets set <alias>`, the export, or a blocked backend's own command. */
+  hint: Schema.String,
 }) {}
+
+/** Where an alias was found: its value and the store (`env` or a backend id). Never encoded into a report. */
+export interface LocatedSecret {
+  readonly value: Redacted.Redacted<string>
+  readonly store: string
+}
 
 export interface SecretsShape {
   /** Resolves a `secret:ALIAS` reference. The value stays `Redacted`: it prints as `<redacted>` in logs, JSON and errors. */
@@ -83,44 +91,50 @@ export const layerEnvSecrets = (
     readonly mapping?: Readonly<Record<string, string>> | Effect.Effect<Readonly<Record<string, string>>>
     /** `<home>/secrets`: an alias the environment does not set resolves from its own 0600 file there. */
     readonly homeSecrets?: string
+    /**
+     * Where to look after the environment and the home's secrets directory: the backend chain (`backendSecretsLookup`
+     * over `secrets.lookup`). Omitted, those two are the only sources; `none` means the secret-stores plugin is off.
+     */
+    readonly lookup?: (ref: string) => Effect.Effect<Option.Option<LocatedSecret>, SecretNotFound>
   } = {},
 ) =>
   Layer.effect(
     Secrets,
-    Effect.map(Effect.service(ConfigProvider.ConfigProvider), provider => ({
-      resolve: (ref: string) =>
-        Effect.flatMap(Effect.isEffect(options.mapping) ? options.mapping : Effect.succeed(options.mapping ?? {}), mapping => {
-          const variable = secretVariable(ref, mapping)
-          return Config.Redacted(variable)
-            .parse(provider)
-            .pipe(
-              Effect.catchTag('ConfigError', () =>
-                options.homeSecrets === undefined
-                  ? Effect.fail(
-                      new SecretNotFound({
-                        ref,
-                        variable,
-                        message: `${ref} is not set: export ${variable} in the server's environment, or map the alias to another variable under "secrets" in the installation config.json`,
-                      }),
-                    )
-                  : Effect.flatMap(readHomeSecret(options.homeSecrets, aliasOf(ref)), fromFile =>
-                      Option.match(fromFile, {
-                        onNone: () =>
-                          Effect.fail(
-                            new SecretNotFound({
-                              ref,
-                              variable,
-                              message: `${ref} is not set: export ${variable} in the server's environment, or write the value to ${homeSecretFile({ directory: options.homeSecrets ?? '', alias: aliasOf(ref) })} (mode 0600)`,
-                            }),
-                          ),
-                        onSome: value => Effect.succeed(Redacted.make(value)),
-                      }),
-                    ),
-              ),
-              Effect.withSpan('secret resolve', { attributes: { ref } }),
-            )
-        }),
-    })),
+    Effect.map(Effect.service(ConfigProvider.ConfigProvider), provider => {
+      const lookup = options.lookup
+      const homeSecrets = options.homeSecrets
+      return {
+        resolve: (ref: string) =>
+          Effect.flatMap(Effect.isEffect(options.mapping) ? options.mapping : Effect.succeed(options.mapping ?? {}), mapping => {
+            const variable = secretVariable(ref, mapping)
+            const alias = aliasOf(ref)
+            const missing = () =>
+              new SecretNotFound({
+                ref,
+                variable,
+                message:
+                  homeSecrets === undefined
+                    ? `${ref} is not set: export ${variable} in the server's environment, or map the alias to another variable under "secrets" in the installation config.json`
+                    : `${ref} is not set: export ${variable} in the server's environment, or write the value to ${homeSecretFile({ directory: homeSecrets, alias })} (mode 0600)`,
+                hint: `Run \`mao secrets set ${alias}\`, or export ${variable} in the server's environment.`,
+              })
+            // Environment first, then the home's own secrets directory, then the backend chain: never instead of the environment.
+            const fromChain = () =>
+              lookup === undefined
+                ? Effect.fail(missing())
+                : lookup(ref).pipe(Effect.flatMap(Option.match({ onNone: () => Effect.fail(missing()), onSome: located => Effect.succeed(located.value) })))
+            const fromHome = () =>
+              homeSecrets === undefined
+                ? fromChain()
+                : Effect.flatMap(readHomeSecret(homeSecrets, alias), fromFile =>
+                    Option.match(fromFile, { onNone: fromChain, onSome: value => Effect.succeed(Redacted.make(value)) }),
+                  )
+            return Config.Redacted(variable)
+              .parse(provider)
+              .pipe(Effect.catchTag('ConfigError', fromHome), Effect.withSpan('secret resolve', { attributes: { ref } }))
+          }),
+      }
+    }),
   )
 
 /**
@@ -182,6 +196,8 @@ export const SecretEntry = Schema.Struct({
   /** The environment variable the alias reads: the `secrets` mapping's name, else `MAOCODE_SECRET_<ALIAS>`. */
   variable: Schema.NonEmptyString,
   state: SecretState,
+  /** Where the value comes from: `env`, a backend id (`file`, `keychain`), or null when nothing holds the alias. */
+  store: Schema.NullOr(Schema.NonEmptyString),
   uses: Schema.Array(SecretPlace),
 })
 export type SecretEntry = typeof SecretEntry.Type

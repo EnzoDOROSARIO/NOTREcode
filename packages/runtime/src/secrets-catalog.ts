@@ -1,4 +1,5 @@
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
+import { secretsLookup } from '@maocode/runtime-contracts/secret-backends'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect, Option, Path, Schema } from 'effect'
 import { RuntimeConfig } from './config.ts'
@@ -134,10 +135,22 @@ const listSecrets = Effect.gen(function* () {
           Effect.as('set' as const),
           Effect.catchTag('SecretNotFound', () => Effect.succeed('missing' as const)),
         )
+        // Only the store's name is kept; the chain's value is dropped with the whole answer.
+        const store =
+          state === 'missing'
+            ? null
+            : yield* kernel.invoke(secretsLookup, { alias }).pipe(
+                Effect.map(looked => looked.store ?? 'env'),
+                // No secret-stores plugin: the environment is the only source, so a set value came from there.
+                Effect.catchTag('ResolutionError', () => Effect.succeed('env')),
+                // A backend that read once but fails now: the row still says set; doctor names the store's problem.
+                Effect.catchTag('SecretBackendFailure', () => Effect.succeed(null)),
+              )
         return {
           alias,
           variable: secretVariable(reference, mapping),
           state,
+          store,
           uses: uses
             .filter(use => use.alias === alias)
             .map(use => ({ source: use.source, where: use.where }))

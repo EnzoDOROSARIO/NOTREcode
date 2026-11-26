@@ -1,6 +1,6 @@
-import { contribute, defineOperation, type EachContribution, whenLoaded } from '@maocode/kernel'
+import { contribute, defineOperation, type EachContribution, type KernelShape, whenLoaded } from '@maocode/kernel'
 import { Effect, Option, type Redacted, Schema } from 'effect'
-import { SecretNotFound } from './secrets.ts'
+import { type LocatedSecret, SecretNotFound, secretVariable } from './secrets.ts'
 
 /** The alias a `secret:ALIAS` reference names, without the prefix (`secret:ANTHROPIC_API_KEY` is `ANTHROPIC_API_KEY`). */
 export const SecretAlias = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/)).annotate({
@@ -125,7 +125,8 @@ export const secretsLookup = defineOperation({
     'Backend seam: the value a ready backend holds for an alias, which backend it came from, and every backend that could not be read with the command that fixes it. Called only by the runtime resolution chain; a value never leaves the server.',
   input: Schema.Struct({ alias: SecretAlias }),
   output: Schema.Struct({
-    value: Schema.NullOr(Schema.RedactedFromValue(Schema.String)),
+    // Encoding is refused: an internal value reaches the runtime's own chain and can never cross a transport.
+    value: Schema.NullOr(Schema.RedactedFromValue(Schema.String, { disallowEncode: true })),
     store: Schema.NullOr(Schema.NonEmptyString),
     blocked: Schema.Array(BlockedBackend),
   }),
@@ -138,7 +139,7 @@ export const secretsBackendGet = defineOperation({
   kind: 'query',
   description: 'Backend seam: the value one store holds for an alias, or none. Called only by secrets.lookup. A value never leaves the server.',
   input: Schema.Struct({ backend: Schema.String, alias: SecretAlias }),
-  output: Schema.Struct({ value: Schema.NullOr(Schema.RedactedFromValue(Schema.String)) }),
+  output: Schema.Struct({ value: Schema.NullOr(Schema.RedactedFromValue(Schema.String, { disallowEncode: true })) }),
   error: SecretBackendFailure,
   matchKey: input => input.backend,
 })
@@ -200,6 +201,58 @@ export interface SecretBackend {
   readonly remove?: (alias: string) => Effect.Effect<boolean, SecretBackendFailure>
 }
 
+/**
+ * The lookup `layerEnvSecrets` takes, over the current kernel generation: `secrets.lookup` for the backends, `none`
+ * when the secret-stores plugin is not loaded (the environment stays the only source). A backend that cannot be read
+ * becomes a `SecretNotFound` carrying its own hint, so the caller still sees what to fix. A nothing-found answer names
+ * the blocked backends' next command, else `mao secrets set <ALIAS>`.
+ */
+export const backendSecretsLookup =
+  (options: {
+    readonly kernel: Effect.Effect<Option.Option<KernelShape>>
+    readonly mapping?: Readonly<Record<string, string>> | Effect.Effect<Readonly<Record<string, string>>>
+  }) =>
+  (ref: string): Effect.Effect<Option.Option<LocatedSecret>, SecretNotFound> =>
+    Effect.gen(function* () {
+      const mapping = yield* Effect.isEffect(options.mapping) ? options.mapping : Effect.succeed(options.mapping ?? {})
+      const variable = secretVariable(ref, mapping)
+      const chainFailed = (message: string, hint: string | undefined) =>
+        new SecretNotFound({ ref, variable, message, hint: hint ?? 'Run `mao doctor` to check the secret stores, then retry.' })
+      const alias = ref.startsWith('secret:') ? ref.slice('secret:'.length) : ref
+      const kernel = yield* options.kernel
+      if (Option.isNone(kernel)) return Option.none()
+      const looked = yield* kernel.value.invoke(secretsLookup, { alias }).pipe(
+        Effect.map(Option.some),
+        // Off is `none`: the caller then sees the environment-only answer, exactly as before this plugin existed.
+        Effect.catchTag('ResolutionError', () => Effect.succeed(Option.none())),
+        Effect.catchTag('SecretBackendFailure', failure =>
+          Effect.fail(chainFailed(`${ref} could not be read from ${failure.backend}: ${failure.message}`, failure.hint)),
+        ),
+        // A query the kernel refused was never a miss: report it, with its own hint, so a broken chain is not "not set".
+        Effect.catchTags({
+          OperationDenied: error => Effect.fail(chainFailed(`${ref} was refused: ${error.reason}`, error.hint)),
+          ApprovalRequired: error => Effect.fail(chainFailed(`${ref} needs an approval: ${error.reason}`, error.hint)),
+          InvalidInput: error => Effect.fail(chainFailed(`${ref} was rejected: ${error.message}`, error.hint)),
+          PlanDrift: error => Effect.fail(chainFailed(`${ref} is pinned to plugins the chain no longer has`, error.hint)),
+        }),
+      )
+      if (Option.isNone(looked)) return Option.none()
+      const found = looked.value
+      if (found.value === null || found.store === null)
+        return yield* Effect.fail(
+          new SecretNotFound({
+            ref,
+            variable,
+            message: `${ref} is not stored in any backend and ${variable} is not set`,
+            hint:
+              found.blocked.length === 0
+                ? `Run \`mao secrets set ${alias}\`, or export ${variable} in the server's environment.`
+                : `Make a store usable first: ${[...new Set(found.blocked.map(each => each.next))].join('; ')}. Then run \`mao secrets set ${alias}\`.`,
+          }),
+        )
+      return Option.some({ value: found.value, store: found.store })
+    })
+
 /** One probe answer as a `secrets.backends` row. */
 const rowOf = (backend: SecretBackend, probe: SecretBackendProbe): SecretBackendRow => ({
   id: backend.id,
@@ -211,25 +264,6 @@ const rowOf = (backend: SecretBackend, probe: SecretBackendProbe): SecretBackend
   next: probe.next,
   order: backend.order,
 })
-
-/**
- * The report's derived fields, recomputed from its rows: a configured order lists those ids first in its sequence, then
- * every other row by its own number. `writeTo` is the configured backend when it is ready and writable, else the first
- * one that is. Pure, so it can run after every backend row exists, whenever that happens.
- */
-export const arrangeBackends = (options: {
-  readonly report: SecretBackendsReport
-  readonly order?: ReadonlyArray<string> | undefined
-  readonly writeTo?: string | undefined
-}): SecretBackendsReport => {
-  const configured = (options.order ?? []).flatMap(id => options.report.backends.find(row => row.id === id) ?? [])
-  const listed = new Set(configured.map(row => row.id))
-  const rest = options.report.backends.filter(row => !listed.has(row.id)).toSorted((left, right) => left.order - right.order || left.id.localeCompare(right.id))
-  const backends = [...configured, ...rest]
-  const chosen = options.writeTo === undefined ? undefined : backends.find(row => row.id === options.writeTo)
-  const writeTo = chosen?.writable === true && chosen.state === 'ready' ? chosen.id : (backends.find(row => row.writable && row.state === 'ready')?.id ?? null)
-  return { order: backends.map(row => row.id), writeTo, backends }
-}
 
 /**
  * The contributions that register a backend: its row in `secrets.backends` and the four `secrets.backend.*` impls

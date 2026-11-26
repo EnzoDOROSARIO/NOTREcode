@@ -65,11 +65,13 @@ describe('secrets.list', () => {
             assert.deepStrictEqual(output, {
               problems: [],
               secrets: [
-                { alias: 'UNUSED', variable: 'NOPE_VAR', state: 'missing', uses: [] },
+                { alias: 'UNUSED', variable: 'NOPE_VAR', state: 'missing', store: null, uses: [] },
                 {
                   alias: 'VAPID',
                   variable: 'MAOCODE_SECRET_VAPID',
                   state: 'set',
+                  // The environment answers first and the secret-stores plugin is off here, so the store is `env`.
+                  store: 'env',
                   uses: [{ source: 'installation', where: 'plugins.builtin.inbox.config.webPush.vapidKey' }],
                 },
               ],
