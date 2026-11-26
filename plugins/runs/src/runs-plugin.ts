@@ -60,6 +60,7 @@ import {
   WaitOutcome,
 } from './contracts.ts'
 import { describe } from './run-control.ts'
+import { runLeftovers } from './leftovers.ts'
 import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './housekeeping.ts'
 import { buildTimeline } from './timeline.ts'
 import { RunRecords } from './records.ts'
@@ -1449,6 +1450,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           name: 'journal',
           run: () => Effect.map(journal.size, size => ({ runs: size.runs, settled: size.settled, heldArtifacts: 0, heldBytes: 0 })),
         }),
+        // Its leftover kind: contributed only when the leftovers plugin is in the generation too.
+        ...runLeftovers,
       ]
     }),
   })

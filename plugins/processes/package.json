@@ -13,6 +13,7 @@
     "@maocode/host": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/leftovers": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",

@@ -1185,6 +1185,9 @@ importers:
       '@maocode/language-host':
         specifier: workspace:*
         version: link:../language-host
+      '@maocode/leftovers':
+        specifier: workspace:*
+        version: link:../../plugins/leftovers
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../../plugins/mcp
@@ -1677,6 +1680,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/leftovers':
+        specifier: workspace:*
+        version: link:../leftovers
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
@@ -2660,6 +2666,39 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
 
+  plugins/leftovers:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/leftovers/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/docklayout':
+        specifier: workspace:*
+        version: link:../../../packages/docklayout
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/leftovers':
+        specifier: workspace:*
+        version: link:..
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../../mcp
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
   plugins/mcp:
     dependencies:
       '@effect/platform-node':
@@ -3019,6 +3058,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/leftovers':
+        specifier: workspace:*
+        version: link:../leftovers
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -3203,6 +3245,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/leftovers':
+        specifier: workspace:*
+        version: link:../leftovers
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -3567,6 +3612,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/leftovers':
+        specifier: workspace:*
+        version: link:../leftovers
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite

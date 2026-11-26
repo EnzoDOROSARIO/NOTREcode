@@ -2,6 +2,7 @@ import { definePlugin, KernelHandle } from '@maocode/kernel'
 import { Config, Effect, Option } from 'effect'
 import { makeAttention, pollAttention } from './attention.ts'
 import { processOperations } from './contracts.ts'
+import { processLeftovers } from './leftovers.ts'
 import { processContributions } from './processes.ts'
 import { makeSupervisorClient, type SupervisorClientOptions } from './supervisor/client.ts'
 
@@ -65,9 +66,11 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
       // Attach on boot when a supervisor already runs (a restart or a hot reload); never spawn here, so loading the
       // plugin in a kernel that does no process work costs one file read and no process.
       yield* client.attach.pipe(Effect.ignore)
-      if (options.terminalNotifications === false) return yield* processContributions({ client, followPollMs: options.followPollMs ?? 100 })
+      // Its leftover kind: contributed only when the leftovers plugin is in the generation too.
+      if (options.terminalNotifications === false)
+        return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100 })), ...processLeftovers]
       const attention = yield* makeAttention({ home })
       yield* Effect.forkScoped(pollAttention({ attention, handle: yield* KernelHandle, every: options.notifyPollMs ?? 1_000 }))
-      return yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention })
+      return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention })), ...processLeftovers]
     }),
   })

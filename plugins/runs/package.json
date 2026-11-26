@@ -13,6 +13,7 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/kernel": "workspace:*",
+    "@maocode/leftovers": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:",
     "xstate": "catalog:"

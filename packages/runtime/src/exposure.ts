@@ -60,6 +60,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'runs.fork',
   'runs.prune',
   'runs.storage',
+  // The leftovers preview (leftovers built-in): what the installation no longer needs; removal stays @admin.
+  'leftovers.list',
   'plugins.history',
   'plugins.outcomes',
   // The plugin manager's reads: what the Plugins page and the first-run screen show.
@@ -250,6 +252,8 @@ export const adminOperations: ReadonlyArray<string> = [
   // Creating an organization turns membership on for everyone; removing one deletes its memberships.
   'orgs.create',
   'orgs.remove',
+  // It stops processes and deletes workspace folders: only an admin token may run it.
+  'leftovers.remove',
 ]
 
 export const adminExposure = '@admin'

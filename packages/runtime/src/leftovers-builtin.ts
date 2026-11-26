@@ -1,0 +1,61 @@
+import { contributeUi } from '@maocode/docklayout/contracts'
+import { serveUiFolder } from '@maocode/docklayout/serve-ui'
+import { definePlugin } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { Effect, Schema } from 'effect'
+import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { PluginControl } from './plugin-control.ts'
+
+/** The kinds the settings registry shows. */
+const Kind = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))
+
+/** What `plugins.builtin.leftovers.config` holds. */
+const LeftoversConfig = Schema.Struct({
+  /** The kinds to fan out over. Default `process`, `workspace`, `jj-workspace`, `run`, `artifact`. */
+  kinds: Schema.optionalKey(Schema.Array(Kind)),
+  /** Grace period: a leftover younger than this many days is left alone. Default 7. */
+  olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+})
+
+/**
+ * `leftovers.list` / `leftovers.remove` (`mao leftovers`): orphaned processes, thread workspaces whose thread is archived
+ * or gone, parked runs and expired artifacts, each removed through the operation that owns it. On by default: nothing
+ * runs until it is called, and its module is imported only when enabled.
+ */
+export const leftoversBuiltin = (): BuiltinPlugin =>
+  builtin({
+    id: 'leftovers',
+    description:
+      'What the installation no longer needs: orphaned processes, thread workspaces of archived or purged threads, parked runs and expired artifacts. One preview, and a removal that only touches what the preview still shows; processes are stopped through processes.stop, never by pid.',
+    enabledByDefault: true,
+    config: LeftoversConfig,
+    manifest: { capabilities: { operations: ['leftovers.list', 'leftovers.remove'], permissions: ['fs'] } },
+    // Imported with the config Schema only; the plugin module loads when the entry is enabled.
+    load: async config => {
+      const [{ leftoversPlugin }, { leftoversExposureEntries, leftoversSettingsSection }] = await Promise.all([
+        import('@maocode/leftovers'),
+        import('@maocode/leftovers/exposures'),
+      ])
+      const exposures = exposeTools({ name: 'leftovers', entries: leftoversExposureEntries })
+      const plugin = leftoversPlugin(config)
+      return [
+        definePlugin({
+          id: 'leftovers',
+          version: '0.1.0',
+          operations: plugin.operations ?? [],
+          setup: Effect.gen(function* () {
+            const active = yield* (yield* PluginControl).active
+            const packageRoot = decodeURIComponent(new URL('..', import.meta.resolve('@maocode/leftovers')).pathname).replace(/\/$/u, '')
+            return [
+              ...(yield* plugin.setup),
+              // `tools.exposed` belongs to the mcp built-in; the layout's two operations to the layout built-in.
+              ...(active.builtin.includes('mcp') ? [exposures] : []),
+              ...(active.builtin.includes('docklayout')
+                ? [yield* serveUiFolder({ plugin: 'leftovers', root: packageRoot }), contributeUi({ plugin: 'leftovers', entries: [leftoversSettingsSection] })]
+                : []),
+            ]
+          }),
+        }),
+      ]
+    },
+  })

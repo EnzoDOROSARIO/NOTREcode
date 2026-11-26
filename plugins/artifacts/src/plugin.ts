@@ -31,6 +31,7 @@ import {
   operations,
 } from './contracts.ts'
 import { makeHandles } from './handles.ts'
+import { artifactLeftovers } from './leftovers.ts'
 import { modelsAttachments } from './model-attachments.ts'
 import { ArtifactsOptions, resolveOptions } from './options.ts'
 import { isTextual, sniffMediaType } from './sniff.ts'
@@ -447,6 +448,8 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           maxImagesPerRequest: settings.maxImagesPerRequest,
         }).map(whenLoaded),
         ...(options.expose === false ? [] : [whenLoaded(exposures)]),
+        // Its leftover kind: contributed only when the leftovers plugin is in the generation too.
+        ...artifactLeftovers,
       ]
     }),
   })

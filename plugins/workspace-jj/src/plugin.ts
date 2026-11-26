@@ -6,6 +6,8 @@ import { SqlClient } from 'effect/sql'
 import { workspaceOperations } from './contracts.ts'
 import { makeGit } from './git.ts'
 import { makeJj } from './jj.ts'
+import { jjWorkspaceLeftovers } from './jj-leftovers.ts'
+import { workspaceLeftovers } from './leftovers.ts'
 import { makeRecipeStore, makeStore, migrations } from './store.ts'
 import { type AutoWorkspace, workspaceContributions } from './workspaces.ts'
 
@@ -72,18 +74,23 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
         environment: Object.assign({}, options.environment, options.git?.environment),
         timeoutMs: options.git?.timeoutMs ?? options.timeoutMs ?? 60_000,
       })
-      return workspaceContributions({
-        store: makeStore(sql),
-        recipes: makeRecipeStore(sql),
-        jj,
-        git,
-        spawner,
-        fs,
-        path,
-        base: options.base ?? 'main',
-        workspacesDirectory: options.workspacesDirectory,
-        autoWorkspace: options.autoWorkspace,
-        setupTimeoutMs: options.setupTimeoutMs ?? 10 * 60_000,
-      })
+      return [
+        ...workspaceContributions({
+          store: makeStore(sql),
+          recipes: makeRecipeStore(sql),
+          jj,
+          git,
+          spawner,
+          fs,
+          path,
+          base: options.base ?? 'main',
+          workspacesDirectory: options.workspacesDirectory,
+          autoWorkspace: options.autoWorkspace,
+          setupTimeoutMs: options.setupTimeoutMs ?? 10 * 60_000,
+        }),
+        // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
+        ...workspaceLeftovers,
+        ...jjWorkspaceLeftovers({ jj, fs, path }),
+      ]
     }),
   })

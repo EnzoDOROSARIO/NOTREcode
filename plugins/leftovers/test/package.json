@@ -1,0 +1,16 @@
+{
+  "name": "@maocode/leftovers-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@maocode/docklayout": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/leftovers": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "effect": "catalog:"
+  }
+}

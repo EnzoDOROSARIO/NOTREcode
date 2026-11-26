@@ -153,3 +153,8 @@ program.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
    can stop another workspace's server. `processes.start` names are installation-wide, which is what makes restart
    recovery and idempotency simple, and the approval plugin can be pointed at these operation ids if a stricter policy
    is needed (`approvalsPlugin({ commands: ['processes.start', 'processes.stop'] })`).
+10. **A pid can be reused between a record and its stop.** `processes.stop` signals the pid the record holds; if that
+    process died and the OS handed its pid to an unrelated one, the signal reaches the unrelated one. The window is the
+    orphaned record's lifetime, and the process group makes it narrower (the group leader must be reused too). No guard
+    is implemented: a pid-reuse check would need a start-time comparison against the record, which the schema does not
+    carry. `leftovers` inherits the same risk by calling this operation, so it adds no second signal path.

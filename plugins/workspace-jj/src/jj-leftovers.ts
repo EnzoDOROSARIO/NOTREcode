@@ -1,0 +1,196 @@
+import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
+import { leftoverFailure, leftoversReap, leftoversScan } from '@maocode/leftovers/contracts'
+import type { Leftover, Outcome } from '@maocode/leftovers/contracts'
+import { Clock, Effect, type FileSystem, type Path } from 'effect'
+import type { Workspace } from './contracts.ts'
+import { workspacesList, workspaceRepos } from './contracts.ts'
+import type { Jj } from './jj.ts'
+
+const dayMillis = 86_400_000
+
+/** The field separator the `jj` templates here use: a path or a description may hold spaces, never this. */
+const field = '\u001f'
+
+type Criteria = { readonly olderThanDays: number; readonly project: string | null }
+
+/** What a scan found for one JJ workspace: the leftover to show, and what removal needs to act on it. */
+interface StaleWorkspace {
+  readonly leftover: Leftover
+  readonly project: string
+  readonly name: string
+  readonly root: string
+}
+
+/** The JJ workspace names a recorded thread workspace holds: one for a single repository, `<name>-<repo>` for several. */
+const ownedNames = (workspaces: ReadonlyArray<Workspace>): ReadonlySet<string> => {
+  const names = new Set<string>()
+  for (const workspace of workspaces)
+    for (const repo of workspaceRepos(workspace)) names.add(workspace.repos.length === 0 ? workspace.name : `${workspace.name}-${repo.name}`)
+  return names
+}
+
+/**
+ * The list template: name, root, the `@` change id and its commit time. Ported from
+ * `tooling/agent-workspace/agent-workspace.ts` (`listTemplate`), which reads the same fields.
+ */
+const listTemplate = `name ++ "${field}" ++ root ++ "${field}" ++ target.change_id().short(12) ++ "${field}" ++ target.committer().timestamp() ++ "\\n"`
+
+/** The held-change template, ported from the same file (`heldTemplate`): change id, commit id and the description. */
+const heldTemplate = `change_id.short(12) ++ "${field}" ++ commit_id.short(12) ++ "${field}" ++ description.first_line() ++ "\\n"`
+
+/**
+ * The commits that would become unreachable work if this workspace were forgotten, ported from the agent-workspace tool
+ * (`heldChanges`): everything reachable from the workspace's `@` but not from a bookmark or another workspace's `@`, minus
+ * empty commits. A fresh workspace holds none, which is what makes it removable.
+ */
+const heldRevset = (name: string) => `(::${name}@ ~ ::(bookmarks() | remote_bookmarks() | (working_copies() ~ ${name}@))) ~ empty()`
+
+const parseLines = (output: string) =>
+  output
+    .split('\n')
+    .filter(line => line.length > 0)
+    .map(line => line.split(field))
+
+/** `jj` prints `2026-11-26 04:01:26.000 +01:00`; `Date.parse` wants `2026-11-26T04:01:26.000+01:00`. */
+const epochOf = (stamp: string): number | undefined => {
+  const parsed = Date.parse(stamp.trim().replace(' ', 'T').replace(' ', ''))
+  return Number.isFinite(parsed) ? parsed : undefined
+}
+
+interface JjWorkspaceEntry {
+  readonly name: string
+  readonly root: string
+  readonly at: number | undefined
+}
+
+/**
+ * One project's `jj workspace list`, minus the repository's own `default` working copy: forgetting that one would delete
+ * the checkout the person uses. A path that is not a JJ repository (a folder of them, a `.code-workspace` file) has none.
+ */
+const listIn = (jj: Jj, project: string) =>
+  jj.text(['workspace', 'list', '-T', listTemplate], { cwd: project }).pipe(
+    Effect.map(output =>
+      parseLines(output)
+        .map(([name = '', root = '', _changeId = '', stamp = '']): JjWorkspaceEntry => ({ name, root, at: epochOf(stamp) }))
+        .filter(entry => entry.name !== 'default' && entry.name.length > 0),
+    ),
+    Effect.catchTag('JjCommandFailed', () => Effect.succeed<ReadonlyArray<JjWorkspaceEntry>>([])),
+    Effect.catch(() => Effect.succeed<ReadonlyArray<JjWorkspaceEntry>>([])),
+  )
+
+/** The changes a forgotten workspace would leave unreachable (see `heldRevset`). */
+const heldOf = (jj: Jj, project: string, name: string) =>
+  jj.text(['log', '--no-graph', '-r', heldRevset(name), '-T', heldTemplate], { cwd: project }).pipe(
+    Effect.map(output => parseLines(output).map(([changeId = '', _commitId = '', description = '']) => `${changeId} ${description || '(no description)'}`)),
+    // A repository that no longer holds this workspace reports nothing it can lose.
+    Effect.catchTag('JjCommandFailed', () => Effect.succeed<ReadonlyArray<string>>([])),
+    Effect.catch(() => Effect.succeed<ReadonlyArray<string>>([])),
+  )
+
+/**
+ * The stale-agent-workspace side of the leftovers seam: for each project a thread workspace was recorded in, the JJ
+ * workspaces no thread record owns whose folder is gone or whose `@` is older than the threshold (the tooling's
+ * `agent-<name>` workspaces, and anything else added by hand). One still holding commits nothing else keeps is listed
+ * with a blocker rather than called removable.
+ */
+const scanStale = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem }, criteria: Criteria) =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    const cutoff = now - criteria.olderThanDays * dayMillis
+    const kernel = yield* Kernel
+    const query: { readonly project?: string } = criteria.project === null ? {} : { project: criteria.project }
+    const recorded = yield* kernel.invoke(workspacesList, query)
+    const owned = ownedNames(recorded)
+    const projects = [...new Set(recorded.map(workspace => workspace.project))]
+    const perProject = yield* Effect.forEach(
+      projects,
+      project => Effect.map(listIn(deps.jj, project), entries => ({ project, entries: entries.filter(entry => !owned.has(entry.name)) })),
+      { concurrency: 2 },
+    )
+    const stale = perProject.flatMap(({ project, entries }) =>
+      entries.filter(entry => entry.at === undefined || entry.at <= cutoff).map(entry => ({ project, entry })),
+    )
+    return yield* Effect.forEach(
+      stale,
+      ({ project, entry }): Effect.Effect<StaleWorkspace> =>
+        Effect.gen(function* () {
+          const present = yield* deps.fs.exists(entry.root).pipe(Effect.orElseSucceed(() => false))
+          const held = yield* heldOf(deps.jj, project, entry.name)
+          const detail =
+            held.length === 0
+              ? `${entry.root}${present ? '' : ' (its folder is already gone)'}; removing forgets the workspace and deletes the folder`
+              : `${entry.root}; it still holds ${held.length} change(s) nothing else keeps: ${held.join('; ')}`
+          return {
+            project,
+            name: entry.name,
+            root: entry.root,
+            leftover: {
+              id: `jj-workspace:${project}|${entry.name}`,
+              kind: 'jj-workspace',
+              title: entry.name,
+              detail,
+              since: entry.at ?? null,
+              removable: held.length === 0,
+              blocker: held.length === 0 ? null : 'Land those changes (integrate them onto a bookmark) or abandon them, then run leftovers.list again.',
+            },
+          }
+        }),
+      { concurrency: 2 },
+    )
+  })
+
+/** Deletes a workspace folder only when it really is one: a path recorded by hand is forgotten, never deleted. */
+const deleteFolder = (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path }, root: string) =>
+  Effect.gen(function* () {
+    const exists = yield* deps.fs.exists(root).pipe(Effect.orElseSucceed(() => false))
+    if (!exists) return false
+    const isWorkspace = yield* deps.fs.exists(deps.path.join(root, '.jj')).pipe(Effect.orElseSucceed(() => false))
+    if (!isWorkspace) return false
+    yield* deps.fs.remove(root, { recursive: true, force: true })
+    return true
+  })
+
+/**
+ * Leftovers of the JJ workspaces a project holds: the `agent-<name>` workspaces the agent-workspace tooling creates, once
+ * their folder is gone or their `@` is older than the grace period, and any other workspace no thread record owns. Reap
+ * runs `jj workspace forget`, then deletes the folder when it exists and holds a `.jj` directory.
+ */
+export const jjWorkspaceLeftovers = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; readonly path: Path.Path }) => {
+  const scan = (criteria: Criteria) =>
+    scanStale(deps, criteria).pipe(
+      Effect.map(stale => stale.map(entry => entry.leftover)),
+      Effect.mapError(leftoverFailure),
+    )
+
+  const reap = (input: { readonly ids: ReadonlyArray<string> } & Criteria) =>
+    Effect.gen(function* () {
+      const fresh = yield* scanStale(deps, input)
+      const byId = new Map(fresh.map(entry => [entry.leftover.id, entry]))
+      return yield* Effect.forEach(
+        input.ids,
+        (id): Effect.Effect<Outcome> => {
+          const entry = byId.get(id)
+          if (entry === undefined) return Effect.succeed({ id, removed: false, message: 'Not a current leftover: run leftovers.list again.' })
+          if (!entry.leftover.removable)
+            return Effect.succeed({ id, removed: false, message: entry.leftover.blocker ?? 'Not a current leftover: run leftovers.list again.' })
+          return deps.jj.text(['workspace', 'forget', entry.name], { cwd: entry.project }).pipe(
+            Effect.andThen(deleteFolder(deps, entry.root)),
+            Effect.map((deleted): Outcome => ({
+              id,
+              removed: true,
+              message: deleted ? 'Workspace forgotten and its folder deleted.' : 'Workspace forgotten.',
+            })),
+            Effect.catch((error): Effect.Effect<Outcome> =>
+              Effect.succeed({ id, removed: false, message: `Forgetting the workspace failed: ${leftoverFailure(error).message}` }),
+            ),
+          )
+        },
+        { concurrency: 2 },
+      )
+    }).pipe(Effect.mapError(leftoverFailure))
+
+  return [
+    whenLoaded(contribute(leftoversScan).impl({ name: 'workspace-jj', match: { keys: ['jj-workspace'] }, run: scan })),
+    whenLoaded(contribute(leftoversReap).impl({ name: 'workspace-jj', match: { keys: ['jj-workspace'] }, run: reap })),
+  ]
+}

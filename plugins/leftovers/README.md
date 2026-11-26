@@ -1,0 +1,82 @@
+# @maocode/leftovers
+
+The installation's leftovers as one preview and one removal: orphaned processes, thread workspaces whose thread is archived or
+gone, parked runs and expired artifacts. `leftovers.list` shows what can go, `leftovers.remove` removes only ids that a fresh
+`leftovers.list` still shows as removable. Nothing here signals a pid or deletes a folder itself: each owner removes through its
+own operation (`processes.stop`, `workspaces.remove`, `runs.cancel`, `artifacts.remove`).
+
+## What it provides
+
+| Operation          | Kind     | Notes                                                                                                                                            |
+| ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `leftovers.list`   | query    | The preview, over the configured kinds, and one report per kind: `ok`, `unavailable` (no owner loaded) or `failed` (with why)                    |
+| `leftovers.remove` | mutation | `confirm: true` required. Re-scans per kind, removes only ids still listed as removable, answers `{ removed: false, message }` for anything else |
+| `leftovers.scan`   | query    | Internal seam: owners contribute an impl matched on the kind                                                                                     |
+| `leftovers.reap`   | mutation | Internal seam: owners remove only the ids a fresh scan lists as removable                                                                        |
+
+The default kinds are `process`, `workspace`, `jj-workspace`, `run` and `artifact`. Each is contributed by the plugin that owns it,
+only when that plugin is loaded; a kind with no owner shows `unavailable` and hides no other kind.
+
+## Kinds
+
+| Kind           | Owner          | What it lists                                                                                 | Removal goes through                   |
+| -------------- | -------------- | --------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `process`      | `processes`    | A process the supervisor recorded `orphaned`: alive, its output no longer captured            | `processes.stop`                       |
+| `workspace`    | `workspace-jj` | A recorded thread workspace whose thread is archived, or whose thread record is gone (purged) | `workspaces.remove` (without `force`)  |
+| `jj-workspace` | `workspace-jj` | A JJ workspace no thread record owns (`agent-<name>`), gone or older than the threshold       | `jj workspace forget`, then its folder |
+| `run`          | `runs`         | A run parked in `waitingApproval`, `waiting` or `paused` longer than the threshold            | `runs.cancel`                          |
+| `artifact`     | `artifacts`    | An unpinned artifact past its `expiresAt`                                                     | `artifacts.remove`                     |
+
+`process` ignores the age: an orphaned process is a leftover as soon as its output is lost. `artifact` ignores it too (its own
+`expiresAt` is the grace period), and `jj-workspace` keeps a workspace whose `@` still carries changes nothing else keeps: it is listed with a blocker that says to land or abandon them. A kind the installation cannot list
+(`leftovers.kinds` names it but its owner is off) reports `unavailable` with the plugin to enable; a kind whose scan throws reports
+`failed` with the error, and the others are still listed.
+
+## Configuration
+
+`plugins.builtin.leftovers.config`:
+
+| Field           | Default                                                   | Meaning                                        |
+| --------------- | --------------------------------------------------------- | ---------------------------------------------- |
+| `kinds`         | `process`, `workspace`, `jj-workspace`, `run`, `artifact` | The kinds to fan out over                      |
+| `olderThanDays` | `7`                                                       | Grace period: a younger leftover is left alone |
+
+Nothing runs until an operation is called: loading the plugin registers the operations and the Settings section only.
+
+## Removing
+
+`leftovers.remove` cannot be undone and takes `confirm: true` with no default. It groups the ids by kind, reaps each kind, and
+answers one outcome per id. A stale or guessed id, an unknown kind, or a blocker answers `removed: false` with what to do:
+`leftovers.list` again, or resolve the blocker it names. Removing a thread workspace that still holds unintegrated changes is
+refused by `workspaces.remove` and reported as that refusal.
+
+## Settings
+
+`Settings › Leftovers` (`settings.sections`, page module `ui/leftovers.js`) groups the preview by kind, with a checkbox per
+removable item and the blockers inline, and asks for confirmation before calling `leftovers.remove`.
+
+## Design notes
+
+1. **Two operations, not one with a mode.** A scan is a read and a reap is a write, so `leftovers.scan` and
+   `leftovers.reap` are separate: an agent calling `leftovers.list` never touches a mutation guard. Both dispatch on the
+   kind (`matchKey: input => input.kind`), and an owner contributes its implementation under that key with `whenLoaded`, so
+   an owner still loads without this plugin.
+2. **The preview owns the ids.** `leftovers.remove` never trusts an id: each owner re-scans with the same criteria and
+   touches only what that fresh scan lists `removable: true`. Anything else answers `{ removed: false, message }`.
+3. **Every channel from one declaration.** The exposures and the Settings entry live in `src/exposures.ts` and are turned
+   into contributions by the runtime built-in, because this package may not depend on `@maocode/mcp` or
+   `@maocode/docklayout` (both reach `@maocode/runs`, which depends on this package).
+4. **A kind never hides the others.** `leftovers.list` answers one report per kind: `ok` with its count, `unavailable` when
+   no owner is loaded (naming the plugin to enable), or `failed` with the message.
+
+## Tests
+
+`pnpm exec vitest run plugins/leftovers` covers the fan-out, an unavailable kind, forged ids, the required `confirm`, the
+exposures and the Settings module. `packages/runtime/test/leftovers-builtin.test.ts` covers the built-in wiring (all four
+channels and the served page). Each owner's `test/leftovers*.test.ts` covers its own kind against the real operation; the
+`system` ones start a real supervisor, a real JJ repository and real workspaces.
+
+## Open
+
+1. **`project` narrows only some kinds.** A recorded workspace and a process carry a project; a run names a thread and an
+   artifact has no project, so those two answer for the whole installation even when `project` is passed.
