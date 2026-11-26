@@ -1,0 +1,3 @@
+$ mao devices self
+
+[exit 1] local is not a paired device

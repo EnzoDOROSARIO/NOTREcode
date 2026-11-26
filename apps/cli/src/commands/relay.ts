@@ -3,10 +3,14 @@ import { PairOptions } from '@maocode/relay/pair-options'
 import { type PairingGrant, pairingOffer } from '@maocode/pairing/contracts'
 import type { RuntimeShape } from '@maocode/runtime'
 import { Clock, Effect } from 'effect'
-import { confirm } from '../confirm.ts'
-import { cliErrors } from '../errors.ts'
+import { type Caller, withCaller } from '../caller.ts'
+import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output, render } from '../output.ts'
-import { withCoreRuntime } from '../runtime.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
+import { type CliEnvironment, type CliRequirements, withCoreRuntime } from '../runtime.ts'
+
+/** The relay plugin is the only thing serving these operations: a one-shot command needs no CLI capability loaded. */
+const core = { capabilities: [] } as const
 
 const requireRelay = (runtime: RuntimeShape) =>
   runtime.config.plugins.builtin.relay?.enabled === true
@@ -21,18 +25,34 @@ const requireRelay = (runtime: RuntimeShape) =>
 /** A grant the flags fill in one field at a time: the contract's shape, with its optional keys writable. */
 type WritableGrant = { -readonly [Key in keyof PairingGrant]: PairingGrant[Key] }
 
+/**
+ * One relay call, local or on the server. Locally the relay plugin must be on, and a disabled plugin explains how to
+ * enable it instead of answering "unknown operation"; over `--remote-url` the server's own config decides, so a laptop
+ * with the relay off can still list, revoke or pair a device on the installation that holds the connection.
+ */
+const withRelay = <A>(
+  target: RemoteTarget,
+  use: (caller: Caller) => Effect.Effect<A, CliFailure, CliEnvironment>,
+): Effect.Effect<A, CliFailure, CliRequirements> =>
+  target._tag === 'Remote'
+    ? withCaller(target, core, use)
+    : withCoreRuntime(({ kernel, runtime }) =>
+        requireRelay(runtime).pipe(
+          Effect.andThen(use({ invoke: (operation, input) => kernel.invoke(operation, input).pipe(Effect.mapError(cliErrors.renderError)) })),
+        ),
+      )
+
 const since = (at: number | null) => (at === null ? 'never' : new Date(at).toISOString().replace(/\.\d+Z$/, 'Z'))
 
 const deviceLine = (device: Device) =>
   `${device.id}\t${device.name}\t${device.expose.join(',')}\tseen ${since(device.lastSeenAt)}\t${device.expiresAt === null ? 'no expiry' : `expires ${since(device.expiresAt)}`}\t${device.approve ? 'may approve runs' : 'no approvals'}\t${device.confirmedAt === null ? `awaiting confirmation: mao devices confirm ${device.id} --code ${device.sas ?? 'XXXX-XXXX'}` : 'confirmed'}${device.revokedAt === null ? '' : `\trevoked ${since(device.revokedAt)}`}`
 
 /** `mao devices confirm`: the owner compares the code both screens showed and admits the device. */
-const confirmDevice = (options: { readonly id: string; readonly code: string }) =>
-  withCoreRuntime(({ kernel, runtime }) =>
+const confirmDevice = (options: { readonly id: string; readonly code: string; readonly target: RemoteTarget }) =>
+  withRelay(options.target, caller =>
     Effect.gen(function* () {
-      yield* requireRelay(runtime)
       const out = yield* Output
-      const device = yield* kernel.invoke(devicesConfirm, { id: options.id, code: options.code }).pipe(Effect.mapError(cliErrors.renderError))
+      const device = yield* caller.invoke(devicesConfirm, { id: options.id, code: options.code }).pipe(Effect.mapError(cliErrors.renderError))
       yield* render(device, out.line(deviceLine(device)))
     }),
   )
@@ -50,10 +70,10 @@ const pair = (options: {
   readonly approve: boolean
   /** Hold the device until the owner confirms the match code both screens show. */
   readonly confirm: boolean
+  readonly target: RemoteTarget
 }) =>
-  withCoreRuntime(({ kernel, runtime }) =>
+  withRelay(options.target, caller =>
     Effect.gen(function* () {
-      yield* requireRelay(runtime)
       const out = yield* Output
       if (options.expose !== undefined && options.scope !== undefined)
         return yield* cliErrors.failure(
@@ -69,7 +89,7 @@ const pair = (options: {
       if (deviceTtl.seconds !== undefined) grant.deviceTtlSeconds = deviceTtl.seconds
       if (options.approve) grant.approve = true
       if (options.confirm) grant.confirm = true
-      const offer = yield* kernel.invoke(pairingOffer, { method: 'link', grant, ttlSeconds: options.ttlSeconds }).pipe(Effect.mapError(cliErrors.renderError))
+      const offer = yield* caller.invoke(pairingOffer, { method: 'link', grant, ttlSeconds: options.ttlSeconds }).pipe(Effect.mapError(cliErrors.renderError))
       const presented = (kind: 'link' | 'qr') => offer.present.find(each => each.kind === kind)?.value ?? ''
       // The offer says where and until when, not the device's lifetime: this command named it, so it prints it back.
       const deviceExpiresAt = deviceTtl.seconds === undefined ? null : (yield* Clock.currentTimeMillis) + deviceTtl.seconds * 1_000
@@ -86,12 +106,11 @@ const pair = (options: {
     }),
   )
 
-const list = (options: { readonly all: boolean }) =>
-  withCoreRuntime(({ kernel, runtime }) =>
+const list = (options: { readonly all: boolean; readonly target: RemoteTarget }) =>
+  withRelay(options.target, caller =>
     Effect.gen(function* () {
-      yield* requireRelay(runtime)
       const out = yield* Output
-      const result = yield* kernel.invoke(devicesList, { includeRevoked: options.all }).pipe(Effect.mapError(cliErrors.renderError))
+      const result = yield* caller.invoke(devicesList, { includeRevoked: options.all }).pipe(Effect.mapError(cliErrors.renderError))
       yield* render(
         result,
         Effect.gen(function* () {
@@ -102,10 +121,9 @@ const list = (options: { readonly all: boolean }) =>
     }),
   )
 
-const revoke = (options: { readonly id: string; readonly yes: boolean }) =>
-  withCoreRuntime(({ kernel, runtime }) =>
+const revoke = (options: { readonly id: string; readonly yes: boolean; readonly target: RemoteTarget }) =>
+  withRelay(options.target, caller =>
     Effect.gen(function* () {
-      yield* requireRelay(runtime)
       const out = yield* Output
       const accepted = yield* confirm({
         yes: options.yes,
@@ -113,16 +131,15 @@ const revoke = (options: { readonly id: string; readonly yes: boolean }) =>
         unattended: { message: `${options.id} is still paired: nobody can be asked`, hint: 'Re-run with --yes to revoke it.' },
       })
       if (!accepted) return yield* cliErrors.failure(`${options.id} stays paired`, 'Run `mao devices revoke <id>` again when you want to cut it off.')
-      const device = yield* kernel.invoke(devicesRevoke, { id: options.id, confirm: true }).pipe(Effect.mapError(cliErrors.renderError))
+      const device = yield* caller.invoke(devicesRevoke, { id: options.id, confirm: true } as const).pipe(Effect.mapError(cliErrors.renderError))
       yield* render(device, out.line(deviceLine(device)))
     }),
   )
 
 /** The device this command runs as: only a caller connected through the relay is one; `--revoke` cuts it off. */
-const self = (options: { readonly revoke: boolean; readonly yes: boolean }) =>
-  withCoreRuntime(({ kernel, runtime }) =>
+const self = (options: { readonly revoke: boolean; readonly yes: boolean; readonly target: RemoteTarget }) =>
+  withRelay(options.target, caller =>
     Effect.gen(function* () {
-      yield* requireRelay(runtime)
       const out = yield* Output
       if (options.revoke) {
         const accepted = yield* confirm({
@@ -132,17 +149,16 @@ const self = (options: { readonly revoke: boolean; readonly yes: boolean }) =>
         })
         if (!accepted) return yield* cliErrors.failure('this device stays paired', 'Run `mao devices self --revoke` again when you want to cut it off.')
       }
-      const device = yield* kernel.invoke(devicesSelf, options.revoke ? { revoke: true } : {}).pipe(Effect.mapError(cliErrors.renderError))
+      const device = yield* caller.invoke(devicesSelf, options.revoke ? { revoke: true } : {}).pipe(Effect.mapError(cliErrors.renderError))
       yield* render(device, out.line(deviceLine(device)))
     }),
   )
 
-const status = () =>
-  withCoreRuntime(({ kernel, runtime }) =>
+const status = (options: { readonly target: RemoteTarget }) =>
+  withRelay(options.target, caller =>
     Effect.gen(function* () {
-      yield* requireRelay(runtime)
       const out = yield* Output
-      const result = yield* kernel.invoke(relayStatus, {}).pipe(Effect.mapError(cliErrors.renderError))
+      const result = yield* caller.invoke(relayStatus, {}).pipe(Effect.mapError(cliErrors.renderError))
       yield* render(
         result,
         Effect.gen(function* () {

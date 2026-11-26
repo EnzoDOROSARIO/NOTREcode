@@ -998,6 +998,7 @@ const pair = Command.make(
       Flag.withDescription('Hold the device until you compare the 8-character code both screens show and run `mao devices confirm <id> --code XXXX-XXXX`.'),
     ),
     ttl: Flag.Int('ttl').pipe(Flag.withDefault(600), Flag.withDescription('Seconds the single-use pairing link stays valid (30–86400).')),
+    ...remoteFlags,
   },
   config =>
     run(
@@ -1010,6 +1011,7 @@ const pair = Command.make(
           expires: Option.getOrUndefined(config.expires),
           approve: config.approve,
           confirm: config.confirm,
+          target: targetOf(config),
         }),
     ),
 ).pipe(described('pair'))
@@ -1090,22 +1092,26 @@ const devices = (generated: Generated) =>
   Command.make('devices').pipe(
     described('devices'),
     generatedCommands.withGenerated(generated, 'devices', [
-      Command.make('list', { all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Include revoked devices.')) }, config =>
-        run(
-          () => import('./commands/relay.ts'),
-          module => module.relay.list({ all: config.all }),
-        ),
+      Command.make(
+        'list',
+        { all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Include revoked devices.')), ...remoteFlags },
+        config =>
+          run(
+            () => import('./commands/relay.ts'),
+            module => module.relay.list({ all: config.all, target: targetOf(config) }),
+          ),
       ).pipe(described('devices list')),
       Command.make(
         'revoke',
         {
           id: Argument.String('id').pipe(Argument.withDescription('Device id from `mao devices list`.')),
           yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Revoke without asking (scripts).')),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/relay.ts'),
-            module => module.relay.revoke({ id: config.id, yes: config.yes }),
+            module => module.relay.revoke({ id: config.id, yes: config.yes, target: targetOf(config) }),
           ),
       ).pipe(described('devices revoke')),
       Command.make(
@@ -1115,11 +1121,12 @@ const devices = (generated: Generated) =>
           code: Flag.String('code').pipe(
             Flag.withDescription('The 8-character match code both screens showed (`XXXX-XXXX`); its dash, spaces and case do not matter.'),
           ),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/relay.ts'),
-            module => module.relay.confirmDevice({ id: config.id, code: config.code }),
+            module => module.relay.confirmDevice({ id: config.id, code: config.code, target: targetOf(config) }),
           ),
       ).pipe(described('devices confirm')),
       Command.make(
@@ -1127,11 +1134,12 @@ const devices = (generated: Generated) =>
         {
           revoke: Flag.Boolean('revoke').pipe(Flag.withDefault(false), Flag.withDescription('Revoke the device this command runs as.')),
           yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Revoke without asking (scripts).')),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/relay.ts'),
-            module => module.relay.self({ revoke: config.revoke, yes: config.yes }),
+            module => module.relay.self({ revoke: config.revoke, yes: config.yes, target: targetOf(config) }),
           ),
       ).pipe(described('devices self')),
     ]),
@@ -1141,10 +1149,10 @@ const relay = (generated: Generated) =>
   Command.make('relay').pipe(
     described('relay'),
     generatedCommands.withGenerated(generated, 'relay', [
-      Command.make('status', {}, () =>
+      Command.make('status', { ...remoteFlags }, config =>
         run(
           () => import('./commands/relay.ts'),
-          module => module.relay.status(),
+          module => module.relay.status({ target: targetOf(config) }),
         ),
       ).pipe(described('relay status')),
     ]),

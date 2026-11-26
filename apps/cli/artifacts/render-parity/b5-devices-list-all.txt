@@ -1,0 +1,5 @@
+$ mao devices list --all
+dev_revoked	old-phone	@default	seen 2023-11-14T22:20:00Z	expires 2025-06-15T15:06:40Z	no approvals	confirmed	revoked 2024-03-09T16:00:00Z
+dev_waiting	pixel-waiting	@default,@ui	seen never	expires 2027-01-15T08:00:00Z	may approve runs	awaiting confirmation: mao devices confirm dev_waiting --code ABCD-EFGH
+dev_a	pixel	@default	seen 2023-11-14T22:18:20Z	no expiry	no approvals	confirmed
+

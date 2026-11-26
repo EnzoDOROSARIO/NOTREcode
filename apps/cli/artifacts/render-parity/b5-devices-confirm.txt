@@ -1,0 +1,3 @@
+$ mao devices confirm dev_waiting --code ABCD-EFGH
+dev_waiting	pixel-waiting	@default,@ui	seen never	expires 2027-01-15T08:00:00Z	may approve runs	confirmed
+

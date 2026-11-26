@@ -1,7 +1,7 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { exposureOf } from '@maocode/runtime'
-import { Effect, FileSystem, Layer, Path, type Scope } from 'effect'
+import { Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { commandTable } from '../src/command-table.ts'
 import { runCliIn, scratch, startCli } from './harness.ts'
@@ -76,10 +76,6 @@ const gaps = [
   'config export',
   'config import',
   'config set',
-  'devices confirm',
-  'devices list',
-  'devices revoke',
-  'devices self',
   'drafts watch',
   'inbox',
   'inbox read',
@@ -90,14 +86,12 @@ const gaps = [
   'packs install',
   'packs preview',
   'packs update',
-  'pair',
   'plugins add',
   'plugins disable',
   'plugins enable',
   'plugins install',
   'plugins update',
   'processes logs',
-  'relay status',
   'review comment',
   'runs watch',
   'sessions enable',
@@ -247,7 +241,7 @@ describe('remote coverage', () => {
         )
         const server = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], env: { MAOCODE_SECRET_ME: 'me-token' } })
         const url = yield* server.nextLine
-        const post = (operation: string, body: unknown) =>
+        const post = (operation: string, body: Schema.Json) =>
           Effect.gen(function* () {
             const client = yield* HttpClient.HttpClient
             const response = yield* client.execute(
@@ -260,14 +254,14 @@ describe('remote coverage', () => {
           })
         // Every owner-level call: revoking, pairing and confirming all change who may reach this installation. A token
         // that may read config must reach none of them, whichever one it names.
-        const ownerCalls: Readonly<Record<string, unknown>> = {
-          'devices.pair': {},
-          'devices.list': {},
-          'devices.revoke': { id: 'dev_none', confirm: true },
-          'devices.confirm': { id: 'dev_none', code: 'AAAA-AAAA' },
-          'relay.status': {},
-        }
-        for (const [operation, body] of Object.entries(ownerCalls)) {
+        const ownerCalls: ReadonlyArray<readonly [string, Schema.Json]> = [
+          ['devices.pair', {}],
+          ['devices.list', {}],
+          ['devices.revoke', { id: 'dev_none', confirm: true }],
+          ['devices.confirm', { id: 'dev_none', code: 'AAAA-AAAA' }],
+          ['relay.status', {}],
+        ]
+        for (const [operation, body] of ownerCalls) {
           const refused = yield* post(operation, body)
           assert.strictEqual(refused.status, 403, `${operation} on a @default token: ${JSON.stringify(refused.body)}`)
           assert.include(JSON.stringify(refused.body), 'server.expose', `the refusal of ${operation} says how to allow it`)
