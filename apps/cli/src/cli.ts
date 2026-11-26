@@ -2005,6 +2005,24 @@ const tuiColors = ['auto', 'truecolor', '256', '16', 'none'] as const
  * `runThinTui` answers `false` for `cli.sharedServer off`, a missing daemon under `attach`, or a `--url` that is a plain
  * `mao serve`; every other failure is a hint, never a silent boot of a second runtime.
  */
+const tuiCommand = (options: {
+  readonly url: string | undefined
+  readonly tokenEnv: string | undefined
+  readonly color: string | undefined
+  readonly mouse: boolean | undefined
+}) =>
+  Effect.gen(function* () {
+    const thin = yield* Effect.flatMap(
+      Effect.promise(() => import('./shared-server/thin-tui.ts')),
+      module => module.runThinTui(options),
+    ).pipe(Effect.mapError(cliErrors.renderError))
+    if (thin) return
+    return yield* run(
+      () => import('./commands/tui.ts'),
+      module => module.tui(options),
+    )
+  })
+
 const tui = Command.make(
   'tui',
   {
@@ -2016,16 +2034,12 @@ const tui = Command.make(
     ),
   },
   config =>
-    run(
-      () => import('./commands/tui.ts'),
-      module =>
-        module.tui({
-          url: Option.getOrUndefined(config.url),
-          tokenEnv: Option.getOrUndefined(config.tokenEnv),
-          color: Option.getOrUndefined(config.color),
-          mouse: Option.getOrUndefined(config.mouse),
-        }),
-    ),
+    tuiCommand({
+      url: Option.getOrUndefined(config.url),
+      tokenEnv: Option.getOrUndefined(config.tokenEnv),
+      color: Option.getOrUndefined(config.color),
+      mouse: Option.getOrUndefined(config.mouse),
+    }),
 ).pipe(described('tui'))
 
 const repl = Command.make(
@@ -2135,11 +2149,7 @@ const rootHandler = (config: {
     }
     // `cli.defaultInterface: tui` opens the full-screen UI; a prompt, an agent, a model or --resume keep the REPL.
     const plain = prompt === undefined && Option.isNone(config.agent) && Option.isNone(config.model) && Option.isNone(config.resume)
-    if (plain && (yield* defaultInterface) === 'tui')
-      return yield* run(
-        () => import('./commands/tui.ts'),
-        module => module.tui({ url: undefined, tokenEnv: undefined, color: undefined, mouse: undefined }),
-      )
+    if (plain && (yield* defaultInterface) === 'tui') return yield* tuiCommand({ url: undefined, tokenEnv: undefined, color: undefined, mouse: undefined })
     return yield* run(
       () => import('./commands/repl.ts'),
       module =>
