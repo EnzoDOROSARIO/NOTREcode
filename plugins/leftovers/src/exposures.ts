@@ -32,7 +32,7 @@ export const leftoversExposureEntries = [
       lines: [
         {
           each: 'items',
-          lines: ['{id|pad:40}{title}', { status: '  {detail}' }, { status: '  blocked: {blocker}' }],
+          lines: ['{id}\t{title}', { status: '  {detail}' }, { status: '[[  blocked: {blocker}]]' }],
           empty: 'No leftovers.',
         },
         { each: 'kinds', lines: ['{kind|pad:16}{state|pad:12}{count}', { status: '  {message}' }] },
@@ -47,7 +47,7 @@ export const leftoversExposureEntries = [
     cli: { path: ['leftovers', 'remove'], positional: ['ids'] },
     render: {
       _tag: 'Text',
-      lines: [{ each: 'outcomes', lines: ['{id|pad:40}{removed|yes:removed,no:kept}\t{message}'], empty: 'Nothing to remove.' }],
+      lines: [{ each: 'outcomes', lines: ['{id}\t{removed|yes:removed}{removed|no:kept}\t{message}'], empty: 'Nothing to remove.' }],
     },
   },
   { _tag: 'Internal', operation: 'leftovers.scan', reason: 'plugin seam: each owner lists the leftovers of its own kind' },
