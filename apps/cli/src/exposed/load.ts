@@ -5,7 +5,11 @@ import { exposedManifest } from './manifest.ts'
 import { exposedPlan } from './plan.ts'
 
 const handWrittenPaths = new Set([...commandTable.map(entry => entry.path), ...Object.keys(commandGroups), 'op'])
-const handWrittenRoots = new Set([...handWrittenPaths].map(path => path.split(' ')[0] ?? ''))
+/**
+ * Only roots with a command of their own. A description-only `commandGroups` key (`models`, `agents`) is an exposed group:
+ * counting it as hand-written made its bare form an unknown command instead of loading the generated table.
+ */
+const handWrittenRoots = new Set([...commandTable.map(entry => entry.path.split(' ')[0] ?? ''), 'op'])
 /** The boolean global settings an argv may start with before its command words. */
 export const leadingSettings: ReadonlySet<string> = new Set(['--json', '--quiet', '-q', '--no-color'])
 
