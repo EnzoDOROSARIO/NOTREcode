@@ -104,6 +104,7 @@ AI accounts: Claude Code, Codex, OpenCode and Copilot logins (one CLI profile ea
 | `ai-accounts.loginTimeoutMs` | integer |  | installation, project | live |  | ai-accounts loginTimeoutMs. |
 | `ai-accounts.probeDeadlineMs` | integer |  | installation, project | live |  | ai-accounts probeDeadlineMs. |
 | `ai-accounts.probeOnSelect` | boolean |  | installation, project | live |  | ai-accounts probeOnSelect. |
+| `ai-accounts.probeTimeoutMs` | integer |  | installation, project | live |  | ai-accounts probeTimeoutMs. |
 | `ai-accounts.profilesRoot` | string |  | installation, project | live |  | ai-accounts profilesRoot. |
 | `ai-accounts.quotaTtlMs` | integer |  | installation, project | live |  | ai-accounts quotaTtlMs. |
 | `ai-accounts.refreshIntervalMs` | integer |  | installation, project | live |  | ai-accounts refreshIntervalMs. |

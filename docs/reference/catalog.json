@@ -1296,7 +1296,9 @@
           "description": "Creates the accounts the active user profile declares, with the ids it names: a declaration matching an unused official CLI login adopts it on the CLI's own profile, and one with none gets its own profile directory (0700) to sign in to. Never reads a token. `declarations` defaults to the active profile's `accounts` block. Runs only when the user asked.",
           "destructive": false,
           "readOnly": false,
-          "commands": []
+          "commands": [
+            "mao accounts declare"
+          ]
         },
         {
           "id": "accounts.detect",
