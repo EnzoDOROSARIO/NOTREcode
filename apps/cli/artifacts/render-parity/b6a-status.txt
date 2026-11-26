@@ -4,7 +4,7 @@ home    <root>/home
 who     local (human)
 project <root>/project
 sqlite  <root>/home/data/maocode.sqlite
-plugins off · builtins threads, runs, inbox, mcp, usage, decisions, health, triggers, delegation, goals, handoff, reviews, agent-mail, skills, web-tools, artifacts, backup, doctor, secrets, presence, docklayout, webmcp, web, compositions, agent-plan, self-improve, agent-presets, leftovers, plugin-manager
+plugins off · builtins threads, runs, inbox, mcp, usage, decisions, health, triggers, delegation, goals, handoff, reviews, agent-mail, skills, web-tools, artifacts, backup, doctor, secrets, presence, server-clients, docklayout, webmcp, web, compositions, agent-plan, self-improve, agent-presets, leftovers, plugin-manager
 approvals ask
 trust   trusted (nothing-to-load)
 inbox   0 unread · 0 need you

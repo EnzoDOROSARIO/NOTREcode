@@ -34,6 +34,7 @@ $ mao plugins list
 ○ drafts             builtin   -               Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed per draft.
 ○ members            builtin   -               Multiplayer permissions: organizations, projects, members (people, tokens, devices, peers), roles, invitations, private and shared threads.
 ● presence           builtin   0.1.0           Who is watching a thread: heartbeat leases, an "N watching" chip in the thread header, live join and leave.
+● server-clients     builtin   0.1.0           Who is connected to this installation’s server, what each client is running now and the session history.
 ● docklayout         builtin   0.1.0           Dockable panel layouts per device and named presets, and the UI contributions (panel kinds, slot items) plugins declare.
 ● webmcp             builtin   0.1.0           WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page` drives an open page from outside the browser.
 ✕ web                builtin   -               Web UI preferences shared by every browser of the installation (theme).
@@ -63,5 +64,5 @@ $ mao plugins list
 ● ai-accounts        builtin   0.1.0           AI accounts: Claude Code, Codex, OpenCode and Copilot logins (one CLI profile each) and API keys, routed per turn (accounts.*).
 ○ agent-runtimes     builtin   -               Claude Code and Codex as agents (claude-code, codex): turns run through the official CLIs, on the accounts ai-accounts selects.
 ● config             builtin   0.1.0           Settings registry: config.get/set/unset/diff/search/schema, export and import, and named user profiles (profiles.*).
-41 of 64 enabled; `mao plugins info <id>` for details
+42 of 65 enabled; `mao plugins info <id>` for details
 

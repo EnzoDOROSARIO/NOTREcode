@@ -26,7 +26,7 @@ $ mao runs show <id>
     "seenThrough": 5
   },
   "pin": {
-    "identity": "b21837831b3d1c37",
+    "identity": "c9b5559252d9449e",
     "plugins": [
       "agent-loop@0.2.0",
       "agent-mail@0.1.0",
@@ -72,6 +72,7 @@ $ mao runs show <id>
       "runtime@0.1.0",
       "secrets@0.1.0",
       "self-improve@0.1.0",
+      "server-clients@0.1.0",
       "sessions-settings@0.1.0",
       "sessions@0.1.0",
       "skills@0.1.0",

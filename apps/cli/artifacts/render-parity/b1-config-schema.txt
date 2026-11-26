@@ -234,6 +234,13 @@ presence: Who is watching a thread: heartbeat leases, an "N watching" chip in th
   presence.includeRuns (boolean; installation/project; live) default (plugin default)
   presence.maxWatchers (integer; installation/project; live) default (plugin default)
   presence.panel (boolean; installation/project; live) default (plugin default)
+server-clients: Who is connected to this installation’s server, what each client is running now and the session history.
+  server-clients.enabled (boolean; installation/project; live) default true
+  server-clients.historyDays (integer; installation/project; live) default (plugin default)
+  server-clients.notifyNewRemoteClient (boolean; installation/project; live) default (plugin default)
+  server-clients.activityThrottleMillis (integer; installation/project; live) default (plugin default)
+  server-clients.httpIdleMillis (integer; installation/project; live) default (plugin default)
+  server-clients.panel (boolean; installation/project; live) default (plugin default)
 docklayout: Dockable panel layouts per device and named presets, and the UI contributions (panel kinds, slot items) plugins declare.
   docklayout.enabled (boolean; installation/project; live) default true
   docklayout.config (json; installation/project; live) default (plugin default)

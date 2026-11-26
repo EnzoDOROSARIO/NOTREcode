@@ -10144,6 +10144,185 @@
       ]
     },
     {
+      "id": "server-clients",
+      "description": "Who is connected to this installation’s server, what each client is running now and the session history.",
+      "version": "0.1.0",
+      "enabledByDefault": true,
+      "permissions": [],
+      "operations": [
+        {
+          "id": "server.activity",
+          "kind": "subscription",
+          "description": "Follow the connected clients: the current `server.clients` answer first, then one new answer per change (a session opens or closes, a call starts or ends), at most four per second. In this process only, like `server.clients`. @admin only, read-only.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": []
+        },
+        {
+          "id": "server.clients",
+          "kind": "query",
+          "description": "Who is connected to this installation’s server right now: each session’s participant, transport, how it proved who it is, the client it says it is, its address and host, when it opened, how many calls it made and which calls run in flight (with the thread each touches), plus how many are remote and how many agent turns are running. In this process’s server only: a process that runs no server answers `serving: false` with the command that reaches one. @admin only, read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao server clients"
+          ]
+        },
+        {
+          "id": "server.history",
+          "kind": "query",
+          "description": "Past client sessions of this installation’s server, newest first: one row per session (never per call) with who connected, how, from which address and host, when it opened and closed and how many calls it made. Answers from the SQLite rows, so a process that runs no server still reads what its server recorded. Keeps `historyDays` (default 30) and prunes older closed rows. @admin only, read-only; `limit` and `participant` narrow the list.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao server history"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "server-clients.activityThrottleMillis",
+          "path": [
+            "plugins",
+            "builtin",
+            "server-clients",
+            "config",
+            "activityThrottleMillis"
+          ],
+          "description": "server-clients activityThrottleMillis.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 10,
+            "maximum": 60000
+          }
+        },
+        {
+          "key": "server-clients.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "server-clients",
+            "enabled"
+          ],
+          "description": "Load the server-clients plugin. Who is connected to this installation’s server, what each client is running now and the session history.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": true,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "server-clients.historyDays",
+          "path": [
+            "plugins",
+            "builtin",
+            "server-clients",
+            "config",
+            "historyDays"
+          ],
+          "description": "server-clients historyDays.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        {
+          "key": "server-clients.httpIdleMillis",
+          "path": [
+            "plugins",
+            "builtin",
+            "server-clients",
+            "config",
+            "httpIdleMillis"
+          ],
+          "description": "server-clients httpIdleMillis.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1000,
+            "maximum": 3600000
+          }
+        },
+        {
+          "key": "server-clients.notifyNewRemoteClient",
+          "path": [
+            "plugins",
+            "builtin",
+            "server-clients",
+            "config",
+            "notifyNewRemoteClient"
+          ],
+          "description": "server-clients notifyNewRemoteClient.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "server-clients.panel",
+          "path": [
+            "plugins",
+            "builtin",
+            "server-clients",
+            "config",
+            "panel"
+          ],
+          "description": "server-clients panel.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        }
+      ]
+    },
+    {
       "id": "sessions",
       "description": "Search archive of Claude Code, Codex, opencode and pi sessions and maocode threads (sessions.*), local only.",
       "version": "0.1.0",
