@@ -1,26 +1,22 @@
 import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
 import { PeerError } from './peer-contracts.ts'
-import type { Json } from './redaction.ts'
 import { ResourceId } from './resources.ts'
+
+/** One call a peer routes to the thread's host: the resource it is about, the operation to run there and its input. */
+const ForwardedThreadCall = Schema.Struct({
+  thread: ResourceId,
+  operation: Schema.String,
+  input: Schema.Json,
+})
+export type ForwardedThreadCall = typeof ForwardedThreadCall.Type
 
 /**
  * What a caller forwards to the installation hosting a thread: the real operation to run and its input as JSON. The
  * operation is a literal, so a grant names the family once instead of growing a peer id for every run operation.
  */
 const forward = <const Ops extends readonly [string, ...string[]]>(ops: Ops) =>
-  Schema.Struct({
-    thread: ResourceId,
-    operation: Schema.Literals(ops),
-    input: Schema.Json,
-  })
-
-/** One call a peer routes to the thread's host: the resource it is about, the operation to run there and its input. */
-export interface ForwardedThreadCall {
-  readonly thread: string
-  readonly operation: string
-  readonly input: Json
-}
+  Schema.Struct({ ...ForwardedThreadCall.fields, operation: Schema.Literals(ops) })
 
 /**
  * Runs, approvals, steering and agent events of a shared thread run on the installation that hosts the thread: the run
