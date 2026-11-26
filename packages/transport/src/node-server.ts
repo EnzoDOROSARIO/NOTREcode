@@ -2,7 +2,7 @@
 // server (transport, runtime mounts, federation) binds through `makeNodeHttpServer`, so code elsewhere stays on effect/http.
 // oxlint-disable-next-line no-restricted-imports -- NodeHttpServer.make/layer/layerConfig all take a node:http server factory; @effect/platform-node 4.1.5 exports no factory-free variant
 import { createServer } from 'node:http'
-import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
+import type * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { Effect } from 'effect'
 import { HttpServer } from 'effect/http'
 import { makeTransportApp, type TransportOptions } from './server.ts'
@@ -14,8 +14,16 @@ export interface RunningServer {
   readonly wsUrl: string
 }
 
-/** A Node `HttpServer` listening per `options`; closing the scope stops it. */
-export const makeNodeHttpServer = (options: NodeHttpServer.Options) => NodeHttpServer.make(createServer, options)
+/**
+ * A Node `HttpServer` listening per `options`; closing the scope stops it. The platform module is imported on demand: it
+ * imports the fetch client as a namespace for its test layer, so a static import here would put the fetch client in every
+ * chunk that shares one with this file -- the CLI profile chunk included, which then loads it to bind nothing.
+ */
+export const makeNodeHttpServer = (options: NodeHttpServer.Options) =>
+  Effect.flatMap(
+    Effect.promise(() => import('@effect/platform-node/NodeHttpServer')),
+    module => module.make(createServer, options),
+  )
 
 /** Binds the transport on Node. Listens on 127.0.0.1 and a free port unless told otherwise; closing the scope stops it. */
 export const serve = Effect.fn('transport serve')(function* (

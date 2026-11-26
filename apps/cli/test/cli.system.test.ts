@@ -62,15 +62,16 @@ describe('mao bundle', () => {
           assert.isTrue(yield* fs.exists(path.join(dist, 'mao.mjs')))
           assert.isTrue(yield* fs.exists(path.join(dist, 'chunks')), 'dynamic imports are separate chunks, so lazy commands stay lazy')
 
-          // Every kernel command loads the profile chunk: the runs engine's state machine (XState) and the fetch client load
-          // only with the built-in or provider that needs them.
+          // Every kernel command loads the profile chunk: the runs engine's state machine (XState) loads only with the runs
+          // built-in. The fetch client is checked by content below: its chunk name said `contracts-*` while the profile still
+          // loaded it, so a name is no proof it stays out of the boot.
           const profile = (yield* fs.readDirectory(path.join(dist, 'chunks'))).find(name => name.startsWith('profile-'))
           assert.isDefined(profile, 'the profile is its own chunk')
           const eager = yield* eagerChunks({ chunks: path.join(dist, 'chunks'), entry: profile ?? '' })
           assert.deepStrictEqual(
-            eager.filter(name => name.startsWith('xstate') || name.startsWith('FetchHttpClient')),
+            eager.filter(name => name.startsWith('xstate')),
             [],
-            'the profile chunk loads XState or FetchHttpClient eagerly',
+            'the profile chunk loads XState eagerly',
           )
 
           // Provider SDKs, the HTML parser and the YAML parser load on first use, never at boot (plans/03-harness.md
@@ -93,6 +94,9 @@ describe('mao bundle', () => {
             { callers: [profile ?? ''], marker: 'The planning turn is still running: wait for its plan', what: '@maocode/agent-loop from the profile' },
             { callers: [profile ?? ''], marker: 'process-environment', what: '@maocode/tools-core from the profile' },
             { callers: [profile ?? ''], marker: 'MAOCODE_PORT_', what: '@maocode/workspace-jj from the profile' },
+            // `@effect/platform-node/NodeHttpServer` imports the fetch client as a namespace for its test layer, so a static
+            // import of that module anywhere in the boot drags it in; `transport/node-server.ts` imports it on demand.
+            { callers: [profile ?? ''], marker: 'effect/http/FetchHttpClient/Fetch', what: 'the fetch client from @effect/platform-node NodeHttpServer' },
           ]
           for (const dependency of lazyDependencies) {
             assert.isNotEmpty(dependency.callers, `no chunk holds the caller of ${dependency.what}; pick a new caller marker`)
