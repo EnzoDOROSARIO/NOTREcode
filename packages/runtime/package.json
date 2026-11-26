@@ -11,9 +11,9 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/advisor": "workspace:*",
     "@maocode/agent-mail": "workspace:*",
     "@maocode/agent-plan": "workspace:*",
-    "@maocode/advisor": "workspace:*",
     "@maocode/agent-presets": "workspace:*",
     "@maocode/artifacts": "workspace:*",
     "@maocode/backlog": "workspace:*",
