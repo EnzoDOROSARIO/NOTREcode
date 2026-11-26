@@ -1,0 +1,14 @@
+{
+  "name": "@maocode/team-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/federation": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/team": "workspace:*",
+    "effect": "catalog:"
+  }
+}
