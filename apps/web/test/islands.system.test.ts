@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, openSettings, openThreads, platform, pressKey, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
  * The registry islands on the real app, on real capability data: the dev profile composes the same capability built-ins
@@ -22,6 +22,8 @@ const script = JSON.stringify([{ text: ['Nothing to run here.'] }])
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 const title = 'Islands scratch thread'
 const phone = (viewport: Viewport) => viewport.width < 768
+
+const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 
 const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
 
@@ -245,6 +247,49 @@ describe('web: registry islands', () => {
         }).pipe(Effect.scoped),
       // Boots the dev server (Vite + runtime) and Chromium, creates a JJ repository and runs two viewports of reads:
       // measured ~30 s.
+      120_000,
+    )
+  })
+})
+
+/**
+ * The two Settings islands: Health and Backup are things you configure, so each opens as its own Settings tab. Two hosts
+ * in one dialog is where Foldkit's `h.submodel` crashes on a duplicate slotId, so the shell gives each entry its own
+ * (`main.ts`: `children.islandHost.viewIn(`island:${entry.id}`)`), and opening one after the other changes nothing.
+ */
+describe('web: Settings islands', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'opens Health and Backup one after the other in Settings, each tab drawing only its own island',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors } = yield* openSession(script)
+          const page = yield* open(desktop)
+
+          yield* openSettings(page, desktop)
+          yield* settingsTab(page, 'Health')
+          yield* seeAttached(page, '#health-panel')
+          yield* seeAttached(page, '#health-empty')
+          // The empty state says what lands here, and the Run doctor action is the panel's one write-free action.
+          yield* seeText(page, '#health-empty', 'No background failure reported')
+          yield* seeAttached(page, '[data-action="doctor"]')
+
+          // The second island: its own tab, its own host slot, and the first one is no longer drawn.
+          yield* settingsTab(page, 'Backup')
+          yield* seeAttached(page, '#backup-panel')
+          yield* seeAttached(page, '#backup-empty')
+          yield* seeGone(page, '#health-panel')
+          yield* seeAttached(page, '[data-action="backup"]')
+
+          // Back to the first one: the shell re-draws it rather than reusing the other island's slot.
+          yield* settingsTab(page, 'Health')
+          yield* seeAttached(page, '#health-panel')
+          yield* seeGone(page, '#backup-panel')
+
+          yield* Effect.promise(() => page.close())
+          assert.deepStrictEqual(pageErrors, [], 'no page error: each Settings island mounts in its own slot')
+        }).pipe(Effect.scoped),
+      // Boots the dev server and Chromium and transforms the island chunks on first use (measured cold: ~45 s, warm: ~10 s).
       120_000,
     )
   })

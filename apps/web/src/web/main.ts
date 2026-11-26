@@ -1139,12 +1139,18 @@ const settingsSections = (model: Model, h: HtmlBuilder<Message>): Html => {
         { value: 'profile', label: 'Profile', panel: children.profiles.view(model, h) },
         { value: 'accounts', label: 'Accounts', panel: children.accounts.view(model, h) },
         // A registered Settings island: one tab per entry, its body loads when the tab is first drawn (`effect-ui/islands.ts`).
+        // Keyed by the entry: two islands are the same `div` shape, so an unkeyed one is patched in place instead of
+        // mounted, and the second tab showed the first island (its host element reused, its mount never run).
         ...islands
           .filter(entry => entry.place === 'settings')
           .map(entry => ({
             value: `island:${entry.id}`,
             label: entry.label,
-            panel: h.div([h.Class(settingsPanel)], [children.islandHost.viewIn(`island:${entry.id}`)(model, h, { id: entry.id, params: {} })]),
+            panel: h.keyed('div')(
+              `island:${entry.id}`,
+              [h.Class(settingsPanel)],
+              [children.islandHost.viewIn(`island:${entry.id}`)(model, h, { id: entry.id, params: {} })],
+            ),
           })),
         // One tab per plugin section (`settings.sections`), in their declared order.
         ...orderContributions(registry.slotItems(shellSlots.settings)).ordered.map(item => ({
