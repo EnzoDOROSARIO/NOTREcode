@@ -22,6 +22,8 @@ interface CliCall {
 class CliUnavailable extends Schema.TaggedError<CliUnavailable>()('CliUnavailable', {
   message: Schema.String,
   hint: Schema.String,
+  /** The call ran out of its bound instead of answering: a reading can report `unknown` rather than fail the command. */
+  timedOut: Schema.optionalKey(Schema.Boolean),
 }) {}
 
 export interface CliRunner {
@@ -90,7 +92,8 @@ const localRunner = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
         if (Option.isNone(outcome))
           return yield* new CliUnavailable({
             message: `${call.binary} did not answer within ${Duration.format(Duration.fromInputUnsafe(call.timeout))}`,
-            hint: `Run the command by hand in the account's profile to see what it waits for (a first-run prompt, an update), or raise the plugin's cliTimeout option.`,
+            hint: `Run the command by hand in the account's profile to see what it waits for (a first-run prompt, an update), or raise the plugin's probeTimeoutMs option.`,
+            timedOut: true,
           })
         return {
           exitCode: outcome.value._tag === 'Exited' ? Option.getOrNull(outcome.value.code) : null,

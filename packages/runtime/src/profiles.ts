@@ -15,6 +15,7 @@ import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import { type BuiltinPlugin, builtinPlugins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
+import type { ResolvedProfile } from './user-profiles.ts'
 import { mcpEndpoint } from './mcp-endpoint.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
 import { webhookRoute } from './webhook-mount.ts'
@@ -29,6 +30,7 @@ import {
   type PluginLoad,
   type ProfileConfig,
   RuntimeConfig,
+  RuntimeProfile,
   runtimePaths,
 } from './config.ts'
 import { ConfigStore, type ConfigStoreShape, ConfigStores, type JsonObject } from './config-store.ts'
@@ -240,17 +242,25 @@ const profileJson = (config: ProfileConfig): JsonObject =>
  * Gives a plugin's setup the configuration of the generation it is built for, so a rebuilt built-in reads the new
  * `RuntimeConfig` (the kernel captured the boot one). Getters keep plugins whose operations change at run time working.
  */
-const withRuntimeConfig = <R>(plugin: Plugin<R>, current: Effect.Effect<MaocodeConfig>): Plugin<R> => ({
+const withRuntimeServices = <R>(options: {
+  readonly plugin: Plugin<R>
+  readonly config: Effect.Effect<MaocodeConfig>
+  readonly profile: Effect.Effect<ResolvedProfile | null>
+}): Plugin<R> => ({
   get id() {
-    return plugin.id
+    return options.plugin.id
   },
   get version() {
-    return plugin.version
+    return options.plugin.version
   },
   get operations() {
-    return plugin.operations ?? []
+    return options.plugin.operations ?? []
   },
-  setup: Effect.flatMap(current, config => Effect.provideService(plugin.setup, RuntimeConfig, config)),
+  setup: Effect.gen(function* () {
+    const config = yield* options.config
+    const profile = yield* options.profile
+    return yield* options.plugin.setup.pipe(Effect.provideService(RuntimeConfig, config), Effect.provideService(RuntimeProfile, profile))
+  }),
 })
 
 const applyFailed = (error: InvalidConfig | { readonly _tag: string; readonly message: string }) =>
@@ -333,8 +343,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         pendingRestart: [],
       })
 
-      // What the current generation runs with. Setups read it through `withRuntimeConfig`; `config.resolve` and the
-      // live services (secrets, server, trust) read it per call.
+      // What the current generation runs with. Setups read it through `withRuntimeServices` (the configuration and the
+      // resolved profile); `config.resolve` and the live services (secrets, server, trust) read it per call.
       const bootState: LiveState & { readonly file: MaocodeConfig } = {
         config,
         file: loaded,
@@ -344,6 +354,10 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       }
       const live = yield* Ref.make(bootState)
       const currentConfig = Effect.map(Ref.get(live), state => state.config)
+      // The resolved user profile, for what a plugin cannot read from the merged configuration (the accounts it declares).
+      const profileRef = yield* Ref.make<ResolvedProfile | null>(layers.profile)
+      const currentProfile = Effect.flatMap(Ref.get(profileRef), resolved => Effect.succeed(resolved))
+      const servicesOf = <R>(plugin: Plugin<R>) => withRuntimeServices({ plugin, config: currentConfig, profile: currentProfile })
       // audit-justified unbounded-queue: one event per applied config change, at human speed
       const appliedHub = yield* PubSub.unbounded<ConfigApplied>()
       const applyRef = yield* Ref.make<Option.Option<(force: boolean) => Effect.Effect<ConfigApplied, PluginApplyFailed>>>(Option.none())
@@ -359,14 +373,14 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       }
 
       const ownPlugin = runtimePlugin(info, paths.project)
-      const extraPlugins = (options.plugins ?? []).map(plugin => withRuntimeConfig(plugin, currentConfig))
+      const extraPlugins = (options.plugins ?? []).map(servicesOf)
       const baseOf = (
         resolved: ReadonlyArray<Plugin<RuntimeServices>>,
         hosted: HostedExtras,
       ): ReadonlyArray<Plugin<RuntimeServices | ChildProcessSpawner.ChildProcessSpawner>> => [
         ownPlugin,
-        ...resolved.map(plugin => withRuntimeConfig(plugin, currentConfig)),
-        ...hosted.plugins.map(plugin => withRuntimeConfig(plugin, currentConfig)),
+        ...resolved.map(servicesOf),
+        ...hosted.plugins.map(servicesOf),
         ...extraPlugins,
       ]
       const base = baseOf(builtins.plugins, yield* Ref.get(hostedRef))
@@ -600,7 +614,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             const nextBase = baseOf(resolved.plugins, hosted)
             const hosting = yield* Ref.get(hostRef)
             // Setups of the next generation read what is active (the manager marks MCP tools only when mcp loads) and the
-            // next configuration (`withRuntimeConfig`); a rejected generation restores all three.
+            // next configuration (`withRuntimeServices`); a rejected generation restores all three.
             const previousActive = yield* Ref.getAndUpdate(activeRef, current => ({
               ...current,
               builtin: resolved.ids,
@@ -609,6 +623,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             }))
             const previousSettings = yield* Ref.getAndSet(installedSettings, next.plugins.installed)
             yield* Ref.set(live, { config: next, file: read.fresh.config, installation: freshInstallation.raw, project: nextProject, profile: nextProfile })
+            yield* Ref.set(profileRef, read.fresh.profile)
             const pendingRestart: ReadonlyArray<PendingRestart> = held.held
             // Published with the swap, so a client that sees the new generation reads the new info.
             const previousInfo = yield* Ref.getAndUpdate(info, current => ({

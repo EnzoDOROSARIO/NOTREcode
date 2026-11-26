@@ -125,6 +125,8 @@ export class AccountCliFailure extends Schema.TaggedError<AccountCliFailure>()('
   kind: AccountKind,
   message: Schema.String,
   hint: Schema.String,
+  /** The CLI ran out of the probe's bound instead of answering: a reading reports `unknown` rather than failing. */
+  timedOut: Schema.optionalKey(Schema.Boolean),
 }) {}
 
 export class AccountStoreFailure extends Schema.TaggedError<AccountStoreFailure>()('AccountStoreFailure', {
@@ -212,7 +214,7 @@ export const accountsStatus = defineOperation({
   id: 'accounts.status',
   kind: 'query',
   description:
-    "Checks whether an account is signed in by asking its official CLI (`claude auth status`, `codex login status`, `opencode auth list`), or whether an API key's secret resolves. Records the result. Never reads token files.",
+    "Checks whether an account is signed in by asking its official CLI (`claude auth status`, `codex login status`, `opencode auth list`), or whether an API key's secret resolves. Bounded: a CLI that does not answer within the plugin's probeTimeoutMs (default 5 s) answers `unknown` with the command to run by hand. Records the result. Never reads token files.",
   input: AccountRef,
   output: AuthStatus,
   error: AccountsError,
@@ -222,7 +224,7 @@ export const accountsQuota = defineOperation({
   id: 'accounts.quota',
   kind: 'query',
   description:
-    "Reads an account's usage windows (percent used, reset times, extra usage) through its official CLI where it exposes them (Claude Code `get_usage`, Codex app-server `account/rateLimits/read`), and records them. Kinds and hosts without a sanctioned source report `unknown`. Spends no tokens.",
+    "Reads an account's usage windows (percent used, reset times, extra usage) through its official CLI where it exposes them (Claude Code `get_usage`, Codex app-server `account/rateLimits/read`), and records them. Bounded like `accounts.status`; a read that fails or times out reports `unknown` with the reason. Spends no tokens.",
   input: AccountRef,
   output: Quota,
   error: AccountsError,
@@ -410,8 +412,48 @@ export const accountsAdopt = defineOperation({
   error: AccountsError,
 })
 
+/** One account a user profile declares, by reference only: an official CLI login, or a `secret:ALIAS` API key. */
+export const DeclaredAccount = Schema.Struct({
+  /** `claude`, `codex`, `opencode`, `copilot` (an official CLI) or `api` (an API key). */
+  provider: Schema.String,
+  /** The account id the declaration asks for. Kept as a plain string: a bad id is reported, not rejected at the boundary. */
+  name: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120)),
+  secret: Schema.optionalKey(SecretReference),
+  note: Schema.optionalKey(Schema.String),
+})
+export type DeclaredAccount = typeof DeclaredAccount.Type
+
+/** A declaration ai-accounts cannot turn into an account itself, with the exact command that does. */
+export const ManualAccount = Schema.Struct({
+  account: Schema.String,
+  command: Schema.String,
+  reason: Schema.String,
+})
+export type ManualAccount = typeof ManualAccount.Type
+
+export const DeclareResult = Schema.Struct({
+  /** Accounts this call created (or adopted), already in accounts.list. */
+  created: Schema.Array(Account),
+  /** Declarations the store already had. */
+  present: Schema.Array(Schema.String),
+  /** Declarations that need a person: an API key's models provider cannot be read from a profile, a bad id, an unknown provider. */
+  manual: Schema.Array(ManualAccount),
+})
+export type DeclareResult = typeof DeclareResult.Type
+
+export const accountsDeclare = defineOperation({
+  id: 'accounts.declare',
+  kind: 'mutation',
+  description:
+    "Creates the accounts the active user profile declares, with the ids it names: a declaration matching an unused official CLI login adopts it on the CLI's own profile, and one with none gets its own profile directory (0700) to sign in to. Never reads a token. `declarations` defaults to the active profile's `accounts` block. Runs only when the user asked.",
+  input: Schema.Struct({ declarations: Schema.optionalKey(Schema.Array(DeclaredAccount)) }),
+  output: DeclareResult,
+  error: AccountsError,
+})
+
 export const accountsOperations = [
   accountsList,
+  accountsDeclare,
   accountsDetect,
   accountsAdopt,
   accountsAdd,

@@ -41,6 +41,7 @@ export {
   mergeConfig,
   PluginSourceName,
   ActiveProfile,
+  ProfileAccount,
   ProfileConfig,
   ProfileName,
   ProfileSelectedBy,
@@ -53,6 +54,7 @@ export {
   TrustSettings,
 } from './config.ts'
 export { type ProfileDocument, type ResolvedProfile, UserProfileProblem, UserProfiles } from './user-profiles.ts'
+export { type DeclaredAccount, RuntimeProfile } from '@maocode/runtime-contracts/profile'
 export {
   adminExposure,
   adminOperations,

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Kernel, contribute, defineOperation, definePlugin } from '@maocode/kernel'
 import { healthReport } from '@maocode/observability'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { Effect, Layer, Schema } from 'effect'
+import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { DoctorReport, local, type ProfileOptions, Runtime } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
@@ -33,6 +33,19 @@ const brokenAccountsPlugin = definePlugin({
   ]),
 })
 
+/** An accounts store holding the one account the test profile declares and someone created: `claude-work`. */
+const oneAccountPlugin = definePlugin({
+  id: 'fixture-one-account',
+  version: '1.0.0',
+  operations: [accountsListFixture],
+  setup: Effect.succeed([
+    contribute(accountsListFixture).impl({
+      name: 'one',
+      run: () => Effect.succeed([{ account: { id: 'claude-work', enabled: true }, auth: { state: 'authenticated', detail: 'signed in' } }]),
+    }),
+  ]),
+})
+
 const pluginsListFixture = defineOperation({
   id: 'plugins.list',
   kind: 'query',
@@ -58,8 +71,12 @@ const brokenPluginListPlugin = definePlugin({
 const builtinChecks = ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'model', 'health', 'disk'] as const
 
 /** One process lifetime on `home`, as an entry point runs it: `use` runs inside the runtime layer, closed when it ends. */
-const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
-  options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ MAOCODE_HOME: options.home })))))
+const session = <A, E>(options: {
+  readonly home: string
+  readonly profile?: ProfileOptions
+  readonly env?: Readonly<Record<string, string>>
+  readonly use: Effect.Effect<A, E, Kernel | Runtime>
+}) => options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ MAOCODE_HOME: options.home, ...options.env })))))
 
 describe('installation.doctor', () => {
   it.live(
@@ -113,6 +130,46 @@ describe('installation.doctor', () => {
             assert.include(accounts?.summary ?? '', 'the account store is unreadable')
             assert.include(accounts?.hint ?? '', 'mao accounts list')
             assert.strictEqual(report.worst, 'fail')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+
+  it.live(
+    'an account the active profile declares but the store does not have is a warn with the command that creates it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fs.makeDirectory(path.join(dirs.home, 'profiles'), { recursive: true })
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'profiles', 'alex.json'),
+          JSON.stringify({
+            format: 'maocode.profile',
+            version: 1,
+            name: 'alex',
+            accounts: [
+              { provider: 'claude', name: 'claude-work' },
+              { provider: 'codex', name: 'codex-alex2' },
+            ],
+          }),
+        )
+        yield* session({
+          home: dirs.home,
+          env: { MAOCODE_PROFILE: 'alex' },
+          profile: { project: dirs.project, pluginLoad: 'off', plugins: [oneAccountPlugin] },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
+            const accounts = report.findings.find(finding => finding.check === 'accounts')
+            assert.strictEqual(accounts?.status, 'warn')
+            // The store already holds claude-work: only the declared account nobody created is named.
+            assert.include(accounts?.summary ?? '', 'codex-alex2')
+            assert.notInclude(accounts?.summary ?? '', 'claude-work are not')
+            assert.include(accounts?.hint ?? '', 'mao accounts declare')
           }),
         })
       }).pipe(Effect.provide(platform)),

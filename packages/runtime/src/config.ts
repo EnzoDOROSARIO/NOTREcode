@@ -143,15 +143,19 @@ export const ProjectConfigFile = Schema.Struct({
 })
 export type ProjectConfigFile = typeof ProjectConfigFile.Type
 
-/** An account a profile expects, by reference only: the provider's official CLI profile or a `secret:ALIAS`, never a credential. */
-const ProfileAccount = Schema.Struct({
+/**
+ * An account a profile expects, by reference only: the provider's official CLI profile or a `secret:ALIAS`, never a
+ * credential. `@maocode/ai-accounts` reconciles the active profile's declarations into the account store on first use.
+ */
+export const ProfileAccount = Schema.Struct({
   /** `claude`, `codex`, `opencode`, `copilot` (official CLIs) or `api`. */
   provider: Schema.NonEmptyString,
-  /** The account id `accounts.list` shows (or will, after `mao accounts adopt`). */
+  /** The account id: what `accounts.list` shows once the declaration is reconciled (adopting a login, or a new profile). */
   name: Schema.NonEmptyString,
   secret: Schema.optionalKey(SecretRef),
   note: Schema.optionalKey(Schema.String),
 })
+export type ProfileAccount = typeof ProfileAccount.Type
 
 /**
  * `<project>/.maocode/profiles/<name>.json` (committed: each collaborator adds theirs) or `<home>/profiles/<name>.json`:
@@ -301,6 +305,9 @@ export type MaocodeConfig = typeof MaocodeConfig.Type
 
 /** The effective configuration, for plugin setups and entry points. */
 export class RuntimeConfig extends Context.Service<RuntimeConfig, MaocodeConfig>()('maocode/runtime/RuntimeConfig') {}
+
+/** The profile service lives in the contracts so a plugin reads it without depending on this package. */
+export { RuntimeProfile } from '@maocode/runtime-contracts/profile'
 
 export class InvalidConfig extends Schema.TaggedError<InvalidConfig>()('InvalidConfig', {
   file: Schema.NullOr(Schema.String),

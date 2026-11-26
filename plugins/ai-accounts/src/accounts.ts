@@ -1,21 +1,26 @@
 import { Kernel } from '@maocode/kernel'
 import { Secrets } from '@maocode/models'
-import { Clock, Deferred, Effect, FileSystem, Option, Path, type Duration, type Scope, Semaphore } from 'effect'
+import { Clock, Deferred, Effect, FileSystem, Option, Path, type Duration, Schema, type Scope, Semaphore } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type CliRunner, CliRunners } from './cli-runner.ts'
 import {
   type Account,
   AccountCliFailure,
+  accountKinds,
   AccountExists,
-  type AccountKind,
+  AccountKind,
   AccountNotFound,
+  AccountId,
   type AccountsAddInput,
   type AccountView,
   type AuthStatus,
   type Candidate,
+  type DeclaredAccount,
+  type DeclareResult,
   InvalidAccount,
   localHost,
   type LoginInstructions,
+  type ManualAccount,
   NoAccountAvailable,
   type ObservedWindow,
   type Quota,
@@ -44,11 +49,15 @@ export interface AccountsSettings {
   readonly probeOnSelect: boolean
   /** How long `accounts.select` waits for its stale readings; past it, routing uses the recorded ones and the reads land later. */
   readonly probeDeadline: Duration.Input
+  /** Bound on a status or quota read: past it the reading is `unknown`, never a hung command. */
+  readonly probeTimeout: Duration.Input
   readonly cliTimeout: Duration.Input
   readonly loginTimeout: Duration.Input
   readonly cli: Partial<Record<Exclude<AccountKind, 'api'>, CliOverride>>
   /** Each CLI's default profile on this machine: an account there runs the CLI without moving its home. */
   readonly defaultProfiles: DefaultProfiles
+  /** The accounts the active user profile declares (`accounts.declare`), reconciled on first use. */
+  readonly declarations: ReadonlyArray<DeclaredAccount>
 }
 
 const kindLabels = {
@@ -118,7 +127,16 @@ export const makeAccounts = (deps: AccountsDeps) => {
       }),
     )
 
-  const cliFailure = (account: Account, message: string, hint: string) => new AccountCliFailure({ account: account.id, kind: account.kind, message, hint })
+  const cliFailure = (account: Account, message: string, hint: string, timedOut: boolean) =>
+    new AccountCliFailure({ account: account.id, kind: account.kind, message, hint, timedOut })
+
+  /** Past its bound, a probe answers `unknown` with the command to run by hand: it never holds the caller. */
+  const boundedReading = <A, R>(run: Effect.Effect<A, AccountCliFailure, R>, byHand: string, unknown: (detail: string) => A) =>
+    run.pipe(
+      Effect.catchTag('AccountCliFailure', error =>
+        error.timedOut === true ? Effect.succeed(unknown(`${error.message}; run it by hand: ${byHand}`)) : Effect.fail(error),
+      ),
+    )
 
   const view = (stored: StoredAccount, state: AccountState, now: number): AccountView => ({
     account: stored.account,
@@ -254,6 +272,70 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return { adopted, skipped }
   })
 
+  /**
+   * The accounts the active profile declares, under the ids it names: a declaration with an unused detected login adopts
+   * it (the CLI's own profile, never owned, tokens never read); one without gets its own 0700 directory to sign in to.
+   * A declaration ai-accounts cannot honour comes back with the exact command instead of failing the boot.
+   */
+  const declare = Effect.fn('accounts declare')(function* (input: { readonly declarations?: ReadonlyArray<DeclaredAccount> | undefined }) {
+    const declared = input.declarations ?? deps.settings.declarations
+    const created: Array<Account> = []
+    const present: Array<string> = []
+    const manual: Array<ManualAccount> = []
+    const claimed = new Set<string>()
+    const detected = declared.length === 0 ? null : yield* detect()
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each add reads the ids and profiles the previous one took
+    for (const declaration of declared) {
+      const id = declaration.name
+      if (Option.isSome(yield* deps.store.get(id))) {
+        present.push(id)
+        continue
+      }
+      const kind = Schema.is(AccountKind)(declaration.provider) ? declaration.provider : null
+      if (kind === null) {
+        manual.push({
+          account: id,
+          command: `mao accounts add --id ${id} --kind <kind>`,
+          reason: `the profile declares provider "${declaration.provider}", which is not one of ${accountKinds.join(', ')}`,
+        })
+        continue
+      }
+      if (!Schema.is(AccountId)(id)) {
+        manual.push({
+          account: id,
+          command: `mao accounts add --id <account-id> --kind ${kind}`,
+          reason: 'an account id is lower-case letters, digits and dashes, at most 63: rename it in the profile',
+        })
+        continue
+      }
+      if (kind === 'api') {
+        manual.push({
+          account: id,
+          command: `mao accounts add --id ${id} --kind api --provider <models provider> --secret ${declaration.secret ?? 'secret:ALIAS'}`,
+          reason: 'an API-key account needs the models provider its key pays for (anthropic, openai, deepseek…), which a profile does not carry',
+        })
+        continue
+      }
+      const login = detected?.logins.find(each => each.kind === kind && each.adoptable && each.account === null && !claimed.has(each.profileDir))
+      if (login !== undefined) claimed.add(login.profileDir)
+      const base = { id, kind, displayName: declaration.note ?? id, labels: login === undefined ? ['declared'] : ['adopted', 'declared'] }
+      const declared: AccountsAddInput = login === undefined ? base : { ...base, profileDir: login.profileDir }
+      const added = yield* Effect.result(add(declared))
+      if (added._tag === 'Failure') {
+        manual.push({
+          account: id,
+          command: `mao accounts add --id ${id} --kind ${kind}`,
+          reason: added.failure.message,
+        })
+        continue
+      }
+      created.push(added.success)
+    }
+    yield* Effect.annotateCurrentSpan({ 'accounts.declared': declared.length, 'accounts.created': created.length, 'accounts.manual': manual.length })
+    const result: DeclareResult = { created, present, manual }
+    return result
+  })
+
   const status = Effect.fn('accounts status')(function* (id: string) {
     const stored = yield* require(id)
     const account = stored.account
@@ -287,10 +369,20 @@ export const makeAccounts = (deps: AccountsDeps) => {
       return yield* recorded({ state: 'unknown', method: null, detail: driver.statusUnknown })
     }
     const { binary, prefix } = binaryOf(driver)
-    const output = yield* runnerFor(account)
-      .run({ binary, args: [...prefix, ...driver.status.args], environment: environmentOf(account), cwd: cwdOf(account), timeout: deps.settings.cliTimeout })
-      .pipe(Effect.mapError(error => cliFailure(account, error.message, error.hint)))
-    return yield* recorded(driver.status.parse(output))
+    const environment = environmentOf(account)
+    const command = [binary, ...prefix, ...driver.status.args]
+    const parse = driver.status.parse
+    const probe = yield* boundedReading(
+      runnerFor(account)
+        .run({ binary, args: [...prefix, ...driver.status.args], environment, cwd: cwdOf(account), timeout: deps.settings.probeTimeout })
+        .pipe(
+          Effect.map(parse),
+          Effect.mapError(error => cliFailure(account, error.message, error.hint, error.timedOut === true)),
+        ),
+      ShellCommands.line({ environment, command }),
+      detail => ({ state: 'unknown' as const, method: null, detail }),
+    )
+    return yield* recorded(probe)
   })
 
   const cwdOf = (account: Account) => (account.host === localHost && account.profileDir !== null ? account.profileDir : undefined)
@@ -346,21 +438,31 @@ export const makeAccounts = (deps: AccountsDeps) => {
     if (account.host !== localHost)
       return yield* save(unknownQuota(account, `quota reads keep the CLI's stdin open, which fleet.run on worker ${account.host} cannot do yet`, now))
     const { binary, prefix } = binaryOf(driver)
-    const output = yield* local
-      .run({
-        binary,
-        args: [...prefix, ...driver.quota.args],
-        environment: environmentOf(account),
-        cwd: cwdOf(account),
-        stdin: driver.quota.stdin,
-        done: driver.quota.done,
-        timeout: deps.settings.cliTimeout,
-      })
-      .pipe(Effect.mapError(error => cliFailure(account, error.message, error.hint)))
+    const environment = environmentOf(account)
+    const probe = yield* Effect.result(
+      local
+        .run({
+          binary,
+          args: [...prefix, ...driver.quota.args],
+          environment,
+          cwd: cwdOf(account),
+          stdin: driver.quota.stdin,
+          done: driver.quota.done,
+          timeout: deps.settings.probeTimeout,
+        })
+        .pipe(Effect.mapError(error => cliFailure(account, error.message, error.hint, error.timedOut === true))),
+    )
+    if (probe._tag === 'Failure') {
+      if (probe.failure.timedOut !== true) return yield* probe.failure
+      // The CLI never answered: a usage window nobody could read is unknown, with what to run by hand.
+      const byHand = ShellCommands.line({ environment, command: [binary, ...prefix, ...driver.quota.args] })
+      return yield* save(unknownQuota(account, `${probe.failure.message}; run it by hand: ${byHand}`, now))
+    }
+    const output = probe.success
     const reading = driver.quota.parse(output.stdout)
     if (Option.isNone(reading)) {
       const failure = quotaProbeFailure({ binary, profileDir: account.profileDir, output })
-      return yield* cliFailure(account, failure.message, failure.hint)
+      return yield* cliFailure(account, failure.message, failure.hint, false)
     }
     if (reading.value.unavailable !== null) return yield* save(unknownQuota(account, reading.value.unavailable, now))
     const value = quotaFrom(account, reading.value, now, deps.settings.exhaustedCooldownMs)
@@ -467,7 +569,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       environment,
       cwd: cwdOf(account),
       timeout: deps.settings.loginTimeout,
-    }).pipe(Effect.mapError(error => cliFailure(account, error.message, error.hint)))
+    }).pipe(Effect.mapError(error => cliFailure(account, error.message, error.hint, error.timedOut === true)))
     if (Option.isNone(exitCode)) {
       const checked = yield* status(account.id)
       return { ...base, status: checked, instructions: `The sign-in did not finish in time. ${base.instructions}` }
@@ -703,5 +805,5 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return selection
   })
 
-  return { list, detect, adopt, add, status, quota, setEnabled, remove, markRefused, observeRateLimits, refresh, login, select, environmentOf }
+  return { list, detect, adopt, add, declare, status, quota, setEnabled, remove, markRefused, observeRateLimits, refresh, login, select, environmentOf }
 }

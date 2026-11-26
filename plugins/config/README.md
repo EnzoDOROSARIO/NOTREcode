@@ -79,7 +79,10 @@ the shared base, the home one is the person's layer over it. A collaborator clon
 their `~/.maocode/profiles/alex.json` adds their accounts, theme and overrides, and every setting the home file is
 silent about still comes from the committed one. `profiles.get` reports the layers base-first (`layers`, one `{ source, file }`
 per document), and `profiles.list` shows the project row as `(base under the home profile)`. An account never lives in the
-committed copy: the runtime refuses a project profile that carries `accounts`, with the home path as the fix.
+committed copy: the runtime refuses a project profile that carries `accounts`, with the home path as the fix. The active
+profile's `accounts` block is references only, and `@maocode/ai-accounts` reconciles it into the account store on first
+use (`accounts.declare`): a declaration matching an unused official CLI login adopts it, one with none gets its own
+profile directory to sign in to, and `mao doctor` names any declaration still missing with the command that creates it.
 
 ### Selecting one
 

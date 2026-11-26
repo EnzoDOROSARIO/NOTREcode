@@ -595,3 +595,96 @@ describe('a quota probe that cannot start', () => {
     }),
   )
 })
+
+describe('the accounts an active profile declares', () => {
+  /**
+   * `~/.maocode/profiles/alex.json` declares the accounts a person expects (`{provider: 'claude', name: 'claude-work'}`).
+   * They were documentation only: nothing read the block into the store, so `mao accounts list` answered "no accounts"
+   * and no route ever used the ids the profile names.
+   */
+  const declarations = [
+    { provider: 'claude', name: 'claude-work', note: 'Claude Code login' },
+    { provider: 'codex', name: 'codex-alex2' },
+    { provider: 'api', name: 'opencode-go-alex', secret: 'secret:OPENCODE_GO_API_KEY' as const },
+    { provider: 'not-a-provider', name: 'mystery' },
+  ]
+
+  it.effect("become account entries with the ids it names on first use, and never read a login's tokens", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const where = yield* scratch
+      // A home with one claude CLI login (a directory; only its existence is checked) and no codex one.
+      const home = path.dirname(where.profilesRoot)
+      yield* fs.makeDirectory(path.join(home, '.claude'), { recursive: true })
+      const { kernel } = yield* accountsKernel({ profile: declarations }).pipe(withEnv({ HOME: home }))
+      // The first read is the first use: no explicit declare, the way `mao accounts list` and doctor find them.
+      const listed = yield* kernel.invoke(accountsList, {})
+      assert.deepStrictEqual(
+        listed.map(view => view.account.id),
+        ['claude-work', 'codex-alex2'],
+      )
+      const adopted = listed.find(view => view.account.id === 'claude-work')?.account
+      assert.strictEqual(adopted?.profileDir, path.join(home, '.claude'), "the CLI's own login is adopted, not copied")
+      assert.strictEqual(adopted?.kind, 'claude')
+      // The second declared codex account has no login to adopt: it gets its own 0700 profile directory to sign in to.
+      const fresh = listed.find(view => view.account.id === 'codex-alex2')?.account
+      assert.match(fresh?.profileDir ?? '', /\/profiles\/codex\/codex-alex2$/)
+      const mode = (yield* fs.stat(fresh?.profileDir ?? '')).mode & 0o777
+      assert.strictEqual(mode, 0o700)
+      // The declarations ai-accounts cannot honour say so, with the command that does (an API key needs its provider).
+      const declared = yield* kernel.invoke(accountsDeclare, { declarations })
+      assert.deepStrictEqual(declared.present, ['claude-work', 'codex-alex2'])
+      assert.deepStrictEqual(
+        declared.manual.map(each => each.account),
+        ['opencode-go-alex', 'mystery'],
+      )
+      assert.match(declared.manual[0]?.command ?? '', /mao accounts add --id opencode-go-alex --kind api --provider <models provider>/)
+      assert.match(declared.manual[0]?.reason ?? '', /models provider/)
+      assert.match(declared.manual[1]?.reason ?? '', /not one of claude, codex, opencode, copilot, vibe, api/)
+      // A second call creates nothing: every declaration is already an entry.
+      assert.lengthOf((yield* kernel.invoke(accountsDeclare, { declarations })).created, 0)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('a probe of an official CLI that never answers', () => {
+  /**
+   * Measured by the user (2026-11-26): right after `codex login` created the account's profile, `mao accounts status
+   * codex-alex2` hung past a 120 s timeout. A read of a CLI may not hold a command: it is bounded, and what it could not
+   * learn is `unknown` with what to run by hand. `it.live`: the bound is a real-clock one (the effect tests above run on
+   * the test clock, where a timeout cannot elapse).
+   */
+  const hanging = (where: { readonly fakeCli: string }) => fakeCli(where.fakeCli, { 'codex-1': { loggedIn: true, hangMs: 60_000 } })
+
+  it.live(
+    'status answers unknown within the probe bound instead of hanging, and says what to run',
+    () =>
+      Effect.gen(function* () {
+        const where = yield* scratch
+        const { kernel } = yield* accountsKernel({ accounts: { cli: hanging(where), probeTimeoutMs: 200 } })
+        yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex' })
+        const status = yield* kernel.invoke(accountsStatus, { account: 'codex-1' })
+        assert.strictEqual(status.state, 'unknown')
+        assert.match(status.detail, /did not answer within/)
+        assert.match(status.detail, /login status/, 'the detail names the command to run by hand')
+      }),
+    // A real child process and a real clock: 10 s covers a loaded runner, where the bound is 200 ms.
+    10_000,
+  )
+
+  it.live(
+    'quota answers unknown with the reason instead of failing or hanging',
+    () =>
+      Effect.gen(function* () {
+        const where = yield* scratch
+        const { kernel } = yield* accountsKernel({ accounts: { cli: hanging(where), probeTimeoutMs: 200 } })
+        yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex' })
+        const quota = yield* kernel.invoke(accountsQuota, { account: 'codex-1' })
+        assert.strictEqual(quota.state, 'unknown')
+        assert.match(quota.reason ?? '', /did not answer/)
+      }),
+    // A real child process and a real clock: 10 s covers a loaded runner, where the bound is 200 ms.
+    10_000,
+  )
+})

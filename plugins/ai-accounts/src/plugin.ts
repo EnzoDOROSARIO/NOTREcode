@@ -5,10 +5,11 @@ import {
   type ExternalAccountLease,
   ExternalAccountUnavailable,
 } from '@maocode/agent-runtimes'
-import { contribute, definePlugin, KernelHandle } from '@maocode/kernel'
+import { contribute, definePlugin, Kernel, KernelHandle } from '@maocode/kernel'
 import { Secrets } from '@maocode/models'
+import { RuntimeProfile } from '@maocode/runtime-contracts/profile'
 import { migrate } from '@maocode/storage-sqlite'
-import { Config, Effect, FileSystem, Option, Path, Schema, Scope } from 'effect'
+import { Config, Effect, FileSystem, Option, Path, Ref, Schema, Scope } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { type AccountsSettings, makeAccounts } from './accounts.ts'
@@ -16,6 +17,7 @@ import {
   type AccountKind,
   accountsAdd,
   accountsAdopt,
+  accountsDeclare,
   accountsDetect,
   accountsDisable,
   accountsEnable,
@@ -76,6 +78,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'ai-accounts', migrations })
       const store = makeStore(sql)
+      // The accounts the active user profile declares: references only, reconciled into this store on first use.
+      const profile = Option.getOrUndefined(yield* Effect.serviceOption(RuntimeProfile))
       const settings: AccountsSettings = {
         profilesRoot: decoded.profilesRoot ?? (yield* defaultProfilesRoot),
         strategy: decoded.strategy ?? 'priority',
@@ -84,10 +88,12 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         exhaustedCooldownMs: decoded.exhaustedCooldownMs ?? 15 * minute,
         probeOnSelect: decoded.probeOnSelect ?? true,
         probeDeadline: decoded.probeDeadlineMs ?? 2_000,
+        probeTimeout: decoded.probeTimeoutMs ?? 5_000,
         cliTimeout: decoded.cliTimeoutMs ?? 20_000,
         loginTimeout: decoded.loginTimeoutMs ?? 15 * minute,
         cli: decoded.cli ?? {},
         defaultProfiles: yield* Logins.defaults(yield* Path.Path),
+        declarations: profile?.accounts ?? [],
       }
       const accounts = makeAccounts({
         store,
@@ -109,6 +115,33 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       }
       const agents = decoded.agents ?? defaultAgents
       const remoteTurns = decoded.remoteTurns ?? false
+
+      /**
+       * The first read of the store reconciles what the active profile declares, once per process: `mao accounts list`,
+       * doctor and a turn then see the person's own ids. Idempotent; a declaration that cannot be honoured stays
+       * reported by `accounts.declare` and doctor instead of failing the read.
+       */
+      const reconciled = Ref.makeUnsafe(false)
+      const reconciling: Effect.Effect<void, never, Kernel> = Ref.get(reconciled).pipe(
+        Effect.flatMap(done =>
+          done || settings.declarations.length === 0
+            ? Effect.void
+            : Ref.set(reconciled, true).pipe(
+                Effect.andThen(accounts.declare({})),
+                Effect.tap(result =>
+                  result.manual.length === 0
+                    ? Effect.void
+                    : Effect.logWarning('some accounts the active profile declares need a person to add them', {
+                        manual: result.manual.map(each => each.command),
+                      }),
+                ),
+                Effect.catchCause(cause =>
+                  Effect.logWarning('the accounts this profile declares could not be reconciled; `mao accounts declare` retries', { cause }),
+                ),
+                Effect.asVoid,
+              ),
+        ),
+      )
 
       const strategies = [
         contribute(accountsRank).impl({ name: 'priority', match: { keys: ['priority'] }, run: input => Effect.succeed(rankBy.priority(input.candidates)) }),
@@ -233,10 +266,11 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
       return [
         unmapped,
-        contribute(accountsList).impl({ name: 'sqlite', run: input => accounts.list(input) }),
+        contribute(accountsList).impl({ name: 'sqlite', run: input => reconciling.pipe(Effect.andThen(accounts.list(input))) }),
         contribute(accountsAdd).impl({ name: 'sqlite', run: input => accounts.add(input) }),
-        contribute(accountsDetect).impl({ name: 'files', run: () => accounts.detect() }),
+        contribute(accountsDetect).impl({ name: 'files', run: () => reconciling.pipe(Effect.andThen(accounts.detect())) }),
         contribute(accountsAdopt).impl({ name: 'sqlite', run: input => accounts.adopt(input) }),
+        contribute(accountsDeclare).impl({ name: 'sqlite', run: input => accounts.declare(input) }),
         contribute(accountsLogin).impl({ name: 'cli', run: input => accounts.login(input) }),
         contribute(accountsStatus).impl({ name: 'cli', run: input => accounts.status(input.account) }),
         contribute(accountsQuota).impl({ name: 'cli', run: input => accounts.quota(input.account) }),

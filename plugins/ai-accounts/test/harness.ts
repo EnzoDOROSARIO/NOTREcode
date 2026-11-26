@@ -4,6 +4,7 @@ import { envSecrets, type Secrets } from '@maocode/models'
 import { node } from '@maocode/storage-sqlite/node'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Tracer } from 'effect'
 import type { SqlClient } from 'effect/sql'
+import { type DeclaredAccount, RuntimeProfile } from '@maocode/runtime-contracts/profile'
 import { aiAccountsPlugin, type AiAccountsOptions } from '../src/plugin.ts'
 
 /** A value no output, error or span may contain: the test's stand-in for an API key. */
@@ -38,6 +39,8 @@ export type FakeProfiles = Record<
     readonly plan?: string
     /** What the CLI prints before exiting 1 instead of starting its app-server (a broken state directory, …). */
     readonly appServerError?: string
+    /** The CLI never answers (it waits this long, so a probe without a bound hangs the command). */
+    readonly hangMs?: number
     /** Claude's get_usage answers after this long: a read slower than a select's deadline. */
     readonly usageDelayMs?: number
     /** OpenCode's `auth list --format json` integration id; `opencode` is the OpenCode Console (Go) one. */
@@ -89,6 +92,8 @@ export const withEnv =
 export interface KernelOptions {
   readonly accounts?: AiAccountsOptions
   readonly plugins?: ReadonlyArray<Plugin<NodeServices.NodeServices | SqlClient.SqlClient | Secrets>>
+  /** The active user profile's declared accounts: what the runtime hands ai-accounts through `RuntimeProfile`. */
+  readonly profile?: ReadonlyArray<DeclaredAccount>
 }
 
 /** A kernel with ai-accounts over a fresh SQLite file, real platform services and `envSecrets` reading `env`. */
@@ -97,9 +102,8 @@ export const accountsKernel = (options: KernelOptions = {}) =>
     const where = yield* scratch
     // Built in the test scope: the SQLite connection must outlive makeKernel, for every later call.
     const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, node({ filename: where.database }), envSecrets))
-    const kernel = yield* makeKernel([
-      aiAccountsPlugin({ profilesRoot: where.profilesRoot, cli: missingCli, ...options.accounts }),
-      ...(options.plugins ?? []),
-    ]).pipe(Effect.provideContext(services))
+    const build = makeKernel([aiAccountsPlugin({ profilesRoot: where.profilesRoot, cli: missingCli, ...options.accounts }), ...(options.plugins ?? [])])
+    const resolved = options.profile === undefined ? build : build.pipe(Effect.provideService(RuntimeProfile, { accounts: options.profile }))
+    const kernel = yield* resolved.pipe(Effect.provideContext(services))
     return { kernel, ...where }
   })

@@ -1291,6 +1291,14 @@
           ]
         },
         {
+          "id": "accounts.declare",
+          "kind": "mutation",
+          "description": "Creates the accounts the active user profile declares, with the ids it names: a declaration matching an unused official CLI login adopts it on the CLI's own profile, and one with none gets its own profile directory (0700) to sign in to. Never reads a token. `declarations` defaults to the active profile's `accounts` block. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": []
+        },
+        {
           "id": "accounts.detect",
           "kind": "query",
           "description": "The official CLI logins already on this machine (Claude Code's ~/.claude, Codex's ~/.codex, OpenCode's data directory, the Copilot CLI's ~/.copilot, Mistral Vibe's ~/.vibe) and whether an account uses each. Checks that the directories exist; never opens a file in them, so no token is read.",
@@ -1359,7 +1367,7 @@
         {
           "id": "accounts.quota",
           "kind": "query",
-          "description": "Reads an account's usage windows (percent used, reset times, extra usage) through its official CLI where it exposes them (Claude Code `get_usage`, Codex app-server `account/rateLimits/read`), and records them. Kinds and hosts without a sanctioned source report `unknown`. Spends no tokens.",
+          "description": "Reads an account's usage windows (percent used, reset times, extra usage) through its official CLI where it exposes them (Claude Code `get_usage`, Codex app-server `account/rateLimits/read`), and records them. Bounded like `accounts.status`; a read that fails or times out reports `unknown` with the reason. Spends no tokens.",
           "destructive": false,
           "readOnly": true,
           "commands": [
@@ -1397,7 +1405,7 @@
         {
           "id": "accounts.status",
           "kind": "query",
-          "description": "Checks whether an account is signed in by asking its official CLI (`claude auth status`, `codex login status`, `opencode auth list`), or whether an API key's secret resolves. Records the result. Never reads token files.",
+          "description": "Checks whether an account is signed in by asking its official CLI (`claude auth status`, `codex login status`, `opencode auth list`), or whether an API key's secret resolves. Bounded: a CLI that does not answer within the plugin's probeTimeoutMs (default 5 s) answers `unknown` with the command to run by hand. Records the result. Never reads token files.",
           "destructive": false,
           "readOnly": true,
           "commands": [
@@ -1607,6 +1615,31 @@
           "env": null,
           "control": {
             "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "ai-accounts.probeTimeoutMs",
+          "path": [
+            "plugins",
+            "builtin",
+            "ai-accounts",
+            "config",
+            "probeTimeoutMs"
+          ],
+          "description": "ai-accounts probeTimeoutMs.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": null
           }
         },
         {

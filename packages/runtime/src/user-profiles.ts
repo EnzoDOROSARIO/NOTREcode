@@ -1,6 +1,6 @@
 import { ApprovalModes, approvalModes, type ApprovalMode } from '@maocode/runtime-contracts/approvals'
 import { Effect, Option, Schema } from 'effect'
-import type { ActiveProfile, InstallationConfigFile, ProfileConfig, ProfileSelectedBy, ProjectConfigFile, UserProfileFile } from './config.ts'
+import type { ActiveProfile, InstallationConfigFile, ProfileAccount, ProfileConfig, ProfileSelectedBy, ProjectConfigFile, UserProfileFile } from './config.ts'
 
 /**
  * Named user profiles (`mao --profile alex`): a shareable set of config values and plugin switches layered between the
@@ -68,6 +68,12 @@ export interface ResolvedProfile {
   readonly document: UserProfileFile
   /** Every document whose settings apply, base first (a same-named home profile sits over the project one). */
   readonly layers: ReadonlyArray<ProfileLayerRef>
+  /**
+   * The accounts the profile declares, from every document in the chain (a nearer document wins on the same name). They
+   * are references only: the accounts plugin reconciles them into the store on first use (adopting a detected official
+   * CLI login, or creating the account's own profile directory), never reading a token.
+   */
+  readonly accounts: ReadonlyArray<ProfileAccount>
 }
 
 /**
@@ -196,6 +202,7 @@ const resolve = <E, R>(options: {
         config: {},
         document: { format: 'maocode.profile', version: 1, name: options.name },
         layers: [],
+        accounts: [],
       }
       return missing
     }
@@ -224,9 +231,17 @@ const resolve = <E, R>(options: {
       config,
       document: top.value.document,
       layers: documents.map(each => ({ source: each.source, file: each.file })),
+      accounts: declaredIn(documents),
     }
     return resolved
   })
+
+/** Declared accounts over the chain: a later document (the person's home profile) replaces one it names again. */
+const declaredIn = (documents: ReadonlyArray<ProfileDocument>): ReadonlyArray<ProfileAccount> => {
+  const byName = new Map<string, ProfileAccount>()
+  for (const document of documents) for (const account of document.document.accounts ?? []) byName.set(account.name, account)
+  return [...byName.values()]
+}
 
 const rank = (mode: ApprovalMode) => (ApprovalModes.isFullAccess(mode) ? approvalModes.indexOf('full-auto') : approvalModes.indexOf(mode))
 

@@ -26,6 +26,13 @@ const profileDir = {
 }[kind]
 const profile = profileDir === undefined ? undefined : fixture[profileDir.split('/').filter(Boolean).at(-1)]
 
+/** A CLI that never answers: the probe must be bounded, not hang the command (measured: `codex login status` stuck). */
+const hang = () => {
+  if (profile?.hangMs === undefined) return false
+  setTimeout(() => {}, profile.hangMs)
+  return true
+}
+
 /** Calls `onLine` per stdin line; stdin stays open (the caller kills the process once it has its answer). */
 const readLines = onLine => {
   let buffer = ''
@@ -44,6 +51,7 @@ const readLines = onLine => {
 
 const claude = () => {
   if (rest[0] === 'auth' && rest[1] === 'status') {
+    if (hang()) return
     write({
       loggedIn: profile?.loggedIn === true,
       authMethod: profile?.loggedIn ? (profile.method ?? 'claude.ai') : 'none',
@@ -89,6 +97,7 @@ const answerUsage = message =>
 
 const codex = () => {
   if (rest[0] === 'login' && rest[1] === 'status') {
+    if (hang()) return
     if (profile?.loggedIn === true) process.stderr.write(`Logged in using ${profile.method ?? 'ChatGPT'}\n`)
     else {
       process.stderr.write('Not logged in\n')
@@ -98,6 +107,7 @@ const codex = () => {
   }
   if (rest[0] === 'login') return
   if (rest[0] === 'app-server') {
+    if (hang()) return
     // A state directory SQLite cannot open makes the real app-server exit before it answers anything.
     if (profile?.appServerError !== undefined) {
       process.stderr.write(`${profile.appServerError}\n`)

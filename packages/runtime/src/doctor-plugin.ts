@@ -4,7 +4,7 @@ import { healthList } from '@maocode/observability'
 import { pluginsHistory } from '@maocode/plugin-host/contracts'
 import { Cause, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { RuntimeConfig } from './config.ts'
+import { RuntimeConfig, RuntimeProfile } from './config.ts'
 import { type DoctorFinding, installationDoctor } from './doctor-contracts.ts'
 import { PluginControl } from './plugin-control.ts'
 import { runtimeInfo } from './runtime-plugin.ts'
@@ -228,9 +228,23 @@ export const doctorPlugin = definePlugin({
           'Run `mao accounts list`; if that fails too, fix the ai-accounts store (dataDir in config.json) or disable the plugin with `mao plugins disable ai-accounts`.',
         )
       const signedOut = listed.accounts.filter(view => view.account.enabled && view.auth?.state === 'unauthenticated')
-      if (signedOut.length === 0) return ok('accounts', `${listed.accounts.length} account(s), every enabled one signed in`)
-      const ids = signedOut.map(view => view.account.id)
-      return warn('accounts', `${ids.length} enabled account(s) are signed out: ${ids.join(', ')}`, `mao accounts login ${ids[0] ?? '<id>'}`)
+      // A profile declares the accounts a person expects; ai-accounts reconciles them on first use, so one still missing
+      // here needs a person (an API key's models provider, a renamed id): say which, with the command that finishes it.
+      const declared = Option.getOrElse(yield* Effect.serviceOption(RuntimeProfile), () => null)?.accounts ?? []
+      const missing = declared.filter(account => !listed.accounts.some(view => view.account.id === account.name))
+      if (signedOut.length === 0 && missing.length === 0) return ok('accounts', `${listed.accounts.length} account(s), every enabled one signed in`)
+      const parts = [
+        ...(missing.length === 0
+          ? []
+          : [`${missing.length} account(s) the active profile declares are not in the store: ${missing.map(account => account.name).join(', ')}`]),
+        ...(signedOut.length === 0 ? [] : [`${signedOut.length} enabled account(s) are signed out: ${signedOut.map(view => view.account.id).join(', ')}`]),
+      ]
+      const [firstSignedOut] = signedOut
+      const hint =
+        missing.length === 0 && firstSignedOut !== undefined
+          ? `mao accounts login ${firstSignedOut.account.id}`
+          : '`mao accounts declare` creates the declared accounts it can (adopting an unused CLI login, or a private profile to sign in to) and names the ones only a person can add; `mao accounts list` shows what exists.'
+      return warn('accounts', parts.join('; '), hint)
     })
 
     const modelCheck = Effect.fn('doctor model')(function* () {
