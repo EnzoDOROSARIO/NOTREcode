@@ -85,6 +85,18 @@ full design stays in that file). Per-project run recovery is no longer open: the
 | Windows                                                                               | OPEN   | no Windows slot, lock or attach path is built              | 2026-11-26 |
 | Triggers and relay supervision inside the daemon                                      | OPEN   | they are server-profile features; the daemon boots `local` | 2026-11-26 |
 
+**Lazy boot: a one-shot query boots only its plan's built-ins** (recorded 2026-11-26 from the scratch plan
+`.tmp/plans/lazy-boot.md`, chunk F and lead decisions 2–3; code in
+[`apps/cli/src/exposed/narrow.ts`](../apps/cli/src/exposed/narrow.ts), numbers in
+[`apps/cli/bench/lazy-boot`](../apps/cli/bench/lazy-boot/README.md)). This is not the rejected lazy plugin activation
+(plans/31): nothing loads on first invoke and no generation swaps; the set is chosen before generation 1.
+
+| Item                                                                                                                                                                                                                                                             | Status  | Why                                                                                                                                                                   | Date       |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| The command manifest records, per exposed query, the built-in entries of every plugin in its plan; a query run from the bundle boots those, `runs`, `plugin-manager` and what they require; reaching an entry left out reruns the command once on every built-in | DECIDED | `mao threads list` from the bundle: 2 842–2 882 → 2 019–2 028 M retired instructions, 107 → 55 loaded modules (Apple M4); a rerun is safe because only queries narrow | 2026-11-26 |
+| A source checkout keeps the full boot                                                                                                                                                                                                                            | DECIDED | a plugin's own edit does not change the manifest key there, so a recorded plan could be stale                                                                         | 2026-11-26 |
+| Never narrowed: mutations, the REPL and `mao serve`, commands that load plugin files, a plan naming an entry with a keyed fan-out operation (`leftovers.scan`, `accounts.rank`), and queries describing the runtime (`plugins.*`, `tools.*`, `operations.*`)     | DECIDED | keyed contributors are unknown and their fan-outs report a missing one as unavailable; the runtime's own queries would describe the narrowed set                      | 2026-11-26 |
+
 How (T:1832): lazy plugin activation, precompiled manifests, lazy imports. The minimal CLI never imports the web server, React compatibility, the cluster, or unused provider SDKs. An operation nobody contributes to compiles to its implementation: measured 783 ns/call for a direct plan against a 106 ns direct Effect call (`node packages/kernel/bench/invoke.ts 50000`, Apple M4, Node 24.11.1), so "one lookup" is the cheap part, not free.
 
 ## First milestone (`DECIDED` 2026-11-23)
