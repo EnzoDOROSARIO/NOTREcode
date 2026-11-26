@@ -57,6 +57,15 @@ export const defaultOperationRights = {
   'runs.watch': 'read',
   'runs.timeline': 'read',
   'runs.children': 'read',
+  // Shared drafts: decided on the thread the draft belongs to, resolved through `drafts.get` (a draft linked to no
+  // thread is a guest's refusal, never an open document).
+  'drafts.get': 'read',
+  'drafts.watch': 'read',
+  'drafts.cursor': 'read',
+  'drafts.update': 'queue',
+  'drafts.open': 'queue',
+  'drafts.snapshot': 'manage',
+  'drafts.remove': 'manage',
   'messages.send': 'queue',
   'threads.create': 'queue',
   'agent.run': 'steer',
@@ -107,6 +116,17 @@ const isBuiltinRole = (role: string): role is BuiltinRole => builtinRoles.some(n
 /** `*`, an exact id, or `prefix.*`. */
 const matches = (pattern: string, operation: string) =>
   pattern === '*' || pattern === operation || (pattern.endsWith('.*') && operation.startsWith(pattern.slice(0, -1)))
+
+/** A browser joiner of one invitation: `guest:<inviteId>:<n>`. Numbered per use, minted only by `web.guestLogin`. */
+const isGuest = (subject: string) => subject.startsWith('guest:')
+
+/** The one grant pattern a caller may use: an invitation's guests, never a bare wildcard. */
+const guestGrantPattern = /^guest:[a-z0-9_]+:\*$/
+
+const isGuestGrantPattern = (grant: string) => guestGrantPattern.test(grant)
+
+/** Whether a thread grant names the subject: exactly, or one invitation's guests through `guest:<inviteId>:*`. */
+const grantMatches = (grant: string, subject: string) => grant === subject || (isGuestGrantPattern(grant) && subject.startsWith(grant.slice(0, -1)))
 
 /**
  * Rights travel with the person: an agent acting for someone has that person's rights, never more. A participant
@@ -161,12 +181,24 @@ const settingOf = (options: { readonly snapshot: Snapshot; readonly thread: Thre
   options.snapshot.threads.get(options.thread.id) ?? { visibility: options.defaultVisibility, grants: [] }
 
 /**
- * The rule, in order: no organization → allowed (today's single-user behavior); installation owner → allowed;
+ * The rule, in order: a guest is decided by its invitation's grant on the thread it names — with or without an
+ * organization, and only there — so a browser joiner never inherits the open single-user behavior; no organization →
+ * allowed (today's single-user behavior); installation owner → allowed;
  * owner or admin of the thread's organization → allowed; a member who created the thread → allowed; an explicit grant
  * of the needed right → allowed (also for a non-member guest); a private thread → refused; not a member → refused;
  * otherwise the member's role decides by operation pattern.
  */
 const decide = (options: DecideOptions): Decision => {
+  if (isGuest(options.subject)) {
+    if (options.thread === undefined)
+      return deny(`a guest acts only on the thread it was invited to, and ${options.operation} names none; ask for a new invitation to that thread`)
+    const right = options.right
+    const setting = settingOf({ snapshot: options.snapshot, thread: options.thread, defaultVisibility: options.defaultVisibility })
+    if (right !== undefined && setting.grants.some(grant => grantMatches(grant.participant, options.subject) && grant.rights.includes(right))) return allow
+    return deny(
+      `guest ${options.subject} has no ${right ?? 'access'} grant on thread ${options.thread.id}; ask its creator for a new invitation with that right`,
+    )
+  }
   if (!enforced(options.snapshot) || options.installationOwners.has(options.subject)) return allow
   const project = options.thread === undefined ? options.project : options.thread.project
   const org = orgOf(options.snapshot, project)
@@ -177,7 +209,7 @@ const decide = (options: DecideOptions): Decision => {
     if (membership !== undefined && options.thread.createdBy === options.subject) return allow
     const setting = settingOf({ snapshot: options.snapshot, thread: options.thread, defaultVisibility: options.defaultVisibility })
     const right = options.right
-    if (right !== undefined && setting.grants.some(grant => grant.participant === options.subject && grant.rights.includes(right))) return allow
+    if (right !== undefined && setting.grants.some(grant => grantMatches(grant.participant, options.subject) && grant.rights.includes(right))) return allow
     if (setting.visibility === 'private')
       return deny(
         `thread ${options.thread.id} is private and ${options.subject} has no ${right ?? 'access'} grant on it; ask its creator or an admin of ${org.id} to run \`mao threads share ${options.thread.id} --with ${options.subject}\``,
@@ -216,6 +248,9 @@ export const Policy = {
   builtinPatterns,
   owners,
   matches,
+  isGuest,
+  isGuestGrantPattern,
+  grantMatches,
   decide,
   threadRights,
   roleIn,

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Membership } from '../src/contracts.ts'
+import type { Membership, Right } from '../src/contracts.ts'
 import { type DecideOptions, defaultOperationRights, emptySnapshot, Policy, type Snapshot } from '../src/policy.ts'
 
 const member = (participant: string, role: string, options: { readonly org?: string; readonly project?: string } = {}): Membership => ({
@@ -56,6 +56,32 @@ describe('policy', () => {
   it('no organization, or an installation owner: allowed', () => {
     assert.isTrue(Policy.decide({ ...base, snapshot: emptySnapshot, subject: 'stranger' }).allowed)
     assert.isTrue(Policy.decide({ ...base, subject: 'root' }).allowed)
+    assert.isTrue(Policy.decide({ ...base, snapshot: emptySnapshot, subject: 'stranger', thread: undefined }).allowed, 'not a guest: no thread, still allowed')
+  })
+
+  it('a guest is decided by its invitation grant even with no organization', () => {
+    const granted = (rights: ReadonlyArray<Right>, pattern = 'guest:inv_a:*'): Snapshot => ({
+      ...emptySnapshot,
+      threads: new Map([['t1', { visibility: 'shared', grants: [{ participant: pattern, rights: [...rights], grantedBy: 'root', at: 0 }] }]]),
+    })
+    const guest: DecideOptions = { ...base, snapshot: granted(['read']), subject: 'guest:inv_a:1', operation: 'messages.list', right: 'read' }
+    assert.isTrue(Policy.decide(guest).allowed, 'read on the thread its invitation granted')
+    assert.isFalse(Policy.decide({ ...guest, operation: 'messages.send', right: 'queue' }).allowed, 'a viewer grant cannot send')
+    assert.isFalse(Policy.decide({ ...guest, thread: { id: 't2', project: null, createdBy: 'root' } }).allowed, 'another thread')
+    assert.isFalse(Policy.decide({ ...guest, thread: undefined, operation: 'threads.create', right: 'queue' }).allowed, 'a call without a thread')
+    assert.isFalse(Policy.decide({ ...guest, subject: 'guest:inv_ab:1' }).allowed, "another invitation's guest")
+    assert.isFalse(Policy.decide({ ...guest, subject: 'guest:inv_b:1' }).allowed)
+    assert.isTrue(Policy.decide({ ...guest, snapshot: granted(['read', 'queue']), operation: 'messages.send', right: 'queue' }).allowed)
+    assert.isTrue(Policy.decide({ ...guest, snapshot: granted(['read'], 'guest:inv_a:1') }).allowed, 'an exact grant still matches')
+  })
+
+  it("a guest grant pattern matches only its own invitation's guests", () => {
+    assert.isTrue(Policy.grantMatches('guest:inv_a:*', 'guest:inv_a:3'))
+    assert.isFalse(Policy.grantMatches('guest:inv_a:*', 'guest:inv_ab:1'), 'a prefix is not a match')
+    assert.isFalse(Policy.grantMatches('guest:inv_a:*', 'guest:inv_a'), 'a guest is numbered')
+    assert.isTrue(Policy.grantMatches('alice', 'alice'))
+    assert.isFalse(Policy.grantMatches('alice', 'alicia'))
+    assert.isFalse(Policy.grantMatches('*', 'anyone'), 'only an invitation pattern is a wildcard')
   })
 
   it('private by default keeps a thread to its creator, admins and grants', () => {

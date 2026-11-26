@@ -65,6 +65,7 @@ const stateFor = (sql: SqlClient.SqlClient) =>
       cache: yield* Ref.make<CachedSnapshot | undefined>(undefined),
       threads: new Map(),
       runs: new Map(),
+      drafts: new Map(),
     }
     const state = states.get(sql) ?? created
     states.set(sql, state)
@@ -678,6 +679,12 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 if (facts === undefined) return yield* failure('not-found', `no thread ${input.thread}`, 'List threads with `mao threads list`.')
                 const at = yield* now
                 if (input.with === undefined) yield* store.setVisibility({ thread: facts.id, visibility: 'shared', by: who.subject.id, at })
+                else if (input.with.includes('*') && !Policy.isGuestGrantPattern(input.with))
+                  return yield* failure(
+                    'invalid',
+                    `${input.with} is not a participant that can be granted rights on ${facts.id}`,
+                    "only an invitation's guest pattern may end in * (`guest:<inviteId>:*`); grant one participant's exact id otherwise",
+                  )
                 else
                   yield* store.putGrant({
                     thread: facts.id,

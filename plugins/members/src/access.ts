@@ -6,7 +6,7 @@ import {
   type Invocation,
   invoke,
   isStreamingOperation,
-  type Kernel,
+  Kernel,
   OperationDenied,
   type Participant,
   Verdict,
@@ -48,6 +48,8 @@ export interface AccessState {
   readonly cache: Ref.Ref<CachedSnapshot | undefined>
   readonly threads: Map<string, ThreadFacts>
   readonly runs: Map<string, string | null>
+  /** Draft id → the thread it belongs to (`null`: linked to none), learned through `drafts.get`. */
+  readonly drafts: Map<string, string | null>
 }
 
 const remember = <V>(map: Map<string, V>, key: string, value: V) => {
@@ -68,6 +70,8 @@ const Target = Schema.Struct({
   resource: Schema.optionalKey(Schema.String),
   threadId: Schema.optionalKey(Schema.String),
   runId: Schema.optionalKey(Schema.String),
+  /** The shared drafts family: decided on the thread the draft belongs to. */
+  draftId: Schema.optionalKey(Schema.String),
   project: Schema.optionalKey(Schema.String),
 })
 type Target = typeof Target.Type
@@ -79,6 +83,14 @@ const Element = Schema.Struct({
   runId: Schema.optionalKey(Schema.String),
 })
 const decodeElement = Schema.decodeUnknownOption(Element)
+
+/** Just the reference a draft carries, so members never depends on the drafts package. */
+const DraftThread = Schema.Struct({ draft: Schema.Struct({ thread: Schema.NullOr(Schema.String) }) })
+const decodeDraftThread = Schema.decodeUnknownOption(DraftThread)
+
+/** A draft's own not-found, as it crosses the encoded boundary: an `OperationFailed` envelope around the tagged error. */
+const DraftNotFoundOnTheWire = Schema.Struct({ _tag: Schema.Literal('DraftNotFound') })
+const decodeDraftNotFound = Schema.decodeUnknownOption(DraftNotFoundOnTheWire)
 
 const unavailable = (what: string) =>
   new MembersFailure({
@@ -150,6 +162,29 @@ export const makeAccess = (options: AccessOptions) => {
     )
   }
 
+  /**
+   * The thread a shared draft belongs to, as `drafts.get` records it: `null` when it is linked to none, `undefined` when
+   * there is no such draft here. A failure rather than a guess when the read cannot answer (fail closed).
+   */
+  const threadOfDraft = (draftId: string): Effect.Effect<string | null | undefined, MembersFailure, Kernel> => {
+    if (state.drafts.has(draftId)) return Effect.succeed(state.drafts.get(draftId))
+    return Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const output = yield* kernel.invokeEncoded('drafts.get', { draftId }).pipe(
+        asLookup,
+        Effect.catch(error => {
+          if (error._tag === 'ResolutionError') return Effect.succeed(undefined)
+          if (error._tag === 'OperationFailed' && Option.isSome(decodeDraftNotFound(error.error))) return Effect.succeed(undefined)
+          return Effect.fail(unavailable(`read draft ${draftId}`))
+        }),
+      )
+      if (output === undefined) return undefined
+      const decoded = Option.getOrUndefined(decodeDraftThread(output))
+      if (decoded === undefined) return yield* Effect.fail(unavailable(`read draft ${draftId}`))
+      return remember(state.drafts, draftId, decoded.draft.thread)
+    })
+  }
+
   const subjectOf = (invocation: Invocation) => Policy.subjectOf(invocation.participant).id
 
   const decide = (options_: {
@@ -171,19 +206,32 @@ export const makeAccess = (options: AccessOptions) => {
       defaultVisibility: options.defaultVisibility,
     })
 
-  /** Whether the call skips every check: no organization exists yet, or the caller owns the installation. */
-  const exempt = (snapshot: Snapshot, invocation: Invocation) =>
-    invocation.participant === lookup || !Policy.enforced(snapshot) || options.installationOwners.has(subjectOf(invocation))
+  /**
+   * Whether the call skips every check: the guard's own lookups, or — for anyone but a guest — no organization yet or
+   * the caller owns the installation. A guest is never exempt: its invitation grant is the only thing it has.
+   */
+  const exempt = (snapshot: Snapshot, invocation: Invocation) => {
+    if (invocation.participant === lookup) return true
+    const subject = subjectOf(invocation)
+    if (Policy.isGuest(subject)) return false
+    return !Policy.enforced(snapshot) || options.installationOwners.has(subject)
+  }
 
-  /** The thread a call names (directly or through its run) and its project; `missing` when the named thread or run does not exist. */
+  /** The thread a call names (directly, through its run or through its shared draft) and its project; `missing` when the named one does not exist. */
   const targetOf = (decoded: Target | undefined, invocation: Invocation) =>
     Effect.gen(function* () {
       const resource = decoded?.resource === undefined || !threadResource.test(decoded.resource) ? undefined : decoded.resource
       const named = decoded?.thread ?? decoded?.threadId ?? resource
       const runId = decoded?.runId
-      const threadId = named ?? (runId === undefined ? undefined : yield* threadOfRun(runId))
+      const draftId = decoded?.draftId
+      const fromRun = named === undefined && runId !== undefined ? yield* threadOfRun(runId) : undefined
+      const fromDraft = named === undefined && fromRun === undefined && draftId !== undefined ? yield* threadOfDraft(draftId) : undefined
+      const threadId = named !== undefined ? named : fromRun !== undefined ? fromRun : fromDraft
       const thread = threadId === undefined || threadId === null ? undefined : yield* factsOf(threadId)
-      const missing = (runId !== undefined && threadId === undefined) || (typeof threadId === 'string' && thread === undefined)
+      const missing =
+        (runId !== undefined && threadId === undefined) ||
+        (draftId !== undefined && threadId === undefined) ||
+        (typeof threadId === 'string' && thread === undefined)
       return { thread, missing, project: thread?.project ?? decoded?.project ?? invocation.scope.project ?? null }
     })
 
