@@ -6603,6 +6603,26 @@
       "permissions": [],
       "operations": [
         {
+          "id": "models.catalog.refresh",
+          "kind": "mutation",
+          "description": "Read the model catalog (models.dev JSON) and remember every context window, maximum output and price it lists, over the bundled snapshot. Fetches over the network; runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao models catalog refresh"
+          ]
+        },
+        {
+          "id": "models.limits",
+          "kind": "query",
+          "description": "Context window and maximum output of a model from the model catalog (models.dev snapshot, or the last models.catalog.refresh). Null when the catalog does not know it.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao models limits"
+          ]
+        },
+        {
           "id": "models.list",
           "kind": "query",
           "description": "Language models the installed providers offer, with prices and whether an account is configured for them.",
@@ -6670,6 +6690,28 @@
             "integer": true,
             "minimum": 1,
             "maximum": null
+          }
+        },
+        {
+          "key": "models.catalog",
+          "path": [
+            "plugins",
+            "builtin",
+            "models",
+            "config",
+            "catalog"
+          ],
+          "description": "Where models.catalog.refresh reads context windows and prices (models.dev JSON).",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
           }
         },
         {
@@ -6747,6 +6789,28 @@
             "reasoningEfforts"
           ],
           "description": "Default reasoning effort per model id (or provider prefix) when a request names none; the exact id wins.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        },
+        {
+          "key": "models.retry",
+          "path": [
+            "plugins",
+            "builtin",
+            "models",
+            "config",
+            "retry"
+          ],
+          "description": "Retry a rate-limited or overloaded call: waits retry-after (else exponential), never longer than maxDelayMillis. On by default (2 retries); retries: 0 turns it off.",
           "scopes": [
             "installation",
             "project"
