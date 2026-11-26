@@ -511,6 +511,7 @@ A thread’s local dev server, opened as a portal for everyone who may read the 
 | `portals.defaultTtlSeconds` | integer |  | installation, project | live |  | How long a portal a thread opens stays reachable when `portals.open` names no lifetime. Default 28 800 seconds (8 hours). |
 | `portals.enabled` | boolean | `false` | installation, project | live |  | Load the portals plugin. A thread’s local dev server, opened as a portal for everyone who may read the thread: localhost only, an expiry, a revoke and an audit trail. |
 | `portals.maxTtlSeconds` | integer |  | installation, project | live |  | The longest a portal may live, and the lifetime `portals.extend` may reach without an approval. Default 604 800 seconds (7 days). |
+| `portals.panel` | boolean |  | installation, project | live |  | Contribute the status-bar count of this thread's open portals. Default true. |
 
 ## pr-steward
 
