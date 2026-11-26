@@ -4,6 +4,7 @@ import { usageRecord } from '@maocode/observability'
 import { runsStart } from '@maocode/runs'
 import { Clock, Effect, Option } from 'effect'
 import {
+  type AlertRecipients,
   type Budget,
   BudgetNotFound,
   BudgetsRefused,
@@ -28,6 +29,13 @@ export interface BudgetsOptions {
   readonly maxOutputTokens?: number
   /** How long cached totals, definitions and prices are trusted before they are read again. Default 5000 ms. */
   readonly cacheMillis?: number
+  /**
+   * The installation's owner: the runtime's configured participant (`participant` in config.json), where alerts for an
+   * installation- or project-scoped budget also go. Default `local`.
+   */
+  readonly owner?: string
+  /** Who gets an alert for an installation- or project-scoped budget: `caller`, `owner` or `both`. Default `both`. */
+  readonly alertRecipients?: AlertRecipients
 }
 
 export const defaultGuardedOperations = ['models.invoke', 'agent.run', 'code.run', 'triggers.admit'] as const
@@ -65,6 +73,8 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
         configured: options.budgets ?? [],
         maxOutputTokens: options.maxOutputTokens ?? 4_096,
         cacheMillis: options.cacheMillis ?? 5_000,
+        owner: options.owner ?? 'local',
+        alertRecipients: options.alertRecipients ?? 'both',
         scope: yield* Effect.scope,
       })
       const guarded = new Set(options.operations ?? defaultGuardedOperations)

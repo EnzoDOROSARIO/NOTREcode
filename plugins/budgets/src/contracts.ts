@@ -24,6 +24,13 @@ export const budgetMetrics = ['costMicros', 'tokens', 'calls', 'wallMillis', 'qu
 export const BudgetMetric = Schema.Literals(budgetMetrics)
 export type BudgetMetric = typeof BudgetMetric.Type
 
+/**
+ * Who an installation- or project-scoped budget alerts: the person behind the call (`caller`), the installation's owner
+ * (`owner`), or both. A budget scoped to one participant, agent, trigger, thread or run always alerts that person only.
+ */
+export const AlertRecipients = Schema.Literals(['caller', 'owner', 'both'])
+export type AlertRecipients = typeof AlertRecipients.Type
+
 /** Calendar windows are UTC (weeks start on Monday). `rolling` needs `rollingMinutes`; `run` counts per run tree. */
 export const budgetWindows = ['run', 'day', 'week', 'month', 'rolling', 'total'] as const
 export const BudgetWindow = Schema.Literals(budgetWindows)

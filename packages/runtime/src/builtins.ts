@@ -1,4 +1,4 @@
-import { Budget } from '@maocode/budgets/contracts'
+import { AlertRecipients, Budget } from '@maocode/budgets/contracts'
 import { definePlugin, type Plugin } from '@maocode/kernel'
 // Contracts only: the inbox plugin itself is imported lazily inside its built-in entry.
 import { NotificationCategory } from '@maocode/inbox/contracts'
@@ -6,7 +6,7 @@ import { type DecisionRing, makeDecisionsPlugin, usagePlugin, type UsageStore } 
 import { Effect, type FileSystem, type Path, Duration, Option, Redacted, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
-import { invalidConfig, type MaocodeConfig, participantKinds, type RuntimeConfig, SecretRef } from './config.ts'
+import { invalidConfig, type MaocodeConfig, participantKinds, RuntimeConfig, SecretRef } from './config.ts'
 import { resolveSetting } from './config-resolve.ts'
 import type { ConfigStore } from './config-store.ts'
 import type { LiveConfig } from './live-config.ts'
@@ -191,6 +191,15 @@ const BudgetsConfig = Schema.Struct({
   maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 }))),
   /** How long cached spend totals, definitions and prices are trusted before they are read again. Default 5000. */
   cacheMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 }))),
+  /**
+   * Who gets an alert for an installation- or project-scoped budget: `caller` (the person behind the call), `owner`
+   * (this installation's participant) or `both`. A budget scoped to one participant, agent, trigger, thread or run
+   * always alerts that person only. Default `both`: the budget is installation-wide, so `mao inbox` sees it.
+   */
+  alertRecipients: Schema.optionalKey(AlertRecipients).annotate({
+    description: 'Who gets an alert for an installation- or project-scoped budget: caller, owner or both. Scoped budgets always alert their person only.',
+    default: 'both',
+  }),
 })
 
 const DecisionsConfig = Schema.Struct({
@@ -394,7 +403,22 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
     config: BudgetsConfig,
     manifest: { requires: { plugins: ['usage'] } },
     // Imported lazily: a boot with budgets off never evaluates the plugin.
-    load: async config => [(await import('@maocode/budgets')).budgetsPlugin(config)],
+    load: async config => {
+      const { budgetsPlugin } = await import('@maocode/budgets')
+      // The owner is the runtime's participant, known only at setup: keep the plugin's own identity and defer its setup.
+      const plugin = budgetsPlugin(config)
+      return [
+        definePlugin({
+          id: plugin.id,
+          version: plugin.version,
+          operations: plugin.operations ?? [],
+          setup: Effect.gen(function* () {
+            const owner = (yield* RuntimeConfig).participant.id
+            return yield* budgetsPlugin({ ...config, owner }).setup
+          }),
+        }),
+      ]
+    },
   }),
   ...TriggersRuntime.builtins(),
   // After triggers: a goal's rounds are a trigger whose action is goals.continue.

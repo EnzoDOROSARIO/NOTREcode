@@ -5,7 +5,7 @@ import { runsGet, runsPause, runsResume, runsRetry } from '@maocode/runs'
 import type { UsageEntry } from '@maocode/observability'
 import { threadsGet } from '@maocode/threads/contracts'
 import { Clock, Effect, Option, Schema, type Scope } from 'effect'
-import type { Budget, BudgetEntry, BudgetStatus } from './contracts.ts'
+import type { AlertRecipients, Budget, BudgetEntry, BudgetStatus } from './contracts.ts'
 import { type RunLink, scopeColumn, type SpendColumn, type Store, type Totals } from './store.ts'
 import { BudgetWindows, type WindowSpan } from './windows.ts'
 
@@ -19,6 +19,10 @@ export interface EngineOptions {
   readonly cacheMillis: number
   /** Where resumed runs are driven. */
   readonly scope: Scope.Scope
+  /** The installation's owner: the runtime's configured participant (`participant` in config.json). */
+  readonly owner: string
+  /** Who gets an alert for an installation- or project-scoped budget. Default `both`. */
+  readonly alertRecipients: AlertRecipients
 }
 
 /** Who and what a call or a recorded spend is attributed to. */
@@ -287,17 +291,36 @@ export const makeEngine = (options: EngineOptions) => {
   const recovery = (budget: Budget) =>
     `Raise it with \`mao budgets set ${budget.id} --limit <n>\` or allow one call with \`mao budgets override ${budget.id}\`; held runs continue with \`mao budgets resume ${budget.id}\`.`
 
+  /**
+   * Who an alert goes to. A budget scoped to one participant, agent, trigger, thread or run belongs to the person it
+   * covers. An installation or project budget spends the installation's money, so its owner hears about it too, unless
+   * `alertRecipients` narrows that (`caller`, `owner`); one person never gets the same row twice.
+   */
+  const recipientsOf = (input: { readonly budget: Budget; readonly invocation?: Invocation | undefined }): ReadonlyArray<string> => {
+    if (input.budget.notify !== undefined) return [input.budget.notify]
+    const caller = humanBehind(input.invocation?.participant)
+    const scoped = input.budget.scope === 'installation' || input.budget.scope === 'project'
+    if (!scoped) return [caller ?? options.owner]
+    if (options.alertRecipients === 'owner') return [options.owner]
+    if (options.alertRecipients === 'caller') return [caller ?? options.owner]
+    return [...new Set([caller ?? options.owner, options.owner])]
+  }
+
   const notify = (input: { readonly budget: Budget; readonly key: string; readonly title: string; readonly body: string; readonly invocation?: Invocation }) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      const recipient = input.budget.notify ?? humanBehind(input.invocation?.participant) ?? 'local'
-      yield* kernel.invoke(notificationsSend, {
-        participant: { id: recipient, kind: 'human', installation: null },
-        title: input.title.slice(0, 200),
-        body: input.body.slice(0, 2_000),
-        ...(input.budget.scope === 'thread' && input.key !== installationKey ? { thread: input.key } : {}),
-        source: { kind: 'budget', id: `${input.budget.id}:${input.key}`.slice(0, 200) },
-      })
+      yield* Effect.forEach(
+        recipientsOf(input),
+        recipient =>
+          kernel.invoke(notificationsSend, {
+            participant: { id: recipient, kind: 'human', installation: null },
+            title: input.title.slice(0, 200),
+            body: input.body.slice(0, 2_000),
+            ...(input.budget.scope === 'thread' && input.key !== installationKey ? { thread: input.key } : {}),
+            source: { kind: 'budget', id: `${input.budget.id}:${input.key}`.slice(0, 200) },
+          }),
+        { discard: true },
+      )
     }).pipe(Effect.catchCause(cause => Effect.logDebug('budget notification not delivered (is the inbox plugin enabled?)', cause)))
 
   /** Running runs the budget covers: the run tree, or the runs that spent under this subject in the window. */

@@ -2655,6 +2655,33 @@
       ],
       "settings": [
         {
+          "key": "budgets.alertRecipients",
+          "path": [
+            "plugins",
+            "builtin",
+            "budgets",
+            "config",
+            "alertRecipients"
+          ],
+          "description": "Who gets an alert for an installation- or project-scoped budget: caller, owner or both. Scoped budgets always alert their person only.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": "both",
+          "env": null,
+          "control": {
+            "_tag": "Choice",
+            "choices": [
+              "caller",
+              "owner",
+              "both"
+            ]
+          }
+        },
+        {
           "key": "budgets.budgets",
           "path": [
             "plugins",
