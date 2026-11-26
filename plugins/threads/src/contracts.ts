@@ -115,7 +115,7 @@ export class ThreadLinkCycle extends Schema.TaggedError<ThreadLinkCycle>()('Thre
   hint: Schema.String,
 }) {}
 
-const ReadError = Schema.Union([ThreadNotFound, ThreadsStorageFailure])
+export const ReadError = Schema.Union([ThreadNotFound, ThreadsStorageFailure])
 const WriteError = Schema.Union([ThreadNotFound, ThreadArchived, ThreadsStorageFailure])
 
 const ThreadId = Schema.Struct({ thread: Schema.String })
