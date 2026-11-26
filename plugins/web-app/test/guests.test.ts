@@ -1,10 +1,29 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type Invocation, Kernel, type KernelShape, makeKernel, OperationDenied, withInvocation } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
-import { Effect, Exit, FileSystem, Option, Path } from 'effect'
+import { Authenticate, type RunningServer, serve, Unauthenticated } from '@maocode/transport'
+import { connect } from '@maocode/transport/client'
+import { Deferred, Effect, Exit, FileSystem, Layer, Option, Path, Scope, Stream } from 'effect'
+import { FetchHttpClient } from 'effect/http'
+import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
+import { makeMembersPlugin } from '../../members/src/plugin.ts'
+import { threadsShare, threadsUnshare } from '../../members/src/contracts.ts'
+import {
+  type MessagePart,
+  type MessagesEvent,
+  messagesList,
+  messagesSend,
+  messagesWatch,
+  threadsCreate,
+  threadsGet,
+  threadsList,
+  threadsRename,
+} from '../../threads/src/contracts.ts'
+import { threadsPlugin } from '../../threads/src/plugin.ts'
 import { adminOperations, clientOperations, exposureOf, guestExposure, guestOperations, uiOperations } from '../../../packages/runtime/src/exposure.ts'
 import { WebSessions, webAppPlugin, webGuestLogin, webGuestRevoke, webGuestSessions, webLogin, webRedeem } from '../src/index.ts'
 
@@ -266,4 +285,120 @@ describe('guest login exposure', () => {
     assert.notInclude([...exposureOf([guestExposure])], 'web.guestLogin', 'a guest can never mint an invitation')
     assert.notInclude([...exposureOf([guestExposure])], 'web.guestRevoke', 'a guest can never revoke one either')
   })
+})
+
+interface ServedHarness {
+  readonly kernel: KernelShape
+  readonly server: RunningServer
+}
+
+/** What a test needs to open a transport client: the layers `servedScenario` provides around it. */
+type ServedRequirements = Scope.Scope | Socket.WebSocketConstructor
+
+/** A served installation on loopback: threads, members and the web app on one kernel, reached over the real transport. */
+const servedScenario = (title: string, body: (harness: ServedHarness) => Effect.Effect<void, unknown, ServedRequirements>) =>
+  it.effect(
+    title,
+    () =>
+      Effect.gen(function* () {
+        const filename = yield* databaseFile
+        yield* TestClock.setTime(start)
+        yield* Effect.gen(function* () {
+          const kernel = yield* makeKernel([threadsPlugin, makeMembersPlugin({ owners: ['root'] }), webAppPlugin()])
+          const sql = yield* SqlClient.SqlClient
+          const sessions = yield* WebSessions.fromSql({
+            sql,
+            // What the served runtime wires: the name `@guest` stands for its group.
+            ceilingOf: name => (name === guestExposure ? new Set(exposureOf([guestExposure])) : undefined),
+          })
+          const authenticate = Layer.succeed(Authenticate, {
+            authenticate: (token: string) =>
+              Effect.flatMap(sessions(token), session =>
+                Option.match(session, {
+                  onNone: () =>
+                    Effect.fail(new Unauthenticated({ reason: 'no browser session for this token; sign in again with a link from `mao web login`' })),
+                  onSome: found => Effect.succeed(found),
+                }),
+              ),
+          })
+          // A normal served installation: `@guest` is exposed too, so only the credential's own ceiling narrows the family.
+          const server = yield* serve({ expose: exposureOf(['@default', '@ui', '@guest']) }).pipe(
+            Effect.provideService(Kernel, kernel),
+            Effect.provide(authenticate),
+          )
+          yield* body({ kernel, server })
+        }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer))),
+    // A real loopback server, three plugin migrations and a WebSocket client.
+    10_000,
+  )
+
+const text = (value: string): MessagePart => ({ _tag: 'Text', text: value })
+
+const invitePattern = `${inviteA}:*`
+
+/** One guest session over the real transport: thread, message and guest link in place, token redeemed. */
+const servedGuest = (kernel: KernelShape, server: RunningServer) =>
+  Effect.gen(function* () {
+    const invited = yield* kernel.invoke(threadsCreate, { title: 'Invited' }).pipe(withInvocation(root))
+    const other = yield* kernel.invoke(threadsCreate, { title: 'Elsewhere' }).pipe(withInvocation(root))
+    yield* kernel.invoke(messagesSend, { thread: invited.id, parts: [text('the plan')] }).pipe(withInvocation(root))
+    yield* kernel.invoke(threadsShare, { thread: invited.id, with: invitePattern, rights: ['read', 'queue'] }).pipe(withInvocation(root))
+    const minted = yield* guestLink(kernel, { prefix: inviteA, thread: invited.id })
+    const redeemed = yield* redeem(kernel, codeOf(minted.link))
+    const guest = yield* connect(server.wsUrl, { token: redeemed.token })
+    return { invited, other, guest }
+  })
+
+describe('a guest browser session', () => {
+  servedScenario('reaches only its invited thread, and only the @guest operation family', ({ kernel, server }) =>
+    Effect.gen(function* () {
+      const { invited, other, guest } = yield* servedGuest(kernel, server)
+      assert.deepStrictEqual(guest.participant.id, `${inviteA}:1`)
+
+      assert.deepStrictEqual(
+        (yield* guest.invoke(threadsList, {})).threads.map(thread => thread.id),
+        [invited.id],
+      )
+      assert.strictEqual((yield* guest.invoke(threadsGet, { thread: invited.id })).id, invited.id)
+      yield* guest.invoke(messagesSend, { thread: invited.id, parts: [text('hello')] })
+
+      // The door refuses the operation family before the thread rule can answer, with the unexposed wording.
+      const create = yield* Effect.flip(guest.invoke(threadsCreate, { title: 'Mine now' }))
+      assert.instanceOf(create, OperationDenied)
+      assert.include(create.reason, 'not exposed')
+      const rename = yield* Effect.flip(guest.invoke(threadsRename, { thread: invited.id, title: 'Renamed' }))
+      assert.instanceOf(rename, OperationDenied)
+      assert.include(rename.reason, 'not exposed')
+
+      // The members rule answers the thread: inside the family, but not granted.
+      const elsewhere = yield* Effect.flip(guest.invoke(messagesList, { thread: other.id }))
+      assert.instanceOf(elsewhere, OperationDenied)
+      assert.include(elsewhere.reason, 'no read grant')
+    }),
+  )
+
+  servedScenario('is refused on its next call once revoked, and its open stream ends with the invitation', ({ kernel, server }) =>
+    Effect.gen(function* () {
+      const { invited, guest } = yield* servedGuest(kernel, server)
+      const snapshot = yield* Deferred.make<MessagesEvent>()
+      const failure = yield* Deferred.make<unknown>()
+      yield* guest.stream(messagesWatch, { thread: invited.id }).pipe(
+        Stream.runForEach(event => Deferred.succeed(snapshot, event).pipe(Effect.asVoid)),
+        Effect.catch(error => Deferred.succeed(failure, error).pipe(Effect.asVoid)),
+        Effect.forkScoped,
+      )
+      assert.strictEqual((yield* Deferred.await(snapshot))._tag, 'Snapshot', 'the guest is watching before the revoke')
+
+      yield* revokeGuests(kernel, inviteA)
+      const nextCall = yield* Effect.flip(guest.invoke(messagesList, { thread: invited.id }))
+      assert.instanceOf(nextCall, OperationDenied)
+      assert.include(nextCall.reason, 'revoked', 'the recheck refuses the connection the session opened')
+
+      // `invites.revoke` removes the share first; that is what ends an already-open subscription (members.changes).
+      yield* kernel.invoke(threadsUnshare, { thread: invited.id, with: invitePattern }).pipe(withInvocation(root))
+      const ended = yield* Deferred.await(failure)
+      assert.include(JSON.stringify(ended), 'OperationDenied')
+    }),
+  )
 })
