@@ -1,7 +1,10 @@
 import { NodeServices } from '@effect/platform-node'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
+import { agentRun } from '@maocode/agent-loop/contracts'
 import { configGet } from '@maocode/config/contracts'
+import { runsCancel, runsDriving, runsGet } from '@maocode/runs/contracts'
+import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { runtimeInfo, trustGrant } from '@maocode/runtime'
 import { connect } from '@maocode/transport/client'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Ref, Schedule, Schema, Scope, Stream } from 'effect'
@@ -215,6 +218,75 @@ describe('mao server run: one daemon, one runtime per project', () => {
       }).pipe(Effect.scoped, Effect.provide(platform)),
     // Spawns the CLI twice from sources (~1.5 s boot each), waits two idle windows and one exit.
     45_000,
+  )
+
+  it.live(
+    'keeps a project loaded while a run waits for an approval, then unloads it once the run ends',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const pa = path.join(dirs.root, 'pa')
+        yield* fs.makeDirectory(pa, { recursive: true })
+        // One scripted turn calls a shell command; the default `ask` approval mode parks the run on its approval.
+        const script = path.join(dirs.root, 'turns.json')
+        yield* fs.writeFileString(
+          script,
+          JSON.stringify([{ toolCalls: [{ name: 'shell_run', params: { command: 'printf approval-probe' } }] }, { text: ['done'] }]),
+        )
+        const daemon = yield* spawnDaemon({ home: dirs.home, env: { ...knobs(60_000), MAOCODE_SCRIPTED_MODEL: script } })
+        yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
+        const log = yield* Ref.make<ReadonlyArray<string>>([])
+        yield* daemon.stderr.pipe(
+          Stream.decodeText,
+          Stream.splitLines,
+          Stream.runForEach(line => Ref.update(log, lines => [...lines, line])),
+          Effect.forkScoped,
+        )
+        const boots = () => Ref.get(log).pipe(Effect.map(lines => lines.filter(line => line.includes('booted')).length))
+        const slot = yield* eventually(readServer(dirs.home), 'server.json did not appear')
+        const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
+        const paReal = yield* fs.realPath(pa)
+        const attach = () => connect(wsFor({ file: slot.file, project: paReal }), { token })
+
+        // Start a turn and let it park: the run holds no lease while it waits, and no terminal stays attached.
+        const runId = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const client = yield* attach()
+            const thread = yield* client.invoke(threadsCreate, { title: 'approval wait' })
+            yield* client.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'run the probe' }] })
+            const started = yield* client.invoke(agentRun, { threadId: thread.id, wait: false })
+            yield* eventually(
+              client.invoke(runsGet, { runId: started.runId }).pipe(
+                Effect.map(run => (run.state === 'waitingApproval' ? run : undefined)),
+                Effect.orElseSucceed(() => undefined),
+              ),
+              'the scripted turn never parked on its approval',
+            )
+            assert.deepStrictEqual((yield* client.invoke(runsDriving, {})).runIds, [], 'a parked run holds no lease')
+            return started.runId
+          }),
+        )
+
+        // Two idle windows later, without any connection, the project must still be loaded: reconnecting boots nothing.
+        yield* Effect.sleep('2500 millis')
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const client = yield* attach()
+            assert.strictEqual((yield* client.invoke(runsGet, { runId })).state, 'waitingApproval', 'the run still waits')
+          }),
+        )
+        assert.strictEqual(yield* boots(), 1, 'the project stayed loaded while its run waited for an approval')
+
+        // Cancel the run: nothing holds the project now, so it unloads and the next attach boots it again.
+        yield* Effect.scoped(attach().pipe(Effect.flatMap(client => client.invoke(runsCancel, { runId }))))
+        yield* Effect.sleep('2500 millis')
+        yield* Effect.scoped(attach())
+        assert.strictEqual(yield* boots(), 2, 'the project unloaded once its waiting run ended')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // Spawns the CLI from sources, runs one scripted turn that parks, and waits two project idle windows.
+    60_000,
   )
 
   it.live(
