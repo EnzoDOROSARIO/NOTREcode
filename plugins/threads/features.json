@@ -153,6 +153,12 @@
           "kind": "unit",
           "file": "plugins/threads/test/search.test.ts",
           "test": "a rename reindexes the title, and a message sent later becomes searchable"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/threads-search.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-09-search.png",
+          "phone": "apps/web/artifacts/phone-09-search.png"
         }
       ]
     },
@@ -182,7 +188,8 @@
           "kind": "unit",
           "file": "plugins/threads/test/fork-export.test.ts",
           "test": "import keeps fork lineage and archived state, so a fork survives a move"
-        }
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/threads-export-import.txt" }
       ]
     },
     {
@@ -217,7 +224,8 @@
           "kind": "unit",
           "file": "plugins/threads/test/purge.test.ts",
           "test": "a thread unarchived since the preview is skipped, and a purge without confirm never runs"
-        }
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/threads-archive-purge.txt" }
       ]
     },
     {

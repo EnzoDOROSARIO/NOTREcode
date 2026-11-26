@@ -66,4 +66,65 @@ describe('mao share-links: read-only public links', () => {
     // Eight commands, each booting the CLI runtime in-process with the share plugin's migrations.
     60_000,
   )
+
+  it.live(
+    'a link created with a passphrase and an expiry is listed as protected, and neither the passphrase nor a token is printed',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const passphrase = 'correct horse battery staple'
+        const withoutToken = (text: string) => text.replaceAll(/msl_[A-Za-z0-9_-]{40,}/gu, 'msl_<token>')
+        const transcript: Array<string> = []
+        const step = (args: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            const result: CliResult = yield* mao(...args)
+            assert.isTrue(result.success, `${args.join(' ')}\n${withoutToken(result.output)}${result.failure?.message ?? ''}`)
+            transcript.push(
+              `$ mao ${args
+                .map(arg => (arg.includes(' ') ? `'${arg}'` : arg))
+                .join(' ')
+                .replaceAll(passphrase, '<passphrase>')}\n${withoutToken(result.output).trimEnd()}`,
+            )
+            return result
+          })
+
+        yield* step(['plugins', 'enable', 'share-links'])
+        const thread = yield* step(['threads', 'new', 'Fix the login redirect'])
+        const threadId = thread.stdout.trim().split('\n')[0] ?? ''
+        yield* step(['threads', 'send', threadId, 'The redirect loops because the cookie path is wrong.'])
+
+        const protectedLink = yield* step(['share-links', 'create', threadId, '--passphrase', passphrase, '--expires-in-hours', '24'])
+        assert.include(protectedLink.output, '/share/msl_')
+        assert.notInclude(protectedLink.output, passphrase, 'the passphrase is never echoed')
+        const expiring = yield* step(['share-links', 'create', threadId, '--mode', 'snapshot', '--expires-in-hours', '1'])
+        assert.notInclude(expiring.output, passphrase)
+
+        const listed = yield* step(['share-links', 'list', '--json'])
+        // SAFETY: `share-links list --json` prints the operation's own encoded array, and any field this record needs is asserted below.
+        const links = JSON.parse(listed.stdout) as ReadonlyArray<{ mode: string; protected: boolean; expiresAt: number | null }>
+        assert.lengthOf(links, 2)
+        const live = links.find(link => link.mode === 'live')
+        const snapshot = links.find(link => link.mode === 'snapshot')
+        assert.isTrue(live?.protected, 'the passphrase link is the protected one')
+        assert.strictEqual(snapshot?.protected, false)
+        const day = 24 * 60 * 60 * 1000
+        assert.isAtLeast((live?.expiresAt ?? 0) - Date.now(), day - 60_000, 'the 24-hour expiry is in a day')
+        assert.isBelow((snapshot?.expiresAt ?? 0) - Date.now(), day, 'the snapshot expiry is the hour it was given')
+        assert.notInclude(listed.stdout, passphrase)
+        assert.notInclude(listed.stdout, 'msl_', 'listing never returns a token')
+
+        // Ids and epochs become placeholders, so two runs of the recording diff cleanly; a token never appears at all.
+        const ids = [...new Set([...transcript.join('\n').matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu)].map(match => match[0]))]
+        const text = transcript.join('\n\n').replace(/\b1[6-9]\d{11}\b/gu, '<ms>')
+        yield* recordOutput({
+          name: 'share-links-protect',
+          command: 'mao share-links create --passphrase --expires-in-hours, then list --json (one session)',
+          text,
+          replace: [[dirs.root, '<tmp>'], ...ids.map((id, index): readonly [string, string] => [id, `<id${index + 1}>`])],
+        })
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Six commands, each booting the CLI runtime in-process with the share plugin's migrations.
+    60_000,
+  )
 })

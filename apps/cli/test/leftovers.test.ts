@@ -1,0 +1,140 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, type Scope } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
+
+/**
+ * `mao leftovers` on a scratch installation with one real leftover: a thread workspace whose thread was archived, so
+ * the workspace owner lists it, the default grace period still leaves it alone, and a removal takes it only while a
+ * fresh scan with the same threshold still lists it. Recorded under `apps/cli/artifacts/` with `MAOCODE_SCREENSHOTS=1`.
+ */
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
+
+const identity = {
+  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_EMAIL: 'test@maocode.local',
+  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_EMAIL: 'test@maocode.local',
+}
+
+/** `git <args>` in `cwd`; a non-zero exit dies with what git printed. */
+const git = (args: ReadonlyArray<string>, cwd: string) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const exitCode = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(ChildProcess.make('git', args, { cwd, env: identity, extendEnv: true, stdin: 'ignore', stdout: 'ignore' }))
+        return yield* handle.exitCode
+      }),
+    )
+    if (Number(exitCode) !== 0) return yield* Effect.die(new Error(`git ${args.join(' ')} exited ${Number(exitCode)}`))
+  })
+
+const idPattern = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu
+
+/** Ids, epochs and the scratch paths become placeholders, so two runs of a recording diff cleanly. */
+const placeholders = (text: string, dirs: Scratch): ReadonlyArray<readonly [string, string]> => [
+  [dirs.home, '<home>'],
+  [dirs.project, '<project>'],
+  ...(text.includes(`${dirs.project}-threads`) ? [[`${dirs.project}-threads`, '<project>-threads'] as const] : []),
+  ...[...new Set([...text.matchAll(idPattern)].map(match => match[0]))].map((id, index): readonly [string, string] => [id, `<id${index + 1}>`]),
+]
+
+const scrub = (text: string) => text.replace(/\b1[6-9]\d{11}\b/gu, '<ms>')
+
+const session = (dirs: Scratch) => {
+  const lines: Array<string> = []
+  return {
+    lines,
+    run: (args: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
+        // The dimmed second lines (`its thread … was archived on …`) go to stderr, so a transcript keeps both streams.
+        const body = [result.stdout.trimEnd(), result.stderr.trimEnd()].filter(part => part !== '').join('\n')
+        const rendered = result.failure === undefined ? body : `${body}\nerror: ${result.failure.message}\nhint: ${result.failure.hint}\n`
+        lines.push(`$ mao ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered.trimEnd()}`)
+        return result
+      }),
+    text: () => scrub(lines.join('\n\n')),
+  }
+}
+
+/** A project git repository with one commit: the workspace plugin reaches a git repository through a jj workspace. */
+const projectRepo = (dirs: Scratch) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    yield* git(['init', '-q', '-b', 'main', '.'], dirs.project)
+    yield* fs.writeFileString(`${dirs.project}/README.md`, 'base\n')
+    yield* git(['add', '.'], dirs.project)
+    yield* git(['commit', '-qm', 'base'], dirs.project)
+  })
+
+describe('mao leftovers: preview and removal', () => {
+  live(
+    'lists a workspace whose thread was archived (not before its grace period), removes it, then answers a stale id',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const dirs = yield* scratch
+        yield* projectRepo(dirs)
+        const transcript = session(dirs)
+
+        const created = yield* transcript.run(['threads', 'new', 'old workspace owner'])
+        assert.isTrue(created.success, created.output)
+        const thread = created.stdout.trim().split('\n')[0] ?? ''
+        const workspace = yield* transcript.run(['workspaces', 'create', thread])
+        assert.isTrue(workspace.success, workspace.output)
+        const path = workspace.stdout.trim().split('\n')[0] ?? ''
+        assert.match(path, /thread-/u, `workspaces create printed its path: ${workspace.output}`)
+        const archived = yield* transcript.run(['threads', 'archive', thread])
+        assert.isTrue(archived.success, archived.output)
+
+        // The default grace period is 7 days: a workspace archived a minute ago is not a leftover yet.
+        const waiting = yield* transcript.run(['leftovers'])
+        assert.include(waiting.stdout, 'No leftovers.')
+
+        const preview = yield* transcript.run(['leftovers', '--older-than-days', '0'])
+        assert.isTrue(preview.success, preview.output)
+        assert.include(preview.stdout, `workspace:${thread}`)
+        assert.include(preview.output, 'was archived on')
+        assert.include(preview.output, 'removing forgets the workspace')
+        assert.isTrue(yield* fs.exists(path), 'a preview deletes nothing')
+
+        const previewText = transcript.text()
+        yield* recordOutput({
+          name: 'leftovers-preview',
+          command: 'mao threads new|archive, workspaces create, leftovers (one session)',
+          text: previewText,
+          replace: placeholders(previewText, dirs),
+        })
+
+        transcript.lines.length = 0
+        const removed = yield* transcript.run(['leftovers', 'remove', `workspace:${thread}`, '--older-than-days', '0', '--yes'])
+        assert.isTrue(removed.success, removed.output)
+        assert.include(removed.stdout, 'removed')
+        assert.include(removed.stdout, 'Workspace forgotten and its folder deleted.')
+        assert.isFalse(yield* fs.exists(path), 'a removal deletes the workspace folder')
+        const stale = yield* transcript.run(['leftovers', 'remove', `workspace:${thread}`, '--older-than-days', '0', '--yes'])
+        assert.isTrue(stale.success, 'a stale id is an outcome, not a failure')
+        assert.include(stale.stdout, 'kept')
+        assert.include(stale.stdout, 'Not a current leftover')
+        const after = yield* transcript.run(['leftovers', '--older-than-days', '0'])
+        assert.include(after.stdout, 'No leftovers.')
+        const list = yield* transcript.run(['workspaces', 'list'])
+        assert.include(list.stdout, 'no thread workspaces yet')
+
+        const removeText = transcript.text()
+        yield* recordOutput({
+          name: 'leftovers-remove',
+          command: 'mao leftovers remove --older-than-days 0 --yes, then leftovers (one session)',
+          text: removeText,
+          replace: placeholders(removeText, dirs),
+        })
+      }),
+    // A git repo, a jj workspace through the real plugin, and six CLI boots.
+    90_000,
+  )
+})

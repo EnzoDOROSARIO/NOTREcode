@@ -1,11 +1,11 @@
 {
-  "assist": 2,
+  "assist": 0,
   "backlog": 0,
-  "integration-queue": 2,
-  "leftovers": 3,
+  "integration-queue": 0,
+  "leftovers": 0,
   "project-checks": 0,
   "relay": 0,
   "runs": 0,
-  "share-links": 1,
-  "threads": 3
+  "share-links": 0,
+  "threads": 0
 }
