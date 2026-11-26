@@ -127,6 +127,14 @@ const program = Effect.gen(function* () {
     }),
   )
 
+  if (wanted('cli')) {
+    const prime = yield* spawner.exitCode(
+      ChildProcess.make(node, [bundle, 'threads', 'list'], { cwd: project, env: baseEnv, extendEnv: true, stdout: 'ignore', stderr: 'inherit' }),
+    )
+    if (Number(prime) !== 0) return yield* Effect.die(new Error('Failed to prime CLI manifest; check the CLI build and work home'))
+    yield* Console.log('CLI manifest: present (primed with threads list)')
+  }
+
   const variants: ReadonlyArray<Variant> = [
     { name: 'node bundle (no compile cache)', command: [node, bundle] },
     { name: 'node bundle + compile cache', command: [node, bundle], env: { NODE_COMPILE_CACHE: compileCache } },
@@ -167,6 +175,7 @@ const program = Effect.gen(function* () {
         const memory = result.measurements.flatMap(run => (run.memory_peak_resident === undefined ? [] : [run.memory_peak_resident.value / 2 ** 20]))
         yield* record({
           entry: options.entry,
+          manifest: 'present',
           variant: variants[index]?.name,
           runs,
           medianMs: round(medianOf(wall)),
@@ -207,11 +216,17 @@ const program = Effect.gen(function* () {
         }),
       )
       for (const sample of samples)
-        yield* record({ entry: `${options.entry} (cold, fresh compile cache)`, ...sample, uptimeBefore: before, uptimeAfter: yield* uptime })
+        yield* record({
+          entry: `${options.entry} (cold, fresh compile cache)`,
+          manifest: 'present',
+          ...sample,
+          uptimeBefore: before,
+          uptimeAfter: yield* uptime,
+        })
     })
 
   if (wanted('cli'))
-    for (const command of [['--version'], ['threads', 'list']]) {
+    for (const command of [['--version'], ['threads', 'list'], ['status', '--help']]) {
       yield* hyperfineRun({ entry: `mao ${command.join(' ')}`, args: command })
       yield* coldRun({ entry: `mao ${command.join(' ')}`, args: command })
     }
