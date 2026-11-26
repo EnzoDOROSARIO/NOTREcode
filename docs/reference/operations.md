@@ -5795,7 +5795,7 @@ Schemas: [input](schemas/sessions.import.input.json) · [output](schemas/session
 
 mutation · exposed · `mao sessions import-recent`
 
-Indexes the enabled sources, then imports the `limit` (default 3) most recently updated sessions of other tools that were never imported as new maocode threads, newest first, through sessions.import. Runs only when the user asked.
+Imports the newest sessions of other tools that were never imported as threads, newest file first, reading only the files it needs (an indexed unchanged file is known from its row) instead of indexing the whole archive. Runs only when the user asked.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |

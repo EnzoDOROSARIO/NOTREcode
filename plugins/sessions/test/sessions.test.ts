@@ -4,11 +4,11 @@ import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
 import { type MessagePart, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { Deferred, Effect, Fiber, FileSystem, Path, Ref } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Logger, Path, Ref } from 'effect'
 import { sessionsEnable, sessionsImport, sessionsImportRecent, sessionsIndex, sessionsSearch, sessionsShow, sessionsSources } from '../src/contracts.ts'
 import type { ImportTurn } from '../src/formats.ts'
 import { makeLanes, rankSessions, SessionFormats, sessionsPlugin } from '../src/index.ts'
-import { claudeTranscript, codexRollout, piSession, writeFixtureHome } from './fixtures.ts'
+import { claudeSubagentTranscript, claudeTranscript, codexRollout, piSession, writeClaudeSession, writeFixtureHome } from './fixtures.ts'
 
 /** A turn's shape as a short string: role, then its parts with their call ids. */
 const partLabel = (part: MessagePart): string =>
@@ -234,6 +234,98 @@ describe('session archive', () => {
     ),
   )
 
+  it.live('skips Claude Code subagent side chains, whose sessionId would collide with the parent session', () =>
+    archive(({ kernel, home }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const sidechain = path.join(home, '.claude', 'projects', '-work-app', 'claude-1', 'subagents', 'agent-1.jsonl')
+        yield* fs.makeDirectory(path.dirname(sidechain), { recursive: true })
+        yield* fs.writeFileString(sidechain, claudeSubagentTranscript)
+        yield* enableAll(kernel)
+        assert.deepInclude(yield* kernel.invoke(sessionsIndex, {}), { scanned: 4, indexed: 4, unchanged: 0, failed: [] })
+        assert.deepInclude(yield* kernel.invoke(sessionsIndex, {}), { scanned: 4, indexed: 0, unchanged: 4 }, 'an unchanged tree costs nothing on a re-run')
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(sessionsSearch, { query: 'sidechain', source: 'claude' })).hits,
+          [],
+          'a side chain never becomes a row of its own',
+        )
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(sessionsSearch, { query: 'flaky', source: 'claude' })).hits.map(hit => hit.session.id),
+          ['claude:claude-1'],
+          'the parent session keeps its row',
+        )
+        assert.strictEqual((yield* kernel.invoke(sessionsSources, {})).sources.find(source => source.source === 'claude')?.sessions, 1)
+      }),
+    ),
+  )
+
+  it.live('importRecent indexes only the sessions it imports, never the whole archive first', () =>
+    archive(({ kernel, home, files }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const projectDir = path.join(home, '.claude', 'projects', '-work-extra')
+        const base = Date.parse('2026-11-23T00:00:00.000Z')
+        yield* kernel.invoke(sessionsEnable, { source: 'claude', enabled: true })
+        yield* fs.utimes(files.claude, new Date(base - 60_000), new Date(base - 60_000))
+        yield* Effect.forEach(
+          Array.from({ length: 50 }, (_, index) => index),
+          index =>
+            writeClaudeSession({ fs, path, projectDir, id: `recent-${index}`, said: `session number ${index} about the login`, mtime: base + index * 1000 }),
+          { discard: true, concurrency: 1 },
+        )
+        const first = yield* kernel.invoke(sessionsImportRecent, { limit: 3 })
+        assert.deepStrictEqual(
+          first.imported.map(entry => entry.session),
+          ['claude:recent-49', 'claude:recent-48', 'claude:recent-47'],
+          'the three newest files, newest first',
+        )
+        assert.strictEqual(
+          (yield* kernel.invoke(sessionsSources, {})).sources.find(source => source.source === 'claude')?.sessions,
+          3,
+          'only the three files it imported were read and indexed',
+        )
+        const second = yield* kernel.invoke(sessionsImportRecent, { limit: 3 })
+        assert.deepStrictEqual(
+          second.imported.map(entry => entry.session),
+          ['claude:recent-46', 'claude:recent-45', 'claude:recent-44'],
+          'an already imported session is skipped without a second import',
+        )
+      }),
+    ),
+  )
+
+  it.live('a long index reports its progress per batch on the log', () =>
+    archive(({ kernel, home }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const projectDir = path.join(home, '.claude', 'projects', '-work-progress')
+        yield* Effect.forEach(
+          [0, 1, 2, 3],
+          index => writeClaudeSession({ fs, path, projectDir, id: `progress-${index}`, said: `progress session ${index}`, mtime: Date.now() - index * 1000 }),
+          { discard: true },
+        )
+        yield* kernel.invoke(sessionsEnable, { source: 'claude', enabled: true })
+        const logs: Array<string> = []
+        const collector = Logger.make(options => {
+          logs.push(String(options.message))
+        })
+        yield* kernel.invoke(sessionsIndex, { source: 'claude' }).pipe(Effect.provideService(Logger.CurrentLoggers, new Set([collector])))
+        assert.deepStrictEqual(
+          logs.filter(line => line.startsWith('sessions index claude:')),
+          [
+            'sessions index claude: 5 changed files',
+            'sessions index claude: 2/5 files',
+            'sessions index claude: 4/5 files',
+            'sessions index claude: 5/5 files',
+          ],
+        )
+      }),
+    ),
+  )
+
   it.live('imports an external session as a new thread through threads.import, keeping order, roles and times', () =>
     archive(({ kernel }) =>
       Effect.gen(function* () {
@@ -315,7 +407,7 @@ describe('session archive', () => {
         const indexed = yield* kernel.invoke(sessionsSearch, { query: 'login', limit: 50 })
         assert.isAbove(indexed.hits.length, 0)
         const after = yield* kernel.invoke(sessionsSources, {})
-        assert.isAtLeast(after.indexedExternal, 3)
+        assert.strictEqual(after.indexedExternal, 2, 'only the sessions it imported were read, not the whole archive')
         assert.strictEqual(after.importedExternal, 2)
         // Newest first, and never the same session twice.
         const second = yield* kernel.invoke(sessionsImportRecent, { limit: 2 })

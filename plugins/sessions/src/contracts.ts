@@ -200,7 +200,7 @@ export const sessionsImportRecent = defineOperation({
   id: 'sessions.importRecent',
   kind: 'mutation',
   description:
-    'Indexes the enabled sources, then imports the `limit` (default 3) most recently updated sessions of other tools that were never imported as new maocode threads, newest first, through sessions.import. Runs only when the user asked.',
+    'Imports the newest sessions of other tools that were never imported as threads, newest file first, reading only the files it needs (an indexed unchanged file is known from its row) instead of indexing the whole archive. Runs only when the user asked.',
   input: Schema.Struct({
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
     source: Schema.optionalKey(SessionSource),

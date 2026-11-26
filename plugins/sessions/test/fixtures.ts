@@ -38,6 +38,26 @@ export const claudeTranscript = lines(
   { type: 'custom-title', customTitle: 'Flaky login', sessionId: 'claude-1' },
 )
 
+/**
+ * A Claude Code subagent side chain as `claude` 2.x writes it under `<session>/subagents/agent-*.jsonl`: the same
+ * `sessionId` as the parent session, its own turns. Its id is the parent's, which is why it must never become a row.
+ */
+export const claudeSubagentTranscript = lines(
+  {
+    type: 'user',
+    sessionId: 'claude-1',
+    cwd: '/work/app',
+    timestamp: '2026-11-20T10:00:07.000Z',
+    message: { role: 'user', content: 'sidechain research: which cookie library' },
+  },
+  {
+    type: 'assistant',
+    sessionId: 'claude-1',
+    timestamp: '2026-11-20T10:00:09.000Z',
+    message: { role: 'assistant', content: [{ type: 'text', text: 'sidechain answer: the cookie library' }] },
+  },
+)
+
 /** A Codex rollout: session_meta, the environment context it replays, a user and an assistant message, a tool output. */
 export const codexRollout = lines(
   { timestamp: '2026-11-21T09:00:00.000Z', type: 'session_meta', payload: { id: 'codex-1', cwd: '/work/api', timestamp: '2026-11-21T09:00:00.000Z' } },
@@ -136,4 +156,33 @@ export const writeFixtureHome = (home: string) =>
     const storage = path.join(home, '.local', 'share', 'opencode', 'storage')
     yield* Effect.forEach(Object.entries(opencodeFiles), ([file, content]) => write(path.join(storage, file), JSON.stringify(content)), { discard: true })
     return { claude, codex, pi, opencode: path.join(storage, 'session', 'proj1', 'ses_1.json') }
+  })
+
+/**
+ * One minimal Claude Code session with an explicit modification time: tests that need many sessions order them by it
+ * instead of racing the filesystem clock.
+ */
+export const writeClaudeSession = (input: {
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+  readonly projectDir: string
+  readonly id: string
+  readonly said: string
+  readonly mtime: number
+}) =>
+  Effect.gen(function* () {
+    const file = input.path.join(input.projectDir, `${input.id}.jsonl`)
+    yield* input.fs.makeDirectory(input.path.dirname(file), { recursive: true })
+    yield* input.fs.writeFileString(
+      file,
+      lines({
+        type: 'user',
+        sessionId: input.id,
+        cwd: '/work/extra',
+        timestamp: new Date(input.mtime).toISOString(),
+        message: { role: 'user', content: input.said },
+      }),
+    )
+    yield* input.fs.utimes(file, new Date(input.mtime), new Date(input.mtime))
+    return file
   })

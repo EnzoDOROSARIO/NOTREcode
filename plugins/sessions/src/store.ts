@@ -67,6 +67,7 @@ const FileRow = Schema.Struct({ key: Schema.String, path: Schema.String, fingerp
 const SourceRow = Schema.Struct({ source: Schema.Literals(sessionSources), enabled: Schema.Number, last_indexed_at: Schema.NullOr(Schema.Number) })
 const CountRow = Schema.Struct({ source: Schema.String, total: Schema.Number })
 const ImportRow = Schema.Struct({ thread: Schema.String })
+const ImportedKeyRow = Schema.Struct({ key: Schema.String })
 const MatchRow = Schema.Struct({ key: Schema.String, seq: Schema.Number, text: Schema.String, rank: Schema.Number })
 
 const decodeSummaries = Schema.decodeUnknownEffect(Schema.Array(SummaryRow))
@@ -74,6 +75,7 @@ const decodeFiles = Schema.decodeUnknownEffect(Schema.Array(FileRow))
 const decodeSources = Schema.decodeUnknownEffect(Schema.Array(SourceRow))
 const decodeCounts = Schema.decodeUnknownEffect(Schema.Array(CountRow))
 const decodeImportRows = Schema.decodeUnknownEffect(Schema.Array(ImportRow))
+const decodeImportedKeys = Schema.decodeUnknownEffect(Schema.Array(ImportedKeyRow))
 const decodeMatches = Schema.decodeUnknownEffect(Schema.Array(MatchRow))
 
 const summaryColumns = 'key, source, path, title, cwd, started_at, updated_at, messages'
@@ -158,20 +160,8 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       Effect.map(Effect.flatMap(sql`SELECT 'all' AS source, COUNT(*) AS total FROM sessions_imports`, decodeCounts), rows => rows[0]?.total ?? 0),
     ),
 
-    /** The most recently updated sessions of other tools that were never imported, newest first. */
-    notImported: (input: { readonly limit: number; readonly source: SessionSource | undefined }) =>
-      run(
-        Effect.map(
-          Effect.flatMap(
-            sql`SELECT ${sql.literal(summaryColumns)} FROM sessions_index
-              WHERE source != 'maocode' AND ${input.source === undefined ? sql`1 = 1` : sql`source = ${input.source}`}
-                AND key NOT IN (SELECT key FROM sessions_imports)
-              ORDER BY updated_at DESC LIMIT ${input.limit}`,
-            decodeSummaries,
-          ),
-          rows => rows.map(toSummary),
-        ),
-      ),
+    /** Every session already imported as a thread: a newest-first pick skips them without reading their files. */
+    importedKeys: run(Effect.map(Effect.flatMap(sql`SELECT key FROM sessions_imports`, decodeImportedKeys), rows => rows.map(row => row.key))),
 
     counts: run(Effect.flatMap(sql`SELECT source, COUNT(*) AS total FROM sessions_index GROUP BY source`, decodeCounts)),
 

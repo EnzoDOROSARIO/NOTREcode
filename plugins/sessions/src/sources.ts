@@ -7,6 +7,8 @@ export interface Candidate {
   readonly path: string
   /** Modification time and size (and, for opencode, its message directory's): a change means read it again. */
   readonly fingerprint: string
+  /** Epoch milliseconds of the file's modification time: the newest sessions are picked without reading them. */
+  readonly modifiedAt: number
   readonly load: Effect.Effect<ParsedSession | undefined, { readonly message: string }>
 }
 
@@ -20,6 +22,14 @@ export type FileSource = Exclude<SessionSource, 'maocode'>
 
 /** A file larger than this is skipped with a reason instead of being read whole into memory. */
 const maxSessionFileBytes = 64 * 1024 * 1024
+
+/**
+ * Claude Code keeps a subagent's side chain under `<project>/<session>/subagents/agent-*.jsonl`, and every one repeats
+ * its parent's `sessionId`: indexed like a session, each would fight the parent for the one `claude:<sessionId>` row and
+ * the loser would be read again on every run. The parent session holds the user-visible turns; the side chains are
+ * skipped (see `plugins/sessions/README.md`).
+ */
+const isSubagentSidechain = (path: Path.Path) => (file: string) => file.split(path.sep).includes('subagents')
 
 /**
  * The directories each source reads under a user home (or an AI-account profile home), as the tools lay them out:
@@ -78,18 +88,29 @@ export const makeDiscovery = Effect.gen(function* () {
       ? Effect.fail({ message: `${file} is ${size} bytes, over the ${maxSessionFileBytes}-byte limit for one session file` })
       : fs.readFileString(file).pipe(Effect.mapError(error => ({ message: error.message })))
 
-  const lineFiles = (roots: ReadonlyArray<string>, parse: (raw: string, fallbackId: string) => ParsedSession | undefined) =>
+  const lineFiles = (
+    roots: ReadonlyArray<string>,
+    parse: (raw: string, fallbackId: string) => ParsedSession | undefined,
+    skip: (file: string) => boolean = () => false,
+  ) =>
     Effect.gen(function* () {
       const files = (yield* Effect.forEach(roots, walk, { concurrency: 4 })).flat()
       const unsupported = files.filter(file => file.endsWith('.jsonl.zst')).length
       const found = yield* Effect.forEach(
-        files.filter(file => file.endsWith('.jsonl')),
+        files.filter(file => file.endsWith('.jsonl') && !skip(file)),
         file =>
           Effect.map(statOf(file), (info): ReadonlyArray<Candidate> => {
             if (Option.isNone(info) || info.value.directory) return []
             const stat = info.value
             const fallbackId = path.basename(file, '.jsonl')
-            return [{ path: file, fingerprint: `${stat.mtime}:${stat.size}`, load: Effect.map(readText(file, stat.size), raw => parse(raw, fallbackId)) }]
+            return [
+              {
+                path: file,
+                fingerprint: `${stat.mtime}:${stat.size}`,
+                modifiedAt: stat.mtime,
+                load: Effect.map(readText(file, stat.size), raw => parse(raw, fallbackId)),
+              },
+            ]
           }),
         { concurrency: 16 },
       )
@@ -109,6 +130,7 @@ export const makeDiscovery = Effect.gen(function* () {
       const candidate: Candidate = {
         path: file,
         fingerprint: `${stat.mtime}:${stat.size}:${directoryTime}:${messageFiles.length}`,
+        modifiedAt: stat.mtime,
         load: Effect.gen(function* () {
           const session = yield* readText(file, stat.size)
           const messages = yield* Effect.forEach(messageFiles, messageFile =>
@@ -145,7 +167,7 @@ export const makeDiscovery = Effect.gen(function* () {
   const discover = (source: FileSource, roots: ReadonlyArray<string>): Effect.Effect<Discovered> => {
     switch (source) {
       case 'claude':
-        return lineFiles(roots, SessionFormats.claude)
+        return lineFiles(roots, SessionFormats.claude, isSubagentSidechain(path))
       case 'codex':
         return lineFiles(roots, SessionFormats.codex)
       case 'pi':

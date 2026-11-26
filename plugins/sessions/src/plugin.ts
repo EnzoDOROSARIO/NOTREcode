@@ -194,6 +194,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
             candidates.push({
               path: `maocode:${thread.id}`,
               fingerprint: String(thread.updatedAt),
+              modifiedAt: thread.updatedAt,
               load: Effect.map(threadMessages(kernel, thread.id), messages => threadSession(thread, messages)),
             })
           if (page.next === null) return candidates
@@ -243,8 +244,13 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           const changed = found.candidates.filter(candidate => known.get(candidate.path)?.fingerprint !== candidate.fingerprint)
           report.scanned += found.candidates.length
           report.unchanged += found.candidates.length - changed.length
+          // Progress on stderr, for an index long enough that a silent command looks hung; a small one stays silent.
+          const progress = changed.length > batchSize
+          if (progress) yield* Effect.logInfo(`sessions index ${source}: ${changed.length} changed files`)
+          let written = 0
           for (let start = 0; start < changed.length; start += batchSize) {
             const batch = changed.slice(start, start + batchSize)
+            written += batch.length
             yield* lanes.batch(
               Effect.forEach(
                 batch,
@@ -264,6 +270,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
                 { discard: true },
               ),
             )
+            if (progress) yield* Effect.logInfo(`sessions index ${source}: ${written}/${changed.length} files`)
           }
           const gone = [...known.values()].filter(row => !present.has(row.path)).map(row => row.key)
           if (gone.length > 0) yield* store.remove(gone, fts)
@@ -385,11 +392,60 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           return thread
         }).pipe(Effect.withSpan('sessions import'))
 
+      /**
+       * The newest sessions of other tools that were never imported, newest first, without indexing the archive first:
+       * a file already indexed and unchanged is known from its row, and only the newest unread files are read at all.
+       * A file that cannot be read is skipped with a warning, so one oversized transcript never blocks the import.
+       */
+      const newestNeverImported = (input: { readonly limit: number; readonly source: SessionSource | undefined }) =>
+        Effect.gen(function* () {
+          const enabled = yield* enabledOf
+          const chosen = input.source === undefined ? [...sessionSources] : [input.source]
+          const sources = chosen.filter(isFileSource).filter(enabled)
+          const found = yield* Effect.forEach(sources, source =>
+            Effect.gen(function* () {
+              const discovered = yield* discovery.discover(source, yield* rootsOf(source))
+              return { source, candidates: discovered.candidates }
+            }),
+          )
+          const imported = new Set(yield* store.importedKeys)
+          const known = new Map<SessionSource, ReadonlyMap<string, { readonly key: string; readonly fingerprint: string }>>()
+          yield* Effect.forEach(sources, source => Effect.map(store.files(source), rows => known.set(source, new Map(rows.map(row => [row.path, row])))), {
+            discard: true,
+          })
+          const picked = new Set<string>()
+          const read: Array<string> = []
+          const newestFirst = found
+            .flatMap(({ source, candidates }) => candidates.map(candidate => ({ source, candidate })))
+            .sort((left, right) => right.candidate.modifiedAt - left.candidate.modifiedAt)
+          // The pick is inherently sequential: newest first, and it stops at the limit, skipping imports as it learns them.
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the order decides which files are read
+          for (const { source, candidate } of newestFirst) {
+            if (read.length >= input.limit) break
+            const indexed = known.get(source)?.get(candidate.path)
+            if (indexed !== undefined && indexed.fingerprint === candidate.fingerprint) {
+              if (imported.has(indexed.key) || picked.has(indexed.key)) continue
+              picked.add(indexed.key)
+              read.push(indexed.key)
+              continue
+            }
+            const parsed = yield* candidate.load.pipe(
+              Effect.catch(error => Effect.as(Effect.logWarning(`sessions importRecent skipped ${candidate.path}: ${error.message}`), undefined)),
+            )
+            if (parsed === undefined) continue
+            const key = `${source}:${parsed.nativeId}`
+            if (imported.has(key) || picked.has(key)) continue
+            yield* store.write(toIndexed(source, candidate, parsed), fts, yield* Clock.currentTimeMillis)
+            picked.add(key)
+            read.push(key)
+          }
+          return read
+        })
+
       const importRecent = (input: typeof sessionsImportRecent.input.Type) =>
         Effect.gen(function* () {
-          yield* indexAll(input.source === undefined ? {} : { source: input.source })
-          const recent = yield* store.notImported({ limit: input.limit ?? 3, source: input.source })
-          const imported = yield* Effect.forEach(recent, session => Effect.map(importSession({ id: session.id }), thread => ({ session: session.id, thread })))
+          const recent = yield* newestNeverImported({ limit: input.limit ?? 3, source: input.source })
+          const imported = yield* Effect.forEach(recent, session => Effect.map(importSession({ id: session }), thread => ({ session, thread })))
           return { imported }
         }).pipe(Effect.withSpan('sessions import recent', { attributes: { limit: input.limit ?? 3 } }))
 
