@@ -57,6 +57,7 @@ import { DshPortsRuntime } from './dsh-ports-builtins.ts'
 import { healthBuiltin, tracingBuiltin } from './observability-builtin.ts'
 import { selfImproveBuiltin } from './self-improve-builtin.ts'
 import { agentPresetsBuiltin } from '@maocode/agent-presets/builtin'
+import { activityBuiltin } from './activity-builtin.ts'
 import { leftoversBuiltin } from './leftovers-builtin.ts'
 
 /** What every generation's plugin setups may use. A built-in needing another root service adds it here and to the profile. */
@@ -532,6 +533,9 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   agentPresetsBuiltin(builtin),
   // After every owner: leftovers.list fans out over the kinds processes, workspace-jj, runs and artifacts contribute.
   leftoversBuiltin(),
+  // After every owner: activity.list fans out over the kinds runs, observability, triggers, server-clients and the
+  // plugin host contribute (the last one from this built-in, since the host has no package of its own).
+  activityBuiltin(),
 ]
 
 /**
