@@ -1,0 +1,31 @@
+import type { Html, HtmlBuilder } from 'foldkit/html'
+import type { IslandEvents, IslandModule, IslandParams } from './island.ts'
+import type { KernelClient } from '../kernel-client.ts'
+
+/**
+ * The web views that are an Effect UI island (`effect-ui/island.ts`) without their own Foldkit `Bundle.lazy`: a view
+ * hands its registry entry (id, label, where it opens, its params) to the shell once, and the shell gives it a palette
+ * row, a panel kind in the layout, or a Settings tab. The component itself loads with the entry's `load`, never at boot
+ * (`plans/ui-parity.md` W0; `plans/30-effect-ui.md`).
+ */
+export interface IslandEntry {
+  /** The panel kind in the layout and the palette row's key; also the Settings tab's `island:<id>` value. */
+  readonly id: string
+  readonly label: string
+  readonly icon: <Message>(h: HtmlBuilder<Message>) => Html
+  /** `settings` opens as its own Settings tab; `panel` opens in the layout, from the palette or `layout.open`. */
+  readonly place: 'settings' | 'panel'
+  /**
+   * The panel params the view reads (`IslandParams`): `['threadId']` for a view of one thread, `undefined` for a view
+   * that needs none. A parameterized kind allows several instances, one per param set; an unparameterized one allows one.
+   */
+  readonly params?: ReadonlyArray<string>
+  readonly load: () => Promise<IslandModule<IslandEvents, KernelClient | IslandParams>>
+}
+
+/**
+ * Every registered island. Adding a view is one line here: the layout registers its panel kind
+ * (`registerIslandKinds`), the palette lists its row (`islandActions`), and the host mounts it with its panel's params.
+ * Empty until the first view lands (W1–W5).
+ */
+export const islands: ReadonlyArray<IslandEntry> = []

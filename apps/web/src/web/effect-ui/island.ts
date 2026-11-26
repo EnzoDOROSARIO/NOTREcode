@@ -3,6 +3,7 @@ import { BrowserHost, Html } from '@effect/ui/html'
 import { Context, Deferred, Effect, Layer, Queue, Schema, Scope, Stream } from 'effect'
 import { Mount } from 'foldkit'
 import type { ResultMessageSchemas } from 'foldkit/mount'
+import { Params } from '@maocode/docklayout'
 import { KernelClient, pageClient } from '../kernel-client.ts'
 
 /**
@@ -10,6 +11,17 @@ import { KernelClient, pageClient } from '../kernel-client.ts'
  * own. The two runtimes share nothing but this bridge — an island reads its data through kernel operations and reports
  * upward through events, which `mountIsland` hands to the page as a callback (`plans/30-effect-ui.md`).
  */
+
+/**
+ * The panel's params, as the view reads them: a root's props are fixed at mount, so a view of one thread reads its
+ * `threadId` here rather than through props (`plans/30-effect-ui.md`, phase 1). `{}` for a Settings section.
+ */
+export class IslandParams extends Context.Service<IslandParams, Readonly<Record<string, string>>>()('maocode/web/IslandParams') {}
+
+/** What an island tells the page: open a panel, the one navigation a leaf view takes itself. */
+export const IslandEvents = UiSchema.TaggedEnum({ OpenPanel: { kind: Schema.String, params: Params } })
+export type IslandEvents = typeof IslandEvents.Type
+
 export interface MountIslandOptions<Props, Events, R> {
   /** The component to mount: a root, so it must have events and props of its own rather than a parent's. */
   readonly component: Component.Mountable<Props, Events, R, never>
@@ -17,7 +29,7 @@ export interface MountIslandOptions<Props, Events, R> {
   readonly events: Schema.Codec<Events>
   readonly props: Props
   readonly element: Element
-  /** What the component requires: the page's connection, provided once at mount. */
+  /** What the component requires: the page's connection, and the panel's params for a view that names one. */
   readonly layer: Layer.Layer<R>
   readonly onEvent: (event: Events) => void
 }
@@ -45,8 +57,8 @@ export const mountIsland = <Props, Events, R>(options: MountIslandOptions<Props,
 }
 
 /** What a component module exports for its island: the component and its events schema, side by side. */
-interface IslandModule<Events> {
-  readonly component: Component.Mountable<{}, Events, KernelClient, never>
+export interface IslandModule<Events, R = KernelClient> {
+  readonly component: Component.Mountable<{}, Events, R, never>
   readonly events: Schema.Codec<Events>
 }
 

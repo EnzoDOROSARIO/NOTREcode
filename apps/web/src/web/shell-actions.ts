@@ -1,5 +1,7 @@
 import { Message as LayoutMessage } from '@maocode/docklayout'
 import { Result, Schema } from 'effect'
+import type { IslandEntry } from './effect-ui/islands.ts'
+import { islands } from './effect-ui/islands.ts'
 import { shellKinds } from './layout.ts'
 import type { ShellMessage, ShellMessages, ShellModel } from './main.ts'
 import { themeModes, themeNames } from './theme.ts'
@@ -120,6 +122,39 @@ const themeRows: ReadonlyArray<PaletteEntry<{ readonly mode?: (typeof themeModes
   { key: 'warm', label: 'Theme: warm', keywords: 'appearance palette stone', input: { name: 'warm' }, onQuery: true },
   { key: 'contrast', label: 'Theme: high contrast', keywords: 'appearance accessibility palette', input: { name: 'contrast' }, onQuery: true },
 ]
+
+/** The thread the chrome acts on, as an island's `threadId` param: `''` when no thread tab is open. */
+const focusedThreadId = (model: ShellModel): string => model.threads[model.currentPanel]?.threadView.threadId ?? ''
+
+/** The params a palette row opens an island's panel with: the focused thread for a `threadId` param, nothing else. */
+const islandParams = (entry: IslandEntry, model: ShellModel) =>
+  Object.fromEntries((entry.params ?? []).flatMap(name => (name === 'threadId' && focusedThreadId(model) !== '' ? [[name, focusedThreadId(model)]] : [])))
+
+/**
+ * One action per registered island: its panel opens in the layout (the layout keeps the tab), its Settings section opens
+ * the Settings dialog on the island's own tab. Injected `entries` because a test builds its own example, `islands` in the
+ * app.
+ */
+export const islandActions = (entries: ReadonlyArray<IslandEntry>): ReadonlyArray<ShellAction> =>
+  entries.map(entry =>
+    entry.place === 'panel'
+      ? action({
+          name: `island.${entry.id}`,
+          title: `Open ${entry.label}`,
+          description: `Opens the ${entry.label} panel: its own view, which splits, moves and docks like any other tab.`,
+          input: noInput,
+          run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: entry.id, params: islandParams(entry, call.model) }) })],
+          palette: () => [{ label: `Open ${entry.label}`, keywords: `${entry.id} panel view`, input: empty }],
+        })
+      : action({
+          name: `island.${entry.id}`,
+          title: `Settings: ${entry.label}`,
+          description: `Opens Settings on its ${entry.label} section.`,
+          input: noInput,
+          run: call => [call.m.OpenedSettings(), call.m.GotSettingsTabsMessage({ message: { _tag: 'SelectedTab', index: 0, value: `island:${entry.id}` } })],
+          palette: () => [{ label: `Settings: ${entry.label}`, keywords: `${entry.id} settings preferences`, input: empty, onQuery: true }],
+        }),
+  )
 
 export const shellActions: ReadonlyArray<ShellAction> = [
   action({
@@ -404,6 +439,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     input: noInput,
     run: call => [call.m.ToggledSidebar()],
   }),
+  ...islandActions(islands),
 ]
 
 /**

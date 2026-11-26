@@ -1,5 +1,7 @@
 import { browserStore, createRegistry, kernelStore, type Layout, makeLayout, LayoutStore, type LayoutStoreShape, type Params } from '@maocode/docklayout'
 import { Effect, Layer } from 'effect'
+import type { IslandEntry } from './effect-ui/islands.ts'
+import { islands } from './effect-ui/islands.ts'
 import { icon } from './icons.ts'
 import { KernelClient } from './kernel-client.ts'
 
@@ -38,6 +40,19 @@ registry.registerKind({ id: shellKinds.traces, title: 'Traces', icon: h => icon(
 registry.registerKind({ id: shellKinds.threads, title: 'Threads', icon: h => icon('threads', h, 'sm'), multiple: false })
 // Settings opens as a dialog; "Open as tab" makes it this panel, which splits, moves and docks like the others.
 registry.registerKind({ id: shellKinds.settings, title: 'Settings', icon: h => icon('settings', h, 'sm'), multiple: false })
+
+/**
+ * Registers a panel kind per island that opens as a panel (`effect-ui/islands.ts`): a parameterized view opens one tab
+ * per param set (`multiple`), a view without params one. A Settings island is a tab, not a kind, so it registers none.
+ */
+export const registerIslandKinds = (entries: ReadonlyArray<IslandEntry>): void => {
+  for (const entry of entries) {
+    if (entry.place !== 'panel') continue
+    registry.registerKind({ id: entry.id, title: entry.label, icon: entry.icon, multiple: entry.params !== undefined })
+  }
+}
+
+registerIslandKinds(islands)
 
 /** The slot plugins contribute header actions to; each item gets `{ threadId }`. */
 export const threadHeaderSlot = 'thread.header.actions'
