@@ -7,7 +7,20 @@ import { Output, render } from '../output.ts'
 
 /** Concept chapters (BB's `guide`): what the pieces are and how they fit, not a flag reference. */
 export const chapters: Readonly<Record<string, string>> = {
-  overview: `maocode is a plugin-first harness. Every behavior is an operation in a registry; the CLI, the web UI, agents
+  start: `Getting started, five minutes, no account needed: with no model connected the offline demo answers.
+
+  mao setup                          trust, a login or API key, the default model, approvals (--yes unattended)
+  mao                                the REPL: type a message, press Enter
+  mao -p "<prompt>"                 one headless turn, then exit
+  mao serve                          the web UI at its address, with a one-use login link (mao web login mints more)
+  mao pair                           a phone or another device (needs a relay: relay.url and relay.appUrl)
+  mao share <thread> --with <did>    another installation (needs federation enabled)
+
+From a checkout, build the served page first: node apps/web/src/build.ts (a release binary carries it).
+Full pages: docs/start/quick-start.md and docs/start/concepts.md in the checkout.`,
+  overview: `First run? \`mao guide start\` walks install → setup → first turn → web UI → invite someone.
+
+maocode is a plugin-first harness. Every behavior is an operation in a registry; the CLI, the web UI, agents
 and peers all call the same operations. \`mao\` is a thin boundary: it parses argv, boots a runtime profile, calls
 operations and renders what comes back.
 
@@ -16,8 +29,20 @@ operations and renders what comes back.
   mao <group> <command>   one-shot commands; \`mao guide commands\` lists them all
   mao ops describe <id>   the exact input/output/error schema of any operation
 
-Chapters: ${'threads runs agents models workspaces plugins ops config serve fleet federation json headless repl env completions'}.
+Chapters: ${'start overview threads runs agents models workspaces plugins profiles ops config serve fleet federation json headless repl env completions'}.
 Read one with \`mao guide <chapter>\`.`,
+  profiles: `A profile is one person's saved settings and plugin switches, with a name. \`minimal\` is the defaults every
+installation runs; \`full\` turns on every first-party plugin that makes sense for one person; your own (\`alex\`) is what
+that person saved. Layers: defaults → installation → profile → project → thread.
+
+  mao profiles list                    the built-in ones, yours, and what each changes
+  mao profiles create alex --from-current  save what you set up as a profile
+  mao profiles use alex                select it (--this-project for one project only)
+  mao profiles show alex               the document, its extends chain, every setting it changes
+  mao profiles export alex             a maoprofile1. string another person imports
+
+A project can carry each collaborator's profile as a shared base under their home copy of the same name; \`extends\`
+builds one profile on another.`,
   threads: `A thread is a durable conversation: messages from people, agents and tools, in order (seq). A thread belongs to
 a project (the directory you ran \`mao\` in, or MAOCODE_PROJECT). Threads survive every process: the REPL, \`mao -p\`
 and the web UI read the same ones.

@@ -45,10 +45,23 @@ const sourcePages = (options: { readonly repo: string; readonly reference: Reado
       ['commands.md', ['Commands', 2]],
       ['config.md', ['Configuration', 3]],
     ])
+    // Start is what a person reads to get going (tutorial, then explanation); the contributor rules live under Guides.
     const start: ReadonlyArray<SitePage> = [
       { route: '', title: 'Overview', source: 'README.md', markdown: yield* read('README.md') },
-      { route: 'start/principles', title: 'Principles', source: 'PRINCIPLES.md', markdown: yield* read('PRINCIPLES.md'), order: 1 },
-      { route: 'start/golden-rules', title: 'Golden rules', source: 'AGENTS.md', markdown: Site.goldenRules(yield* read('AGENTS.md')), order: 2 },
+      {
+        route: 'start/quick-start',
+        title: 'Quick start',
+        source: 'docs/start/quick-start.md',
+        markdown: yield* read('docs/start/quick-start.md'),
+        order: 0,
+      },
+      {
+        route: 'start/concepts',
+        title: 'Concepts',
+        source: 'docs/start/concepts.md',
+        markdown: yield* read('docs/start/concepts.md'),
+        order: 1,
+      },
       {
         route: 'guides/what-you-can-do',
         title: 'What you can do',
@@ -64,6 +77,14 @@ const sourcePages = (options: { readonly repo: string; readonly reference: Reado
         order: 1,
       },
       { route: 'guides/docs', title: 'About these docs', source: 'docs/README.md', markdown: yield* read('docs/README.md'), order: 2 },
+      { route: 'guides/principles', title: 'Principles', source: 'PRINCIPLES.md', markdown: yield* read('PRINCIPLES.md'), order: 3 },
+      {
+        route: 'guides/golden-rules',
+        title: 'Golden rules',
+        source: 'AGENTS.md',
+        markdown: Site.goldenRules(yield* read('AGENTS.md')),
+        order: 4,
+      },
       ...options.reference.flatMap(([file, markdown]): ReadonlyArray<SitePage> => {
         const known = titles.get(file)
         if (known === undefined) return []

@@ -1,0 +1,115 @@
+# Concepts
+
+The words the rest of these docs use. Each one is something you can list or change from the command line, so every
+section ends with the command that shows it.
+
+## Operation
+
+One behavior with a typed input, output and errors: `threads.list`, `runs.approve`, `models.invoke`. It is the only way
+anything happens, and the same operation is a CLI command, an agent tool, an MCP tool and a web palette action. Plugins
+replace, guard, decorate or observe it without callers changing.
+
+<!-- doc-run -->
+```sh
+mao ops list
+```
+
+## Plugin
+
+A bundle of contributions: operations, guards, settings, commands, panels. The agent loop, storage, the web UI and `mao`
+itself are plugins on the same public API as third-party code, and a built-in is one you can switch off.
+
+<!-- doc-run -->
+```sh
+mao plugins list
+```
+
+## Thread
+
+A durable conversation in a project: messages from people, agents and tools, in order. The REPL, `mao -p` and the web UI
+read and write the same threads, so a turn started in one channel continues in another.
+
+<!-- doc-run -->
+```sh
+mao threads list
+```
+
+## Run
+
+Durable work with a journal: an agent turn is a run of kind `agent.turn`. It parks when a tool call needs approval and
+resumes when someone answers, from any process, so closing the terminal loses nothing.
+
+<!-- doc-run -->
+```sh
+mao runs list
+```
+
+## Agent, model, account
+
+An **agent** is a configured role: system prompt, model, tool allowlist, approval mode. A **model** is a provider and a
+model id. An **account** is who pays: an official CLI login (Claude Code, Codex, OpenCode, Copilot) or an API key stored
+as `secret:ALIAS` and resolved server-side.
+
+<!-- doc-run -->
+```sh
+mao accounts list
+```
+
+## Workspace
+
+With the workspace built-in, a thread can own a Jujutsu workspace beside the project, so parallel agents edit separate
+checkouts and their file and shell tools resolve inside it. `mao workspaces integrate` lands the work on its base.
+
+<!-- doc-run -->
+```sh
+mao workspaces list
+```
+
+## Profile
+
+One person's saved settings and plugin switches, with a name. `minimal` is the defaults every installation runs; `full`
+turns on every first-party plugin that makes sense for one person; your own (`alex`) is what you saved. It layers
+`defaults → installation → profile → project → thread`, and `extends` builds one profile on another.
+
+<!-- doc-run -->
+```sh
+mao profiles list
+```
+
+## Project trust
+
+A project's `.maocode/` config, plugins and hooks load only once you trust it, so cloning a repository cannot run its
+code. Trust is per project; `trust.reaskOnChange` asks again when that project's config, hooks or plugin files change.
+
+<!-- doc-run -->
+```sh
+mao trust
+```
+
+## Installation and home
+
+One installation is one home: `$MAOCODE_HOME`, `~/.maocode` by default, holding `config.json`, the SQLite database,
+plugin history and logs. Every command, the web UI and `mao serve` on that home act as the same installation, with its
+own identity.
+
+<!-- doc-run -->
+```sh
+mao status
+```
+
+## Server and peers
+
+`mao serve` runs the server profile: the transport other clients connect to, plugin hot reload, and the relay connection
+when one is configured. Peers are other installations you share a thread, an agent or a worker with through signed,
+revocable capabilities.
+
+<!-- doc-run -->
+```sh
+mao serve --help
+```
+
+## Next
+
+1. [Quick start](quick-start.md): these words put to work in five minutes.
+2. [What you can do](../guide/what-you-can-do.md): one task per section, with its command.
+3. [Operations](../reference/operations.md) and [Commands](../reference/commands.md): every contract and every command.
