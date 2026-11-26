@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./config-resolve": "./src/config-resolve.ts",
+    "./doctor-contracts": "./src/doctor-contracts.ts",
     "./schemas": "./src/schemas.ts"
   },
   "dependencies": {

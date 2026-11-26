@@ -51,6 +51,7 @@ describe('command palette rows', () => {
         'action:run.interrupt',
         'action:island.workspaces',
         'action:island.processes',
+        'action:island.health',
         'action:island.checkpoints',
       ],
     )
@@ -92,6 +93,7 @@ describe('command palette rows', () => {
         ['action:wake.open', 'Wake me when…', { _tag: 'Page', name: 'wake.open', input: {} }],
         ['action:island.workspaces', 'Open Workspaces', { _tag: 'Page', name: 'island.workspaces', input: {} }],
         ['action:island.processes', 'Open Processes', { _tag: 'Page', name: 'island.processes', input: {} }],
+        ['action:island.health', 'Open Health', { _tag: 'Page', name: 'island.health', input: {} }],
         ['action:island.checkpoints', 'Open Checkpoints', { _tag: 'Page', name: 'island.checkpoints', input: {} }],
       ],
     )

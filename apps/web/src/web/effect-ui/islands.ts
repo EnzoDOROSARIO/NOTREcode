@@ -45,6 +45,17 @@ export const islands: ReadonlyArray<IslandEntry> = [
     load: () => import('../views/islands/processes-component.ts').then(module => ({ component: module.Processes, events: module.ProcessesEvents })),
   },
   {
+    id: 'health',
+    label: 'Health',
+    icon: h => icon('check', h, 'sm'),
+    // A panel, not a Settings section: main.ts draws every settings island's host inside the Settings dialog's one
+    // boundary, and two hosts in one boundary crash Foldkit with a duplicate `h.submodel` slotId. The one-line fix is the
+    // `viewIn` main.ts already uses for Usage and Traces (`children.islandHost.viewIn(`island:${entry.id}`)`); until it
+    // lands, Health docks like Usage and opens from the palette.
+    place: 'panel',
+    load: () => import('../views/islands/health-component.ts').then(module => ({ component: module.Health, events: module.HealthEvents })),
+  },
+  {
     id: 'checkpoints',
     label: 'Checkpoints',
     icon: h => icon('clock', h, 'sm'),
