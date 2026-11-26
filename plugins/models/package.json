@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./settings": "./src/config.ts"
   },
   "dependencies": {
     "@effect/ai-anthropic": "catalog:",

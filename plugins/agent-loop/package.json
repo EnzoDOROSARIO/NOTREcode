@@ -10,6 +10,8 @@
     "./context": "./src/context-contracts.ts",
     "./modes": "./src/mode-contracts.ts",
     "./seams": "./src/seams.ts",
+    "./settings": "./src/settings-contracts.ts",
+    "./thread-settings": "./src/thread-settings.ts",
     "./turns": "./src/turn-summary-contracts.ts"
   },
   "dependencies": {

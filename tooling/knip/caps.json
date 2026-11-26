@@ -10,7 +10,7 @@
   "packages/conformance devDependencies": 1,
   "plugins/agent-loop dependencies": 2,
   "plugins/agent-loop exports": 10,
-  "plugins/agent-loop types": 6,
+  "plugins/agent-loop types": 5,
   "plugins/agent-loop/test exports": 3,
   "plugins/agent-presets exports": 1,
   "plugins/agent-presets types": 1,

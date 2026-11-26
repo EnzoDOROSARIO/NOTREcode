@@ -1,16 +1,15 @@
-import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@maocode/agent-loop'
+import { AgentLoopSettings } from '@maocode/agent-loop/settings'
+import { ThreadSettings } from '@maocode/agent-loop/thread-settings'
 import { definePlugin, type Plugin } from '@maocode/kernel'
-import { instructionsPlugin } from '@maocode/instructions'
-import { memoryPlugin } from '@maocode/memory'
-import { ModelsSettings, modelsPlugins, offlineModels, scriptedModels, type ScriptedStep } from '@maocode/models'
+import type { ScriptedStep } from '@maocode/models'
+import { ModelsSettings } from '@maocode/models/settings'
 import { CodeIntelSettings } from '@maocode/code-intel/contracts'
 import { CodemodeSettings, ToolMode } from '@maocode/codemode/contracts'
 import { withConfigBuiltin } from '@maocode/config/builtin'
 import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
 import { builtin, builtinPlugins, local, resolveSetting, RuntimeConfig, server, type BuiltinPlugin, type RuntimeServices } from '@maocode/runtime'
-import { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { ApprovalMode, approvalOperations, shellMutations } from '@maocode/tools-core/contracts'
-import { workspaceJjPlugin } from '@maocode/workspace-jj'
+import type { ShellJobs, Workspace } from '@maocode/tools-core'
 import { SessionsSettings } from '@maocode/sessions/contracts'
 import { AiAccountsOptions } from '@maocode/ai-accounts/options'
 import { WatchtowerOptions, WeeklyOptions } from '@maocode/watchtower/options'
@@ -19,25 +18,10 @@ import { Effect, type FileSystem, Layer, Option, type Path, Schema } from 'effec
 import type { SqlClient } from 'effect/sql'
 import type { HttpClient } from 'effect/http/HttpClient'
 import type { ChildProcessSpawner } from 'effect/process'
-import { contextEnvPlugin } from './context-env.ts'
+import { capabilities, type Capability } from './capabilities.ts'
 
-/** Optional capabilities, each a built-in entry the CLI can turn on. Runs/threads/usage/decisions always come from the runtime. */
-export const capabilities = [
-  'models',
-  'tools',
-  'instructions',
-  'memory',
-  'workspace',
-  'checkpoints',
-  'processes',
-  'code-intel',
-  'agent-loop',
-  'config',
-  'watchtower',
-  'sessions',
-  'ai-accounts',
-] as const
-export type Capability = (typeof capabilities)[number]
+/** Optional capabilities: the ids live in `./capabilities.ts`, so a command that reads them never loads this profile. */
+export { capabilities, type Capability } from './capabilities.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -59,25 +43,6 @@ const withSetupServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.La
 /** Starting or stopping a long-running process is a command like `shell.run`: only `full-auto` lets an agent do it unasked. */
 const commandOperations = [...shellMutations.map(operation => operation.id), 'processes.start', 'processes.stop', 'processes.restart']
 
-/**
- * The default approval policy, with its default mode read from the installation's `approvals.mode` (a project may
- * tighten it; the runtime rebuilds this plugin when it changes) and each thread's own `approvals.mode` read per guarded
- * call through `config.resolve`. The tools plugin itself stays policy-free, so a different policy can replace this entry.
- */
-const configApprovals = definePlugin({
-  id: 'approvals',
-  version: '1.0.0',
-  operations: approvalOperations,
-  setup: Effect.gen(function* () {
-    const config = yield* RuntimeConfig
-    return yield* approvalsPlugin({
-      defaultMode: config.approvals.mode,
-      commands: commandOperations,
-      threadMode: thread => resolveSetting({ key: 'approvals.mode', threadId: thread, schema: ApprovalMode, threadOnly: true }),
-    }).setup
-  }),
-})
-
 /** The fetch client, imported only when a provider plugin sets up: a command that never builds one never loads it. */
 const fetchClient = Layer.unwrap(Effect.promise(() => import('effect/http/FetchHttpClient')).pipe(Effect.map(module => module.layer)))
 
@@ -96,13 +61,16 @@ const modelsEntry = (options: EntryOptions): BuiltinPlugin =>
     description: 'Language-model access and provider plugins; accounts come from plugins.builtin.models.config.accounts.',
     enabledByDefault: options.enabled,
     config: ModelsSettings,
-    plugins: config => [
-      // The runtime decoded this config with ModelsSettings before calling us, so it is already validated.
-      ...modelsPlugins(config, fetchClient),
-      ...(options.scriptedTurns === undefined ? [] : [scriptedModels({ turns: options.scriptedTurns })]),
-      // The fallback a fresh installation answers with until an account exists: free, no network, says how to add one.
-      offlineModels(),
-    ],
+    load: async config => {
+      const { modelsPlugins, offlineModels, scriptedModels } = await import('@maocode/models')
+      return [
+        // The runtime decoded this config with ModelsSettings before calling us, so it is already validated.
+        ...modelsPlugins(config, fetchClient),
+        ...(options.scriptedTurns === undefined ? [] : [scriptedModels({ turns: options.scriptedTurns })]),
+        // The fallback a fresh installation answers with until an account exists: free, no network, says how to add one.
+        offlineModels(),
+      ]
+    },
   })
 
 const toolsEntry = (options: EntryOptions): BuiltinPlugin =>
@@ -111,14 +79,37 @@ const toolsEntry = (options: EntryOptions): BuiltinPlugin =>
     description: 'File and shell tools, scoped to the project (or the thread workspace when workspace-jj records one).',
     enabledByDefault: options.enabled,
     config: NoConfig,
-    plugins: () => [
-      withSetupServices<never, Workspace | ShellJobs | PlatformServices>(
-        toolsCorePlugin(),
-        Layer.mergeAll(Workspace.layer(options.project), ShellJobs.layer, options.platform),
-      ),
-      configApprovals,
-      contextEnvPlugin({ project: options.project }),
-    ],
+    load: async () => {
+      const { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } = await import('@maocode/tools-core')
+      const { contextEnvPlugin } = await import('./context-env.ts')
+      /**
+       * The default approval policy, with its default mode read from the installation's `approvals.mode` (a project may
+       * tighten it; the runtime rebuilds this plugin when it changes) and each thread's own `approvals.mode` read per
+       * guarded call through `config.resolve`. The tools plugin itself stays policy-free, so a different policy can replace
+       * this entry.
+       */
+      const configApprovals = definePlugin({
+        id: 'approvals',
+        version: '1.0.0',
+        operations: approvalOperations,
+        setup: Effect.gen(function* () {
+          const config = yield* RuntimeConfig
+          return yield* approvalsPlugin({
+            defaultMode: config.approvals.mode,
+            commands: commandOperations,
+            threadMode: thread => resolveSetting({ key: 'approvals.mode', threadId: thread, schema: ApprovalMode, threadOnly: true }),
+          }).setup
+        }),
+      })
+      return [
+        withSetupServices<never, Workspace | ShellJobs | PlatformServices>(
+          toolsCorePlugin(),
+          Layer.mergeAll(Workspace.layer(options.project), ShellJobs.layer, options.platform),
+        ),
+        configApprovals,
+        contextEnvPlugin({ project: options.project }),
+      ]
+    },
   })
 
 const instructionsEntry = (options: EntryOptions): BuiltinPlugin =>
@@ -127,7 +118,10 @@ const instructionsEntry = (options: EntryOptions): BuiltinPlugin =>
     description: 'AGENTS.md, CLAUDE.md and rule discovery for the project.',
     enabledByDefault: options.enabled,
     config: NoConfig,
-    plugins: () => [instructionsPlugin()],
+    load: async () => {
+      const { instructionsPlugin } = await import('@maocode/instructions')
+      return [instructionsPlugin()]
+    },
   })
 
 const memoryEntry = (options: EntryOptions): BuiltinPlugin =>
@@ -136,7 +130,10 @@ const memoryEntry = (options: EntryOptions): BuiltinPlugin =>
     description: 'Durable notes, ranked search and prompt-ready digests.',
     enabledByDefault: options.enabled,
     config: NoConfig,
-    plugins: () => [memoryPlugin()],
+    load: async () => {
+      const { memoryPlugin } = await import('@maocode/memory')
+      return [memoryPlugin()]
+    },
   })
 
 const WorkspaceConfig = Schema.Struct({
@@ -152,26 +149,29 @@ const workspaceEntry = (options: EntryOptions): BuiltinPlugin =>
     enabledByDefault: options.enabled,
     config: WorkspaceConfig,
     threadSettings: ['autoWorkspace'],
-    plugins: config => [
-      withSetupServices<SqlClient.SqlClient, PlatformServices>(
-        workspaceJjPlugin({
-          autoWorkspace: {
-            projectRoot: options.project,
-            // `--workspace` forces it for this command; otherwise the config decides, per thread when it has its own value.
-            when: scope =>
-              options.autoWorkspace
-                ? Effect.succeed(true)
-                : scope.thread === undefined
-                  ? Effect.succeed(config.autoWorkspace ?? false)
-                  : Effect.map(
-                      resolveSetting({ key: 'workspace.autoWorkspace', threadId: scope.thread, schema: Schema.Boolean, threadOnly: true }),
-                      Option.getOrElse(() => false),
-                    ),
-          },
-        }),
-        options.platform,
-      ),
-    ],
+    load: async config => {
+      const { workspaceJjPlugin } = await import('@maocode/workspace-jj')
+      return [
+        withSetupServices<SqlClient.SqlClient, PlatformServices>(
+          workspaceJjPlugin({
+            autoWorkspace: {
+              projectRoot: options.project,
+              // `--workspace` forces it for this command; otherwise the config decides, per thread when it has its own value.
+              when: scope =>
+                options.autoWorkspace
+                  ? Effect.succeed(true)
+                  : scope.thread === undefined
+                    ? Effect.succeed(config.autoWorkspace ?? false)
+                    : Effect.map(
+                        resolveSetting({ key: 'workspace.autoWorkspace', threadId: scope.thread, schema: Schema.Boolean, threadOnly: true }),
+                        Option.getOrElse(() => false),
+                      ),
+            },
+          }),
+          options.platform,
+        ),
+      ]
+    },
   })
 
 const CheckpointsConfig = Schema.Struct({
@@ -248,12 +248,15 @@ const agentLoopEntry = (options: EntryOptions): BuiltinPlugin =>
     enabledByDefault: options.enabled,
     config: AgentLoopSettings,
     threadSettings: ThreadSettings.fields,
-    plugins: config => [
-      agentLoopPlugin({
-        ...config,
-        ...(config.defaultModel === undefined && options.scriptedTurns !== undefined ? { defaultModel: 'scripted/default' } : {}),
-      }),
-    ],
+    load: async config => {
+      const { agentLoopPlugin } = await import('@maocode/agent-loop')
+      return [
+        agentLoopPlugin({
+          ...config,
+          ...(config.defaultModel === undefined && options.scriptedTurns !== undefined ? { defaultModel: 'scripted/default' } : {}),
+        }),
+      ]
+    },
   })
 
 /**

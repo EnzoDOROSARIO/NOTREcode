@@ -88,6 +88,11 @@ describe('mao bundle', () => {
             { callers: holding('html.duckduckgo.com'), marker: 'eof-in-tag', what: 'parse5 from web.search' },
             { callers: holding('plugins.builtin.web-tools.config.fetch'), marker: 'eof-in-tag', what: 'parse5 from web.fetch' },
             { callers: holding('maocode.composition'), marker: 'YAMLMap', what: 'yaml from compositions' },
+            // A capability entry reaches its plugin through `load`, so the profile imports the settings Schemas only.
+            { callers: [profile ?? ''], marker: 'Check the account plugin, or configure models.accounts.', what: '@maocode/models from the profile' },
+            { callers: [profile ?? ''], marker: 'The planning turn is still running: wait for its plan', what: '@maocode/agent-loop from the profile' },
+            { callers: [profile ?? ''], marker: 'process-environment', what: '@maocode/tools-core from the profile' },
+            { callers: [profile ?? ''], marker: 'MAOCODE_PORT_', what: '@maocode/workspace-jj from the profile' },
           ]
           for (const dependency of lazyDependencies) {
             assert.isNotEmpty(dependency.callers, `no chunk holds the caller of ${dependency.what}; pick a new caller marker`)

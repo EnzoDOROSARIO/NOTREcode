@@ -1,6 +1,7 @@
 import { type KernelShape } from '@maocode/kernel'
 import { renderedFromFormatter, RenderFormatterOutput, renderOutput } from '@maocode/mcp/render'
 import { Config, Effect, Option, Schema } from 'effect'
+import { capabilities } from '../capabilities.ts'
 import { confirm } from '../confirm.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { formats } from '../format.ts'
@@ -201,9 +202,8 @@ const locally = <A>(options: {
   Effect.gen(function* () {
     const runtime = yield* Effect.promise(() => import('../runtime.ts'))
     const wanted = options.command.exposed.cli?.capabilities
-    const capabilities =
-      wanted === undefined ? undefined : (yield* Effect.promise(() => import('../profile.ts'))).capabilities.filter(known => wanted.includes(known))
-    return yield* runtime.withCliRuntime(({ kernel }) => options.use(kernel), capabilities === undefined ? {} : { capabilities })
+    const selected = wanted === undefined ? undefined : capabilities.filter(known => wanted.includes(known))
+    return yield* runtime.withCliRuntime(({ kernel }) => options.use(kernel), selected === undefined ? {} : { capabilities: selected })
   })
 
 /**
