@@ -6,7 +6,7 @@ import { node } from '@maocode/storage-sqlite/node'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
-import { loadAssetsFrom, type WebAssets, webAppPlugin, webAppRoute, webLogin } from '../src/index.ts'
+import { loadAssetsFrom, type WebAssets, webAccessRequests, webApproveAccess, webAppPlugin, webAppRoute, webLogin } from '../src/index.ts'
 
 /** Alice mints the login link the browser redeems. */
 const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
@@ -262,6 +262,56 @@ describe('web app route', () => {
       assert.strictEqual(notJson.status, 400)
       const noCode = yield* answer(client, loginRequest(url, '', url))
       assert.strictEqual(noCode.status, 400)
+    }),
+  )
+
+  scenario('a sign-in request is same-origin, shows its match code, and its status hands over one session', {}, ({ client, url, kernel }) =>
+    Effect.gen(function* () {
+      const cross = yield* answer(client, HttpClientRequest.post(`${url}/web/request`).pipe(HttpClientRequest.bodyJsonUnsafe({ name: 'Mallory' })))
+      assert.strictEqual(cross.status, 403, 'a request without Origin is refused')
+      const foreign = yield* answer(
+        client,
+        HttpClientRequest.post(`${url}/web/request`).pipe(
+          HttpClientRequest.bodyJsonUnsafe({ name: 'Mallory' }),
+          HttpClientRequest.setHeader('origin', 'https://evil.example'),
+        ),
+      )
+      assert.strictEqual(foreign.status, 403, 'a request from another origin is refused')
+
+      const made = yield* answer(
+        client,
+        HttpClientRequest.post(`${url}/web/request`).pipe(HttpClientRequest.bodyJsonUnsafe({ name: 'Visitor' }), HttpClientRequest.setHeader('origin', url)),
+      )
+      assert.strictEqual(made.status, 200, made.body)
+      const created = Schema.decodeUnknownSync(
+        Schema.fromJsonString(Schema.Struct({ requestId: Schema.String, matchCode: Schema.String, host: Schema.String })),
+      )(made.body)
+      assert.match(created.matchCode, /^[a-z]+(-[a-z]+){3}$/u)
+
+      const pending = yield* kernel.invoke(webAccessRequests, {}).pipe(withInvocation(alice))
+      assert.strictEqual(pending.requests.length, 1)
+      assert.strictEqual(pending.requests[0]?.matchCode, created.matchCode)
+      assert.notInclude(JSON.stringify(pending), created.requestId, 'the owner never sees the browser’s request id')
+
+      const status = (requestId: string) =>
+        answer(
+          client,
+          HttpClientRequest.post(`${url}/web/request/status`).pipe(HttpClientRequest.bodyJsonUnsafe({ requestId }), HttpClientRequest.setHeader('origin', url)),
+        )
+      const waiting = yield* status(created.requestId)
+      assert.include(waiting.body, '"Pending"')
+
+      const unknown = yield* status('unknown-request-id')
+      assert.strictEqual(unknown.status, 404, 'an unknown request id is a 404, never a status')
+
+      yield* kernel.invoke(webApproveAccess, { id: pending.requests[0]?.id ?? '' }).pipe(withInvocation(alice))
+      const approved = yield* status(created.requestId)
+      const session = Schema.decodeUnknownSync(
+        Schema.fromJsonString(Schema.Struct({ _tag: Schema.Literal('Approved'), token: Schema.String, participant: Schema.Struct({ id: Schema.String }) })),
+      )(approved.body)
+      assert.match(session.token, /^mws_/u)
+      assert.strictEqual(session.participant.id, 'alice', 'the browser acts as the owner who approved')
+      assert.include((yield* status(created.requestId)).body, '"Used"', 'one request yields one session')
     }),
   )
 

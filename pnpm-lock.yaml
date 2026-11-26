@@ -4235,6 +4235,9 @@ importers:
 
   plugins/web-app:
     dependencies:
+      '@maocode/inbox':
+        specifier: workspace:*
+        version: link:../inbox
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

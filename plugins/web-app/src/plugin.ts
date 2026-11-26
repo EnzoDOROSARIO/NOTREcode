@@ -1,4 +1,5 @@
-import { contribute, CurrentInvocation, definePlugin, type Participant, whenLoaded } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
+import { notificationsSend } from '@maocode/inbox/contracts'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { Clock, Effect, Option, Schema } from 'effect'
@@ -7,13 +8,19 @@ import { SqlClient } from 'effect/sql'
 import { renderUnicodeCompact } from 'uqr'
 import {
   WebFailure,
+  WebRateLimited,
   type WebParticipant,
+  webAccessRequests,
+  webApproveAccess,
+  webDenyAccess,
   webGuestLogin,
   webGuestRevoke,
   webGuestSessions,
   webLogin,
   webOpen,
   webRedeem,
+  webRequestAccess,
+  webRequestStatus,
   webRevoke,
   webServers,
   webSessions,
@@ -40,6 +47,11 @@ export interface WebAppPluginOptions extends WebAppSettings {
    * exposure: the owner's browser sessions reach `@ui` anyway, so their links carry no missing-`@ui` warning.
    */
   readonly owner?: { readonly participantId: string } | undefined
+  /**
+   * The installation owner the served page notifies, when the host knows it (its configured participant). Omitted: a
+   * request records no inbox row and only `mao web requests` shows it.
+   */
+  readonly ownerParticipant?: Participant | undefined
 }
 
 const tokenPrefix = 'mws_'
@@ -50,6 +62,87 @@ const qrOptions = { ecc: 'M', border: 2 } as const
 const exposeHint = 'Run `mao config set server.expose \'["@default","@ui"]\'` so the served page can call the UI operations.'
 
 const failure = (message: string, hint: string) => new WebFailure({ message, hint })
+
+/**
+ * The words the owner and the browser compare before approving. Not a secret: the approval is the owner's explicit
+ * act, and the browser's request id never leaves that browser. 64 words, so four random bytes pick four words without
+ * modulo bias.
+ */
+const matchWords = [
+  'amber',
+  'basil',
+  'birch',
+  'bloom',
+  'cedar',
+  'coral',
+  'creek',
+  'dawn',
+  'delta',
+  'dune',
+  'ember',
+  'fern',
+  'field',
+  'flint',
+  'frost',
+  'garden',
+  'glacier',
+  'gleam',
+  'grove',
+  'harbor',
+  'hazel',
+  'hill',
+  'indigo',
+  'iris',
+  'ivory',
+  'jade',
+  'jasper',
+  'juniper',
+  'kelp',
+  'lagoon',
+  'lemon',
+  'lilac',
+  'lunar',
+  'maple',
+  'meadow',
+  'mist',
+  'moon',
+  'moss',
+  'north',
+  'oasis',
+  'olive',
+  'onyx',
+  'opal',
+  'pearl',
+  'pine',
+  'plume',
+  'quartz',
+  'rain',
+  'reed',
+  'river',
+  'rose',
+  'slate',
+  'solar',
+  'spruce',
+  'stone',
+  'storm',
+  'teal',
+  'thyme',
+  'tulip',
+  'umber',
+  'valley',
+  'vapor',
+  'violet',
+  'willow',
+] as const
+
+/** Crockford base32: the owner types the request id, so I/L and O/U never look like 1/0. */
+const accessAlphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+
+const wordCode = (bytes: Uint8Array): string => [...bytes].map(byte => matchWords[byte % matchWords.length] ?? 'amber').join('-')
+const accessCode = (bytes: Uint8Array): string => {
+  const chars = [...bytes].map(byte => accessAlphabet[byte % accessAlphabet.length] ?? '0')
+  return `${chars.slice(0, 5).join('')}-${chars.slice(5).join('')}`
+}
 
 const wildcardHosts = new Set(['', '0.0.0.0', '::', '[::]'])
 
@@ -149,6 +242,7 @@ const exposures = exposeTools({
       cli: { flags: { includeRevoked: 'all' }, capabilities: [] },
       render: {
         _tag: 'Table',
+        rows: 'sessions',
         columns: [
           { label: 'id', value: '{id}' },
           { label: 'who', value: '{participant.id}' },
@@ -166,6 +260,7 @@ const exposures = exposeTools({
       cli: { capabilities: [] },
       render: {
         _tag: 'Table',
+        rows: 'servers',
         columns: [
           { label: 'name', value: '{name}' },
           { label: 'url', value: '{url}' },
@@ -174,7 +269,47 @@ const exposures = exposeTools({
       },
     },
     { _tag: 'Tool', operation: webOpen.id, cli: { positional: ['server'], capabilities: [] }, render: { _tag: 'Text', lines: ['open {link}'] } },
+    {
+      _tag: 'Tool',
+      operation: webAccessRequests.id,
+      cli: { path: ['web', 'requests'], capabilities: [] },
+      render: {
+        _tag: 'Table',
+        rows: 'requests',
+        columns: [
+          { label: 'id', value: '{id}' },
+          { label: 'who', value: '{name|default:unnamed}' },
+          { label: 'from', value: '{address|default:unknown}' },
+          { label: 'client', value: '{userAgent|default:unknown}' },
+          { label: 'match', value: '{matchCode}' },
+          { label: 'expires', value: '{expiresAt|time}' },
+        ],
+        empty: 'nobody is waiting to sign in.',
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: webApproveAccess.id,
+      cli: { path: ['web', 'requests', 'approve'], positional: ['id'], flags: { as: 'as' }, capabilities: [] },
+      render: { _tag: 'Text', lines: ['approved {request.id}: the browser signs in as {participant.id} on its next poll.'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: webDenyAccess.id,
+      cli: { path: ['web', 'requests', 'deny'], positional: ['id'], capabilities: [] },
+      render: { _tag: 'Text', lines: ['refused {request.id}: that request can never be approved.'] },
+    },
     { _tag: 'Internal', operation: webRedeem.id, reason: 'pre-auth: the /web/login route calls it as a service, so it is not offered as a tool' },
+    {
+      _tag: 'Internal',
+      operation: webRequestAccess.id,
+      reason: 'pre-auth: the /web/request route calls it as a service, so it is not offered as a tool',
+    },
+    {
+      _tag: 'Internal',
+      operation: webRequestStatus.id,
+      reason: 'pre-auth: the /web/request/status route calls it as a service, so it is not offered as a tool',
+    },
     {
       _tag: 'Internal',
       operation: webGuestLogin.id,
@@ -198,7 +333,22 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
   definePlugin({
     id: 'web-app',
     version: '0.1.0',
-    operations: [webLogin, webRedeem, webSessions, webRevoke, webServers, webOpen, webGuestLogin, webGuestSessions, webGuestRevoke],
+    operations: [
+      webLogin,
+      webRedeem,
+      webSessions,
+      webRevoke,
+      webServers,
+      webOpen,
+      webGuestLogin,
+      webGuestSessions,
+      webGuestRevoke,
+      webRequestAccess,
+      webRequestStatus,
+      webAccessRequests,
+      webApproveAccess,
+      webDenyAccess,
+    ],
     setup: Effect.gen(function* () {
       const settings = resolveWebAppOptions(yield* Schema.decodeUnknownEffect(WebAppOptions)(options))
       const sql = yield* SqlClient.SqlClient
@@ -354,6 +504,177 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
       const revokeGuests = (input: { readonly prefix: string }) =>
         Effect.flatMap(now, at => store.revokeGuests({ prefix: input.prefix, at })).pipe(Effect.withSpan('web guest revoke'))
 
+      /**
+       * The inbox row the owner sees: who asks and the four-word match code, with the two commands. Never the browser's
+       * request id. Inbox delivery is the inbox plugin's job; when it is off nothing is recorded and the request still
+       * waits for `mao web requests`.
+       */
+      const notifyOwner = (input: { readonly host: string; readonly name: string | null; readonly matchCode: string; readonly accessId: string }) =>
+        Effect.gen(function* () {
+          const owner = options.ownerParticipant
+          if (owner === undefined) {
+            yield* Effect.logDebug('web-app: no owner participant configured, so the sign-in request is not notified', { host: input.host })
+            return
+          }
+          const kernel = yield* Kernel
+          const found = yield* Effect.option(kernel.operation(notificationsSend.id))
+          if (Option.isNone(found)) {
+            yield* Effect.logDebug('web-app: no inbox plugin, so the sign-in request is not notified', { host: input.host })
+            return
+          }
+          yield* kernel
+            .invoke(notificationsSend, {
+              participant: { id: owner.id, kind: owner.kind, installation: null },
+              title: `Someone asks to sign in to ${input.host} · ${input.matchCode}`,
+              body: `${input.name ?? 'A visitor'} asks to sign in. Match code ${input.matchCode}. Approve: \`mao web requests approve ${input.accessId}\` · deny: \`mao web requests deny ${input.accessId}\`. The request expires in five minutes.`,
+              source: { kind: 'web-app', id: 'access-request' },
+            })
+            .pipe(
+              Effect.catchTag('InboxStorageFailure', cause =>
+                Effect.logWarning('web-app: the sign-in request notification could not be recorded; the request still waits', { message: cause.message }),
+              ),
+            )
+        })
+
+      /** One pre-auth request: a bounded pending row, its secret id for the browser only, and the owner's notification. */
+      const askForAccess = (input: {
+        readonly name?: string | undefined
+        readonly userAgent?: string | undefined
+        readonly address?: string | undefined
+        readonly host?: string | undefined
+      }) =>
+        Effect.gen(function* () {
+          const at = yield* now
+          const address = input.address ?? 'unknown'
+          const host = input.host ?? 'this machine'
+          const trimmed = input.name?.trim() ?? ''
+          const name = trimmed === '' ? null : trimmed
+          const requestId = yield* randomToken(32)
+          const accessId = accessCode(yield* random.randomBytes(10))
+          const matchCode = wordCode(yield* random.randomBytes(4))
+          const expiresAt = at + settings.requestTtlSeconds * 1000
+          yield* store.pruneAccessRequests(at)
+          const inserted = yield* store.insertAccessRequest({
+            id: accessId,
+            requestHash: yield* hash(requestId),
+            name,
+            userAgent: input.userAgent ?? null,
+            address,
+            host,
+            matchCode,
+            createdAt: at,
+            expiresAt,
+            perAddressLimit: settings.requestLimitPerAddress,
+            limit: settings.requestLimit,
+          })
+          if (inserted !== 'inserted') {
+            const limit = inserted === 'address' ? settings.requestLimitPerAddress : settings.requestLimit
+            return yield* new WebRateLimited({
+              message:
+                inserted === 'address'
+                  ? `too many pending sign-in requests from ${address}: at most ${String(limit)}`
+                  : `too many pending sign-in requests on this installation: at most ${String(limit)}`,
+              hint: 'Approve or deny one with `mao web requests`, or wait five minutes for them to expire, then ask again.',
+            })
+          }
+          yield* notifyOwner({ host, name, matchCode, accessId })
+          return { requestId, matchCode, host, expiresAt }
+        }).pipe(Effect.withSpan('web access request'))
+
+      /** The browser's poll: approved hands it the one session token, once; every other state is a plain answer. */
+      const accessStatus = (input: { readonly requestId: string }) =>
+        Effect.gen(function* () {
+          const at = yield* now
+          const requestHash = yield* hash(input.requestId)
+          const found = yield* store.accessRequestByHash({ requestHash, at })
+          if (found === null)
+            return yield* failure(
+              'this sign-in request is not known',
+              'Ask again from the sign-in page: a request expires after five minutes, and its id stays in that browser only.',
+            )
+          if (found.status === 'pending')
+            return { _tag: 'Pending' as const, matchCode: found.row.match_code, host: found.row.host, expiresAt: found.row.expires_at }
+          if (found.status === 'denied') return { _tag: 'Denied' as const }
+          if (found.status === 'expired') return { _tag: 'Expired' as const }
+          if (found.status === 'used') return { _tag: 'Used' as const }
+          const token = `${tokenPrefix}${yield* randomToken(32)}`
+          const claimed = yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                const claim = yield* store.claimAccessRequest({ requestHash, at })
+                if (claim === null) return null
+                const expiresAt = at + claim.sessionDays * dayMillis
+                yield* store.insertSession({
+                  id: yield* randomToken(16),
+                  tokenHash: yield* hash(token),
+                  participant: claim.participant,
+                  createdAt: at,
+                  expiresAt,
+                  userAgent: found.row.user_agent,
+                  address: found.row.address,
+                  ceiling: null,
+                })
+                return { participant: claim.participant, expiresAt }
+              }),
+            )
+            .pipe(
+              // The transaction can fail at the SQL layer before a store call maps it: the browser gets one recovery path.
+              Effect.catchTag('SqlError', cause =>
+                Effect.fail(
+                  failure(
+                    `the sign-in request could not be completed: ${cause.message}`,
+                    'Ask again from the sign-in page; the owner approves the new request in one step.',
+                  ),
+                ),
+              ),
+            )
+          if (claimed === null) return { _tag: 'Used' as const }
+          return { _tag: 'Approved' as const, token, participant: claimed.participant, expiresAt: claimed.expiresAt }
+        }).pipe(Effect.withSpan('web access status'))
+
+      const decisionHints = {
+        missing: (id: string) =>
+          failure(`no pending sign-in request ${id}`, 'List them with `mao web requests`; an id expires five minutes after the request.'),
+        denied: () => failure('that sign-in request was already refused', 'Ask the browser to request access again, then compare the new match code.'),
+        expired: () => failure('that sign-in request expired', 'Ask the browser to request access again: a request only waits five minutes for its owner.'),
+        approved: () =>
+          failure(
+            'that sign-in request was already approved',
+            'Its browser receives the session on its next poll; a new sign-in needs a new request and a new match code.',
+          ),
+        used: () => failure('that sign-in request already signed a browser in', 'Ask the browser to request access again for another session.'),
+      } as const
+
+      /** The owner's explicit approval: only a pending, unexpired request changes, and the session speaks for the approver. */
+      const approveAccess = (input: { readonly id: string; readonly as?: 'owner' | 'viewer' | undefined }) =>
+        Effect.gen(function* () {
+          if ((input.as ?? 'owner') === 'viewer')
+            return yield* failure(
+              'a viewer session needs a read-only exposure group this installation does not have yet',
+              'Approve as the owner with `--as owner`, or invite someone to one thread with `mao invites create` for read-only access.',
+            )
+          const invocation = yield* CurrentInvocation
+          const at = yield* now
+          const participant = participantOf(invocation.participant)
+          const decided = yield* store.approveAccessRequest({ id: input.id, participant, sessionDays: settings.sessionDays, at })
+          if (!decided.approved) return yield* decisionHints[decided.reason](input.id)
+          return { request: decided.request, participant }
+        }).pipe(Effect.withSpan('web access approve'))
+
+      const denyAccess = (input: { readonly id: string }) =>
+        Effect.gen(function* () {
+          const at = yield* now
+          const decided = yield* store.denyAccessRequest({ id: input.id, at })
+          if (!decided.denied) return yield* decisionHints[decided.reason](input.id)
+          return { request: decided.request }
+        }).pipe(Effect.withSpan('web access deny'))
+
+      const listAccessRequests = () =>
+        Effect.flatMap(now, at => store.pendingAccessRequests(at)).pipe(
+          Effect.map(requests => ({ requests })),
+          Effect.withSpan('web access list'),
+        )
+
       return [
         contribute(webLogin).impl({ name: 'web', strength: 'default', run: mintLink }),
         contribute(webRedeem).impl({ name: 'web', strength: 'default', run: redeemCode }),
@@ -362,6 +683,11 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
         contribute(webGuestLogin).impl({ name: 'web', strength: 'default', run: mintGuestLink }),
         contribute(webGuestSessions).impl({ name: 'sqlite', strength: 'default', run: listGuestSessions }),
         contribute(webGuestRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeGuests }),
+        contribute(webRequestAccess).impl({ name: 'web', strength: 'default', run: askForAccess }),
+        contribute(webRequestStatus).impl({ name: 'web', strength: 'default', run: accessStatus }),
+        contribute(webAccessRequests).impl({ name: 'sqlite', strength: 'default', run: listAccessRequests }),
+        contribute(webApproveAccess).impl({ name: 'sqlite', strength: 'default', run: approveAccess }),
+        contribute(webDenyAccess).impl({ name: 'sqlite', strength: 'default', run: denyAccess }),
         whenLoaded(exposures),
       ]
     }),

@@ -71,6 +71,114 @@ export class WebFailure extends Schema.TaggedError<WebFailure>()('WebFailure', {
   hint: Schema.String,
 }) {}
 
+/** More requests than one address (5) or the installation (20) may hold at once: the route answers HTTP 429 with the hint. */
+export class WebRateLimited extends Schema.TaggedError<WebRateLimited>()('WebRateLimited', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** The name a person gives the owner, so the owner knows who is asking. Never a credential. */
+export const AccessRequesterName = Schema.String.check(Schema.isMaxLength(40))
+
+/** One pending request as the owner sees it. Never the browser's request id, which only that browser holds. */
+export const AccessRequest = Schema.Struct({
+  /** The owner-facing handle: what `web.approveAccess` and `web.denyAccess` take, and `mao web requests` prints. */
+  id: Schema.String,
+  name: Schema.NullOr(AccessRequesterName),
+  userAgent: Schema.NullOr(Schema.String.check(Schema.isMaxLength(200))),
+  address: Schema.NullOr(Schema.String.check(Schema.isMaxLength(100))),
+  /** The host the browser is signing in to, as the request carried it. */
+  host: Schema.String,
+  /** The four words both screens show, so the owner compares them with the browser before approving. */
+  matchCode: Schema.String,
+  createdAt: Millis,
+  expiresAt: Millis,
+})
+export type AccessRequest = typeof AccessRequest.Type
+
+/**
+ * A pre-auth request asks the installation owner to sign this browser in: `web.requestAccess` returns the browser's own
+ * unguessable request id (never stored raw, never listed), and the browser polls `web.requestStatus` with it.
+ */
+export const webRequestAccess = defineOperation({
+  id: 'web.requestAccess',
+  kind: 'mutation',
+  description:
+    'Ask the installation owner to sign this browser in: creates one pending request that expires in five minutes, with a four-word match code the owner compares on their screen. The /web/request route calls it as a service, so it is not offered as a tool.',
+  input: Schema.Struct({
+    /** What the visitor calls themselves; shown to the owner. */
+    name: Schema.optionalKey(AccessRequesterName),
+    userAgent: Schema.optionalKey(Bounded(200)),
+    address: Schema.optionalKey(Bounded(100)),
+    /** The host the browser reached, for "Waiting for the owner to approve on <host>". */
+    host: Schema.optionalKey(Bounded(200)),
+  }),
+  output: Schema.Struct({
+    /** The browser's own secret: it polls `web.requestStatus` with it and nothing else ever sees it. */
+    requestId: Schema.String,
+    matchCode: Schema.String,
+    host: Schema.String,
+    expiresAt: Millis,
+  }),
+  error: Schema.Union([WebFailure, WebRateLimited]),
+})
+
+/** One status answer: pending, approved (the session token, once), denied, expired, or already claimed by another poll. */
+export const AccessRequestStatus = Schema.Union([
+  Schema.TaggedStruct('Pending', { matchCode: Schema.String, host: Schema.String, expiresAt: Millis }),
+  Schema.TaggedStruct('Approved', { token: Schema.String, participant: WebParticipant, expiresAt: Millis }),
+  Schema.TaggedStruct('Denied', {}),
+  Schema.TaggedStruct('Expired', {}),
+  Schema.TaggedStruct('Used', {}),
+])
+export type AccessRequestStatus = typeof AccessRequestStatus.Type
+
+/** The browser's poll: the session token arrives here, then the page signs in exactly like a redeemed login link. */
+export const webRequestStatus = defineOperation({
+  id: 'web.requestStatus',
+  kind: 'query',
+  description:
+    'The status of one access request, by the browser’s own request id: pending, approved with the session token (once), denied, expired, or already used. The /web/request/status route calls it as a service, so it is not offered as a tool.',
+  input: Schema.Struct({ requestId: Bounded(100) }),
+  output: AccessRequestStatus,
+  error: WebFailure,
+})
+
+/** The pending requests an owner can approve: inside sessions, addresses and match codes, never the browser's request id. */
+export const webAccessRequests = defineOperation({
+  id: 'web.accessRequests',
+  kind: 'query',
+  description:
+    'The pending sign-in requests: who asks, from which client and address, the four-word match code and when they expire. Never the browser’s request id. Read-only; the owner compares the match code before approving.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ requests: Schema.Array(AccessRequest) }),
+  error: WebFailure,
+})
+
+/** `owner` signs the browser in as the approving owner; `viewer` needs a read-only exposure group this installation lacks (v1). */
+export const AccessRequestRole = Schema.Literals(['owner', 'viewer'])
+export type AccessRequestRole = typeof AccessRequestRole.Type
+
+export const webApproveAccess = defineOperation({
+  id: 'web.approveAccess',
+  kind: 'mutation',
+  description:
+    'Approve one pending sign-in request: the browser’s next status poll receives a session token that acts as the approving owner. Takes the owner-facing request id after comparing the four-word match code. Refuses a denied or expired request, and a viewer role until a read-only exposure group exists. Runs only when the user asked.',
+  input: Schema.Struct({ id: Bounded(100), as: Schema.optionalKey(AccessRequestRole) }),
+  output: Schema.Struct({ request: AccessRequest, participant: WebParticipant }),
+  error: WebFailure,
+})
+
+export const webDenyAccess = defineOperation({
+  id: 'web.denyAccess',
+  kind: 'mutation',
+  description:
+    'Refuse one pending sign-in request: the browser’s next status poll says the owner refused, and the request can never be approved afterwards. Runs only when the user asked.',
+  input: Schema.Struct({ id: Bounded(100) }),
+  output: Schema.Struct({ request: AccessRequest }),
+  error: WebFailure,
+})
+
 export const webLogin = defineOperation({
   id: 'web.login',
   kind: 'mutation',
@@ -203,4 +311,19 @@ export const webOpen = defineOperation({
   error: WebFailure,
 })
 
-export const operations = [webLogin, webRedeem, webSessions, webRevoke, webServers, webOpen, webGuestLogin, webGuestSessions, webGuestRevoke] as const
+export const operations = [
+  webLogin,
+  webRedeem,
+  webSessions,
+  webRevoke,
+  webServers,
+  webOpen,
+  webGuestLogin,
+  webGuestSessions,
+  webGuestRevoke,
+  webRequestAccess,
+  webRequestStatus,
+  webAccessRequests,
+  webApproveAccess,
+  webDenyAccess,
+] as const

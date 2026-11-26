@@ -37,9 +37,9 @@ const Manifest = Schema.Struct({
   /**
    * Bumped when a built-in's exposure changes shape in a dev checkout (its own source is not in the signature): every
    * cached manifest then reads as stale once. 5: `agentPresets.set` takes `preset` as a positional string. 6: the
-   * built-in entries a query boots.
+   * built-in entries a query boots. 7: the web-app access-request family.
    */
-  format: Schema.Literal(6),
+  format: Schema.Literal(7),
   key: Schema.String,
   /** The kernel generation identity the list was read from. */
   generation: Schema.String,
@@ -50,7 +50,7 @@ type Manifest = typeof Manifest.Type
 const ManifestJson = Schema.fromJsonString(Manifest)
 
 /** The two fields a refresh compares, decoded without the 271 operations' `Schema.Json` inputs. */
-const ManifestStamp = Schema.fromJsonString(Schema.Struct({ format: Schema.Literal(6), key: Schema.String, generation: Schema.String }))
+const ManifestStamp = Schema.fromJsonString(Schema.Struct({ format: Schema.Literal(7), key: Schema.String, generation: Schema.String }))
 
 /**
  * One file per project: the same installation exposes different operations where a project adds plugins. The home is
@@ -255,7 +255,7 @@ const write = (kernel: KernelShape) =>
       return builtins === undefined ? {} : { builtins }
     }
     const manifest: Manifest = {
-      format: 6,
+      format: 7,
       key,
       generation: generation.identity,
       operations: catalog.tools.map(tool => {

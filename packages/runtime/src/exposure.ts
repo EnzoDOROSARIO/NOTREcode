@@ -303,6 +303,12 @@ export const adminOperations: ReadonlyArray<string> = [
   'web.revoke',
   'web.servers',
   'web.open',
+  // The sign-in request family: listing asks who wants in (addresses and clients), approving signs a browser in as the
+  // caller, denying refuses one. Never a client read (rule 11); `web.requestAccess`/`web.requestStatus` are pre-auth and
+  // in no group at all.
+  'web.accessRequests',
+  'web.approveAccess',
+  'web.denyAccess',
   // The same family through the pairing protocol: an offer mints a device grant, and the requests/decide pair is the
   // owner admitting a helper. `pairing.accept` stays ungrouped like `mao join`: it runs on the joining machine.
   'pairing.offer',

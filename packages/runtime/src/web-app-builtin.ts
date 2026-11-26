@@ -54,6 +54,9 @@ export const webAppBuiltin = (): BuiltinPlugin =>
               // The raw list: the plugin looks for the `@ui` marker itself (expanding it would hide the name behind its operations).
               exposure: Effect.succeed(runtimeConfig.server.expose),
               owner: owner === undefined ? undefined : { participantId: owner.participantId },
+              // The inbox the sign-in request notifies: the installation's configured participant, which is the owner a
+              // loopback bind mints for itself.
+              ownerParticipant: runtimeConfig.participant,
             })
             const contributed = yield* plugin.setup
             const assets = assetsSource.loadWebAssets.pipe(

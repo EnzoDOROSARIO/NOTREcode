@@ -30,6 +30,18 @@ export const WebAppOptions = Schema.Struct({
   sessionDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))).annotate({
     description: 'How long a browser session lives. Default 30.',
   }),
+  /** How long an owner-approved sign-in request stays open. Default 300 (five minutes). */
+  requestTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_600 }))).annotate({
+    description: 'How long a sign-in request the served page creates stays open before it expires. Default 300 (five minutes).',
+  }),
+  /** How many pending sign-in requests one address may hold. Default 5. */
+  requestLimitPerAddress: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))).annotate({
+    description: 'How many pending sign-in requests one address may hold at once. Default 5; more are refused with HTTP 429.',
+  }),
+  /** How many pending sign-in requests the installation may hold. Default 20. */
+  requestLimit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))).annotate({
+    description: 'How many pending sign-in requests this installation may hold at once. Default 20; more are refused with HTTP 429.',
+  }),
   /**
    * Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway: loopback and tailnet origins need no
    * entry. The page shows a warning bar for such an origin, since the session token then travels in the clear.
@@ -46,6 +58,9 @@ export type WebAppOptions = typeof WebAppOptions.Type
 export const webAppDefaults = {
   loginTtlSeconds: 600,
   sessionDays: 30,
+  requestTtlSeconds: 300,
+  requestLimitPerAddress: 5,
+  requestLimit: 20,
 } as const
 
 export interface ResolvedWebAppOptions {
@@ -53,6 +68,9 @@ export interface ResolvedWebAppOptions {
   readonly servers: ReadonlyArray<WebServer>
   readonly loginTtlSeconds: number
   readonly sessionDays: number
+  readonly requestTtlSeconds: number
+  readonly requestLimitPerAddress: number
+  readonly requestLimit: number
   readonly allowInsecureOrigins: ReadonlyArray<string>
 }
 
@@ -61,5 +79,8 @@ export const resolveWebAppOptions = (options: WebAppOptions): ResolvedWebAppOpti
   servers: options.servers ?? [],
   loginTtlSeconds: options.loginTtlSeconds ?? webAppDefaults.loginTtlSeconds,
   sessionDays: options.sessionDays ?? webAppDefaults.sessionDays,
+  requestTtlSeconds: options.requestTtlSeconds ?? webAppDefaults.requestTtlSeconds,
+  requestLimitPerAddress: options.requestLimitPerAddress ?? webAppDefaults.requestLimitPerAddress,
+  requestLimit: options.requestLimit ?? webAppDefaults.requestLimit,
   allowInsecureOrigins: options.allowInsecureOrigins ?? [],
 })

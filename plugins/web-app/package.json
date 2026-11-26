@@ -13,6 +13,7 @@
     "./embedded-assets": "./src/embedded-assets.ts"
   },
   "dependencies": {
+    "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",

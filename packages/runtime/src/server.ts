@@ -115,7 +115,7 @@ const unknownToken = () => Effect.fail(new Unauthenticated({ reason: 'unknown to
  * Never the transport's own paths or a WebSocket upgrade, which belong to the frame protocol.
  */
 const servesWebApp = (request: HttpServerRequest.HttpServerRequest, path: string): boolean => {
-  if (request.method === 'POST') return path === '/web/login'
+  if (request.method === 'POST') return path === '/web/login' || path === '/web/request' || path === '/web/request/status'
   if (request.method !== 'GET' && request.method !== 'HEAD') return false
   if (request.headers.upgrade?.toLowerCase() === 'websocket') return false
   return path !== '/health' && !path.startsWith('/invoke/')
