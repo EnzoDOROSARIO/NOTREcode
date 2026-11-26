@@ -9501,7 +9501,7 @@
         {
           "id": "runs.list",
           "kind": "query",
-          "description": "Runs, most recently updated first, filtered by state, kind or thread.",
+          "description": "Runs, most recently updated first, filtered by state, kind, thread or project.",
           "destructive": false,
           "readOnly": true,
           "commands": [

@@ -288,6 +288,8 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
         readonly compensations?: ReadonlyArray<string> | undefined
         readonly kind?: string | undefined
         readonly threadId?: string | undefined
+        /** Only runs that recorded this project. */
+        readonly project?: string | undefined
         /** Recovery's project window: this project's runs plus the legacy ids it adopted; absent sees every run. */
         readonly scope?: ProjectScope | undefined
         readonly limit: number
@@ -299,6 +301,7 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
               ...(filter.compensations === undefined ? [] : [sql.in('compensation', filter.compensations)]),
               ...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]),
               ...(filter.threadId === undefined ? [] : [sql`thread_id = ${filter.threadId}`]),
+              ...(filter.project === undefined ? [] : [sql`project = ${filter.project}`]),
               ...(filter.scope === undefined ? [] : [inScope(filter.scope)]),
             ])} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`,
             decodeRuns,

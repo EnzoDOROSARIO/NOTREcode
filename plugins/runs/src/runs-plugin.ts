@@ -1666,8 +1666,9 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsList).impl({
           name: 'journal',
           run: input =>
-            Effect.map(journal.listRuns({ limit: input.limit ?? 100, states: input.states, kind: input.kind, threadId: input.threadId }), rows =>
-              rows.map(summary),
+            Effect.map(
+              journal.listRuns({ limit: input.limit ?? 100, states: input.states, kind: input.kind, threadId: input.threadId, project: input.project }),
+              rows => rows.map(summary),
             ),
         }),
         contribute(runsWatch).impl({ name: 'journal', run: engine.watch }),

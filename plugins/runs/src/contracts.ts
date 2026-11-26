@@ -250,11 +250,13 @@ export const runsGet = defineOperation({
 export const runsList = defineOperation({
   id: 'runs.list',
   kind: 'query',
-  description: 'Runs, most recently updated first, filtered by state, kind or thread.',
+  description: 'Runs, most recently updated first, filtered by state, kind, thread or project.',
   input: Schema.Struct({
     states: Schema.optionalKey(Schema.Array(RunState)),
     kind: Schema.optionalKey(Schema.String),
     threadId: Schema.optionalKey(Schema.String),
+    /** The absolute project path runs record at start; a run started before runs recorded it is left out. */
+    project: Schema.optionalKey(Schema.String),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))),
   }),
   output: Schema.Array(RunSummary),

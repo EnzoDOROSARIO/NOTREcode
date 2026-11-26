@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
+import { contribute, definePlugin, Kernel, makeKernel, withInvocation } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
 import { Clock, Deferred, Effect, Fiber, Layer, Option, Queue, Ref, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -25,6 +25,9 @@ import {
 import { approvalPlugin, clockAhead, fileLines, fixtureAppend, linesPlugin, platform, restart, scratch } from './fixtures.ts'
 
 const lines = (file: string, ...values: ReadonlyArray<string>) => ({ kind: 'fixture.lines', input: { path: file, lines: values }, runId: 'run-1' })
+
+/** The project a call acts on: what the CLI's local invocation and the daemon's token carry. */
+const inProject = (project: string) => withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { project }, correlationId: `test:${project}` })
 
 /** Holds the append of `line` open until released, so a signal lands while that activity is in flight. */
 const gate = (line: string) =>
@@ -461,13 +464,23 @@ describe.concurrent('runs operations', () => {
             assert.strictEqual(invalid.state, 'failed')
             assert.match(invalid.reason ?? '', /invalid input for fixture.lines/)
 
-            const encoded = yield* session.kernel.invokeEncoded('runs.start', { ...lines(file, 'A'), threadId: 'thread-1' })
+            const encoded = yield* session.kernel.invokeEncoded('runs.start', { ...lines(file, 'A'), threadId: 'thread-1' }).pipe(inProject('/pa'))
+            yield* session.kernel
+              .invokeEncoded('runs.start', { kind: 'fixture.lines', input: { path: file, lines: ['C'] }, runId: 'run-2' })
+              .pipe(inProject('/pb'))
             assert.deepInclude(encoded, { runId: 'run-1', state: 'completed', threadId: 'thread-1' })
             const byThread = yield* session.kernel.invoke(runsList, { threadId: 'thread-1' })
             assert.deepStrictEqual(
               byThread.map(run => run.runId),
               ['run-1'],
             )
+            const byProject = yield* session.kernel.invoke(runsList, { project: '/pa' })
+            assert.deepStrictEqual(
+              byProject.map(run => run.runId),
+              ['run-1'],
+              "a project filter leaves another project's run out",
+            )
+            assert.deepStrictEqual((yield* session.kernel.invoke(runsList, {})).map(run => run.runId).sort(), ['bad', 'run-1', 'run-2'])
             const failed = yield* session.kernel.invoke(runsList, { states: ['failed'] })
             assert.deepStrictEqual(
               failed.map(run => run.runId),

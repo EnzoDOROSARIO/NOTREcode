@@ -5334,13 +5334,14 @@ Schemas: [input](schemas/runs.kinds.input.json) · [output](schemas/runs.kinds.o
 
 query · exposed · `mao runs list` · `mao threads digest` · render: Table
 
-Runs, most recently updated first, filtered by state, kind or thread.
+Runs, most recently updated first, filtered by state, kind, thread or project.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
 | `states` | `--states` | queued \| running \| waitingApproval \| waiting \| paused \| completed \| failed \| cancelled |  | Repeat the flag for each value. |
 | `kind` | `--kind` | string |  |  |
 | `threadId` | `--thread-id` | string |  |  |
+| `project` | `--project` | string |  |  |
 | `limit` | `--limit` | integer |  | (1–1000) |
 
 Schemas: [input](schemas/runs.list.input.json) · [output](schemas/runs.list.output.json)
