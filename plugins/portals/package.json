@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./settings": "./src/settings.ts",
-    "./store": "./src/store.ts"
+    "./store": "./src/store.ts",
+    "./wire": "./src/wire.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
