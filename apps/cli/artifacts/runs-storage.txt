@@ -10,17 +10,7 @@ $ mao runs storage --json   # a fresh home
 }
 
 $ MAOCODE_SCRIPTED_MODEL=turns.json mao -p "hi" --model scripted/default   # one scripted turn
-[run queued]
-[run running]
-[run activity step:1:model started]
 Recorded.
-[run activity step:1:model committed]
-[run activity step:1:pending started]
-[run activity step:1:pending committed]
-[run activity step:1:review started]
-[run activity step:1:review committed]
-[run activity step:1:close started]
-[run activity step:1:close committed]
 [run completed]
 run <run>: completed
 

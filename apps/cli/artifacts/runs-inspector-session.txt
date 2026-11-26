@@ -1,14 +1,6 @@
 $ mao runs timeline / runs children / pr-steward (one session)
 $ mao chat new 'Draft the release notes'
-[run queued]
-[run running]
-[run activity step:1:model started]
 Release notes outline ready.
-[run activity step:1:model committed]
-[run activity step:1:pending started]
-[run activity step:1:pending committed]
-[run activity step:1:review started]
-[run activity step:1:review committed]
 [run completed]
 run <run>: completed
 
@@ -16,9 +8,10 @@ $ mao runs timeline <run>
 run <run> · agent.turn · completed · <d>
     +<t>  state        queued	queued	<d>
     +<t>  state        running	running	<d>
-   +<t>  activity     step:1:model	committed	<d>
+    +<t>  activity     step:1:model	committed	<d>
    +<t>  activity     step:1:pending	committed	<d>
    +<t>  activity     step:1:review	committed	<d>
+   +<t>  activity     step:1:close	committed	<d>
    +<t>  state        completed	completed
 
 $ mao runs children <run>

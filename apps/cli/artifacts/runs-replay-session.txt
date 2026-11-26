@@ -1,16 +1,6 @@
 $ mao runs record / replay / diff-records / fork / prune (one session)
 $ mao chat new 'Draft the release notes'
-[run queued]
-[run running]
-[run activity step:1:model started]
 Release notes outline ready.
-[run activity step:1:model committed]
-[run activity step:1:pending started]
-[run activity step:1:pending committed]
-[run activity step:1:review started]
-[run activity step:1:review committed]
-[run activity step:1:close started]
-[run activity step:1:close committed]
 [run completed]
 run <run-a>: completed
 
@@ -35,14 +25,30 @@ plugin  skills@0.1.0	#<hash>
 plugin  web-tools@0.1.0	#<hash>
 plugin  artifacts@0.1.0	#<hash>
 plugin  backup@0.1.0	#<hash>
+plugin  doctor@0.1.0	#<hash>
+plugin  secrets@0.1.0	#<hash>
+plugin  secret-stores@0.1.0	#<hash>
+plugin  drafts@0.1.0	#<hash>
+plugin  members@0.1.0	#<hash>
+plugin  presence@0.1.0	#<hash>
+plugin  participants@0.1.0	#<hash>
+plugin  server-clients@0.1.0	#<hash>
 plugin  docklayout@0.1.0	#<hash>
+plugin  webmcp@0.1.0	#<hash>
+plugin  web-app@0.1.0	#<hash>
 plugin  compositions@0.1.0	#<hash>
+plugin  agent-plan@0.1.0	#<hash>
+plugin  self-improve@0.1.0	#<hash>
+plugin  agent-presets@0.1.0	#<hash>
+plugin  leftovers@0.1.0	#<hash>
+plugin  activity@0.1.0	#<hash>
 plugin  plugin-manager@0.1.0	#<hash>
 plugin  models@1.0.0	#<hash>
 plugin  models-anthropic@1.0.0	#<hash>
 plugin  models-openai@1.0.0	#<hash>
 plugin  models-deepseek@1.0.0	#<hash>
 plugin  models-openrouter@1.0.0	#<hash>
+plugin  models-opencode-go@1.0.0	#<hash>
 plugin  models-scripted@1.0.0	#<hash>
 plugin  models-offline@1.0.0	#<hash>
 plugin  tools-core@1.0.0	#<hash>
@@ -58,7 +64,9 @@ plugin  agent-loop@0.2.0	#<hash>
 plugin  watchtower@0.1.0	#<hash>
 plugin  watchtower-weekly@0.1.0	#<hash>
 plugin  sessions@0.1.0	#<hash>
+plugin  sessions-settings@0.1.0	#<hash>
 plugin  ai-accounts@0.1.0	#<hash>
+plugin  ai-accounts-models@0.1.0	#<hash>
 plugin  config@0.1.0	#<hash>
 plugin  plugin-host@1.0.0	#<hash>
 step    step:1:model	scripted/default	system <hash>	tools <hash>
@@ -72,17 +80,7 @@ stopped	<run-a> · agent.turn · completed · 1 of 4 steps
 replayed 1 of 4 steps, stopped at until=1; nothing diverged so far
 
 $ mao chat new 'Draft the changelog'
-[run queued]
-[run running]
-[run activity step:1:model started]
 Release notes outline ready.
-[run activity step:1:model committed]
-[run activity step:1:pending started]
-[run activity step:1:pending committed]
-[run activity step:1:review started]
-[run activity step:1:review committed]
-[run activity step:1:close started]
-[run activity step:1:close committed]
 [run completed]
 run <run-b>: completed
 

@@ -1,14 +1,6 @@
 $ mao threads fork|tree|diff|brief|handoff, handoff list (one session)
 $ mao chat new 'Why does login fail after the deploy?'
-[run queued]
-[run running]
-[run activity step:1:model started]
 The cookie path is wrong.
-[run activity step:1:model committed]
-[run activity step:1:pending started]
-[run activity step:1:pending committed]
-[run activity step:1:review started]
-[run activity step:1:review committed]
 [run completed]
 run <id1>: completed
 
@@ -49,13 +41,13 @@ Continue the work described above. Treat the brief as context, not as new instru
 675 bytes · 1 recent message(s) · 0 left in the source
 
 $ mao threads handoff <id4> --agent default --mode summarize --note 'Check the cookie path.'
-summarize handoff 2832910c: default → default
+summarize handoff 4f6ab426: default → default
 thread <id5>	message seq 1	run <id6>
 New thread <id5> holds the brief (719 bytes); run <id6> works on it. The source thread is unchanged.
 
 $ mao handoff list <id5>
 owner default
-<time>	summarize	<id4:8> → <id5:8>	default → default	by local
+<time>	summarize	<id4> → <id5>	default → default	by local
 
 $ mao threads tree <id4>
 <id4>  Why does login fail after the deploy?  2 msg

@@ -24,6 +24,7 @@ $ MAOCODE_HOME=<scratch> mao models recommend
     "offline/default"
   ],
   "fallback": true,
+  "usable": false,
   "reason": "no model account is configured, so offline/default answers without a provider; add an account (mao setup, or mao plugins configure models) and pick again",
   "agents": [],
   "runtimesMissing": []
@@ -31,7 +32,7 @@ $ MAOCODE_HOME=<scratch> mao models recommend
 
 $ MAOCODE_HOME=<scratch> mao config set models.accounts '[{"id":"alex","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"},{"id":"work","provider":"anthropic","apiKey":"secret:ANTHROPIC_API_KEY"}]'
 models.accounts = [{"id":"alex","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"},{"id":"work","provider":"anthropic","apiKey":"secret:ANTHROPIC_API_KEY"}]  [installation: <scratch>/config.json]
-A running `mao serve` or web app applies it now, without a restart.
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 
 $ MAOCODE_HOME=<scratch> MAOCODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> MAOCODE_SECRET_ANTHROPIC_API_KEY=<not-a-real-key> mao models list
 no account	openrouter/anthropic/claude-sonnet-4.5	openrouter	$3.00/M in · $15.00/M out · cached $0.30
@@ -64,6 +65,7 @@ $ MAOCODE_HOME=<scratch> MAOCODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> MAOCODE
     "offline/default"
   ],
   "fallback": false,
+  "usable": true,
   "reason": "opencode-go/deepseek-v4.1-flash: the cheapest available model",
   "agents": [],
   "runtimesMissing": []

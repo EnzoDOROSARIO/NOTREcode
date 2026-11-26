@@ -6,12 +6,14 @@ export interface CliSettingsShape {
   readonly json: boolean
   /** `-q/--quiet`: no human success output. JSON and errors are unchanged. */
   readonly quiet: boolean
+  /** `--verbose`: the run's own trace (`[run activity …]`, queued/running) on stderr; a quiet turn hides it. */
+  readonly verbose: boolean
   /** ANSI styling; off for `--no-color`, `NO_COLOR`, `TERM=dumb`, `--json` and anything that is not a terminal. */
   readonly color: boolean
 }
 
 export const CliSettings = Context.Reference<CliSettingsShape>('maocode/cli/CliSettings', {
-  defaultValue: () => ({ json: false, quiet: false, color: false }),
+  defaultValue: () => ({ json: false, quiet: false, verbose: false, color: false }),
 })
 
 /** Flags after `--` are prompt text or operation input, never settings. */
@@ -62,6 +64,7 @@ export const settingsFromArgs = (args: ReadonlyArray<string>, environment: Setti
   return {
     json,
     quiet: flags.includes('--quiet') || flags.includes('-q'),
+    verbose: flags.includes('--verbose'),
     color: !json && environment.stdoutIsTerminal && !environment.noColor && !environment.dumbTerminal && !flags.includes('--no-color'),
   }
 }

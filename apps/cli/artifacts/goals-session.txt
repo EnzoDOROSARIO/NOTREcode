@@ -1,14 +1,6 @@
 $ mao goals … (one session: create, show, pause, refusals, complete with evidence, history, list)
 $ mao chat new 'Draft the release notes'
-[run queued]
-[run running]
-[run activity step:1:model started]
 Release notes outline ready.
-[run activity step:1:model committed]
-[run activity step:1:pending started]
-[run activity step:1:pending committed]
-[run activity step:1:review started]
-[run activity step:1:review committed]
 [run completed]
 run <run>: completed
 

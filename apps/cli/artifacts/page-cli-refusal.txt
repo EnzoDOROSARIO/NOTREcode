@@ -3,5 +3,30 @@ error: no Chrome DevTools endpoint at http://127.0.0.1:1: Transport error (GET h
 hint: Nothing answered there. Start Chrome with --remote-debugging-port=9222, open the maocode web UI there, then pass --devtools http://127.0.0.1:9222.
 
 $ mao page call
+DESCRIPTION
+  Call one tool an open maocode page registered (page.state, a page.layout.* action or an exposed operation): --input <json>.
+
+--json: {devtools, page: {id, title, url}, tool, text, structuredContent?}
+
+USAGE
+  mao page call [flags] <tool>
+
+ARGUMENTS
+  tool string    Tool name, `mao page tools` lists them.
+
+FLAGS
+  --input string       The tool input as one JSON object, or - for stdin. Defaults to {}.
+  --devtools string    Chrome DevTools endpoint (http://127.0.0.1:9222, a bare port, or a ws:// page URL); default webmcp.devtools.
+  --launch string      Open this URL in Playwright's Chromium with WebMCP, then close it after the call.
+  --page string        Which open page when several are attached: a URL, title or target id substring.
+
+GLOBAL FLAGS
+  --help, -h       Show help information
+  --version, -v    Show version information
+  --json           Results as JSON on stdout (the bare operation output; JSONL for streams); failures as a JSON envelope on stderr.
+  --quiet, -q      No human success output; JSON and errors unchanged.
+  --no-color       No ANSI styling (also NO_COLOR or TERM=dumb).
+  --safe           Recovery boot: core plugins only, no user profile, no project config, no plugin files (same as MAOCODE_SAFE=1).
+  --verbose        Also show the run's own trace on stderr ([run activity …], queued/running); a normal turn shows only its answer.
 error: Missing required argument: tool
 hint: Run `mao page call --help` for its arguments and flags; `mao guide commands` lists every command.

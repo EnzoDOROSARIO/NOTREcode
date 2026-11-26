@@ -1,14 +1,14 @@
 $ mao context <thread>
 default · scripted/default · build mode
-window  5335/200000 tokens (2.7%) · compacts at 160000
-prefix  5052 tokens frozen · hash 3559237c
+window  6616/200000 tokens (3.3%) · compacts at 160000
+prefix  6333 tokens frozen · hash 6837f2de
 cache   65% of 6000 prompt tokens served from the provider cache over 4 calls
 
 system             61 tokens      0%  frozen
 instructions        0 tokens      0%  frozen
 memory              0 tokens      0%  frozen
 mode                0 tokens      0%  frozen
-tools            4991 tokens    2.5%  frozen
+tools            6272 tokens    3.1%  frozen
 history           274 tokens    0.1%  grows
 attachments         0 tokens      0%  grows
 

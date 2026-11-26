@@ -57,6 +57,13 @@ const quietSetting = GlobalFlag.Setting('quiet')({
 const noColorSetting = GlobalFlag.Setting('no-color')({
   flag: Flag.Boolean('no-color').pipe(Flag.withDefault(false), Flag.withDescription('No ANSI styling (also NO_COLOR or TERM=dumb).')),
 })
+const verboseSetting = GlobalFlag.Setting('verbose')({
+  flag: Flag.Boolean('verbose').pipe(
+    Flag.withDefault(false),
+    Flag.withDescription("Also show the run's own trace on stderr ([run activity …], queued/running); a normal turn shows only its answer."),
+  ),
+})
+
 const safeSetting = GlobalFlag.Setting('safe')({
   flag: Flag.Boolean('safe').pipe(
     Flag.withDefault(false),
@@ -2335,7 +2342,7 @@ const makeCli = (generated: Generated, only?: string) => {
   // subcommands would be the one that always runs (effect/cli 4.1.5).
   return Command.make('mao', root, rootHandler).pipe(
     Command.withDescription(describeCommand('')),
-    Command.withGlobalFlags([jsonSetting, quietSetting, noColorSetting, safeSetting]),
+    Command.withGlobalFlags([jsonSetting, quietSetting, noColorSetting, safeSetting, verboseSetting]),
     Command.withSubcommands(onlyGenerated.length === 0 ? handWritten : [...handWritten, { group: generatedCommands.heading, commands: onlyGenerated }]),
   )
 }
@@ -2367,7 +2374,7 @@ const usageCodeOf = (tag: string): ErrorCode | undefined => {
 }
 
 /** The global flags a mistyped one may have meant: `--profile` is read before Effect CLI, the rest are global flags. */
-const globalFlags = ['--json', '--quiet', '--no-color', '--help', '--version', '--safe', '--profile']
+const globalFlags = ['--json', '--quiet', '--verbose', '--no-color', '--help', '--version', '--safe', '--profile']
 
 /** The flag the first unrecognized option probably meant, when Effect CLI found no local flag to suggest. */
 const globalFlagSuggestion = (error: CliError.ShowHelp): string | undefined => {

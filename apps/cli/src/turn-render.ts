@@ -29,6 +29,10 @@ const diagnosticOf = (event: TurnEvent): string | undefined => {
   }
 }
 
+/** The run's own trace: activity steps and the transient states, shown only with `--verbose` (a quiet turn shows its answer). */
+const isRunTrace = (event: TurnEvent): boolean =>
+  event.type === 'run_activity' || (event.type === 'run' && (event.state === 'queued' || event.state === 'running'))
+
 /** Text mode: the transcript chunk on stdout, the diagnostic line on stderr. */
 const textRenderer = (push: (event: TurnEvent) => string) => (emitted: Emitted) =>
   Effect.gen(function* () {
@@ -38,7 +42,8 @@ const textRenderer = (push: (event: TurnEvent) => string) => (emitted: Emitted) 
     // With --json, stdout holds only the final document; the text still accumulates for it.
     if (chunk.length > 0 && !settings.json) yield* out.write(chunk)
     const diagnostic = diagnosticOf(emitted.event)
-    if (diagnostic !== undefined) yield* out.status(diagnostic)
+    // RESTING states, approvals and failures always print: they are what the user must see, not the run's own trace.
+    if (diagnostic !== undefined && (settings.verbose || !isRunTrace(emitted.event))) yield* out.status(diagnostic)
   })
 
 interface ApprovalPolicy {

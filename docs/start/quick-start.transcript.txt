@@ -46,17 +46,7 @@ $ mao setup
     operation: server.ownerToken {}
 setup almost done: connect a model (mao accounts adopt, or mao setup on a terminal); the offline demo answers until then
 $ mao -p "What does this project do?"
-[run queued]
-[run running]
-[run activity step:1:model started]
 No model account is set up yet, so this is the offline fallback answering. Run `mao setup` to adopt a Claude Code, Codex, OpenCode or Copilot login or add an API key, then ask again.
-[run activity step:1:model committed]
-[run activity step:1:pending started]
-[run activity step:1:pending committed]
-[run activity step:1:review started]
-[run activity step:1:review committed]
-[run activity step:1:close started]
-[run activity step:1:close committed]
 [run completed]
 run <id>: completed
 $ mao threads list
@@ -204,3 +194,4 @@ GLOBAL FLAGS
   --quiet, -q      No human success output; JSON and errors unchanged.
   --no-color       No ANSI styling (also NO_COLOR or TERM=dumb).
   --safe           Recovery boot: core plugins only, no user profile, no project config, no plugin files (same as MAOCODE_SAFE=1).
+  --verbose        Also show the run's own trace on stderr ([run activity …], queued/running); a normal turn shows only its answer.
