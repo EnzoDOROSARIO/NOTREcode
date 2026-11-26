@@ -1,8 +1,8 @@
 {
-  "antislop(no-conditional-empty-object-spread)": 522,
-  "antislop(no-known-value-widening)": 145,
+  "antislop(no-conditional-empty-object-spread)": 520,
+  "antislop(no-known-value-widening)": 142,
   "antislop(no-runtime-typeof)": 21,
-  "antislop(no-unknown-parameters)": 174,
+  "antislop(no-unknown-parameters)": 173,
   "antislop(no-unknown-returns)": 30,
   "antislop(no-unsafe-dictionary-type)": 26,
   "antislop(require-safety-comment-for-type-assertion)": 20,
