@@ -109,6 +109,18 @@ describe('local trace store', () => {
     }).pipe(Effect.provide(services())),
   )
 
+  it.effect('does not trace the reads that serve the trace store: watching traces never adds the watcher', () =>
+    Effect.gen(function* () {
+      yield* traced({}, kernel => Effect.andThen(kernel.invoke(chatInvoke, { prompt: 'watched', costMicros: 1 }), kernel.invoke(tracesList, {})))
+      const kernel = yield* reader()
+      const { traces } = yield* kernel.invoke(tracesList, {})
+      assert.deepStrictEqual(
+        traces.map(trace => trace.name),
+        ['op chat.invoke'],
+      )
+    }).pipe(Effect.provide(services())),
+  )
+
   it.effect('calls under a foreign long-lived span (a server connection) are separate traces; a propagated external parent is kept', () =>
     Effect.gen(function* () {
       yield* traced({}, kernel =>

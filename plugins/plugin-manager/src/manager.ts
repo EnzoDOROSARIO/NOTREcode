@@ -276,7 +276,12 @@ export const makeManager = (options: ManagerOptions) =>
       ]
     }
 
-    /** What the machine must provide for `manifest`: binaries on `PATH`, environment variables set, physical memory. */
+    /**
+     * What the machine must provide for `manifest`: binaries on `PATH`, environment variables set, physical memory. No
+     * span of its own: one pass per plugin is bookkeeping the listing operation's span already covers, and a span here
+     * runs outside that operation (boot plumbing calls `plugins.list`), so each became a root trace of its own and buried
+     * the work in `traces.list`.
+     */
     const resourcesMissing = (manifest: Manifest) =>
       Effect.gen(function* () {
         const resources = manifest.requires?.resources
@@ -339,7 +344,7 @@ export const makeManager = (options: ManagerOptions) =>
             })),
           ...memory,
         ]
-      }).pipe(Effect.withSpan('plugin resources check'))
+      })
 
     /** Every requirement of `known` that is not met: declared dependencies, the plugin API, then machine resources. */
     const unmet = (

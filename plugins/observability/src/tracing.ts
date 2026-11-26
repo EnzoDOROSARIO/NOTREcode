@@ -42,10 +42,14 @@ const attributesOf = (operation: { readonly id: string; readonly kind: string },
   return attributes
 }
 
-/** The `around` contribution: with `tracer`, spans go to it (and nested work too); without, to the caller's `Tracer`. */
-export const spanContribution = (tracer: Tracer.Tracer | undefined) =>
+/**
+ * The `around` contribution: with `tracer`, spans go to it (and nested work too); without, to the caller's `Tracer`.
+ * `skip` names operations whose calls are not traced at all: reading the trace store must not write to it, or a page
+ * that refreshes `traces.list` fills the newest window with the watcher and pushes out the work it looks for.
+ */
+export const spanContribution = (tracer: Tracer.Tracer | undefined, skip: ReadonlyArray<string> = []) =>
   contributeEach({
-    select: () => true,
+    select: operation => !skip.includes(operation.id),
     build: operation => ({
       phase: 'around',
       name: 'span',

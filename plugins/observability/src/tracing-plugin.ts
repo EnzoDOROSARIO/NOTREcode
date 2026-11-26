@@ -57,6 +57,9 @@ const storeHealth = (report: ReturnType<typeof healthFrom>) => (outcome: TraceSt
 const isDatabaseSpan = (span: FinishedSpan) =>
   span.attributes.has('db.query.text') || span.attributes.has('db.operation.name') || span.attributes.has('db.system.name') || span.name === 'sql.transaction'
 
+/** The reads this plugin serves: a call that reads the store is not traced into it (see `spanContribution`). */
+const storeReads: ReadonlyArray<string> = [tracesList.id, tracesGet.id]
+
 const fanOut = (exporters: ReadonlyArray<SpanExporter>, includeDatabase: boolean): SpanExporter => ({
   export: span => {
     if (!includeDatabase && isDatabaseSpan(span)) return
@@ -100,7 +103,7 @@ export const makeTracingPlugin = (options: TracingOptions = {}) => {
           yield* makeOtlpExporter({ ...otlp, ...(options.http === undefined ? {} : { http: options.http }), onOutcome: otlpHealth(report, otlp.endpoint) }),
         )
       }
-      return [spanContribution(exportingTracer(fanOut(exporters, options.includeDatabase === true))), ...contributions]
+      return [spanContribution(exportingTracer(fanOut(exporters, options.includeDatabase === true)), storeReads), ...contributions]
     }),
   })
 }
