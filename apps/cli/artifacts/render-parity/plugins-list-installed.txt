@@ -25,6 +25,7 @@ $ mao plugins list
 ○ share-links        builtin   -               Read-only public links to a thread: one token per link, optional passphrase and expiry, redacted text-only pages.
 ● backup             builtin   0.1.0           Back up the installation (database, config, plugins, lockfile, trust, optionally artifacts) to one archive, and restore it.
 ● doctor             builtin   0.1.0           Check the installation and say how to fix each problem: home, database, config, plugins, trust, last known good build, AI accounts, background failures, database size.
+● secrets            builtin   0.1.0           List the secret references the configuration and plugins use and whether each is set; values never leave the server.
 ○ pr-steward         builtin   -               Watches GitHub PRs for a thread: wakes its agent on review feedback or failing CI, keeps the branch updated, never merges on its own.
 ○ pools              builtin   -               Compute and model capacity pools: members offer capacity, leases bound its use, signed receipts feed a given/taken ledger with a reciprocity guard.
 ○ discovery          builtin   -               Public discovery: opt-in, installation-signed, expiring and revocable entries for agents, skills, packs and compute offers; other installations search them over federation.
@@ -43,6 +44,7 @@ $ mao plugins list
 ○ project-checks     builtin   -               Project checks: declared typecheck/lint/test commands run on demand or after a turn, with receipts ("done means checks passed").
 ● self-improve       builtin   0.1.0           Self-improve: records friction (failed and slow calls, rejected approvals, retries, corrections) and proposes fixes; model review off.
 ● agent-presets      builtin   0.1.0           Agent presets: named roles (prompt, model, tool policy, stricter approvals) chosen per thread or as the default.
+● leftovers          builtin   0.1.0           What the installation no longer needs: orphaned processes, thread workspaces of archived or purged threads, parked runs and expired artifacts. One preview, and a removal that only touches what the preview still shows; processes are stopped through processes.stop, never by pid.
 ● plugin-manager     builtin   0.1.0           Install, update, remove, enable, disable and configure plugins and packs, with a lockfile and guided onboarding.
 ● models             builtin   1.0.0           Language-model access and provider plugins; accounts come from plugins.builtin.models.config.accounts.
 ● tools              builtin   1.0.0           File and shell tools, scoped to the project (or the thread workspace when workspace-jj records one).
@@ -60,5 +62,5 @@ $ mao plugins list
 ○ agent-runtimes     builtin   -               Claude Code and Codex as agents (claude-code, codex): turns run through the official CLIs, on the accounts ai-accounts selects.
 ● config             builtin   0.1.0           Settings registry: config.get/set/unset/diff/search/schema, export and import, and named user profiles (profiles.*).
 ● greeter            installed 1.0.0           Greets people.
-40 of 61 enabled; `mao plugins info <id>` for details
+42 of 63 enabled; `mao plugins info <id>` for details
 

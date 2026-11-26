@@ -180,6 +180,9 @@ backup: Back up the installation (database, config, plugins, lockfile, trust, op
 doctor: Check the installation and say how to fix each problem: home, database, config, plugins, trust, last known good build, AI accounts, background failures, database size.
   doctor.enabled (boolean; installation/project; live) default true
   doctor.config (json; installation/project; live) default (plugin default)
+secrets: List the secret references the configuration and plugins use and whether each is set; values never leave the server.
+  secrets.enabled (boolean; installation/project; live) default true
+  secrets.config (json; installation/project; live) default (plugin default)
 pr-steward: Watches GitHub PRs for a thread: wakes its agent on review feedback or failing CI, keeps the branch updated, never merges on its own.
   pr-steward.enabled (boolean; installation/project; live) default false
   pr-steward.gh (string; installation/project; live) default (plugin default)
@@ -281,6 +284,10 @@ agent-presets: Agent presets: named roles (prompt, model, tool policy, stricter 
   agent-presets.preset (string; installation/project/thread; live) default (plugin default)
   agent-presets.presets (array; installation/project; live) default (plugin default)
   agent-presets.picker (boolean; installation/project; live) default (plugin default)
+leftovers: What the installation no longer needs: orphaned processes, thread workspaces of archived or purged threads, parked runs and expired artifacts. One preview, and a removal that only touches what the preview still shows; processes are stopped through processes.stop, never by pid.
+  leftovers.enabled (boolean; installation/project; live) default true
+  leftovers.kinds (array; installation/project; live) default (plugin default)
+  leftovers.olderThanDays (integer; installation/project; live) default (plugin default)
 plugin-manager: Install, update, remove, enable, disable and configure plugins and packs, with a lockfile and guided onboarding.
   plugin-manager.enabled (boolean; installation/project; live) default true
   plugin-manager.config (json; installation/project; live) default (plugin default)
