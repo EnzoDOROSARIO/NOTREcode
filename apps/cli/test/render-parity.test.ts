@@ -2,7 +2,8 @@ import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { writeFixtureHome } from '../../../plugins/sessions/test/fixtures.ts'
-import { type CliResult, runCliIn, type Scratch, scratch } from './harness.ts'
+import { scratch } from './harness.ts'
+import { firstId, mao, parityRecorder } from './parity.ts'
 
 /**
  * Parity of the commands whose hand-written renderer moved into an exposure `render` spec (P-9). Each baseline under
@@ -47,17 +48,17 @@ describe('generated commands render like the hand-written ones they replaced', (
         yield* writeFixtureHome(dirs.home)
         yield* fs.makeDirectory(path.join(dirs.project, '.agents', 'skills', 'parity-skill'), { recursive: true })
         yield* fs.writeFileString(path.join(dirs.project, '.agents', 'skills', 'parity-skill', 'SKILL.md'), skill)
-        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
-        const noted = yield* mao(['memory', 'note', 'parity note for the render test', '--tags', 'render,parity'])
+        const eachMao = (args: ReadonlyArray<string>) => mao(dirs, args)
+        const noted = yield* eachMao(['memory', 'note', 'parity note for the render test', '--tags', 'render,parity'])
         assert.isTrue(noted.success, noted.output)
-        for (const source of ['claude', 'codex', 'opencode', 'pi']) assert.isTrue((yield* mao(['sessions', 'enable', source])).success)
+        for (const source of ['claude', 'codex', 'opencode', 'pi']) assert.isTrue((yield* eachMao(['sessions', 'enable', source])).success)
 
         const capture = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_RENDER_BASELINE')))
         const directory = path.resolve(import.meta.dirname, '..', 'artifacts', 'render-parity')
         yield* fs.makeDirectory(directory, { recursive: true })
         const mismatches: Array<string> = []
         for (const each of cases) {
-          const result = yield* mao(each.args)
+          const result = yield* eachMao(each.args)
           const threadId = /as thread (\S+):/u.exec(result.stdout)?.[1]
           const text = [
             `$ mao ${each.args.map(arg => (/\s/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
@@ -84,78 +85,6 @@ describe('generated commands render like the hand-written ones they replaced', (
     60_000,
   )
 })
-
-/**
- * The second wave (2026-11-24): the single-call commands the exposure naming fields (`cli.path`, `aliases`, `flags`,
- * `positional`) let the generator spell exactly as before. Each scenario drives real state through the commands that
- * stay hand-written (`-p`, `chat`, `wake`, `threads new`) and records every retired command, failures included.
- */
-const recordedIds = [
-  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu,
-  /\b(?:trg|fire|env|cp|ckp|scan|rpt|report)_[0-9A-Za-z_-]+/gu,
-  /\bn:[0-9a-z-]{6,}/gu,
-]
-
-/**
- * A run's activity journal follows commit time, and a review decision that lands late commits after the turn's close,
- * so the same turn can record `step:3:review` before or after `step:3:close`. Sort the entries by name: the baseline
- * checks what the command prints, not how the scheduler interleaved two independent activities.
- */
-const sortActivities = (text: string) =>
-  text.replace(/("activities": \[\n)([\s\S]*?)(\n(\s*)\])/u, (_whole, head: string, body: string, tail: string) => {
-    const entries = body.split(/,(?=\n\s*\{)/u)
-    return `${head}${[...entries].sort((left, right) => left.trim().localeCompare(right.trim())).join(',')}${tail}`
-  })
-
-const normalize = (text: string, dirs: Scratch) =>
-  sortActivities(
-    recordedIds
-      .reduce((current, pattern) => current.replace(pattern, match => `<${match.includes('_') ? match.split('_')[0] : 'id'}>`), text)
-      .replaceAll(dirs.root, '<root>')
-      .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
-      .replace(/fingerprint [0-9a-f]{8,}/gu, 'fingerprint <hash>')
-      .replace(/\b1\d{12}\b/gu, '<ms>'),
-  )
-
-/** Records (`MAOCODE_RENDER_BASELINE=1`) or compares one command's transcript; mismatches are collected, not thrown. */
-const parityRecorder = (dirs: Scratch, env: Readonly<Record<string, string>> = {}) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const capture = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_RENDER_BASELINE')))
-    const directory = path.resolve(import.meta.dirname, '..', 'artifacts', 'render-parity')
-    yield* fs.makeDirectory(directory, { recursive: true })
-    const mismatches: Array<string> = []
-    const check = (name: string, args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
-      Effect.gen(function* () {
-        const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args, env: { ...env, ...extra } })
-        // `--yes` is the generated command's confirmation, not part of what it prints: a baseline recorded from a
-        // hand-written command that never asked reads the same.
-        const shown = args.filter(arg => arg !== '--yes')
-        const text = normalize(
-          [
-            `$ mao ${shown.map(arg => (/\s/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
-            result.output,
-            result.failure === undefined ? '' : `[exit ${result.exitCode}] ${result.failure.message}\n`,
-          ].join('\n'),
-          dirs,
-        )
-        const file = path.join(directory, `${name}.txt`)
-        // `1` records every case (from the hand-written commands, before deleting them); a list of names records those.
-        if (capture === '1' || (capture ?? '').split(',').includes(name)) yield* fs.writeFileString(file, text)
-        else {
-          const baseline = yield* fs.readFileString(file)
-          if (baseline !== text) mismatches.push(`${name}\n--- baseline\n${baseline}\n--- now\n${text}`)
-        }
-        return result
-      })
-    return { check, mismatches }
-  })
-
-const mao = (dirs: Scratch, args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
-  runCliIn({ home: dirs.home, project: dirs.project, args, env })
-
-const firstId = (text: string) => /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/u.exec(text)?.[0] ?? '<none>'
 
 /** Read a file, then edit it: a turn that parks on the edit's approval unless `--yes`. */
 const editScript = JSON.stringify([

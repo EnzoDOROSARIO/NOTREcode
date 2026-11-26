@@ -2,6 +2,7 @@ import { Argument, Command, CommandSpec, Flag } from 'effect/cli'
 import { Effect, Option } from 'effect'
 import { commandGroups } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
+import { remoteFlags, targetOf } from '../remote-flags.ts'
 import type { CliRequirements } from '../runtime.ts'
 import { exposedPlan, type GeneratedCommand } from './plan.ts'
 import type { FieldSpec } from '@maocode/mcp/schema-fields'
@@ -78,7 +79,7 @@ const handle =
           positionals: command.positionals.map((_, index) => argumentValue(values.arguments[argumentKey(index)])),
           input: Option.getOrUndefined(values.input),
           yes: values.yes,
-          target: values.remote || Option.isSome(values.remoteUrl) ? { _tag: 'Remote', url: Option.getOrUndefined(values.remoteUrl) } : { _tag: 'Local' },
+          target: targetOf(values),
         }),
     ).pipe(Effect.mapError(cliErrors.renderError))
 
@@ -98,13 +99,7 @@ const leaf = (command: GeneratedCommand, name: string = command.path.at(-1) ?? c
     yes: command.destructive
       ? Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Confirm without asking (required when nobody can be asked: a pipe, --json).'))
       : Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withHidden),
-    remote: Flag.Boolean('remote').pipe(
-      Flag.withDefault(false),
-      Flag.withDescription("Call it on this installation's running `mao serve` (server.host:server.port); work it starts keeps running there."),
-    ),
-    remoteUrl: Flag.optional(Flag.String('remote-url')).pipe(
-      Flag.withDescription('Like --remote, at this `mao serve` address (e.g. after `mao serve --port 0`).'),
-    ),
+    ...remoteFlags,
     // Records, not arrays: effect/cli collects flags and arguments from a config's object fields.
     fields: Object.fromEntries(command.fields.map((field, index) => [fieldKey(index), flagOf(field, command.flagAliases[field.flag] ?? [])])),
     arguments: Object.fromEntries(command.positionals.map((positional, index) => [argumentKey(index), argumentOf(positional)])),

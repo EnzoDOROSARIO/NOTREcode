@@ -6,6 +6,7 @@ import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
 import { capabilities as knownCapabilities } from '../profile.ts'
 import { invokeServer, serverTarget, type ServerTarget } from '../remote.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
 import { type CliEnvironment, withCliRuntime, withCoreRuntime } from '../runtime.ts'
 import { CliSettings } from '../settings.ts'
 import { readInput } from '../stdin.ts'
@@ -148,7 +149,7 @@ const watchHint = (output: unknown) =>
   })
 
 /** How a generated call reaches the kernel: this process's own runtime, or the installation's running `mao serve`. */
-export type CallTarget = { readonly _tag: 'Local' } | { readonly _tag: 'Remote'; readonly url: string | undefined }
+export type CallTarget = RemoteTarget
 
 /**
  * One generated command: the input from `--input`, the positional id and the flags; required fields checked with the

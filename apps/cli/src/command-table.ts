@@ -40,7 +40,13 @@ export interface CommandEntry {
    * How this command reaches another installation, or why it cannot leave this process. A command that calls operations
    * without a field is a known gap, listed in `apps/cli/test/remote-coverage.test.ts`.
    */
-  readonly remote?: { readonly via: 'url' } | { readonly localOnly: string }
+  readonly remote?:
+    | /** `--url`: it calls a server that runs elsewhere for good (`mao fleet enroll`). */
+      { readonly via: 'url' }
+    /** Takes `--remote` / `--remote-url` like generated commands: this local command can make its calls on the server. */
+    | { readonly via: 'remote' }
+    /** Stays in this process, for this reason (a boot-time-only action, this machine's own identity, …). */
+    | { readonly localOnly: string }
 }
 
 const ops = (...operations: ReadonlyArray<string>): CommandTarget => ({ kind: 'operations', operations })
@@ -183,6 +189,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
       'The exposed operations `mao` turns into `<group> <verb>` commands, from the cached manifest; --refresh boots the runtime and rewrites it (after editing a plugin in a checkout).',
     target: ops('tools.list'),
     json: '{file, fresh, commands: [{path, operation, destructive, flags}], overridden: [{operation, by}]}',
+    remote: { localOnly: 'lists the commands this CLI generates from its own cached manifest' },
   },
   {
     path: 'threads messages',
@@ -287,6 +294,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('triggers.run'),
     json: 'Fire (JSONL)',
     repl: false,
+    remote: { localOnly: 'runs the trigger supervisor in this process; a server already runs it under `mao serve`' },
   },
   {
     path: 'usage',
@@ -700,6 +708,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Who local calls run as: the configured participant, the federation did:key when federation is on, and project trust.',
     target: ops('runtime.info', 'installation.info'),
     json: '{participant: {id, kind}, federation: {enabled, did, url}, project, trust: TrustInfo|null}',
+    remote: { localOnly: "who this machine's own calls run as; `mao status --remote` shows the server's runtime" },
   },
   {
     path: 'sessions enable',

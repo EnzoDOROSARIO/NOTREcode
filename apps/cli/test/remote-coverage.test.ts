@@ -1,14 +1,59 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, type Scope } from 'effect'
+import { exposureOf } from '@maocode/runtime'
+import { Effect, FileSystem, Layer, Path, type Scope } from 'effect'
+import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { commandTable } from '../src/command-table.ts'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn, scratch, startCli } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
+/** A case that also calls the server over HTTP, so it provides a fetch client beside the platform services. */
+const liveHttp = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | HttpClient.HttpClient | Scope.Scope>, timeout?: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer)), Effect.orDie), timeout)
+
+/**
+ * What a `@default` token may read for the batches that follow (settings, workspaces, processes, this installation's
+ * own facts) and the writes it must never reach. Both halves are the exposure groups' decision, mirrored here so a
+ * group edit that misfiles one of them fails a test instead of widening what any client token can do.
+ */
+const defaultReads = [
+  'config.get',
+  'config.diff',
+  'config.search',
+  'config.schema',
+  'workspaces.list',
+  'workspaces.status',
+  'processes.list',
+  'processes.logs',
+  'capabilities.list',
+  'installation.info',
+  'plugins.permissions',
+] as const
+
+/** `@admin` only: each one writes a file, a repository, a running process or a row another installation would read. */
+const adminWrites = [
+  'workspaces.create',
+  'workspaces.integrate',
+  'workspaces.remove',
+  'checkpoints.rewind',
+  'processes.start',
+  'processes.stop',
+  'config.unset',
+  'config.set',
+  'config.import',
+  'memory.note',
+  'threads.import',
+  'mcp.servers.add',
+  'triggers.remove',
+] as const
+
 /** Every command that reaches another installation through `--url`, so its help must accept it. */
-const overUrl = commandTable.filter(entry => entry.remote !== undefined && 'via' in entry.remote).map(entry => entry.path)
+const overUrl = commandTable.filter(entry => entry.remote !== undefined && 'via' in entry.remote && entry.remote.via === 'url').map(entry => entry.path)
+
+/** Every hand-written command that takes `--remote` / `--remote-url` like a generated one, so its help must list both. */
+const overRemote = commandTable.filter(entry => entry.remote !== undefined && 'via' in entry.remote && entry.remote.via === 'remote').map(entry => entry.path)
 
 /**
  * Every hand-written command that calls operations but cannot leave this process. Pinned so a new command cannot be
@@ -42,13 +87,11 @@ const gaps = [
   'envelopes create',
   'envelopes list',
   'federation id',
-  'identity',
   'inbox',
   'inbox read',
   'mcp add',
   'memory note',
   'ops explain',
-  'ops exposed',
   'ops run',
   'ops watch',
   'packs export',
@@ -95,7 +138,6 @@ const gaps = [
   'tool',
   'tools',
   'triggers remove',
-  'triggers run',
   'trust',
   'usage',
   'usage report',
@@ -138,5 +180,67 @@ describe('remote coverage', () => {
       }),
     // Each --help of a hand-written command boots the core runtime once: 8 commands, over 2 s at load 30.
     90_000,
+  )
+
+  live(
+    'a hand-written command that can call the server documents --remote-url, like a generated one',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        for (const path of overRemote) {
+          const help = yield* runCliIn({ home: dirs.home, project: dirs.project, args: [...path.split(' '), '--help'] })
+          assert.isTrue(help.success, `${path} --help: ${help.output}`)
+          assert.include(help.output, '--remote-url', `mao ${path} lists --remote-url`)
+          assert.include(help.output, '--remote', `mao ${path} lists --remote`)
+        }
+      }),
+    // Each --help boots the core runtime once; the list grows with every batch that adds `--remote` to a command.
+    120_000,
+  )
+
+  it('a @default token reads what the later batches need and reaches none of those writes', () => {
+    const plain = exposureOf(['@default'])
+    const admin = exposureOf(['@default', '@admin'])
+    assert.includeMembers([...plain], [...defaultReads])
+    for (const write of adminWrites) {
+      assert.notInclude(plain, write, `${write} writes state, so only @admin may serve it`)
+      assert.include(admin, write, `@admin adds ${write}`)
+    }
+  })
+
+  liveHttp(
+    'the running server refuses a @default token one of those writes with 403 and answers a read',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        // No `server.expose`: the installation's default, `@default`.
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({ server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }] } }),
+        )
+        const server = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], env: { MAOCODE_SECRET_ME: 'me-token' } })
+        const url = yield* server.nextLine
+        const post = (operation: string) =>
+          Effect.gen(function* () {
+            const client = yield* HttpClient.HttpClient
+            const response = yield* client.execute(
+              HttpClientRequest.post(`${url}/invoke/${operation}`).pipe(
+                HttpClientRequest.setHeader('authorization', 'Bearer me-token'),
+                HttpClientRequest.bodyJsonUnsafe(operation === 'config.get' ? { key: 'participant' } : { thread: 'none' }),
+              ),
+            )
+            return { status: response.status, body: yield* response.json }
+          })
+        const read = yield* post('config.get')
+        assert.strictEqual(read.status, 200, `config.get on a @default token: ${JSON.stringify(read.body)}`)
+        const write = yield* post('workspaces.create')
+        assert.strictEqual(write.status, 403, `workspaces.create on a @default token: ${JSON.stringify(write.body)}`)
+        assert.include(JSON.stringify(write.body), 'server.expose', 'the refusal says how to allow it')
+        yield* server.stop
+      }),
+    // `mao serve` boots the whole CLI profile in this process, then two HTTP calls: over 2 s at load 30.
+    120_000,
   )
 })

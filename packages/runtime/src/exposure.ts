@@ -11,6 +11,11 @@ export const clientOperations: ReadonlyArray<string> = [
   // JSON Schema contracts with fingerprints: what a client or plugin in another language checks compatibility against.
   'operations.contracts',
   'trust.status',
+  // Settings a client reads: the effective value and where it came from, what differs from the defaults, search, schema.
+  'config.get',
+  'config.diff',
+  'config.search',
+  'config.schema',
   // Effective settings for a thread (references and variable names only, never a secret value).
   'config.resolve',
   'installation.doctor',
@@ -157,6 +162,14 @@ export const clientOperations: ReadonlyArray<string> = [
   'drafts.update',
   // A paired phone sees itself and can revoke itself; listing or revoking other devices stays @admin.
   'devices.self',
+  // Processes this installation runs: what is running and what it wrote. Starting or stopping one is @admin.
+  'processes.list',
+  'processes.logs',
+  // What this installation is, and which resources peers shared with this participant.
+  'installation.info',
+  'capabilities.list',
+  // What each plugin may do, its trust tier and missing grants: the Plugins page's permissions panel reads it.
+  'plugins.permissions',
   // Membership (members built-in): reads for members, writes refused in the plugin unless the caller's role allows them.
   'orgs.list',
   'orgs.get',
@@ -178,6 +191,10 @@ export const clientOperations: ReadonlyArray<string> = [
   'threads.access',
   'threads.share',
   'threads.unshare',
+  // A thread workspace's own state: what exists, and what a thread's workspace holds. Creating, integrating or removing
+  // one writes a repository, so those stay @admin.
+  'workspaces.list',
+  'workspaces.status',
 ]
 
 /**
@@ -207,6 +224,21 @@ export const adminOperations: ReadonlyArray<string> = [
   'plugins.allowNetwork',
   'trust.grant',
   'config.set',
+  // Writing settings, importing a whole configuration, and the writes that touch a repository or a running process.
+  'config.unset',
+  'config.import',
+  'workspaces.create',
+  'workspaces.integrate',
+  'workspaces.remove',
+  'checkpoints.rewind',
+  'processes.start',
+  'processes.stop',
+  // A note is memory this installation keeps; importing a document creates a thread.
+  'memory.note',
+  'threads.import',
+  // An MCP server is code this installation loads (like a pack install); removing a trigger ends work it would start.
+  'mcp.servers.add',
+  'triggers.remove',
   'sessions.enable',
   'sessions.importRecent',
   // Who may reach this installation: pairing a device grants access, revoking ends it.
