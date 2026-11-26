@@ -1,7 +1,7 @@
 import { contribute, CurrentInvocation, delegationChain, definePlugin, Kernel, KernelHandle, type Participant } from '@maocode/kernel'
 import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
 import { migrate } from '@maocode/storage-sqlite'
-import { Clock, Effect, Semaphore, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   Message,
@@ -15,6 +15,7 @@ import {
   presenceGet,
   Thread,
   threadExportFormat,
+  ThreadProjectUnavailable,
   threadsArchive,
   threadsCreate,
   threadsDiff,
@@ -125,6 +126,33 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
       const changeThread = <E>(change: (at: number) => Effect.Effect<Thread, E>) =>
         Clock.currentTimeMillis.pipe(Effect.flatMap(change), Effect.flatMap(publishThread), Semaphore.withPermit(live.writes))
 
+      /**
+       * An absolute project path claims a location on the machine recording the thread: it must exist there and be a
+       * directory. A relative path is a label callers already pass (and tests use); a runtime without file services records
+       * what it was given rather than refusing a call it cannot check.
+       */
+      const checkedProject = (project: string | undefined) =>
+        Effect.gen(function* () {
+          if (project === undefined) return undefined
+          const fs = yield* Effect.serviceOption(FileSystem.FileSystem)
+          const path = yield* Effect.serviceOption(Path.Path)
+          if (Option.isNone(fs) || Option.isNone(path) || !path.value.isAbsolute(project)) return project
+          const info = yield* fs.value.stat(project).pipe(Effect.option)
+          if (Option.isNone(info))
+            return yield* new ThreadProjectUnavailable({
+              project,
+              message: `${project} does not exist on the machine that records this thread`,
+              hint: 'Pass --project with an existing directory on the server, or omit it to use the server’s own project.',
+            })
+          if (info.value.type !== 'Directory')
+            return yield* new ThreadProjectUnavailable({
+              project,
+              message: `${project} is not a directory`,
+              hint: 'Pass --project with the directory a thread’s tools and workspace resolve against.',
+            })
+          return project
+        })
+
       return [
         contribute(threadsCreate).impl({
           name: 'sqlite',
@@ -132,11 +160,12 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
+              const project = yield* checkedProject(input.project)
               return yield* changeThread(at =>
                 store.createThread({
                   id: crypto.randomUUID(),
                   title: input.title,
-                  project: input.project ?? null,
+                  project: project ?? null,
                   archivedAt: null,
                   forkedFrom: null,
                   importedFrom: null,

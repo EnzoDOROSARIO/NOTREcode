@@ -1,6 +1,7 @@
 import { capabilitiesList } from '@maocode/federation/contracts'
+import { runtimeInfo } from '@maocode/runtime'
 import { messagesList, ThreadExport, threadsCreate, threadsGet, threadsImport } from '@maocode/threads/contracts'
-import { Effect, FileSystem, Schema } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
 import { federationHome, federationOff } from '../federation-hint.ts'
@@ -20,14 +21,29 @@ export interface ThreadsListOptions {
 /** Thread commands need no capability: the core profile, plus plugin files when the installation has any. */
 const core = { capabilities: [] } as const
 
-const create = (target: RemoteTarget, title: string) =>
+const create = (target: RemoteTarget, title: string, project: string | undefined) =>
   withCaller(target, core, caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      // The project path travels with the call: a thread is scoped to the project its workspace and tools resolve
-      // against, so a remote caller sends the path it knows (it must exist on the machine that records the thread).
-      const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
-      const thread = yield* caller.invoke(threadsCreate, { title, project })
+      const path = yield* Path.Path
+      // A remote call must not record the caller's directory as the server's project: the server's own project is the
+      // default, and an explicit --project names a path on the server, checked there when the thread is recorded.
+      const chosen =
+        project !== undefined
+          ? target._tag === 'Remote'
+            ? path.isAbsolute(project)
+              ? project
+              : yield* cliErrors.failure(
+                  `--project ${project} is not an absolute path`,
+                  'Pass the absolute path of a directory on the server (the server checks it when it records the thread), or omit --project for the server’s own project.',
+                  'invalid_value',
+                )
+            : path.resolve(project)
+          : target._tag === 'Remote'
+            ? ((yield* caller.invoke(runtimeInfo, {})).project ?? undefined)
+            : yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
+      const input = chosen === undefined ? { title } : { title, project: chosen }
+      const thread = yield* caller.invoke(threadsCreate, input)
       yield* render(
         thread,
         Effect.gen(function* () {

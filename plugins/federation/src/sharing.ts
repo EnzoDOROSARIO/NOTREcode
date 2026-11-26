@@ -17,6 +17,7 @@ import {
   type MessageAttachmentFailed,
   type ThreadArchived,
   type ThreadNotFound,
+  type ThreadProjectUnavailable,
   type ThreadsStorageFailure,
   messagesList,
   messagesSend,
@@ -126,8 +127,8 @@ const decodeFields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Sch
 
 const terminalStates = new Set(['completed', 'failed', 'cancelled'])
 
-type ThreadFailure = ThreadNotFound | ThreadArchived | ThreadsStorageFailure | MessageAttachmentFailed
-const threadFailureTags = new Set(['ThreadNotFound', 'ThreadArchived', 'ThreadsStorageFailure', 'MessageAttachmentFailed'])
+type ThreadFailure = ThreadNotFound | ThreadArchived | ThreadsStorageFailure | MessageAttachmentFailed | ThreadProjectUnavailable
+const threadFailureTags = new Set(['ThreadNotFound', 'ThreadArchived', 'ThreadsStorageFailure', 'MessageAttachmentFailed', 'ThreadProjectUnavailable'])
 
 const isThreadFailure = (error: ThreadFailure | InvokeError): error is ThreadFailure => threadFailureTags.has(error._tag)
 

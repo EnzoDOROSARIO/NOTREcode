@@ -164,11 +164,20 @@ const threads = (generated: Generated) =>
   Command.make('threads').pipe(
     described('threads'),
     generatedCommands.withGenerated(generated, 'threads', [
-      Command.make('new', { title: Argument.String('title').pipe(Argument.withDescription('Thread title.')), ...remoteFlags }, config =>
-        run(
-          () => import('./commands/threads.ts'),
-          module => module.threads.create(targetOf(config), config.title),
-        ),
+      Command.make(
+        'new',
+        {
+          title: Argument.String('title').pipe(Argument.withDescription('Thread title.')),
+          project: Flag.optional(Flag.String('project')).pipe(
+            Flag.withDescription("The project to record: a path on the server for a remote call; default this directory, or the server's own project."),
+          ),
+          ...remoteFlags,
+        },
+        config =>
+          run(
+            () => import('./commands/threads.ts'),
+            module => module.threads.create(targetOf(config), config.title, Option.getOrUndefined(config.project)),
+          ),
       ).pipe(described('threads new')),
       Command.make('show', { thread: threadArgument, ...remoteFlags }, config =>
         run(

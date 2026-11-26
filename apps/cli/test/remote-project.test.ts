@@ -1,0 +1,87 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
+import { runCliIn, scratch, startCli } from './harness.ts'
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
+
+const env = { MAOCODE_SECRET_ME: 'server-token' }
+
+const ThreadFields = Schema.Struct({ id: Schema.String, title: Schema.String, project: Schema.NullOr(Schema.String) })
+const Thread = Schema.fromJsonString(ThreadFields)
+
+/** A home with one known server token: the same value on both sides, so `--remote-url` authenticates. */
+const home = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const dirs = yield* scratch
+  yield* fs.writeFileString(
+    path.join(dirs.home, 'config.json'),
+    JSON.stringify({ server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }] } }, null, 2),
+  )
+  return dirs
+})
+
+describe('a remote thread records a project on the server, never the caller’s directory', () => {
+  live(
+    'without --project it uses the server’s project; --project names a server path and is checked there',
+    () =>
+      Effect.gen(function* () {
+        const server = yield* home
+        const client = yield* home
+        const remote = yield* startCli({ home: server.home, project: server.project, args: ['serve', '--port', '0'], env })
+        const url = yield* remote.nextLine
+        yield* Effect.addFinalizer(() => remote.stop)
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: client.home, project: client.project, args, env })
+
+        // The caller's cwd is a different directory: the recorded project must be the server's, not this one.
+        assert.notStrictEqual(client.project, server.project)
+        const implicit = yield* mao(['threads', 'new', 'remote default', '--remote-url', url, '--json'])
+        assert.isTrue(implicit.success, implicit.output)
+        const created = Schema.decodeUnknownSync(Thread)(implicit.stdout)
+        assert.strictEqual(created.project, server.project)
+
+        // An explicit path on the server is recorded as given, and checked there by the server.
+        const explicit = yield* mao(['threads', 'new', 'remote explicit', '--project', server.project, '--remote-url', url, '--json'])
+        assert.isTrue(explicit.success, explicit.output)
+        assert.strictEqual(Schema.decodeUnknownSync(Thread)(explicit.stdout).project, server.project)
+
+        // A path that exists here but not on the server: the server refuses with the path and the next step.
+        const missing = `${server.root}/not-a-project-${String(Date.now())}`
+        const refused = yield* mao(['threads', 'new', 'remote missing', '--project', missing, '--remote-url', url, '--json'])
+        assert.isFalse(refused.success, 'a missing server path is refused')
+        assert.include(refused.failure?.message ?? '', missing)
+        assert.include(refused.failure?.message ?? '', 'does not exist')
+        assert.include(refused.failure?.hint ?? '', 'server')
+
+        // Nothing was created for the refused call.
+        const listed = yield* runCliIn({ home: client.home, project: client.project, args: ['threads', 'list', '--remote-url', url, '--json'], env })
+        assert.isTrue(listed.success, listed.output)
+        const rows = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ threads: Schema.Array(ThreadFields) })))(listed.stdout).threads
+        assert.deepStrictEqual(rows.map(row => row.title).sort(), ['remote default', 'remote explicit'])
+      }),
+    // One serve, then four remote commands and one read: full CLI boots on two scratch homes.
+    180_000,
+  )
+
+  live(
+    'a local thread still records this directory, and a local --project that does not exist is refused',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* home
+        const local = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'local default', '--json'] })
+        assert.isTrue(local.success, local.output)
+        assert.strictEqual(Schema.decodeUnknownSync(Thread)(local.stdout).project, dirs.project)
+        const refused = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['threads', 'new', 'local missing', '--project', '/does/not/exist-here'],
+        })
+        assert.isFalse(refused.success)
+        assert.include(refused.failure?.message ?? '', '/does/not/exist-here')
+      }),
+    // Two CLI boots.
+    60_000,
+  )
+})

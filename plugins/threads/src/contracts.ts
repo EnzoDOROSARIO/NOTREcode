@@ -91,6 +91,13 @@ export class ThreadsStorageFailure extends Schema.TaggedError<ThreadsStorageFail
   hint: Schema.String,
 }) {}
 
+/** `threads.create` was given an absolute project path that is not a directory on the machine recording the thread. */
+export class ThreadProjectUnavailable extends Schema.TaggedError<ThreadProjectUnavailable>()('ThreadProjectUnavailable', {
+  project: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** `messages.send` had attachments that could not be stored (too large, unreadable, a blocked URL, no artifact store). */
 export class MessageAttachmentFailed extends Schema.TaggedError<MessageAttachmentFailed>()('MessageAttachmentFailed', {
   message: Schema.String,
@@ -123,10 +130,23 @@ const ThreadId = Schema.Struct({ thread: Schema.String })
 export const threadsCreate = defineOperation({
   id: 'threads.create',
   kind: 'mutation',
-  description: 'Create a thread, recorded as created by the calling participant. Runs only when the user asked.',
-  input: Schema.Struct({ title: Title, project: Schema.optionalKey(Schema.String) }),
+  description:
+    'Create a thread, recorded as created by the calling participant. An absolute project path is checked on the machine that records the thread; a relative one is stored as a label. Runs only when the user asked.',
+  input: Schema.Struct({
+    title: Title,
+    /**
+     * The project the thread works in. An absolute path claims a location on the machine recording the thread, so it must
+     * exist there; a relative path is a label (the caller supplies it, it is not this process's project).
+     */
+    project: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          'The project to record: an absolute path on the machine that records the thread (it must exist there), or a label. Omit it for the server’s own project.',
+      }),
+    ),
+  }),
   output: Thread,
-  error: ThreadsStorageFailure,
+  error: Schema.Union([ThreadsStorageFailure, ThreadProjectUnavailable]),
 })
 
 export const threadsGet = defineOperation({
