@@ -139,10 +139,12 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
   const defaultId = settings.defaultAgent ?? defaultAgentId
   const maxSteps = settings.maxSteps ?? 50
   const configured = settings.agents ?? []
-  const definitions = configured.some(agent => agent.id === defaultId) ? configured : [{ id: defaultId }, ...configured]
+  // The native agent keeps its id: `defaultAgent` selects an agent by id (a configured one, or a runtime agent another
+  // plugin serves), it never renames this one. A selection this loop does not serve is marked default by its own plugin.
+  const definitions = configured.some(agent => agent.id === defaultAgentId) ? configured : [{ id: defaultAgentId }, ...configured]
   const agents: ReadonlyArray<ResolvedAgent> = definitions.map(definition => ({
     id: definition.id,
-    description: definition.description ?? (definition.id === defaultId ? 'The default coding agent.' : definition.id),
+    description: definition.description ?? (definition.id === defaultAgentId ? 'The default coding agent.' : definition.id),
     model: definition.model ?? settings.defaultModel,
     systemPrompt: definition.systemPrompt ?? defaultSystemPrompt,
     tools: definition.tools ?? defaultTools,
@@ -166,8 +168,12 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     maxBytes: settings.memory?.maxBytes ?? 1_200,
   }
 
+  // An operation that names no agent (`agent.context`, `agent.tools`) describes the native one, even when the default
+  // agent is another plugin's: the loop cannot describe an agent it does not hold.
+  const unnamed = byId.has(defaultId) ? defaultId : defaultAgentId
+
   const agent = (id: string | undefined) => {
-    const found = byId.get(id ?? defaultId)
+    const found = byId.get(id ?? unnamed)
     if (found) return Effect.succeed(found)
     const known = agents.map(entry => entry.id)
     return Effect.fail(
@@ -204,7 +210,22 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
   const promptCache: ResolvedPromptCache = { enabled: settings.promptCache?.enabled ?? true, ttl: settings.promptCache?.ttl }
 
   const maxStopContinues = settings.maxStopContinues ?? 3
-  return { agents, agent, modelFor, compaction, compactionOf, memory, steering, mode, editFormatFor, droppedTools, promptCache, maxStopContinues }
+  return {
+    agents,
+    agent,
+    defaultAgentId: defaultId,
+    servesAgent: (id: string) => byId.has(id),
+    modelFor,
+    compaction,
+    compactionOf,
+    memory,
+    steering,
+    mode,
+    editFormatFor,
+    droppedTools,
+    promptCache,
+    maxStopContinues,
+  }
 }
 
 export type Settings = ReturnType<typeof resolveSettings>

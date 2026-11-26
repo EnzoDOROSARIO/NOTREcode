@@ -62,6 +62,22 @@ const infoOf = (definition: ExternalAgentDefinition): AgentInfo => ({
   isDefault: false,
 })
 
+/** What `config.get` answers for the selected default agent: the first setting's value, by scope precedence. */
+const DefaultAgentView = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Unknown })) })
+
+/**
+ * The agent an unnamed turn runs (`agent-loop.defaultAgent`); `default` when the config plugin is not loaded. The native
+ * loop keeps its own id and hands the turn over, so the runtime marks itself default from this one setting.
+ */
+const selectedDefaultAgent = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  const read = yield* Effect.option(kernel.invokeEncoded('config.get', { key: 'agent-loop.defaultAgent' }))
+  const value = Option.flatMap(read, Schema.decodeUnknownOption(DefaultAgentView)).pipe(
+    Option.flatMap(decoded => Option.fromNullishOr(decoded.settings[0]?.value)),
+  )
+  return Option.isSome(value) && typeof value.value === 'string' ? value.value : 'default'
+})
+
 /**
  * The generic external-agent runtime: one `agent.run` impl for `definition.id`, its own `agent.external.<id>` run kind, an
  * `agents.list`/`agents.get` entry, and an `agent.interrupt` that kills the CLI's process group. The two built-ins
@@ -190,12 +206,20 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
         }),
         contribute(agentsList).finalize({
           name: definition.id,
-          map: agents => Effect.succeed(agents.some(agent => agent.id === definition.id) ? agents : [...agents, info]),
+          map: agents =>
+            // `agent-loop.defaultAgent` selects this runtime's agent by id: add its entry and mark it the default where
+            // the caller reads it, leaving every other entry as its own plugin described it.
+            Effect.map(selectedDefaultAgent, selected => {
+              const listed = agents.some(agent => agent.id === definition.id) ? agents : [...agents, { ...info, isDefault: selected === definition.id }]
+              if (selected !== definition.id) return listed
+              return listed.map(agent => (agent.isDefault === (agent.id === definition.id) ? agent : { ...agent, isDefault: agent.id === definition.id }))
+            }),
         }),
         contribute(agentsGet).around({
           name: definition.id,
           band: 'policy',
-          wrap: next => input => (input.id === definition.id ? Effect.succeed(info) : next(input)),
+          wrap: next => input =>
+            input.id === definition.id ? Effect.map(selectedDefaultAgent, selected => ({ ...info, isDefault: selected === definition.id })) : next(input),
         }),
         /**
          * A CLI turn reads its prompt once, at spawn (stdin is closed after it), so its next safe point is the end of the

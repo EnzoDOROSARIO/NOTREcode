@@ -226,7 +226,12 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           // A thread's own agent and model (`config.set --thread`) apply unless the caller names one; its preset's model
           // comes after both, before the agent's own.
           const overrides = yield* ThreadSettings.overrides(input.threadId)
-          const agent = yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent))
+          const named = input.agent ?? Option.getOrUndefined(overrides.agent)
+          // `agent-loop.defaultAgent` selects an agent by id: a runtime agent (codex, claude-code) is served by its own
+          // plugin, so hand the turn to it instead of failing not-found or answering as the native loop in its name.
+          if (named === undefined && !settings.servesAgent(settings.defaultAgentId))
+            return yield* kernel.invoke(agentRun, { ...input, agent: settings.defaultAgentId })
+          const agent = yield* settings.agent(named)
           const { preset, model } = yield* turnChoice({ threadId: input.threadId, agent, requested: input.model })
           const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
           const claimed = yield* lockFor(thread.id).withPermit(

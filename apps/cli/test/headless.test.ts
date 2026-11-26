@@ -28,6 +28,33 @@ export default claudeCodeRuntime({ binary: process.execPath, args: [${JSON.strin
     yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { directories: [plugins] } }))
   })
 
+/**
+ * The same fixture for Codex, with `agent-loop.defaultAgent: codex`: a caller that names no agent runs the runtime agent
+ * the setting selects, so `-p` goes through the CLI instead of the native loop's offline fallback.
+ */
+const codexDefaultRuntime = (dirs: Scratch) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const project = yield* path.fromFileUrl(root)
+    const plugins = path.join(project, 'plugins', 'agent-runtimes', '.runtime', `codex-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(plugins, { recursive: true })))
+    yield* fs.makeDirectory(plugins, { recursive: true })
+    const fakeCli = path.join(project, 'plugins', 'agent-runtimes', 'test', 'fixtures', 'fake-cli.mjs')
+    yield* fs.writeFileString(
+      path.join(plugins, 'codex.plugin.ts'),
+      `import { codexRuntime } from '../../src/index.ts'
+export default codexRuntime({ binary: process.execPath, args: [${JSON.stringify(fakeCli)}, '--fake-codex'] })
+`,
+    )
+    yield* fs.writeFileString(
+      path.join(dirs.home, 'config.json'),
+      JSON.stringify({
+        plugins: { directories: [plugins], builtin: { 'agent-loop': { config: { defaultAgent: 'codex', defaultModel: 'offline/default' } } } },
+      }),
+    )
+  })
+
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
@@ -312,6 +339,40 @@ describe('mao -p with an external agent', () => {
         assert.include(text.stdout, 'prompt:reply with the word ok', 'text output prints the answer too')
       }),
     // A real child process plus two CLI boots, like chat.test.ts' external turn (9.6 s measured under load).
+    30_000,
+  )
+
+  /**
+   * Dogfooding F2: `mao setup --yes` wrote `agent-loop.defaultAgent: codex` and said `✓ Use this agent: codex`, then
+   * `mao -p hi` answered through the native loop (`agent.turn`, the offline fallback): the setting renamed the native
+   * agent instead of selecting the runtime agent that id names, so the fake CLI never ran.
+   */
+  live(
+    'runs the runtime agent `agent-loop.defaultAgent` selects when the caller names none',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* codexDefaultRuntime(dirs)
+        const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['agents', 'list'] })
+        assert.isTrue(listed.success, listed.output)
+        const lines = listed.stdout.trim().split('\n')
+        assert.match(lines[0] ?? '', /^default\t/u, 'the native agent keeps its id')
+        const codex = lines.find(line => line.startsWith('codex\t'))
+        assert.isString(codex, `the runtime agent is its own entry: ${lines.join(' | ')}`)
+        assert.include(codex ?? '', '(default)', 'the agent the setting selects is the default one')
+
+        const json = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['-p', 'reply with the word ok', '--yes', '--output-format', 'json'],
+        })
+        assert.isTrue(json.success, json.output)
+        const summary = decodeResult(json.stdout)
+        assert.strictEqual(summary.state, 'completed')
+        assert.include(summary.result, 'prompt:reply with the word ok', 'the Codex CLI answered, not the native loop')
+        assert.notInclude(summary.result, 'offline fallback')
+      }),
+    // Two CLI boots plus a real child process (the fake Codex CLI): the same budget as the external turn above.
     30_000,
   )
 })
