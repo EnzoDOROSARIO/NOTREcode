@@ -1,7 +1,21 @@
 import { assert, describe, it } from '@effect/vitest'
 import { CallerGrant, definePlugin, type KernelShape } from '@maocode/kernel'
 import { Effect, Ref, Schema } from 'effect'
-import { activity, awaitEvent, runChild, runKind, runsChildren, runsFork, runsGet, runsList, runsResume, runsRetry, runsSkip, runsStart } from '../src/index.ts'
+import {
+  activity,
+  awaitEvent,
+  runChild,
+  runKind,
+  runsChildren,
+  runsCompensate,
+  runsFork,
+  runsGet,
+  runsList,
+  runsResume,
+  runsRetry,
+  runsSkip,
+  runsStart,
+} from '../src/index.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
 /**
@@ -256,6 +270,25 @@ describe('runs.start checks a kind against the caller’s grant', () => {
           assert.include(refused.reason, 'mao pair --expose agent.run')
           assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'skip-fail' })).state, 'failed')
           assert.strictEqual((yield* skip).state, 'completed')
+        }),
+    }),
+  )
+
+  it.effect('runs.compensate runs the kind’s undo activities only for a caller granted its start operation', () =>
+    session({
+      use: kernel =>
+        Effect.gen(function* () {
+          assert.strictEqual((yield* started(kernel, failKind, 'compensate-fail')).state, 'failed')
+          const compensate = kernel.invoke(runsCompensate, { runId: 'compensate-fail', confirm: true })
+          const refused = yield* Effect.flip(compensate.pipe(Effect.provideService(CallerGrant, new Set(['runs.compensate', 'runs.get']))))
+          assert.strictEqual(refused._tag, 'OperationDenied')
+          if (refused._tag !== 'OperationDenied') return
+          assert.include(refused.reason, failKind)
+          assert.include(refused.reason, 'agent.run')
+          assert.include(refused.reason, 'mao pair --expose agent.run')
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'compensate-fail' })).compensation?.state, undefined, 'nothing was undone')
+          const granted = yield* compensate.pipe(Effect.provideService(CallerGrant, new Set(['runs.compensate', 'agent.run'])))
+          assert.strictEqual(granted.compensation?.state, 'done')
         }),
     }),
   )

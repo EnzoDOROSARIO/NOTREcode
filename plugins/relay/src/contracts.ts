@@ -117,6 +117,7 @@ export const devicesRevoke = defineOperation({
 export const devicesConfirm = defineOperation({
   id: 'devices.confirm',
   kind: 'mutation',
+  approval: true,
   description:
     "Confirm the match code the phone and this installation both showed when it paired, so the device it belongs to starts reaching this installation. Runs only when the user asked, after comparing the two screens: a device paired with `confirm: true` is refused until then. The code is derived from the session handshake and never stored, so the installation re-reads it from the device's next attempt; `mao devices list` prints it. `code` is Crockford base32, 8 characters (`XXXX-XXXX`); its dash, spaces and case do not matter.",
   input: Schema.Struct({ id: Schema.String, code: Schema.String.check(Schema.isMinLength(1)) }),

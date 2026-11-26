@@ -10,7 +10,7 @@ import { Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Que
 import { Socket } from 'effect/socket'
 import { relayCryptoLayer } from '../src/channel.ts'
 import { type DeviceCredentials, pairDevice, RelaySocket } from '../src/client.ts'
-import { devicesList, relayServe } from '../src/contracts.ts'
+import { devicesConfirm, devicesList, relayServe } from '../src/contracts.ts'
 import { PairingDoors } from '../src/door.ts'
 import { PairingLinks } from '../src/link.ts'
 import { serveRelay } from '../src/node.ts'
@@ -264,6 +264,30 @@ describe('pairing methods', () => {
           const joined = yield* Effect.flip(device.invoke(pairingAccept, { method: 'code', value: 'mao-door-1:x', name: 'x' }))
           assert.strictEqual(joined._tag, 'OperationDenied')
           assert.deepStrictEqual((yield* kernel.invoke(devicesList, {})).devices.length, 1, 'the attempt changed nothing')
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'letting a device in is an owner decision: a device granted pairing.decide and devices.confirm without the approval capability is refused both',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel } = yield* installation
+          const offer = yield* linkOffer(kernel, { expose: ['@default', 'pairing.decide', 'devices.confirm'] })
+          const link = PairingLinks.parse(offer.present[0]?.value ?? '')
+          if (Option.isNone(link)) throw new Error('no link')
+          const credentials = yield* pairDevice({ link: link.value, name: 'phone' }).pipe(
+            Effect.provide(Layer.mergeAll(relayCryptoLayer, Socket.layerWebSocketConstructorGlobal)),
+          )
+          const device = yield* clientOf(credentials)
+          const decided = yield* Effect.flip(device.invoke(pairingDecide, { request: 'req_any', method: 'code', allow: true, confirm: true }))
+          assert.strictEqual(decided._tag, 'OperationDenied')
+          assert.include(decided._tag === 'OperationDenied' ? decided.reason : '', 'mao pair --approve')
+          const confirmed = yield* Effect.flip(device.invoke(devicesConfirm, { id: 'dev_any', code: 'ABCD-EFGH' }))
+          assert.strictEqual(confirmed._tag, 'OperationDenied')
+          assert.include(confirmed._tag === 'OperationDenied' ? confirmed.reason : '', 'mao pair --approve')
         }),
       ),
     20_000,

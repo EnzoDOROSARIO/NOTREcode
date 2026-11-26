@@ -238,6 +238,7 @@ export const pairingRequests = defineOperation({
 export const pairingDecide = defineOperation({
   id: 'pairing.decide',
   kind: 'mutation',
+  approval: true,
   description:
     'Answers one pending pairing request: allows it (the device is let in and the method runs its side) or refuses it. Runs only when the user asked: the person who compares the code is the one who decides, so it needs `confirm: true`.',
   input: Schema.Struct({
