@@ -1,4 +1,5 @@
 import { contribute, definePlugin, KernelHandle, withInvocation, whenLoaded } from '@maocode/kernel'
+import { contributeUi } from '@maocode/docklayout/contracts'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { reviewsAccept, reviewsMode, reviewsOpen, reviewsReject, reviewsRequestChanges } from '@maocode/reviews/contracts'
 import { messagesSend } from '@maocode/threads/contracts'
@@ -254,6 +255,21 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
           }),
         ),
         whenLoaded(exposures),
+        // A dockable panel (sandboxed frame): it reads readiness through the same operation, nothing else.
+        contributeUi({
+          plugin: 'backlog',
+          entries: [
+            {
+              _tag: 'PanelKind',
+              plugin: 'backlog',
+              id: 'backlog.ready',
+              title: 'Ready work',
+              icon: 'list-checks',
+              multiple: false,
+              source: { _tag: 'Frame', path: 'ui/ready.html' },
+            },
+          ],
+        }),
       ]
     }),
   })

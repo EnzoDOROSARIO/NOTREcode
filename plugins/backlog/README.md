@@ -73,6 +73,29 @@ refused with a hint, or, with `acceptReview: true`, accepts the review (`reviews
 item the accept moved. Moving to done by hand after an accepted review needs no integration: it is the escape hatch
 for `doneWhen: integrated`.
 
+### Dependencies and decomposition
+
+Item links carry the dependency graph. An A → B edge means **A waits on B**, written one of two ways:
+`backlog.update { addLinks: [{ type: 'item', target: 'b:<B>', relation: 'depends-on' }] }` on A, or
+`relation: 'blocks'` on B pointing at A. A parent → child edge (the child's `parent` field) is an edge too: a parent
+with an open child is not ready.
+
+1. `backlog.ready` answers, for one item (`id`) or every open item, whether an agent can start it now and, if not, why:
+   `Closed`, `InProgress` (doing or review), `Claimed`, `BlockedBy { item, status }` per open blocker, `OpenChildren`.
+   Ready items come first, highest priority then most recently updated; `backlog.list { ready: true }` returns the same
+   set as a board filter.
+2. A write that would close a dependency loop is refused `ItemInvalid`: an item linking itself, a target that does not
+   exist (a `b:` prefix is the same target, stored bare), or a cycle (A depends-on B, B depends-on A, or a child that
+   depends on its parent). The message lists the loop as `b:<id> → b:<id> → …`; the hint points at `removeLinks`.
+3. `backlog.start` refuses a blocked item, or one with open children, with `TransitionRefused` naming the blockers and
+   the opt-out. `ignoreReadiness: true` starts it anyway.
+4. `backlog.split { id, children: [{ title }], sequential? }` decomposes an item: each child is created in the todo
+   column, with the parent's priority and tags unless the child overrides them, and its `parent` set. `sequential: true`
+   makes each child depend on the previous one. A done or dropped item cannot be split (reopen it first).
+5. Once every child is closed and at least one is done, the parent rolls up according to `parentWhenChildrenDone`:
+   `review` (default: the parent moves to review, attention `review`, with what to do next) or `done`. `off` leaves it
+   alone. Children that are all dropped roll nothing up.
+
 The done rule has one **attributed branch**, `backlog.done` (internal: not a tool, an MCP tool, a `mao` command or a
 palette action): a plugin that verified the work moves the item to a done column **for the person accountable for it**.
 The activity entry keeps the real actor, that person as `onBehalfOf`, and the reason
@@ -97,25 +120,71 @@ moved a closed one back), then pulls: new open issues become items in the first 
 remote text edits apply unless the item was edited here too (then flagged). A remote **close, reopen or deletion is only
 flagged** (`attention: tracker`, with what to do); a person answers by moving the item, and the next sync pushes that.
 
+### Auto-start
+
+`sources[].autoStart` turns a ready issue into an isolated run (`backlog.start { project }`): its workspace, its agent
+run, its review gate. It is off unless configured, because it spends tokens on outside input.
+
+```json
+{
+  "sources": [
+    {
+      "id": "lin",
+      "kind": "linear",
+      "team": "ENG",
+      "token": "secret:LINEAR",
+      "autoStart": {
+        "project": "/path/to/repo",
+        "label": "maocode",
+        "mention": { "text": "@maocode", "authors": ["ana"] },
+        "agent": "default",
+        "maxActive": 1,
+        "budgetMicros": 2000000
+      }
+    }
+  ]
+}
+```
+
+An open issue starts when it carries `label`, or when a mirrored comment by one of `mention.authors` contains
+`mention.text` (case-insensitive). An item that already has an attempt is never started twice; a `not ready` item and
+one over `maxActive` (default 1) are reported in the sync's `deferred`, with why, and never fail the sync. `project` is
+required: a sync run by an automation has no project scope, so without it the start would get no workspace. The
+`budgetMicros` of the source caps a start whose item has no budget of its own.
+
+A poll (`pollMinutes`) or a trigger can run the sync. A webhook trigger whose action invokes it keeps outside systems
+out of the board until they fire:
+
+```json
+{
+  "name": "labeled",
+  "source": { "type": "timer", "config": { "every": "1h" } },
+  "where": [{ "path": "data.action", "equals": "labeled" }],
+  "action": { "_tag": "Invoke", "operation": "backlog.sync", "input": { "source": "lin" } }
+}
+```
+
 ## Configuration (`plugins.builtin.backlog.config`)
 
-| Key              | Default                                   | Meaning                                                                                                 |
-| ---------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `columns`        | inbox, todo, doing, review, done, dropped | Board columns with a category; todo, doing, review and done are required.                               |
-| `leaseMinutes`   | 120                                       | Claim length without renewal.                                                                           |
-| `reviewMode`     | `human`                                   | Gate for item runs no other rule gates; `off` lets them complete (reconcile then moves them to review). |
-| `doneWhen`       | `accepted`                                | `integrated`: an accept moves the item to done only after its workspace integrates; else it is flagged. |
-| `promptTemplate` | built in                                  | Used when the project has no `WORKFLOW.md`.                                                             |
-| `refs`           | `{ link: true, moveToDoing: true }`       | What a `b:<id>` in a thread message does.                                                               |
-| `sources`        | none                                      | Trackers; configuring one also turns the plugin on.                                                     |
-| `pollMinutes`    | off                                       | Scheduled `backlog.reconcile` (tracker API quota and machine time).                                     |
+| Key                      | Default                                   | Meaning                                                                                                 |
+| ------------------------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `columns`                | inbox, todo, doing, review, done, dropped | Board columns with a category; todo, doing, review and done are required.                               |
+| `leaseMinutes`           | 120                                       | Claim length without renewal.                                                                           |
+| `reviewMode`             | `human`                                   | Gate for item runs no other rule gates; `off` lets them complete (reconcile then moves them to review). |
+| `doneWhen`               | `accepted`                                | `integrated`: an accept moves the item to done only after its workspace integrates; else it is flagged. |
+| `promptTemplate`         | built in                                  | Used when the project has no `WORKFLOW.md`.                                                             |
+| `refs`                   | `{ link: true, moveToDoing: true }`       | What a `b:<id>` in a thread message does.                                                               |
+| `sources`                | none                                      | Trackers; configuring one also turns the plugin on.                                                     |
+| `sources[].autoStart`    | off                                       | Start an isolated run for a ready issue carrying `label` (or a comment `mention`); `project` required.  |
+| `pollMinutes`            | off                                       | Scheduled `backlog.reconcile` (tracker API quota and machine time).                                     |
+| `parentWhenChildrenDone` | `review`                                  | What a parent does once every child is closed and one is done: `review`, `done`, or `off`.              |
 
 The built-in is **off by default** (its setup migrates SQLite tables), like the prompt library: `mao plugins enable
 backlog`, `mao config set backlog.enabled true`, the board's "Turn on" button, or a `sources` entry turns it on.
 
 ## Channels
 
-One `exposeTools` declaration makes `backlog.list/get/create/update/move/comment/claim/release/start/reconcile/sync/sources`
+One `exposeTools` declaration makes `backlog.list/get/ready/split/create/update/move/comment/claim/release/start/reconcile/sync/sources`
 agent tools and MCP tools, and `backlog.remove` a destructive one (needs `confirm: true`). The web runtime serves them to
 clients ([packages/runtime/src/exposure.ts](../../packages/runtime/src/exposure.ts)); `backlog.tracker.*` and
 `backlog.done` stay internal (the done rule's attributed branch is called by a plugin, never by an agent directly).
@@ -123,7 +192,8 @@ The web board is [apps/web/src/web/views/backlog.ts](../../apps/web/src/web/view
 watch subscription) and [backlog-body.ts](../../apps/web/src/web/views/backlog-body.ts) (lazy: update and view): columns,
 drag a card or focus it and press ← / →, an item sheet with status, links, spend, comments and activity, "Start agent"
 and "Reconcile". `backlog.watch` starts with `Subscribed` so a reader never misses a change between its read and its
-subscription.
+subscription. A `Ready work` panel (a sandboxed frame reading `backlog.ready`, [ui/ready.html](ui/ready.html)) lists what
+an agent can start and why the rest wait.
 
 ## Proof
 
@@ -138,6 +208,10 @@ subscription.
 | An attributed done (`backlog.done`) records the real actor, `onBehalfOf` and the reason, and refuses an agent standing in for itself                                                                              | same file `done governance`                                                                                                                   |
 | GitHub two-way sync against a fake `gh`, remote close flagged not applied, reopen push, deletion                                                                                                                  | [test/github-sync.system.test.ts](test/github-sync.system.test.ts) with [fixtures/fake-gh.mjs](test/fixtures/fake-gh.mjs)                     |
 | Linear import/close with the secret resolved server-side; missing resolver reports the fix                                                                                                                        | [test/linear-sync.test.ts](test/linear-sync.test.ts) (in-process GraphQL endpoint)                                                            |
+| Readiness reasons (closed, in progress, claimed, blocked by an open item, open children), dependency edges from `depends-on` and `blocks`, and cycle detection                                                    | [test/board.test.ts](test/board.test.ts)                                                                                                      |
+| Unknown/self/cyclic links refused, `backlog.ready`, `backlog.start` refused on a blocked item, split (sequential), roll-up to review or done, panel contribution                                                  | [test/dependencies.test.ts](test/dependencies.test.ts)                                                                                        |
+| Label or mention on a synced issue starts an isolated run, `maxActive` defers the rest, a second sync does not restart                                                                                            | [test/auto-start.test.ts](test/auto-start.test.ts)                                                                                            |
+| The ready panel's frame is served by `ui.module`, like the tasks and agent-mail panels                                                                                                                            | [packages/runtime/test/ui-packages.test.ts](../../packages/runtime/test/ui-packages.test.ts)                                                  |
 | Web board: turn on, add, keyboard move, comment, start → review, drag/select done → confirm accepting the review → done (desktop + phone)                                                                         | [apps/web/test/backlog.system.test.ts](../../apps/web/test/backlog.system.test.ts), screenshots `apps/web/artifacts/backlog-*.png`            |
 
 Breaking the review-mode finalize, the claim check or the "never mark done" rule fails 5 of these tests.
@@ -147,3 +221,9 @@ Breaking the review-mode finalize, the claim check or the "never mark done" rule
 1. Board reads load every item (bounded by `limit`, max 1000): fine for a personal board, not for 100k items.
 2. GitHub sync reads at most 500 issues per source per pass and does not map labels back or sync assignees.
 3. `WORKFLOW.md` front matter (tracker, hooks, agent) is not read yet.
+4. A blocked parent does not block its children: readiness looks at an item's own blockers and children, not at its
+   ancestors. Start the children first; the parent becomes ready once every child is closed.
+5. GitHub and Linear sync imports the issue title, body, labels and comments only: a tracker's parent and relation fields
+   are not synced, so a hierarchy lives on the board only.
+6. Auto-start needs `sources[].autoStart.project`: a sync run by an automation has no project scope, so a start without
+   the configured project gets no workspace and is not attempted.

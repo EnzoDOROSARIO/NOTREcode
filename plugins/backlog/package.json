@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@maocode/agent-loop": "workspace:*",
+    "@maocode/docklayout": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/observability": "workspace:*",

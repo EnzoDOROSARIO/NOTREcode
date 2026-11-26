@@ -10,7 +10,12 @@ import { builtin, type BuiltinPlugin } from './builtins.ts'
  * Built-in plugins that ship a `ui/` folder, by plugin id → package. `ui.module` serves files only under a known root,
  * so each built-in with UI files is listed here; its folder is the package root, resolved where the runtime runs.
  */
-const uiPackages = { members: '@maocode/members' } as const
+const uiPackages = {
+  backlog: '@maocode/backlog',
+  'task-collab': '@maocode/task-collab',
+  'agent-mail': '@maocode/agent-mail',
+  members: '@maocode/members',
+} as const
 
 /** A package whose entry cannot be resolved (a bundled CLI without it) has no root: `ui.module` then says so. */
 const packageRoot = (specifier: string): ReadonlyArray<string> => {

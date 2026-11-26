@@ -2,7 +2,7 @@ import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, type Participant } from '@maocode/kernel'
 import { toolsList } from '@maocode/mcp/contracts'
-import { Effect, type Scope } from 'effect'
+import { Effect, Schema, type Scope } from 'effect'
 import { backlogCreate, backlogGet, backlogList, backlogMove, backlogReady, backlogSplit, backlogStart, backlogUpdate } from '../src/contracts.ts'
 import { as, scratch, session } from './harness.ts'
 
@@ -195,6 +195,22 @@ describe('dependencies', () => {
             (yield* kernel.invoke(backlogList, {})).columns.map(column => column.id),
             'review',
           )
+        }),
+      )
+    }),
+  )
+
+  live('the ready panel is a layout contribution', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const panels = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ _tag: Schema.String, id: Schema.String })))(
+            yield* kernel.invokeEncoded('ui.contributions', {}),
+          )
+          assert.deepInclude(panels, { _tag: 'PanelKind', id: 'backlog.ready' }, 'the web panel is a layout contribution')
         }),
       )
     }),
