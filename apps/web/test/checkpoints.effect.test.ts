@@ -28,6 +28,7 @@ const checkpoint = (id: string, over: Partial<Checkpoint> = {}): Checkpoint => (
   byteCount: 0,
   truncated: false,
   label: null,
+  runId: null,
   createdAt: 1_700_000_000_000,
   ...over,
 })
@@ -37,9 +38,11 @@ const diff = (checkpointId: string): CheckpointDiffResult => ({
   threadId: 't1',
   messageSeq: 4,
   files: [
-    { path: 'apps/web/src/web/main.ts', change: 'modified' },
-    { path: 'apps/web/src/web/new.ts', change: 'added' },
+    { path: 'apps/web/src/web/main.ts', change: 'modified', additions: 3, deletions: 1 },
+    { path: 'apps/web/src/web/new.ts', change: 'added', additions: 12, deletions: 0 },
   ],
+  patch: '',
+  patchTruncated: false,
   truncated: false,
   conversation: { newMessages: 2, latestSeq: 6, truncated: false },
 })
