@@ -1,26 +1,71 @@
 import { type AnyOperation, type OperationDef, type StreamKind, type UnaryKind, WireError } from '@maocode/kernel'
 import { Runtime, Secrets } from '@maocode/runtime'
 import type { Connection } from '@maocode/sdk/client'
-import { Effect, Option, Redacted, Schema, Stream } from 'effect'
+import { ClientInfo } from '@maocode/transport'
+import { Config, Effect, Option, Redacted, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
 import { cliErrors, type CliFailure } from './errors.ts'
+import { version } from './version.ts'
 
 /** Where a local CLI command reaches the installation's running `mao serve`, and the token it authenticates with. */
 export interface ServerTarget {
   readonly url: string
   readonly token: string
+  /**
+   * What this command tells the server it is, sent with every call and every stream. Self-reported and untrusted: it
+   * labels the session in the server's client list, it grants nothing.
+   */
+  readonly client: ClientInfo
 }
 
 const localHost = (host: string) => (host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host)
 
 const decodeWireError = Schema.decodeUnknownOption(WireError)
 
+/** The `x-maocode-client` header: the same struct as `Hello.client`, encoded as JSON. */
+const encodeClient = Schema.encodeSync(Schema.fromJsonString(ClientInfo))
+
+/** The first of these environment variables that is set: a login shell exports `USER` or `USERNAME`, not both. */
+const firstSet = (names: ReadonlyArray<string>) =>
+  Effect.forEach(names, name => Config.option(Config.String(name)).pipe(Effect.orElseSucceed((): Option.Option<string> => Option.none()))).pipe(
+    Effect.map(Option.firstSomeOf),
+  )
+
+/**
+ * The machine's name as the shell prints it: `uname -n`, since a hostname is what labels a session for its owner and
+ * `node:os` is not importable here. Spawned only for a remote call, and omitted when there is no `uname` or it stays
+ * silent past a second: a command that cannot name its machine still reaches the server.
+ */
+const machineName = Effect.scoped(
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const child = yield* spawner.spawn(ChildProcess.make('uname', ['-n'], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' }))
+    const first = yield* child.stdout.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead, Effect.timeoutOption('1 second'))
+    return Option.flatMap(Option.flatten(first), line => (line.trim() === '' ? Option.none<string>() : Option.some(line.trim())))
+  }),
+).pipe(Effect.orElseSucceed((): Option.Option<string> => Option.none()))
+
+/** What this CLI tells a server it is: its kind, its name, its version, and who and where it runs when the machine says. */
+const clientIdentity = Effect.gen(function* () {
+  const user = yield* firstSet(['USER', 'USERNAME'])
+  const platform = yield* Config.option(Config.String('OSTYPE')).pipe(Effect.orElseSucceed((): Option.Option<string> => Option.none()))
+  const host = yield* machineName
+  let identity: ClientInfo = { kind: 'cli', name: 'mao', version }
+  if (Option.isSome(user)) identity = { ...identity, user: user.value }
+  if (Option.isSome(host)) identity = { ...identity, host: host.value }
+  if (Option.isSome(platform)) identity = { ...identity, platform: platform.value }
+  return identity
+})
+
 /**
  * The installation's own server: `--url` when given (a `mao serve --port 0` address), else `server.host:server.port`
  * from config. The token is the first `server.tokens` entry's secret, resolved on this machine; it never leaves it.
  */
-export const serverTarget = (options: { readonly url?: string | undefined }): Effect.Effect<ServerTarget, CliFailure, Runtime | Secrets> =>
+export const serverTarget = (options: {
+  readonly url?: string | undefined
+}): Effect.Effect<ServerTarget, CliFailure, Runtime | Secrets | ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
     const runtime = yield* Runtime
     const config = runtime.config
@@ -35,7 +80,7 @@ export const serverTarget = (options: { readonly url?: string | undefined }): Ef
     const url = options.url ?? `http://${localHost(config.server.host)}:${config.server.port}`
     const secrets = yield* Secrets
     const token = yield* secrets.resolve(first.token)
-    return { url: url.replace(/\/$/, ''), token: Redacted.value(token) }
+    return { url: url.replace(/\/$/, ''), token: Redacted.value(token), client: yield* clientIdentity }
   }).pipe(Effect.mapError(error => (cliErrors.isCliFailure(error) ? error : cliErrors.renderError(error))))
 
 const unreachable = (target: ServerTarget) => (error: { readonly message: string }) =>
@@ -59,6 +104,7 @@ const post = (target: ServerTarget, operationId: string, input: Schema.Json): Ef
     const client = yield* HttpClient.HttpClient
     const request = HttpClientRequest.post(`${target.url}/invoke/${operationId}`).pipe(
       HttpClientRequest.setHeader('authorization', `Bearer ${target.token}`),
+      HttpClientRequest.setHeader('x-maocode-client', encodeClient(target.client)),
       HttpClientRequest.bodyJsonUnsafe(input),
     )
     const response = yield* client.execute(request).pipe(Effect.mapError(unreachable(target)))
@@ -132,7 +178,7 @@ const overSocket = <A>(target: ServerTarget, open: (connection: Connection) => S
     Effect.gen(function* () {
       const sdk = yield* Effect.promise(() => import('@maocode/sdk/client'))
       const connection = yield* sdk
-        .remoteConnection(webSocketUrl(target.url), { token: target.token })
+        .remoteConnection(webSocketUrl(target.url), { token: target.token, client: target.client })
         .pipe(Effect.mapError(error => (error._tag === 'Disconnected' ? unreachable(target)(error) : cliErrors.renderError(error))))
       return open(connection)
     }).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal)),

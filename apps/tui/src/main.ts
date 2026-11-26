@@ -33,7 +33,9 @@ const connectionFor = (options: TuiArguments): Connection => {
   const url = options.url
   if (url !== undefined)
     return lazyConnection('remote', () =>
-      import('@maocode/sdk/client').then(sdk => sdk.connect(url, { token: options.token ?? '' })).then(client => client.effect),
+      import('@maocode/sdk/client')
+        .then(sdk => sdk.connect(url, { token: options.token ?? '', client: { kind: 'tui', name: 'mao tui' } }))
+        .then(client => client.effect),
     )
   const local: { home?: string; project?: string } = {}
   if (options.home !== undefined) local.home = options.home

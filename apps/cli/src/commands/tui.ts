@@ -57,7 +57,7 @@ export const tui = (options: TuiOptions) =>
     const url = settings.url
     if (url !== undefined) {
       const sdk = yield* Effect.promise(() => import('@maocode/sdk/client'))
-      const client = yield* Effect.promise(() => sdk.connect(url, { token: settings.token ?? '' }))
+      const client = yield* Effect.promise(() => sdk.connect(url, { token: settings.token ?? '', client: { kind: 'tui', name: 'mao tui' } }))
       return yield* runTui({ connection: client.effect, color: settings.color, mouse }).pipe(
         Effect.ensuring(client.effect.close),
         Effect.provide(terminalLayer),

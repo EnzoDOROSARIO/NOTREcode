@@ -231,7 +231,7 @@ describe('a remote stream ends on the server when the command is interrupted', (
         Effect.provide(layerStaticTokens(new Map([['me-token', { participant: { id: 'me', kind: 'human' }, scope: {} }]]))),
       )
       const first = yield* Deferred.make<number>()
-      const watching = yield* ServerCalls.stream({ url: server.url, token: 'me-token' }, ticks, {}).pipe(
+      const watching = yield* ServerCalls.stream({ url: server.url, token: 'me-token', client: { kind: 'cli', name: 'mao' } }, ticks, {}).pipe(
         Stream.runForEach(element => Deferred.succeed(first, element)),
         Effect.forkChild,
       )

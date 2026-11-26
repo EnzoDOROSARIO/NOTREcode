@@ -17,7 +17,10 @@ export const pageClient = Deferred.makeUnsafe<TransportClient>()
 export const kernelClientLayer = (options: { readonly url: string; readonly token: string }) =>
   Layer.effect(
     KernelClient,
-    connect(options.url, { token: options.token }).pipe(
+    connect(options.url, {
+      token: options.token,
+      client: { kind: 'web', name: 'maocode web', platform: navigator.platform.slice(0, 40) },
+    }).pipe(
       Effect.tap(client => Deferred.succeed(pageClient, client)),
       Effect.map(client => KernelClient.of(client)),
     ),
