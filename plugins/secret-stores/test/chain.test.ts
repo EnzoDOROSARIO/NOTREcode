@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@maocode/kernel'
+import { type KernelShape, definePlugin, makeKernel } from '@maocode/kernel'
 import {
   backendSecretsLookup,
+  registerSecretBackend,
   type SecretBackend,
   SecretBackendFailure,
   secretBackends,
@@ -37,12 +38,15 @@ const session = (options: {
   readonly order?: ReadonlyArray<string>
   readonly writeTo?: string
   readonly plugin?: boolean
+  /** A store another plugin registers through `registerSecretBackend`, as the vault integrations do. */
+  readonly external?: SecretBackend
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-secret-stores-' })
-    const kernel = yield* makeKernel(
-      options.plugin === false
+    const external = options.external
+    const kernel = yield* makeKernel([
+      ...(options.plugin === false
         ? []
         : [
             secretStoresPlugin({
@@ -52,8 +56,11 @@ const session = (options: {
               order: options.order,
               writeTo: options.writeTo,
             }),
-          ],
-    )
+          ]),
+      ...(external === undefined
+        ? []
+        : [definePlugin({ id: 'fixture-external-store', version: '1.0.0', setup: Effect.succeed(registerSecretBackend(external)) })]),
+    ])
     const lookup = backendSecretsLookup({ kernel: Effect.succeed(Option.some(kernel)) })
     const layer = layerEnvSecrets({ lookup }).pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(options.env ?? {}))))
     const secrets = yield* Effect.service(Secrets).pipe(Effect.provide(layer))
@@ -247,6 +254,37 @@ describe('the declared order', () => {
       assert.strictEqual(stored.store, 'second')
       const looked = yield* kernel.invoke(secretsLookup, { alias: 'K' })
       assert.strictEqual(looked.store, 'second')
+    }),
+  )
+})
+
+describe('a store another plugin registers', () => {
+  it.effect('joins the chain in the declared order, and secrets.set reports it as the writable target', () =>
+    Effect.gen(function* () {
+      // The vault integrations register this way: rows through the report, reads through the backend seams. Before the
+      // chain composed the report, these stores were listed by `secrets.backends` but never read.
+      const external = memoryBackend({ id: 'external', order: 20, values: { K: 'from-external' } })
+      const { kernel, secrets } = yield* session({ external })
+      assert.strictEqual(Redacted.value(yield* secrets.resolve('secret:K')), 'from-external')
+      const report = yield* kernel.invoke(secretBackends, {})
+      assert.deepStrictEqual(report.order, ['external', 'file'])
+      assert.strictEqual(report.writeTo, 'external')
+      assert.strictEqual((yield* kernel.invoke(secretsLookup, { alias: 'K' })).store, 'external')
+      const stored = yield* kernel.invoke(secretsSet, { value: Redacted.make(sentinel), alias: 'OTHER' })
+      assert.strictEqual(stored.store, 'external')
+      assert.isTrue(Option.isSome(yield* external.get('OTHER')), 'the external store received the value')
+      assert.strictEqual((yield* kernel.invoke(secretsLookup, { alias: 'OTHER' })).store, 'external')
+    }),
+  )
+
+  it.effect('an unreadable one makes secrets.remove fail closed instead of reporting nothing stored', () =>
+    Effect.gen(function* () {
+      const external = memoryBackend({ id: 'external', order: 20, failReads: true })
+      const { kernel } = yield* session({ external })
+      const failure = yield* Effect.flip(kernel.invoke(secretsRemove, { alias: 'K', confirm: true }))
+      assert.strictEqual(failure._tag, 'SecretBackendFailure')
+      if (failure._tag !== 'SecretBackendFailure') return
+      assert.include(failure.backend, 'external')
     }),
   )
 })

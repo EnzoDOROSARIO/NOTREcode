@@ -1,10 +1,11 @@
 import { Host } from '@maocode/host'
-import { contribute, contributeEach, definePlugin, whenLoaded } from '@maocode/kernel'
+import { contribute, contributeEach, definePlugin, invoke, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import {
   type BlockedBackend,
   type SecretBackend,
   SecretBackendFailure,
+  type SecretBackendRow,
   SecretExists,
   secretBackends,
   type SecretBackendsReport,
@@ -72,6 +73,10 @@ const blockedHint = (blocked: ReadonlyArray<BlockedBackend>) => [...new Set(bloc
  * walks the declared order, `secrets.set`/`remove` write and delete, `secrets.backends` reports every store with the one
  * command that makes it usable, and `installation.doctor` gains a `secrets` finding. Values are `Redacted` end to end
  * and never leave the server; spans carry the alias and the backend only.
+ *
+ * The chain is composed, not just this plugin's own list: every store that registered through `registerSecretBackend`
+ * (the OS keyrings, the vaults) appears in `secrets.backends` and is read through the `secrets.backend.*` seams, in the
+ * report's order. The stores this plugin owns answer directly, so the fast path (the file store) pays no extra call.
  */
 export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
   definePlugin({
@@ -98,34 +103,76 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
       const ordered = orderBackends(backends, order)
       const empty: SecretBackendsReport = { order: [], writeTo: null, backends: [] }
 
-      /** Every backend with its probe, in lookup order. */
+      /** Every backend this plugin owns, with its probe, in lookup order: the doctor reads this, never another plugin's. */
       const probed = Effect.forEach(ordered, backend => Effect.map(backend.probe, probe => ({ backend, probe })))
-      const liveness = Effect.map(probed, list => list.filter(entry => entry.probe.state === 'ready'))
+
+      /** The composed rows: this plugin's stores plus every store another plugin registered, in the report's order. */
+      const composed = invoke(secretBackends, {})
+      const ownById = new Map(backends.map(backend => [backend.id, backend] as const))
+
+      const seamFailure = (row: SecretBackendRow, message: string) =>
+        new SecretBackendFailure({
+          backend: row.id,
+          message,
+          hint: `Run \`mao secrets backends\` to see ${row.id}'s state and enable the plugin that provides it, then retry.`,
+        })
+
+      /** How one row reads: this plugin's backend directly, or another plugin's backend through its seams. */
+      const entryOf = (row: SecretBackendRow) => {
+        const own = ownById.get(row.id)
+        if (own !== undefined) return { get: own.get, names: own.names, set: own.set, remove: own.remove }
+        const get = (alias: string) =>
+          invoke(secretsBackendGet, { backend: row.id, alias }).pipe(
+            Effect.map(result => Option.fromNullishOr(result.value)),
+            Effect.catchTag('ResolutionError', () => Effect.fail(seamFailure(row, `${row.label} is registered but not loaded`))),
+          )
+        const names = invoke(secretsBackendNames, { backend: row.id }).pipe(
+          Effect.map(result => result.names),
+          Effect.catchTag('ResolutionError', () => Effect.fail(seamFailure(row, `${row.label} is registered but not loaded`))),
+        )
+        const set =
+          row.writable === false
+            ? undefined
+            : (input: { readonly alias: string; readonly value: Redacted.Redacted<string> }) =>
+                invoke(secretsBackendSet, { backend: row.id, alias: input.alias, value: input.value }).pipe(
+                  Effect.catchTag('ResolutionError', () => Effect.fail(seamFailure(row, `${row.label} is registered but not loaded`))),
+                )
+        const remove =
+          row.writable === false
+            ? undefined
+            : (alias: string) =>
+                invoke(secretsBackendRemove, { backend: row.id, alias }).pipe(
+                  Effect.map(result => result.removed),
+                  Effect.catchTag('ResolutionError', () => Effect.fail(seamFailure(row, `${row.label} is registered but not loaded`))),
+                )
+        return { get, names, set, remove }
+      }
 
       const lookup = (alias: string) =>
         Effect.gen(function* () {
+          const report = yield* composed
           const blocked: Array<BlockedBackend> = []
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- order decides: the first store that has the alias wins, and later ones must not be read
-          for (const backend of ordered) {
-            const probe = yield* backend.probe
-            if (probe.state !== 'ready') {
-              if (probe.next !== null) blocked.push({ backend: backend.id, next: probe.next })
+          for (const row of report.backends) {
+            if (row.state !== 'ready') {
+              if (row.next !== null) blocked.push({ backend: row.id, next: row.next })
               continue
             }
-            const value = yield* backend.get(alias)
-            if (Option.isSome(value)) return { value: value.value, store: backend.id, blocked }
+            const value = yield* entryOf(row).get(alias)
+            if (Option.isSome(value)) return { value: value.value, store: row.id, blocked }
           }
           return { value: null, store: null, blocked }
         }).pipe(Effect.withSpan('secret lookup', { attributes: { alias } }))
 
       /** Every alias each readable store holds, first store wins: what a new or existing alias would collide with. */
-      const named = Effect.gen(function* () {
-        const live = yield* liveness
-        const lists = yield* Effect.forEach(live, entry => Effect.map(entry.backend.names, names => ({ store: entry.backend.id, names })))
-        const held = new Map<string, string>()
-        for (const list of lists) for (const name of list.names) if (!held.has(name)) held.set(name, list.store)
-        return held
-      })
+      const namedOf = (report: SecretBackendsReport) =>
+        Effect.gen(function* () {
+          const ready = report.backends.filter(row => row.state === 'ready')
+          const lists = yield* Effect.forEach(ready, row => Effect.map(entryOf(row).names, names => ({ store: row.id, names })))
+          const held = new Map<string, string>()
+          for (const list of lists) for (const name of list.names) if (!held.has(name)) held.set(name, list.store)
+          return held
+        })
 
       const set = (input: {
         readonly value: Redacted.Redacted<string>
@@ -152,9 +199,9 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
                 hint: 'Store a single-line key: a multi-line value is refused here and never put on a command line.',
               }),
             )
-          const live = yield* liveness
-          const writable = live.filter(entry => entry.backend.set !== undefined)
-          const held = yield* named
+          const report = yield* composed
+          const ready = report.backends.filter(row => row.state === 'ready')
+          const held = yield* namedOf(report)
           let alias = base
           if (input.alias === undefined) {
             let suffix = 2
@@ -166,9 +213,9 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
           const holder = held.get(alias)
           if (holder !== undefined && input.replace !== true)
             return yield* Effect.fail(new SecretExists({ alias, store: holder, message: `${alias} is already stored in ${holder}` }))
-          const target = writeTo === undefined ? writable[0] : writable.find(entry => entry.backend.id === writeTo)
+          const target = ready.find(row => row.writable && (writeTo === undefined ? row.id === report.writeTo : row.id === writeTo))
           if (target === undefined) {
-            const blocked = (yield* probed).filter(entry => entry.probe.state !== 'ready' && entry.probe.next !== null)
+            const blocked = report.backends.filter(row => row.state !== 'ready' && row.next !== null)
             return yield* Effect.fail(
               new SecretBackendFailure({
                 backend: writeTo ?? 'none',
@@ -178,47 +225,47 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
                     ? `Run \`mao secrets backends\` to see ${writeTo}'s state and the command that fixes it, or set secret-stores.writeTo to another backend.`
                     : blocked.length === 0
                       ? 'Enable a secret store plugin (secret-stores registers the plain file store on every platform).'
-                      : `Make a store usable first: ${blockedHint(blocked.map(entry => ({ backend: entry.backend.id, next: entry.probe.next ?? '' })))}.`,
+                      : `Make a store usable first: ${blockedHint(blocked.map(row => ({ backend: row.id, next: row.next ?? '' })))}.`,
               }),
             )
           }
-          const targetSet = target.backend.set
+          const targetSet = entryOf(target).set
           if (targetSet === undefined)
             return yield* Effect.fail(
               new SecretBackendFailure({
-                backend: target.backend.id,
-                message: `${target.backend.label} cannot be written`,
+                backend: target.id,
+                message: `${target.label} cannot be written`,
                 hint: 'Set secret-stores.writeTo to a writable backend (`mao secrets backends` says which are).',
               }),
             )
           if (input.replace === true)
-            for (const entry of live) {
-              if (entry.backend.id === target.backend.id) continue
-              if (!(yield* entry.backend.names).includes(alias)) continue
-              const remove = entry.backend.remove
+            // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- replace clears the other stores first, one at a time, and stops on the first that refuses
+            for (const row of ready) {
+              if (row.id === target.id) continue
+              if (!(yield* entryOf(row).names).includes(alias)) continue
+              const remove = entryOf(row).remove
               if (remove === undefined)
                 return yield* Effect.fail(
                   new SecretBackendFailure({
-                    backend: entry.backend.id,
-                    message: `${entry.backend.label} holds ${alias} and cannot be cleared`,
-                    hint: `Remove ${alias} in ${entry.backend.label} itself, or set secret-stores.writeTo to ${entry.backend.id}.`,
+                    backend: row.id,
+                    message: `${row.label} holds ${alias} and cannot be cleared`,
+                    hint: `Remove ${alias} in ${row.label} itself, or set secret-stores.writeTo to ${row.id}.`,
                   }),
                 )
               yield* remove(alias)
             }
-          yield* Effect.annotateCurrentSpan({ alias, backend: target.backend.id })
+          yield* Effect.annotateCurrentSpan({ alias, backend: target.id })
           const written = yield* targetSet({ alias, value: Redacted.make(raw) })
-          return { alias, reference: `secret:${alias}`, store: target.backend.id, location: written.location }
+          return { alias, reference: `secret:${alias}`, store: target.id, location: written.location }
         }).pipe(Effect.withSpan('secret store'))
 
       const remove = (input: { readonly alias: string }) =>
         Effect.gen(function* () {
-          const live = yield* liveness
+          const report = yield* composed
+          const ready = report.backends.filter(row => row.state === 'ready')
           // Fail closed: read every readable store first, so a broken one aborts instead of "nothing stored".
-          const holdings = yield* Effect.forEach(live, entry =>
-            Effect.map(entry.backend.names, names => ({ backend: entry.backend, holds: names.includes(input.alias) })),
-          )
-          const first = holdings.find(each => each.holds)?.backend
+          const holdings = yield* Effect.forEach(ready, row => Effect.map(entryOf(row).names, names => ({ row, holds: names.includes(input.alias) })))
+          const first = holdings.find(each => each.holds)?.row
           if (first === undefined)
             return yield* Effect.fail(
               new SecretNotFound({
@@ -228,7 +275,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
                 hint: 'Run `mao secrets list` for every alias this installation knows, and `mao secrets backends` to see which stores are readable.',
               }),
             )
-          const drop = first.remove
+          const drop = entryOf(first).remove
           if (drop === undefined)
             return yield* Effect.fail(
               new SecretBackendFailure({
