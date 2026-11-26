@@ -97,6 +97,31 @@ describe('mao serve with an empty server.tokens', () => {
   )
 
   live(
+    'prints the one-use link itself on loopback even without a terminal, and it redeems',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const cli = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], terminal: false })
+        const line = yield* untilLine(cli, 'web UI: ')
+        assert.include(line, '#login=', `a loopback bind prints its link, not a second command: ${line}`)
+        const link = line.slice('web UI: '.length).split('  (one use')[0] ?? ''
+        assert.match(link, /^http:\/\/127\.0\.0\.1:\d+\/#login=/u)
+        const at = link.indexOf('#login=')
+        const code = link.slice(at + '#login='.length)
+        const origin = new URL(link).origin
+        const exchanged = yield* post({
+          url: `${origin}/web/login`,
+          body: JSON.stringify({ code }),
+          headers: { origin, 'content-type': 'application/json' },
+        })
+        assert.strictEqual(exchanged.status, 200, exchanged.body)
+        yield* cli.stop
+      }).pipe(Effect.provide(FetchHttpClient.layer)),
+    // A runtime boot, plugin load, a bind and a login round trip: the same budget as the terminal path above.
+    60_000,
+  )
+
+  live(
     'on a fresh home the minted owner credential serves the page: ui.contributions and threads.list, and no @ui hint',
     () =>
       Effect.gen(function* () {

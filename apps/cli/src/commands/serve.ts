@@ -39,8 +39,9 @@ const uiServed = (runtime: RuntimeShape) =>
 const clockOf = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 
 /**
- * The one-use login link, minted on demand (`mao web login`). A run without a terminal gets the address and the command
- * instead: a code printed into a log or a pipe is a credential in a file, and the page's own sign-in screen says the same.
+ * The one-use login link, minted on demand (`mao web login`). A terminal, and a loopback bind without one (a launcher, an
+ * editor task), get the link itself: the owner token was minted here anyway. Any other pipe or log gets the address and
+ * the command instead: a code printed into a file is a credential in a file, and the page's own sign-in screen says so.
  */
 const minted = (kernel: KernelShape) =>
   Effect.gen(function* () {
@@ -53,12 +54,18 @@ const minted = (kernel: KernelShape) =>
     )
   })
 
-/** Prints the way in: a scannable link in a terminal, the address and the command everywhere else. */
+/** A bind only this machine reaches: printing its one-use link into a redirected stdout does not hand it to anyone else. */
+const loopbackUrl = (url: string) => {
+  const host = new URL(url).hostname.replace(/^\[|\]$/gu, '')
+  return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '0:0:0:0:0:0:0:1'
+}
+
+/** Prints the way in: a scannable link in a terminal (or a loopback bind), the address and the command everywhere else. */
 const announce = (options: { readonly kernel: KernelShape; readonly runtime: RuntimeShape; readonly url: string; readonly out: OutputShape }) =>
   Effect.gen(function* () {
     const terminal = yield* (yield* Stdio.Stdio).stdoutIsTerminal
     const servedUi = uiServed(options.runtime)
-    if (!terminal) {
+    if (!terminal && !loopbackUrl(options.url)) {
       yield* options.out.line(`web UI: ${options.url} — sign in with: mao web login`)
       if (!servedUi) yield* options.out.status(uiExposureHint)
       return
@@ -68,7 +75,7 @@ const announce = (options: { readonly kernel: KernelShape; readonly runtime: Run
       if (!servedUi) yield* options.out.status(uiExposureHint)
       return
     }
-    yield* options.out.line(link.value.qr)
+    if (terminal) yield* options.out.line(link.value.qr)
     yield* options.out.line(`web UI: ${link.value.link}  (one use, expires ${clockOf(link.value.expiresAt)})`)
     for (const warning of link.value.warnings) yield* options.out.status(warning)
   })
