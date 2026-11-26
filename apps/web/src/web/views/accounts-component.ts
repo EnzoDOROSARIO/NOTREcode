@@ -194,6 +194,12 @@ export const AccountsMessage = UiSchema.TaggedEnum({
 })
 type AccountsMessage = typeof AccountsMessage.Type
 
+/**
+ * What a write tells its host: an account was adopted, added or checked, so a first-run step that reads it can re-check.
+ * The Settings section ignores it (its own rows are the DOM); the first-run card reloads its checklist on it.
+ */
+export const AccountsEvents = UiSchema.TaggedEnum({ Changed: {} })
+
 const failed = (error: unknown) => Effect.succeed(AccountsMessage.Failed({ message: describeError(error) }))
 
 type Kernel = Context.Service.Shape<typeof KernelClient>
@@ -326,8 +332,14 @@ export class CopyShell extends Command.Service<CopyShell>()('accounts/CopyShell'
 
 const AccountsDef = Html.component({
   name: 'Accounts',
+  /**
+   * The id prefix this drawing owns: `accounts` in Settings, `onboarding-accounts` inside the first-run card, so two
+   * live drawings never share an element id. Optional because a Settings island mounts with no props.
+   */
+  props: Schema.Struct({ scope: Schema.optionalKey(Schema.String) }),
   model: AccountsModel,
   message: AccountsMessage,
+  events: AccountsEvents,
 })
 
 const isPending = (login: DetectedLogin) => login.adoptable && login.account === null
@@ -367,7 +379,9 @@ export const AccountsNoDeps = AccountsDef.make({
         alias: '',
         busy: false,
         error: '',
-      }).run(LoadAccounts.make()),
+      })
+        .emit(AccountsEvents.Changed())
+        .run(LoadAccounts.make()),
     ClickedAddPanel: $ => $.evolve({ adding: open => !open, error: '' }),
     ClickedAdopt: ($, { kinds }) => $.evolve({ busy: true }).run(AdoptLogins.make({ kinds })),
     ClickedAdd: ($, { kind }) => $.evolve({ busy: true, adding: false }).run(AddAccount.make({ kind })),
@@ -380,6 +394,8 @@ export const AccountsNoDeps = AccountsDef.make({
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   view: (h, model) => {
+    const scope = h.props.scope ?? 'accounts'
+    const id = (name: string) => `${scope}-${name}`
     const pending = model.logins.filter(isPending)
     const empty = model.logins.length === 0 && model.accounts.length === 0
     const accountRow = (view: AccountView) => {
@@ -392,24 +408,26 @@ export const AccountsNoDeps = AccountsDef.make({
         .attr('data-auth', state)
         .class(styles.account)
         .children(
-          h.div
-            .class(styles.row)
-            .children(
-              h.div
-                .class(styles.name)
-                .children(
-                  h.span.children(account.displayName),
-                  h.span.class(styles.meta).children(`${kindLabels[account.kind]} · ${account.id}${account.host === 'local' ? '' : ` · ${account.host}`}`),
-                ),
-              h.span.attr('id', `accounts-auth-${account.id}`).attr('data-auth', state).class(styles.chip).children(state),
-            ),
+          h.div.class(styles.row).children(
+            h.div
+              .class(styles.name)
+              .children(
+                h.span.children(account.displayName),
+                h.span.class(styles.meta).children(`${kindLabels[account.kind]} · ${account.id}${account.host === 'local' ? '' : ` · ${account.host}`}`),
+              ),
+            h.span
+              .attr('id', id(`auth-${account.id}`))
+              .attr('data-auth', state)
+              .class(styles.chip)
+              .children(state),
+          ),
           windows.length === 0
             ? h.p
-                .attr('id', `accounts-quota-${account.id}`)
+                .attr('id', id(`quota-${account.id}`))
                 .class(styles.note)
                 .children(view.quota === null ? '' : (view.quota.reason ?? 'This CLI exposes no usage window.'))
             : h.div
-                .attr('id', `accounts-quota-${account.id}`)
+                .attr('id', id(`quota-${account.id}`))
                 .class(styles.windows)
                 .children(...windows.map(window => windowBar(h, window.label, window.usedPercent, window.resetsAt))),
           line === ''
@@ -417,18 +435,18 @@ export const AccountsNoDeps = AccountsDef.make({
             : h.div
                 .class(styles.field)
                 .children(
-                  h.pre.class(styles.shell).children(h.code.attr('id', `accounts-login-${account.id}`).children(line)),
+                  h.pre.class(styles.shell).children(h.code.attr('id', id(`login-${account.id}`)).children(line)),
                   h.p.class(styles.note).children(model.instructions[account.id]?.instructions ?? ''),
                 ),
           h.div.class(styles.actions).children(
             line === ''
               ? null
               : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedCopy({ account: account.id, shell: line }) })
-                  .attr('id', `accounts-copy-${account.id}`)
+                  .attr('id', id(`copy-${account.id}`))
                   .class(buttonClasses.secondarySm)
                   .children(model.copied === account.id ? 'Copied' : 'Copy'),
             Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedCheck({ account: account.id }) })
-              .attr('id', `accounts-check-${account.id}`)
+              .attr('id', id(`check-${account.id}`))
               .class(buttonClasses.secondarySm)
               .children('Check again'),
           ),
@@ -446,12 +464,12 @@ export const AccountsNoDeps = AccountsDef.make({
             h.span.class(styles.kindName).children(kindLabels[kind]),
             detected.length > 0
               ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedAdopt({ kinds: [kind] }) })
-                  .attr('id', `accounts-adopt-${kind}`)
+                  .attr('id', id(`adopt-${kind}`))
                   .class(buttonClasses.primarySm)
                   .children('Use this login')
               : mine.length === 0
                 ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedAdd({ kind }) })
-                    .attr('id', `accounts-add-${kind}`)
+                    .attr('id', id(`add-${kind}`))
                     .class(buttonClasses.secondarySm)
                     .children(`Add ${kindLabels[kind]}`)
                 : null,
@@ -462,7 +480,7 @@ export const AccountsNoDeps = AccountsDef.make({
     }
     const apiAccounts = model.accounts.filter(view => view.account.kind === 'api')
     return h.section
-      .attr('id', 'accounts')
+      .attr('id', scope)
       .class(settingsPanel)
       .children(
         pending.length === 0
@@ -474,38 +492,38 @@ export const AccountsNoDeps = AccountsDef.make({
                     props: { type: 'button', disabled: model.busy },
                     onPress: AccountsMessage.ClickedAdopt({ kinds: pending.map(login => login.kind) }),
                   })
-                    .attr('id', 'accounts-adopt-all')
+                    .attr('id', id('adopt-all'))
                     .class(buttonClasses.primarySm)
                     .children(`Use all ${pending.length}`)
                 : null,
             ),
         empty
-          ? h.div.attr('id', 'accounts-empty').children(
+          ? h.div.attr('id', id('empty')).children(
               h.p.class(styles.note).children('No AI account yet: add the CLI login you already use, or an API key.'),
               Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedAddPanel() })
-                .attr('id', 'accounts-add')
+                .attr('id', id('add'))
                 .class(buttonClasses.primarySm)
                 .children('Add an account'),
             )
           : h.ul
-              .attr('id', 'accounts-kinds')
+              .attr('id', id('kinds'))
               .class(styles.kinds)
               .children(...cliKinds.map(kindRow)),
         apiAccounts.length === 0
           ? null
           : h.div
-              .attr('id', 'accounts-api')
+              .attr('id', id('api'))
               .class(styles.kind)
               .children(h.div.class(styles.kindHead).children(h.span.class(styles.kindName).children(kindLabels.api)), ...apiAccounts.map(accountRow)),
         model.adding
           ? h.div
-              .attr('id', 'accounts-add-panel')
+              .attr('id', id('add-panel'))
               .class(styles.form)
               .children(
                 h.div.class(styles.actions).children(
                   ...cliKinds.map(kind =>
                     Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedAdd({ kind }) })
-                      .attr('id', `accounts-new-${kind}`)
+                      .attr('id', id(`new-${kind}`))
                       .class(buttonClasses.secondarySm)
                       .children(`Add ${kindLabels[kind]}`),
                   ),
@@ -514,7 +532,7 @@ export const AccountsNoDeps = AccountsDef.make({
                   h.label.class(styles.field).children(
                     'Provider',
                     h.input
-                      .attr('id', 'accounts-api-provider')
+                      .attr('id', id('api-provider'))
                       .attr('type', 'text')
                       .attr('aria-label', 'Provider')
                       .attr('placeholder', 'anthropic')
@@ -524,7 +542,7 @@ export const AccountsNoDeps = AccountsDef.make({
                   h.label.class(styles.field).children(
                     'Secret alias',
                     h.input
-                      .attr('id', 'accounts-api-alias')
+                      .attr('id', id('api-alias'))
                       .attr('type', 'text')
                       .attr('aria-label', 'Secret alias')
                       .attr('placeholder', 'ANTHROPIC_API_KEY')
@@ -535,7 +553,7 @@ export const AccountsNoDeps = AccountsDef.make({
                     props: { type: 'button', disabled: model.busy || model.provider.trim() === '' || model.alias.trim() === '' },
                     onPress: AccountsMessage.ClickedAddApiKey(),
                   })
-                    .attr('id', 'accounts-add-api-key')
+                    .attr('id', id('add-api-key'))
                     .class(buttonClasses.secondarySm)
                     .children('Add an API key'),
                 ),
@@ -544,11 +562,16 @@ export const AccountsNoDeps = AccountsDef.make({
             ? null
             : h.div.class(styles.actions).children(
                 Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedAddPanel() })
-                  .attr('id', 'accounts-add')
+                  .attr('id', id('add'))
                   .class(buttonClasses.secondarySm)
                   .children('Add an account'),
               ),
-        model.error === '' ? h.p.attr('id', 'accounts-error') : h.p.attrs({ id: 'accounts-error', role: 'alert' }).class(inlineError).children(model.error),
+        model.error === ''
+          ? h.p.attr('id', id('error'))
+          : h.p
+              .attrs({ id: id('error'), role: 'alert' })
+              .class(inlineError)
+              .children(model.error),
       )
   },
 })
@@ -557,6 +580,3 @@ export const AccountsNoDeps = AccountsDef.make({
 export const Accounts = AccountsNoDeps.pipe(
   Component.provide([LoadAccounts.layer, AdoptLogins.layer, AddAccount.layer, AddApiKey.layer, CheckAccount.layer, CopyShell.layer]),
 )
-
-/** The island reports nothing to the page: every action ends in its own DOM. */
-export const AccountsEvents = Schema.Never

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import type { Page } from '@playwright/test'
-import { openSession, platform, seeText, type Viewport } from './dev-session.ts'
+import { openSession, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
  * The first screen (`plans/onboarding.md`, chunk F): a fresh installation home holding one CLI login, so the first-run
@@ -38,8 +38,7 @@ const inside = (page: Page, selector: string, height: number) =>
     assert.isAtMost(box.y + box.height, height, `${selector} ends inside the viewport (bottom ${box.y + box.height} of ${height})`)
   })
 
-const folded = (page: Page, selector: string) =>
-  Effect.promise(() => page.locator(selector).evaluate(element => element.hasAttribute('hidden')))
+const folded = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).evaluate(element => element.hasAttribute('hidden')))
 
 describe('the first screen', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -122,6 +121,58 @@ describe('the first screen', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
       // Justified: one dev process and Chromium, two viewports of a real page, on a loaded shared machine.
+      120_000,
+    )
+
+    it.effect(
+      'adopts the login found on this machine from inside the first-run card, at 1280 and 390 px',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-first-view-adopt-' })
+          const home = path.join(scratch, 'home')
+          const shims = path.join(scratch, 'bin')
+          yield* fs.makeDirectory(path.join(home, '.codex'), { recursive: true })
+          yield* fakeClis(shims)
+          const { paths, open, pageErrors } = yield* openSession('[]', {
+            env: {
+              HOME: home,
+              PATH: `${shims}:${process.env.PATH ?? ''}`,
+              CODEX_HOME: path.join(home, '.codex'),
+              CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
+              OPENCODE_CONFIG_DIR: path.join(home, '.config', 'opencode'),
+              XDG_DATA_HOME: path.join(home, '.local', 'share'),
+            },
+          })
+          // Both viewports first: the login is detected until the desktop page adopts it.
+          const desktop = yield* open(viewports[0] ?? { name: 'desktop-light', width: 1280, height: 720 })
+          const phone = yield* open(viewports[1] ?? { name: 'phone-light', width: 390, height: 844 })
+          for (const [viewport, page] of [
+            [viewports[0], desktop],
+            [viewports[1], phone],
+          ] as const) {
+            if (viewport === undefined) continue
+            yield* Effect.promise(() => page.locator('#onboarding [data-step]').first().waitFor({ timeout: 0 }))
+            // The open step is the account one, and it draws the Accounts view inline: the login's one action is there.
+            yield* seeAttached(page, '#onboarding [data-inline-accounts="ai-accounts/adopt-logins"] #onboarding-accounts')
+            yield* seeAttached(page, '#onboarding-accounts-adopt-codex')
+            yield* seeText(page, '#onboarding-accounts-adopt-codex', 'Use this login')
+            yield* Effect.promise(() => page.locator('[data-inline-accounts="ai-accounts/adopt-logins"]').scrollIntoViewIfNeeded())
+            yield* paths.shoot(page, `first-view-${viewport.name}-03-inline-accounts.png`)
+          }
+
+          // Adopting the login writes an account; the card re-reads onboarding.status and the step folds into done.
+          yield* Effect.promise(() => desktop.locator('#onboarding-accounts-adopt-codex').click())
+          yield* seeAttached(desktop, '#onboarding [data-step="ai-accounts/adopt-logins"][data-status="done"]')
+          yield* Effect.promise(() => desktop.locator('#onboarding-done-toggle').click())
+          yield* seeAttached(desktop, '#onboarding-done [data-step="ai-accounts/adopt-logins"][data-status="done"]')
+          yield* paths.shoot(desktop, 'first-view-desktop-light-04-adopted.png')
+          yield* Effect.promise(() => desktop.close())
+          yield* Effect.promise(() => phone.close())
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }),
+      // Justified: one dev process and Chromium, two viewports, one account adoption through the real CLI fixture.
       120_000,
     )
   })

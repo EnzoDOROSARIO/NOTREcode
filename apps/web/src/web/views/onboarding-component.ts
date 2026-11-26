@@ -1,18 +1,14 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import {
-  OnboardingReport,
-  type OnboardingStepStatus,
-  onboardingSkip,
-  onboardingStatus,
-} from '@maocode/plugin-manager/contracts'
+import { OnboardingReport, type OnboardingStepStatus, onboardingSkip, onboardingStatus } from '@maocode/plugin-manager/contracts'
 import { Context, Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
+import { Accounts } from './accounts-component.ts'
 
 /**
  * The first-run screen (`plans/onboarding.md`, chunk F) as an Effect UI component: `onboarding.status` as a short
@@ -35,13 +31,17 @@ const stepKey = (step: OnboardingStepStatus) => `${step.plugin}/${step.id}`
 
 const isEssential = (step: OnboardingStepStatus) => essentialKeys.has(stepKey(step))
 
+/**
+ * The steps that connect an account render the Accounts view inline (chunk I4): the user adopts the login found on this
+ * machine in place, and the checklist re-reads when the account write lands, so the step turns done only once
+ * `models.recommend` reports a usable model.
+ */
+const accountsSteps: ReadonlySet<string> = new Set(['ai-accounts/adopt-logins', 'harness/model-source'])
+
 const glyph = { done: '✓', todo: '', unavailable: '–', skipped: '↷' } as const
 
 /** The palette key on the user's platform: what the shell's `Mod` resolves to. */
-const commandKey = (): string => {
-  const platform = typeof navigator === 'undefined' ? '' : `${navigator.platform} ${navigator.userAgent}`
-  return /mac|iphone|ipad/iu.test(platform) ? '⌘K' : 'Ctrl+K'
-}
+const commandKey = (): string => (/mac|iphone|ipad/iu.test(`${navigator.platform} ${navigator.userAgent}`) ? '⌘K' : 'Ctrl+K')
 
 const fill = (value: Schema.Json, answers: Readonly<Record<string, string>>): Schema.Json => {
   if (typeof value === 'string') return value.replace(/\{\{(\w+)\}\}/gu, (whole, key: string) => answers[key] ?? whole)
@@ -78,6 +78,7 @@ export const OnboardingMessage = UiSchema.TaggedEnum({
   Done: {},
   Dismissed: {},
   Generation: {},
+  AccountsChanged: {},
 })
 type OnboardingMessage = typeof OnboardingMessage.Type
 
@@ -87,9 +88,12 @@ type Kernel = Context.Service.Shape<typeof KernelClient>
 
 /** The whole checklist; a generation change means a plugin was enabled or configured, which may complete a step. */
 const readReport = (client: Kernel) =>
-  client
-    .invoke(onboardingStatus, {})
-    .pipe(Effect.match({ onSuccess: report => OnboardingMessage.Loaded({ report }), onFailure: error => OnboardingMessage.Failed({ message: describeError(error) }) }))
+  client.invoke(onboardingStatus, {}).pipe(
+    Effect.match({
+      onSuccess: report => OnboardingMessage.Loaded({ report }),
+      onFailure: error => OnboardingMessage.Failed({ message: describeError(error) }),
+    }),
+  )
 
 export class LoadOnboarding extends Command.Service<LoadOnboarding>()('onboarding/Load', {
   args: {},
@@ -249,6 +253,7 @@ const styles = {
     phone: { minHeight: '44px', flexBasis: '100%' },
   }),
   shortcut: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', fontFamily: 'mono' }),
+  inline: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
 }
 
 const OnboardingDef = Html.component({
@@ -257,7 +262,7 @@ const OnboardingDef = Html.component({
   message: OnboardingMessage,
 })
 
-type H = Html.Tags<OnboardingMessage>
+type H = Html.H<OnboardingMessage>
 type Model = typeof OnboardingModel.Type
 type Step = OnboardingStepStatus
 
@@ -296,7 +301,16 @@ const promptsView = (model: Model, step: Step, h: H) =>
 
 const stepDetails = (model: Model, step: Step, h: H) => [
   h.p.class(styles.hint).children(step.hint),
-  ...(step.status === 'todo' && step.action !== null
+  // An account step draws the same Accounts view Settings does, so adopting a login never leaves the card.
+  ...(step.status === 'todo' && accountsSteps.has(stepKey(step))
+    ? [
+        h.div
+          .attr('data-inline-accounts', stepKey(step))
+          .class(styles.inline)
+          .children(Accounts(h, { props: { scope: 'onboarding-accounts' }, onEmit: () => OnboardingMessage.AccountsChanged() })),
+      ]
+    : []),
+  ...(step.status === 'todo' && step.action !== null && !accountsSteps.has(stepKey(step))
     ? [
         h.div.class(styles.prompts).children(
           ...promptsView(model, step, h),
@@ -446,7 +460,7 @@ export const OnboardingNoDeps = OnboardingDef.make({
     Loaded: ($, { report }) => $.evolve({ report, running: '', error: '' }),
     Failed: ($, { message }) => $.evolve({ running: '', error: message }),
     Answered: ($, { key, value }) => $.evolve({ answers: current => ({ ...current, [key]: value }) }),
-    Toggled: ($, { key }) => $.evolve({ expanded: open => (openStep($.model) === key ? '-' : key) }),
+    Toggled: ($, { key }) => $.evolve({ expanded: () => (openStep($.model) === key ? '-' : key) }),
     ToggledDone: $ => $.evolve({ showDone: open => !open }),
     ToggledExtras: $ => $.evolve({ showExtras: open => !open }),
     Ran: ($, { plugin, step }) => {
@@ -456,11 +470,11 @@ export const OnboardingNoDeps = OnboardingDef.make({
         RunOnboardingAction.make({ operation: found.action.operation, input: fill(found.action.input, answersOf($.model, found)) }),
       )
     },
-    Skipped: ($, { plugin, step, skipped }) =>
-      $.evolve({ running: `${plugin}/${step}`, error: '' }).run(SkipOnboardingStep.make({ plugin, step, skipped })),
+    Skipped: ($, { plugin, step, skipped }) => $.evolve({ running: `${plugin}/${step}`, error: '' }).run(SkipOnboardingStep.make({ plugin, step, skipped })),
     Done: $ => $.run(LoadOnboarding.make()),
     Dismissed: $ => $.evolve({ dismissed: true }),
     Generation: $ => $.run(LoadOnboarding.make()),
+    AccountsChanged: $ => $.run(LoadOnboarding.make()),
   },
   subscriptions: () => [
     Subscription.make(

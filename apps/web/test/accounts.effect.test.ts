@@ -3,7 +3,16 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { AddAccount, AdoptLogins, CheckAccount, CopyShell, LoadAccounts, AccountsMessage, AccountsNoDeps } from '../src/web/views/accounts-component.ts'
+import {
+  AddAccount,
+  AdoptLogins,
+  CheckAccount,
+  CopyShell,
+  LoadAccounts,
+  AccountsEvents,
+  AccountsMessage,
+  AccountsNoDeps,
+} from '../src/web/views/accounts-component.ts'
 
 type View = import('@maocode/ai-accounts/contracts').AccountView
 const account = (id: string, kind: 'claude' | 'codex' | 'api', patch: Partial<Pick<View, 'auth' | 'quota'>> = {}) => ({
@@ -110,7 +119,10 @@ describe('Accounts on Effect UI', () => {
         AccountsMessage.Added({
           instructions: [{ ...instructions, account: 'codex-default', shell: 'CODEX_HOME=/home/me/.codex codex login' }],
         }),
-      ).expectExact(LoadAccounts.make({}))
+      )
+        .expectExact(LoadAccounts.make({}))
+        // A host that draws this view inline (the first-run card) hears that a write landed and re-checks its step.
+        .emitted(AccountsEvents.Changed())
       assert.strictEqual(s.model.instructions['codex-default']?.shell, 'CODEX_HOME=/home/me/.codex codex login')
       s.resolve(LoadAccounts, loaded())
       assert.isFalse(s.model.busy)
@@ -125,7 +137,9 @@ describe('Accounts on Effect UI', () => {
       s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: [], accounts: [], instructions: [] }))
       s.send(AccountsMessage.ClickedAdd({ kind: 'claude' })).expectExact(AddAccount.make({ kind: 'claude' }))
       // accounts.login runs after accounts.add, inside the command: its result carries the line the row shows.
-      s.resolve(AddAccount, AccountsMessage.Added({ instructions: [{ ...instructions, account: 'claude-1' }] })).expectExact(LoadAccounts.make({}))
+      s.resolve(AddAccount, AccountsMessage.Added({ instructions: [{ ...instructions, account: 'claude-1' }] }))
+        .expectExact(LoadAccounts.make({}))
+        .emitted(AccountsEvents.Changed())
       assert.strictEqual(s.model.instructions['claude-1']?.shell, instructions.shell)
       s.resolve(LoadAccounts, loaded())
       assert.isFalse(s.model.busy)

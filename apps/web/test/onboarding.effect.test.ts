@@ -95,10 +95,10 @@ describe('the first-run card', () => {
         .toHaveText(/Use the CLI logins already on this machine[\s\S]*Connect a model[\s\S]*Pick a default model[\s\S]*Choose what agents may do unasked/u)
         .expect(Locator.text('1 of 8 done'))
         .toExist()
-        // Exactly one step is open: the first essential left to do.
-        .expect(inStep('ai-accounts/adopt-logins', Locator.text('Adopt logins')))
+        // Exactly one step is open: the first essential left to do, with the Accounts view inline (chunk I4).
+        .expect(Locator.attr('data-inline-accounts', 'ai-accounts/adopt-logins'))
         .toExist()
-        .expect(inStep('harness/model-source', Locator.text('Adopt logins')))
+        .expect(inStep('harness/model-source', Locator.attr('data-inline-accounts')))
         .toBeAbsent()
         // A finished step folds away, still reachable behind its one line.
         .expect(Locator.attr('id', 'onboarding-done-toggle'))
@@ -173,10 +173,35 @@ describe('the first-run card', () => {
     }),
   )
 
+  it.effect('scene: an account step draws the Accounts view inline, and a write reloads the checklist', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(OnboardingNoDeps, {})
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        // The open step is the account one: the same Accounts view Settings draws, inside the card.
+        .expect(Locator.attr('data-inline-accounts', 'ai-accounts/adopt-logins'))
+        .toExist()
+        // The other account step draws the same view, not a bare button.
+        .click(inStep('harness/model-source', button('Connect a model')))
+        .expect(Locator.attr('data-inline-accounts', 'harness/model-source'))
+        .toExist()
+    }),
+  )
+
+  it.effect('story: the inline Accounts view’s write re-reads onboarding.status, where model usability decides the step', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(OnboardingNoDeps, {})
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+      s.send(OnboardingMessage.AccountsChanged()).expectExact(LoadOnboarding)
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+    }),
+  )
+
   it.effect('scene: every required step done, or skipped, hides the card', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(OnboardingNoDeps, {})
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: { complete: true, steps: [] } })).expect(Locator.attr('id', 'onboarding')).toHaveAttribute('hidden')
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: { complete: true, steps: [] } }))
+        .expect(Locator.attr('id', 'onboarding'))
+        .toHaveAttribute('hidden')
     }),
   )
 })
