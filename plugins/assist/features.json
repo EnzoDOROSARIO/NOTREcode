@@ -27,7 +27,8 @@
           "kind": "system",
           "file": "apps/cli/test/assist.system.test.ts",
           "test": "the host runs the line, the pairing comes back over the peer link, both screens show one code, and the credentials never outlive the session"
-        }
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/assist-one-liner.txt" }
       ]
     },
     {
@@ -198,7 +199,8 @@
           "kind": "unit",
           "file": "plugins/assist/test/sessions.test.ts",
           "test": "are pruned by listing once they expired, and removing one is what ending a session does"
-        }
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/assist-session-mcp.txt" }
       ]
     }
   ]
