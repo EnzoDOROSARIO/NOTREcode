@@ -261,6 +261,12 @@ export const adminOperations: ReadonlyArray<string> = [
   'devices.confirm',
   'devices.revoke',
   'relay.status',
+  // Minting a browser login, listing and revoking browser sessions, and the servers this installation signs into: @admin.
+  'web.login',
+  'web.sessions',
+  'web.revoke',
+  'web.servers',
+  'web.open',
   // The same family through the pairing protocol: an offer mints a device grant, and the requests/decide pair is the
   // owner admitting a helper. `pairing.accept` stays ungrouped like `mao join`: it runs on the joining machine.
   'pairing.offer',

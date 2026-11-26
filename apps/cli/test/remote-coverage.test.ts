@@ -140,6 +140,24 @@ describe('remote coverage', () => {
     }
   })
 
+  /**
+   * Minting a browser login, listing and revoking browser sessions, and the servers this installation signs into
+   * (plans/serve-web, chunk B0) are one decision: each one hands out or lists credentials for the served web UI. A
+   * `@default` or `@ui` token is refused rather than served a shortened list. `web.redeem` is in no group at all: only
+   * the `/web/login` route calls it, as a service invocation.
+   */
+  it('the web login and session operations are @admin, and web.redeem is in no exposure group', () => {
+    const admin = exposureOf(['@default', '@admin'])
+    const refused = [exposureOf(['@default']), exposureOf(['@default', '@ui']), exposureOf(['@default', '@ui', '@tools'])]
+    for (const operation of ['web.login', 'web.sessions', 'web.revoke', 'web.servers', 'web.open']) {
+      assert.include(admin, operation, `@admin serves ${operation}`)
+      for (const expose of refused)
+        assert.notInclude(expose, operation, `${operation} mints or lists browser credentials, so a client or UI token must not reach it`)
+    }
+    for (const expose of [...refused, exposureOf(['@default', '@admin', '@ui'])])
+      assert.notInclude(expose, 'web.redeem', `web.redeem is pre-auth: only the /web/login route calls it, never an exposed token`)
+  })
+
   it('config.export and the capability grants are @admin, the family a client token never reaches', () => {
     const plain = exposureOf(['@default'])
     const admin = exposureOf(['@default', '@admin'])
