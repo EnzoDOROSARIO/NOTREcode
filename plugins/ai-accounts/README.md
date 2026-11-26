@@ -1,9 +1,9 @@
 # @maocode/ai-accounts
 
 Several AI accounts per provider, the way t3code and `@dshfiles/ai-accounts` run them: Claude Pro/Max/Team, ChatGPT/Codex
-Plus/Pro, OpenCode Go, GitHub Copilot subscriptions and plain API keys, on this machine or on a fleet worker. Each turn
-or model call picks an account through a strategy, skips signed-out and exhausted ones, and falls back to the next
-account when a provider refuses one for quota.
+Plus/Pro, OpenCode Go, GitHub Copilot and Mistral Vibe subscriptions and plain API keys, on this machine or on a fleet
+worker. Each turn or model call picks an account through a strategy, skips signed-out and exhausted ones, and falls back
+to the next account when a provider refuses one for quota.
 
 **Subscriptions are only ever used through the provider's official CLI** (golden rule 7). Every subscription account
 is an isolated CLI profile directory, selected by environment variables. maocode never reads, copies or prints the
@@ -22,25 +22,25 @@ reference, resolved server-side.
 
 ### Operations
 
-| Operation                                                | Kind             | What                                                                                                                                                                                                                                                                                                                                                          |
-| -------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `accounts.list`                                          | query            | Accounts with their last recorded auth status and quota. Runs no CLI.                                                                                                                                                                                                                                                                                         |
-| `accounts.detect`                                        | query            | The official CLI logins already on this machine: each CLI's default profile directory that exists (`CLAUDE_CONFIG_DIR` or `~/.claude`, `CODEX_HOME` or `~/.codex`, `$XDG_DATA_HOME/opencode`, `COPILOT_HOME` or `~/.copilot`), and the account using it. Only existence is checked: no file is opened. The `gh copilot` extension is reported, not adoptable. |
-| `accounts.adopt`                                         | mutation         | One account (`<kind>-default`, label `adopted`) per detected login nobody uses yet, on the CLI's own profile; never owned, so `accounts.remove` never deletes it. The `ai-accounts/adopt-logins` step of `mao setup` and the first-run checklist.                                                                                                             |
-| `accounts.add`                                           | mutation         | Adds an account. Subscription kinds get `<profilesRoot>/<kind>/<id>` created with mode 0700, or adopt an existing `profileDir`; remote hosts create it through `fleet.run`.                                                                                                                                                                                   |
-| `accounts.login`                                         | mutation         | `instructions` (default): the official command, its environment and one copyable shell line. `interactive`: runs it on this terminal, then checks the status.                                                                                                                                                                                                 |
-| `accounts.status`                                        | query            | Asks the CLI (`claude auth status --json`, `codex login status`, `opencode auth list --standalone`) or resolves the API key's secret. Copilot: `unknown` (no status command).                                                                                                                                                                                 |
-| `accounts.quota`                                         | query            | Claude: the `get_usage` control request over `claude -p --input-format stream-json` (session, weekly, model-scoped windows, extra usage). Codex: app-server `account/rateLimits/read`. Others: `unknown` with the reason. No prompt, no tokens.                                                                                                               |
-| `accounts.enable`                                        | mutation         | Routing may use the account again.                                                                                                                                                                                                                                                                                                                            |
-| `accounts.disable`                                       | mutation         | Routing skips the account; profile, login and history stay.                                                                                                                                                                                                                                                                                                   |
-| `accounts.remove`                                        | mutation         | Requires `confirm: true`. `deleteProfile: true` deletes a profile maocode created (never an adopted one).                                                                                                                                                                                                                                                     |
-| `accounts.markRefused`                                   | mutation         | A provider refused the account: `quota` (skipped until the fullest window resets, else the cool-down) or `auth` (skipped until a status check sees it signed in).                                                                                                                                                                                             |
-| `accounts.observeRateLimits`                             | mutation         | Windows a CLI reported during a turn, merged into the last reading as a fresh one: a rejected plan window exhausts the account until its reset, an admitted turn lifts a runtime cool-down. No process.                                                                                                                                                       |
-| `accounts.refresh`                                       | query            | Re-reads stale accounts (status, quota) through their CLIs, concurrently, one read per account at a time; returns the accounts with their readings.                                                                                                                                                                                                           |
-| `accounts.select`                                        | query            | Filters (kind, provider, host, labels, exclude), skips disabled/signed-out/exhausted accounts, ranks the rest, records the choice (round-robin, sticky).                                                                                                                                                                                                      |
-| `accounts.rank`                                          | query            | One `impl` per strategy, matched by name: `priority`, `most-remaining`, `round-robin`, `sticky`. Plugins add strategies with another matched impl.                                                                                                                                                                                                            |
-| `agent.external.account`, `agent.external.accountFailed` | query / mutation | Registered here, defined by agent-runtimes: the account (and profile environment) a Claude Code / Codex turn runs as, and the refusal report that moves the next attempt to another account.                                                                                                                                                                  |
-| `agent.external.rateLimits`                              | mutation         | Registered here, defined by agent-runtimes: a turn's rate-limit report, recorded through `accounts.observeRateLimits`.                                                                                                                                                                                                                                        |
+| Operation                                                | Kind             | What                                                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accounts.list`                                          | query            | Accounts with their last recorded auth status and quota. Runs no CLI.                                                                                                                                                                                                                                                                                                                                   |
+| `accounts.detect`                                        | query            | The official CLI logins already on this machine: each CLI's default profile directory that exists (`CLAUDE_CONFIG_DIR` or `~/.claude`, `CODEX_HOME` or `~/.codex`, `$XDG_DATA_HOME/opencode`, `COPILOT_HOME` or `~/.copilot`, `VIBE_HOME` or `~/.vibe`), and the account using it. Only existence is checked: no file is opened. The `gh copilot` extension is reported, not adoptable.                 |
+| `accounts.adopt`                                         | mutation         | One account (`<kind>-default`, label `adopted`) per detected login nobody uses yet, on the CLI's own profile; never owned, so `accounts.remove` never deletes it. The `ai-accounts/adopt-logins` step of `mao setup` and the first-run checklist.                                                                                                                                                       |
+| `accounts.add`                                           | mutation         | Adds an account. Subscription kinds get `<profilesRoot>/<kind>/<id>` created with mode 0700, or adopt an existing `profileDir`; remote hosts create it through `fleet.run`.                                                                                                                                                                                                                             |
+| `accounts.login`                                         | mutation         | `instructions` (default): the official command, its environment and one copyable shell line. `interactive`: runs it on this terminal, then checks the status.                                                                                                                                                                                                                                           |
+| `accounts.status`                                        | query            | Asks the CLI (`claude auth status --json`, `codex login status`, `opencode auth list --standalone --format json`) or resolves the API key's secret. Copilot: the last recorded outcome (its CLI login, or a turn refused as signed out) with its time; Vibe: `unknown` (no status command).                                                                                                             |
+| `accounts.quota`                                         | query            | Claude: the `get_usage` control request over `claude -p --input-format stream-json` (session, weekly, model-scoped windows, extra usage). Codex: app-server `account/rateLimits/read`. OpenCode Go: `opencode api GET /api/experimental/usage/limits --standalone` (rolling 5 h, weekly and monthly windows; needs opencode 2.2.0+). Copilot and Vibe: `unknown` with the reason. No prompt, no tokens. |
+| `accounts.enable`                                        | mutation         | Routing may use the account again.                                                                                                                                                                                                                                                                                                                                                                      |
+| `accounts.disable`                                       | mutation         | Routing skips the account; profile, login and history stay.                                                                                                                                                                                                                                                                                                                                             |
+| `accounts.remove`                                        | mutation         | Requires `confirm: true`. `deleteProfile: true` deletes a profile maocode created (never an adopted one).                                                                                                                                                                                                                                                                                               |
+| `accounts.markRefused`                                   | mutation         | A provider refused the account: `quota` (skipped until the fullest window resets, else the cool-down) or `auth` (skipped until a status check sees it signed in).                                                                                                                                                                                                                                       |
+| `accounts.observeRateLimits`                             | mutation         | Windows a CLI reported during a turn, merged into the last reading as a fresh one: a rejected plan window exhausts the account until its reset, an admitted turn lifts a runtime cool-down. No process.                                                                                                                                                                                                 |
+| `accounts.refresh`                                       | query            | Re-reads stale accounts (status, quota) through their CLIs, concurrently, one read per account at a time; returns the accounts with their readings.                                                                                                                                                                                                                                                     |
+| `accounts.select`                                        | query            | Filters (kind, provider, host, labels, exclude), skips disabled/signed-out/exhausted accounts, ranks the rest, records the choice (round-robin, sticky).                                                                                                                                                                                                                                                |
+| `accounts.rank`                                          | query            | One `impl` per strategy, matched by name: `priority`, `most-remaining`, `round-robin`, `sticky`. Plugins add strategies with another matched impl.                                                                                                                                                                                                                                                      |
+| `agent.external.account`, `agent.external.accountFailed` | query / mutation | Registered here, defined by agent-runtimes: the account (and profile environment) a Claude Code / Codex / OpenCode / Copilot / Vibe turn runs as, and the refusal report that moves the next attempt to another account.                                                                                                                                                                                |
+| `agent.external.rateLimits`                              | mutation         | Registered here, defined by agent-runtimes: a turn's rate-limit report, recorded through `accounts.observeRateLimits`.                                                                                                                                                                                                                                                                                  |
 
 ## Use
 
@@ -56,6 +56,41 @@ yield * kernel.invoke(accountsAdd, { kind: 'api', provider: 'deepseek', secret: 
 // Now every `agent.run` with agent 'claude-code' runs as a selected Claude account, and deepseek/* model calls as a selected key.
 ```
 
+## OpenCode Go: a subscription account or an API-key account
+
+OpenCode Go has two sanctioned paths, and they do not overlap:
+
+1. **The OpenCode CLI subscription (this plugin).** A profile per account, signed in through the CLI, used for agent
+   turns (`opencode` runtime in `@maocode/agent-runtimes`) and for OpenCode Go quota readings:
+
+   ```sh
+   mao accounts add --kind opencode --id opencode-go-alex
+   mao accounts login --account opencode-go-alex     # or mode interactive
+   mao accounts add --kind opencode --id opencode-go-mathias
+   mao accounts login --account opencode-go-mathias
+   mao accounts status --account opencode-go-alex
+   mao accounts quota --account opencode-go-alex    # rolling 5 h, weekly, monthly
+   ```
+
+   Each account gets its own `$XDG_{CONFIG,DATA,STATE,CACHE}_HOME` under
+   `<profilesRoot>/opencode/<id>` (`opencode.db` holds that profile's credentials; maocode never reads it), so two
+   subscriptions run side by side and routing picks one per turn. `mao accounts detect` / `mao accounts adopt` find an
+   existing default login (`$XDG_DATA_HOME/opencode`). Quota needs **opencode 2.2.0 or newer** (the usage-limits endpoint
+   landed on 2026-10-27; 2.0.20 answers HTTP 404 and the reading stays `unknown` with a hint naming that version).
+
+2. **An OpenCode Go API key (models routing).** A pay-as-you-go key the `@maocode/models` plugin uses for model calls
+   through `opencode-go/*` providers, no CLI profile and no subscription:
+
+   ```sh
+   mao accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_API_KEY
+   ```
+
+   The key is resolved server-side from that environment variable; its quota is not a plan window, so `accounts.quota`
+   says so and spend shows in `usage.report`.
+
+Use the subscription for agent turns, the API key for model calls. A `--kind api` account never routes a turn to the
+OpenCode CLI, and a `--kind opencode` account never bills the API.
+
 ## Subscriptions as the default route (`models.recommend`)
 
 A subscription is not a model route: its turns run through the official CLI as an external agent (`claude-code`, `codex`, from `@maocode/agent-runtimes`). A `finalize` on `models.recommend` (`src/subscription-route.ts`) names the agents of enabled subscriptions their CLI reports signed in (a login never checked, such as one just adopted, is checked once with its own status command): `agents` when the runtime is loaded and the agent is not the default yet, `runtimesMissing` when it is not loaded, and why in `reason` (a subscription costs nothing per call, so it is the cheapest usable route). `mao setup` then turns the runtimes on (`ai-accounts/agent-runtimes`, `mao plugins enable agent-runtimes`) and makes the agent the default (`harness/subscription-agent`, `agent-loop.defaultAgent`). OpenCode and Copilot have no runtime, so they are never named. Dogfooding F7 ([plans/21-dogfood.md](../../plans/21-dogfood.md)).
@@ -64,8 +99,8 @@ A subscription is not a model route: its turns run through the official CLI as a
 
 1. `accounts.select` lists the accounts of the kind on the host (`local` by default: a local CLI turn needs a local
    profile), drops disabled, excluded, signed-out (`auth.state === 'unauthenticated'`) and exhausted ones, and asks
-   `accounts.rank` with the configured strategy. `unknown` auth and quota are usable: Copilot has no status command and
-   OpenCode/Copilot expose no quota.
+   `accounts.rank` with the configured strategy. `unknown` auth and quota are usable: Vibe has no status command and
+   Copilot/Vibe expose no quota through the CLI.
 2. Status and quota are what `accounts.status`/`accounts.quota`, turn reports and runtime refusals recorded; see
    [Keeping quota fresh](#keeping-quota-fresh).
 3. An account is exhausted when a plan window (session, weekly, monthly; never a model-scoped one) is at 100% and the
@@ -137,45 +172,58 @@ and delays the answer. Set `probeOnSelect: false` to route only on recorded read
 3. **OpenCode runs `--standalone`.** OpenCode 2 talks to one shared background service by default, which answers for
    its own state, not the profile's; with `--standalone` and per-profile XDG dirs a fresh profile answers "No
    authenticated integrations" in under a second (measured), without it the call hung past 30 s.
-4. **One routing contract, strategies as contributions.** `accounts.rank` is matched by strategy name, so a new strategy
+4. **A kind with no status command keeps its last outcome.** Copilot has no non-interactive status command and stores
+   its token in the OS keychain, which maocode refuses to read; a completed `copilot login` records `authenticated`, a
+   turn the runtime reports as refused records `unauthenticated` (through `accounts.markRefused`), and `accounts.status`
+   returns that reading with the time it was seen instead of overwriting it with `unknown`. Vibe has no such signal at
+   all yet, so it stays `unknown` with its recovery path. Only one Copilot account per machine is promised until a
+   second real login proves the keychain is not shared.
+5. **One routing contract, strategies as contributions.** `accounts.rank` is matched by strategy name, so a new strategy
    is one `impl`; an unknown name fails with the list of built-ins.
-5. **Seams owned by the consumers.** agent-runtimes defines `agent.external.account(Failed)` and models defines
+6. **Seams owned by the consumers.** agent-runtimes defines `agent.external.account(Failed)` and models defines
    `models.account`; this package fills them. Without it both behave exactly as before.
-6. **CLI output never leaves the runner.** Errors carry the binary, exit code and a hint, never stdout or stderr (they
+7. **CLI output never leaves the runner.** Errors carry the binary, exit code and a hint, never stdout or stderr (they
    can hold e-mail addresses or account ids). Spans carry binary, arg count and worker id only.
-7. **An adopted default login keeps its home.** An account whose profile is a CLI's default directory runs the CLI without
-   the variable that would move it (`CLAUDE_CONFIG_DIR`, the XDG roots, `CODEX_HOME`, `COPILOT_HOME`): Claude Code keys its
+8. **An adopted default login keeps its home.** An account whose profile is a CLI's default directory runs the CLI without
+   the variable that would move it (`CLAUDE_CONFIG_DIR`, the XDG roots, `CODEX_HOME`, `COPILOT_HOME`, `VIBE_HOME`): Claude Code keys its
    macOS keychain entry by `CLAUDE_CONFIG_DIR`, so setting it, even to `~/.claude`, would look signed out, and OpenCode's
    default spans three XDG roots. Credential variables are still removed. Detection checks directory existence only
    (`src/detect.ts`), so adoption never reads a token.
-8. **Extra usage is read, never toggled.** No CLI offers a sanctioned switch ([plans/09-decisions.md](../../plans/09-decisions.md)).
+9. **Extra usage is read, never toggled.** No CLI offers a sanctioned switch ([plans/09-decisions.md](../../plans/09-decisions.md)).
+10. **A `vibe` account moves `VIBE_HOME` and removes `MISTRAL_API_KEY`.** Mistral Vibe's environment variable would win
+    over the profile's browser sign-in and bill the API instead; the profile holds the keyring reference, never a
+    credential maocode reads.
 
 ## Tests
 
 `pnpm exec vitest run plugins/ai-accounts` — no real CLI runs. `test/fixtures/fake-cli.mjs` answers the exact commands
-(auth status, login status, auth list, `get_usage`, app-server rate limits) per profile, keyed by the profile directory
-it receives through the environment, so a correct answer proves the isolation.
+(auth status, login status, auth list, OpenCode's usage limits, `get_usage`, app-server rate limits, Vibe's setup) per
+profile, keyed by the profile directory it receives through the environment, so a correct answer proves the isolation.
 
-1. `test/drivers.test.ts`: profile environments and shell lines; status parsing for each CLI (including the real
-   claude 2.1.314 signed-out shape); `get_usage` and app-server replies to windows, extra usage and honest `unknown`;
-   the four strategies.
+1. `test/drivers.test.ts`: profile environments and shell lines (Vibe unsets `MISTRAL_API_KEY`); status parsing for
+   each CLI (including the real claude 2.1.314 signed-out shape and OpenCode's `--format json` array, with the text
+   fallback an older OpenCode prints); `get_usage`, app-server and OpenCode usage-limits replies to windows, extra usage
+   and honest `unknown`/minimum-version hints; the four strategies.
 2. `test/accounts.test.ts`: 0700 profile creation, API-key validation (a pasted key is rejected and never echoed),
-   duplicates, enable/disable, `confirm`-gated removal that deletes only owned profiles, every strategy, quota refusal
-   lifting with `TestClock`, sign-in refusal, labels/hosts, the agent-runtimes lease and refusal, and no API key in any
-   output, error or span. Freshness: a turn report becomes the reading and the next select reads no CLI; merge by
-   window; a rejected plan window exhausts until its reset (a model window never does) and an admitted turn lifts a
-   cool-down; select re-reads only never-read, past-TTL or past-reset accounts, never exhausted ones;
-   `probeOnSelect: false` and `accounts.refresh`; the background refresher is off by default and reads on its interval.
-   The harness points every CLI at a missing binary, so no test can start a real one.
-3. `test/detect.test.ts`: a temp `HOME` with fake `.claude`, `.codex`, `.local/share/opencode` (each holding a token
-   file no output may echo) is detected, adopted once (`<kind>-default`), settled; the adopted Claude profile runs without
-   `CLAUDE_CONFIG_DIR` but still unsets `ANTHROPIC_API_KEY`, OpenCode's default gets no XDG override, a private profile
-   still moves its home; removal never deletes the CLI's profile; `CLAUDE_CONFIG_DIR` moves detection; the `gh copilot`
-   extension is reported and skipped; an empty `HOME` is settled.
+   duplicates, an unknown kind refused by the widened enum, enable/disable, `confirm`-gated removal that deletes only
+   owned profiles, every strategy, quota refusal lifting with `TestClock`, sign-in refusal, labels/hosts, the
+   agent-runtimes lease and refusal, two OpenCode accounts answering per profile, Copilot's sign-in state from its last
+   recorded outcome, and no API key in any output, error or span. Freshness: a turn report becomes the reading and the
+   next select reads no CLI; merge by window; a rejected plan window exhausts until its reset (a model window never
+   does) and an admitted turn lifts a cool-down; select re-reads only never-read, past-TTL or past-reset accounts, never
+   exhausted ones; `probeOnSelect: false` and `accounts.refresh`; the background refresher is off by default and reads
+   on its interval. The harness points every CLI at a missing binary, so no test can start a real one.
+3. `test/detect.test.ts`: a temp `HOME` with fake `.claude`, `.codex`, `.local/share/opencode`, `.vibe` (each holding a
+   token file no output may echo) is detected, adopted once (`<kind>-default`), settled; the adopted Claude profile runs
+   without `CLAUDE_CONFIG_DIR` but still unsets `ANTHROPIC_API_KEY`, OpenCode's and Vibe's defaults get no home override
+   (Vibe still unsets `MISTRAL_API_KEY`), a private profile still moves its home; removal never deletes the CLI's
+   profile; `CLAUDE_CONFIG_DIR` moves detection; the `gh copilot` extension is reported and skipped; an empty `HOME` is
+   settled.
 4. `test/models-routing.test.ts`: a provider refusing one key for quota falls back to the next and records the
    exhaustion; all keys refused gives one `ModelError` with the way out; `models.list` availability; a pinned account.
-5. `test/cli.system.test.ts` (real processes): per-profile status for claude, codex, opencode and copilot; quota for
-   Claude and Codex; spent windows and `allowExtraUsage`; `probeOnSelect`; one process per stale signed-in account and
+5. `test/cli.system.test.ts` (real processes): per-profile status for claude, codex, opencode (JSON and signed out),
+   copilot and vibe; quota for Claude, Codex and OpenCode Go (windows, a 404 answered with the minimum version); spent
+   windows and `allowExtraUsage`; `probeOnSelect`; one process per stale signed-in account and
    none within the TTL; a usage read slower than the deadline (the select routes on the recorded reading, the read lands
    later and a concurrent `accounts.refresh` joins it); login instructions and interactive login; a missing binary; a
    remote account through a stand-in `fleet.run`.
@@ -202,10 +250,14 @@ MAOCODE_SMOKE_ACCOUNTS=1 node plugins/ai-accounts/smoke.ts
    CLI's stdin open, which `fleet.run` cannot, so they report `unknown`. External turns do run on the worker that holds
    the profile (opt-in `remoteTurns`, through `fleet.exec`, which does stream and feed stdin); the quota exchange itself
    still goes through `fleet.run` and stays `unknown` until the CLI runner moves onto `fleet.exec` too.
-2. **Copilot status and quota.** The Copilot CLI has no non-interactive status or usage command; both stay `unknown`.
+2. **Copilot status and quota.** Status is the last recorded outcome (its CLI login, or a refused turn) because the
+   Copilot CLI has no status command; quota stays `unknown` (it shows premium-request usage only interactively).
    Copilot stores its token in the system keychain, possibly shared across `COPILOT_HOME`s: two Copilot accounts on one
-   machine may not be isolated (unverified).
-3. **OpenCode quota.** No CLI command exposes OpenCode Go windows; `unknown`.
+   machine may not be isolated (unverified), so only one is promised for now.
+3. **OpenCode Go quota needs opencode 2.2.0+.** The windows come from `opencode api GET /api/experimental/usage/limits
+   --standalone`; an older CLI answers HTTP 404 and the reading stays `unknown` with a hint naming that minimum version.
+   This machine's opencode is 2.0.20 (wrapped by Nix from `llm-agents.opencode2`), so the Nix input needs bumping before
+   the Go windows light up here.
 4. **Device-code login in the background.** `accounts.login` returns the command or runs it on this terminal; capturing
    `codex login --device-auth` / `copilot login --device-code` URLs for a phone UI needs a long-lived login job.
 5. **Codex readings are probe-only.** `codex exec --json` carries no rate limits (its `ThreadEvent`s have none); the
@@ -220,3 +272,6 @@ MAOCODE_SMOKE_ACCOUNTS=1 node plugins/ai-accounts/smoke.ts
 9. **Refusal classification is textual.** agent-runtimes recognizes quota/sign-in refusals by message patterns
    (`usage limit`, `rate limit`, `not logged in`, …); a CLI that words them differently fails the turn instead of
    falling back.
+10. **Mistral Vibe stays `unknown`.** Its status and usage exist only interactively (`/whoami`, the footer), and the
+    installed 1.0.4 uv tool predates the 3.x stream `outcome`; the `vibe` runtime lands when a real 3.x turn is
+    recorded.
