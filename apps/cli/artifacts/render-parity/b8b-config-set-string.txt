@@ -1,0 +1,4 @@
+$ mao config set approvals.mode auto-edit
+approvals.mode = auto-edit  [installation: <root>/home/config.json]
+A running `mao serve` or web app applies it now, without a restart.
+

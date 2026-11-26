@@ -69,21 +69,7 @@ const overRemote = commandTable.filter(entry => entry.remote !== undefined && 'v
  * added without deciding how it reaches a remote installation: fixing a gap means removing its line here, and adding a
  * command without a `remote` field fails this test.
  */
-const gaps = [
-  'accept',
-  'config export',
-  'config import',
-  'config set',
-  'drafts watch',
-  'ops run',
-  'ops watch',
-  'processes logs',
-  'relay status',
-  'runs watch',
-  'share',
-  'threads tail',
-  'tool',
-] as const
+const gaps = ['drafts watch', 'ops watch', 'processes logs', 'runs watch', 'threads tail'] as const
 
 describe('remote coverage', () => {
   it('every hand-written command that calls operations either reaches a server or says why it stays local', () => {

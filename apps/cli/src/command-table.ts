@@ -753,12 +753,14 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('installation.info', 'capabilities.grant'),
     json: 'Invitation',
     complete: 'thread',
+    remote: { via: 'remote' },
   },
   {
     path: 'accept',
     summary: 'Verify and store an invitation, so this installation can call the shared thread.',
     target: ops('capabilities.accept'),
     json: 'Invitation',
+    remote: { via: 'remote' },
   },
   {
     path: 'pair',
@@ -837,6 +839,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Write one setting at a scope (installation by default), validated first; says whether it applies live or at the next start.',
     target: ops('config.set'),
     json: 'SetResult {key, scope, location, previous, value, apply, restartRequired, effective, note}',
+    remote: { via: 'remote' },
   },
   {
     path: 'config unset',
@@ -872,12 +875,14 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
       'A versioned, shareable document of the non-defaults (all, --plugin or --key); secrets only as secret:ALIAS references; --share for a mao1. string.',
     target: ops('config.export'),
     json: 'ConfigExport {format, version, exportedAt, selection, settings, plugins, secrets} (JSON in every mode; --share: the string)',
+    remote: { via: 'remote' },
   },
   {
     path: 'config import',
     summary: 'Preview an export (file, mao1. string or -) as a diff; --apply writes it after asking (--yes skips), --replace unsets what it does not name.',
     target: ops('config.import'),
     json: 'ImportResult {applied, mode, changes, unknownPlugins, missingSecrets, restartRequired, hint}',
+    remote: { via: 'remote' },
   },
   {
     path: 'config edit',

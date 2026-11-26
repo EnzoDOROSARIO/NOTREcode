@@ -1,0 +1,4 @@
+$ mao share <thread> --with <did>
+{"capability":{"capability":{"id":"<id>","resource":"mao://<did>/thread/<id>","issuer":"did:key:<did>","grantee":"did:key:<did>","operations":["messages.send","messages.list","messages.watch"],"expiresAt":<ms>},"signature":"<sig>"},"host":{"record":{"resource":"mao://<did>/thread/<id>","installation":"did:key:<did>","url":"http://127.0.0.1:7340","version":1,"issuedAt":<ms>},"signature":"<sig>"}}
+invitation for did:key:<did> on mao://<did>/thread/<id>, valid for 24 h; hand it over and run on their installation: mao accept '<json>'
+

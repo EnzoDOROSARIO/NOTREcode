@@ -1,0 +1,39 @@
+$ mao config export
+{
+  "format": "maocode.config",
+  "version": 1,
+  "exportedAt": "<time>",
+  "selection": {
+    "plugins": null,
+    "keys": null
+  },
+  "settings": [
+    {
+      "key": "approvals.mode",
+      "scope": "installation",
+      "value": "auto-edit"
+    },
+    {
+      "key": "tui.mouse",
+      "scope": "installation",
+      "value": false
+    },
+    {
+      "key": "federation.enabled",
+      "scope": "installation",
+      "value": true
+    },
+    {
+      "key": "federation.publicUrl",
+      "scope": "installation",
+      "value": "http://127.0.0.1:7340"
+    }
+  ],
+  "plugins": {
+    "builtin": [],
+    "directories": [],
+    "installed": []
+  },
+  "secrets": []
+}
+

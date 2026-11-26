@@ -99,25 +99,22 @@ const restartLine = (result: SetResult) =>
         ? ' A running `mao serve` rebinds to it now; connected clients reconnect.'
         : ' A running `mao serve` or web app applies it now, without a restart.'
 
-const set = (options: Where & { readonly key: string; readonly value: string }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const value = parseValue(yield* readInput(options.value))
-        const result = yield* kernel.invoke(configSet, { key: options.key, value, ...whereOf(options) }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          result,
-          Effect.gen(function* () {
-            yield* out.line(`${result.key} = ${show(value)}  [${result.scope}: ${result.location}]`)
-            if (result.effective.source !== result.scope)
-              yield* out.status(`effective value is ${show(result.effective.value)} from ${result.effective.source}.`)
-            if (result.note !== null) yield* out.status(result.note)
-            yield* out.status(restartLine(result).trim())
-          }),
-        )
-      }),
-    core,
+const set = (options: Where & { readonly key: string; readonly value: string; readonly target: RemoteTarget }) =>
+  withCaller(options.target, core, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const value = parseValue(yield* readInput(options.value))
+      const result = yield* caller.invoke(configSet, { key: options.key, value, ...whereOf(options) }).pipe(Effect.mapError(cliErrors.renderError))
+      yield* render(
+        result,
+        Effect.gen(function* () {
+          yield* out.line(`${result.key} = ${show(value)}  [${result.scope}: ${result.location}]`)
+          if (result.effective.source !== result.scope) yield* out.status(`effective value is ${show(result.effective.value)} from ${result.effective.source}.`)
+          if (result.note !== null) yield* out.status(result.note)
+          yield* out.status(restartLine(result).trim())
+        }),
+      )
+    }),
   )
 
 const unset = (options: Where & { readonly key: string; readonly target: RemoteTarget }) =>
@@ -251,45 +248,46 @@ const schema = (options: { readonly plugin?: string | undefined; readonly key?: 
   )
 
 /** The export is JSON in every mode (the artifact); `--share` prints the paste-able string, `--out` writes a file. */
-const exportConfig = (options: {
-  readonly plugins: ReadonlyArray<string>
-  readonly keys: ReadonlyArray<string>
-  readonly out?: string | undefined
-  readonly share: boolean
-  readonly includePlugins: boolean
-  readonly full: boolean
-}) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const fs = yield* FileSystem.FileSystem
-        const result = yield* kernel
-          .invoke(configExport, {
-            ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
-            ...(options.keys.length === 0 ? {} : { keys: options.keys }),
-            includePlugins: options.includePlugins,
-            ...(options.full ? { full: true } : {}),
-          })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        if (options.share && result.share === null)
-          return yield* cliErrors.failure(
-            `the export is ${result.bytes} characters, more than config.shareMaxBytes`,
-            'Export fewer plugins (--plugin), share the JSON file (--out), or raise it: `mao config set config.shareMaxBytes <n>`.',
-          )
-        const text = options.share ? (result.share ?? '') : JSON.stringify(result.document, null, 2)
-        if (options.out === undefined) yield* out.line(text)
-        else {
-          yield* fs
-            .writeFileString(options.out, `${text}\n`)
-            .pipe(Effect.mapError(error => cliErrors.failure(`${options.out} cannot be written: ${error.message}`, 'Pick a writable path.')))
-          yield* out.status(`wrote ${options.out}: ${result.document.settings.length} settings`)
-        }
-        if (result.document.secrets.length > 0)
-          yield* out.status(`secrets are exported as references only: ${result.document.secrets.map(alias => `secret:${alias}`).join(', ')}`)
-        if (result.redacted.length > 0) yield* out.status(`replaced values that looked like credentials: ${result.redacted.join(', ')}`)
-      }),
-    core,
+const exportConfig = (
+  target: RemoteTarget,
+  options: {
+    readonly plugins: ReadonlyArray<string>
+    readonly keys: ReadonlyArray<string>
+    readonly out?: string | undefined
+    readonly share: boolean
+    readonly includePlugins: boolean
+    readonly full: boolean
+  },
+) =>
+  withCaller(target, core, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const fs = yield* FileSystem.FileSystem
+      const result = yield* caller
+        .invoke(configExport, {
+          ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
+          ...(options.keys.length === 0 ? {} : { keys: options.keys }),
+          includePlugins: options.includePlugins,
+          ...(options.full ? { full: true } : {}),
+        })
+        .pipe(Effect.mapError(cliErrors.renderError))
+      if (options.share && result.share === null)
+        return yield* cliErrors.failure(
+          `the export is ${result.bytes} characters, more than config.shareMaxBytes`,
+          'Export fewer plugins (--plugin), share the JSON file (--out), or raise it: `mao config set config.shareMaxBytes <n>`.',
+        )
+      const text = options.share ? (result.share ?? '') : JSON.stringify(result.document, null, 2)
+      if (options.out === undefined) yield* out.line(text)
+      else {
+        yield* fs
+          .writeFileString(options.out, `${text}\n`)
+          .pipe(Effect.mapError(error => cliErrors.failure(`${options.out} cannot be written: ${error.message}`, 'Pick a writable path.')))
+        yield* out.status(`wrote ${options.out}: ${result.document.settings.length} settings`)
+      }
+      if (result.document.secrets.length > 0)
+        yield* out.status(`secrets are exported as references only: ${result.document.secrets.map(alias => `secret:${alias}`).join(', ')}`)
+      if (result.redacted.length > 0) yield* out.status(`replaced values that looked like credentials: ${result.redacted.join(', ')}`)
+    }),
   )
 
 const actionLine = (change: ImportChange) => {
@@ -313,66 +311,67 @@ const describeImport = (result: ImportResult, options: { readonly hint: boolean 
   })
 
 /** A file or `-` holding the JSON document or the `mao1.` share string. */
-const importConfig = (options: {
-  readonly source: string
-  readonly apply: boolean
-  readonly yes: boolean
-  readonly replace: boolean
-  readonly plugins: ReadonlyArray<string>
-}) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
-        const text = (
-          options.source === '-'
-            ? yield* readInput('-')
-            : options.source.startsWith('mao1.')
-              ? options.source
-              : yield* fs
-                  .readFileString(options.source)
-                  .pipe(
-                    Effect.mapError(() =>
-                      cliErrors.failure(
-                        `${options.source} cannot be read`,
-                        'Pass the file `mao config export --out` wrote, a mao1. string, or - for stdin.',
-                        'not_found',
-                      ),
+const importConfig = (
+  target: RemoteTarget,
+  options: {
+    readonly source: string
+    readonly apply: boolean
+    readonly yes: boolean
+    readonly replace: boolean
+    readonly plugins: ReadonlyArray<string>
+  },
+) =>
+  withCaller(target, core, caller =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const text = (
+        options.source === '-'
+          ? yield* readInput('-')
+          : options.source.startsWith('mao1.')
+            ? options.source
+            : yield* fs
+                .readFileString(options.source)
+                .pipe(
+                  Effect.mapError(() =>
+                    cliErrors.failure(
+                      `${options.source} cannot be read`,
+                      'Pass the file `mao config export --out` wrote, a mao1. string, or - for stdin.',
+                      'not_found',
                     ),
-                  )
-        ).trim()
-        const payload = text.startsWith('mao1.')
-          ? { share: text }
-          : {
-              document: yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text).pipe(
-                Effect.mapError(() =>
-                  cliErrors.failure(`${options.source} is neither JSON nor a mao1. share string`, 'Pass what `mao config export` printed.', 'invalid_value'),
-                ),
+                  ),
+                )
+      ).trim()
+      const payload = text.startsWith('mao1.')
+        ? { share: text }
+        : {
+            document: yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text).pipe(
+              Effect.mapError(() =>
+                cliErrors.failure(`${options.source} is neither JSON nor a mao1. share string`, 'Pass what `mao config export` printed.', 'invalid_value'),
               ),
-            }
-        const base = {
-          ...payload,
-          mode: options.replace ? ('replace' as const) : ('merge' as const),
-          ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
-        }
-        const preview = yield* kernel.invoke(configImport, base).pipe(Effect.mapError(cliErrors.renderError))
-        if (!options.apply) return yield* render(preview, describeImport(preview))
-        const pending = preview.changes.filter(change => change.action !== 'unchanged').length
-        if (pending === 0) return yield* render(preview, describeImport(preview))
-        if (!options.yes) {
-          const out = yield* Output
-          yield* describeImport(preview, { hint: false }).pipe(Effect.provideService(Output, { ...out, line: line => out.status(line) }))
-        }
-        const accepted = yield* confirm({
-          yes: options.yes,
-          question: `Write ${pending} change${pending === 1 ? '' : 's'} to your configuration?`,
-          unattended: { message: `the import would write ${pending} changes and nobody can be asked`, hint: 'Re-run with --apply --yes to write them.' },
-        })
-        if (!accepted) return yield* cliErrors.failure('nothing was imported', 'Run the import again with --apply when you want it.')
-        const applied = yield* kernel.invoke(configImport, { ...base, apply: true, confirm: true }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(applied, describeImport(applied))
-      }),
-    core,
+            ),
+          }
+      const base = {
+        ...payload,
+        mode: options.replace ? ('replace' as const) : ('merge' as const),
+        ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
+      }
+      const preview = yield* caller.invoke(configImport, base).pipe(Effect.mapError(cliErrors.renderError))
+      if (!options.apply) return yield* render(preview, describeImport(preview))
+      const pending = preview.changes.filter(change => change.action !== 'unchanged').length
+      if (pending === 0) return yield* render(preview, describeImport(preview))
+      if (!options.yes) {
+        const out = yield* Output
+        yield* describeImport(preview, { hint: false }).pipe(Effect.provideService(Output, { ...out, line: line => out.status(line) }))
+      }
+      const accepted = yield* confirm({
+        yes: options.yes,
+        question: `Write ${pending} change${pending === 1 ? '' : 's'} to your configuration?`,
+        unattended: { message: `the import would write ${pending} changes and nobody can be asked`, hint: 'Re-run with --apply --yes to write them.' },
+      })
+      if (!accepted) return yield* cliErrors.failure('nothing was imported', 'Run the import again with --apply when you want it.')
+      const applied = yield* caller.invoke(configImport, { ...base, apply: true, confirm: true }).pipe(Effect.mapError(cliErrors.renderError))
+      yield* render(applied, describeImport(applied))
+    }),
   )
 
 /**

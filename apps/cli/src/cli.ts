@@ -1518,21 +1518,25 @@ const share = Command.make(
     thread: Argument.String('thread').pipe(Argument.withDescription('Thread id (or owner-keyed mao:// resource id) this installation hosts.')),
     grantee: Flag.String('with').pipe(Flag.withDescription("The other participant's did:key (mao ops run identities.ensure on their installation).")),
     ops: Flag.String('ops').pipe(Flag.withDefault('send,list,watch'), Flag.withDescription('Comma-separated operations: send, list, watch.')),
+    ...remoteFlags,
   },
   config =>
     run(
       () => import('./commands/federation.ts'),
-      module => module.federation.share({ thread: config.thread, grantee: config.grantee, operations: commaList(config.ops) }),
+      module => module.federation.share(targetOf(config), { thread: config.thread, grantee: config.grantee, operations: commaList(config.ops) }),
     ),
 ).pipe(described('share'))
 
 const accept = Command.make(
   'accept',
-  { invitation: Argument.String('invitation').pipe(Argument.withDescription('The invitation JSON `mao share` printed.')) },
+  {
+    invitation: Argument.String('invitation').pipe(Argument.withDescription('The invitation JSON `mao share` printed.')),
+    ...remoteFlags,
+  },
   config =>
     run(
       () => import('./commands/federation.ts'),
-      module => module.federation.accept(config.invitation),
+      module => module.federation.accept(targetOf(config), config.invitation),
     ),
 ).pipe(described('accept'))
 
@@ -1718,11 +1722,12 @@ const configCommand = (generated: Generated) =>
           key: settingKey,
           value: Argument.String('value').pipe(Argument.withDescription('JSON (8080, true, ["a"], {"id":"me"}) or a plain string; - reads stdin.')),
           ...configWhere,
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/config.ts'),
-            module => module.config.set({ key: config.key, value: config.value, ...whereFrom(config) }),
+            module => module.config.set({ key: config.key, value: config.value, ...whereFrom(config), target: targetOf(config) }),
           ),
       ).pipe(described('config set')),
       Command.make('unset', { key: settingKey, ...configWhere, ...remoteFlags }, config =>
@@ -1792,12 +1797,13 @@ const configCommand = (generated: Generated) =>
             Flag.withDefault(false),
             Flag.withDescription('List every built-in switch and plugin row, not only what differs from the defaults.'),
           ),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/config.ts'),
             module =>
-              module.config.export({
+              module.config.export(targetOf(config), {
                 plugins: commaList(config.plugin),
                 keys: commaList(config.key),
                 out: Option.getOrUndefined(config.out),
@@ -1818,12 +1824,19 @@ const configCommand = (generated: Generated) =>
             Flag.withDescription('Unset local settings of the imported plugins that the document does not name (default: merge).'),
           ),
           plugin: configPluginFlag,
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/config.ts'),
             module =>
-              module.config.import({ source: config.source, apply: config.apply, yes: config.yes, replace: config.replace, plugins: commaList(config.plugin) }),
+              module.config.import(targetOf(config), {
+                source: config.source,
+                apply: config.apply,
+                yes: config.yes,
+                replace: config.replace,
+                plugins: commaList(config.plugin),
+              }),
           ),
       ).pipe(described('config import')),
       Command.make('edit', configWhere, config =>

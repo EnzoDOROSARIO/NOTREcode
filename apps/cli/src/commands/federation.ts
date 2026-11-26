@@ -8,14 +8,12 @@ import {
   installationInfo,
 } from '@maocode/federation/contracts'
 import { configGet } from '@maocode/config/contracts'
-import type { RuntimeShape } from '@maocode/runtime'
 import { Effect, Schema } from 'effect'
-import { withCaller } from '../caller.ts'
+import { type Caller, withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
-import { withCoreRuntime } from '../runtime.ts'
 
 const grantTtlMs = 24 * 60 * 60 * 1_000
 
@@ -34,7 +32,11 @@ const federationOff = cliErrors.failure(
   'Set "federation": { "enabled": true, "publicUrl": "http://<reachable host>:<port>" } in ~/.maocode/config.json, then start a server with `mao serve`.',
 )
 
-const requireFederation = (runtime: RuntimeShape) => (runtime.config.federation.enabled ? Effect.void : Effect.fail(federationOff))
+const requireFederation = (caller: Caller) =>
+  caller.invoke(configGet, { key: 'federation.enabled' }).pipe(
+    Effect.mapError(cliErrors.renderError),
+    Effect.flatMap(found => (found.settings[0]?.value === true ? Effect.void : Effect.fail(federationOff))),
+  )
 
 /**
  * This installation's did:key and the URL peers reach it at; creates the key on first use. The switch is read through
@@ -43,11 +45,7 @@ const requireFederation = (runtime: RuntimeShape) => (runtime.config.federation.
 const id = (target: RemoteTarget) =>
   withCaller(target, { capabilities: ['config'], pluginLoad: 'off' }, caller =>
     Effect.gen(function* () {
-      const enabled = yield* caller.invoke(configGet, { key: 'federation.enabled' }).pipe(
-        Effect.mapError(cliErrors.renderError),
-        Effect.map(found => found.settings[0]?.value === true),
-      )
-      if (!enabled) return yield* Effect.fail(federationOff)
+      yield* requireFederation(caller)
       const out = yield* Output
       const identity = yield* caller.invoke(installationInfo, {}).pipe(Effect.mapError(cliErrors.renderError))
       yield* render(
@@ -72,69 +70,65 @@ interface ShareOptions {
  * Signs a capability for one participant of another installation and prints the invitation as JSON. Hand it over out of
  * band; the other installation accepts it with `mao accept '<json>'`.
  */
-const share = (options: ShareOptions) =>
-  withCoreRuntime(
-    ({ kernel, runtime }) =>
-      Effect.gen(function* () {
-        yield* requireFederation(runtime)
-        const out = yield* Output
-        const identity = yield* kernel.invoke(installationInfo, {}).pipe(Effect.mapError(cliErrors.renderError))
-        const resource = ResourceIds.parse(options.thread) === undefined ? ResourceIds.of({ owner: identity.did, thread: options.thread }) : options.thread
-        const operations: Array<FederatedOperationId> = []
-        for (const name of options.operations) {
-          const operation = federatedOperationNames.find(known => known === name)
-          if (operation === undefined)
-            return yield* cliErrors.failure(`unknown --ops entry \`${name}\``, 'Use a comma-separated list of send, list, watch (the default is all three).')
-          const operationId = operationIdOf[operation]
-          if (FederatedOperations.includes(operationId)) operations.push(operationId)
-        }
-        if (operations.length === 0)
-          return yield* cliErrors.failure('an invitation must name at least one operation', 'Pass --ops send,list,watch (the default is all three).')
-        const [first, ...rest] = operations
-        if (first === undefined)
-          return yield* cliErrors.failure('an invitation must name at least one operation', 'Pass --ops send,list,watch (the default is all three).')
-        const invitation = yield* kernel
-          .invoke(capabilitiesGrant, { resource, grantee: options.grantee, operations: [first, ...rest], ttlMs: grantTtlMs })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        yield* out.line(yield* formats.compactJson(invitation))
-        yield* out.status(
-          `invitation for ${options.grantee} on ${resource}, valid for ${grantTtlMs / 3_600_000} h; hand it over and run on their installation: mao accept '<json>'`,
-        )
-      }),
-    { pluginLoad: 'off' },
+const share = (target: RemoteTarget, options: ShareOptions) =>
+  withCaller(target, { capabilities: ['config'], pluginLoad: 'off' }, caller =>
+    Effect.gen(function* () {
+      yield* requireFederation(caller)
+      const out = yield* Output
+      const identity = yield* caller.invoke(installationInfo, {}).pipe(Effect.mapError(cliErrors.renderError))
+      const resource = ResourceIds.parse(options.thread) === undefined ? ResourceIds.of({ owner: identity.did, thread: options.thread }) : options.thread
+      const operations: Array<FederatedOperationId> = []
+      for (const name of options.operations) {
+        const operation = federatedOperationNames.find(known => known === name)
+        if (operation === undefined)
+          return yield* cliErrors.failure(`unknown --ops entry \`${name}\``, 'Use a comma-separated list of send, list, watch (the default is all three).')
+        const operationId = operationIdOf[operation]
+        if (FederatedOperations.includes(operationId)) operations.push(operationId)
+      }
+      if (operations.length === 0)
+        return yield* cliErrors.failure('an invitation must name at least one operation', 'Pass --ops send,list,watch (the default is all three).')
+      const [first, ...rest] = operations
+      if (first === undefined)
+        return yield* cliErrors.failure('an invitation must name at least one operation', 'Pass --ops send,list,watch (the default is all three).')
+      const invitation = yield* caller
+        .invoke(capabilitiesGrant, { resource, grantee: options.grantee, operations: [first, ...rest], ttlMs: grantTtlMs })
+        .pipe(Effect.mapError(cliErrors.renderError))
+      yield* out.line(yield* formats.compactJson(invitation))
+      yield* out.status(
+        `invitation for ${options.grantee} on ${resource}, valid for ${grantTtlMs / 3_600_000} h; hand it over and run on their installation: mao accept '<json>'`,
+      )
+    }),
   )
 
 /** Verifies and stores an invitation received from another installation. */
-const accept = (invitationJson: string) =>
-  withCoreRuntime(
-    ({ kernel, runtime }) =>
-      Effect.gen(function* () {
-        yield* requireFederation(runtime)
-        const out = yield* Output
-        const raw = yield* formats.parseJsonPayload(invitationJson).pipe(Effect.mapError(cliErrors.renderError))
-        const invitation = yield* Schema.decodeUnknownEffect(Invitation)(raw).pipe(
-          Effect.mapError(() =>
-            cliErrors.failure(
-              'the invitation is not readable JSON from another installation',
-              'Pass the whole JSON line `mao share` printed, in quotes, and check both installations run the same version.',
-            ),
+const accept = (target: RemoteTarget, invitationJson: string) =>
+  withCaller(target, { capabilities: ['config'], pluginLoad: 'off' }, caller =>
+    Effect.gen(function* () {
+      yield* requireFederation(caller)
+      const out = yield* Output
+      const raw = yield* formats.parseJsonPayload(invitationJson).pipe(Effect.mapError(cliErrors.renderError))
+      const invitation = yield* Schema.decodeUnknownEffect(Invitation)(raw).pipe(
+        Effect.mapError(() =>
+          cliErrors.failure(
+            'the invitation is not readable JSON from another installation',
+            'Pass the whole JSON line `mao share` printed, in quotes, and check both installations run the same version.',
           ),
-        )
-        yield* kernel.invoke(capabilitiesAccept, invitation).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          invitation,
-          Effect.gen(function* () {
-            yield* out.line(invitation.capability.capability.resource)
-            yield* out.line(invitation.host.record.url)
-          }),
-        )
-        yield* out.status(
-          `accepted; a participant whose key lives here can now call ${invitation.capability.capability.operations.join(', ')} on that resource until ${new Date(
-            invitation.capability.capability.expiresAt,
-          ).toISOString()}`,
-        )
-      }),
-    { pluginLoad: 'off' },
+        ),
+      )
+      yield* caller.invoke(capabilitiesAccept, invitation).pipe(Effect.mapError(cliErrors.renderError))
+      yield* render(
+        invitation,
+        Effect.gen(function* () {
+          yield* out.line(invitation.capability.capability.resource)
+          yield* out.line(invitation.host.record.url)
+        }),
+      )
+      yield* out.status(
+        `accepted; a participant whose key lives here can now call ${invitation.capability.capability.operations.join(', ')} on that resource until ${new Date(
+          invitation.capability.capability.expiresAt,
+        ).toISOString()}`,
+      )
+    }),
   )
 
 /** The federation commands, grouped so the module has one export. */

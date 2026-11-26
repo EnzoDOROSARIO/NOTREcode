@@ -1,0 +1,5 @@
+$ mao accept <invitation>
+mao://<did>/thread/<id>
+http://127.0.0.1:7340
+accepted; a participant whose key lives here can now call messages.send, messages.list, messages.watch on that resource until <time>
+
