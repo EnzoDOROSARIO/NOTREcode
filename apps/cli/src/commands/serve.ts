@@ -6,6 +6,7 @@ import { cliErrors, type CliFailure } from '../errors.ts'
 import { exposedManifest } from '../exposed/manifest.ts'
 import { Output, type OutputShape } from '../output.ts'
 import { withCliRuntime, type CliRequirements } from '../runtime.ts'
+import { served } from '../served.ts'
 import { whenStopped } from '../stop.ts'
 
 export interface ServeOptions {
@@ -127,8 +128,10 @@ export const runServe = (options: ServeOptions) =>
             )
           yield* out.line(running.url)
           yield* out.line(running.wsUrl)
+          // Record the address before announcing: `mao web login` in another terminal must find where the page answers.
+          yield* served.record({ home: runtime.config.home, url: running.url })
           yield* announce({ kernel, runtime, url: running.url, out })
-          return yield* Effect.scoped(whenStopped)
+          return yield* Effect.scoped(whenStopped).pipe(Effect.ensuring(served.forget(runtime.config.home)))
         }),
       {
         mode: 'server',

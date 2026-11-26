@@ -269,6 +269,17 @@ export const callGenerated = (options: {
       if (!accepted) return yield* cliErrors.failure(`${operationId} was not called`, 'Nothing changed. Re-run with --yes to confirm.', 'not_applied')
     }
     const final = command.confirmKey === undefined ? input : setAt(input, [command.confirmKey], true)
+    /**
+     * `mao web login` must name the address the running `mao serve` bound: a link minted from config alone can point at a
+     * port nothing listens on. The preflight is loaded on demand, so a generated command never pulls it (or its HTTP client).
+     */
+    const sent =
+      target._tag === 'Local' && operationId === 'web.login' && final['origin'] === undefined
+        ? yield* Effect.promise(() => import('../served.ts')).pipe(
+            Effect.flatMap(module => module.served.requireOrigin),
+            Effect.map(value => setAt(final, ['origin'], value)),
+          )
+        : final
     const spec = command.exposed.render
     /** `format` calls a Formatter spec's operation where the call itself ran, so both render the same text. */
     const renderWith = (
@@ -296,7 +307,7 @@ export const callGenerated = (options: {
         : yield* locally({
             command,
             use: kernel =>
-              Effect.flatMap(kernel.invokeEncoded(operationId, final).pipe(Effect.mapError(cliErrors.renderCommandError)), output =>
+              Effect.flatMap(kernel.invokeEncoded(operationId, sent).pipe(Effect.mapError(cliErrors.renderCommandError)), output =>
                 renderWith(output, (formatter, formatterInput) =>
                   kernel
                     .invokeEncoded(formatter, formatterInput)

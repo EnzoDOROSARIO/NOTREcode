@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { webRedeem } from '@maocode/web-app/contracts'
-import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
+import { Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
-import { recordOutput, runMainIn, scratch, startCli } from './harness.ts'
+import { recordOutput, runCliIn, runMainIn, scratch, startCli } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -137,6 +137,67 @@ describe('mao serve with an empty server.tokens', () => {
         })
       }).pipe(Effect.provide(FetchHttpClient.layer)),
     // A full runtime boot, plugin load, a bind, a login round trip and two calls: the same budget as the test above.
+    60_000,
+  )
+})
+
+const LoginLink = Schema.Struct({ link: Schema.String })
+
+const webLogin = (dirs: { readonly home: string; readonly project: string }) =>
+  runCliIn({ home: dirs.home, project: dirs.project, args: ['web', 'login', '--json'] }).pipe(
+    Effect.map(result => ({
+      result,
+      link: result.success ? Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(LoginLink))(result.stdout.trim())) : undefined,
+    })),
+  )
+
+describe('mao web login', () => {
+  live(
+    'refuses when no `mao serve` runs, naming the command that serves the page, and prints no link',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const { result, link } = yield* webLogin(dirs)
+        assert.isFalse(result.success, 'a link nothing answers is a refusal')
+        assert.isUndefined(link, 'no login link is printed')
+        assert.notInclude(result.stdout, '#login=', 'stdout never holds a dead link')
+        assert.include(result.failure?.message ?? '', 'no `mao serve` is running', 'the refusal says what is missing')
+        assert.include(result.failure?.hint ?? '', 'mao serve', 'the hint names the command that starts the server')
+        yield* recordOutput({
+          name: 'web-login-no-server',
+          command: 'mao web login (no server)',
+          text: `error: ${result.failure?.message ?? ''}\nhint: ${result.failure?.hint ?? ''}\n`,
+          replace: [[dirs.home, '<home>']],
+        })
+      }),
+    20_000,
+  )
+
+  live(
+    'points at the address the running server bound, and the code redeems there',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const cli = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], terminal: true })
+        const served = yield* cli.nextLine
+        assert.match(served, /^http:\/\/127\.0\.0\.1:\d+$/u, 'serve prints the address it bound')
+        yield* untilLine(cli, 'web UI: ')
+
+        const { result, link } = yield* webLogin(dirs)
+        assert.isTrue(result.success, result.stderr)
+        const minted = link?.link ?? ''
+        assert.match(minted, /^http:\/\/127\.0\.0\.1:\d+\/#login=/u)
+        assert.strictEqual(new URL(minted).origin, served, 'the link points at the server that answers, not at config default port 7340')
+        const code = minted.slice(minted.indexOf('#login=') + '#login='.length)
+        const exchanged = yield* post({
+          url: `${served}/web/login`,
+          body: JSON.stringify({ code }),
+          headers: { origin: served, 'content-type': 'application/json' },
+        })
+        assert.strictEqual(exchanged.status, 200, `the minted link redeems at the served address: ${exchanged.body}`)
+        yield* cli.stop
+      }).pipe(Effect.provide(FetchHttpClient.layer)),
+    // One in-process server plus one one-shot CLI runtime boot (SQLite shared with the server).
     60_000,
   )
 })
