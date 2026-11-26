@@ -135,6 +135,7 @@ $ mao plugins list
 ● web-tools          builtin   0.1.0           Web fetch (URL to readable markdown, SSRF-guarded, cached by ETag) and web search over pluggable providers (Brave, Tavily, Exa, SearXNG, DuckDuckGo).
 ● artifacts          builtin   0.1.0           Files and images as content-addressed artifacts: message attachments, tool screenshots, size limits and retention.
 ○ share-links        builtin   -               Read-only public links to a thread: one token per link, optional passphrase and expiry, redacted text-only pages.
+○ team               builtin   -               Team space: a signed roster of installations on the same repository, commit trailers back to a thread, and resolving a commit or link to its thread.
 ● backup             builtin   0.1.0           Back up the installation (database, config, plugins, lockfile, trust, optionally artifacts) to one archive, and restore it.
 ● doctor             builtin   0.1.0           Check the installation and say how to fix each problem: home, database, config, plugins, trust, last known good build, AI accounts, background failures, database size.
 ● secrets            builtin   0.1.0           List the secret references the configuration and plugins use and whether each is set; values never leave the server.
@@ -148,7 +149,6 @@ $ mao plugins list
 ● participants       builtin   0.1.0           Display names, kind badges, colors and avatars for every participant, with a nickname each viewer picks.
 ● server-clients     builtin   0.1.0           Who is connected to this installation’s server, what each client is running now and the session history.
 ● docklayout         builtin   0.1.0           Dockable panel layouts per device and named presets, and the UI contributions (panel kinds, slot items) plugins declare.
-● webmcp             builtin   0.1.0           WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page tools` drives an open page from outside the browser.
 …
 $ mao threads list
 <id>	<time>	What does this project do?
