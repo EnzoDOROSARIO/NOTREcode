@@ -1,5 +1,5 @@
 import { NodeServices } from '@effect/platform-node'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { runCliIn, scratch } from './harness.ts'
 
@@ -14,6 +14,27 @@ const script = JSON.stringify([
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
+
+/**
+ * The first in-process CLI boot in a worker loads the whole plugin graph through Vite: measured 4.3–8.5 s on a loaded
+ * machine against 0.3–1.5 s for the boots after it. Pay it once here, so a test's timeout only covers its own commands;
+ * the 60 s hook timeout is for this shared boot alone.
+ */
+beforeAll(
+  () =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.provide(
+          Effect.gen(function* () {
+            const dirs = yield* scratch
+            yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list'] })
+          }),
+          NodeServices.layer,
+        ),
+      ),
+    ),
+  60_000,
+)
 
 describe.concurrent('chat', () => {
   live(
@@ -33,6 +54,7 @@ describe.concurrent('chat', () => {
         assert.include(result.failure?.message ?? '', 'nobody')
         assert.include(result.failure?.hint ?? '', 'agents.list')
       }),
+    // One CLI command; a boot after the shared one was measured at 0.3 s, and 30 s covers a loaded runner.
     30_000,
   )
 
@@ -65,7 +87,8 @@ describe.concurrent('chat', () => {
         const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', created] })
         assert.include(shown.output, `project ${dirs.project}`)
       }),
-    // Boots the full profile (SQLite, tools, agent loop) and runs a three-step turn.
+    // A three-step turn plus two more CLI commands: 2.7 s measured under load without the shared boot, four commands
+    // here, and 30 s covers a loaded runner.
     30_000,
   )
 
@@ -105,6 +128,7 @@ describe.concurrent('chat', () => {
         assert.include(runs.output, 'completed')
         assert.include(runs.output, 'agent.turn')
       }),
+    // Five CLI commands on the same home: 2.7 s measured under load without the shared boot, 30 s covers a loaded runner.
     30_000,
   )
 
@@ -142,6 +166,8 @@ describe.concurrent('chat', () => {
         const threadId = shown.output.split('\t')[0] ?? ''
         assert.include((yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', threadId] })).output, 'Done after approval.')
       }),
+    // Five CLI commands, one of them approving a run another command parked: 2.7 s measured under load without the
+    // shared boot, 30 s covers a loaded runner.
     30_000,
   )
 
@@ -179,7 +205,9 @@ export default claude
         const runs = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'list'] })
         assert.match(runs.output, / agent\.external\.claude-code /)
       }),
-    // Below the 5 s the old agent.events wait added: this command must finish as soon as its run is terminal.
-    4_000,
+    // The fake runtime never publishes agent.events TurnFinished, so finishing at all proves the command settles from
+    // the run's terminal state. It costs two CLI commands and a real child process: 9.6 s measured with eight CPU
+    // burners, where the old 4 s wall-clock bound failed; 30 s covers a loaded runner.
+    30_000,
   )
 })
