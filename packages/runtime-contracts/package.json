@@ -9,6 +9,7 @@
     "./cli-settings": "./src/cli-settings.ts",
     "./config-resolve": "./src/config-resolve.ts",
     "./profile": "./src/profile.ts",
+    "./secret-backends": "./src/secret-backends.ts",
     "./secrets": "./src/secrets.ts",
     "./settings": "./src/settings.ts"
   },
