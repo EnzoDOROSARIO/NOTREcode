@@ -3,6 +3,7 @@ import { makeKernel } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { draftsList } from '../src/contracts.ts'
 import { makeDraftsPlugin } from '../src/index.ts'
+import { textDiff } from '../src/text-diff.ts'
 import { createDraft, database, getDraft } from './harness.ts'
 
 /**
@@ -60,4 +61,8 @@ describe('owned drafts', () => {
       assert.strictEqual(reopened.text, 'second page')
     }).pipe(Effect.provide(database)),
   )
+
+  it('turns one edit into the span that changed', () => {
+    assert.deepStrictEqual(textDiff('abc', 'aXc'), { index: 1, remove: 1, insert: 'X' })
+  })
 })

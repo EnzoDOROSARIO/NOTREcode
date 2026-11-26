@@ -15,6 +15,7 @@ the built-in on is the opt-in.
 | `@maocode/drafts`           | `draftsPlugin`, `makeDraftsPlugin`, `makeFollower`, `makeStore`, `draftsTopic`, every contract, the bounds and their defaults                                 |
 | `@maocode/drafts/contracts` | Operation definitions, Schemas (`DraftSummary`, `DraftDocument`, `DraftEvent`), errors, `operations`: schema-only, so a page or another plugin imports no Yjs |
 | `@maocode/drafts/settings`  | `DraftsOptions`: the config Schema the runtime's settings registry reads                                                                                      |
+| `@maocode/drafts/text-diff` | `textDiff(before, after)`: the one replaced span between two texts, shared by the web editor binding and the server-side page writes                          |
 
 | Operation         | Kind         | What                                                                                                                                                                                                                                |
 | ----------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -202,7 +203,9 @@ reload resumes from the last `seq` and re-sends the snapshot, so the client's vi
     another draft's caret is not delivered, a repeat inside 100 ms is dropped and the next one after it arrives, nothing is
     written (no log row, no position, no table), and a departed participant's caret is cleared with a null anchor and head;
 20. **an owned draft stays out of `drafts.list` and out of `maxDrafts`** (one named draft still fits a cap of one, a second
-    is refused), its `project` round-trips through `drafts.get`, and two owned drafts of the same thread coexist.
+    is refused), its `project` round-trips through `drafts.get`, and two owned drafts of the same thread coexist;
+21. `textDiff('abc', 'aXc')` is `{ index: 1, remove: 1, insert: 'X' }`, the delta both the editor and a server-side write
+    send.
 
 The CLI channel has recorded evidence next to it: [drafts-session.txt](../../apps/cli/artifacts/drafts-session.txt) is one
 session that enables the built-in, creates a draft linked to a thread message, applies an editor's CRDT delta through

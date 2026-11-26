@@ -1,4 +1,5 @@
 import { draftMetaName, draftsUpdate, draftsWatch, draftTextName, draftTitleKey, type DraftSummary } from '@maocode/drafts/contracts'
+import { textDiff } from '@maocode/drafts/text-diff'
 import type { TransportClient } from '@maocode/transport/client'
 import { Effect, Result, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
@@ -26,16 +27,6 @@ export type DraftSyncEvent =
   | { readonly _tag: 'Saving'; readonly saving: boolean }
   | { readonly _tag: 'Failed'; readonly message: string }
   | { readonly _tag: 'Removed' }
-
-/** The one edit that turns `before` into `after`: a common prefix and suffix around one replaced span. */
-export const textDiff = (before: string, after: string) => {
-  let start = 0
-  const shorter = Math.min(before.length, after.length)
-  while (start < shorter && before.charCodeAt(start) === after.charCodeAt(start)) start += 1
-  let end = 0
-  while (end < shorter - start && before.charCodeAt(before.length - 1 - end) === after.charCodeAt(after.length - 1 - end)) end += 1
-  return { index: start, remove: before.length - start - end, insert: after.slice(start, after.length - end) }
-}
 
 const decodeBytes = (base64: string) => Result.getOrUndefined(Base64.decode(base64))
 
