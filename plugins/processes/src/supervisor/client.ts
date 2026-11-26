@@ -22,8 +22,8 @@ export interface SupervisorClientOptions {
 export interface SupervisorClient {
   readonly paths: ProcessPaths
   /**
-   * Whether this build can start the supervisor at all: a compiled `mao` embeds its modules and has no `daemon.ts`
-   * beside them, so it can talk to a supervisor another (source) process started but never create one.
+   * Whether this build can start the supervisor at all: a plain Node bundle has no `daemon.ts` beside its chunks and no
+   * executable of its own to re-enter, so it can talk to a supervisor another process started but never create one.
    */
   readonly spawnable: boolean
   /** Answers only when a supervisor already runs for this home: the boot-time reattach, which never spawns. */
@@ -66,10 +66,18 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
     const daemonFile = yield* path
       .fromFileUrl(new URL('./daemon.ts', import.meta.url))
       .pipe(Effect.mapError(error => unresponsive(paths, `could not locate the supervisor entry: ${error.message}`)))
-    // Dogfooding F17: a bundled `mao` has no `daemon.ts` next to its chunks, so `mao ps` waited 15 s for a process that
-    // could never start, then pointed at a `supervisor.log` nobody wrote. `processes list` answers the empty state there
-    // and `processes start` refuses at once (see `spawnDaemon`); a supervisor already running for this home is still read.
-    const spawnable = options.command !== undefined || (yield* fs.exists(daemonFile).pipe(Effect.orElseSucceed(() => false)))
+    // Dogfooding F17: a bundled `mao` has no `daemon.ts` next to its chunks. A source checkout runs that entry through
+    // `node`; a compiled binary (its script lives in `$bunfs`) runs the same daemon as `mao __supervisor`, from inside the
+    // bundle. An installation that passes `command` runs that instead. Anything else cannot start a supervisor: a read
+    // answers the empty state and a start refuses (see `spawnDaemon`).
+    const entry: { readonly command: string; readonly args: ReadonlyArray<string> } | undefined =
+      options.command ??
+      ((yield* fs.exists(daemonFile).pipe(Effect.orElseSucceed(() => false)))
+        ? { command: host.execPath, args: [daemonFile] }
+        : host.script !== undefined && host.script.includes('/$bunfs/')
+          ? { command: host.execPath, args: ['__supervisor'] }
+          : undefined)
+    const spawnable = entry !== undefined
 
     const answered = (timeoutMs: number) => Effect.map(control.ping(timeoutMs), ping => ping !== undefined)
 
@@ -87,18 +95,17 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
       )
       // Dogfooding F17: a bundled `mao` has no `daemon.ts` next to its chunks, so `mao ps` waited 15 s for a process that
       // could never start, then pointed at a `supervisor.log` nobody wrote. Refuse at once, and say what does work.
-      if (!spawnable)
+      if (entry === undefined)
         return yield* new SupervisorUnavailable({
           home: paths.home,
           message: `this build has no supervisor entry (${daemonFile} does not exist)`,
-          hint: 'A bundled `mao` cannot start the TypeScript supervisor yet (plugins/processes README, Open 1): run `processes start` from a source checkout, where the entry exists (`node apps/cli/src/main.ts processes start …`); `processes list` answers the empty table here.',
+          hint: 'A source checkout or a compiled `mao` can start the supervisor; a bare Node bundle cannot (plugins/processes README, Open 1): run `processes start` from a checkout (`node apps/cli/src/main.ts processes start …`) or use the compiled binary. `processes list` answers the empty table here.',
         })
-      const program = options.command === undefined ? { command: host.execPath, args: [daemonFile] } : options.command
       const started = yield* Effect.exit(
         Effect.scoped(
           Effect.gen(function* () {
             const handle = yield* spawner.spawn(
-              ChildProcess.make(program.command, [...program.args, '--home', paths.home], {
+              ChildProcess.make(entry.command, [...entry.args, '--home', paths.home], {
                 cwd: paths.root,
                 extendEnv: true,
                 stdin: 'ignore',
@@ -139,7 +146,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
         return yield* new SupervisorUnavailable({
           home: paths.home,
           message: `${message}, and it wrote no ${paths.daemonLog}: it exited before logging`,
-          hint: `Run the entry by hand to see why: \`${program.command} ${[...program.args, '--home', paths.home].join(' ')}\`.`,
+          hint: `Run the entry by hand to see why: \`${entry.command} ${[...entry.args, '--home', paths.home].join(' ')}\`.`,
         })
       }
       return yield* Effect.void

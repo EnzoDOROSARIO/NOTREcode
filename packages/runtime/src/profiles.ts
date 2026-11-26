@@ -5,6 +5,7 @@ import { makeRelayCarriers, RelayCarriers } from '@maocode/relay/carrier'
 import { RelayPeerApp } from '@maocode/relay/config'
 // Contracts only: the runs plugin itself (and XState) loads with its built-in, not with every module that boots a runtime.
 import { type RecoveryReport, runsRecover } from '@maocode/runs/contracts'
+import { platformSqlite } from '@maocode/storage-sqlite/platform'
 import type { PluginHost, PluginHostOptions, PluginSource } from '@maocode/plugin-host'
 import type { RunningServer } from '@maocode/transport'
 import { Cause, Clock, Config, Context, Effect, Fiber, FileSystem, Layer, Option, Path, PubSub, Redacted, Ref, Semaphore, Schema, Stream } from 'effect'
@@ -185,7 +186,7 @@ export interface ProfileOptions {
   readonly pluginLoad?: PluginLoad
   /** Overrides `server.host` / `server.port` for this process (the server profile and `mao serve --port` use it). */
   readonly server?: { readonly host?: string; readonly port?: number }
-  /** The SQLite driver. Default: `platformSqlite`, the one this runtime's platform opens (`bun:sqlite` on Bun). */
+  /** The SQLite driver. Default: `platformSqlite` from `@maocode/storage-sqlite/platform`, the one this platform opens. */
   readonly sqlite?: (filename: string) => Layer.Layer<SqlClient.SqlClient, unknown>
   /**
    * Where configuration documents live. Default: the files under the home and the project (`ConfigStores.file`). A
@@ -225,36 +226,6 @@ export interface RuntimeShape {
 }
 
 export class Runtime extends Context.Service<Runtime, RuntimeShape>()('maocode/runtime/Runtime') {}
-
-const nodeSqlite = (options: SqliteDriverOptions) =>
-  Layer.unwrap(
-    Effect.map(
-      Effect.promise(() => import('@maocode/storage-sqlite/node')),
-      driver => driver.node(options),
-    ),
-  )
-
-const bunSqlite = (options: SqliteDriverOptions) =>
-  Layer.unwrap(
-    Effect.map(
-      Effect.promise(() => import('@maocode/storage-sqlite/bun')),
-      driver => driver.bun(options),
-    ),
-  )
-
-interface SqliteDriverOptions {
-  readonly filename: string
-  readonly readonly?: boolean
-}
-
-/**
- * The SQLite driver this runtime runs on, imported on demand so neither platform loads the other's driver: `bun:sqlite`
- * under Bun, `node:sqlite` under Node. Bun's `node:sqlite` is built with `SQLITE_OMIT_LOAD_EXTENSION`, so it refuses the
- * `allowExtension` option the Node driver always passes: a Bun entry that opened through it died with `Failed to open
- * database` before its first query (a compiled `mao`'s remote calls, whose core profile had no driver of its own).
- */
-export const platformSqlite = (options: SqliteDriverOptions): Layer.Layer<SqlClient.SqlClient, unknown> =>
-  'Bun' in globalThis ? bunSqlite(options) : nodeSqlite(options)
 
 const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 

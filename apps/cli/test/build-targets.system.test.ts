@@ -44,9 +44,58 @@ const BuiltinRow = Schema.Struct({
   diagnostics: Schema.Array(Schema.String),
 })
 
+/** One `processes.*` answer: what a start, a stop and a list row carry about the process. */
+const ProcessRow = Schema.Struct({ name: Schema.String, status: Schema.String })
+
+/**
+ * `true` once `pid` is gone; bounded, because a daemon that ignores `shutdown` must fail the test, not hang it. Signal 0
+ * probes liveness without touching the process.
+ */
+const waitForExit = (pid: number) => {
+  const alive = () => {
+    try {
+      globalThis.process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+  return Effect.gen(function* () {
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      if (!alive()) return true
+      yield* Effect.sleep('100 millis')
+    }
+    return !alive()
+  })
+}
+
 const SumsLine = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{64}  mao-(darwin-(arm64|x64)|linux-(x64|arm64))$/u, { message: 'a `shasum -a 256` line for one release asset' }),
 )
+
+/**
+ * Shuts a home's supervisor down and proves it left: a read that fans out over processes (`leftovers.list`) may have
+ * started one, and a daemon that outlives the test would keep a directory of the temp home alive. Safe to call on a home
+ * that never had one: `shutdown` answers `{stopped: []}` without spawning.
+ */
+const shutdownSupervisor = (options: {
+  readonly binary: string
+  readonly cwd: string
+  readonly home: string
+  readonly env: Readonly<Record<string, string>>
+}) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const registration = path.join(options.home, 'processes', 'supervisor.json')
+    const pid = (yield* fs.exists(registration))
+      ? (yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ pid: Schema.Int })))(yield* fs.readFileString(registration))).pid
+      : undefined
+    const shutdown = yield* run(options.binary, ['processes', 'shutdown', '--yes', '--json'], { cwd: options.cwd, env: options.env })
+    assert.strictEqual(shutdown.exitCode, 0, shutdown.stderr)
+    if (pid !== undefined) assert.isTrue(yield* waitForExit(pid), `the supervisor daemon (pid ${pid}) still runs after shutdown`)
+    assert.isFalse(yield* fs.exists(registration))
+  })
 
 /**
  * Starts the source CLI's `mao serve` on an ephemeral port and answers the address it printed; leaving the scope kills it.
@@ -176,21 +225,51 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
           yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ items: Schema.Array(Schema.Unknown), kinds: Schema.Array(Schema.Unknown) })))(
             leftovers.stdout,
           )
+          // Its process kind asks `processes.list`, which starts a supervisor here: shut that one down before moving on.
+          yield* shutdownSupervisor({ binary, cwd: path.dirname(dist), home: allHome, env: env(allHome) })
 
-          // A compiled `mao` has no supervisor entry beside its bundle: a read answers the empty state (it used to fail
-          // with "this build has no supervisor entry"), and only a start refuses, at once and with the hint.
+          // A compiled `mao` cannot spawn the supervisor's `.ts` entry, so it runs the same daemon from inside the bundle
+          // (`mao __supervisor --home <home>`): start a process, list it, read its log, stop it, shut the daemon down, and
+          // leave none behind.
           const processesHome = path.join(path.dirname(dist), 'processes-home')
           yield* fs.makeDirectory(processesHome, { recursive: true })
-          const ps = yield* run(binary, ['ps', '--json'], { cwd: path.dirname(dist), env: env(processesHome) })
+          const psEnv = env(processesHome)
+          const ps = yield* run(binary, ['ps', '--json'], { cwd: path.dirname(dist), env: psEnv })
           assert.strictEqual(ps.exitCode, 0, ps.stderr)
-          yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))(ps.stdout)
-          const psText = yield* run(binary, ['ps'], { cwd: path.dirname(dist), env: env(processesHome) })
+          assert.deepStrictEqual(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(ProcessRow)))(ps.stdout), [])
+          const psText = yield* run(binary, ['ps'], { cwd: path.dirname(dist), env: psEnv })
           assert.strictEqual(psText.exitCode, 0, psText.stderr)
           assert.include(psText.stdout, 'no processes yet')
-          const started = yield* run(binary, ['processes', 'start', 'probe', 'true'], { cwd: path.dirname(dist), env: env(processesHome) })
-          assert.notStrictEqual(started.exitCode, 0)
-          assert.include(started.stdout + started.stderr, 'this build has no supervisor entry')
-          assert.include(started.stdout + started.stderr, 'node apps/cli/src/main.ts processes start')
+          const started = yield* run(binary, ['processes', 'start', 'probe', 'echo hello-from-the-binary; sleep 30', '--json'], {
+            cwd: path.dirname(dist),
+            env: psEnv,
+          })
+          assert.strictEqual(started.exitCode, 0, started.stderr)
+          assert.strictEqual((yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ProcessRow))(started.stdout)).status, 'running')
+          const listedProcesses = yield* run(binary, ['ps', '--json'], { cwd: path.dirname(dist), env: psEnv })
+          assert.strictEqual(listedProcesses.exitCode, 0, listedProcesses.stderr)
+          const processes = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(ProcessRow)))(listedProcesses.stdout)
+          assert.deepStrictEqual(
+            processes.map(process => process.name),
+            ['probe'],
+          )
+          const logs = yield* run(binary, ['processes', 'logs', 'probe'], { cwd: path.dirname(dist), env: psEnv })
+          assert.strictEqual(logs.exitCode, 0, logs.stderr)
+          assert.include(logs.stdout, 'hello-from-the-binary')
+          const stopped = yield* run(binary, ['processes', 'stop', 'probe', '--json'], { cwd: path.dirname(dist), env: psEnv })
+          assert.strictEqual(stopped.exitCode, 0, stopped.stderr)
+          assert.strictEqual((yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ProcessRow))(stopped.stdout)).status, 'stopped')
+
+          // The daemon is this binary re-entered as `__supervisor`, and `shutdown` ends it: no daemon outlives the test.
+          const supervisor = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ pid: Schema.Int })))(
+            yield* fs.readFileString(path.join(processesHome, 'processes', 'supervisor.json')),
+          )
+          const command = yield* run('ps', ['-p', String(supervisor.pid), '-o', 'command='], { cwd: path.dirname(dist) })
+          assert.include(command.stdout, '__supervisor')
+          const shutdown = yield* run(binary, ['processes', 'shutdown', '--yes', '--json'], { cwd: path.dirname(dist), env: psEnv })
+          assert.strictEqual(shutdown.exitCode, 0, shutdown.stderr)
+          assert.isTrue(yield* waitForExit(supervisor.pid), `the supervisor daemon (pid ${supervisor.pid}) still runs after shutdown`)
+          assert.isFalse(yield* fs.exists(path.join(processesHome, 'processes', 'supervisor.json')))
         }),
       ).pipe(Effect.provide(Digest.layerWebCrypto), Effect.provide(NodeServices.layer)),
     // A rolldown build plus one Bun cross-compile (~130 MiB, plus the runtime download on a cold cache).

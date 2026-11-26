@@ -1,7 +1,7 @@
 import { NodeRuntime, NodeServices } from '@effect/platform-node'
 import { Host } from '@maocode/host'
 import { migrate } from '@maocode/storage-sqlite'
-import { node } from '@maocode/storage-sqlite/node'
+import { platformSqlite } from '@maocode/storage-sqlite/platform'
 import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Scope, Semaphore, Stdio } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
@@ -473,9 +473,17 @@ const program = Effect.gen(function* () {
   const ownership = yield* claimLock(fs, paths, control)
   if (ownership === 'busy') return
   yield* Effect.addFinalizer(() => releaseLock(fs, paths, control))
-  const sqlite = yield* Layer.build(node({ filename: paths.database }))
+  const sqlite = yield* Layer.build(platformSqlite({ filename: paths.database }))
   const registry = makeRegistry(Context.get(sqlite, SqlClient.SqlClient))
   return yield* supervisorProgram(paths, registry, control).pipe(Effect.provide(base), Effect.provide(sqlite))
 })
 
-NodeRuntime.runMain({})(Effect.scoped(program))
+/**
+ * The supervisor for `--home <MAOCODE_HOME>`, run to completion. The direct entry below starts it from a source checkout;
+ * `mao __supervisor` starts the same Effect from inside a compiled binary, which cannot spawn the `.ts` entry.
+ */
+export const runSupervisor = (): void => NodeRuntime.runMain({})(Effect.scoped(program))
+
+// `node …/supervisor/daemon.ts --home <home>`. A compiled binary's argv[1] is its `$bunfs` entry, never this file, so the
+// import that `mao __supervisor` does stays side-effect free.
+if (globalThis.process?.argv[1]?.endsWith('daemon.ts') === true) runSupervisor()

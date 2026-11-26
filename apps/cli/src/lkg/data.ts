@@ -1,4 +1,4 @@
-import { platformSqlite } from '@maocode/runtime'
+import { platformSqlite } from '@maocode/storage-sqlite/platform'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { LkgManifest, MigrationRef } from './store.ts'
