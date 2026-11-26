@@ -69,6 +69,45 @@ return app.handler(request)
 MAOCODE_HOME=/var/lib/maocode node deploy/src/vps.ts
 ```
 
+### VPS without root: release binary + user unit (the simple path)
+
+This is the path for a host you do not administer: no root, no Node, no pnpm, no checkout. It runs the release binary as
+a **user** unit, so `systemctl --user` (and `launchctl` on macOS) from the same account manages it, and one `sudo` step —
+linger — makes it start at boot.
+
+Build the asset on a development machine (cross-compiles, no target toolchain needed):
+
+```sh
+node apps/cli/build.ts --targets linux-x64 --out-dir dist     # or darwin-arm64, darwin-x64, linux-arm64
+scp dist/mao-linux-x64 alice@my-vps.example.com:~/bin/mao     # any PATH directory; the binary is self-contained
+ssh alice@my-vps.example.com 'chmod +x ~/bin/mao && mao serve install --now'
+```
+
+`mao serve install` writes a systemd user unit to `~/.config/systemd/user/maocode-serve.service` (a launchd agent to
+`~/Library/LaunchAgents/com.maocode.serve.plist` on macOS) that runs this binary's `serve` on the installation's current
+host and port. What it guarantees, and why:
+
+1. `Restart=on-failure` plus `KillMode=process`: a restart of `mao serve` no longer kills the detached process
+   supervisor or the dev servers it runs, because they share the unit's cgroup and systemd's default
+   `KillMode=control-group` signals every process in it.
+2. `mao serve` drains on SIGTERM/SIGINT and exits 0, so a `systemctl --user stop`/`restart` is a clean stop and systemd
+   never marks the unit failed. No `SuccessExitStatus` workaround.
+3. It prints the linger state. Without linger a user manager stops at logout and never starts the unit at boot, so the
+   one root step is `sudo loginctl enable-linger $USER` (the command prints exactly that, once).
+
+```sh
+mao serve install            # write the unit, print it and the next commands, do not start it
+mao serve install --now      # write, `systemctl --user enable --now`, print the linger step when it is off
+mao serve install --remove   # disable and delete the unit, then `mao processes shutdown --yes`
+systemctl --user status maocode-serve.service
+journalctl --user -u maocode-serve.service -f
+```
+
+The served web UI answers on the bound address. Over plain HTTP on a tailnet or LAN address the browser is not a secure
+context, so it has no `crypto.subtle` and no service worker; the page falls back to its own SHA-256 for the contract check
+and runs, and `mao serve` prints the login link. Serve HTTPS through `tailscale serve` when the origin must be a secure
+context (installable PWA, clipboard, Web Push).
+
 ## Tests
 
 ```sh

@@ -534,6 +534,37 @@ const budgets = (generated: Generated) =>
     ]),
   )
 
+const serveInstall = Command.make(
+  'install',
+  {
+    now: Flag.Boolean('now').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription('Enable and start the unit now (`systemctl --user enable --now`, or `launchctl bootstrap`).'),
+    ),
+    remove: Flag.Boolean('remove').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription('Disable and delete the unit, then stop the process supervisor it left running (`mao processes shutdown --yes`).'),
+    ),
+    dir: Flag.optional(Flag.String('dir')).pipe(
+      Flag.withDescription('Write (or with --remove, delete) the unit here instead of the user service directory; never touches systemctl or launchctl.'),
+    ),
+    host: Flag.optional(Flag.String('host')).pipe(Flag.withDescription('Address the unit serves instead of server.host from config.')),
+    port: Flag.optional(Flag.Int('port')).pipe(Flag.withDescription('Port the unit serves instead of server.port from config.')),
+  },
+  config =>
+    run(
+      () => import('./commands/serve-install.ts'),
+      module =>
+        module.installServe({
+          now: config.now,
+          remove: config.remove,
+          directory: Option.getOrUndefined(config.dir),
+          host: Option.getOrUndefined(config.host),
+          port: Option.getOrUndefined(config.port),
+        }),
+    ),
+).pipe(described('serve install'))
+
 const serve = Command.make(
   'serve',
   {
@@ -549,7 +580,7 @@ const serve = Command.make(
       () => import('./commands/serve.ts'),
       module => module.runServe({ port: Option.getOrUndefined(config.port), host: Option.getOrUndefined(config.host) }),
     ),
-).pipe(described('serve'))
+).pipe(described('serve'), Command.withSubcommands([serveInstall]))
 
 /**
  * The shared terminal server's hidden entry point: one daemon per home, build and secret set, spawned on demand by the
