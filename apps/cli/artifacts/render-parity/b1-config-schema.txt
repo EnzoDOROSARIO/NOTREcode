@@ -119,6 +119,10 @@ relay: Reach this installation from a phone or a helper through an end-to-end en
   relay.pairingTtlSeconds (integer; installation/project; live) default (plugin default)
   relay.rekeyEvery (integer; installation/project; live) default (plugin default)
   relay.revocationCheckSeconds (integer; installation/project; live) default (plugin default)
+carrier-iroh: Direct peer-to-peer paths for relay pairing and help sessions over iroh (QUIC hole punching), raced against the relay.
+  carrier-iroh.enabled (boolean; installation/project; live) default false
+  carrier-iroh.relays (array; installation/project; live) default (plugin default)
+  carrier-iroh.bindAddr (string; installation/project; live) default (plugin default)
 backlog: Backlog and kanban: items, claims, item → thread + workspace + agent run → review → done, b:<id> references, GitHub/Linear sync.
   backlog.enabled (boolean; installation/project; live) default false
   backlog.columns (array; installation/project; live) default (plugin default)
