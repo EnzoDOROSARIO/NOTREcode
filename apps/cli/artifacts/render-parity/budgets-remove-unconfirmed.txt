@@ -1,0 +1,3 @@
+$ mao budgets remove temp
+
+[exit 2] removing budget temp needs --confirm

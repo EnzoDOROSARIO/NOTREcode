@@ -1,0 +1,3 @@
+$ mao envelopes create --thread <id> --op fs.write --path src/** --max-calls 3
+<id>	until <time>	fs.write	src/**	0/3 uses	thread <id>
+

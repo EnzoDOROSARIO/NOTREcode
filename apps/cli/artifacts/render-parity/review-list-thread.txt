@@ -1,0 +1,3 @@
+$ mao review list --thread <id>
+<id>-r1	pending	round 1	default	1 files	0 comments	<time>	<id>
+

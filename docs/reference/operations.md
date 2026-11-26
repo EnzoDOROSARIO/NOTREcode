@@ -2183,7 +2183,7 @@ Schemas: [input](schemas/dsh.sync.input.json) · [output](schemas/dsh.sync.outpu
 
 ### `envelopes.create`
 
-mutation · exposed · `mao envelopes create`
+mutation · exposed · `mao envelopes create` · render: Text
 
 Approves a scope once for a thread's runs (or one run): calls inside it that would ask for approval are admitted and recorded with the envelope id; calls outside it still ask. Expires after `maxDuration` (default 1 hour, at most 24 hours). Runs only when the user asked; agents and automations are refused.
 
@@ -6418,7 +6418,7 @@ Schemas: [input](schemas/triggers.list.input.json) · [output](schemas/triggers.
 
 ### `triggers.remove`
 
-mutation · exposed · **destructive** · `mao triggers remove`
+mutation · exposed · **destructive** · `mao triggers remove` · render: Text
 
 Deletes a trigger; its history stays. Requires `confirm: true`. Create it again to undo. Runs only when the user asked.
 

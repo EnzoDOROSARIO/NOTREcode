@@ -299,7 +299,6 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: '{trigger, summary}',
     complete: 'thread',
   },
-  { path: 'triggers remove', summary: 'Delete a trigger (needs --confirm); its history stays.', target: ops('triggers.remove'), json: '{removed, trigger}' },
   {
     path: 'triggers run',
     summary: 'Run every enabled trigger in the foreground (what `mao serve` does) and print each fire.',
@@ -334,24 +333,28 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Spent, remaining and forecast per budget and subject, fullest first; held runs and unused overrides.',
     target: ops('budgets.status'),
     json: 'BudgetStatus[]',
+    remote: { via: 'remote' },
   },
   {
     path: 'budgets status',
     summary: 'Spent, remaining and forecast per budget and subject, fullest first; held runs and unused overrides.',
     target: ops('budgets.status'),
     json: 'BudgetStatus[]',
+    remote: { via: 'remote' },
   },
   {
     path: 'budgets list',
     summary: 'Every budget definition: scope, metric, window, limit, thresholds, config or stored.',
     target: ops('budgets.list'),
     json: 'BudgetEntry[]',
+    remote: { via: 'remote' },
   },
   {
     path: 'budgets show',
     summary: 'One budget and its status per subject.',
     target: ops('budgets.get'),
     json: '{entry: BudgetEntry, statuses: BudgetStatus[]}',
+    remote: { via: 'remote' },
   },
   {
     path: 'budgets set',
@@ -364,12 +367,14 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Delete a stored budget (needs --confirm); its spend history stays.',
     target: ops('budgets.remove'),
     json: '{removed: BudgetEntry}',
+    remote: { via: 'remote' },
   },
   {
     path: 'budgets override',
     summary: 'Let one (or --calls n) refused call through a budget, then resume the runs it held.',
     target: ops('budgets.override'),
     json: '{granted, resumed: string[]}',
+    remote: { via: 'remote' },
   },
   {
     path: 'budgets resume',
@@ -507,6 +512,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('skills.get'),
     replaces: ['skills.get'],
     json: 'SkillDetail {name, description, origin, path, files, pack, instructions, contents}',
+    remote: { via: 'remote' },
   },
   {
     path: 'setup',
@@ -551,6 +557,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('reviews.list'),
     replaces: ['reviews.list'],
     json: 'ReviewSummary[] {id, runId, threadId, agent, mode, status, round, createdAt, files, comments}',
+    remote: { via: 'remote' },
   },
   {
     path: 'review comment',
@@ -560,12 +567,12 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: 'ReviewComment {id, file, line, side, body, delivered}',
   },
   {
-    path: 'envelopes create',
-    summary: 'Approve a scope once for a thread (or --run): --op patterns, --path and --command globs, --max-calls, --for a duration.',
-    target: ops('envelopes.create'),
-    json: 'Envelope {id, threadId, runId, scope, approvedBy, expiresAt, uses}',
+    path: 'envelopes list',
+    summary: 'Active envelopes (--all for ended ones, --thread to narrow).',
+    target: ops('envelopes.list'),
+    json: 'Envelope[]',
+    remote: { via: 'remote' },
   },
-  { path: 'envelopes list', summary: 'Active envelopes (--all for ended ones, --thread to narrow).', target: ops('envelopes.list'), json: 'Envelope[]' },
   {
     path: 'processes logs',
     summary: "A process's last output lines; -f follows it until the process stops.",

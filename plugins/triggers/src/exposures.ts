@@ -19,8 +19,8 @@ const fireLine = '{at|time}\t{outcome}\t{triggerId}\t{reason}'
 
 /**
  * The triggers offered as tools, with how `mao triggers …` (and the TUI and web palette) show them. `wake.me` is
- * `mao wake <thread> on …` (hand-written: its source word and target are positional); `triggers.remove` keeps
- * `--confirm`, so both stay hand-written commands.
+ * `mao wake <thread> on …` (hand-written: its source word and target are positional); `triggers.remove` is the generated
+ * `mao triggers remove <id> --yes`.
  */
 export const triggerExposures: ReadonlyArray<Exposure> = [
   {
@@ -49,5 +49,17 @@ export const triggerExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: triggersDisable.id, cli: { capabilities: [] }, render: { _tag: 'Text', lines: [triggerLine] } },
   { _tag: 'Tool', operation: triggersFire.id, render: { _tag: 'Text', lines: [fireLine] } },
   { _tag: 'Tool', operation: wakeMe.id },
-  { _tag: 'Tool', operation: triggersRemove.id, destructive: true },
+  {
+    _tag: 'Tool',
+    operation: triggersRemove.id,
+    destructive: true,
+    cli: { capabilities: [], path: ['triggers', 'remove'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { when: '{removed|yes:1}', lines: ['removed {@input.id}; its history stays (mao triggers history {@input.id}).'] },
+        { when: '{removed|no:1}', lines: ['no trigger {@input.id}.'] },
+      ],
+    },
+  },
 ]

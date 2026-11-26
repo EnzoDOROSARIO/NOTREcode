@@ -378,9 +378,15 @@ const budgetSubject = Flag.optional(Flag.String('subject')).pipe(
 const budgetStatusFlags = {
   id: Flag.optional(Flag.String('id')).pipe(Flag.withDescription('Only this budget.')),
   thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Only the budgets a call on this thread counts against.')),
+  ...remoteFlags,
 }
-const budgetsStatusCommand = (config: { readonly id: Option.Option<string>; readonly thread: Option.Option<string> }) =>
-  run(budgetsModule, module => module.budgets.status({ id: Option.getOrUndefined(config.id), thread: Option.getOrUndefined(config.thread) }))
+const budgetsStatusCommand = (config: {
+  readonly id: Option.Option<string>
+  readonly thread: Option.Option<string>
+  readonly remote: boolean
+  readonly remoteUrl: Option.Option<string>
+}) =>
+  run(budgetsModule, module => module.budgets.status({ id: Option.getOrUndefined(config.id), thread: Option.getOrUndefined(config.thread) }, targetOf(config)))
 
 // The handler comes before `withSubcommands` (same rule as `usage`): `mao budgets` and `mao budgets status` are one command.
 const budgets = (generated: Generated) =>
@@ -388,8 +394,10 @@ const budgets = (generated: Generated) =>
     described('budgets'),
     generatedCommands.withGenerated(generated, 'budgets', [
       Command.make('status', budgetStatusFlags, budgetsStatusCommand).pipe(described('budgets status')),
-      Command.make('list', {}, () => run(budgetsModule, module => module.budgets.list())).pipe(described('budgets list')),
-      Command.make('show', { id: budgetArgument }, config => run(budgetsModule, module => module.budgets.show(config.id))).pipe(described('budgets show')),
+      Command.make('list', { ...remoteFlags }, config => run(budgetsModule, module => module.budgets.list(targetOf(config)))).pipe(described('budgets list')),
+      Command.make('show', { id: budgetArgument, ...remoteFlags }, config =>
+        run(budgetsModule, module => module.budgets.show(config.id, targetOf(config))),
+      ).pipe(described('budgets show')),
       Command.make(
         'set',
         {
@@ -437,8 +445,12 @@ const budgets = (generated: Generated) =>
       ).pipe(described('budgets set')),
       Command.make(
         'remove',
-        { id: budgetArgument, confirm: Flag.Boolean('confirm').pipe(Flag.withDefault(false), Flag.withDescription('Required: the definition is deleted.')) },
-        config => run(budgetsModule, module => module.budgets.remove({ id: config.id, confirm: config.confirm })),
+        {
+          id: budgetArgument,
+          confirm: Flag.Boolean('confirm').pipe(Flag.withDefault(false), Flag.withDescription('Required: the definition is deleted.')),
+          ...remoteFlags,
+        },
+        config => run(budgetsModule, module => module.budgets.remove({ id: config.id, confirm: config.confirm }, targetOf(config))),
       ).pipe(described('budgets remove')),
       Command.make(
         'override',
@@ -452,16 +464,20 @@ const budgets = (generated: Generated) =>
           run: Flag.optional(Flag.String('run')).pipe(
             Flag.withDescription('--scope run: the run whose tree goes through; omitted: each run the budget holds.'),
           ),
+          ...remoteFlags,
         },
         config =>
           run(budgetsModule, module =>
-            module.budgets.override({
-              id: config.id,
-              scope: Option.getOrUndefined(config.scope),
-              subject: Option.getOrUndefined(config.subject),
-              calls: Option.getOrUndefined(config.calls),
-              runId: Option.getOrUndefined(config.run),
-            }),
+            module.budgets.override(
+              {
+                id: config.id,
+                scope: Option.getOrUndefined(config.scope),
+                subject: Option.getOrUndefined(config.subject),
+                calls: Option.getOrUndefined(config.calls),
+                runId: Option.getOrUndefined(config.run),
+              },
+              targetOf(config),
+            ),
           ),
       ).pipe(described('budgets override')),
       Command.make('resume', { id: budgetArgument, subject: budgetSubject }, config =>
@@ -724,8 +740,9 @@ const skills = (generated: Generated) =>
         {
           name: Argument.String('name').pipe(Argument.withDescription('A skill (`mao skills list`).')),
           files: Flag.Boolean('files').pipe(Flag.withDefault(false), Flag.withDescription("Print every file's text too.")),
+          ...remoteFlags,
         },
-        config => run(skillsModule, module => module.skills.show({ name: config.name, files: config.files })),
+        config => run(skillsModule, module => module.skills.show({ name: config.name, files: config.files }, targetOf(config))),
       ).pipe(described('skills show')),
     ]),
   )
@@ -900,11 +917,16 @@ const review = (generated: Generated) =>
           status: Flag.optional(Flag.Literals('status', reviewStatuses)).pipe(Flag.withDescription('Only reviews in this status (default pending).')),
           thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Only this thread.')),
           all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Every status, decided ones included.')),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/review.ts'),
-            module => module.review.list({ status: Option.getOrUndefined(config.status), threadId: Option.getOrUndefined(config.thread), all: config.all }),
+            module =>
+              module.review.list(
+                { status: Option.getOrUndefined(config.status), threadId: Option.getOrUndefined(config.thread), all: config.all },
+                targetOf(config),
+              ),
           ),
       ).pipe(described('review list')),
       Command.make(
@@ -929,43 +951,16 @@ const envelopes = (generated: Generated) =>
     described('envelopes'),
     generatedCommands.withGenerated(generated, 'envelopes', [
       Command.make(
-        'create',
-        {
-          thread: Flag.String('thread').pipe(Flag.withDescription('The thread whose runs the envelope covers.')),
-          run: Flag.optional(Flag.String('run')).pipe(Flag.withDescription('Only this run.')),
-          op: repeated('op', 'Operation id or prefix.* it admits (repeatable; !pattern excludes).'),
-          path: repeated('path', 'Glob every path in a call must match (repeatable), e.g. src/**.'),
-          command: repeated('command', 'Glob a shell command must match (repeatable), e.g. "pnpm test*".'),
-          maxCalls: Flag.optional(Flag.Int('max-calls')).pipe(Flag.withDescription('Calls it admits before it is used up.')),
-          budget: Flag.optional(Flag.String('budget')).pipe(Flag.withDescription('The budget the run should stay inside, recorded with the envelope.')),
-          for: Flag.optional(Flag.String('for')).pipe(Flag.withDescription('How long it lasts: "30 minutes", "2 hours" (default 1 hour, at most 24).')),
-        },
-        config =>
-          run(
-            () => import('./commands/review.ts'),
-            module =>
-              module.envelopes.create({
-                threadId: config.thread,
-                runId: Option.getOrUndefined(config.run),
-                operations: config.op,
-                paths: config.path,
-                commands: config.command,
-                maxCalls: Option.getOrUndefined(config.maxCalls),
-                budget: Option.getOrUndefined(config.budget),
-                duration: Option.getOrUndefined(config.for),
-              }),
-          ),
-      ).pipe(described('envelopes create')),
-      Command.make(
         'list',
         {
           thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Only this thread.')),
           all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Expired and revoked ones too.')),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/review.ts'),
-            module => module.envelopes.list({ threadId: Option.getOrUndefined(config.thread), all: config.all }),
+            module => module.envelopes.list({ threadId: Option.getOrUndefined(config.thread), all: config.all }, targetOf(config)),
           ),
       ).pipe(described('envelopes list')),
     ]),
@@ -1911,8 +1906,6 @@ const rootHandler = (config: {
     )
   })
 
-const triggerArgument = Argument.String('id').pipe(Argument.withDescription('Trigger id (`mao triggers list`).'))
-
 const wake = Command.make(
   'wake',
   {
@@ -1959,15 +1952,6 @@ const triggers = (generated: Generated) =>
   Command.make('triggers').pipe(
     described('triggers'),
     generatedCommands.withGenerated(generated, 'triggers', [
-      Command.make(
-        'remove',
-        { id: triggerArgument, confirm: Flag.Boolean('confirm').pipe(Flag.withDefault(false), Flag.withDescription('Required: the definition is deleted.')) },
-        config =>
-          run(
-            () => import('./commands/wake.ts'),
-            module => module.triggers.remove(config.id, config.confirm),
-          ),
-      ).pipe(described('triggers remove')),
       Command.make('run', {}, () =>
         run(
           () => import('./commands/wake.ts'),

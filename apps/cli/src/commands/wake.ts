@@ -1,4 +1,4 @@
-import { type Fire, type Trigger, triggersRemove, triggersRun, type WakeInput, wakeMe } from '@maocode/triggers/contracts'
+import { type Fire, type Trigger, triggersRun, type WakeInput, wakeMe } from '@maocode/triggers/contracts'
 import { Effect, Stream } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
@@ -35,25 +35,6 @@ const wake = (options: WakeOptions) =>
     core,
   )
 
-const remove = (id: string, confirm: boolean) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        if (!confirm)
-          return yield* Effect.fail(
-            cliErrors.failure(
-              `removing trigger ${id} deletes its definition`,
-              `Pass --confirm, or disable it instead: mao triggers disable ${id}`,
-              'missing_required',
-            ),
-          )
-        const removed = yield* kernel.invoke(triggersRemove, { id, confirm: true }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(removed, out.line(removed.removed ? `removed ${id}; its history stays (mao triggers history ${id}).` : `no trigger ${id}.`))
-      }),
-    core,
-  )
-
 /** The supervisor in the foreground: every enabled trigger fires while this runs; each fire is one line (JSONL with --json). */
 const run = () =>
   withCliRuntime(
@@ -69,4 +50,4 @@ const run = () =>
     {},
   )
 
-export const triggers = { wake, remove, run }
+export const triggers = { wake, run }

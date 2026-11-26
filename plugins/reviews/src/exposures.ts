@@ -20,7 +20,7 @@ const decided =
 /**
  * Review gates as tools, and how `mao review …` shows them: the singular `review` group is the name people know, the
  * operation ids (`mao reviews get`) stay aliases. `review list` (pending by default) and `review comment` (`file:line`)
- * stay hand-written commands.
+ * stay hand-written commands: a default status and a `file:line` argument are spellings `cli` cannot express.
  */
 export const reviewExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: reviewsList.id },
@@ -97,9 +97,31 @@ export const reviewExposures: ReadonlyArray<Exposure> = [
 const envelopeLine =
   '{id}\t[[{revokedAt|missing:1|guard}until {expiresAt|time}]]{revokedAt|present:revoked}\t{scope.operations|join:,}\t{scope.paths|join:,|default:any path}\t{uses|count}[[/{scope.maxCalls}]] uses\t[[{runId|missing:1|guard}thread {threadId}]][[run {runId}]]'
 
-/** Approval envelopes as tools; `envelopes create` (one `--op` per scope entry) and `list` (`--all`) stay hand-written. */
+/**
+ * Approval envelopes as tools; `envelopes list` stays hand-written (its `--all` inverts `active`, which `cli` cannot spell).
+ * `envelopes create` is the generated command: one `--op` per scope entry, `--for` for how long it lasts.
+ */
 export const envelopeExposures: ReadonlyArray<Exposure> = [
-  { _tag: 'Tool', operation: envelopesCreate.id },
+  {
+    _tag: 'Tool',
+    operation: envelopesCreate.id,
+    cli: {
+      capabilities: [],
+      path: ['envelopes', 'create'],
+      positional: [],
+      flags: {
+        threadId: 'thread',
+        runId: 'run',
+        maxDuration: 'for',
+        'scope.operations': 'op',
+        'scope.paths': 'path',
+        'scope.commands': 'command',
+        'scope.maxCalls': 'max-calls',
+        'scope.budget': 'budget',
+      },
+    },
+    render: { _tag: 'Text', lines: [envelopeLine] },
+  },
   {
     _tag: 'Tool',
     operation: envelopesGet.id,

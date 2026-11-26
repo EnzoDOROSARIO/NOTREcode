@@ -1,14 +1,14 @@
 import { skillsGet } from '@maocode/skills/contracts'
 import { Effect } from 'effect'
-import { cliErrors } from '../errors.ts'
+import { withCaller } from '../caller.ts'
 import { Output, render } from '../output.ts'
-import { withCliRuntime } from '../runtime.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
 
-const show = (options: { readonly name: string; readonly files: boolean }) =>
-  withCliRuntime(({ kernel }) =>
+const show = (options: { readonly name: string; readonly files: boolean }, target: RemoteTarget) =>
+  withCaller(target, {}, caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      const skill = yield* kernel.invoke(skillsGet, { name: options.name, files: options.files }).pipe(Effect.mapError(cliErrors.renderError))
+      const skill = yield* caller.invoke(skillsGet, { name: options.name, files: options.files })
       yield* render(
         skill,
         Effect.gen(function* () {
