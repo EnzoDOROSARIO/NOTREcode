@@ -8,7 +8,7 @@ import { RedactionSettings } from '@maocode/federation/redaction'
 import { localParticipant, type Participant } from '@maocode/kernel'
 import { ApprovalMode, approvalModes, ApprovalModes } from '@maocode/runtime-contracts/approvals'
 import { CliFileSettings } from '@maocode/runtime-contracts/cli-settings'
-import { Config, Context, Effect, Option, Path, Schema } from 'effect'
+import { Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { type ConfigStoreShape, ConfigStores, type ConfigTarget, type JsonObject } from './config-store.ts'
 import { type ResolvedProfile, UserProfiles } from './user-profiles.ts'
 
@@ -485,6 +485,18 @@ export const runtimePaths = Effect.fn('runtime paths')(function* (options: { rea
   return { home, project: options.project === null ? null : path.resolve(options.project ?? '.') }
 })
 
+/**
+ * Whether the project's `.maocode/` is the installation home itself (`mao` run in `$HOME`): its config, profiles and
+ * plugins already load as the installation's, and the rest is data (the database, caches, CLI profiles), so the project
+ * layer adds nothing and trust reads none of it.
+ */
+export const isInstallationHome = Effect.fn('runtime project is home')(function* (options: { readonly home: string; readonly project: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const canonical = (directory: string) => fs.realPath(directory).pipe(Effect.catchTag('PlatformError', () => Effect.succeed(path.resolve(directory))))
+  return (yield* canonical(path.join(options.project, '.maocode'))) === (yield* canonical(options.home))
+})
+
 /** The installation document: where it lives, what it holds (`{}` when absent) and its decoded value. */
 export interface InstallationDocument {
   readonly file: string
@@ -632,7 +644,8 @@ const loadConfigLayers = Effect.fn('runtime config load')(function* (
   const paths = yield* runtimePaths({ project: options.project })
   const store = options.store ?? (yield* defaultStore(paths.home))
   const installation = options.installation ?? (yield* loadInstallation({ home: paths.home, store }))
-  const includeProject = (options.includeProject ?? true) && options.safe !== true
+  const projectIsHome = paths.project !== null && (yield* isInstallationHome({ home: paths.home, project: paths.project }))
+  const includeProject = (options.includeProject ?? true) && options.safe !== true && !projectIsHome
   const projectTarget: ConfigTarget | null = paths.project === null || !includeProject ? null : { scope: 'project', project: paths.project }
   const projectDocument =
     projectTarget === null
@@ -655,7 +668,7 @@ const loadConfigLayers = Effect.fn('runtime config load')(function* (
           projectFile,
           requested: options.profile,
           strict: paths.project !== null,
-          untrustedProject: includeProject ? null : paths.project,
+          untrustedProject: includeProject || projectIsHome ? null : paths.project,
         })
   const merged = {
     ...mergeConfig({

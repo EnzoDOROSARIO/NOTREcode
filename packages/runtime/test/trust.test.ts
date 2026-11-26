@@ -244,6 +244,35 @@ describe('project trust', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  // `mao` run in `$HOME`: the project's `.maocode/` is the installation home, with its database, caches and CLI
+  // profiles. Reading all of it to fingerprint it exhausted the heap (6 symlinks to a 240 MB codex binary, 2026-11-26).
+  it.live('a project whose .maocode/ is the installation home loads nothing as a project and reads none of its files', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const dirs = yield* fixture
+      const home = path.join(dirs.project, '.maocode')
+      yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ server: { port: 0 } }))
+      yield* fs.makeDirectory(path.join(home, 'cache'), { recursive: true })
+      yield* fs.writeFileString(path.join(home, 'cache', 'state.json'), '{}')
+      yield* session({
+        home,
+        profile: { project: dirs.project, pluginLoad: 'once' },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const status = yield* kernel.invoke(trustStatus, {})
+          assert.deepInclude(status, { status: 'trusted', source: 'nothing-to-load' })
+          assert.deepStrictEqual(status.loads, { config: null, files: [], plugins: [], directories: [], hooks: [] })
+          assert.notInclude(
+            (yield* kernel.invoke(runtimeInfo, {})).plugins.sources.map(source => source.name),
+            'project',
+            'the installation config is not read again as a project config',
+          )
+        }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.live('a project whose .claude/ or .codex/ holds hooks needs trust; settings without hooks do not; an edited hook asks again', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

@@ -1,7 +1,7 @@
 import { CurrentInvocation, defineOperation } from '@maocode/kernel'
 import { Cause, Clock, Config, Context, Effect, FileSystem, Option, Path, type PlatformError, Ref, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
-import { PluginSourceName } from './config.ts'
+import { isInstallationHome, PluginSourceName } from './config.ts'
 
 /**
  * Project trust (plan 08 floor 4, plan 11 G9): a repository's `.maocode/` — its config, its plugin directory and the
@@ -238,7 +238,11 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
     Effect.gen(function* () {
       const maocode = path.join(project, '.maocode')
       const configPath = path.join(maocode, 'config.json')
-      const configText = (yield* fs.exists(configPath)) ? Option.some(yield* fs.readFileString(configPath)) : Option.none<string>()
+      const ownMaocode = !(yield* isInstallationHome({ home: options.home, project }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+      ))
+      const configText = ownMaocode && (yield* fs.exists(configPath)) ? Option.some(yield* fs.readFileString(configPath)) : Option.none<string>()
       const parsed = Option.isSome(configText) ? yield* Effect.option(Schema.decodeUnknownEffect(JsonObject)(configText.value)) : Option.none()
       const hints = Option.isSome(parsed)
         ? yield* Effect.option(Schema.decodeUnknownEffect(ProjectHints)(parsed.value))
@@ -252,14 +256,16 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
         onNone: (): ReadonlyArray<string> => [],
         onSome: value => value.plugins?.directories ?? [],
       })
-      const candidates = [
-        { name: 'project', directory: path.join(maocode, 'plugins') },
-        ...declared.map(directory => ({ name: PluginSourceName.of(path.resolve(project, directory)), directory: path.resolve(project, directory) })),
-      ]
+      const candidates = ownMaocode
+        ? [
+            { name: 'project', directory: path.join(maocode, 'plugins') },
+            ...declared.map(directory => ({ name: PluginSourceName.of(path.resolve(project, directory)), directory: path.resolve(project, directory) })),
+          ]
+        : []
       const unique = candidates.filter((entry, index) => candidates.findIndex(other => other.directory === entry.directory) === index)
       const directories = yield* Effect.forEach(unique, entry => Effect.map(fs.exists(entry.directory), exists => ({ ...entry, exists })))
 
-      const walk = (yield* fs.exists(maocode)) ? yield* fs.readDirectory(maocode, { recursive: true }) : []
+      const walk = ownMaocode && (yield* fs.exists(maocode)) ? yield* fs.readDirectory(maocode, { recursive: true }) : []
       const walked = yield* Effect.forEach(
         walk,
         entry =>
