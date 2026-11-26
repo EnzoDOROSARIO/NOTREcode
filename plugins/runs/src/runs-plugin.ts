@@ -128,13 +128,22 @@ const conflict = (runId: string, state: RunSummary['state'], message: string) =>
 /**
  * Why a caller may not start a run of a kind. `Missing`: the kind declares a start operation the caller's grant lacks.
  * `Undeclared`: the plugin declared none, so a caller that reached this installation through a server is refused (fail
- * closed) until the kind says what it costs.
+ * closed) until the kind says what it costs. `Unreadable`: the kind registry or the run could not be read, so the grant
+ * could not be checked: refused too, never waved through.
  */
-type StartRefusal = { readonly _tag: 'Missing'; readonly startOperation: string } | { readonly _tag: 'Undeclared' }
+type StartRefusal =
+  | { readonly _tag: 'Missing'; readonly startOperation: string }
+  | { readonly _tag: 'Undeclared' }
+  | { readonly _tag: 'Unreadable'; readonly source: string; readonly cause: string }
 
 /** The denial text for a refusal: `what` names the run, kind or child the caller asked for. */
-const startRefusalText = (what: string, refusal: StartRefusal): { readonly reason: string; readonly hint: string } =>
-  refusal._tag === 'Missing'
+const startRefusalText = (what: string, refusal: StartRefusal) => {
+  if (refusal._tag === 'Unreadable')
+    return {
+      reason: `${what} could not be checked against this caller's grant: ${refusal.source} could not be read (${refusal.cause}); retry, and if it keeps failing run \`mao doctor\` on the installation`,
+      hint: `Retry the call. If ${refusal.source} stays unreadable, run \`mao doctor\` on the installation and check the runs database under MAOCODE_HOME.`,
+    }
+  return refusal._tag === 'Missing'
     ? {
         reason: `${what} spends ${refusal.startOperation}, which this caller was not granted: grant it with \`mao pair --expose ${refusal.startOperation}\` (or \`--scope ui\`) for a paired device, or add ${refusal.startOperation} to server.expose for a token`,
         hint: `Grant ${refusal.startOperation} to this caller: \`mao pair --expose ${refusal.startOperation}\` (or \`--scope ui\`) for a paired device, or add it to server.expose for a token.`,
@@ -143,6 +152,7 @@ const startRefusalText = (what: string, refusal: StartRefusal): { readonly reaso
         reason: `${what} declares no startOperation, so a caller that reached this installation over a server may not start it: the plugin that registers it must name the operation a caller needs (\`startOperation: 'agent.run'\`), or \`startOperation: null\` for a kind any exposed caller may start`,
         hint: `Ask the plugin that registers this run kind to declare \`startOperation\` (the operation a user calls to start it), or \`startOperation: null\` when any exposed caller may start it, then retry. The person at the keyboard can start it without a grant.`,
       }
+}
 
 /**
  * Kernel pins of runs started in this process and parked since (waiting for approval, paused). Holding the pin keeps
@@ -1433,8 +1443,13 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           if (grant === undefined) return undefined
           const kernel = yield* Kernel
           const listed = yield* Effect.result(kernel.invoke(runsKinds, {}))
-          // The registry is this plugin's own operation: if it cannot answer, the caller fails on it right after.
-          if (listed._tag === 'Failure') return undefined
+          // Not every gated operation repeats this lookup in its implementation: an unreadable registry is a refusal.
+          if (listed._tag === 'Failure')
+            return {
+              _tag: 'Unreadable',
+              source: 'the run kinds',
+              cause: listed.failure._tag === 'OperationDenied' ? listed.failure.reason : listed.failure.message,
+            } as const
           const entry = listed.success.find(candidate => candidate.kind === kind)
           // An unknown kind is the implementation's to report (`UnknownRunKind`), not a grant refusal.
           if (entry === undefined) return undefined
@@ -1455,8 +1470,10 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           // A local caller carries no grant: no lookup at all, so the fast path pays nothing.
           if (grant === undefined) return undefined
           const loaded = yield* Effect.result(journal.loadRun(runId))
-          // A journal failure or an unknown run is the implementation's to report, not a denial about the kind.
-          if (loaded._tag === 'Failure' || Option.isNone(loaded.success)) return undefined
+          if (loaded._tag === 'Failure')
+            return { kind: undefined, refusal: { _tag: 'Unreadable', source: `run ${runId}`, cause: loaded.failure.message } } as const
+          // An unknown run is the implementation's to report (`RunNotFound`), not a denial about the kind.
+          if (Option.isNone(loaded.success)) return undefined
           const kind = loaded.success.value.kind
           const refusal = yield* startRefusal(kind)
           return refusal === undefined ? undefined : { kind, refusal }
@@ -1493,7 +1510,12 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       /** `runs.resume`, `runs.retry`, `runs.skip` and `runs.compensate` re-drive the run's kind, so they check the same gate as starting it. */
       const runGranted = (verb: 'resuming' | 'retrying' | 'skipping' | 'compensating', input: { readonly runId: string }) =>
         Effect.map(startRefusalOfRun(input.runId), denial =>
-          denial === undefined ? Verdict.allow : Verdict.deny(startRefusalText(`${verb} run ${input.runId} of kind ${denial.kind}`, denial.refusal).reason),
+          denial === undefined
+            ? Verdict.allow
+            : Verdict.deny(
+                startRefusalText(denial.kind === undefined ? `${verb} run ${input.runId}` : `${verb} run ${input.runId} of kind ${denial.kind}`, denial.refusal)
+                  .reason,
+              ),
         )
       return [
         contribute(runsKinds).impl({ name: 'registry', run: () => Effect.succeed([]) }),

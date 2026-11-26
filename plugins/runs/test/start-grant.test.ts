@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, definePlugin, type KernelShape } from '@maocode/kernel'
+import { CallerGrant, contribute, definePlugin, type KernelShape, Verdict } from '@maocode/kernel'
+import { node } from '@maocode/storage-sqlite/node'
 import { Effect, Ref, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
 import {
   activity,
   awaitEvent,
@@ -10,6 +12,7 @@ import {
   runsCompensate,
   runsFork,
   runsGet,
+  runsKinds,
   runsList,
   runsResume,
   runsRetry,
@@ -334,6 +337,51 @@ describe('runs.start checks a kind against the caller’s grant', () => {
           assert.deepStrictEqual(yield* kernel.invoke(runsChildren, { runId: 'child-restricted' }), [])
         }),
     }),
+  )
+
+  it.effect('a restricted caller is refused, with a retry hint, when the run kinds cannot be read', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const unreadableKinds = definePlugin({
+          id: 'fixture-unreadable-kinds',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(runsKinds).admit({ name: 'unreadable', guard: () => Effect.succeed(Verdict.deny('the kind registry is unreadable')) }),
+          ]),
+        })
+        const kernel = yield* bootKernel({ db: dirs.db, plugins: [gatedPlugin, unreadableKinds] })
+        const refused = yield* Effect.flip(started(kernel, plainKind, 'kinds-unreadable').pipe(Effect.provideService(CallerGrant, new Set(['runs.start']))))
+        assert.strictEqual(refused._tag, 'OperationDenied')
+        if (refused._tag !== 'OperationDenied') return
+        assert.strictEqual(refused.operationId, runsStart.id, 'the start guard refuses, not a later lookup')
+        assert.include(refused.reason, 'could not be checked')
+        assert.include(refused.reason, 'the kind registry is unreadable')
+        assert.include(refused.reason, 'retry')
+      }),
+    ).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('a restricted caller is refused, with a retry hint, when the run it re-drives cannot be read', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const kernel = yield* bootKernel({ db: dirs.db, plugins: [gatedPlugin] })
+        assert.strictEqual((yield* started(kernel, holdKind, 'journal-unreadable')).state, 'waiting')
+        // The journal breaks under the engine: its table is gone, so every read of the run fails.
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient
+          yield* sql`ALTER TABLE runs RENAME TO runs_unreadable`
+        }).pipe(Effect.provide(node({ filename: dirs.db })))
+        const refused = yield* Effect.flip(
+          kernel.invoke(runsResume, { runId: 'journal-unreadable' }).pipe(Effect.provideService(CallerGrant, new Set(['runs.resume']))),
+        )
+        assert.strictEqual(refused._tag, 'OperationDenied')
+        if (refused._tag !== 'OperationDenied') return
+        assert.include(refused.reason, 'could not be checked')
+        assert.include(refused.reason, 'retry')
+      }),
+    ).pipe(Effect.provide(platform)),
   )
 
   it.effect('runChild starts the gated child for the owner at the keyboard', () =>
