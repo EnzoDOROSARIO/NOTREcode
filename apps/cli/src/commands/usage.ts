@@ -1,8 +1,9 @@
 import { usageReport } from '@maocode/observability'
 import { Clock, Effect } from 'effect'
+import { withCaller } from '../caller.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output, render } from '../output.ts'
-import { withCoreRuntime } from '../runtime.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
 
 /** Mirrors `UsageGroupBy` in the observability contract. */
 export const usageGroupBys = ['participant', 'thread', 'model'] as const
@@ -11,6 +12,7 @@ export type UsageGroupBy = (typeof usageGroupBys)[number]
 export interface UsageReportOptions {
   readonly by: UsageGroupBy | undefined
   readonly since: string | undefined
+  readonly target: RemoteTarget
 }
 
 const durationPattern = /^(?<amount>\d+)(?<unit>[smhdw])$/u
@@ -58,11 +60,11 @@ const sinceFrom = (value: string): Effect.Effect<number, CliFailure> =>
 const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`
 
 const report = (options: UsageReportOptions) =>
-  withCoreRuntime(({ kernel }) =>
+  withCaller(options.target, { capabilities: [], pluginLoad: 'off' }, caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const from = options.since === undefined ? undefined : yield* sinceFrom(options.since)
-      const report = yield* kernel
+      const report = yield* caller
         .invoke(usageReport, { groupBy: options.by ?? 'participant', ...(from === undefined ? {} : { from }) })
         .pipe(Effect.mapError(cliErrors.renderError))
       yield* render(

@@ -1,0 +1,5 @@
+$ mao ops explain usage.report
+usage.report	generation 2	plan 5eaa0dcb	direct
+impl    usage/store
+impl    usage/store [usage, installation] winner
+

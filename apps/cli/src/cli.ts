@@ -74,13 +74,21 @@ const inputOf = (config: { readonly input: Option.Option<string>; readonly input
     () => '{}',
   )
 
-const opsCall = (name: 'run' | 'watch' | 'explain') =>
+const opsCall = (name: 'run' | 'watch') =>
   Command.make(name, operationInput, config =>
     run(
       () => import('./commands/ops.ts'),
       module => module.ops[name]({ operation: config.operation, input: inputOf(config) }),
     ),
   ).pipe(described(`ops ${name}`))
+
+/** `ops explain` also takes the two remote flags: the plan it shows can be the running server's. */
+const opsExplain = Command.make('explain', { ...operationInput, ...remoteFlags }, config =>
+  run(
+    () => import('./commands/ops.ts'),
+    module => module.ops.explain({ operation: config.operation, input: inputOf(config), target: targetOf(config) }),
+  ),
+).pipe(described('ops explain'))
 
 const kindFlag = Flag.optional(Flag.Literals('kind', operationKinds)).pipe(Flag.withDescription('query | mutation | stream | subscription.'))
 
@@ -107,7 +115,7 @@ const ops = Command.make('ops', { kind: kindFlag }, config =>
     ).pipe(described('ops describe')),
     opsCall('run'),
     opsCall('watch'),
-    opsCall('explain'),
+    opsExplain,
     Command.make(
       'exposed',
       {
@@ -324,12 +332,18 @@ const usageFlags = {
   since: Flag.optional(Flag.String('since')).pipe(
     Flag.withDescription('Only calls since this moment: a duration (7d, 24h, 90m, 2w) or an ISO date such as 2026-11-01.'),
   ),
+  ...remoteFlags,
 }
 
-const usageReport = (config: { readonly by: Option.Option<(typeof usageGroupBys)[number]>; readonly since: Option.Option<string> }) =>
+const usageReport = (config: {
+  readonly by: Option.Option<(typeof usageGroupBys)[number]>
+  readonly since: Option.Option<string>
+  readonly remote: boolean
+  readonly remoteUrl: Option.Option<string>
+}) =>
   run(
     () => import('./commands/usage.ts'),
-    module => module.usage.report({ by: Option.getOrUndefined(config.by), since: Option.getOrUndefined(config.since) }),
+    module => module.usage.report({ by: Option.getOrUndefined(config.by), since: Option.getOrUndefined(config.since), target: targetOf(config) }),
   )
 
 // The handler comes before `withSubcommands` (same rule as `ops`): `mao usage` and `mao usage report` are one command.
@@ -341,11 +355,14 @@ const usage = (generated: Generated) =>
 
 const decisions = Command.make(
   'decisions',
-  { limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Most recent verdicts to show (default 20, at most the ring capacity).')) },
+  {
+    limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Most recent verdicts to show (default 20, at most the ring capacity).')),
+    ...remoteFlags,
+  },
   config =>
     run(
       () => import('./commands/decisions.ts'),
-      module => module.decisions.recent(Option.getOrUndefined(config.limit)),
+      module => module.decisions.recent(Option.getOrUndefined(config.limit), targetOf(config)),
     ),
 ).pipe(described('decisions'))
 
@@ -1388,10 +1405,10 @@ const federation = (generated: Generated) =>
   Command.make('federation').pipe(
     described('federation'),
     generatedCommands.withGenerated(generated, 'federation', [
-      Command.make('id', {}, () =>
+      Command.make('id', { ...remoteFlags }, config =>
         run(
           () => import('./commands/federation.ts'),
-          module => module.federation.id(),
+          module => module.federation.id(targetOf(config)),
         ),
       ).pipe(described('federation id')),
     ]),
@@ -1581,6 +1598,7 @@ const configCommand = (generated: Generated) =>
           key: Argument.optional(Argument.String('key')).pipe(Argument.withDescription('One setting; omitted lists every setting (`*` marks non-defaults).')),
           plugin: Flag.optional(Flag.String('plugin')).pipe(Flag.withDescription("Only this plugin's settings.")),
           thread: configWhere.thread,
+          ...remoteFlags,
         },
         config =>
           run(
@@ -1590,6 +1608,7 @@ const configCommand = (generated: Generated) =>
                 key: Option.getOrUndefined(config.key),
                 plugin: Option.getOrUndefined(config.plugin),
                 thread: Option.getOrUndefined(config.thread),
+                target: targetOf(config),
               }),
           ),
       ).pipe(described('config get')),
@@ -1606,16 +1625,16 @@ const configCommand = (generated: Generated) =>
             module => module.config.set({ key: config.key, value: config.value, ...whereFrom(config) }),
           ),
       ).pipe(described('config set')),
-      Command.make('unset', { key: settingKey, ...configWhere }, config =>
+      Command.make('unset', { key: settingKey, ...configWhere, ...remoteFlags }, config =>
         run(
           () => import('./commands/config.ts'),
-          module => module.config.unset({ key: config.key, ...whereFrom(config) }),
+          module => module.config.unset({ key: config.key, ...whereFrom(config), target: targetOf(config) }),
         ),
       ).pipe(described('config unset')),
-      Command.make('diff', { plugin: configPluginFlag, thread: configWhere.thread }, config =>
+      Command.make('diff', { plugin: configPluginFlag, thread: configWhere.thread, ...remoteFlags }, config =>
         run(
           () => import('./commands/config.ts'),
-          module => module.config.diff({ plugins: commaList(config.plugin), thread: Option.getOrUndefined(config.thread) }),
+          module => module.config.diff({ plugins: commaList(config.plugin), thread: Option.getOrUndefined(config.thread), target: targetOf(config) }),
         ),
       ).pipe(described('config diff')),
       Command.make(
@@ -1626,11 +1645,18 @@ const configCommand = (generated: Generated) =>
           ),
           modified: Flag.Boolean('modified').pipe(Flag.withDefault(false), Flag.withDescription('Only settings that differ from their default.')),
           limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Maximum hits (1–500, default 50).')),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/config.ts'),
-            module => module.config.search({ words: config.words, modified: config.modified, limit: Option.getOrUndefined(config.limit) }),
+            module =>
+              module.config.search({
+                words: config.words,
+                modified: config.modified,
+                limit: Option.getOrUndefined(config.limit),
+                target: targetOf(config),
+              }),
           ),
       ).pipe(described('config search')),
       Command.make(
@@ -1638,11 +1664,17 @@ const configCommand = (generated: Generated) =>
         {
           plugin: Flag.optional(Flag.String('plugin')).pipe(Flag.withDescription('One plugin.')),
           key: Flag.optional(Flag.String('key')).pipe(Flag.withDescription('One setting.')),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/config.ts'),
-            module => module.config.schema({ plugin: Option.getOrUndefined(config.plugin), key: Option.getOrUndefined(config.key) }),
+            module =>
+              module.config.schema({
+                plugin: Option.getOrUndefined(config.plugin),
+                key: Option.getOrUndefined(config.key),
+                target: targetOf(config),
+              }),
           ),
       ).pipe(described('config schema')),
       Command.make(

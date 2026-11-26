@@ -18,9 +18,11 @@ import {
 } from '@maocode/config/contracts'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { withCaller } from '../caller.ts'
 import { confirm } from '../confirm.ts'
 import { cliErrors } from '../errors.ts'
 import { Output, render } from '../output.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { readInput } from '../stdin.ts'
 
@@ -62,25 +64,23 @@ const settingDetail = (setting: EffectiveSetting) =>
     if (setting.note !== null) yield* out.status(setting.note)
   })
 
-const get = (options: Where & { readonly key?: string | undefined; readonly plugin?: string | undefined }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const found = yield* kernel
-          .invoke(configGet, {
-            ...(options.key === undefined ? {} : { key: options.key }),
-            ...(options.plugin === undefined ? {} : { plugin: options.plugin }),
-            ...(options.thread === undefined ? {} : { thread: options.thread }),
-          })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        const only = options.key === undefined ? undefined : found.settings[0]
-        yield* render(
-          only ?? found,
-          only !== undefined ? settingDetail(only) : Effect.forEach(found.settings, setting => out.line(settingLine(setting)), { discard: true }),
-        )
-      }),
-    core,
+const get = (options: Where & { readonly key?: string | undefined; readonly plugin?: string | undefined; readonly target: RemoteTarget }) =>
+  withCaller(options.target, core, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const found = yield* caller
+        .invoke(configGet, {
+          ...(options.key === undefined ? {} : { key: options.key }),
+          ...(options.plugin === undefined ? {} : { plugin: options.plugin }),
+          ...(options.thread === undefined ? {} : { thread: options.thread }),
+        })
+        .pipe(Effect.mapError(cliErrors.renderError))
+      const only = options.key === undefined ? undefined : found.settings[0]
+      yield* render(
+        only ?? found,
+        only !== undefined ? settingDetail(only) : Effect.forEach(found.settings, setting => out.line(settingLine(setting)), { discard: true }),
+      )
+    }),
   )
 
 const appliesText = {
@@ -120,25 +120,23 @@ const set = (options: Where & { readonly key: string; readonly value: string }) 
     core,
   )
 
-const unset = (options: Where & { readonly key: string }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const result = yield* kernel.invoke(configUnset, { key: options.key, ...whereOf(options) }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          result,
-          Effect.gen(function* () {
-            yield* out.line(
-              result.previous === null
-                ? `${result.key} was not set at the ${result.scope} scope; it is ${show(result.effective.value)} [${result.effective.source}]`
-                : `${result.key} reset: ${show(result.previous)} → ${show(result.effective.value)} [${result.effective.source}]`,
-            )
-            if (result.previous !== null) yield* out.status(restartLine(result).trim())
-          }),
-        )
-      }),
-    core,
+const unset = (options: Where & { readonly key: string; readonly target: RemoteTarget }) =>
+  withCaller(options.target, core, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const result = yield* caller.invoke(configUnset, { key: options.key, ...whereOf(options) }).pipe(Effect.mapError(cliErrors.renderError))
+      yield* render(
+        result,
+        Effect.gen(function* () {
+          yield* out.line(
+            result.previous === null
+              ? `${result.key} was not set at the ${result.scope} scope; it is ${show(result.effective.value)} [${result.effective.source}]`
+              : `${result.key} reset: ${show(result.previous)} → ${show(result.effective.value)} [${result.effective.source}]`,
+          )
+          if (result.previous !== null) yield* out.status(restartLine(result).trim())
+        }),
+      )
+    }),
   )
 
 /**
@@ -159,98 +157,97 @@ export const deprecationLines = (setting: DiffEntry, stale: { readonly removalPa
   ]
 }
 
-const diff = (options: { readonly plugins: ReadonlyArray<string>; readonly thread?: string | undefined }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const result = yield* kernel
-          .invoke(configDiff, {
-            ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
-            ...(options.thread === undefined ? {} : { thread: options.thread }),
-          })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          result,
-          result.count === 0
-            ? out.line('everything is at its default.')
-            : Effect.forEach(
-                result.groups,
-                group =>
-                  Effect.gen(function* () {
-                    yield* out.line(group.plugin)
-                    const stale = new Map((result.stale ?? []).map(row => [row.key, row]))
-                    for (const setting of group.settings) {
-                      const unloaded = setting.layers
-                        .filter(layer => !layer.active)
-                        .map(layer => `${layer.source} sets ${show(layer.value)}, not loaded until \`mao trust\``)
-                      yield* out.line(
-                        `  ${setting.key} = ${show(setting.value)}  [${setting.source}]  default ${setting.hasDefault ? show(setting.default) : '(plugin default)'}${unloaded.length === 0 ? '' : `  (${unloaded.join('; ')})`}`,
-                      )
-                      for (const line of deprecationLines(setting, stale.get(setting.key))) yield* out.line(line)
-                    }
-                  }),
-                { discard: true },
-              ),
-        )
-      }),
-    core,
+const diff = (options: { readonly plugins: ReadonlyArray<string>; readonly thread?: string | undefined; readonly target: RemoteTarget }) =>
+  withCaller(options.target, core, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const result = yield* caller
+        .invoke(configDiff, {
+          ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
+          ...(options.thread === undefined ? {} : { thread: options.thread }),
+        })
+        .pipe(Effect.mapError(cliErrors.renderError))
+      yield* render(
+        result,
+        result.count === 0
+          ? out.line('everything is at its default.')
+          : Effect.forEach(
+              result.groups,
+              group =>
+                Effect.gen(function* () {
+                  yield* out.line(group.plugin)
+                  const stale = new Map((result.stale ?? []).map(row => [row.key, row]))
+                  for (const setting of group.settings) {
+                    const unloaded = setting.layers
+                      .filter(layer => !layer.active)
+                      .map(layer => `${layer.source} sets ${show(layer.value)}, not loaded until \`mao trust\``)
+                    yield* out.line(
+                      `  ${setting.key} = ${show(setting.value)}  [${setting.source}]  default ${setting.hasDefault ? show(setting.default) : '(plugin default)'}${unloaded.length === 0 ? '' : `  (${unloaded.join('; ')})`}`,
+                    )
+                    for (const line of deprecationLines(setting, stale.get(setting.key))) yield* out.line(line)
+                  }
+                }),
+              { discard: true },
+            ),
+      )
+    }),
   )
 
-const search = (options: { readonly words: ReadonlyArray<string>; readonly modified: boolean; readonly limit?: number | undefined }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const result = yield* kernel
-          .invoke(configSearch, {
-            query: options.words.join(' '),
-            modified: options.modified,
-            ...(options.limit === undefined ? {} : { limit: options.limit }),
-          })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          result,
-          Effect.gen(function* () {
-            if (result.total === 0) return yield* out.line('no setting matches; `mao config schema` lists them all.')
-            for (const hit of result.hits) yield* out.line(`${settingLine(hit.setting)}  ${hit.setting.description}`)
-            yield* out.status(`${result.total} setting${result.total === 1 ? '' : 's'} found`)
-          }),
-        )
-      }),
-    core,
+const search = (options: {
+  readonly words: ReadonlyArray<string>
+  readonly modified: boolean
+  readonly limit?: number | undefined
+  readonly target: RemoteTarget
+}) =>
+  withCaller(options.target, core, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const result = yield* caller
+        .invoke(configSearch, {
+          query: options.words.join(' '),
+          modified: options.modified,
+          ...(options.limit === undefined ? {} : { limit: options.limit }),
+        })
+        .pipe(Effect.mapError(cliErrors.renderError))
+      yield* render(
+        result,
+        Effect.gen(function* () {
+          if (result.total === 0) return yield* out.line('no setting matches; `mao config schema` lists them all.')
+          for (const hit of result.hits) yield* out.line(`${settingLine(hit.setting)}  ${hit.setting.description}`)
+          yield* out.status(`${result.total} setting${result.total === 1 ? '' : 's'} found`)
+        }),
+      )
+    }),
   )
 
-const schema = (options: { readonly plugin?: string | undefined; readonly key?: string | undefined }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const result = yield* kernel
-          .invoke(configSchema, {
-            ...(options.plugin === undefined ? {} : { plugin: options.plugin }),
-            ...(options.key === undefined ? {} : { key: options.key }),
-          })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          result,
-          Effect.forEach(
-            result.plugins,
-            plugin =>
-              Effect.gen(function* () {
-                yield* out.line(`${plugin.id}: ${plugin.description}`)
-                for (const setting of plugin.settings) {
-                  const type = typeof setting.jsonSchema['type'] === 'string' ? setting.jsonSchema['type'] : 'json'
-                  yield* out.line(
-                    `  ${setting.key} (${type}${setting.secret ? ', secret refs' : ''}; ${setting.scopes.join('/')}; ${setting.apply}) default ${setting.hasDefault ? show(setting.default) : '(plugin default)'}`,
-                  )
-                }
-              }),
-            { discard: true },
-          ),
-        )
-      }),
-    core,
+const schema = (options: { readonly plugin?: string | undefined; readonly key?: string | undefined; readonly target: RemoteTarget }) =>
+  withCaller(options.target, core, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const result = yield* caller
+        .invoke(configSchema, {
+          ...(options.plugin === undefined ? {} : { plugin: options.plugin }),
+          ...(options.key === undefined ? {} : { key: options.key }),
+        })
+        .pipe(Effect.mapError(cliErrors.renderError))
+      yield* render(
+        result,
+        Effect.forEach(
+          result.plugins,
+          plugin =>
+            Effect.gen(function* () {
+              yield* out.line(`${plugin.id}: ${plugin.description}`)
+              for (const setting of plugin.settings) {
+                const type = typeof setting.jsonSchema['type'] === 'string' ? setting.jsonSchema['type'] : 'json'
+                yield* out.line(
+                  `  ${setting.key} (${type}${setting.secret ? ', secret refs' : ''}; ${setting.scopes.join('/')}; ${setting.apply}) default ${setting.hasDefault ? show(setting.default) : '(plugin default)'}`,
+                )
+              }
+            }),
+          { discard: true },
+        ),
+      )
+    }),
   )
 
 /** The export is JSON in every mode (the artifact); `--share` prints the paste-able string, `--out` writes a file. */

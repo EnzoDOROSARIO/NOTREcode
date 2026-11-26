@@ -1,0 +1,3 @@
+$ mao config search zzzunmatched
+no setting matches; `mao config schema` lists them all.
+

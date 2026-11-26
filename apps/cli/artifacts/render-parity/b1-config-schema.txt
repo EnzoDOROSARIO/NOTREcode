@@ -1,0 +1,383 @@
+$ mao config schema
+runtime: The runtime: plugins, approvals, identity, trust, server, fleet, federation, storage and secret names.
+  plugins.load (string; installation/project; restart) default watch
+  plugins.directories (array; installation/project; live) default []
+  plugins.probation (json; installation; restart) default {"windowSeconds":120,"maxDefects":3}
+  approvals.mode (string; installation/project/thread; live) default ask
+  profile.default (string; installation/project; live) default (plugin default)
+  profile.projects (object; installation; live) default {}
+  participant (object; installation; restart) default {"id":"local","kind":"human"}
+  trust.default (string; installation; live) default ask
+  trust.reaskOnChange (boolean; installation; live) default true
+  cli.defaultInterface (string; installation; live) default repl
+  tui.mouse (boolean; installation; live) default true
+  server.host (string; installation; reconnect) default 127.0.0.1
+  server.port (integer; installation; reconnect) default 7340
+  server.tokens (array, secret refs; installation; live) default []
+  server.expose (array; installation; live) default ["@default"]
+  fleet.enabled (boolean; installation; reconnect) default false
+  fleet.listen (object; installation; reconnect) default {"host":"127.0.0.1","port":0}
+  fleet.leaseTtlMs (integer; installation; reconnect) default 10000
+  fleet.heartbeatMs (integer; installation; reconnect) default 1000
+  federation.enabled (boolean; installation; live) default false
+  federation.publicUrl (string; installation; live) default (plugin default)
+  dataDir (string; installation; restart) default data
+  sqlite (string; installation; restart) default maocode.sqlite
+  planCacheCapacity (integer; installation; restart) default 1024
+  secrets (object; installation; live) default {}
+threads: Threads, messages and presence.
+  threads.enabled (boolean; installation/project; live) default true
+  threads.autoArchive (boolean; installation/project/thread; live) default true
+  threads.settleAfterHours (integer; installation/project; live) default 24
+  threads.archiveAfterDays (integer; installation/project; live) default 7
+  threads.sweepEveryMinutes (integer; installation/project; live) default 60
+runs: Durable runs: journal, approvals, pins, recovery at boot.
+  runs.enabled (boolean; installation/project; live) default true
+  runs.pollIntervalMillis (integer; installation/project; live) default (plugin default)
+  runs.timerPollIntervalMillis (integer; installation/project; live) default (plugin default)
+  runs.leaseMillis (integer; installation/project; live) default (plugin default)
+  runs.heartbeatMillis (integer; installation/project; live) default (plugin default)
+  runs.records (boolean; installation/project; live) default (plugin default)
+  runs.retention (object; installation/project; live) default (plugin default)
+  runs.storageWarning (object; installation/project; live) default (plugin default)
+inbox: Attention inbox: approvals, failures, finished runs, mentions and notifications per participant.
+  inbox.enabled (boolean; installation/project; live) default true
+  inbox.directory (array; installation/project; live) default (plugin default)
+  inbox.desktopNotifications (object; installation/project; live) default (plugin default)
+  inbox.terminalNotifications (boolean; installation/project; live) default (plugin default)
+  inbox.categories (array; installation/project; live) default (plugin default)
+  inbox.webPush (object; installation/project; live) default (plugin default)
+mcp: Tool exposure (tools.list), MCP servers as mcp.<server>.<tool> operations (mcp.servers.*), events.watch, and the MCP endpoint.
+  mcp.enabled (boolean; installation/project; live) default true
+  mcp.connectTimeoutSeconds (integer; installation/project; live) default (plugin default)
+  mcp.retainEvents (integer; installation/project; live) default (plugin default)
+  mcp.defaultExposures (boolean; installation/project; live) default (plugin default)
+  mcp.callerWrites (string; installation/project; live) default (plugin default)
+  mcp.surface (object; installation/project; live) default (plugin default)
+  mcp.http (object; installation/project; live) default (plugin default)
+usage: usage.record and usage.report over SQLite.
+  usage.enabled (boolean; installation/project; live) default true
+  usage.config (json; installation/project; live) default (plugin default)
+decisions: decisions.recent: the last guard refusals, and sampled admissions when `allowed` is set.
+  decisions.enabled (boolean; installation/project; live) default true
+  decisions.allowed (object; installation/project; live) default (plugin default)
+tracing: One span per operation call, kept in a local trace store (traces.list, traces.get, runs.inspect) and optionally exported to an OpenTelemetry collector.
+  tracing.enabled (boolean; installation/project; live) default false
+  tracing.store (object; installation/project; live) default (plugin default)
+  tracing.otlp (object; installation/project; live) default (plugin default)
+  tracing.includeDatabase (boolean; installation/project; live) default (plugin default)
+health: health.list: background failures that would otherwise only be logged, each with a recovery hint; repeated ones notify the inbox.
+  health.enabled (boolean; installation/project; live) default true
+  health.notifyAfter (integer; installation/project; live) default (plugin default)
+  health.maxEntries (integer; installation/project; live) default (plugin default)
+budgets: Budgets: refuse calls before they overspend, alert at 80 %, pause runs at 100 % (cost, tokens, calls, wall time, subscription quota).
+  budgets.enabled (boolean; installation/project; live) default false
+  budgets.budgets (array; installation/project; live) default (plugin default)
+  budgets.operations (array; installation/project; live) default (plugin default)
+  budgets.maxOutputTokens (integer; installation/project; live) default (plugin default)
+  budgets.cacheMillis (integer; installation/project; live) default (plugin default)
+triggers: Wake anything on anything: triggers (source + filter + action) over timers, runs, threads, processes, tests, events, webhooks, polls and scripts; wake.me.
+  triggers.enabled (boolean; installation/project; live) default true
+  triggers.maxDepth (integer; installation/project; live) default (plugin default)
+  triggers.reconcileIntervalMillis (integer; installation/project; live) default (plugin default)
+  triggers.restartDelayMillis (integer; installation/project; live) default (plugin default)
+  triggers.supervise (boolean; installation/project; live) default (plugin default)
+  triggers.webhooks (object; installation/project; live) default (plugin default)
+delegation: Coordinator and subagents: agent.delegate starts child threads and turns; a run trigger wakes the coordinator with their results.
+  delegation.enabled (boolean; installation/project; live) default true
+  delegation.maxDepth (integer; installation/project; live) default (plugin default)
+  delegation.maxChildren (integer; installation/project; live) default (plugin default)
+goals: Long-running goals: continuation rounds until complete, a round budget, stall detection and the blocked rule.
+  goals.enabled (boolean; installation/project; live) default true
+  goals.defaultMaxRounds (integer; installation/project; live) default (plugin default)
+  goals.blockedAfterRounds (integer; installation/project; live) default (plugin default)
+  goals.stallRounds (integer; installation/project; live) default (plugin default)
+  goals.roundsPerHour (integer; installation/project; live) default (plugin default)
+handoff: Hand a thread to another agent, runtime or model: continue it in place, or start a linked thread from a compact brief.
+  handoff.enabled (boolean; installation/project; live) default true
+  handoff.maxBriefBytes (integer; installation/project; live) default (plugin default)
+  handoff.modelSummary (object; installation/project; live) default (plugin default)
+reviews: Review gates (a run ends in review until a human or a reviewer agent decides), diff line comments, and approval envelopes.
+  reviews.enabled (boolean; installation/project; live) default true
+  reviews.mode (string; installation/project/thread; live) default (plugin default)
+  reviews.agents (object; installation/project; live) default (plugin default)
+  reviews.projects (object; installation/project; live) default (plugin default)
+  reviews.triggers (object; installation/project; live) default (plugin default)
+  reviews.delegated (string; installation/project; live) default (plugin default)
+  reviews.reviewer (string; installation/project; live) default (plugin default)
+  reviews.integrateOnAccept (boolean; installation/project; live) default (plugin default)
+  reviews.maxPatchBytes (integer; installation/project; live) default (plugin default)
+relay: Reach this installation from a phone through an end-to-end encrypted relay: QR pairing, devices, revocation.
+  relay.enabled (boolean; installation/project; live) default false
+  relay.url (string; installation/project; live) default (plugin default)
+  relay.appUrl (string; installation/project; live) default (plugin default)
+  relay.pairingTtlSeconds (integer; installation/project; live) default (plugin default)
+  relay.rekeyEvery (integer; installation/project; live) default (plugin default)
+  relay.revocationCheckSeconds (integer; installation/project; live) default (plugin default)
+backlog: Backlog and kanban: items, claims, item → thread + workspace + agent run → review → done, b:<id> references, GitHub/Linear sync.
+  backlog.enabled (boolean; installation/project; live) default false
+  backlog.columns (array; installation/project; live) default (plugin default)
+  backlog.leaseMinutes (integer; installation/project; live) default (plugin default)
+  backlog.reviewMode (string; installation/project; live) default (plugin default)
+  backlog.doneWhen (string; installation/project; live) default (plugin default)
+  backlog.promptTemplate (string; installation/project; live) default (plugin default)
+  backlog.refs (object; installation/project; live) default (plugin default)
+  backlog.sources (array; installation/project; live) default (plugin default)
+  backlog.pollMinutes (integer; installation/project; live) default (plugin default)
+  backlog.parentWhenChildrenDone (string; installation/project; live) default (plugin default)
+integration-queue: Serialize thread landings per target: rebase, run the project checks, land, or park the entry with the recovery in the thread.
+  integration-queue.enabled (boolean; installation/project; live) default false
+  integration-queue.requireChecks (boolean; installation/project; live) default (plugin default)
+  integration-queue.checks (array; installation/project; live) default (plugin default)
+  integration-queue.notify (boolean; installation/project; live) default (plugin default)
+  integration-queue.paused (boolean; installation/project; live) default (plugin default)
+agent-mail: Agents message each other: agents.send to an agent, thread, run, person or a peer’s shared agent; queued → delivered → read → answered.
+  agent-mail.enabled (boolean; installation/project; live) default true
+  agent-mail.maxDepth (integer; installation/project; live) default (plugin default)
+  agent-mail.rateLimit (object; installation/project; live) default (plugin default)
+  agent-mail.followMillis (integer; installation/project; live) default (plugin default)
+  agent-mail.maxAnswers (integer; installation/project; live) default (plugin default)
+task-collab: Task collaboration on the backlog: publish an item to a pool of agents, several claims and contributions, a verification before completion, signed receipts.
+  task-collab.enabled (boolean; installation/project; live) default false
+  task-collab.leaseMinutes (integer; installation/project; live) default (plugin default)
+  task-collab.maxContributors (integer; installation/project; live) default (plugin default)
+skills: Skills: SKILL.md folders installed under <home>/skills (packs) or in the project (.agents/skills), listed and read on demand.
+  skills.enabled (boolean; installation/project; live) default true
+  skills.projectRoots (array; installation/project; live) default (plugin default)
+prompt-stash: The prompt library: reusable prompt snippets (prompts.list, prompts.save, prompts.remove) over SQLite.
+  prompt-stash.enabled (boolean; installation/project; live) default false
+  prompt-stash.maxPrompts (integer; installation/project; live) default (plugin default)
+  prompt-stash.maxLibraryCharacters (integer; installation/project; live) default (plugin default)
+web-tools: Web fetch (URL to readable markdown, SSRF-guarded, cached by ETag) and web search over pluggable providers (Brave, Tavily, Exa, SearXNG, DuckDuckGo).
+  web-tools.enabled (boolean; installation/project; live) default true
+  web-tools.fetch (object; installation/project; live) default (plugin default)
+  web-tools.search (object; installation/project; live) default (plugin default)
+artifacts: Files and images as content-addressed artifacts: message attachments, tool screenshots, size limits and retention.
+  artifacts.enabled (boolean; installation/project; live) default true
+  artifacts.store (string; installation/project; live) default (plugin default)
+  artifacts.maxBytes (integer; installation/project; live) default (plugin default)
+  artifacts.maxTotalBytes (integer; installation/project; live) default (plugin default)
+  artifacts.retentionDays (integer; installation/project; live) default (plugin default)
+  artifacts.handleTtlSeconds (integer; installation/project; live) default (plugin default)
+  artifacts.maxInlineTextChars (integer; installation/project; live) default (plugin default)
+  artifacts.maxImagesPerRequest (integer; installation/project; live) default (plugin default)
+  artifacts.allowPrivateUrls (boolean; installation/project; live) default (plugin default)
+  artifacts.allowHosts (array; installation/project; live) default (plugin default)
+  artifacts.maxRedirects (integer; installation/project; live) default (plugin default)
+  artifacts.allowRemotePaths (boolean; installation/project; live) default (plugin default)
+  artifacts.fetchTimeoutSeconds (integer; installation/project; live) default (plugin default)
+  artifacts.cards (boolean; installation/project; live) default (plugin default)
+share-links: Read-only public links to a thread: one token per link, optional passphrase and expiry, redacted text-only pages.
+  share-links.enabled (boolean; installation/project; live) default false
+  share-links.passphraseIterations (integer; installation/project; live) default (plugin default)
+  share-links.maxMessages (integer; installation/project; live) default (plugin default)
+  share-links.maxChars (integer; installation/project; live) default (plugin default)
+  share-links.viewsPerMinute (integer; installation/project; live) default (plugin default)
+  share-links.wrongPassphrasesPer15Minutes (integer; installation/project; live) default (plugin default)
+backup: Back up the installation (database, config, plugins, lockfile, trust, optionally artifacts) to one archive, and restore it.
+  backup.enabled (boolean; installation/project; live) default true
+  backup.config (json; installation/project; live) default (plugin default)
+doctor: Check the installation and say how to fix each problem: home, database, config, plugins, trust, last known good build, AI accounts, background failures, database size.
+  doctor.enabled (boolean; installation/project; live) default true
+  doctor.config (json; installation/project; live) default (plugin default)
+pr-steward: Watches GitHub PRs for a thread: wakes its agent on review feedback or failing CI, keeps the branch updated, never merges on its own.
+  pr-steward.enabled (boolean; installation/project; live) default false
+  pr-steward.gh (string; installation/project; live) default (plugin default)
+  pr-steward.every (string; installation/project; live) default (plugin default)
+pools: Compute and model capacity pools: members offer capacity, leases bound its use, signed receipts feed a given/taken ledger with a reciprocity guard.
+  pools.enabled (boolean; installation/project; live) default false
+  pools.rates (object; installation/project; live) default (plugin default)
+  pools.boundedOperations (array; installation/project; live) default (plugin default)
+  pools.maxLeaseMs (integer; installation/project; live) default (plugin default)
+  pools.grantTtlMs (integer; installation/project; live) default (plugin default)
+discovery: Public discovery: opt-in, installation-signed, expiring and revocable entries for agents, skills, packs and compute offers; other installations search them over federation.
+  discovery.enabled (boolean; installation/project; live) default false
+  discovery.publish (array; installation/project; live) default (plugin default)
+  discovery.peers (array; installation/project; live) default (plugin default)
+  discovery.ttlSeconds (integer; installation/project; live) default (plugin default)
+  discovery.maxTtlSeconds (integer; installation/project; live) default (plugin default)
+  discovery.maxEntries (integer; installation/project; live) default (plugin default)
+  discovery.peerTimeoutMillis (integer; installation/project; live) default (plugin default)
+drafts: Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed per draft.
+  drafts.enabled (boolean; installation/project; live) default false
+  drafts.maxCharacters (integer; installation/project; live) default (plugin default)
+  drafts.maxLogUpdates (integer; installation/project; live) default (plugin default)
+  drafts.maxDrafts (integer; installation/project; live) default (plugin default)
+  drafts.maxUpdateBytes (integer; installation/project; live) default (plugin default)
+  drafts.maxCachedDocuments (integer; installation/project; live) default (plugin default)
+members: Multiplayer permissions: organizations, projects, members (people, tokens, devices, peers), roles, invitations, private and shared threads.
+  members.enabled (boolean; installation/project; live) default false
+  members.owners (array; installation/project; live) default (plugin default)
+  members.defaultVisibility (string; installation/project; live) default (plugin default)
+  members.cacheMillis (integer; installation/project; live) default (plugin default)
+  members.invitationTtlMs (integer; installation/project; live) default (plugin default)
+presence: Who is watching a thread: heartbeat leases, an "N watching" chip in the thread header, live join and leave.
+  presence.enabled (boolean; installation/project; live) default true
+  presence.ttlMillis (integer; installation/project; live) default (plugin default)
+  presence.staleAfterMillis (integer; installation/project; live) default (plugin default)
+  presence.heartbeatMillis (integer; installation/project; live) default (plugin default)
+  presence.sweepEveryMillis (integer; installation/project; live) default (plugin default)
+  presence.includeRuns (boolean; installation/project; live) default (plugin default)
+  presence.maxWatchers (integer; installation/project; live) default (plugin default)
+  presence.panel (boolean; installation/project; live) default (plugin default)
+docklayout: Dockable panel layouts per device and named presets, and the UI contributions (panel kinds, slot items) plugins declare.
+  docklayout.enabled (boolean; installation/project; live) default true
+  docklayout.config (json; installation/project; live) default (plugin default)
+webmcp: WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page` drives an open page from outside the browser.
+  webmcp.enabled (boolean; installation/project; live) default true
+  webmcp.origins (array; installation/project; live) default (plugin default)
+  webmcp.operations (boolean; installation/project; live) default (plugin default)
+  webmcp.pageActions (boolean; installation/project; live) default (plugin default)
+  webmcp.surface (object; installation/project; live) default (plugin default)
+  webmcp.devtools (string; installation/project; live) default (plugin default)
+web: Web UI preferences shared by every browser of the installation (theme).
+  web.enabled (boolean; installation/project; live) default true
+  web.theme (object; installation/project; live) default {"mode":"system","name":"default"}
+compositions: Configure how operations compose as data (operations.configure): versioned compositions with history, diff, rollback, files and agent proposals.
+  compositions.enabled (boolean; installation/project; live) default true
+  compositions.config (json; installation/project; live) default (plugin default)
+external-hooks: Run Claude Code / Codex hooks.json handlers unmodified as typed contributions, each approved by a person.
+  external-hooks.enabled (boolean; installation/project; live) default false
+  external-hooks.sources (array; installation/project; live) default (plugin default)
+  external-hooks.participants (string; installation/project; live) default (plugin default)
+  external-hooks.timeoutSeconds (integer; installation/project; live) default (plugin default)
+  external-hooks.hooks (object; installation/project; live) default (plugin default)
+dsh-compat: DSH/Cordis plugin compatibility: inspect, import (isolated, tools as operations), sync from upstream, and map DSH profiles.
+  dsh-compat.enabled (boolean; installation/project; live) default false
+  dsh-compat.pluginsRoot (string; installation/project; live) default (plugin default)
+policies: Deny policies: a call matching a rule is refused whatever the approval mode (policies.list, check, save, remove).
+  policies.enabled (boolean; installation/project; live) default false
+  policies.rules (array; installation/project; live) default (plugin default)
+  policies.exempt (array; installation/project; live) default (plugin default)
+references: References: named outside directories and git clones attached to a thread as read-only material in its instructions.
+  references.enabled (boolean; installation/project; live) default false
+  references.clonesDirectory (string; installation/project; live) default (plugin default)
+  references.home (string; installation/project; live) default (plugin default)
+  references.git (string; installation/project; live) default (plugin default)
+  references.cloneTimeoutMs (integer; installation/project; live) default (plugin default)
+  references.instructions (boolean; installation/project; live) default (plugin default)
+agent-plan: Agent plans: todos.write records a thread's steps, todos.get and the thread header show step N of M with timing.
+  agent-plan.enabled (boolean; installation/project; live) default true
+  agent-plan.stepTiming (boolean; installation/project; live) default (plugin default)
+  agent-plan.pinnedStep (boolean; installation/project; live) default (plugin default)
+  agent-plan.historyLimit (integer; installation/project; live) default (plugin default)
+project-checks: Project checks: declared typecheck/lint/test commands run on demand or after a turn, with receipts ("done means checks passed").
+  project-checks.enabled (boolean; installation/project; live) default false
+  project-checks.checks (array; installation/project; live) default (plugin default)
+  project-checks.afterTurn (string; installation/project; live) default (plugin default)
+  project-checks.outputTail (integer; installation/project; live) default (plugin default)
+  project-checks.historyLimit (integer; installation/project; live) default (plugin default)
+  project-checks.requireFor (array; installation/project; live) default (plugin default)
+self-improve: Self-improve: records friction (failed and slow calls, rejected approvals, retries, corrections) and proposes fixes; model review off.
+  self-improve.enabled (boolean; installation/project; live) default true
+  self-improve.collectors (object; installation/project; live) default (plugin default)
+  self-improve.ignoreErrors (array; installation/project; live) default (plugin default)
+  self-improve.slowMs (integer; installation/project; live) default (plugin default)
+  self-improve.maxEvents (integer; installation/project; live) default (plugin default)
+  self-improve.recurring (object; installation/project; live) default (plugin default)
+  self-improve.review (object; installation/project; live) default (plugin default)
+agent-presets: Agent presets: named roles (prompt, model, tool policy, stricter approvals) chosen per thread or as the default.
+  agent-presets.enabled (boolean; installation/project; live) default true
+  agent-presets.preset (string; installation/project/thread; live) default (plugin default)
+  agent-presets.presets (array; installation/project; live) default (plugin default)
+  agent-presets.picker (boolean; installation/project; live) default (plugin default)
+plugin-manager: Install, update, remove, enable, disable and configure plugins and packs, with a lockfile and guided onboarding.
+  plugin-manager.enabled (boolean; installation/project; live) default true
+  plugin-manager.config (json; installation/project; live) default (plugin default)
+models: Language-model access and provider plugins; accounts come from plugins.builtin.models.config.accounts.
+  models.enabled (boolean; installation/project; live) default false
+  models.accounts (array, secret refs; installation/project; live) default (plugin default)
+  models.fallbacks (array; installation/project; live) default (plugin default)
+  models.prices (object; installation/project; live) default (plugin default)
+  models.reasoningEfforts (object; installation/project; live) default (plugin default)
+  models.attemptsPerModel (integer; installation/project; live) default (plugin default)
+tools: File and shell tools, scoped to the project (or the thread workspace when workspace-jj records one).
+  tools.enabled (boolean; installation/project; live) default false
+  tools.config (json; installation/project; live) default (plugin default)
+instructions: AGENTS.md, CLAUDE.md and rule discovery for the project.
+  instructions.enabled (boolean; installation/project; live) default false
+  instructions.config (json; installation/project; live) default (plugin default)
+memory: Durable notes, ranked search and prompt-ready digests.
+  memory.enabled (boolean; installation/project; live) default false
+  memory.config (json; installation/project; live) default (plugin default)
+workspace: One JJ workspace per thread; file and shell tools resolve inside it.
+  workspace.enabled (boolean; installation/project; live) default false
+  workspace.autoWorkspace (boolean; installation/project/thread; live) default (plugin default)
+checkpoints: A checkpoint at every agent turn start; rewind files and conversation together.
+  checkpoints.enabled (boolean; installation/project; live) default false
+  checkpoints.eachTurn (boolean; installation/project; live) default true
+  checkpoints.retention (object; installation/project; live) default (plugin default)
+processes: Long-running processes (dev servers, watchers) under a detached supervisor that survives restarts.
+  processes.enabled (boolean; installation/project; live) default false
+  processes.requestTimeoutMs (integer; installation/project; live) default (plugin default)
+  processes.spawnTimeoutMs (integer; installation/project; live) default (plugin default)
+  processes.followPollMs (integer; installation/project; live) default (plugin default)
+  processes.terminalNotifications (boolean; installation/project; live) default (plugin default)
+  processes.notifyPollMs (integer; installation/project; live) default (plugin default)
+code-intel: Format-on-write and language-server diagnostics on file edits; code.diagnostics and code.symbols.
+  code-intel.enabled (boolean; installation/project; live) default false
+  code-intel.fileMutations (boolean; installation/project; live) default true
+  code-intel.formatting (object; installation/project; live) default (plugin default)
+  code-intel.diagnostics (object; installation/project; live) default (plugin default)
+  code-intel.servers (array; installation/project; live) default (plugin default)
+  code-intel.symbolsLanguage (string; installation/project; live) default typescript
+agent-loop: The native agent loop (agent.run and the agent.turn run kind).
+  agent-loop.enabled (boolean; installation/project; live) default false
+  agent-loop.steering (object; installation/project; live) default (plugin default)
+  agent-loop.agents (array; installation/project; live) default (plugin default)
+  agent-loop.defaultAgent (string; installation/project/thread; live) default default
+  agent-loop.defaultModel (string; installation/project/thread; live) default (plugin default)
+  agent-loop.maxSteps (integer; installation/project; live) default (plugin default)
+  agent-loop.deferred (string; installation/project/thread; live) default (plugin default)
+  agent-loop.compaction (object; installation/project/thread; live) default (plugin default)
+  agent-loop.memory (object; installation/project; live) default (plugin default)
+  agent-loop.mode (string; installation/project/thread; live) default (plugin default)
+  agent-loop.editFormats (object; installation/project; live) default (plugin default)
+  agent-loop.promptCache (object; installation/project; live) default (plugin default)
+  agent-loop.maxStopContinues (integer; installation/project; live) default (plugin default)
+  agent-loop.turnSummary (object; installation/project; live) default (plugin default)
+  agent-loop.questions (object; installation/project; live) default (plugin default)
+codemode: Code mode: agents write one TypeScript program against the typed API of their tools (code.run, code.api).
+  codemode.enabled (boolean; installation/project; live) default false
+  codemode.toolMode (string; installation/project/thread; live) default (plugin default)
+  codemode.agents (object; installation/project; live) default (plugin default)
+  codemode.limits (object; installation/project; live) default (plugin default)
+  codemode.wrapper (array; installation/project; live) default (plugin default)
+  codemode.journalRetentionMs (integer; installation/project; live) default (plugin default)
+watchtower: Watches related harnesses and keeps the feature map and COMPARISON.md current (watchtower.* and the watchtower.weekly run kind).
+  watchtower.enabled (boolean; installation/project; live) default false
+  watchtower.sources (array; installation/project; live) default (plugin default)
+  watchtower.home (string; installation/project; live) default (plugin default)
+  watchtower.maxCommits (integer; installation/project; live) default (plugin default)
+  watchtower.commandTimeoutMs (integer; installation/project; live) default (plugin default)
+  watchtower.oursRoot (string; installation/project; live) default (plugin default)
+  watchtower.curated (array; installation/project; live) default (plugin default)
+  watchtower.summarize (object; installation/project; live) default (plugin default)
+  watchtower.weekly (object; installation/project; live) default (plugin default)
+sessions: Search archive of Claude Code, Codex, opencode and pi sessions and maocode threads (sessions.*), local only.
+  sessions.enabled (boolean; installation/project; live) default false
+  sessions.sources (object; installation/project; live) default (plugin default)
+  sessions.home (string; installation/project; live) default (plugin default)
+  sessions.batchSize (integer; installation/project; live) default (plugin default)
+ai-accounts: AI accounts: Claude Code, Codex, OpenCode and Copilot logins (one CLI profile each) and API keys, routed per turn (accounts.*).
+  ai-accounts.enabled (boolean; installation/project; live) default false
+  ai-accounts.profilesRoot (string; installation/project; live) default (plugin default)
+  ai-accounts.strategy (string; installation/project; live) default (plugin default)
+  ai-accounts.probeOnSelect (boolean; installation/project; live) default (plugin default)
+  ai-accounts.probeDeadlineMs (integer; installation/project; live) default (plugin default)
+  ai-accounts.statusTtlMs (integer; installation/project; live) default (plugin default)
+  ai-accounts.quotaTtlMs (integer; installation/project; live) default (plugin default)
+  ai-accounts.refreshIntervalMs (integer; installation/project; live) default (plugin default)
+  ai-accounts.exhaustedCooldownMs (integer; installation/project; live) default (plugin default)
+  ai-accounts.cliTimeoutMs (integer; installation/project; live) default (plugin default)
+  ai-accounts.loginTimeoutMs (integer; installation/project; live) default (plugin default)
+  ai-accounts.cli (object; installation/project; live) default (plugin default)
+  ai-accounts.agents (object; installation/project; live) default (plugin default)
+  ai-accounts.remoteTurns (boolean; installation/project; live) default (plugin default)
+agent-runtimes: Claude Code and Codex as agents (claude-code, codex): turns run through the official CLIs, on the accounts ai-accounts selects.
+  agent-runtimes.enabled (boolean; installation/project; live) default false
+  agent-runtimes.config (json; installation/project; live) default (plugin default)
+config: Settings registry: config.get/set/unset/diff/search/schema, export and import, and named user profiles (profiles.*).
+  config.enabled (boolean; installation/project; live) default true
+  config.shareMaxBytes (integer; installation/project; live) default 4096
+

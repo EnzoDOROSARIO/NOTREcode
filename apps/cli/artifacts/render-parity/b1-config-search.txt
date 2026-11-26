@@ -1,0 +1,14 @@
+$ mao config search port
+  server.port = 7340  [default]  The port `mao serve` binds; 0 picks a free one.
+  config.enabled = true  [default]  Load the config plugin. Settings registry: config.get/set/unset/diff/search/schema, export and import, and named user profiles (profiles.*).
+  config.shareMaxBytes = 4096  [default]  Largest export, in share-string characters, that config.export also returns as a pasteable mao1. string.
+  dsh-compat.enabled = false  [default]  Load the dsh-compat plugin. DSH/Cordis plugin compatibility: inspect, import (isolated, tools as operations), sync from upstream, and map DSH profiles.
+* federation.publicUrl = http://127.0.0.1:7340  [installation]  The URL peers reach this installation at; derived from server.host and server.port when unset.
+  project-checks.afterTurn = (plugin default)  [default]  off (default), report (run when a turn stops) or verify (also keep a failing turn going once).
+  threads.settleAfterHours = 24  [default]  Hours without a write before a thread counts as settled (what `threads.housekeeping` reports). Default 24.
+  tracing.enabled = false  [default]  Load the tracing plugin. One span per operation call, kept in a local trace store (traces.list, traces.get, runs.inspect) and optionally exported to an OpenTelemetry collector.
+  usage.enabled = true  [default]  Load the usage plugin. usage.record and usage.report over SQLite.
+  webmcp.devtools = (plugin default)  [default]  The Chrome DevTools endpoint the page channel attaches to: `http://127.0.0.1:9222` for a Chrome started with --remote-debugging-port=9222, or a ws:// page URL. Default `http://127.0.0.1:9222`.
+  webmcp.origins = (plugin default)  [default]  Origins whose page registers WebMCP tools, as `scheme://host[:port]` (`:*` matches any port). Replaces the defaults: loopback, and the origins this installation serves (server.host:server.port, a wildcard bind’s LAN addresses, federation.publicUrl). Add a hosted or foreign origin here.
+11 settings found
+

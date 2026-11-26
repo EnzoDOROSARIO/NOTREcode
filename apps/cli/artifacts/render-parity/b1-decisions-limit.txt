@@ -1,0 +1,3 @@
+$ mao decisions --limit 5
+no guard verdicts yet; one is recorded whenever a call is asked, deferred or denied, by any mao process on this installation.
+

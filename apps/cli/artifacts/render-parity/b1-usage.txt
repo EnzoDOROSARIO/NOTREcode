@@ -1,0 +1,3 @@
+$ mao usage
+no usage recorded yet; a model call records it (for example `mao chat new "hi"`).
+

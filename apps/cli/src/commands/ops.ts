@@ -1,10 +1,12 @@
 import { type AnyOperation, makeKernel } from '@maocode/kernel'
 import { operationsExplain } from '@maocode/runtime'
 import { Effect, Schema, Stream } from 'effect'
+import { withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
 import { contractsPlugin } from '../registry.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { readInput } from '../stdin.ts'
 
@@ -151,12 +153,12 @@ const watch = (options: OpsCallOptions) =>
   )
 
 /** `mao ops explain`: the plan for this caller in the live generation, so it boots the profile the operation lives in. */
-const explain = (options: OpsCallOptions) =>
-  withCliRuntime(({ kernel }) =>
+const explain = (options: OpsCallOptions & { readonly target: RemoteTarget }) =>
+  withCaller(options.target, {}, caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const input = yield* parseInput(options)
-      const plan = yield* kernel
+      const plan = yield* caller
         .invoke(operationsExplain, { operation: options.operation, ...(options.input === '{}' ? {} : { input }) })
         .pipe(Effect.mapError(cliErrors.renderError))
       yield* render(

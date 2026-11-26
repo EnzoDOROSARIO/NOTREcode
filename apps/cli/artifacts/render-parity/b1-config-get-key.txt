@@ -1,0 +1,7 @@
+$ mao config get server.port
+server.port = 7340
+  source   default
+  default  7340
+  applies  live; clients of the old address reconnect; scopes installation
+  The port `mao serve` binds; 0 picks a free one.
+

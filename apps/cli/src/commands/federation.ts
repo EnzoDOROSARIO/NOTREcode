@@ -7,11 +7,14 @@ import {
   capabilitiesGrant,
   installationInfo,
 } from '@maocode/federation/contracts'
+import { configGet } from '@maocode/config/contracts'
 import type { RuntimeShape } from '@maocode/runtime'
 import { Effect, Schema } from 'effect'
+import { withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
 import { withCoreRuntime } from '../runtime.ts'
 
 const grantTtlMs = 24 * 60 * 60 * 1_000
@@ -26,33 +29,35 @@ const operationIdOf: Record<FederatedOperationName, string> = {
   watch: 'messages.watch',
 }
 
-const requireFederation = (runtime: RuntimeShape) =>
-  runtime.config.federation.enabled
-    ? Effect.void
-    : Effect.fail(
-        cliErrors.failure(
-          'federation is not enabled in this installation',
-          'Set "federation": { "enabled": true, "publicUrl": "http://<reachable host>:<port>" } in ~/.maocode/config.json, then start a server with `mao serve`.',
-        ),
-      )
+const federationOff = cliErrors.failure(
+  'federation is not enabled in this installation',
+  'Set "federation": { "enabled": true, "publicUrl": "http://<reachable host>:<port>" } in ~/.maocode/config.json, then start a server with `mao serve`.',
+)
 
-/** This installation's did:key and the URL peers reach it at; creates the key on first use. */
-const id = () =>
-  withCoreRuntime(
-    ({ kernel, runtime }) =>
-      Effect.gen(function* () {
-        yield* requireFederation(runtime)
-        const out = yield* Output
-        const identity = yield* kernel.invoke(installationInfo, {}).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          identity,
-          Effect.gen(function* () {
-            yield* out.line(identity.did)
-            yield* out.line(identity.url)
-          }),
-        )
-      }),
-    { pluginLoad: 'off' },
+const requireFederation = (runtime: RuntimeShape) => (runtime.config.federation.enabled ? Effect.void : Effect.fail(federationOff))
+
+/**
+ * This installation's did:key and the URL peers reach it at; creates the key on first use. The switch is read through
+ * the same caller as the identity, so `--remote` reports the server's installation and its own federation switch.
+ */
+const id = (target: RemoteTarget) =>
+  withCaller(target, { capabilities: ['config'], pluginLoad: 'off' }, caller =>
+    Effect.gen(function* () {
+      const enabled = yield* caller.invoke(configGet, { key: 'federation.enabled' }).pipe(
+        Effect.mapError(cliErrors.renderError),
+        Effect.map(found => found.settings[0]?.value === true),
+      )
+      if (!enabled) return yield* Effect.fail(federationOff)
+      const out = yield* Output
+      const identity = yield* caller.invoke(installationInfo, {}).pipe(Effect.mapError(cliErrors.renderError))
+      yield* render(
+        identity,
+        Effect.gen(function* () {
+          yield* out.line(identity.did)
+          yield* out.line(identity.url)
+        }),
+      )
+    }),
   )
 
 interface ShareOptions {

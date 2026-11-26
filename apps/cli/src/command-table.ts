@@ -182,6 +182,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('operations.explain'),
     json: 'PlanExplanation: {operationId, generation, planHash, direct, steps[], impl{winner, shadowed[]}, skipped[]}',
     complete: 'operation',
+    remote: { via: 'remote' },
   },
   {
     path: 'ops exposed',
@@ -312,18 +313,21 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Tokens and cost consumed, grouped by participant, thread or model, over an optional time range.',
     target: ops('usage.report'),
     json: 'UsageReport {groups: UsageGroup[]}',
+    remote: { via: 'remote' },
   },
   {
     path: 'usage report',
     summary: 'Tokens and cost consumed, grouped by participant, thread or model, over an optional time range.',
     target: ops('usage.report'),
     json: 'UsageReport {groups: UsageGroup[]}',
+    remote: { via: 'remote' },
   },
   {
     path: 'decisions',
     summary: 'The guard verdicts this process recorded: which call was asked, deferred or denied, and by which contribution.',
     target: ops('decisions.recent'),
     json: '{entries: DecisionEntry[]}',
+    remote: { via: 'remote' },
   },
   {
     path: 'budgets',
@@ -708,6 +712,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: "This installation's did:key and the URL peers reach it at; creates the key on first use.",
     target: ops('installation.info'),
     json: 'InstallationInfo',
+    remote: { via: 'remote' },
   },
   {
     path: 'share',
@@ -776,6 +781,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Effective settings with where each value comes from (default, installation, project, thread, env); one key shows every layer.',
     target: ops('config.get'),
     json: '{settings: EffectiveSetting[]} (one key: EffectiveSetting {key, value, source, default, modified, layers, apply, note})',
+    remote: { via: 'remote' },
   },
   {
     path: 'config set',
@@ -788,24 +794,28 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Remove one setting from a scope so it inherits its default again.',
     target: ops('config.unset'),
     json: 'SetResult',
+    remote: { via: 'remote' },
   },
   {
     path: 'config diff',
     summary: 'Everything that differs from the defaults, grouped by plugin, with its source.',
     target: ops('config.diff'),
     json: '{groups: [{plugin, settings: DiffEntry[]}], count}',
+    remote: { via: 'remote' },
   },
   {
     path: 'config search',
     summary: 'Find settings by key, plugin or description; --modified (or @modified) keeps non-defaults only.',
     target: ops('config.search'),
     json: '{hits: [{setting: EffectiveSetting, score}], total}',
+    remote: { via: 'remote' },
   },
   {
     path: 'config schema',
     summary: "The settings registry: every plugin's settings with JSON Schema, default, scopes, live or restart.",
     target: ops('config.schema'),
     json: '{plugins: [{id, description, settings: SettingInfo[]}]}',
+    remote: { via: 'remote' },
   },
   {
     path: 'config export',
