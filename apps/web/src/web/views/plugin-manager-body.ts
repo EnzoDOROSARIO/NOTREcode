@@ -18,7 +18,7 @@ import {
   pluginsList,
   pluginsRemove,
 } from '@maocode/plugin-manager/contracts'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { Command, type Update } from 'foldkit'
 import type { Html, HtmlBuilder } from 'foldkit/html'
 import { defineView } from 'foldkit/submodel'
@@ -31,6 +31,8 @@ import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { Message, type Model } from './plugin-manager.ts'
 import { ButtonStyles } from '../ui/button.ts'
+import { shapeControl } from './setting-fields.ts'
+import { type Shape, SettingShape } from './setting-shape.ts'
 
 const fileName = (file: string) => file.split('/').slice(-2).join('/')
 
@@ -179,80 +181,69 @@ const RemovePack = Command.define('RemovePack', {
     ),
 })
 
-/** The JSON Schema of one config property, as far as the form needs it. */
-const FieldSchema = Schema.Struct({
-  type: Schema.optionalKey(Schema.String),
-  enum: Schema.optionalKey(Schema.Array(Schema.Json)),
-  description: Schema.optionalKey(Schema.String),
-})
-const ObjectSchema = Schema.Struct({
-  properties: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
-  required: Schema.optionalKey(Schema.Array(Schema.String)),
-})
-const decodeField = Schema.decodeUnknownOption(FieldSchema)
-const decodeObject = Schema.decodeUnknownOption(ObjectSchema)
-const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Json))
+/** A plugin's config as the shared controls read it, cached per info sheet: the Schema does not change while it is open. */
+const shapes = new WeakMap<PluginDetail, Shape>()
 
-export interface ConfigField {
-  readonly key: string
-  readonly kind: 'boolean' | 'enum' | 'string' | 'number' | 'json'
-  readonly options: ReadonlyArray<string>
-  readonly description: string
-  readonly required: boolean
+const formShape = (detail: PluginDetail): Shape => {
+  const known = shapes.get(detail)
+  if (known !== undefined) return known
+  const shape = SettingShape.of(detail.configSchema ?? {})
+  shapes.set(detail, shape)
+  return shape
 }
 
-/** The form a plugin's config Schema generates: one field per top-level property, JSON for anything nested. */
-export const configFields = (schema: Schema.Json | null): ReadonlyArray<ConfigField> => {
-  const decoded = decodeObject(schema)
-  if (decoded._tag === 'None') return []
-  const required = new Set(decoded.value.required ?? [])
-  return Object.entries(decoded.value.properties ?? {}).map(([key, property]): ConfigField => {
-    const field = decodeField(property)
-    const type = field._tag === 'Some' ? field.value.type : undefined
-    const values = field._tag === 'Some' ? (field.value.enum ?? []) : []
-    const description = field._tag === 'Some' ? (field.value.description ?? '') : ''
-    const base = { key, options: [], description, required: required.has(key) }
-    if (values.length > 0) return { ...base, kind: 'enum', options: values.map(value => (typeof value === 'string' ? value : JSON.stringify(value))) }
-    if (type === 'boolean') return { ...base, kind: 'boolean' }
-    if (type === 'string') return { ...base, kind: 'string' }
-    if (type === 'integer' || type === 'number') return { ...base, kind: 'number' }
-    return { ...base, kind: 'json' }
+/** The config the form shows: the last edit until it is saved, else what the plugin runs with. */
+const formRoot = (model: Model, detail: PluginDetail): Schema.Json => model.pending ?? detail.config ?? {}
+
+/** A top-level field the plugin may leave out, so an empty value means its default. */
+const optionalField = (shape: Shape, name: string): boolean => shape.kind === 'object' && shape.fields.some(field => field.name === name && !field.required)
+
+/** The config a save sends: the Schema's own fields, in its order, without an optional field left empty. */
+const savedConfig = (shape: Shape, root: Schema.Json): Schema.Json => {
+  if (shape.kind !== 'object') return root
+  return Object.fromEntries(
+    shape.fields.flatMap(field => {
+      const entry = SettingShape.recordEntries(root).find(([name]) => name === field.name)?.[1]
+      if (entry === undefined || entry === null) return []
+      return field.required || entry !== '' ? [[field.name, entry] as const] : []
+    }),
+  )
+}
+
+const withoutField = (errors: Readonly<Record<string, string>>, name: string) => Object.fromEntries(Object.entries(errors).filter(([field]) => field !== name))
+
+const editedConfig = (model: Model, path: ReadonlyArray<string>, pending: Schema.Json): Update.Return<Model, Message, KernelClient> => ({
+  model: { ...model, pending, drafts: {}, fieldErrors: withoutField(model.fieldErrors, path[0] ?? '') },
+})
+
+const setAt = (model: Model, path: ReadonlyArray<string>, value: Schema.Json): Update.Return<Model, Message, KernelClient> => {
+  if (model.detail === null) return { model }
+  const root = SettingShape.applyAt({ shape: formShape(model.detail), root: formRoot(model, model.detail), path, value })
+  return editedConfig(model, path, root)
+}
+
+const unsetAt = (model: Model, path: ReadonlyArray<string>): Update.Return<Model, Message, KernelClient> => {
+  if (model.detail === null) return { model }
+  return editedConfig(model, path, SettingShape.omitIn(formRoot(model, model.detail), path))
+}
+
+const committedAt = (model: Model, path: ReadonlyArray<string>, text: string): Update.Return<Model, Message, KernelClient> => {
+  if (model.detail === null) return { model }
+  const shape = formShape(model.detail)
+  const name = path[0] ?? ''
+  if (text.trim() === '' && path.length === 1 && optionalField(shape, name)) return unsetAt(model, path)
+  const at = SettingShape.at(shape, path, formRoot(model, model.detail))
+  if (at === undefined) return { model }
+  return Option.match(SettingShape.parseText(at, text), {
+    onNone: () => ({
+      model: {
+        ...model,
+        drafts: { ...model.drafts, [path.join('/')]: text },
+        fieldErrors: { ...model.fieldErrors, [name]: SettingShape.invalidText(at, path) },
+      },
+    }),
+    onSome: value => setAt(model, path, value),
   })
-}
-
-const fieldText = (field: ConfigField, value: Schema.Json | undefined) =>
-  value === undefined || value === null
-    ? ''
-    : field.kind === 'json'
-      ? JSON.stringify(value, null, 2)
-      : typeof value === 'string'
-        ? value
-        : JSON.stringify(value)
-
-/** The config object the form describes; a field left empty is left out (the plugin's default applies). */
-export const configFromForm = (
-  fields: ReadonlyArray<ConfigField>,
-  current: Schema.Json | null,
-  drafts: Readonly<Record<string, string>>,
-): { readonly config: Schema.Json; readonly errors: Readonly<Record<string, string>> } => {
-  const base = isRecord(current) ? current : {}
-  const entries: Array<readonly [string, Schema.Json]> = []
-  const errors: Record<string, string> = {}
-  for (const field of fields) {
-    const text = drafts[field.key] ?? fieldText(field, base[field.key])
-    if (text.trim() === '') continue
-    if (field.kind === 'boolean') entries.push([field.key, text === 'true'])
-    else if (field.kind === 'number') {
-      const number = Number(text)
-      if (Number.isNaN(number)) errors[field.key] = 'Expected a number'
-      else entries.push([field.key, number])
-    } else if (field.kind === 'json') {
-      const parsed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(text)
-      if (parsed._tag === 'None') errors[field.key] = 'Expected JSON'
-      else entries.push([field.key, parsed.value])
-    } else entries.push([field.key, text])
-  }
-  return { config: Object.fromEntries(entries), errors }
 }
 
 const update = (model: Model, message: Message) =>
@@ -262,22 +253,27 @@ const update = (model: Model, message: Message) =>
     Typed: ({ value }) => ({ model: { ...model, query: value } }),
     Toggled: ({ id, enabled }) => ({ model: { ...model, busy: true, error: '' }, commands: [SetEnabled({ id, enabled, open: model.selected })] }),
     Opened: ({ id }) => ({
-      model: { ...model, selected: id, detail: null, drafts: {}, fieldErrors: {}, confirming: '', error: '' },
+      model: { ...model, selected: id, detail: null, pending: null, drafts: {}, fieldErrors: {}, confirming: '', error: '' },
       commands: [LoadDetail({ id })],
     }),
     ReceivedDetail: ({ detail }) => ({ model: model.selected === detail.id ? { ...model, detail, busy: false } : model }),
-    Closed: () => ({ model: { ...model, selected: '', detail: null, drafts: {}, fieldErrors: {}, confirming: '' } }),
-    Drafted: ({ key, value }) => ({ model: { ...model, drafts: { ...model.drafts, [key]: value } } }),
+    Closed: () => ({ model: { ...model, selected: '', detail: null, pending: null, drafts: {}, fieldErrors: {}, confirming: '' } }),
+    EditedAt: ({ path, text }) => ({ model: { ...model, drafts: { ...model.drafts, [path.join('/')]: text } } }),
+    CommittedAt: ({ path, text }) => committedAt(model, path, text),
+    SetAt: ({ path, value }) => setAt(model, path, value),
+    UnsetAt: ({ path }) => unsetAt(model, path),
     SavedConfig: () => {
       if (model.detail === null) return { model }
-      const form = configFromForm(configFields(model.detail.configSchema), model.detail.config, model.drafts)
-      if (Object.keys(form.errors).length > 0) return { model: { ...model, fieldErrors: form.errors } }
-      return { model: { ...model, busy: true, fieldErrors: {}, error: '' }, commands: [Configure({ id: model.detail.id, config: form.config })] }
+      const shape = formShape(model.detail)
+      const config = savedConfig(shape, formRoot(model, model.detail))
+      const issue = SettingShape.issueOf(shape, config)
+      if (issue !== undefined) return { model: { ...model, fieldErrors: { ...model.fieldErrors, [issue.path[0] ?? '']: issue.message } } }
+      return { model: { ...model, busy: true, fieldErrors: {}, error: '' }, commands: [Configure({ id: model.detail.id, config })] }
     },
     ResetConfig: () =>
       model.detail === null
         ? { model }
-        : { model: { ...model, busy: true, drafts: {}, fieldErrors: {} }, commands: [Configure({ id: model.detail.id, config: null })] },
+        : { model: { ...model, busy: true, pending: null, drafts: {}, fieldErrors: {} }, commands: [Configure({ id: model.detail.id, config: null })] },
     Refused: ({ fieldErrors, message: error }) => ({ model: { ...model, busy: false, fieldErrors, error } }),
     OpenedInstall: () => ({ model: { ...model, installOpen: true, error: '' } }),
     ClosedInstall: () => ({ model: { ...model, installOpen: false, installGrant: [] } }),
@@ -318,6 +314,7 @@ const update = (model: Model, message: Message) =>
           ...model,
           notice,
           error: '',
+          pending: null,
           drafts: {},
           fieldErrors: {},
           installOpen: false,
@@ -373,7 +370,6 @@ const styles = {
   toolbar: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
   search: css.class(fieldBase, { flex: 1, width: 'auto', minWidth: '160px' }),
   field: css.class(fieldBase),
-  json: css.class(fieldBase, { minHeight: '64px', fontFamily: 'mono', fontSize: 'sm' }),
   list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
@@ -431,7 +427,6 @@ const styles = {
   form: css.class({ display: 'flex', flexDirection: 'column', gap: 1.25 }),
   formRow: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
   label: css.class({ fontFamily: 'mono', fontSize: 'sm' }),
-  checkboxRow: css.class({ display: 'inline-flex', alignItems: 'center', gap: 1, minHeight: '32px', fontSize: 'md', phone: { minHeight: '44px' } }),
   installPanel: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -825,54 +820,12 @@ const listView = (model: Model, h: HtmlBuilder<Message>): ReadonlyArray<Html> =>
   ]
 }
 
-const controlView = (model: Model, detail: PluginDetail, field: ConfigField, h: HtmlBuilder<Message>): Html => {
-  const id = `plugin-config-${field.key}`
-  const current = isRecord(detail.config) ? detail.config[field.key] : undefined
-  const text = model.drafts[field.key] ?? fieldText(field, current)
-  if (field.kind === 'boolean')
-    return h.label(
-      [h.Class(styles.checkboxRow), h.For(id)],
-      [
-        h.input([
-          h.Type('checkbox'),
-          h.Id(id),
-          h.Class(styles.switch),
-          h.Checked(text === 'true'),
-          h.OnClick(Message.Drafted({ key: field.key, value: text === 'true' ? 'false' : 'true' })),
-        ]),
-        field.key,
-      ],
-    )
-  if (field.kind === 'enum')
-    return h.select(
-      [h.Id(id), h.Class(styles.field), h.OnChange(value => Message.Drafted({ key: field.key, value }))],
-      [
-        h.option([h.Value(''), h.Selected(text === '')], ['(default)']),
-        ...field.options.map(option => h.option([h.Value(option), h.Selected(option === text)], [option])),
-      ],
-    )
-  if (field.kind === 'json')
-    return h.textarea([
-      h.Id(id),
-      h.Class(styles.json),
-      h.Rows(3),
-      h.Value(text),
-      h.Placeholder('JSON'),
-      h.OnInput(value => Message.Drafted({ key: field.key, value })),
-    ])
-  return h.input([
-    h.Type(field.kind === 'number' ? 'number' : 'text'),
-    h.Id(id),
-    h.Class(styles.field),
-    h.Value(text),
-    h.Placeholder(field.required ? 'required' : 'default'),
-    h.OnInput(value => Message.Drafted({ key: field.key, value })),
-  ])
-}
+const pluginFieldId = (path: ReadonlyArray<string>) => `plugin-config-${path.join('--').replace(/[^A-Za-z0-9_-]/g, '-')}`
 
 const configView = (model: Model, detail: PluginDetail, h: HtmlBuilder<Message>): ReadonlyArray<Html> => {
-  const fields = configFields(detail.configSchema)
-  if (fields.length === 0) return []
+  const shape = formShape(detail)
+  if (shape.kind !== 'object') return []
+  const root = formRoot(model, detail)
   return [
     h.section(
       [h.Id('plugin-config'), h.Class(styles.section)],
@@ -880,14 +833,33 @@ const configView = (model: Model, detail: PluginDetail, h: HtmlBuilder<Message>)
         h.h3([h.Class(styles.sectionTitle)], ['Configuration']),
         h.div(
           [h.Class(styles.form)],
-          fields.map(field =>
+          shape.fields.map(field =>
             h.div(
-              [h.Class(styles.formRow), h.DataAttribute('field', field.key)],
+              [h.Class(styles.formRow), h.DataAttribute('field', field.name)],
               [
-                ...(field.kind === 'boolean' ? [] : [h.label([h.Class(styles.label), h.For(`plugin-config-${field.key}`)], [field.key])]),
-                controlView(model, detail, field, h),
+                h.label([h.Class(styles.label), h.For(pluginFieldId([field.name]))], [field.name]),
+                shapeControl({
+                  h,
+                  shape: field.shape,
+                  root,
+                  path: [field.name],
+                  key: detail.id,
+                  label: field.name,
+                  invalid: model.fieldErrors[field.name] !== undefined,
+                  optional: !field.required,
+                  idOf: pluginFieldId,
+                  draftOf: path => model.drafts[path.join('/')],
+                  events: {
+                    edited: (path, text) => Message.EditedAt({ path, text }),
+                    committed: (path, text) => Message.CommittedAt({ path, text }),
+                    set: (path, value) => Message.SetAt({ path, value }),
+                    unset: path => Message.UnsetAt({ path }),
+                  },
+                }),
                 ...(field.description === '' ? [] : [h.span([h.Class(styles.meta)], [field.description])]),
-                ...(model.fieldErrors[field.key] === undefined ? [] : [h.span([h.Class(inlineError), h.Role('alert')], [model.fieldErrors[field.key] ?? ''])]),
+                ...(model.fieldErrors[field.name] === undefined
+                  ? []
+                  : [h.span([h.Class(inlineError), h.Role('alert')], [model.fieldErrors[field.name] ?? ''])]),
               ],
             ),
           ),

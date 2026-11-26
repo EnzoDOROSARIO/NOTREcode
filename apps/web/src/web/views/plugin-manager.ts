@@ -22,7 +22,9 @@ export const Model = Schema.Struct({
   /** The plugin whose info sheet is open; `''` shows the list. */
   selected: Schema.String,
   detail: Schema.NullOr(PluginDetail),
-  /** Config field text by property while the form is edited. */
+  /** The config as the form has edited it, until it is saved: a second edit builds on the first. */
+  pending: Schema.NullOr(Schema.Json),
+  /** Field text by path (`a/0/b`) while it is edited. */
   drafts: Schema.Record(Schema.String, Schema.String),
   /** A refused config's issues, by property (`''` for the whole value). */
   fieldErrors: Schema.Record(Schema.String, Schema.String),
@@ -53,7 +55,14 @@ export const Message = defineMessageUnion({
   Opened: { id: Schema.String },
   ReceivedDetail: { detail: PluginDetail },
   Closed: {},
-  Drafted: { key: Schema.String, value: Schema.String },
+  /** Text typed into the field at `path` of the config (a property, a list item, a record entry). */
+  EditedAt: { path: Schema.Array(Schema.String), text: Schema.String },
+  /** The field at `path` left or Enter pressed: its text becomes the value its Schema takes. */
+  CommittedAt: { path: Schema.Array(Schema.String), text: Schema.String },
+  /** A switch, select, add or remove: the value at `path` is replaced. */
+  SetAt: { path: Schema.Array(Schema.String), value: Schema.Json },
+  /** A field's `(default)` entry: the value at `path` is taken back out. */
+  UnsetAt: { path: Schema.Array(Schema.String) },
   SavedConfig: {},
   ResetConfig: {},
   Refused: { fieldErrors: Schema.Record(Schema.String, Schema.String), message: Schema.String },
@@ -117,6 +126,7 @@ export const PluginManager = placeable(
           query: '',
           selected: '',
           detail: null,
+          pending: null,
           drafts: {},
           fieldErrors: {},
           installOpen: false,
