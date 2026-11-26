@@ -8,7 +8,11 @@ authorization.
 1. `jj status` and `jj log -r 'conflicts()'` in every workspace the landing touches.
 2. The executor left its working copy described with its conventional commit title and its "why".
 3. No revision another workspace holds as `@` is rewritten.
-4. The landing is one logical change per revision; generated files were regenerated from their source, never merged by
+4. After every `jj new`, `jj edit` or rebase that moves the landing working copy, confirm the checkout happened (`jj st`
+   shows no changes and no error) before editing or describing. A checkout that fails (for example a busy git
+   `index.lock` in a colocated repo) leaves the old tree on disk, and the next snapshot silently records it as a revert of
+   everything in between. Before pushing, `jj diff -r @ --stat` must show only the files you meant to change.
+5. The landing is one logical change per revision; generated files were regenerated from their source, never merged by
    hand.
 
 ## 2. Integrate a parallel batch
