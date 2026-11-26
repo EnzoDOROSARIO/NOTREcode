@@ -1,0 +1,85 @@
+import type { AvatarColor, AvatarMediaType, ProfileKind } from './contracts.ts'
+
+/**
+ * The defaults of a profile, kept pure so they read like a rule: a name per identity source, initials, a stable color,
+ * and the magic-byte sniff that decides whether bytes are an avatar at all. Nothing here touches the database or a
+ * service, so a caller can reason about a rendered name without a kernel.
+ */
+
+export interface ProfileIdentity {
+  readonly id: string
+  readonly kind: string
+  readonly installation?: string | null | undefined
+}
+
+const lastSix = (value: string) => value.slice(-6)
+
+const startsWith = (bytes: Uint8Array, prefix: ReadonlyArray<number>, at = 0) => prefix.every((byte, index) => bytes[at + index] === byte)
+
+export class ProfileDefaults {
+  /** What a participant is, from its kind and the id shapes the harness hands out. */
+  static readonly kindOf = (participant: ProfileIdentity): ProfileKind => {
+    if (participant.kind === 'agent') return 'agent'
+    if (participant.id.startsWith('agent:') || participant.id.startsWith('run:')) return 'agent'
+    if (participant.installation !== undefined && participant.installation !== null) return 'peer'
+    if (participant.id.startsWith('did:')) return 'device'
+    if (participant.kind === 'human') return 'human'
+    return 'service'
+  }
+
+  /**
+   * The name a participant has before anyone edits it: an agent's preset, `agent run` for a run, the paired device's
+   * own name (or a short did) for a device, `id@<did tail>` for a peer, `$USER` for the local person, and the id
+   * otherwise. The host name is deliberately absent: it is `@admin` data on this installation, not something every
+   * client should see.
+   */
+  static readonly defaultNameOf = (options: {
+    readonly participant: ProfileIdentity
+    readonly localUser?: string | undefined
+    readonly deviceName?: string | undefined
+  }): string => {
+    const { participant } = options
+    const kind = ProfileDefaults.kindOf(participant)
+    if (kind === 'peer') return `${participant.id}@${lastSix(participant.installation ?? '')}`
+    if (kind === 'device') return options.deviceName ?? `device ·${lastSix(participant.id)}`
+    if (participant.id.startsWith('agent:')) return participant.id.slice('agent:'.length)
+    if (participant.id.startsWith('run:')) return 'agent run'
+    if (participant.id === 'local' && options.localUser !== undefined && options.localUser !== '') return options.localUser
+    return participant.id
+  }
+
+  /** The two letters an avatar fallback shows: the first letter of the first two words, else the first two characters. */
+  static readonly initialsOf = (name: string): string => {
+    const words = name
+      .trim()
+      .split(/\s+/)
+      .filter(word => word.length > 0)
+    const first = words[0]
+    if (first === undefined) return ''
+    const second = words[1]
+    return second === undefined ? first.slice(0, 2).toUpperCase() : `${first.charAt(0)}${second.charAt(0)}`.toUpperCase()
+  }
+
+  private static readonly palette: ReadonlyArray<AvatarColor> = ['cobalt', 'green', 'ink']
+
+  /** FNV-1a 32-bit: the same id always gets the same color, with no stored row and no random seed. */
+  static readonly colorOf = (id: string): AvatarColor => {
+    let hash = 2_166_136_261
+    for (const character of id) {
+      hash ^= character.codePointAt(0) ?? 0
+      hash = Math.imul(hash, 16_777_619) >>> 0
+    }
+    return ProfileDefaults.palette[hash % ProfileDefaults.palette.length] ?? 'cobalt'
+  }
+
+  /**
+   * The image type the bytes actually are, or `undefined` for anything else (an SVG included: it carries script). The
+   * declared media type is never trusted on its own.
+   */
+  static readonly sniffImage = (bytes: Uint8Array): AvatarMediaType | undefined => {
+    if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47])) return 'image/png'
+    if (startsWith(bytes, [0xff, 0xd8, 0xff])) return 'image/jpeg'
+    if (startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) && startsWith(bytes, [0x57, 0x45, 0x42, 0x50], 8)) return 'image/webp'
+    return undefined
+  }
+}

@@ -3001,6 +3001,42 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
 
+  plugins/participants:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/participants/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../../mcp
+      '@maocode/participants':
+        specifier: workspace:*
+        version: link:..
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
   plugins/plugin-manager:
     dependencies:
       '@effect/platform-node':

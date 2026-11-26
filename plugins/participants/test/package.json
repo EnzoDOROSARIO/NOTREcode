@@ -1,0 +1,15 @@
+{
+  "name": "@maocode/participants-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/participants": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "effect": "catalog:"
+  }
+}
