@@ -1,5 +1,5 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { fleetEnroll } from '@maocode/fleet/contracts'
 import { Kernel } from '@maocode/kernel'
 import { installationInfo } from '@maocode/federation/contracts'
@@ -38,97 +38,147 @@ const postFederation = (url: string, path: string, body: string) =>
 
 const aliceConfig = { server: { port: 0, tokens: [{ token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } }] } }
 
-describe('server profile over loopback', () => {
-  it.layer(Layer.mergeAll(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer, platform), { excludeTestServices: true })(it => {
-    it.effect('serves the client operations to a configured token and refuses everything else', () =>
-      Effect.gen(function* () {
-        const dirs = yield* scratch
-        yield* dirs.writeJson(dirs.installationFile, aliceConfig)
-        yield* Effect.gen(function* () {
-          const runtime = yield* Runtime
-          const running = Option.getOrThrow(runtime.server)
-          const client = yield* connect(running.wsUrl, { token })
-          assert.deepStrictEqual(client.participant, { id: 'alice', kind: 'human' })
-          const thread = yield* client.invoke(threadsCreate, { title: 'remote' })
-          assert.deepInclude(thread.createdBy, { id: 'alice', kind: 'human' }, 'provenance comes from the token, not the payload')
-          const info = yield* client.invoke(runtimeInfo, {})
-          assert.deepStrictEqual([info.profile, info.server?.url], ['server', running.url])
-
-          assert.strictEqual(yield* post({ url: running.url, operation: 'runtime.info' }), 401, 'no token')
-          assert.strictEqual(yield* post({ url: running.url, operation: 'runtime.info', token: 'guess' }), 401, 'unknown token')
-          assert.strictEqual(yield* post({ url: running.url, operation: 'runs.recover', token }), 403, 'not in the default exposure')
-          assert.strictEqual(yield* post({ url: running.url, operation: 'runtime.info', token }), 200)
-          assert.deepStrictEqual(
-            yield* get(`${running.url}/health`),
-            { status: 200, body: { status: 'ok' } },
-            'the server profile answers liveness without a token',
-          )
-        }).pipe(
-          Effect.provide(
-            server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home, MAOCODE_SECRET_ALICE: token }))),
-          ),
-        )
-      }).pipe(Effect.scoped),
-    )
-
-    it.effect('refuses to start without tokens, or with a token whose secret is not set', () =>
-      Effect.gen(function* () {
-        const dirs = yield* scratch
-        const boot = (variables: Record<string, string>) =>
-          Effect.flip(
-            Effect.scoped(
-              Layer.build(server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home, ...variables })))),
+/**
+ * The first server-profile boot in a worker loads the plugin graph, the transport server, the HTTP and WebSocket clients
+ * and the fleet and federation modules through Vite, and the first WebSocket handshake loads the transport's session
+ * path: 3.3–3.8 s for the file's first test against 0.2–1.3 s for the tests after it. Pay that once here with the profile
+ * the fleet test boots and one real handshake, so a test's budget measures its own loopback calls; the 60 s hook
+ * timeout is for this shared boot.
+ */
+beforeAll(
+  () =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          yield* dirs.writeJson(dirs.installationFile, {
+            ...aliceConfig,
+            fleet: { enabled: true, listen: { port: 0 } },
+            federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' },
+          })
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const runtime = yield* Runtime
+              const client = yield* connect(Option.getOrThrow(runtime.server).wsUrl, { token })
+              yield* client.invoke(runtimeInfo, {})
+            }).pipe(
+              Effect.provide(
+                server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home, MAOCODE_SECRET_ALICE: token }))),
+              ),
             ),
           )
+        }).pipe(Effect.provide(Layer.mergeAll(NodeSocket.layerWebSocketConstructor, platform))),
+      ),
+    ),
+  60_000,
+)
 
-        const empty = yield* boot({})
-        assert.instanceOf(empty, InvalidConfig)
-        assert.include(empty.message, 'server.tokens is empty')
+/**
+ * Each test boots a real loopback server and talks to it over HTTP and WebSocket: 0.17–0.75 s measured once the shared
+ * boot is warm, 1.1–2.1 s under eight CPU burners. 10 s is that budget with room for a loaded runner.
+ */
+const timeout = 10_000
 
-        yield* dirs.writeJson(dirs.installationFile, aliceConfig)
-        const missing = yield* boot({})
-        assert.instanceOf(missing, SecretNotFound)
-        assert.include(missing.message, 'export MAOCODE_SECRET_ALICE')
-      }).pipe(Effect.scoped),
+describe('server profile over loopback', () => {
+  it.layer(Layer.mergeAll(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer, platform), { excludeTestServices: true })(it => {
+    it.effect(
+      'serves the client operations to a configured token and refuses everything else',
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          yield* dirs.writeJson(dirs.installationFile, aliceConfig)
+          yield* Effect.gen(function* () {
+            const runtime = yield* Runtime
+            const running = Option.getOrThrow(runtime.server)
+            const client = yield* connect(running.wsUrl, { token })
+            assert.deepStrictEqual(client.participant, { id: 'alice', kind: 'human' })
+            const thread = yield* client.invoke(threadsCreate, { title: 'remote' })
+            assert.deepInclude(thread.createdBy, { id: 'alice', kind: 'human' }, 'provenance comes from the token, not the payload')
+            const info = yield* client.invoke(runtimeInfo, {})
+            assert.deepStrictEqual([info.profile, info.server?.url], ['server', running.url])
+
+            assert.strictEqual(yield* post({ url: running.url, operation: 'runtime.info' }), 401, 'no token')
+            assert.strictEqual(yield* post({ url: running.url, operation: 'runtime.info', token: 'guess' }), 401, 'unknown token')
+            assert.strictEqual(yield* post({ url: running.url, operation: 'runs.recover', token }), 403, 'not in the default exposure')
+            assert.strictEqual(yield* post({ url: running.url, operation: 'runtime.info', token }), 200)
+            assert.deepStrictEqual(
+              yield* get(`${running.url}/health`),
+              { status: 200, body: { status: 'ok' } },
+              'the server profile answers liveness without a token',
+            )
+          }).pipe(
+            Effect.provide(
+              server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home, MAOCODE_SECRET_ALICE: token }))),
+            ),
+          )
+        }).pipe(Effect.scoped),
+      timeout,
     )
 
-    it.effect('a fleet-enabled, federated server hosts the coordinator and mounts the peer app on the same address', () =>
-      Effect.gen(function* () {
-        const dirs = yield* scratch
-        const fleetToken = 'fleet-token-3f9a'
-        yield* dirs.writeJson(dirs.installationFile, {
-          server: { host: '127.0.0.1', port: 0, tokens: [{ token: 'secret:FLEET', participant: { id: 'alice', kind: 'human' } }] },
-          fleet: { enabled: true, listen: { port: 0 } },
-          federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' },
-        })
-        yield* Effect.gen(function* () {
-          const runtime = yield* Runtime
-          const running = Option.getOrThrow(runtime.server)
-          const client = yield* connect(running.wsUrl, { token: fleetToken })
+    it.effect(
+      'refuses to start without tokens, or with a token whose secret is not set',
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          const boot = (variables: Record<string, string>) =>
+            Effect.flip(
+              Effect.scoped(
+                Layer.build(server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home, ...variables })))),
+              ),
+            )
 
-          const info = yield* client.invoke(runtimeInfo, {})
-          assert.include(info.plugins.builtin, 'fleet', 'the coordinator is a built-in of the server profile')
-          assert.include(info.plugins.builtin, 'federation', 'federation is loaded as a built-in')
+          const empty = yield* boot({})
+          assert.instanceOf(empty, InvalidConfig)
+          assert.include(empty.message, 'server.tokens is empty')
 
-          // fleet.enroll is exposed on the transport when the coordinator is hosted: that is what `mao fleet enroll` calls.
-          const enrollment = yield* client.invoke(fleetEnroll, {})
-          assert.match(enrollment.url, /^ws:\/\/[^:]+:\d+$/)
-          assert.isAbove(enrollment.expiresInMs, 0)
+          yield* dirs.writeJson(dirs.installationFile, aliceConfig)
+          const missing = yield* boot({})
+          assert.instanceOf(missing, SecretNotFound)
+          assert.include(missing.message, 'export MAOCODE_SECRET_ALICE')
+        }).pipe(Effect.scoped),
+      timeout,
+    )
 
-          const kernel = yield* Kernel
-          const identity = yield* kernel.invoke(installationInfo, {})
-          assert.strictEqual(identity.url, 'http://127.0.0.1:7340')
-          assert.match(identity.did, /^did:key:z/)
+    it.effect(
+      'a fleet-enabled, federated server hosts the coordinator and mounts the peer app on the same address',
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          const fleetToken = 'fleet-token-3f9a'
+          yield* dirs.writeJson(dirs.installationFile, {
+            server: { host: '127.0.0.1', port: 0, tokens: [{ token: 'secret:FLEET', participant: { id: 'alice', kind: 'human' } }] },
+            fleet: { enabled: true, listen: { port: 0 } },
+            federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' },
+          })
+          yield* Effect.gen(function* () {
+            const runtime = yield* Runtime
+            const running = Option.getOrThrow(runtime.server)
+            const client = yield* connect(running.wsUrl, { token: fleetToken })
 
-          // One address: the transport's liveness and the federation app are both mounted.
-          assert.deepStrictEqual(yield* get(`${running.url}/health`), { status: 200, body: { status: 'ok' } })
-          assert.strictEqual(yield* postFederation(running.url, '/federation/call', '{}'), 400, 'the federation app handled the path, not the transport')
-        }).pipe(
-          Effect.provide(
-            server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home, MAOCODE_SECRET_FLEET: fleetToken }))),
-          ),
-        )
-      }).pipe(Effect.scoped),
+            const info = yield* client.invoke(runtimeInfo, {})
+            assert.include(info.plugins.builtin, 'fleet', 'the coordinator is a built-in of the server profile')
+            assert.include(info.plugins.builtin, 'federation', 'federation is loaded as a built-in')
+
+            // fleet.enroll is exposed on the transport when the coordinator is hosted: that is what `mao fleet enroll` calls.
+            const enrollment = yield* client.invoke(fleetEnroll, {})
+            assert.match(enrollment.url, /^ws:\/\/[^:]+:\d+$/)
+            assert.isAbove(enrollment.expiresInMs, 0)
+
+            const kernel = yield* Kernel
+            const identity = yield* kernel.invoke(installationInfo, {})
+            assert.strictEqual(identity.url, 'http://127.0.0.1:7340')
+            assert.match(identity.did, /^did:key:z/)
+
+            // One address: the transport's liveness and the federation app are both mounted.
+            assert.deepStrictEqual(yield* get(`${running.url}/health`), { status: 200, body: { status: 'ok' } })
+            assert.strictEqual(yield* postFederation(running.url, '/federation/call', '{}'), 400, 'the federation app handled the path, not the transport')
+          }).pipe(
+            Effect.provide(
+              server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home, MAOCODE_SECRET_FLEET: fleetToken }))),
+            ),
+          )
+        }).pipe(Effect.scoped),
+      timeout,
     )
   })
 })
