@@ -1381,6 +1381,9 @@ importers:
       '@maocode/skills':
         specifier: workspace:*
         version: link:../../plugins/skills
+      '@maocode/spaces':
+        specifier: workspace:*
+        version: link:../../plugins/spaces
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../plugins/storage-sqlite

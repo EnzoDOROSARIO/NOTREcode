@@ -55,6 +55,7 @@ import { layoutBuiltin } from './layout-builtin.ts'
 import { webBuiltin } from './web-builtin.ts'
 import { webAppBuiltin } from './web-app-builtin.ts'
 import { draftsBuiltin } from './drafts-builtin.ts'
+import { spacesBuiltin } from './spaces-builtin.ts'
 import { webmcpBuiltin } from './webmcp-builtin.ts'
 import { dshCompatBuiltin } from './dsh-compat-builtin.ts'
 import { DshPortsRuntime } from './dsh-ports-builtins.ts'
@@ -531,6 +532,10 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   discoveryBuiltin(),
   // On by default: the thread composer binds to a shared draft once two people watch a thread (invite-collab C7).
   draftsBuiltin(),
+  // Off by default (spaces plan, lead decision 2026-11-26): about fifteen operations, a page body in the drafts store and
+  // media in the artifacts store. After drafts, which every body operation calls, and before members, whose guards resolve
+  // a page's scope through `spaces.scopeOf`.
+  spacesBuiltin(),
   // After threads and runs: admit guards and stream wrappers on their operations. On by default, inert until the first
   // organization exists; also what keeps a guest (`guest:<inviteId>:<n>`) to its one granted thread.
   membersBuiltin(),

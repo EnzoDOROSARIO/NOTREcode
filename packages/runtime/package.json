@@ -69,6 +69,7 @@
     "@maocode/server-clients": "workspace:*",
     "@maocode/share-links": "workspace:*",
     "@maocode/skills": "workspace:*",
+    "@maocode/spaces": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/task-collab": "workspace:*",
     "@maocode/team": "workspace:*",
