@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./osc": "./src/osc.ts"
+    "./osc": "./src/osc.ts",
+    "./web-push": "./src/web-push/contracts.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

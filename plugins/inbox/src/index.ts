@@ -33,3 +33,16 @@ export { deliverDesktopNotification, desktopNotificationsPlugin, type DesktopNot
 export { makeOscScanner, scanOsc, type ScanResult, type TerminalNotification } from './osc.ts'
 export { parseMentions, resolveMentions, type MentionCandidate } from './mentions.ts'
 export { inboxPlugin, makeInboxPlugin, type InboxOptions } from './plugin.ts'
+export {
+  PushEndpointNotAllowed,
+  pushList,
+  PushNotConfigured,
+  pushOperations,
+  pushPublicKey,
+  pushSubscribe,
+  PushStorageFailure,
+  PushSubscriptionView,
+  pushTest,
+  pushUnsubscribe,
+} from './web-push/contracts.ts'
+export { type PushOutcome, type PushPayload, pushSettingsSection, webPushPlugin, type WebPushOptions } from './web-push/plugin.ts'

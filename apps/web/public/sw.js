@@ -80,3 +80,40 @@ self.addEventListener('fetch', event => {
     ),
   )
 })
+
+// Web Push: the inbox server sends `{ title, body, tag, url, thread, category, silent }` (plugins/inbox/src/web-push).
+// Nothing is cached or answered here; the payload only names what to show, and a payload that is not JSON still shows a
+// notification, so a push is never silent by accident.
+const pushPayload = event => {
+  try {
+    return event.data?.json() ?? {}
+  } catch {
+    return { title: 'maocode', body: event.data?.text() ?? 'A notification arrived.' }
+  }
+}
+
+self.addEventListener('push', event => {
+  const payload = pushPayload(event)
+  event.waitUntil(
+    self.registration.showNotification(payload.title ?? 'maocode', {
+      body: payload.body ?? '',
+      // One inbox row, one notification: a repeat push for the same row replaces it instead of stacking.
+      tag: payload.tag,
+      silent: payload.silent === true,
+      data: { url: payload.url ?? '/' },
+    }),
+  )
+})
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close()
+  const url = event.notification.data?.url ?? '/'
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(clients => {
+      // An open maocode tab is focused and navigated instead of opening a second one.
+      const open = clients.find(client => new URL(client.url).origin === self.location.origin)
+      if (open === undefined) return self.clients.openWindow(url)
+      return open.navigate(url).then(() => open.focus())
+    }),
+  )
+})

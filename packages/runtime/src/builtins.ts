@@ -1,12 +1,12 @@
-import type { Plugin } from '@maocode/kernel'
 import { Budget } from '@maocode/budgets/contracts'
+import { definePlugin, type Plugin } from '@maocode/kernel'
 // Contracts only: the inbox plugin itself is imported lazily inside its built-in entry.
 import { NotificationCategory } from '@maocode/inbox/contracts'
 import { type DecisionRing, makeDecisionsPlugin, usagePlugin, type UsageStore } from '@maocode/observability'
-import { Effect, type FileSystem, type Path, Duration, Option, Schema } from 'effect'
+import { Effect, type FileSystem, type Path, Duration, Option, Redacted, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
-import { invalidConfig, type MaocodeConfig, participantKinds, type RuntimeConfig } from './config.ts'
+import { invalidConfig, type MaocodeConfig, participantKinds, type RuntimeConfig, SecretRef } from './config.ts'
 import { resolveSetting } from './config-resolve.ts'
 import type { ConfigStore } from './config-store.ts'
 import type { LiveConfig } from './live-config.ts'
@@ -15,7 +15,7 @@ import { McpConfig } from './mcp-endpoint.ts'
 import type { PluginManifest } from './manifest.ts'
 import { drainObserversOnClose } from './observers.ts'
 import type { PluginControl } from './plugin-control.ts'
-import type { Secrets } from './secrets.ts'
+import { Secrets } from './secrets.ts'
 import type { TrustStore } from './trust.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
 import { reviewsBuiltin } from './reviews-builtin.ts'
@@ -220,6 +220,23 @@ const InboxConfig = Schema.Struct({
    * follow. Absent = the six defaults (see `notifications.categories`).
    */
   categories: Schema.optionalKey(Schema.Array(NotificationCategory)),
+  /**
+   * Web Push (VISION §6.5): browser and installed-PWA subscriptions for a participant's inbox. Off by default, because it
+   * needs a key pair and nothing can be sent until `vapidKey` resolves. `push.publicKey`, `push.subscribe`, `push.list`,
+   * `push.unsubscribe` and `push.test` exist only while it is configured.
+   */
+  webPush: Schema.optionalKey(
+    Schema.Struct({
+      /** `secret:ALIAS` holding the private VAPID JWK JSON `{ kty: 'EC', crv: 'P-256', d, x, y }`. */
+      vapidKey: SecretRef,
+      /** `mailto:` or `https:` URL the push service can contact about this sender (VAPID requires one). */
+      subject: Schema.String.check(Schema.isPattern(/^(mailto:|https:\/\/)/)),
+      /** Origins allowed on top of the browser push services: a local test server or a self-hosted push service. */
+      allowedEndpoints: Schema.optionalKey(Schema.Array(Schema.String)),
+      /** How long a push service keeps an undelivered message, in seconds. Default 86400 (one day). */
+      ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 86_400 }))),
+    }),
+  ),
 })
 
 /** Auto-archive: on unless turned off, because archiving is reversible and deletes nothing. */
@@ -292,6 +309,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
     load: async config => {
       const inbox = await import('@maocode/inbox')
       const desktop = config.desktopNotifications
+      const webPush = config.webPush
       const options = {
         directory: config.directory,
         terminalNotifications: config.terminalNotifications,
@@ -302,6 +320,33 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
       return [
         drainObserversOnClose(configured ? inbox.makeInboxPlugin(options) : inbox.inboxPlugin, { timeout: '2 seconds' }),
         ...(desktop?.enabled === true ? [inbox.desktopNotificationsPlugin(desktop)] : []),
+        // Its own plugin (`web-push`), so the plan says which channels send; the key resolves server-side per send.
+        ...(webPush === undefined
+          ? []
+          : [
+              drainObserversOnClose(
+                definePlugin({
+                  id: 'web-push',
+                  version: '0.1.0',
+                  operations: (await import('@maocode/inbox/web-push')).pushOperations,
+                  setup: Effect.gen(function* () {
+                    const secrets = yield* Secrets
+                    const plugin = inbox.webPushPlugin({ ...webPush, resolveSecret: ref => Effect.map(secrets.resolve(ref), Redacted.value) })
+                    // Its contributions plus the Settings section: this package may depend on the layout plugin, the inbox
+                    // may not (the layout reaches it back through tools-core). Loaded only when Web Push is configured.
+                    const { contributeUi } = yield* Effect.promise(() => import('@maocode/docklayout/contracts'))
+                    const { serveUiFolder } = yield* Effect.promise(() => import('@maocode/docklayout/serve-ui'))
+                    const packageRoot = decodeURIComponent(new URL('..', import.meta.resolve('@maocode/inbox')).pathname).replace(/\/$/u, '')
+                    return [
+                      ...(yield* plugin.setup),
+                      yield* serveUiFolder({ plugin: 'web-push', root: packageRoot }),
+                      contributeUi({ plugin: 'web-push', entries: [inbox.pushSettingsSection] }),
+                    ]
+                  }),
+                }),
+                { timeout: '2 seconds' },
+              ),
+            ]),
       ]
     },
   }),

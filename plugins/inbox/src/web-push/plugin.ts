@@ -1,0 +1,423 @@
+import { contribute, CurrentInvocation, definePlugin } from '@maocode/kernel'
+import { migrate } from '@maocode/storage-sqlite'
+import { Clock, Context, Effect, Exit, Layer, Option, Schema } from 'effect'
+import { KeyFormat } from 'effect/crypto'
+import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
+import { SqlClient } from 'effect/sql'
+import { type AttentionItem, type AttentionKind, type NotificationRoute, notificationsDeliver } from '../contracts.ts'
+import { WebPush, webPushCryptoLayer } from './crypto.ts'
+import {
+  PushEndpointNotAllowed,
+  PushNotConfigured,
+  pushList,
+  pushOperations,
+  pushPublicKey,
+  pushSubscribe,
+  pushTest,
+  pushUnsubscribe,
+  type PushStorageFailure,
+  type PushSubscriptionView,
+} from './contracts.ts'
+import { endpointAllowed, endpointOrigin } from './endpoints.ts'
+import { makePushStore, migrations, type PushSubscription } from './store.ts'
+
+export interface WebPushOptions {
+  /** `secret:ALIAS` holding the private VAPID JWK JSON `{ kty: 'EC', crv: 'P-256', d, x, y }`. */
+  readonly vapidKey: string
+  /** `mailto:` or `https:` URL the push service can contact about this sender (VAPID requires one). */
+  readonly subject: string
+  /** Origins allowed on top of the browser push services: a local test server or a self-hosted push service. */
+  readonly allowedEndpoints?: ReadonlyArray<string> | undefined
+  /** How long a push service keeps an undelivered message, in seconds. Default 86400 (one day). */
+  readonly ttlSeconds?: number | undefined
+  /** Resolves `secret:ALIAS` server-side; the runtime passes its Secrets service with the `Redacted` peeled off. */
+  readonly resolveSecret?: ((ref: string) => Effect.Effect<string, unknown>) | undefined
+  /** The HTTP client; default fetch. A test injects its stub here. */
+  readonly http?: Layer.Layer<HttpClient.HttpClient> | undefined
+}
+
+/** The payload a push carries: enough for the service worker to show the notification and open the right thread. */
+export const PushPayload = Schema.Struct({
+  title: Schema.String,
+  body: Schema.String,
+  /** Collapses repeated pushes for the same inbox row into one notification. */
+  tag: Schema.String,
+  url: Schema.String,
+  thread: Schema.NullOr(Schema.String),
+  /** The notification category that routed this push, for the client's icon or sound policy. */
+  category: Schema.String,
+  /** Browsers cannot choose a sound: `silent: true` is the whole "sound: null" case of a category. */
+  silent: Schema.Boolean,
+})
+export type PushPayload = typeof PushPayload.Type
+
+/** What one send did. `gone` means the push service says the subscription no longer exists (404/410). */
+export type PushOutcome = 'delivered' | 'gone' | 'failed'
+
+/** Kinds a push interrupts the user for; everything else is `normal` urgency, which a device may coalesce. */
+const interruptiveKinds: ReadonlySet<AttentionKind> = new Set(['needsApproval', 'failed', 'mentioned'])
+
+const utf8 = new TextEncoder()
+
+/**
+ * The two payload shapes a push carries: what the inbox sends, and how it becomes one aes128gcm record. Grouped so the
+ * module exports one domain helper rather than a bag of functions.
+ */
+export class WebPushPayload {
+  /** The payload for one inbox row: what the inbox shows, the route's category, and where to open it. */
+  static readonly ofItem = (input: { readonly item: AttentionItem; readonly route: NotificationRoute }): PushPayload => ({
+    title: input.item.title,
+    body: input.item.body,
+    tag: input.item.id,
+    url: input.item.url ?? '/',
+    thread: input.item.thread,
+    category: input.route.category,
+    // Browsers cannot choose a push sound, so a silent category is the whole difference a device sees.
+    silent: input.route.sound === null,
+  })
+
+  /**
+   * The JSON payload, clipped to one aes128gcm record: the body first, then the title, then the url. A push service
+   * rejects a body above 4096 bytes, so clipping here keeps a long notification sendable instead of losing it.
+   */
+  static readonly encode = (payload: PushPayload): Uint8Array => {
+    const clipped = { title: payload.title, body: payload.body, url: payload.url }
+    const build = () => utf8.encode(JSON.stringify({ ...payload, ...clipped }))
+    let encoded = build()
+    for (const field of ['body', 'title', 'url'] as const) {
+      while (encoded.length > WebPush.maxPayloadBytes && clipped[field].length > 0) {
+        clipped[field] = clipped[field].slice(0, Math.max(0, clipped[field].length - (encoded.length - WebPush.maxPayloadBytes)))
+        encoded = build()
+      }
+    }
+    return encoded
+  }
+}
+
+const VapidJwk = Schema.Struct({
+  kty: Schema.Literal('EC'),
+  crv: Schema.Literal('P-256'),
+  d: Schema.String,
+  x: Schema.String,
+  y: Schema.String,
+})
+const decodeVapidJwk = Schema.decodeUnknownEffect(Schema.fromJsonString(VapidJwk))
+
+interface Vapid {
+  readonly jwk: KeyFormat.JsonWebKey
+  readonly publicKey: string
+}
+
+const secretHint = (ref: string): string => {
+  const alias = ref.startsWith('secret:') ? ref.slice('secret:'.length) : ref
+  return `Export MAOCODE_SECRET_${alias.toUpperCase()} in the server's environment, or map ${ref} to another variable under "secrets" in the installation config.json, then retry.`
+}
+
+const jwkHint =
+  'Store the private key as the JSON JWK WebCrypto exports: crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]) then exportKey("jwk", privateKey).'
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+/** A subscription the push service no longer knows: the row is deleted and the user re-enables push. */
+const goneHint =
+  'The push service answers 404/410 for a subscription the browser revoked; the row is deleted, and the user re-enables push in Settings → Notifications.'
+
+/** Any other refusal keeps the row and counts it, so `push.list` shows a device that stopped receiving. */
+const refusedHint = 'Run push.test to see the failure count, then re-enable push on that device in Settings → Notifications if it is stale.'
+
+const viewOf = (subscription: PushSubscription): PushSubscriptionView => ({
+  id: subscription.id,
+  origin: endpointOrigin(subscription.endpoint) ?? 'unknown',
+  label: subscription.label,
+  createdAt: subscription.createdAt,
+  lastDeliveredAt: subscription.lastDeliveredAt,
+  failures: subscription.failures,
+})
+
+const testPayload: PushPayload = {
+  title: 'maocode test',
+  body: 'Push notifications reach this device.',
+  tag: 'push-test',
+  url: '/',
+  thread: null,
+  category: 'test',
+  silent: false,
+}
+
+/**
+ * Settings › Notifications: the per-device push switch. A page module rather than a frame, because `Notification` and
+ * `navigator.serviceWorker` are the page's own; disabling the plugin removes the section with it. The runtime contributes
+ * it (and serves `ui/push.js`), so this package needs no dependency on the layout plugin.
+ */
+export const pushSettingsSection = {
+  _tag: 'SlotItem',
+  plugin: 'web-push',
+  slot: 'settings.sections',
+  id: 'web-push.settings',
+  title: 'Notifications',
+  source: { _tag: 'Module', path: 'ui/push.js' },
+} as const
+
+/**
+ * Web Push (VISION §6.5): browser and installed-PWA subscriptions for the calling participant, and server-side delivery
+ * with the aes128gcm encryption of RFC 8291 and the VAPID authorization of RFC 8292. It runs on Node, workerd and a
+ * browser because it only uses `effect/crypto` and `effect/http`.
+ *
+ * The endpoint allowlist is an SSRF guard: a subscription URL is an outbound POST target, so it is checked when a
+ * subscription arrives and again before every send.
+ */
+export const webPushPlugin = (options: WebPushOptions) =>
+  definePlugin({
+    id: 'web-push',
+    version: '0.1.0',
+    operations: pushOperations,
+    setup: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* migrate({ plugin: 'web-push', migrations })
+      const store = makePushStore({ sql })
+      const cryptoContext = yield* Layer.build(webPushCryptoLayer)
+      const provided = yield* Effect.serviceOption(HttpClient.HttpClient)
+      const http =
+        options.http !== undefined
+          ? Context.get(yield* Layer.build(options.http), HttpClient.HttpClient)
+          : Option.isSome(provided)
+            ? provided.value
+            : Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient)
+      const ttlSeconds = options.ttlSeconds ?? 86_400
+      const subject = options.subject
+      const resolve = options.resolveSecret
+
+      /** The VAPID key, resolved per send so a rotated secret takes effect without a restart. */
+      const vapid: Effect.Effect<Vapid, PushNotConfigured> = Effect.gen(function* () {
+        if (resolve === undefined)
+          return yield* new PushNotConfigured({
+            message: 'web push has no secret resolver, so the VAPID key cannot be read',
+            hint: `web-push runs inside \`mao serve\`, which resolves ${options.vapidKey}. ${secretHint(options.vapidKey)}`,
+          })
+        if (!/^(mailto:|https:\/\/)/.test(subject))
+          return yield* new PushNotConfigured({
+            message: `the VAPID subject "${subject}" is neither a mailto: nor an https: URL`,
+            hint: "Set inbox.webPush.subject to the sender's contact: mailto:you@example.com, or an https: page about this installation.",
+          })
+        const raw = yield* resolve(options.vapidKey).pipe(
+          Effect.mapError(
+            error => new PushNotConfigured({ message: `${options.vapidKey} does not resolve: ${messageOf(error)}`, hint: secretHint(options.vapidKey) }),
+          ),
+        )
+        const jwk = yield* decodeVapidJwk(raw).pipe(
+          Effect.mapError(error => new PushNotConfigured({ message: `${options.vapidKey} is not a P-256 private JWK: ${messageOf(error)}`, hint: jwkHint })),
+        )
+        const publicKey = yield* WebPush.vapidPublicKey(jwk).pipe(Effect.mapError(error => new PushNotConfigured({ message: error.message, hint: error.hint })))
+        return { jwk, publicKey }
+      })
+
+      /** One POST to one subscription: the encryption, the VAPID header and the outcome of the push service's answer. */
+      const deliverOne = (input: {
+        readonly subscription: PushSubscription
+        readonly payload: PushPayload
+        readonly vapid: Vapid
+        readonly urgency: 'high' | 'normal'
+      }): Effect.Effect<PushOutcome, PushStorageFailure> =>
+        Effect.gen(function* () {
+          const { subscription } = input
+          const origin = endpointOrigin(subscription.endpoint)
+          if (origin === undefined || !endpointAllowed({ endpoint: subscription.endpoint, allowed: options.allowedEndpoints })) {
+            yield* Effect.logWarning('web push: a stored subscription’s endpoint is not allowed; nothing was sent', {
+              origin: origin ?? 'unknown',
+              subscriptionId: subscription.id,
+              hint: 'Add its origin to inbox.webPush.allowedEndpoints, or remove it with push.unsubscribe.',
+            })
+            return 'failed'
+          }
+
+          const sealed = yield* Effect.exit(
+            WebPush.encrypt({ plaintext: WebPushPayload.encode(input.payload), p256dh: subscription.p256dh, auth: subscription.auth }).pipe(
+              Effect.provideContext(cryptoContext),
+            ),
+          )
+          if (Exit.isFailure(sealed)) {
+            yield* store.failed(subscription.id)
+            yield* Effect.logWarning('web push: a subscription’s keys do not encrypt; re-enable push on that device', {
+              origin,
+              subscriptionId: subscription.id,
+              hint: refusedHint,
+            })
+            return 'failed'
+          }
+
+          const now = yield* Clock.currentTimeMillis
+          const authorization = yield* Effect.exit(
+            WebPush.vapidAuthorization({
+              jwk: input.vapid.jwk,
+              audience: origin,
+              subject,
+              // VAPID allows at most 24 hours; half a day leaves room for clock skew on either side.
+              expiresAt: Math.floor(now / 1_000) + 12 * 3_600,
+            }).pipe(Effect.provideContext(cryptoContext)),
+          )
+          if (Exit.isFailure(authorization)) {
+            yield* store.failed(subscription.id)
+            yield* Effect.logWarning('web push: the VAPID authorization could not be signed; nothing was sent', {
+              origin,
+              subscriptionId: subscription.id,
+              hint: jwkHint,
+            })
+            return 'failed'
+          }
+
+          const request = HttpClientRequest.post(subscription.endpoint).pipe(
+            HttpClientRequest.setHeaders({
+              authorization: authorization.value,
+              'content-encoding': 'aes128gcm',
+              'content-type': 'application/octet-stream',
+              ttl: String(ttlSeconds),
+              urgency: input.urgency,
+            }),
+            HttpClientRequest.bodyUint8Array(sealed.value),
+          )
+
+          return yield* Effect.gen(function* () {
+            const response = yield* http.execute(request).pipe(Effect.timeout('10 seconds'), Effect.exit)
+            if (Exit.isFailure(response)) {
+              yield* store.failed(subscription.id)
+              yield* Effect.annotateCurrentSpan({ status: 'unanswered' })
+              yield* Effect.logWarning('web push: the push service did not answer; the row keeps a failure count', {
+                origin,
+                subscriptionId: subscription.id,
+                hint: refusedHint,
+              })
+              return 'failed'
+            }
+            const status = response.value.status
+            yield* Effect.annotateCurrentSpan({ status: String(status) })
+            if (status >= 200 && status < 300) {
+              yield* store.delivered(subscription.id)
+              return 'delivered'
+            }
+            if (status === 404 || status === 410) {
+              yield* store.removeById(subscription.id)
+              yield* Effect.logDebug('web push: the push service dropped the subscription; the row is deleted', {
+                origin,
+                subscriptionId: subscription.id,
+                hint: goneHint,
+              })
+              return 'gone'
+            }
+            yield* store.failed(subscription.id)
+            yield* Effect.logWarning('web push: the push service refused the message', { origin, subscriptionId: subscription.id, status, hint: refusedHint })
+            return 'failed'
+          }).pipe(Effect.withSpan('push send', { attributes: { origin } }))
+        })
+
+      /** Every subscription of one participant, outbound, at most four at a time. */
+      const pushToParticipant = (input: {
+        readonly participant: string
+        readonly payload: PushPayload
+        readonly urgency: 'high' | 'normal'
+      }): Effect.Effect<void, PushNotConfigured | PushStorageFailure> =>
+        Effect.gen(function* () {
+          const configured = yield* vapid
+          const subscriptions = yield* store.list(input.participant)
+          if (subscriptions.length === 0) return
+          yield* Effect.forEach(
+            subscriptions,
+            subscription => deliverOne({ subscription, payload: input.payload, vapid: configured, urgency: input.urgency }),
+            { concurrency: 4, discard: true },
+          )
+        })
+
+      return [
+        contribute(notificationsDeliver).observe({
+          name: 'push',
+          tap: event => {
+            if (event._tag !== 'Succeeded') return Effect.void
+            const { item, notify, route } = event.input
+            // The route decides where a notification goes, exactly like the desktop tap: a row that names `push`
+            // is pushed even when its category left it out of the in-app badge.
+            if (!notify || item.participant.kind !== 'human' || !route.channels.includes('push')) return Effect.void
+            return pushToParticipant({
+              participant: item.participant.id,
+              payload: WebPushPayload.ofItem({ item, route }),
+              urgency: interruptiveKinds.has(item.kind) ? 'high' : 'normal',
+            }).pipe(
+              Effect.asVoid,
+              // A push is best effort: the row is already in the inbox, so a dead device never fails the send.
+              Effect.catch(error =>
+                Effect.logWarning('web push: an inbox row was not pushed; it is still in the inbox', {
+                  error: messageOf(error),
+                  hint: 'Run push.test to see which devices still receive, and re-enable push on a stale one in Settings → Notifications.',
+                }),
+              ),
+            )
+          },
+        }),
+        contribute(pushPublicKey).impl({
+          name: 'vapid',
+          strength: 'default',
+          run: () => Effect.map(vapid, configured => ({ publicKey: configured.publicKey })),
+        }),
+        contribute(pushSubscribe).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const origin = endpointOrigin(input.endpoint)
+              if (!endpointAllowed({ endpoint: input.endpoint, allowed: options.allowedEndpoints }))
+                return yield* new PushEndpointNotAllowed({
+                  origin: origin ?? 'unknown',
+                  hint: `Add ${origin ?? 'the push service origin'} to inbox.webPush.allowedEndpoints, then subscribe again from Settings → Notifications.`,
+                })
+              yield* WebPush.validateSubscription(input.keys)
+              const stored = yield* store.upsert({
+                participant: invocation.participant.id,
+                endpoint: input.endpoint,
+                p256dh: input.keys.p256dh,
+                auth: input.keys.auth,
+                label: input.label ?? null,
+              })
+              return viewOf(stored)
+            }),
+        }),
+        contribute(pushList).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: () =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const subscriptions = yield* store.list(invocation.participant.id)
+              return { subscriptions: subscriptions.map(viewOf) }
+            }),
+        }),
+        contribute(pushUnsubscribe).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              return { removed: yield* store.remove({ id: input.id, participant: invocation.participant.id }) }
+            }),
+        }),
+        contribute(pushTest).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: () =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const configured = yield* vapid
+              const subscriptions = yield* store.list(invocation.participant.id)
+              const outcomes = yield* Effect.forEach(
+                subscriptions,
+                subscription => deliverOne({ subscription, payload: testPayload, vapid: configured, urgency: 'high' }),
+                { concurrency: 4 },
+              )
+              return {
+                delivered: outcomes.filter(outcome => outcome === 'delivered').length,
+                gone: outcomes.filter(outcome => outcome === 'gone').length,
+                failed: outcomes.filter(outcome => outcome === 'failed').length,
+              }
+            }).pipe(Effect.withSpan('push test')),
+        }),
+      ]
+    }),
+  })

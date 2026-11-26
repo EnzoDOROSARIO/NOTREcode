@@ -473,6 +473,28 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'notifications.route' },
+  { _tag: 'Tool', operation: 'push.publicKey' },
+  { _tag: 'Tool', operation: 'push.subscribe' },
+  {
+    _tag: 'Tool',
+    operation: 'push.list',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'subscriptions',
+          empty: 'no push subscription for this participant; turn push on in Settings → Notifications.',
+          lines: ['{id}\t{origin}\t{label|default:-}\t{failures} failures'],
+        },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'push.unsubscribe' },
+  {
+    _tag: 'Tool',
+    operation: 'push.test',
+    render: { _tag: 'Text', lines: ['{delivered}\tdelivered\t{gone}\tgone\t{failed}\tfailed'] },
+  },
 
   // Agents, models and accounts.
   {

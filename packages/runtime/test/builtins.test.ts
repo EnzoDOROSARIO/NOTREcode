@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { inboxCounts, inboxList, notificationsSend } from '@maocode/inbox/contracts'
+import { pushPublicKey } from '@maocode/inbox/web-push'
 import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
 import { Kernel } from '@maocode/kernel'
 import { runsStart } from '@maocode/runs'
@@ -67,9 +68,11 @@ describe('built-in plugins', () => {
           )
           assert.strictEqual((yield* kernel.invoke(inboxCounts, {})).unread, 1)
 
-          // Desktop notifications stay off: nothing but the inbox's own default observes the delivery point.
+          // Desktop notifications and Web Push stay off: nothing but the inbox's own default observes the delivery point.
           const plan = yield* kernel.invoke(operationsExplain, { operation: 'notifications.deliver' })
           assert.notInclude(JSON.stringify(plan), 'desktop-notifications')
+          assert.notInclude(JSON.stringify(plan), 'web-push')
+          assert.isFalse(yield* isPresent('push.publicKey'), 'push.* exists only once inbox.webPush is configured')
         }),
       })
     }).pipe(Effect.provide(platform)),
@@ -122,6 +125,31 @@ describe('built-in plugins', () => {
           assert.isTrue(yield* isPresent('inbox.list'))
           const plan = yield* kernel.invoke(operationsExplain, { operation: 'notifications.deliver' })
           assert.include(JSON.stringify(plan), 'desktop-notifications')
+        }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('inbox config turns Web Push on: one plugin, its push.* operations and the delivery plan name web-push', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.writeJson(dirs.installationFile, {
+        plugins: { builtin: { inbox: { config: { webPush: { vapidKey: 'secret:VAPID', subject: 'mailto:notifications@maocode.test' } } } } },
+      })
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'off' },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          // The five operations come from the built-in plugin, so every channel exposes them (CLI, MCP, palette, tools).
+          for (const id of ['push.publicKey', 'push.subscribe', 'push.list', 'push.unsubscribe', 'push.test']) assert.isTrue(yield* isPresent(id), id)
+          const plan = yield* kernel.invoke(operationsExplain, { operation: 'notifications.deliver' })
+          assert.include(JSON.stringify(plan), 'web-push')
+          // The secret is missing: a configuration error with the variable to export, never a crash at boot.
+          const failure = yield* Effect.flip(kernel.invoke(pushPublicKey, {}))
+          assert.strictEqual(failure._tag, 'PushNotConfigured')
+          if (failure._tag !== 'PushNotConfigured') throw new Error('unreachable')
+          assert.include(failure.hint, 'MAOCODE_SECRET_VAPID')
         }),
       })
     }).pipe(Effect.provide(platform)),

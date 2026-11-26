@@ -204,6 +204,9 @@ const builtinFieldNotes: Readonly<Record<string, { readonly description: string;
     description:
       'Notification categories: which rows go to desktop, push and the in-app badge, and which sound plays (null = silent). First match wins; an entry with a default id replaces it.',
   },
+  'inbox.webPush': {
+    description: 'Web Push to browsers and installed phones: vapidKey is a secret:ALIAS holding the private VAPID JWK; subject is mailto: or https:.',
+  },
   'mcp.connectTimeoutSeconds': { description: 'How long connecting to an MCP server may take.' },
   'mcp.retainEvents': { description: 'Events kept for events.watch.' },
   'mcp.defaultExposures': { description: "Expose the harness's own reads, threads.create, messages.send and the live lists as MCP tools and resources." },

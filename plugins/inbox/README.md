@@ -13,22 +13,28 @@ Ported from the first milestone's gap rows M6–M8 / G19 ([plan 14](../../plans/
 | `@maocode/inbox`           | `inboxPlugin`, `makeInboxPlugin(options?)`, `desktopNotificationsPlugin(options?)`, `deliverDesktopNotification`, `parseMentions`, `resolveMentions`, every contract                                                                      |
 | `@maocode/inbox/contracts` | Operation definitions, Schemas (`AttentionItem`, `InboxEvent`, `InboxCounts`, `AttentionKind`, `ItemStatus`, `NotificationSource`, `NotificationCategory`, `NotificationChannel`, `NotificationRoute`, `SoundName`), errors, `operations` |
 | `@maocode/inbox/osc`       | `makeOscScanner`, `scanOsc`: the terminal notification escape parser (OSC 9, 99, 777) other plugins run over program output                                                                                                               |
+| `@maocode/inbox/web-push`  | The `push.*` operation definitions and their views/errors, for a plugin implementing or exposing them                                                                                                                                     |
 
 Other plugins import `contracts` only; they never import the implementation. Delivery plugins observe
 `notifications.deliver`; mention routing can reuse `parseMentions`/`resolveMentions`.
 
-| Operation                  | Kind         | What                                                                                                                                     |
-| -------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `inbox.list`               | query        | The calling participant's rows, "needs you" first then newest; `status: "unread"` (default) or `"all"`; optional `thread`; `limit` 1–200 |
-| `inbox.watch`              | subscription | Snapshot of the current rows, then one `Upserted`/`Removed` per change; reconnect with the last `cursor`                                 |
-| `inbox.markRead`           | mutation     | Mark rows read by id; an unknown id or another participant's id fails with `InboxItemNotFound` and changes nothing                       |
-| `inbox.markAllRead`        | mutation     | Mark every unread row read, or only one thread's                                                                                         |
-| `inbox.counts`             | query        | `{ unread, needsYou, byKind }` for the calling participant                                                                               |
-| `notifications.send`       | mutation     | Record `{ participant, title, body, url?, thread?, source? }` in a participant's inbox and hand it to delivery plugins                   |
-| `notifications.terminal`   | mutation     | `{ source, thread?, participant?, notifications }`: what a program asked for with OSC 9/99/777, for the human behind the call            |
-| `notifications.deliver`    | mutation     | Internal delivery point: `{ item, notify, route }`; delivery plugins contribute an `observe` tap on its `Succeeded` event                |
-| `notifications.categories` | query        | The effective categories in match order: kinds, sources, channels and sound (see [Categories](#categories))                              |
-| `notifications.route`      | query        | `{ kind, source? }` → the `{ category, channels, sound }` a row of that kind and source would take                                       |
+| Operation                  | Kind         | What                                                                                                                                       |
+| -------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `inbox.list`               | query        | The calling participant's rows, "needs you" first then newest; `status: "unread"` (default) or `"all"`; optional `thread`; `limit` 1–200   |
+| `inbox.watch`              | subscription | Snapshot of the current rows, then one `Upserted`/`Removed` per change; reconnect with the last `cursor`                                   |
+| `inbox.markRead`           | mutation     | Mark rows read by id; an unknown id or another participant's id fails with `InboxItemNotFound` and changes nothing                         |
+| `inbox.markAllRead`        | mutation     | Mark every unread row read, or only one thread's                                                                                           |
+| `inbox.counts`             | query        | `{ unread, needsYou, byKind }` for the calling participant                                                                                 |
+| `notifications.send`       | mutation     | Record `{ participant, title, body, url?, thread?, source? }` in a participant's inbox and hand it to delivery plugins                     |
+| `notifications.terminal`   | mutation     | `{ source, thread?, participant?, notifications }`: what a program asked for with OSC 9/99/777, for the human behind the call              |
+| `notifications.deliver`    | mutation     | Internal delivery point: `{ item, notify, route }`; delivery plugins contribute an `observe` tap on its `Succeeded` event                  |
+| `notifications.categories` | query        | The effective categories in match order: kinds, sources, channels and sound (see [Categories](#categories))                                |
+| `notifications.route`      | query        | `{ kind, source? }` → the `{ category, channels, sound }` a row of that kind and source would take                                         |
+| `push.publicKey`           | query        | The VAPID application server key, base64url (the bytes `PushManager.subscribe` takes as `applicationServerKey`)                            |
+| `push.subscribe`           | mutation     | Store the calling participant's browser subscription `{ endpoint, keys: { p256dh, auth }, label? }`; re-subscribing updates it by endpoint |
+| `push.list`                | query        | The caller's devices: `{ id, origin, label, createdAt, lastDeliveredAt, failures }` — never the endpoint or keys                           |
+| `push.unsubscribe`         | mutation     | Remove one of the caller's subscriptions (`{ id }` → `{ removed }`)                                                                        |
+| `push.test`                | mutation     | Send a "maocode test" push to every device of the caller; reports `{ delivered, gone, failed }`                                            |
 
 ### Attention rows
 
@@ -163,6 +169,51 @@ escaped and folded to one line; the command is spawned without a shell, so messa
 
 A failed popup only logs a warning with a recovery hint: the item is already recorded, so nothing is lost.
 
+### Web Push (browsers and installed phones, off by default)
+
+A browser or an installed PWA subscribes to its owner's notifications, and the server sends to it with the encryption of
+RFC 8291 (`aes128gcm`) and the VAPID authorization of RFC 8292 — on `effect/crypto` and `effect/http`, so the same code runs
+on Node, workerd and a browser. Off by default: nothing can be sent until a key pair exists.
+
+```sh
+# One P-256 key pair, exported as its private JWK. Keep the JSON in a secret, never in config.json.
+node -e 'crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]).then(async pair =>
+  console.log(JSON.stringify(await crypto.subtle.exportKey("jwk", pair.privateKey))))' > vapid.jwk
+export MAOCODE_SECRET_VAPID="$(cat vapid.jwk)" && rm vapid.jwk
+
+mao config set inbox.webPush '{"vapidKey":"secret:VAPID","subject":"mailto:you@example.com"}'
+```
+
+`inbox.webPush`: `vapidKey` is a `secret:ALIAS` holding the private JWK `{ kty, crv, d, x, y }`; `subject` is the `mailto:`
+or `https:` URL a push service can contact about this sender; `allowedEndpoints` adds origins beyond the four browser push
+services (a local test server, a self-hosted service); `ttlSeconds` (default 86400) is how long a push service keeps an
+undelivered message. The key resolves per send, so a rotated secret takes effect without a restart.
+
+With it configured the `web-push` plugin joins the plan: Settings › Notifications gets a per-device switch
+(`plugins/inbox/ui/push.js`, served and contributed by the runtime's inbox entry, so this package stays free of a
+layout dependency), `push.*` exists on every channel, and the inbox's delivery tap sends an item whose route names
+`push`:
+
+1. **The endpoint allowlist is an SSRF guard.** A subscription's endpoint is an outbound POST target, so only `https` to
+   FCM, Apple, Windows or Mozilla — or an origin in `allowedEndpoints` — is accepted. It is checked when a subscription
+   arrives _and_ again before every send, so tightening the list stops sends stored earlier.
+2. **A row is pushed once per device, off the result path.** The tap sends only when `notify` is true, the recipient is a
+   human and `route.channels` includes `push`; `route.sound: null` becomes `silent: true` (browsers cannot pick a push
+   sound, so a category's sound is silent vs default only). Like the desktop tap it is gated by the route alone: a row
+   whose category left `inApp` out still pushes. Failures only log a warning with the recovery path; the row is already
+   recorded.
+3. **What reaches the device** is `{ title, body, tag, url, thread, category, silent }`, clipped to one 4096-byte
+   `aes128gcm` record (body first, then title, then url). `tag` is the inbox row id, so a repeat push replaces the
+   notification; `url` is what `notificationclick` opens. `apps/web/public/sw.js` handles both events.
+4. **404/410 deletes the row; any other refusal counts a failure.** `push.list` shows the count, and `push.test` sends a
+   "maocode test" push so a user can see which devices still receive. The view never carries the endpoint (a capability
+   URL) or the keys.
+5. **A subscription moves with a re-subscribe.** It is keyed by endpoint: the same endpoint stored by another participant
+   moves to that participant, and `push.unsubscribe` removes only the caller's own.
+
+iOS needs the app added to the Home Screen (16.4+) before a web push subscription is possible at all; Android Chrome and
+desktop browsers subscribe directly.
+
 ## Requirements
 
 1. **Load `threads` and `runs` in the same generation.** `observe` contributions must name operations that exist in the
@@ -212,9 +263,13 @@ Each id is applied once and recorded in `_migrations`; never rename or edit one.
 | `001-inbox-items`  | `inbox_items` with its four indexes, and `inbox_state` holding the monotonic change cursor        |
 | `002-inbox-source` | `inbox_items.source`: JSON `{ kind, id }` of what produced a notification (null for earlier rows) |
 
+`web-push` (the `web-push` plugin) migrates `push_subscriptions`: one row per endpoint, an index on `participant`, the
+`created_at` and `last_delivered_at` times and the failure count. Endpoints and keys stay in that table and never leave
+the server.
+
 ## Tests
 
-`pnpm exec vitest run plugins/inbox`: 30 tests.
+`pnpm exec vitest run plugins/inbox`: 44 tests.
 
 1. Mention parsing and resolution: ids and names, case, punctuation, emails, unicode, unknown tokens.
 2. Approval park → a `needsApproval` row for the thread's human creator, readable through list/counts and delivered to
@@ -242,12 +297,23 @@ Each id is applied once and recorded in `_migrations`; never rename or edit one.
     sequence written one byte at a time; an unterminated one held, then flushed as text; kitty chunks by id with base64;
     a runaway sequence passed through. `notifications.terminal` records rows with source and thread for the human behind
     an agent, nobody for an agent alone, and nothing when `terminalNotifications` is off.
+14. Web Push crypto (`test/web-push-crypto.test.ts`): the RFC 8291 Appendix A vector reproduced byte for byte (salt,
+    record size, sender point, ciphertext), and a VAPID authorization whose ES256 signature verifies.
+15. Web Push against a real push service on port 0 (`test/web-push.test.ts`): the allowlist cases (SSRF), the payload
+    clipping, `push.publicKey`, a missing secret as a configuration error with a hint, a subscription per participant that
+    never carries its endpoint, a refused endpoint storing nothing, a decrypted `push.test` payload with its VAPID `aud`,
+    and a 410 deleting the row. Two delivery-hook tests: a notification routed to `push` reaches the device with its
+    category and `silent` flag, and a category that leaves `push` out sends nothing while the row is still recorded.
+16. Settings › Notifications (system test, `apps/web/test/push.system.test.ts`): the section reports this browser's real
+    push state (Playwright denies notifications, so it says blocked and disables the switch and screenshots it), and the
+    app's service worker turns a push payload into a notification (tag, silent, deep link) and a notification click into
+    an opened thread.
 
 ## Open
 
-1. **Web push, mobile push and email are not implemented.** The delivery point is built for them (one tap per channel,
-   and the `push` channel is already routed); the Open item is a channel plugin plus credentials, which belong to a
-   transport/secret plugin.
+1. **Mobile push for a paired phone and email are not implemented.** Web Push is the `src/web-push` plugin (browser and
+   installed-PWA subscriptions, VAPID, aes128gcm delivery); the delivery point is built for the rest (one tap per
+   channel), and email stays a channel plugin plus credentials, which belong to a transport/secret plugin.
 2. **Cross-process fan-out needs `events.backend: sqlite`.** Changes go through the `inbox.changes` topic of the
    [`EventBus`](../events-bus/README.md); with the default in-process bus a watcher only receives its own process's
    changes (a reconnect snapshots the database, so nothing is lost). A watcher that lags past the bus capacity gets a
@@ -274,6 +340,10 @@ Each id is applied once and recorded in `_migrations`; never rename or edit one.
     thread by `thread` id.
 13. **In-app sound playback is deferred.** The route carries `sound` for every channel, but playing it inside the web UI
     needs a stream-capable UI module API (the UI plugins have no stream API today); only the desktop tap uses it so far.
+14. **Phone (device) push subscriptions are a follow-up.** A paired phone invokes as its own device participant
+    (`plugins/relay/src/host.ts:276`), so `push.subscribe` from the phone stores a subscription for that device id, not for
+    the desktop human's inbox. The next step is an optional `participant` on `push.subscribe`, allowed only for the
+    installation owner (`@admin`); that is a security decision, not a storage one.
 
 ## Kernel changes wanted
 
