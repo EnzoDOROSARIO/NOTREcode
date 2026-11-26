@@ -1,0 +1,40 @@
+{
+  "plugin": "web-app",
+  "features": [
+    {
+      "id": "login-link",
+      "title": "Sign a browser in with a one-time link",
+      "summary": "Mint a single-use link for the web UI, trade it for a revocable browser session that acts as the person who minted it, and end the session on its next call.",
+      "surfaces": ["web"],
+      "operations": [],
+      "settings": ["plugins.builtin.web.config.publicUrl", "plugins.builtin.web.config.loginTtlSeconds", "plugins.builtin.web.config.sessionDays"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/sessions.test.ts",
+          "test": "a login link redeems once, as the participant who minted it, and expires after ten minutes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/sessions.test.ts",
+          "test": "the session lists without its token, and a revoke ends it on the next call"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/sessions.test.ts",
+          "test": "the store holds only the SHA-256 of a code and of a session token"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/sessions.test.ts",
+          "test": "the twenty-first failed redeem from one address within a minute is rate limited, and another address is not"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/sessions.test.ts",
+          "test": "plain http is accepted for loopback and tailnet origins only, unless allowInsecureOrigins names it"
+        }
+      ]
+    }
+  ]
+}

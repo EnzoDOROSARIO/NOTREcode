@@ -1,0 +1,223 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { node } from '@maocode/storage-sqlite/node'
+import { Effect, FileSystem, Option, Path } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { TestClock } from 'effect/testing'
+import { type WebAppPluginOptions, webAppPlugin, WebSessions, webLogin, webRedeem, webRevoke, webSessions } from '../src/index.ts'
+
+/** Alice is the person who mints a login link; the browser redeems it, so its session answers as her. */
+const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
+const start = 1_000_000
+const invalidHintMarker = 'mao web login'
+const localOrigin = 'http://localhost:3000'
+
+const databaseFile = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  return path.join(yield* fs.makeTempDirectoryScoped(), 'web-app.db')
+})
+
+const codeOf = (link: string): string => {
+  const marker = '#login='
+  const at = link.indexOf(marker)
+  return at === -1 ? '' : link.slice(at + marker.length)
+}
+
+interface LoginInput {
+  readonly origin?: string
+  readonly ttlSeconds?: number
+  readonly sessionDays?: number
+}
+
+const login = (kernel: KernelShape, input: LoginInput = {}) => kernel.invoke(webLogin, { origin: localOrigin, ...input }).pipe(withInvocation(alice))
+
+/** A login with no origin input: the plugin falls back to the address the host reported (or fails). */
+const loginWithoutOrigin = (kernel: KernelShape) => kernel.invoke(webLogin, {}).pipe(withInvocation(alice))
+
+const redeem = (kernel: KernelShape, code: string, address = '203.0.113.9') => kernel.invoke(webRedeem, { code, address, userAgent: 'test-browser' })
+
+interface Harness {
+  readonly kernel: KernelShape
+  readonly credentials: Effect.Success<ReturnType<typeof WebSessions.fromSql>>
+  readonly sql: SqlClient.SqlClient
+}
+
+const scenario = (title: string, body: (harness: Harness) => Effect.Effect<void, unknown>, options: WebAppPluginOptions = {}) =>
+  it.effect(title, () =>
+    Effect.gen(function* () {
+      const filename = yield* databaseFile
+      yield* TestClock.setTime(start)
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([webAppPlugin(options)])
+        const sql = yield* SqlClient.SqlClient
+        const credentials = yield* WebSessions.fromSql({ sql })
+        yield* body({ kernel, credentials, sql })
+      }).pipe(Effect.provide(node({ filename })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+describe('web app sessions', () => {
+  scenario('a login link redeems once, as the participant who minted it, and expires after ten minutes', ({ kernel }) =>
+    Effect.gen(function* () {
+      const minted = yield* login(kernel)
+      assert.match(minted.link, /^http:\/\/localhost:3000\/#login=[A-Za-z0-9_-]{43}$/)
+      assert.include(minted.qr, '█', 'the link comes with a terminal QR code')
+      assert.strictEqual(minted.expiresAt, start + 600_000)
+
+      const code = codeOf(minted.link)
+      const redeemed = yield* redeem(kernel, code)
+      assert.match(redeemed.token, /^mws_[A-Za-z0-9_-]{43}$/)
+      assert.deepStrictEqual(redeemed.participant, { id: 'alice', kind: 'human' })
+      assert.strictEqual(redeemed.expiresAt, start + 30 * 24 * 60 * 60 * 1000)
+
+      const replayed = yield* Effect.flip(redeem(kernel, code))
+      assert.strictEqual(replayed._tag, 'WebFailure')
+      if (replayed._tag !== 'WebFailure') return
+      assert.include(replayed.hint, invalidHintMarker)
+
+      const later = yield* login(kernel)
+      yield* TestClock.adjust('601 seconds')
+      const expired = yield* Effect.flip(redeem(kernel, codeOf(later.link)))
+      assert.strictEqual(expired._tag, 'WebFailure')
+      if (expired._tag !== 'WebFailure') return
+      assert.strictEqual(expired.message, replayed.message, 'unknown, used and expired codes are one message: no oracle')
+      assert.strictEqual(expired.hint, replayed.hint)
+    }),
+  )
+
+  scenario('the session lists without its token, and a revoke ends it on the next call', ({ kernel, credentials }) =>
+    Effect.gen(function* () {
+      const redeemed = yield* redeem(kernel, codeOf((yield* login(kernel)).link))
+      const found = yield* credentials(redeemed.token)
+      assert.isTrue(Option.isSome(found))
+      const authenticated = Option.getOrThrow(found)
+      assert.deepStrictEqual(authenticated.participant, { id: 'alice', kind: 'human' })
+      assert.isTrue(Option.isNone(yield* credentials('mws_unknown')), 'an unknown token is no session')
+
+      const listed = yield* kernel.invoke(webSessions, {}).pipe(withInvocation(alice))
+      assert.strictEqual(listed.sessions.length, 1)
+      assert.strictEqual(listed.sessions[0]?.id.length, 22)
+      assert.strictEqual(listed.sessions[0]?.userAgent, 'test-browser')
+      assert.strictEqual(listed.sessions[0]?.address, '203.0.113.9')
+      assert.notStrictEqual(listed.sessions[0]?.lastSeenAt, null, 'the resolver recorded the last use')
+      assert.notInclude(JSON.stringify(listed), redeemed.token)
+
+      const revoked = yield* kernel.invoke(webRevoke, { id: listed.sessions[0]?.id ?? '', confirm: true }).pipe(withInvocation(alice))
+      assert.strictEqual(revoked.revokedAt, start)
+      assert.isTrue(Option.isNone(yield* credentials(redeemed.token)), 'a revoked session resolves to nothing')
+      const recheck = authenticated.recheck
+      if (recheck === undefined) throw new Error('a resolved session rechecks its row on every call')
+      const refused = yield* Effect.flip(recheck)
+      assert.strictEqual(refused._tag, 'Unauthenticated', 'a live connection rechecks and is refused on its next call')
+
+      const after = yield* kernel.invoke(webSessions, {}).pipe(withInvocation(alice))
+      assert.deepStrictEqual(after.sessions, [], 'a revoked session is no longer listed by default')
+      const all = yield* kernel.invoke(webSessions, { includeRevoked: true }).pipe(withInvocation(alice))
+      assert.strictEqual(all.sessions.length, 1)
+    }),
+  )
+
+  scenario('a session expires after sessionDays', ({ kernel, credentials }) =>
+    Effect.gen(function* () {
+      const redeemed = yield* redeem(kernel, codeOf((yield* login(kernel, { sessionDays: 1 })).link))
+      assert.isTrue(Option.isSome(yield* credentials(redeemed.token)))
+      yield* TestClock.adjust('2 days')
+      assert.isTrue(Option.isNone(yield* credentials(redeemed.token)), 'a session past its expiry resolves to nothing')
+    }),
+  )
+
+  scenario('the store holds only the SHA-256 of a code and of a session token', ({ kernel, sql }) =>
+    Effect.gen(function* () {
+      const minted = yield* login(kernel)
+      const redeemed = yield* redeem(kernel, codeOf(minted.link))
+      const logins = yield* sql<{ readonly code_hash: string }>`SELECT * FROM web_logins`
+      const sessions = yield* sql<{ readonly token_hash: string }>`SELECT * FROM web_sessions`
+      assert.match(logins[0]?.code_hash ?? '', /^[0-9a-f]{64}$/)
+      assert.match(sessions[0]?.token_hash ?? '', /^[0-9a-f]{64}$/)
+      const text = JSON.stringify([logins, sessions])
+      assert.notInclude(text, codeOf(minted.link))
+      assert.notInclude(text, redeemed.token)
+      assert.notInclude(text, redeemed.token.slice('mws_'.length))
+    }),
+  )
+
+  scenario('the twenty-first failed redeem from one address within a minute is rate limited, and another address is not', ({ kernel }) =>
+    Effect.gen(function* () {
+      for (let attempt = 1; attempt <= 20; attempt++) {
+        const refused = yield* Effect.flip(redeem(kernel, `wrong-code-${String(attempt)}`, '198.51.100.7'))
+        assert.strictEqual(refused._tag, 'WebFailure')
+        if (refused._tag !== 'WebFailure') return
+        assert.notInclude(refused.hint, '429', `attempt ${String(attempt)} is below the limit`)
+      }
+      const limited = yield* Effect.flip(redeem(kernel, 'wrong-code-21', '198.51.100.7'))
+      assert.strictEqual(limited._tag, 'WebFailure')
+      if (limited._tag !== 'WebFailure') return
+      assert.include(limited.hint, '429', 'the rate limit says how long to wait')
+
+      const other = yield* Effect.flip(redeem(kernel, 'wrong-code-1', '198.51.100.8'))
+      assert.strictEqual(other._tag, 'WebFailure')
+      if (other._tag !== 'WebFailure') return
+      assert.notInclude(other.hint, '429', 'another address has its own window')
+
+      yield* TestClock.adjust('61 seconds')
+      const after = yield* Effect.flip(redeem(kernel, 'wrong-code-22', '198.51.100.7'))
+      assert.strictEqual(after._tag, 'WebFailure')
+      if (after._tag !== 'WebFailure') return
+      assert.notInclude(after.hint, '429')
+    }),
+  )
+
+  scenario('plain http is accepted for loopback and tailnet origins only, unless allowInsecureOrigins names it', ({ kernel }) =>
+    Effect.gen(function* () {
+      for (const origin of [
+        'http://localhost:3000',
+        'http://127.0.0.1:3000',
+        'http://100.64.0.7:3000',
+        'http://cachyos.tail1234.ts.net:3000',
+        'https://cachyos.example.com',
+      ]) {
+        const minted = yield* login(kernel, { origin })
+        assert.isTrue(minted.link.startsWith(`${origin}/#login=`), `${origin} is an acceptable origin`)
+      }
+      const refused = yield* Effect.flip(login(kernel, { origin: 'http://192.168.1.44:3000' }))
+      assert.strictEqual(refused._tag, 'WebFailure')
+      if (refused._tag !== 'WebFailure') return
+      assert.include(refused.hint, 'allowInsecureOrigins')
+      assert.include(refused.hint, 'https')
+    }),
+  )
+
+  scenario(
+    'an origin allowInsecureOrigins names mints a link, with the warning bar the page shows',
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const minted = yield* login(kernel, { origin: 'http://192.168.1.44:3000' })
+        assert.isTrue(minted.link.startsWith('http://192.168.1.44:3000/#login='))
+        assert.isTrue(
+          minted.warnings.some(warning => warning.includes('plain HTTP')),
+          minted.warnings.join(' '),
+        )
+      }),
+    { allowInsecureOrigins: ['192.168.1.44:3000'] },
+  )
+
+  scenario(
+    'a wildcard bind address cannot mint a link, and a missing @ui exposure is named in the warnings',
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const refused = yield* Effect.flip(loginWithoutOrigin(kernel))
+        assert.strictEqual(refused._tag, 'WebFailure')
+        if (refused._tag !== 'WebFailure') return
+        assert.include(refused.hint, 'publicUrl')
+
+        const minted = yield* login(kernel)
+        assert.isTrue(
+          minted.warnings.some(warning => warning.includes('mao config set server.expose')),
+          'a server that does not expose @ui says the command that fixes it',
+        )
+      }),
+    { server: Effect.succeed({ host: '0.0.0.0', port: 8080 }), exposure: Effect.succeed(['@default']) },
+  )
+})
