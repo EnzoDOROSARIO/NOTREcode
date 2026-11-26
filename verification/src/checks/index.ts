@@ -10,6 +10,7 @@ import { loopbackTwoProcesses } from './fleet.ts'
 import { memoryLedger } from './memory.ts'
 import { microvmLifecycle, microvmReal } from './microvm.ts'
 import { anthropicHaiku, deepseekFlash } from './models.ts'
+import { runsFaultSweep } from './runs.ts'
 import { featureMap, smoke } from './scratch.ts'
 import { browserBundle } from './sdk.ts'
 import { braveSearch, fetchPublic } from './web-tools.ts'
@@ -35,6 +36,7 @@ export const checks: ReadonlyArray<Check> = [
   featureMap,
   smoke,
   memoryLedger,
+  runsFaultSweep,
   fetchPublic,
   loopbackTwoProcesses,
   dockerReal,

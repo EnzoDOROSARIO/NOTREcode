@@ -30,9 +30,12 @@ import {
   runsCancel,
   runsPlugin,
   runsResume,
+  runsRetry,
   runsSignal,
   runsStart,
+  runsTimeline,
   SkipRejected,
+  type TimelineEntry,
 } from '../../src/index.ts'
 import { RunLifecycle } from '../../src/run-machine.ts'
 import { platform, scratch } from '../fixtures.ts'
@@ -53,6 +56,7 @@ export type Step =
   | { readonly _tag: 'signal'; readonly data: number }
   | { readonly _tag: 'jump'; readonly millis: number }
   | { readonly _tag: 'cancel' }
+  | { readonly _tag: 'retry' }
   | { readonly _tag: 'restart' }
 
 export interface Schedule {
@@ -81,6 +85,11 @@ interface Hold {
   readonly reached: Deferred.Deferred<void>
   readonly release: Deferred.Deferred<void>
   used: boolean
+  /**
+   * True only while a step is being raced. A recovery pass drives the run outside every step, and a hold it ran into would
+   * wait for a release nothing is there to give: the schedule then hangs with no live handle and node exits 0 silently.
+   */
+  armed: boolean
 }
 
 /** What the run's activities really did, across every lifetime: the side effects a crash must not duplicate or lose. */
@@ -111,7 +120,7 @@ const record = (ledger: Ledger, kind: 'do' | 'undo', key: string): Effect.Effect
 
 const holdGate = (ledger: Ledger, key: string) => {
   const hold = ledger.hold
-  return hold !== undefined && hold.key === key && !hold.used
+  return hold !== undefined && hold.armed && hold.key === key && !hold.used
     ? Effect.andThen(
         Effect.sync(() => {
           hold.used = true
@@ -253,6 +262,8 @@ export interface Outcome {
   readonly violations: ReadonlyArray<string>
   /** Per lifetime, the compiled SQL of every counted write. */
   readonly writes: ReadonlyArray<ReadonlyArray<string>>
+  /** What `runs.timeline` shows of the run when the schedule ended: how many attempts each activity took. */
+  readonly timeline: ReadonlyArray<TimelineEntry>
   readonly steps: number
   readonly crashed: boolean
   readonly crashedAt: string | undefined
@@ -315,6 +326,7 @@ const recordExit = (exit: Exit.Exit<unknown, unknown>, errors: Array<string>) =>
 const invokeStep = (kernel: KernelShape, step: DriveStep): Effect.Effect<unknown, unknown> => {
   if (step._tag === 'signal') return kernel.invoke(runsSignal, { event: 'go', data: step.data })
   if (step._tag === 'cancel') return kernel.invoke(runsCancel, { runId: RUN_ID })
+  if (step._tag === 'retry') return kernel.invoke(runsRetry, { runId: RUN_ID })
   const base = { kind: KIND, input: {}, runId: RUN_ID }
   const input: typeof base & { readonly timeoutMillis?: number } = step.timeoutMillis === undefined ? base : { ...base, timeoutMillis: step.timeoutMillis }
   return kernel.invoke(runsStart, input)
@@ -331,11 +343,14 @@ const steal = (session: Session) =>
     }),
   ).pipe(withoutSqlFaults)
 
-const runStep = (session: Session, step: DriveStep) =>
-  Effect.gen(function* () {
+const runStep = (session: Session, step: DriveStep) => {
+  const hold = session.run.ledger.hold
+  return Effect.gen(function* () {
+    // The hold only traps a drive a step is waiting on; a recovery pass drives the run outside every step and would block
+    // on a release nothing is there to give (`armed`).
+    if (hold !== undefined && !hold.used) hold.armed = true
     // The fiber's own exit, not `Effect.exit`: wrapping it would make every failure look like a success.
     const fiber = yield* Effect.forkChild(invokeStep(session.kernel, step))
-    const hold = session.run.ledger.hold
     const waiting: Array<Effect.Effect<Winner>> = [
       Effect.map(Fiber.await(fiber), (exit): Winner => ({ _tag: 'exit', exit })),
       Effect.as(Deferred.await(session.faults.crashed), { _tag: 'crash' as const }),
@@ -356,7 +371,14 @@ const runStep = (session: Session, step: DriveStep) =>
     }
     if (winner._tag === 'exit') return { crashed: session.faults.dead, error: errorOf(winner.exit) }
     return { crashed: session.faults.dead, error: undefined }
-  })
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        if (hold !== undefined) hold.armed = false
+      }),
+    ),
+  )
+}
 
 /** I6, after every step: the journal's open waits agree with the run's state (see the rule below). */
 const checkQuiescent = (session: Session) =>
@@ -479,6 +501,9 @@ const readOutcome = (run: FaultRun) =>
         { concurrency: 1 },
       )
       const view = Option.flatMap(row, entry => Option.some(RunLifecycle.read(entry.snapshot)))
+      // The real inspector view: the assertions about attempts are about what a user reads, not about the raw events.
+      const kernel = yield* makeKernel([runsOptions(), harnessPlugin(run.ledger)]).pipe(Effect.provideContext(services))
+      const timeline = yield* kernel.invoke(runsTimeline, { runId: RUN_ID })
       const output = Option.match(
         Option.flatMap(row, entry => Option.fromNullishOr(entry.output)),
         { onNone: () => null, onSome: text => Option.getOrNull(decodeOutput(text)) },
@@ -501,6 +526,7 @@ const readOutcome = (run: FaultRun) =>
         errors: run.errors,
         violations: run.violations,
         writes: run.writes,
+        timeline: timeline.entries,
         steps: run.schedule.steps.length,
         crashed: run.crashed,
         crashedAt: run.crashedAt,
@@ -519,7 +545,13 @@ export const runSchedule = (schedule: Schedule) =>
       const ledger: Ledger = { lifetime: 0, entries: [], failures: new Map(), hold: undefined }
       if (schedule.failB !== undefined) ledger.failures.set(`${RUN_ID}/B`, schedule.failB)
       if (schedule.stealAtB === true)
-        ledger.hold = { key: `${RUN_ID}/B`, reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>(), used: false }
+        ledger.hold = {
+          key: `${RUN_ID}/B`,
+          reached: yield* Deferred.make<void>(),
+          release: yield* Deferred.make<void>(),
+          used: false,
+          armed: false,
+        }
       const run: FaultRun = { db, ledger, schedule, errors: [], violations: [], writes: [], committedAtStart: [], crashed: false, crashedAt: undefined }
       const maxLifetimes = schedule.steps.length + schedule.crashes.length + 1
       let startAt = 0

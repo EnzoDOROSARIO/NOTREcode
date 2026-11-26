@@ -317,7 +317,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 5. ✓ Agent evals compare tool calls with code mode.
 6. ○ Plugin evals with cost measurement and recorded HTTP and model traffic.
 7. ◐ Startup budgets: a cold start under 200 ms holds. A warm start under 50 ms and idle memory under 50 MB hold only with the compiled binary. Hot reload under 500 ms is not measured.
-8. ○ Crash-schedule property tests and fault injection for runs.
+8. ✓ Crash-schedule property tests and fault injection for runs.
 9. ○ Real two-machine measurements and remote acceptance runs.
 10. ◐ While iterating, tests and lint run only on what changed. The full set runs before landing. Tests can already be picked by what imports the changed files; lint still runs on everything.
 11. ○ User-facing text follows one vocabulary and never names internal plugins or ids. Styling uses only design tokens. Both are checked automatically.
