@@ -50,6 +50,12 @@ describe('web bundle budget', () => {
           [],
           'code loaded on first open is in the first load',
         )
+        // Effect UI: a vendor group takes every match and would pull the lazy-only islands into the initial load.
+        assert.deepStrictEqual(
+          initialModules.filter(id => /\/node_modules\/@effect\/ui(-kit)?\//u.test(id)),
+          [],
+          'Effect UI loads only with a lazy island until the shell moves (plans/30-effect-ui.md)',
+        )
         // The thread header draws the wake button before any wake exists, so its contract (`wake.me`, `triggers.list`,
         // `triggers.disable`) loads with the menu's first call: eager, it was 1 707 B gz of the entry (65 235 → 63 528).
         assert.deepStrictEqual(

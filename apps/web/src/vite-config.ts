@@ -57,6 +57,9 @@ export const cssExtractor = () => yumcssExtractVite(css, { root: repositoryRoot,
  * (`@mcp-b/*` with its MCP SDK and zod, plugins/webmcp) and Yjs with lib0 (the shared-draft editor, `draft-sync.ts`). */
 const lazyOnly = [
   '/effect/dist/crypto/',
+  // Effect UI: never in vendor (its docs: a vendor group pulls lazy-only framework modules into the initial load).
+  '/@effect/ui/',
+  '/@effect/ui-kit/',
   '/xstate/',
   '/@mcp-b/',
   '/@w3c/webmcp-polyfill/',

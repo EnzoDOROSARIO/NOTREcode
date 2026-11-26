@@ -16,6 +16,8 @@
   "dependencies": {
     "@effect/platform-browser": "catalog:",
     "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@foldkit/ui": "catalog:",
     "@maocode/agent-loop": "workspace:*",
     "@maocode/backlog": "workspace:*",
@@ -58,6 +60,7 @@
     "@foldkit/vite-plugin": "catalog:",
     "@maocode/storage-sqlite": "workspace:*",
     "@playwright/test": "catalog:",
+    "happy-dom": "21.0.4",
     "oxc-parser": "catalog:",
     "vite": "catalog:"
   }
