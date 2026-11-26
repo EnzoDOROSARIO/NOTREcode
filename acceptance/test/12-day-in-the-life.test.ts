@@ -63,7 +63,11 @@ describe('day in the life', () => {
         )
         yield* where.writeConfig({
           server: {
-            tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }],
+            // The day belongs to one person: the token authenticates the installation's own human (`local`), the identity
+            // every `mao` process runs as, so a row a turn produces (the budget alert) is the one `mao inbox` reads. An
+            // inbox row belongs to one participant, and the chain now carries a delegation trigger's creator down to the
+            // person behind the call (plans/14 M2), so a token for another human would file the alert out of the CLI's reach.
+            tokens: [{ token: 'secret:ME', participant: { id: 'local', kind: 'human' } }],
             expose: ['@default', '@admin', 'agent.run', 'agent.events', 'agent.children'],
           },
           plugins: {
