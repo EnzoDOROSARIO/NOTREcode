@@ -1,0 +1,62 @@
+{
+  "plugin": "share-links",
+  "features": [
+    {
+      "id": "publish",
+      "title": "Publish a thread",
+      "summary": "Create a live or snapshot read-only link, with text projection and redaction.",
+      "surfaces": ["cli", "web"],
+      "operations": ["shareLinks.create", "shareLinks.open"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/share-links.test.ts",
+          "test": "a live link renders a message sent after it was created; a snapshot link does not"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/share-links.test.ts",
+          "test": "renders text only: credentials and home paths redacted, tool input and output never shown, the title escaped"
+        },
+        { "kind": "screenshot", "desktop": "apps/web/artifacts/share-links-desktop-01-page.png", "phone": "apps/web/artifacts/share-links-phone-01-page.png" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/share-links-create.txt" }
+      ]
+    },
+    {
+      "id": "protect",
+      "title": "Protect and expire a link",
+      "summary": "Require a passphrase or set an expiry for a shared link.",
+      "surfaces": ["web", "cli"],
+      "operations": ["shareLinks.create", "shareLinks.open"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/share-links.test.ts",
+          "test": "a protected link asks for its passphrase, refuses a wrong one and lets a right one in with a grant"
+        },
+        { "kind": "unit", "file": "plugins/share-links/test/share-links.test.ts", "test": "an expired link is a 404" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/share-links-desktop-02-passphrase.png",
+          "phone": "apps/web/artifacts/share-links-phone-02-passphrase.png"
+        }
+      ]
+    },
+    {
+      "id": "manage",
+      "title": "List and revoke links",
+      "summary": "List your links and revoke a link with explicit confirmation.",
+      "surfaces": ["cli"],
+      "operations": ["shareLinks.list", "shareLinks.revoke"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/share-links.test.ts",
+          "test": "revoking turns the link off at once and lists it as revoked; the body is the same 404 as an unknown token"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/share-links-list.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/share-links-revoke.txt" }
+      ]
+    }
+  ]
+}

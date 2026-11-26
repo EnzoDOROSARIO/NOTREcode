@@ -1,0 +1,48 @@
+{
+  "plugin": "leftovers",
+  "features": [
+    {
+      "id": "preview",
+      "title": "Preview leftovers",
+      "summary": "List leftovers by kind, including blockers and unavailable owners.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": ["leftovers.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/leftovers.test.ts",
+          "test": "lists each kind, reports a kind with no owner as unavailable, and never fails the whole preview"
+        }
+      ]
+    },
+    {
+      "id": "remove",
+      "title": "Remove leftovers",
+      "summary": "Confirm removal of selected items; each owner rechecks they remain removable.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": ["leftovers.remove"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/leftovers.test.ts",
+          "test": "removes only the ids a fresh scan still lists as removable, and answers every other id"
+        },
+        { "kind": "unit", "file": "plugins/leftovers/test/leftovers.test.ts", "test": "requires confirm: true with no default" }
+      ]
+    },
+    {
+      "id": "settings",
+      "title": "Manage leftovers in Settings",
+      "summary": "Preview items and blockers, select removable items and confirm removal in Settings.",
+      "surfaces": ["web"],
+      "operations": ["leftovers.list", "leftovers.remove"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/leftovers.test.ts",
+          "test": "contributes its Settings section, whose init loads the preview with the blockers inline"
+        }
+      ]
+    }
+  ]
+}
