@@ -1,0 +1,89 @@
+{
+  "plugin": "integration-queue",
+  "features": [
+    {
+      "id": "one-at-a-time",
+      "title": "Land threads one at a time per target",
+      "summary": "integrations.enqueue queues a thread; the queue claims one entry per project#base target, rebases the thread onto the current base without moving it, runs the project checks on the rebased tree, then lands it only if the base did not move. A second thread waits and rebases onto the first landing.",
+      "surfaces": ["agent", "server", "cli"],
+      "operations": ["integrations.enqueue", "integrations.list", "integrations.watch"],
+      "settings": ["integration-queue.paused", "integration-queue.checks"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/queue.system.test.ts",
+          "test": "lands two threads one after the other: the second rebases onto the first and its check sees the first file"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/queue.system.test.ts",
+          "test": "a landing starts one pump per target, not two: the run does not fork a second drain"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/integration-queue/test/queue.test.ts",
+          "test": "every integration operation is exposed as a tool, so agents, MCP clients, the CLI and the palette all see it"
+        }
+      ]
+    },
+    {
+      "id": "checks-gate",
+      "title": "A failing check refuses the landing",
+      "summary": "The project checks run on the rebased tree before the base moves: a failing required check settles the entry refused with the failed receipt id and leaves the base untouched, and a checks run that dies refuses with its cause instead of passing as \"no checks\".",
+      "surfaces": ["agent", "server"],
+      "operations": ["integrations.enqueue"],
+      "settings": ["integration-queue.requireChecks", "integration-queue.checks"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/queue.system.test.ts",
+          "test": "a failing check refuses the landing: the receipt is failed, main did not move, and the thread is told how to recover"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/queue.system.test.ts",
+          "test": "a checks run that dies refuses the landing with its cause and a recovery, and the base does not move"
+        }
+      ]
+    },
+    {
+      "id": "conflict-recovery",
+      "title": "A conflict is a recovery, not a dead end",
+      "summary": "A conflicted rebase parks the entry and posts the resolve, snapshot and re-enqueue steps into the thread, with the conflicted revisions, while the other entries keep landing; a recovery that cannot be posted is logged with its reason instead of disappearing.",
+      "surfaces": ["agent", "server"],
+      "operations": ["integrations.enqueue", "integrations.list"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/queue.system.test.ts",
+          "test": "a conflicted thread parks with the recovery in the thread, and the queue lands the clean thread after it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/queue.system.test.ts",
+          "test": "a recovery that cannot be posted is logged with its reason, not dropped silently"
+        }
+      ]
+    },
+    {
+      "id": "queue-control",
+      "title": "Cancel, restart and watch the queue",
+      "summary": "integrations.cancel cancels a queued entry at once and a running one at its next step boundary, refusing a settled entry; a queued entry survives a restart and lands on the next boot; integrations.list and integrations.watch show each entry status, its check receipt and its note.",
+      "surfaces": ["agent", "server", "cli"],
+      "operations": ["integrations.cancel", "integrations.watch", "integrations.list"],
+      "settings": ["integration-queue.paused"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/queue.system.test.ts",
+          "test": "cancels a queued entry and refuses to cancel it twice"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/queue.system.test.ts",
+          "test": "a queued entry survives a restart and lands on the next boot"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,205 @@
+{
+  "plugin": "assist",
+  "features": [
+    {
+      "id": "one-liner",
+      "title": "Help someone from a one-liner",
+      "summary": "mao assist prints one shell line for the person being helped: curl the mao asset for their uname, check it against the SHA-256 embedded in the line, run get-help with a temporary home, then remove the directory. No install, no sudo, a tampered download refused, and the host delivers its own pairing back through assist.deliver.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["assist.deliver"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/invite.test.ts",
+          "test": "round-trips the blob and refuses a tampered one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/invite.test.ts",
+          "test": "needs all four release hashes, because the helper does not know the host’s platform"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/invite-plugin.test.ts",
+          "test": "refuses a local caller, accepts the paired host once, and refuses a second delivery for the same invite"
+        },
+        {
+          "kind": "system",
+          "file": "apps/cli/test/assist.system.test.ts",
+          "test": "the host runs the line, the pairing comes back over the peer link, both screens show one code, and the credentials never outlive the session"
+        }
+      ]
+    },
+    {
+      "id": "consent-and-scopes",
+      "title": "The host sees what it hands over",
+      "summary": "Before anything dials, mao get-help prints the scope in verbs, the lifetime, the approval mode and the audit path; a piped run without --yes starts nothing, so EOF is never consent. Scopes nest read into files into shell, every query and subscription counts as a read whatever its family, and process logs need shell because they can print tokens.",
+      "surfaces": ["cli", "server", "agent"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/scopes.test.ts",
+          "test": "nests read ⊂ files ⊂ shell, so a narrower scope is never a surprise"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/scopes.test.ts",
+          "test": "classifies by the operation kind, so every query and subscription is a read whatever family it belongs to"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/scopes.test.ts",
+          "test": "keeps process logs out of read and files: they print environment dumps and tokens, so only shell grants them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/scopes.test.ts",
+          "test": "the consent text lists every operation a scope grants, so the host sees what they hand over"
+        },
+        {
+          "kind": "system",
+          "file": "apps/cli/test/get-help.system.test.ts",
+          "test": "a piped get-help without --yes starts nothing: no link is minted and no device exists"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/get-help.txt"
+        }
+      ]
+    },
+    {
+      "id": "host-decides",
+      "title": "The host answers every change",
+      "summary": "Reads run at once and print one line; every mutation parks until the host answers y (once), a (this session) or n (nothing written), and 120 s without an answer refuses it. A paired helper is the only caller asked: the local person and their own agents run untouched, neither asked nor logged.",
+      "surfaces": ["cli", "agent"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/session.test.ts",
+          "test": "lets a read run without asking, logs it, and keeps the answer to the host a log line"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/session.test.ts",
+          "test": "parks a write until the host answers no, then refuses it with nothing written"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/session.test.ts",
+          "test": "runs the parked write once the host answers yes, and logs the approval"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/session.test.ts",
+          "test": "\"always this session\" answers once and stops asking for the rest of the session"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/session.test.ts",
+          "test": "refuses a change nobody answered in time instead of leaving it parked"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/session.test.ts",
+          "test": "leaves every other caller alone: the local person and their agents are not asked or logged"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/get-help.txt"
+        }
+      ]
+    },
+    {
+      "id": "stop-revokes",
+      "title": "Stop ends the session",
+      "summary": "q then Enter, or Ctrl-C, revokes the helper device, and its next call is refused; a device another process revoked is refused on its next call too. A terminal that closes before the match code is compared admits nothing, and one that closes live stops the session like q.",
+      "surfaces": ["cli", "server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/session.test.ts",
+          "test": "refuses every later call once the session ended, with the way to open a new one"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/assist/test/revoked-helper.system.test.ts",
+          "test": "is refused on its next call once another process revoked it"
+        },
+        {
+          "kind": "system",
+          "file": "apps/cli/test/get-help.system.test.ts",
+          "test": "a terminal that closes before the match code is compared admits nothing and revokes the device"
+        },
+        {
+          "kind": "system",
+          "file": "apps/cli/test/get-help.system.test.ts",
+          "test": "a terminal that closes while the session is live stops it like q and revokes the helper"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/get-help.txt"
+        }
+      ]
+    },
+    {
+      "id": "audit-log",
+      "title": "Every call leaves a line",
+      "summary": "Each call from the helper becomes one terminal line of at most 160 characters and one JSONL record {at, caller, operation, verdict, detail} in a 0600 log: read, approved, trusted, refused, unanswered or denied. The audit file stays after the session ends.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/audit.test.ts",
+          "test": "prints one bounded terminal line per call: clock, verdict, operation and a shortened caller"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/audit.test.ts",
+          "test": "stays under 160 characters even when the operation, caller and preview are long"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/audit.test.ts",
+          "test": "keeps the whole fact in JSONL, including the epoch timestamp and the preview"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/audit.test.ts",
+          "test": "appends one JSONL record per call, creating the file on the first one"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/get-help.txt"
+        }
+      ]
+    },
+    {
+      "id": "session-mcp",
+      "title": "The granted tools as an MCP server",
+      "summary": "mao assist mcp <session> serves exactly the tool list the host granted on stdin/stdout, each call over the session device credentials; an operation the host did not grant is not listed, and the host refusal reaches the MCP client as an error. What the helper keeps is one 0600 file per session, listed without its secrets and pruned once it expired.",
+      "surfaces": ["cli", "agent"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "apps/cli/test/assist.system.test.ts",
+          "test": "mao assist mcp lists exactly the granted operations, runs a read on the host, and turns the host’s refusal into an MCP error"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/sessions.test.ts",
+          "test": "are one 0600 file per session, never wider, and list without the fields that could act as the helper"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/assist/test/sessions.test.ts",
+          "test": "are pruned by listing once they expired, and removing one is what ending a session does"
+        }
+      ]
+    }
+  ]
+}

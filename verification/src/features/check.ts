@@ -45,7 +45,7 @@ interface Citation {
 }
 
 interface Report {
-  /** How many `features.json` files the catalog pages led to. */
+  /** How many `features.json` files the catalog pages and the plugin folders led to. */
   readonly catalogs: number
   readonly findings: ReadonlyArray<Finding>
   readonly plugins: ReadonlyArray<PluginReport>
@@ -79,20 +79,30 @@ const readmeOf = (text: string): string | undefined => {
   return undefined
 }
 
-/** Every `features.json` a catalog page points at, once: several pages can share one package folder. */
+/**
+ * Every `features.json`, once: a catalog page points at its package folder (several pages can share one), and a plugin
+ * folder without a catalog page (an internal one, or the host side of a protocol) still carries its own list.
+ */
 const catalogs = Effect.fn('features catalogs')(function* (repoRoot: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = path.join(repoRoot, 'docs', 'catalog')
-  if (!(yield* fs.exists(directory))) return []
-  const names = (yield* fs.readDirectory(directory)).filter(name => name.endsWith('.md') && name !== 'README.md').sort()
   const found = new Set<string>()
-  for (const name of names) {
-    const readme = readmeOf(yield* fs.readFileString(path.join(directory, name)))
-    if (readme === undefined) continue
-    const file = path.join(repoRoot, path.dirname(readme), 'features.json')
-    if (yield* fs.exists(file)) found.add(file)
+  const directory = path.join(repoRoot, 'docs', 'catalog')
+  if (yield* fs.exists(directory)) {
+    const names = (yield* fs.readDirectory(directory)).filter(name => name.endsWith('.md') && name !== 'README.md').sort()
+    for (const name of names) {
+      const readme = readmeOf(yield* fs.readFileString(path.join(directory, name)))
+      if (readme === undefined) continue
+      const file = path.join(repoRoot, path.dirname(readme), 'features.json')
+      if (yield* fs.exists(file)) found.add(file)
+    }
   }
+  const plugins = path.join(repoRoot, 'plugins')
+  if (yield* fs.exists(plugins))
+    for (const name of yield* fs.readDirectory(plugins)) {
+      const file = path.join(plugins, name, 'features.json')
+      if (yield* fs.exists(file)) found.add(file)
+    }
   return [...found].sort()
 })
 

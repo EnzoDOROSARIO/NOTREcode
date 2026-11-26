@@ -1,0 +1,138 @@
+{
+  "plugin": "project-checks",
+  "features": [
+    {
+      "id": "declare",
+      "title": "Declare the project's checks once",
+      "summary": "The typecheck, lint and test commands live in the project configuration as { id, label?, command, args?, cwd?, timeoutMs?, required? }; a trusted project can declare its own, so a cloned repository cannot run commands before the user trusts it. checks.list shows each declared check, its last result in the thread and afterTurn.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["checks.list"],
+      "settings": ["project-checks.checks"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/project-checks/test/project-checks.test.ts",
+          "test": "says what done needs and keeps every input JSON-Schema encodable"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/checks-declare.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/checks-list.txt"
+        }
+      ]
+    },
+    {
+      "id": "run-and-receipt",
+      "title": "Run them and keep a receipt",
+      "summary": "checks.run runs all declared checks or named ones, one after another, in the thread workspace and without a shell; it stores a receipt with each status, exit code, timings, the output tail, per-file Vitest results and every failure message, location, expected/actual diff and code excerpt, all redacted and bounded. checks.runs and checks.get read them back.",
+      "surfaces": ["cli", "agent", "web"],
+      "operations": ["checks.run", "checks.runs", "checks.get"],
+      "settings": ["project-checks.outputTail", "project-checks.historyLimit"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/project-checks/test/project-checks.test.ts",
+          "test": "reads the tallies and each failure with its message and location"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/project-checks/test/project-checks.test.ts",
+          "test": "reads per-file results, the expected/actual diff and the code excerpt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/project-checks/test/project-checks.test.ts",
+          "test": "runs the declared checks in the thread workspace, records a receipt, and done follows the receipt and the revision"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/project-checks/test/project-checks.test.ts",
+          "test": "a passing receipt goes stale when the workspace moves; a timed-out or missing command is recorded, not thrown"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/project-checks/test/project-checks.test.ts",
+          "test": "decodes a receipt stored before diffs, excerpts and per-file results existed"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/checks-run.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/checks-runs.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/checks-get.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/project-checks-desktop-01-results.png",
+          "phone": "apps/web/artifacts/project-checks-phone-01-results.png"
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "title": "Done means the checks passed",
+      "summary": "checks.done answers whether the newest receipt covered every required check, all passed, and the workspace revision has not moved since, and says why not and what to run. requireFor turns that into a gate: an agent or automation is refused the listed operations without a passing, current receipt, while a person is not held to it.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": ["checks.done"],
+      "settings": ["project-checks.requireFor"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/project-checks/test/project-checks.test.ts",
+          "test": "runs the declared checks in the thread workspace, records a receipt, and done follows the receipt and the revision"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/checks-done.txt"
+        }
+      ]
+    },
+    {
+      "id": "after-turn",
+      "title": "Checks run before a turn stops",
+      "summary": "afterTurn report runs the declared checks when an agent turn is about to stop and stores the receipt; verify also keeps a turn whose required checks failed going once, with what failed and the receipt id, so a turn cannot claim green without them.",
+      "surfaces": ["agent", "server"],
+      "operations": ["checks.run"],
+      "settings": ["project-checks.afterTurn"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/project-checks/test/project-checks.test.ts",
+          "test": "verify after a turn keeps a failing turn going once, and requireFor refuses an agent until the checks pass"
+        }
+      ]
+    },
+    {
+      "id": "results-card",
+      "title": "The results card and Ask to fix",
+      "summary": "Under each checks.run tool row the thread draws the summary, one row per check that opens the per-file results with diffs and excerpts, the output tail, Run again and Ask to fix, which posts the failure to the thread and starts a turn.",
+      "surfaces": ["web"],
+      "operations": ["checks.run", "checks.get"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/project-checks/test/project-checks.test.ts",
+          "test": "the results card is contributed to timeline.card:checks.run and loads the receipt of its tool call"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/project-checks/test/project-checks.test.ts",
+          "test": "Ask to fix posts the failure with its diff and excerpt to the thread and starts a turn"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/project-checks-desktop-01-results.png",
+          "phone": "apps/web/artifacts/project-checks-phone-01-results.png"
+        }
+      ]
+    }
+  ]
+}

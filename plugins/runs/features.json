@@ -1,0 +1,398 @@
+{
+  "plugin": "runs",
+  "features": [
+    {
+      "id": "survive-a-crash",
+      "title": "A run survives a crash",
+      "summary": "runs.start drives a run until it completes, fails or parks, journaling each activity result before the next step. At the next boot runs.recover resumes every interrupted run and skips what was committed; a crash between a side effect and its commit re-runs it with the same idempotency key, so the effect reconciles instead of duplicating. A cross-process lease keeps two processes from driving one run.",
+      "surfaces": ["agent", "server"],
+      "operations": ["runs.start", "runs.recover", "runs.get", "runs.list"],
+      "settings": ["runs.pollIntervalMillis", "runs.leaseMillis"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/runs/test/crash.system.test.ts",
+          "test": "kill -9 after activity A committed: the next boot skips A, runs B, and A happened once"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/runs/test/crash.system.test.ts",
+          "test": "kill -9 between a side effect and its journal commit: A re-runs with its idempotency key and reconciles"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/runs.test.ts",
+          "test": "a restart skips committed activities: recovery at boot runs only what was left"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/runs.test.ts",
+          "test": "a lease: a live one keeps recovery out, a heartbeat extends it, a release or its lapse lets another owner claim"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/runs.test.ts",
+          "test": "recovery in another process skips a run whose lease is live and takes it once the lease lapsed"
+        }
+      ]
+    },
+    {
+      "id": "approvals",
+      "title": "Approve risky steps from anywhere",
+      "summary": "A run parks on an approval and waits as long as it takes; runs.approve or runs.reject from any process resumes it. A rejection the body handles continues the run, one it does not fails the run so runs.retry asks again; the decision is journaled under the wait key, so a replay returns it instead of asking twice.",
+      "surfaces": ["web", "agent", "server"],
+      "operations": ["runs.approve", "runs.reject"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/runs.test.ts",
+          "test": "an approval wait survives restart; approving from another kernel resumes the run once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/runs.test.ts",
+          "test": "a rejected approval fails the run; retry asks again and completes after approval"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/runs.test.ts",
+          "test": "a rejection a body returns continues the run; the journaled decision answers the wait once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/runs.test.ts",
+          "test": "an approval on a returned wait resumes the body with Approved and the approver"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/steer-approval.system.test.ts",
+          "test": "a steer into a parked turn, then the approval: the run resumes and draws one footer, with no crash"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-03-approval.png",
+          "phone": "apps/web/artifacts/phone-03-approval.png"
+        }
+      ]
+    },
+    {
+      "id": "timers-and-events",
+      "title": "Wait for timers and events",
+      "summary": "A body parks on a journaled deadline or a named event and the run leaves the process: a timer wakes it in this process or after a restart, runs.signal delivers an event with its data from any process, a timeout ends the wait TimedOut, a redelivery records nothing, and a timer that cannot wake a drifted run reports it once to health.",
+      "surfaces": ["agent", "server"],
+      "operations": ["runs.signal"],
+      "settings": ["runs.timerPollIntervalMillis"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/waits.test.ts",
+          "test": "a timer survives a restart: the new process wakes the run when its deadline passes, the first activity does not re-run"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/waits.test.ts",
+          "test": "a wait parked here fires at its deadline, not at the next journal poll"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/waits.test.ts",
+          "test": "an event wait resumes from another process with the delivered data; a redelivery records nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/waits.test.ts",
+          "test": "an event wait with a timeout ends TimedOut when nothing arrives"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/waits.test.ts",
+          "test": "cancelling a waiting run settles it; its timer never fires"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/waits.test.ts",
+          "test": "a timer that cannot wake a drifted run reports it once to health, with the re-pin command"
+        }
+      ]
+    },
+    {
+      "id": "pause-cancel-retry-skip",
+      "title": "Pause, cancel, retry, skip",
+      "summary": "runs.pause and runs.cancel take effect at the next activity boundary, or at once when the run is parked; runs.retry re-runs a failed run from its journal, skipping the activities already committed; runs.skip lets a failed run continue with a typed value for the failed activity and keeps it failed when the value does not decode.",
+      "surfaces": ["agent", "server"],
+      "operations": ["runs.pause", "runs.cancel", "runs.retry", "runs.skip"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/runs.test.ts",
+          "test": "cancel takes effect at the next activity boundary; a parked run is cancelled at once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/runs.test.ts",
+          "test": "pause holds the run at the next activity boundary; resume after a restart continues it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/runs.test.ts",
+          "test": "a failed activity fails the run; runs.retry re-runs it and skips what was committed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/sagas.test.ts",
+          "test": "runs.skip rejects a value of the wrong type and keeps the run failed; a typed value completes it as skipped"
+        }
+      ]
+    },
+    {
+      "id": "undo-a-run",
+      "title": "Undo a run's committed work",
+      "summary": "A cancelled or failed run runs its saga: the compensate step of each committed activity, newest first, each journaled once. A crash mid-saga continues it at boot without undoing a step twice, and a compensated run can no longer be retried.",
+      "surfaces": ["agent", "server"],
+      "operations": ["runs.compensate"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/sagas.test.ts",
+          "test": "a failed run undoes its committed activities newest first, once; it cannot be retried afterwards"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/sagas.test.ts",
+          "test": "a crash mid-saga: the next process continues it at boot without undoing a step twice"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/sagas.test.ts",
+          "test": "cancelling a parked run compensates it; the default compensateOn keeps a failed run retryable until runs.compensate"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/timeouts.test.ts",
+          "test": "a parked run past its stored deadline is cancelled and its saga compensated"
+        }
+      ]
+    },
+    {
+      "id": "child-runs",
+      "title": "A run can start child runs",
+      "summary": "A body starts child runs on the same pin and thread and waits for their typed output across restarts; cancelling a parent cancels its parked children, a failed child fails its parent and a parent retry retries the child, and a parent timeout takes over a child its interrupted drive left running.",
+      "surfaces": ["agent", "server"],
+      "operations": ["runs.children", "runs.start"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/sagas.test.ts",
+          "test": "a parent waits for a child parked on an approval across a restart; approving the child completes both"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/sagas.test.ts",
+          "test": "cancelling the parent cancels its parked child; a failed child fails the parent and a parent retry retries it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/sagas.test.ts",
+          "test": "a child that fails fails its parent; runs.retry on the parent retries the child"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/timeouts.test.ts",
+          "test": "a parent timeout takes over the child its interrupted drive left running"
+        }
+      ]
+    },
+    {
+      "id": "replay-and-fork",
+      "title": "Replay and fork to debug",
+      "summary": "runs.replay re-drives a recorded run against the journal with every step answered from it, reporting identical, the first divergence with the fields that changed, a stop at --until, or the live edge of an unsettled run. runs.fork copies the first steps and runs the rest live; runs.record and runs.diffRecords say what each step depended on and why two runs differ.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["runs.replay", "runs.fork", "runs.record", "runs.diffRecords", "runs.forkInput"],
+      "settings": ["runs.records"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/replay.test.ts",
+          "test": "a replay answers every step from the journal: the same path, zero effects, the same end"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/replay.test.ts",
+          "test": "a body that takes another path diverges at the first different step, with the plan drift that explains it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/replay.test.ts",
+          "test": "runs.record keeps the plugin set and the step inputs; runs.diffRecords names the plugin whose hash changed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/replay.test.ts",
+          "test": "runs.fork keeps the first steps from the journal and runs the rest live; its own replay is identical"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/replay.test.ts",
+          "test": "records off stores nothing; the replay still works from the journal"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/runs-replay-session.txt"
+        }
+      ]
+    },
+    {
+      "id": "timeline",
+      "title": "See what a run did",
+      "summary": "runs.timeline renders the inspector: lifecycle states, approvals, activities with attempts, skips and failures, the saga, waits, signals and child runs with offsets and durations. runs.inspect joins that journal with the span trees that drove it and the verdicts and usage they met; runs.watch streams lifecycle and activity events and resumes after a cursor without gaps.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["runs.timeline", "runs.inspect", "runs.watch", "runs.kinds"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/runs.test.ts",
+          "test": "watch replays lifecycle and activity events and resumes after a cursor without gaps or repeats"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/inspector.test.ts",
+          "test": "joins the run journal, the span trees that drove it, the verdicts they met and the usage they recorded"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/runs-inspector-session.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/runs-inspect.txt"
+        }
+      ]
+    },
+    {
+      "id": "storage-and-prune",
+      "title": "Watch what the journal costs, then prune",
+      "summary": "runs.storage counts run rows, the settled runs a prune could delete and the artifacts run records hold with their bytes. runs.prune deletes settled runs with their journal, records and children, keeping the newest, and refuses a live or parked one; runs.retention prunes once a day when set, and the storage warning reaches the inbox past its thresholds.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": ["runs.storage", "runs.prune"],
+      "settings": ["runs.retention", "runs.storageWarning"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/replay.test.ts",
+          "test": "runs.prune deletes settled runs with their journal and records, and refuses one still parked"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/retention.test.ts",
+          "test": "prunes settled runs past olderThanDays once a day, keeps the keepLatest newest, never a live or parked run"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/retention.test.ts",
+          "test": "without runs.retention nothing is pruned, however old the runs get"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/runs-storage.txt"
+        }
+      ]
+    },
+    {
+      "id": "start-grant",
+      "title": "Who may start a run",
+      "summary": "Every run kind declares the operation a caller must be granted to start it (or null when any exposed caller may). A paired device or @default token without that grant is refused at runs.start, runs.resume, runs.retry, runs.fork, runs.skip, runs.compensate and a child run, with a retry hint when the kind cannot be read; a kind that declares nothing is refused for a server caller, fail closed.",
+      "surfaces": ["agent", "server"],
+      "operations": ["runs.start", "runs.resume", "runs.retry", "runs.fork", "runs.skip", "runs.compensate", "runs.drive"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/start-grant.test.ts",
+          "test": "a caller with no grant starts anything: the person at the keyboard is unrestricted"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/start-grant.test.ts",
+          "test": "a caller granted runs.start but not the kind’s start operation is refused, and the refusal says how to grant it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/start-grant.test.ts",
+          "test": "a kind that declares no start operation is refused for a granted caller (fail closed) and allowed for the owner"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/start-grant.test.ts",
+          "test": "runs.resume re-drives a run of the kind only for a caller granted its start operation, never for the owner alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/start-grant.test.ts",
+          "test": "a restricted caller is refused, with a retry hint, when the run kinds cannot be read"
+        }
+      ]
+    },
+    {
+      "id": "pinned-plan",
+      "title": "A run keeps the plugins it started with",
+      "summary": "A run pins the plan it started on: a parked run approval drives it on the generation it pinned even after a hot reload, a run pinned to other plugin versions refuses to resume with PlanDrift until rePin: true, a superseded driver cannot commit, and a snapshot from an older machine version still applies.",
+      "surfaces": ["agent", "server"],
+      "operations": ["runs.resume", "runs.drive", "runs.body"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/runs.test.ts",
+          "test": "a run pinned to plugin versions refuses to resume on others (PlanDrift) until rePin is explicit"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/runs.test.ts",
+          "test": "a run parked before a hot reload is approved on the generation it pinned; new runs use the new one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/runs.test.ts",
+          "test": "a snapshot persisted by machine version 2 still applies after the version bump"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/runs.test.ts",
+          "test": "a superseded driver cannot commit: journal writes are fenced on the claim epoch"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/runs.test.ts",
+          "test": "recovery leaves a run another generation drives in this process alone, even after a config apply rebuilt the runs plugin"
+        }
+      ]
+    },
+    {
+      "id": "deadlines",
+      "title": "A run's deadline cancels it",
+      "summary": "A run carries a deadline: the kind default timeout, overridden by timeoutMillis, and runs.retry re-arms it rather than finding it expired. A parked run past its stored deadline is cancelled and its saga compensated, a deadline survives a restart, and a running body is interrupted and journaled as the timer.",
+      "surfaces": ["agent", "server"],
+      "operations": ["runs.start", "runs.cancel", "runs.retry", "runs.resume"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/timeouts.test.ts",
+          "test": "a deadline stored before a restart still cancels the run in the next process"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/timeouts.test.ts",
+          "test": "a running body past its deadline is interrupted and the run cancelled, journaled as the timer"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/timeouts.test.ts",
+          "test": "a kind default timeout applies to its runs and an explicit timeoutMillis overrides it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/timeouts.test.ts",
+          "test": "runs.retry re-arms the deadline instead of finding it expired"
+        }
+      ]
+    }
+  ]
+}

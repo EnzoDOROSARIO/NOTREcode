@@ -17,7 +17,7 @@ const usage = `node verification/src/features/main.ts <command> [flags]
     --write                                seed or lower the caps to the current missing counts (never raises one)
   report [--vision] [--json]               the same check, as a short report; --vision adds each cited VISION.md line
 
-A features.json lives next to the README its docs/catalog page names, in the user's terms: id, title, summary,
+A features.json lives in a plugin folder (next to the README its docs/catalog page names when it has one), in the user's terms: id, title, summary,
 surfaces, operations, optional settings/vision/reach, and the proof that shows it working.`
 
 class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String, hint: Schema.String }) {

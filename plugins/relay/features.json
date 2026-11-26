@@ -1,0 +1,235 @@
+{
+  "plugin": "relay",
+  "features": [
+    {
+      "id": "pair-a-phone",
+      "title": "Pair a phone with a QR code",
+      "summary": "Pair a device in one scan: a single-use link and its QR code carry the relay, the rendezvous and the installation key, scoped to the operations the pairing grants, and the same link also pairs an installation peer. Nothing is typed by hand and no port is opened.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["devices.pair"],
+      "settings": ["relay.url", "relay.appUrl", "relay.pairingTtlSeconds"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/qr.test.ts",
+          "test": "encodes the link as a QR code a scanner reads back exactly"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "test": "lists both methods, and offers a link whose QR is only a rendering of it"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/relay-pair.system.test.ts",
+          "test": "the pairing page pairs in the browser (WebCrypto), then the app lists threads over relays://"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/relay-desktop-01-pair.png",
+          "phone": "apps/web/artifacts/relay-phone-01-pair.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/relay-pair.txt"
+        }
+      ]
+    },
+    {
+      "id": "match-code",
+      "title": "Compare the match code before a device gets in",
+      "summary": "A --confirm pairing admits nothing until a person compares the 8-character code both screens show and types it back; a different code names the device and points at revoke, because a mismatch is the sign of someone between the two. The code comes out of the handshake, so neither side chooses it.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["devices.confirm", "devices.pair"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/confirmation.test.ts",
+          "test": "shows the same code on both sides, reaches nothing until the owner types it, and the code is refused when it differs"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/sas.test.ts",
+          "test": "a relay that splices two handshakes gives the two sides two different codes, and no working session"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "test": "a link offer with grant.confirm holds the device until the owner confirms the code both screens show"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/relay-desktop-01-pair.png",
+          "phone": "apps/web/artifacts/relay-phone-02-paired.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/relay-pair.txt"
+        }
+      ]
+    },
+    {
+      "id": "device-scope",
+      "title": "Scope and expire a paired device",
+      "summary": "Each device gets its own exposure (the view, drive, ui and admin presets or an operation list), an optional lifetime and an approval grant. An expired, revoked or unconfirmed device is refused on every call and at reconnect, and an approval is implied by no scope: a device cannot answer the run it started unless the owner paired it with --approve.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": ["devices.pair", "devices.list", "devices.self"],
+      "settings": ["relay.pairingTtlSeconds", "relay.revocationCheckSeconds"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/expiry.test.ts",
+          "test": "is copied from the pairing and expires at that instant, not before"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/expiry.test.ts",
+          "test": "every call of an expired device is refused with the recovery path, before any session check"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/device-kinds.test.ts",
+          "test": "a `@default` device is refused and told how to grant it, while the owner and a `@ui` device can start it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/approvals.test.ts",
+          "test": "a device paired without the approval capability cannot approve the run it started"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/approvals.test.ts",
+          "test": "a device the owner paired with `approve: true` may approve a run it started"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/relay-pair.txt"
+        }
+      ]
+    },
+    {
+      "id": "devices",
+      "title": "See and revoke devices",
+      "summary": "devices.list shows every paired device with its exposure, last use, expiry and approval grant, newest first; devices.revoke cuts one off with an explicit confirmation, closing its open session at once and refusing the reconnect; a device can read and revoke itself with devices.self.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["devices.list", "devices.revoke", "devices.self"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/relay/test/relay.system.test.ts",
+          "test": "a revoked device is cut off and refused on reconnect"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/relay/test/relay.system.test.ts",
+          "test": "a paired device sees itself with devices.self and revokes itself; a caller that is no device is refused"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/relay-pair.txt"
+        }
+      ]
+    },
+    {
+      "id": "relay-tunnel",
+      "title": "Reach the installation through the relay",
+      "summary": "The installation dials out to the relay (relay.serve) and a paired phone dials the same relay, so nothing listens on a public port. Every frame is end-to-end encrypted and the relay forwards opaque strings: it never sees a token, a title, an operation name or a message.",
+      "surfaces": ["web", "server", "cli"],
+      "operations": ["relay.serve", "relay.status"],
+      "settings": ["relay.url", "relay.rekeyEvery"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/relay/test/relay.system.test.ts",
+          "test": "pairs a device, then a transport client calls threads.list through the relay; the relay sees only ciphertext"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/channel.test.ts",
+          "test": "derives matching keys both ways and binds both sides to one transcript"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/channel.test.ts",
+          "test": "rejects a replayed, a skipped and a reflected record"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/hub.test.ts",
+          "test": "lets only the holder of the installation key host its rendezvous"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/hub.test.ts",
+          "test": "closes a peer past the rate limit or the frame size, and refuses a full room"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/relay-pair.system.test.ts",
+          "test": "the pairing page pairs in the browser (WebCrypto), then the app lists threads over relays://"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/relay-desktop-01-pair.png",
+          "phone": "apps/web/artifacts/relay-phone-03-threads.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/relay-pair.txt"
+        }
+      ]
+    },
+    {
+      "id": "installation-peers",
+      "title": "Pair two installations with no public URL",
+      "summary": "Two installations federate through the relay: the called one keeps its connection and the caller only dials out. relay.pair proves the caller own installation key, so devices.revoke cuts it off, and the peer channel is reused for every exchange after the first.",
+      "surfaces": ["cli", "server"],
+      "operations": ["relay.pair", "relay.status", "devices.pair"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/relay/test/peers.system.test.ts",
+          "test": "A pairs with B through the relay, then posts, lists and watches B`s thread with no public URL; the relay sees only ciphertext"
+        },
+        {
+          "kind": "system",
+          "file": "apps/cli/test/relay-peers.system.test.ts",
+          "test": "two installations with no public URL pair through a real relay from the CLI; each sees the other by did"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/relay-peers-pair.txt"
+        }
+      ]
+    },
+    {
+      "id": "fastest-path",
+      "title": "The fastest path wins, trust unchanged",
+      "summary": "A code join races a LAN direct carrier, iroh and the relay (LAN at once, iroh after 250 ms, the relay after 1.5 s), closes the losers and runs the same end-to-end handshake on the winner. relay.status reports each device path and the reaches the installation listens on.",
+      "surfaces": ["agent", "server"],
+      "operations": ["relay.serve", "relay.status"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/race.test.ts",
+          "test": "takes the first established carrier and closes a loser interrupted mid-dial"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/race.test.ts",
+          "test": "starts the relay at once when every direct candidate failed, without waiting its head start"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/carrier.test.ts",
+          "test": "relay.status reports the path of the live connection"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/carrier.test.ts",
+          "test": "runs the handshake, the match code and encrypted records over a carrier pair"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,281 @@
+{
+  "plugin": "threads",
+  "features": [
+    {
+      "id": "conversation",
+      "title": "Every conversation is a thread",
+      "summary": "threads.create, rename, get, list and watch: a thread is created by the calling participant, listed one keyset page at a time (archived left out unless asked), shown with its fork and import provenance, and watched as a snapshot then upserts and removals.",
+      "surfaces": ["web", "agent"],
+      "operations": ["threads.create", "threads.get", "threads.list", "threads.rename", "threads.watch"],
+      "settings": ["threads.autoArchive"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/threads.test.ts",
+          "test": "create, get, list and rename; the creator is the calling participant"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/threads.test.ts",
+          "test": "threads.watch: a snapshot, then upserts and removals in order"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/threads.test.ts",
+          "test": "data and seq survive a new kernel on the same database; migrations run once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/pagination.test.ts",
+          "test": "keyset pages follow updated time desc with an id tie-break, without gaps or duplicates"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/pagination.test.ts",
+          "test": "the default page is 50; an exactly full last page has a null next cursor"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-02-conversation.png",
+          "phone": "apps/web/artifacts/phone-02-conversation.png"
+        }
+      ]
+    },
+    {
+      "id": "messages",
+      "title": "Post and read messages, live",
+      "summary": "messages.send stamps author, on-behalf-of, delegation chain and correlation from the invocation, and fields smuggled into the input are ignored. messages.list pages by seq oldest or newest; messages.watch sends a snapshot then one delta per message with a cursor, resumes after a reconnect without gaps or repeats, and a lagging watcher reads what it missed instead of losing it.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["messages.send", "messages.list", "messages.watch", "presence.get"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/messages.test.ts",
+          "test": "provenance is stamped from the invocation; fields smuggled into the input are ignored"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/messages.test.ts",
+          "test": "parts carry agent turns: text, tool call, tool result, attachment and extension round-trip"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/messages.test.ts",
+          "test": "watch: a snapshot, then one delta per message, each with its seq cursor"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/messages.test.ts",
+          "test": "resume: reconnecting with the last cursor delivers every message exactly once, even under concurrent sends"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/messages.test.ts",
+          "test": "a watch fills the gap left by a writer on another connection, so deltas stay contiguous"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/lag.test.ts",
+          "test": "a messages.watch that lags past the bus capacity resumes from its seq: every message once, in order"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/threads-messages.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-02-conversation.png",
+          "phone": "apps/web/artifacts/phone-02-conversation.png"
+        }
+      ]
+    },
+    {
+      "id": "branches",
+      "title": "Fork, compare and link branches",
+      "summary": "threads.fork copies the messages up to atSeq into a new thread recording forkedFrom; threads.tree draws forks, imports and linked threads as one pre-order tree; threads.diff shows what each side added after the common prefix and its relation; threads.link records a parent and refuses a cycle or an unknown thread.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["threads.fork", "threads.tree", "threads.diff", "threads.link"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/lineage.test.ts",
+          "test": "draws forks, imports and linked threads as one pre-order tree from any node"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/lineage.test.ts",
+          "test": "threads.link replaces the recorded parent and refuses a cycle or an unknown thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/lineage.test.ts",
+          "test": "shows what each branch has after the fork point, with the relation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/fork-export.test.ts",
+          "test": "copies messages up to atSeq into a new thread and records forkedFrom"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/thread-branches.system.test.ts",
+          "test": "the header opens the branch tree; branch from here, compare with the parent, hand off to a new thread from a brief"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/threads-tree-handoff.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-branches-01-tree.png",
+          "phone": "apps/web/artifacts/phone-branches-01-tree.png"
+        }
+      ]
+    },
+    {
+      "id": "search",
+      "title": "Find that conversation from last week",
+      "summary": "threads.search runs full-text over thread titles and message text with a snippet and a match count, ranked the same whether FTS5 or the LIKE fallback answers; a rename reindexes the title and a message sent later becomes searchable, while non-text parts stay out of the index.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["threads.search"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/search.test.ts",
+          "test": "finds titles and message text with snippets and match counts (FTS5)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/search.test.ts",
+          "test": "the LIKE fallback returns the same hits, snippets and counts"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/search.test.ts",
+          "test": "a rename reindexes the title, and a message sent later becomes searchable"
+        }
+      ]
+    },
+    {
+      "id": "export-import",
+      "title": "Move a thread to another machine",
+      "summary": "threads.export writes a versioned document with the thread and every message in seq order; threads.import requires asNew, gives every id a new value, keeps the source ids as importedFrom, preserves lineage and archived state, and refuses a newer incompatible version before writing anything.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["threads.export", "threads.import"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/fork-export.test.ts",
+          "test": "export writes a versioned document with the thread and every message in seq order"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/fork-export.test.ts",
+          "test": "import requires the explicit asNew opt-in"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/fork-export.test.ts",
+          "test": "export then import round-trips a thread with new ids and the source ids as provenance"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/fork-export.test.ts",
+          "test": "import keeps fork lineage and archived state, so a fork survives a move"
+        }
+      ]
+    },
+    {
+      "id": "archive-and-purge",
+      "title": "Archive, then purge what is old",
+      "summary": "threads.archive hides a thread and makes it read-only without deleting anything, and unarchive reverses it. The auto-archive sweep archives idle threads, skipping a thread that keeps itself, one with queued messages and one with a live run; threads.housekeeping reports each settled thread and why it is kept. threads.purgeable previews archived threads past olderThanDays before threads.purge deletes only those still archived, with confirm: true.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": ["threads.archive", "threads.unarchive", "threads.purgeable", "threads.purge", "threads.housekeeping"],
+      "settings": ["threads.autoArchive", "threads.settleAfterHours", "threads.archiveAfterDays", "threads.sweepEveryMinutes"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/threads.test.ts",
+          "test": "archive is reversible: hidden and read-only while archived, nothing lost after unarchive"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/housekeeping.test.ts",
+          "test": "archives a thread at the first hourly sweep past seven days idle, and never at seven days"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/housekeeping.test.ts",
+          "test": "threads.housekeeping lists a settled thread with its archive time and why it is kept"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/purge.test.ts",
+          "test": "previews the archived threads past olderThanDays, then deletes only those still archived"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/purge.test.ts",
+          "test": "a thread unarchived since the preview is skipped, and a purge without confirm never runs"
+        }
+      ]
+    },
+    {
+      "id": "share-and-handoff",
+      "title": "Share a thread and hand it off",
+      "summary": "A shared thread is readable by the members it is shared with and read-only to a viewer, a member works in shared threads but makes private only the ones it created, and making a thread private removes it from other members lists and refuses their reads. A handoff summarize starts a new linked thread with the brief and continue moves the same thread to another agent, later turns following it.",
+      "surfaces": ["agent", "server", "cli"],
+      "operations": ["threads.share", "threads.unshare", "threads.access", "threads.handoff"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/members.test.ts",
+          "test": "a viewer can read a shared thread but not send to it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/members.test.ts",
+          "test": "a non-member gets nothing: refused watch, empty lists, no upserts of threads it cannot read"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/members.test.ts",
+          "test": "making a thread private removes it from other members’ live lists and refuses their reads"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/handoff/test/handoff.test.ts",
+          "test": "summarize: a new linked thread starts with the brief, the target agent answers it, the source is untouched"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/handoff/test/handoff.test.ts",
+          "test": "continue: the same thread goes to the new agent and model, later agent.run calls without an agent follow it, and handing back reverses it"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/threads-tree-handoff.txt"
+        }
+      ]
+    },
+    {
+      "id": "agent-redaction",
+      "title": "Agents read a redacted thread",
+      "summary": "An agent watching or paging a thread sees its text, tool inputs, tool outputs and extension data redacted, while humans and storage keep the original; explain shows where the projection applied for an agent and where it was skipped for a human.",
+      "surfaces": ["agent"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/redaction.test.ts",
+          "test": "agents see a redacted snapshot, deltas and pages; humans and storage keep the original"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/redaction.test.ts",
+          "test": "explain shows the projection applied for an agent and skipped for a human"
+        }
+      ]
+    }
+  ]
+}
