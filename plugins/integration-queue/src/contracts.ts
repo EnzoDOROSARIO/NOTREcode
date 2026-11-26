@@ -69,7 +69,27 @@ export class IntegrationNotCancellable extends Schema.TaggedError<IntegrationNot
   hint: Schema.String,
 }) {}
 
-const IntegrationError = Schema.Union([IntegrationNotFound, IntegrationStorageFailure, IntegrationWorkspaceUnavailable, IntegrationNotCancellable])
+/**
+ * The id itself cannot name one entry: too short to be safe, or a prefix several entries share. Every entry id command
+ * accepts the first 8+ characters `integrations.list` prints, so a person never has to recover the full uuid.
+ */
+export class IntegrationIdInvalid extends Schema.TaggedError<IntegrationIdInvalid>()('IntegrationIdInvalid', {
+  /** What the caller passed, trimmed. */
+  id: Schema.String,
+  reason: Schema.Literals(['too-short', 'ambiguous']),
+  /** The entries the prefix matches, in queue order; empty when the prefix is too short to look one up. */
+  matches: Schema.Array(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const IntegrationError = Schema.Union([
+  IntegrationNotFound,
+  IntegrationStorageFailure,
+  IntegrationWorkspaceUnavailable,
+  IntegrationNotCancellable,
+  IntegrationIdInvalid,
+])
 
 /** `plugins.builtin.integration-queue.config`; everything optional, and off is the builtin's default. */
 export const IntegrationQueueOptions = Schema.Struct({
@@ -124,7 +144,7 @@ export const integrationsCancel = defineOperation({
   id: 'integrations.cancel',
   kind: 'mutation',
   description:
-    'Cancels one queued or running integration: a queued entry is cancelled at once, a running one through `runs.cancel` and settles `cancelled` at its next step boundary. A settled entry cannot be cancelled; enqueue the thread again instead. Runs only when the user asked.',
+    'Cancels one queued or running integration, by full id or by any unique prefix of at least 8 characters (the id `integrations.list` prints): a queued entry is cancelled at once, a running one through `runs.cancel` and settles `cancelled` at its next step boundary. A settled entry cannot be cancelled; enqueue the thread again instead. An ambiguous prefix is refused and names its candidates. Runs only when the user asked.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)) }),
   output: IntegrationEntry,
   error: IntegrationError,

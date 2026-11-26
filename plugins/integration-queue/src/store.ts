@@ -116,6 +116,16 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
 
   const get = (id: string) => Effect.map(read(sql`SELECT * FROM integration_entries WHERE id = ${id}`), rows => rows[0])
 
+  /**
+   * The entries whose id starts with `prefix`, oldest first. The pattern is literal (a uuid has no `%`/`_`, and an
+   * escaped one still does not), so a caller cannot widen it.
+   */
+  const matching = (prefix: string) =>
+    read(
+      sql`SELECT * FROM integration_entries WHERE id LIKE ${`${prefix.replace(/[\\%_]/g, match => `\\${match}`)}%`} ESCAPE '\\'
+        ORDER BY enqueued_at, rowid LIMIT 10`,
+    )
+
   const list = (filter: EntryFilter) =>
     read(
       sql`SELECT * FROM integration_entries WHERE ${sql.and([
@@ -181,5 +191,5 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
         RETURNING *`,
     ).pipe(Effect.map(rows => rows[0]))
 
-  return { insert, get, list, active, targetsWithQueued, running, claimNext, setRunId, settle }
+  return { insert, get, matching, list, active, targetsWithQueued, running, claimNext, setRunId, settle }
 }

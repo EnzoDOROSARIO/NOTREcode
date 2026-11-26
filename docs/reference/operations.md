@@ -2966,7 +2966,7 @@ Schemas: [input](schemas/instructions.resolve.input.json) · [output](schemas/in
 
 mutation · exposed · `mao integrations cancel` · render: Text
 
-Cancels one queued or running integration: a queued entry is cancelled at once, a running one through `runs.cancel` and settles `cancelled` at its next step boundary. A settled entry cannot be cancelled; enqueue the thread again instead. Runs only when the user asked.
+Cancels one queued or running integration, by full id or by any unique prefix of at least 8 characters (the id `integrations.list` prints): a queued entry is cancelled at once, a running one through `runs.cancel` and settles `cancelled` at its next step boundary. A settled entry cannot be cancelled; enqueue the thread again instead. An ambiguous prefix is refused and names its candidates. Runs only when the user asked.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |

@@ -1,5 +1,6 @@
 export {
   IntegrationEntry,
+  IntegrationIdInvalid,
   IntegrationNotCancellable,
   IntegrationNotFound,
   IntegrationQueueOptions,

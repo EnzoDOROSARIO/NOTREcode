@@ -100,7 +100,7 @@ const preparedThread = (
     const workspace = yield* transcript.run(['workspaces', 'create', thread])
     const path = workspace.stdout.trim().split('\n')[0] ?? ''
     yield* fs.writeFileString(`${path}/${input.file}`, `${input.title}\n`)
-    const snapshotted = yield* transcript.run(['ops', 'run', 'workspaces.snapshot', JSON.stringify({ thread, message: input.message })])
+    const snapshotted = yield* transcript.run(['workspaces', 'snapshot', thread, '--message', input.message])
     assert.isTrue(snapshotted.success, snapshotted.output)
     return { thread, path }
   })
@@ -200,18 +200,19 @@ describe('mao integrations: one landing at a time, and queue control', () => {
 
         const queued = yield* transcript.run(['integrations', 'enqueue', prepared.thread])
         assert.include(queued.stdout, 'queued')
-        const [entry] = yield* entriesOf(dirs)
-        assert.strictEqual(entry?.status, 'queued', 'a paused queue keeps the entry queued')
 
+        // The eight characters the list prints are the whole id a person types: no `--json` round trip for a uuid.
         const held = yield* transcript.run(['integrations', 'list'])
         assert.include(held.stdout, 'queued')
+        const displayed = /^([0-9a-f]{8})\tqueued\t/mu.exec(held.stdout)?.[1] ?? ''
+        assert.match(displayed, /^[0-9a-f]{8}$/u, held.stdout)
 
-        const cancelled = yield* transcript.run(['integrations', 'cancel', entry?.id ?? ''])
+        const cancelled = yield* transcript.run(['integrations', 'cancel', displayed])
         assert.include(cancelled.stdout, 'cancelled')
         assert.include(cancelled.stdout, 'cancelled before it started')
         const after = yield* transcript.run(['integrations', 'list'])
         assert.include(after.stdout, 'cancelled')
-        const twice = yield* transcript.run(['integrations', 'cancel', entry?.id ?? ''])
+        const twice = yield* transcript.run(['integrations', 'cancel', displayed])
         assert.isFalse(twice.success, 'a settled entry is final')
         assert.include(twice.failure?.message ?? '', 'already cancelled')
 
@@ -220,10 +221,7 @@ describe('mao integrations: one landing at a time, and queue control', () => {
           name: 'integration-queue-queue-control',
           command: 'mao config set integration-queue.paused true, integrations enqueue|cancel|list (one session)',
           text,
-          replace: [
-            ...placeholders(text, dirs),
-            ...(entry === undefined ? [] : [[entry.id, '<entry>'] as const, [entry.id.slice(0, 8), '<entry:8>'] as const]),
-          ],
+          replace: [...placeholders(text, dirs), [displayed, '<entry>']],
         })
       }),
     // A git repository, one jj workspace and eight CLI boots with the queue paused.

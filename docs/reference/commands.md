@@ -402,7 +402,7 @@
 
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
-| `mao integrations cancel` (generated) | Cancels one queued or running integration: a queued entry is cancelled at once, a running one through `runs.cancel` and settles `cancelled` at its next step boundary. | `integrations.cancel` | the operation's encoded output (`mao ops describe integrations.cancel` has its schema) |
+| `mao integrations cancel` (generated) | Cancels one queued or running integration, by full id or by any unique prefix of at least 8 characters (the id `integrations.list` prints): a queued entry is cancelled at once, a running one through `runs.cancel` and settles `cancelled` at its next step boundary. | `integrations.cancel` | the operation's encoded output (`mao ops describe integrations.cancel` has its schema) |
 | `mao integrations enqueue` (generated) | Queues a thread workspace for integration onto its base: a durable run rebases it onto the current target, runs the project checks, then lands it, one landing at a time per target. | `integrations.enqueue` | the operation's encoded output (`mao ops describe integrations.enqueue` has its schema) |
 | `mao integrations list` (generated) | Queued and settled integrations in queue order (`enqueued_at`, then insertion order), filtered by thread, target or status. | `integrations.list` | the operation's encoded output (`mao ops describe integrations.list` has its schema) |
 

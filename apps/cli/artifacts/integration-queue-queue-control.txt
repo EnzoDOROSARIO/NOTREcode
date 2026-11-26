@@ -19,26 +19,22 @@ $ mao workspaces create <id1>
 <project>-threads/thread-<id1>
 workspace thread-<id1> from main; `mao workspaces remove <id1> --yes` undoes it.
 
-$ mao ops run workspaces.snapshot '{"thread":"<id1>","message":"hold me"}'
-{
-  "changeId": "<change>",
-  "description": "hold me",
-  "repos": []
-}
+$ mao workspaces snapshot <id1> --message 'hold me'
+<change>	hold me
 
 $ mao integrations enqueue <id1>
-<id2:8>	queued	<id1>	<project>#main
+<entry>	queued	<id1>	<project>#main
 
 $ mao integrations list
-<id2:8>	queued	<id1>	<project>#main
+<entry>	queued	<id1>	<project>#main
 
-$ mao integrations cancel <id2>
-<id2:8>	cancelled	<id1>	<project>#main	cancelled before it started
+$ mao integrations cancel <entry>
+<entry>	cancelled	<id1>	<project>#main	cancelled before it started
 
 $ mao integrations list
-<id2:8>	cancelled	<id1>	<project>#main	cancelled before it started
+<entry>	cancelled	<id1>	<project>#main	cancelled before it started
 
-$ mao integrations cancel <id2>
+$ mao integrations cancel <entry>
 
-error: integration <id2> is already cancelled
+error: integration <entry> is already cancelled
 hint: A settled entry is final; enqueue the thread again to try once more.

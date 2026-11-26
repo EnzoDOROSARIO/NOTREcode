@@ -13,6 +13,7 @@ import { workspaceJjPlugin } from '@maocode/workspace-jj'
 import { workspacesCreate, workspacesSnapshot } from '@maocode/workspace-jj/contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Logger, Path, Stream, Tracer } from 'effect'
+import { SqlClient } from 'effect/sql'
 import {
   type IntegrationEntry,
   type IntegrationQueueOptions,
@@ -23,6 +24,7 @@ import {
   isSettled,
 } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
+import { makeEntryStore } from '../src/store.ts'
 
 const installationRoot = '/maocode-installation'
 const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
@@ -136,6 +138,34 @@ const crashingChecksPlugin = definePlugin({
     }),
   ]),
 })
+
+/** A queued entry written straight to the table, for an id this test chose instead of one the queue minted. */
+const seededEntry = (input: { readonly id: string; readonly thread: string }): IntegrationEntry => ({
+  id: input.id,
+  thread: input.thread,
+  project: 'proj',
+  base: 'main',
+  target: 'proj#main',
+  status: 'queued',
+  runId: null,
+  description: null,
+  requestedBy: { id: 'alice', kind: 'human', installation: null },
+  enqueuedAt: Date.now(),
+  startedAt: null,
+  settledAt: null,
+  checkRunId: null,
+  conflicts: [],
+  note: null,
+})
+
+/** Seeds entries through the queue's own store on the same database file the kernel reads. */
+const seedEntries = (filename: string, entries: ReadonlyArray<IntegrationEntry>) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const store = makeEntryStore(yield* SqlClient.SqlClient)
+      yield* Effect.forEach(entries, entry => store.insert(entry), { discard: true })
+    }).pipe(Effect.provide(node({ filename }))),
+  )
 
 /** Waits until the integration run `runId` is final: the recovery is logged inside the run, before it ends. */
 const runSettled = (kernel: KernelShape, runId: string) =>
@@ -433,6 +463,43 @@ describe('integration queue (real jj)', () => {
           listed.map(entry => entry.status),
           ['landed'],
         )
+      }).pipe(Effect.provide(platform)),
+    60_000,
+  )
+
+  it.live(
+    'cancel takes any unique prefix of at least 8 characters, and refuses a short or shared one with its candidates',
+    () =>
+      Effect.gen(function* () {
+        const filename = yield* database
+        const kernel = yield* boot({ filename, paused: true })
+        const first = 'aaaaaaaa-1111-4111-8111-111111111111'
+        const second = 'aaaaaaaa-2222-4222-8222-222222222222'
+        yield* seedEntries(filename, [seededEntry({ id: first, thread: 'thread-one' }), seededEntry({ id: second, thread: 'thread-two' })])
+
+        const short = yield* Effect.flip(kernel.invoke(integrationsCancel, { id: 'aaaa' }))
+        assert.strictEqual(short._tag, 'IntegrationIdInvalid')
+        if (short._tag === 'IntegrationIdInvalid') {
+          assert.strictEqual(short.reason, 'too-short')
+          assert.include(short.hint, 'at least the first 8 characters')
+        }
+
+        const ambiguous = yield* Effect.flip(kernel.invoke(integrationsCancel, { id: 'aaaaaaaa' }))
+        assert.strictEqual(ambiguous._tag, 'IntegrationIdInvalid')
+        if (ambiguous._tag === 'IntegrationIdInvalid') {
+          assert.strictEqual(ambiguous.reason, 'ambiguous')
+          assert.deepStrictEqual([...ambiguous.matches], [first, second], 'the refusal names every candidate')
+          assert.include(ambiguous.hint, first)
+          assert.include(ambiguous.hint, second)
+        }
+
+        const prefixed = yield* kernel.invoke(integrationsCancel, { id: 'aaaaaaaa-2' })
+        assert.strictEqual(prefixed.id, second)
+        assert.strictEqual(prefixed.status, 'cancelled')
+        const byFullId = yield* kernel.invoke(integrationsCancel, { id: first })
+        assert.strictEqual(byFullId.status, 'cancelled', 'the full id still works')
+        const missing = yield* Effect.flip(kernel.invoke(integrationsCancel, { id: 'deadbeef' }))
+        assert.strictEqual(missing._tag, 'IntegrationNotFound')
       }).pipe(Effect.provide(platform)),
     60_000,
   )

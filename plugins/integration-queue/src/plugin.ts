@@ -21,6 +21,7 @@ import { Cause, Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   type IntegrationEntry,
+  IntegrationIdInvalid,
   IntegrationNotCancellable,
   IntegrationNotFound,
   IntegrationStorageFailure,
@@ -39,6 +40,9 @@ import { makeEntryStore, migrations } from './store.ts'
 
 const runKindId = 'integrations.entry'
 const serviceId = 'service:integrations'
+
+/** The shortest prefix of an entry id a command accepts: what `integrations.list` prints, never less. */
+const minEntryPrefix = 8
 
 /** What a landing run needs: the entry, and the target to drain again when it ends. */
 const EntryRunInput = Schema.Struct({
@@ -362,21 +366,51 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           return entry
         })
 
+      /**
+       * The entry `raw` names: the full uuid, or any unique prefix of at least 8 characters, which is what
+       * `integrations.list` prints. A short or shared prefix is refused with what to type instead.
+       */
+      const resolveEntry = (raw: string) =>
+        Effect.gen(function* () {
+          const id = raw.trim()
+          const exact = yield* store.get(id)
+          if (exact !== undefined) return exact
+          if (id.length < minEntryPrefix)
+            return yield* new IntegrationIdInvalid({
+              id,
+              reason: 'too-short',
+              matches: [],
+              message: `integration id ${id} is too short to name one entry`,
+              hint: `Pass at least the first ${minEntryPrefix} characters \`mao integrations list\` prints, or the full id.`,
+            })
+          const matches = yield* store.matching(id)
+          const [only, ...rest] = matches
+          if (only === undefined)
+            return yield* new IntegrationNotFound({
+              id,
+              message: `no integration ${id}`,
+              hint: 'List the queue with `mao integrations list`.',
+            })
+          if (rest.length > 0)
+            return yield* new IntegrationIdInvalid({
+              id,
+              reason: 'ambiguous',
+              matches: matches.map(entry => entry.id),
+              message: `integration id ${id} matches ${matches.length} entries`,
+              hint: `Pass a longer prefix or the full id: ${matches.map(entry => entry.id).join(', ')}.`,
+            })
+          return only
+        })
+
       const cancel = (input: typeof integrationsCancel.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const entry = yield* store.get(input.id)
-          if (entry === undefined)
-            return yield* new IntegrationNotFound({
-              id: input.id,
-              message: `no integration ${input.id}`,
-              hint: 'List the queue with `mao integrations list`.',
-            })
+          const entry = yield* resolveEntry(input.id)
           if (isSettled(entry.status))
             return yield* new IntegrationNotCancellable({
               id: entry.id,
               status: entry.status,
-              message: `integration ${entry.id} is already ${entry.status}`,
+              message: `integration ${input.id.trim()} is already ${entry.status}`,
               hint: 'A settled entry is final; enqueue the thread again to try once more.',
             })
           if (entry.status === 'queued') return yield* settle(entry, { status: 'cancelled', note: 'cancelled before it started' })
