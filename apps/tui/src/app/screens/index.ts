@@ -3,6 +3,7 @@ import { budgetsScreen } from './budgets.ts'
 import { checkpointsScreen } from './checkpoints.ts'
 import { healthScreen } from './health.ts'
 import { pluginsScreen } from './plugins.ts'
+import { portalsScreen } from './portals.ts'
 import { teamScreen } from './team.ts'
 import { processesScreen } from './processes.ts'
 import { usageScreen } from './usage.ts'
@@ -21,6 +22,7 @@ export const screens: ReadonlyArray<ScreenSpec> = [
   usageScreen,
   budgetsScreen,
   pluginsScreen,
+  portalsScreen,
   accountsScreen,
   teamScreen,
 ]

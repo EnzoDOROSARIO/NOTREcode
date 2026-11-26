@@ -35,6 +35,7 @@
     "@effect/vitest": "catalog:",
     "@maocode/ai-accounts": "workspace:*",
     "@maocode/checkpoints": "workspace:*",
+    "@maocode/portals": "workspace:*",
     "@maocode/processes": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
     "rolldown": "catalog:"

@@ -658,6 +658,9 @@ importers:
       '@maocode/checkpoints':
         specifier: workspace:*
         version: link:../../plugins/checkpoints
+      '@maocode/portals':
+        specifier: workspace:*
+        version: link:../../plugins/portals
       '@maocode/processes':
         specifier: workspace:*
         version: link:../../plugins/processes
