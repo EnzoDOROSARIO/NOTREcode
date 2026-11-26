@@ -66,16 +66,30 @@ describe('auth status parsing', () => {
     assert.strictEqual(codex.parse(output([], 1, ['Not logged in'])).state, 'unauthenticated')
   })
 
-  it('opencode auth list', () => {
+  it('opencode auth list --format json: [] is signed out, a named integration is the method', () => {
     assert(opencode !== null)
+    assert.strictEqual(opencode.parse(output(['[]'])).state, 'unauthenticated')
+    assert.match(opencode.parse(output(['[]'])).detail, /accounts\.login/)
+    assert.deepInclude(opencode.parse(output([JSON.stringify([{ id: 'opencode', name: 'OpenCode Go', connections: [] }])])), {
+      state: 'authenticated',
+      method: 'opencode-console',
+    })
+    assert.deepInclude(opencode.parse(output([JSON.stringify([{ id: 'github-copilot', name: 'GitHub Copilot', connections: [] }])])), {
+      state: 'authenticated',
+      method: 'github-copilot',
+    })
+    // An OpenCode before --format json prints text; the fallback still answers without inventing a method.
     assert.strictEqual(opencode.parse(output(['No authenticated integrations'])).state, 'unauthenticated')
     assert.strictEqual(opencode.parse(output(['● OpenCode Go api'])).state, 'authenticated')
     assert.strictEqual(opencode.parse(output([], 3)).state, 'unknown')
   })
 
-  it('copilot has no status command: the driver says so with a recovery path', () => {
+  it('copilot and vibe have no status command: the driver says so with a recovery path', () => {
     assert.isNull(drivers.copilot.status)
     assert.match(drivers.copilot.statusUnknown, /accounts\.login/)
+    assert.isNull(drivers.vibe.status)
+    assert.match(drivers.vibe.statusUnknown, /accounts\.login/)
+    assert.match(drivers.vibe.statusUnknown, /\/whoami/)
   })
 })
 
@@ -160,10 +174,46 @@ describe('quota parsing', () => {
     assert.match(refused.unavailable ?? '', /not signed in/)
   })
 
-  it('OpenCode and Copilot have no sanctioned quota source and say so', () => {
-    assert.isNull(drivers.opencode.quota)
+  it("OpenCode Go's usage limits: rolling, weekly and monthly windows, or an honest hint", () => {
+    const probe = drivers.opencode.quota
+    assert(probe !== null)
+    const reply = JSON.stringify({
+      location: 'workspace',
+      data: {
+        workspace: { id: 'w' },
+        go: {
+          rolling: { percent: 40, limited: false, resetsAt: 1_764_000_000_000 },
+          weekly: { percent: 12, limited: false, resetsAt: null },
+          monthly: { percent: 3, limited: true, resetsAt: null },
+        },
+      },
+    })
+    // `opencode api GET` prints one reply and exits: the probe waits for the exit instead of matching a line.
+    assert.isFalse(probe.done(reply))
+    const reading = Option.getOrThrow(probe.parse([reply]))
+    assert.deepStrictEqual(reading.windows, [
+      { id: 'rolling', label: 'Session', kind: 'session', usedPercent: 40, resetsAt: 1_764_000_000_000, windowMinutes: 300 },
+      { id: 'weekly', label: 'Weekly', kind: 'weekly', usedPercent: 12, resetsAt: null, windowMinutes: 10_080 },
+      { id: 'monthly', label: 'Monthly', kind: 'monthly', usedPercent: 3, resetsAt: null, windowMinutes: 43_200 },
+    ])
+    assert.isNull(reading.unavailable)
+
+    // `data: null`: the profile signed in, but no OpenCode Console (Go) integration.
+    const signedOut = Option.getOrThrow(probe.parse([JSON.stringify({ location: 'signed-out', data: null })]))
+    assert.match(signedOut.unavailable ?? '', /OpenCode Console/)
+    assert.match(signedOut.unavailable ?? '', /accounts\.login/)
+    assert.deepStrictEqual(signedOut.windows, [])
+
+    // An OpenCode before the endpoint answers 404: name the minimum version to update to.
+    const old = Option.getOrThrow(probe.parse(['opencode: HTTP 404 /api/experimental/usage/limits']))
+    assert.match(old.unavailable ?? '', /2\.2\.0/)
+    assert.match(old.unavailable ?? '', /update opencode/)
+  })
+
+  it('Copilot and Vibe expose no sanctioned quota source and say so', () => {
     assert.isNull(drivers.copilot.quota)
-    assert.match(drivers.opencode.quotaUnknown, /unknown/)
+    assert.isNull(drivers.vibe.quota)
+    assert.match(drivers.vibe.quotaUnknown, /interactive footer/)
   })
 })
 

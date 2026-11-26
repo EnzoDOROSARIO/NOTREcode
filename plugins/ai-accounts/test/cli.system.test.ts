@@ -29,6 +29,8 @@ const profiles: FakeProfiles = {
   'codex-1': { loggedIn: true, method: 'ChatGPT', primary: 12, secondary: 40, resetsAtSeconds: 1_900_000_000 },
   'codex-2': { loggedIn: false },
   'opencode-1': { loggedIn: true },
+  'opencode-2': { loggedIn: false },
+  'opencode-old': { loggedIn: true, usageEndpoint: 'missing' },
   'claude-r': { loggedIn: true },
   // Answers get_usage well after a select's deadline in these tests.
   'claude-slow': { loggedIn: true, fiveHour: 20, sevenDay: 20, resetsAt, usageDelayMs: 1_500 },
@@ -62,10 +64,11 @@ describe('status through the official CLIs, one profile per account', () => {
           { id: 'codex-1', kind: 'codex' },
           { id: 'codex-2', kind: 'codex' },
           { id: 'opencode-1', kind: 'opencode' },
+          { id: 'opencode-2', kind: 'opencode' },
           { id: 'copilot-1', kind: 'copilot' },
         ] as const)
           yield* kernel.invoke(accountsAdd, input)
-        const states = yield* Effect.forEach(['claude-1', 'claude-2', 'codex-1', 'codex-2', 'opencode-1', 'copilot-1'], account =>
+        const states = yield* Effect.forEach(['claude-1', 'claude-2', 'codex-1', 'codex-2', 'opencode-1', 'opencode-2', 'copilot-1'], account =>
           Effect.map(kernel.invoke(accountsStatus, { account }), status => [account, status.state, status.method]),
         )
         assert.deepStrictEqual(states, [
@@ -73,7 +76,8 @@ describe('status through the official CLIs, one profile per account', () => {
           ['claude-2', 'unauthenticated', null],
           ['codex-1', 'authenticated', 'chatgpt'],
           ['codex-2', 'unauthenticated', null],
-          ['opencode-1', 'authenticated', 'opencode'],
+          ['opencode-1', 'authenticated', 'opencode-console'],
+          ['opencode-2', 'unauthenticated', null],
           ['copilot-1', 'unknown', null],
         ])
         const listed = yield* kernel.invoke(accountsList, { kind: 'claude' })
@@ -102,13 +106,15 @@ describe('status through the official CLIs, one profile per account', () => {
 
 describe('quota through the official CLIs', () => {
   it.live(
-    "Claude's get_usage and Codex's app-server rate limits become windows; kinds without a source are unknown",
+    "Claude's get_usage, Codex's app-server rate limits and OpenCode's usage limits become windows; kinds without a source are unknown",
     () =>
       Effect.gen(function* () {
         const { kernel } = yield* kernelWithFakes()
         yield* kernel.invoke(accountsAdd, { id: 'claude-1', kind: 'claude' })
         yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex' })
         yield* kernel.invoke(accountsAdd, { id: 'opencode-1', kind: 'opencode' })
+        yield* kernel.invoke(accountsAdd, { id: 'opencode-old', kind: 'opencode' })
+        yield* kernel.invoke(accountsAdd, { id: 'copilot-1', kind: 'copilot' })
         const claude = yield* kernel.invoke(accountsQuota, { account: 'claude-1' })
         assert.deepInclude(claude, { state: 'known', exhausted: false, remainingPercent: 50 })
         assert.deepStrictEqual(
@@ -124,8 +130,23 @@ describe('quota through the official CLIs', () => {
         assert.deepInclude(codex, { state: 'known', remainingPercent: 60 })
         assert.strictEqual(codex.windows[0]?.resetsAt, 1_900_000_000_000)
         const opencode = yield* kernel.invoke(accountsQuota, { account: 'opencode-1' })
-        assert.deepInclude(opencode, { state: 'unknown', remainingPercent: null })
-        assert.match(opencode.reason ?? '', /OpenCode exposes no plan quota/)
+        assert.deepInclude(opencode, { state: 'known', exhausted: false, remainingPercent: 50 })
+        assert.deepStrictEqual(
+          opencode.windows.map(window => [window.id, window.kind, window.usedPercent, window.windowMinutes]),
+          [
+            ['rolling', 'session', 25, 300],
+            ['weekly', 'weekly', 50, 10_080],
+            ['monthly', 'monthly', 10, 43_200],
+          ],
+        )
+        // An OpenCode before the endpoint answers 404: unknown with the minimum version to update to, never a failure.
+        const old = yield* kernel.invoke(accountsQuota, { account: 'opencode-old' })
+        assert.deepInclude(old, { state: 'unknown', remainingPercent: null })
+        assert.match(old.reason ?? '', /2\.2\.0/)
+        // Copilot has no non-interactive usage source: unknown, with the reason.
+        const copilot = yield* kernel.invoke(accountsQuota, { account: 'copilot-1' })
+        assert.deepInclude(copilot, { state: 'unknown', remainingPercent: null })
+        assert.match(copilot.reason ?? '', /interactively/)
       }),
     spawns,
   )

@@ -335,7 +335,84 @@ const codexDriver: Driver = {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// OpenCode and Copilot: sign-in and status through their CLIs; neither exposes plan quota non-interactively.
+// OpenCode: sign-in through `auth list --format json`, Go plan windows through the usage-limits endpoint.
+
+const OpencodeIntegration = Schema.Struct({ id: Schema.String, name: Schema.String, connections: Schema.Array(Schema.Json) })
+const decodeOpencodeIntegrations = Schema.decodeUnknownOption(Schema.Array(OpencodeIntegration))
+
+const OpencodeUsageWindow = Schema.Struct({
+  percent: Schema.Number,
+  limited: Schema.optionalKey(Schema.Boolean),
+  /** Already epoch milliseconds on this endpoint (unlike Claude's ISO strings). */
+  resetsAt: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+})
+const OpencodeUsageLimits = Schema.Struct({
+  location: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  data: Schema.NullOr(
+    Schema.Struct({
+      workspace: Schema.optionalKey(Schema.Unknown),
+      go: Schema.optionalKey(
+        Schema.NullOr(
+          Schema.Struct({
+            rolling: Schema.optionalKey(OpencodeUsageWindow),
+            weekly: Schema.optionalKey(OpencodeUsageWindow),
+            monthly: Schema.optionalKey(OpencodeUsageWindow),
+          }),
+        ),
+      ),
+      budgets: Schema.optionalKey(Schema.Unknown),
+    }),
+  ),
+})
+const decodeOpencodeUsage = Schema.decodeUnknownOption(OpencodeUsageLimits)
+
+/** The first OpenCode release with `GET /api/experimental/usage/limits` (2.2.0, 2026-10-27); 2.0.20 answers HTTP 404. */
+const opencodeUsageMinimum = '2.2.0'
+
+const opencodeWindow = (
+  id: string,
+  label: string,
+  kind: QuotaWindow['kind'],
+  minutes: number,
+  window: typeof OpencodeUsageWindow.Type | null | undefined,
+): ReadonlyArray<QuotaWindow> =>
+  window === null || window === undefined
+    ? []
+    : [{ id, label, kind, usedPercent: clamp(window.percent), resetsAt: window.resetsAt ?? null, windowMinutes: minutes }]
+
+const opencodeQuota = (lines: ReadonlyArray<string>): Option.Option<QuotaReading> => {
+  // `opencode api` pretty-prints its reply, so decode the whole stdout rather than one line.
+  const decoded = decodeOpencodeUsage(Option.getOrUndefined(parseJson(lines.join('\n'))))
+  if (Option.isNone(decoded))
+    return Option.some({
+      windows: [],
+      extraUsage: null,
+      unavailable: `opencode before ${opencodeUsageMinimum} cannot read Go usage limits (the endpoint answers HTTP 404); update opencode, then read the quota again.`,
+    })
+  const data = decoded.value.data
+  if (data === null)
+    return Option.some({
+      windows: [],
+      extraUsage: null,
+      unavailable: 'This OpenCode profile is signed in without the OpenCode Console (Go) integration; sign in with it through accounts.login.',
+    })
+  const go = data.go
+  if (go === null || go === undefined)
+    return Option.some({
+      windows: [],
+      extraUsage: null,
+      unavailable: 'OpenCode reports no Go plan windows for this profile; sign in with the OpenCode Console (Go) integration through accounts.login.',
+    })
+  return Option.some({
+    windows: [
+      ...opencodeWindow('rolling', 'Session', 'session', sessionMinutes, go.rolling),
+      ...opencodeWindow('weekly', 'Weekly', 'weekly', weekMinutes, go.weekly),
+      ...opencodeWindow('monthly', 'Monthly', 'monthly', monthMinutes, go.monthly),
+    ],
+    extraUsage: null,
+    unavailable: null,
+  })
+}
 
 const opencodeDriver: Driver = {
   kind: 'opencode',
@@ -349,8 +426,20 @@ const opencodeDriver: Driver = {
   status: {
     // OpenCode 2 talks to one shared background service by default, which would answer for its own profile, not this
     // one; `--standalone` runs a private server inside this profile's XDG directories.
-    args: ['auth', 'list', '--standalone'],
+    args: ['auth', 'list', '--standalone', '--format', 'json'],
     parse: output => {
+      const decoded = decodeOpencodeIntegrations(Option.getOrUndefined(parseJson(output.stdout.join('\n'))))
+      if (Option.isSome(decoded)) {
+        const integrations = decoded.value
+        const goIntegration = integrations.find(each => each.id === 'opencode')
+        const first = integrations[0]
+        if (first === undefined)
+          return { state: 'unauthenticated', method: null, detail: 'OpenCode has no signed-in integration in this profile; run accounts.login.' }
+        if (goIntegration !== undefined)
+          return { state: 'authenticated', method: 'opencode-console', detail: `signed in with ${goIntegration.name} (OpenCode Console)` }
+        return { state: 'authenticated', method: first.id, detail: `signed in with ${first.name}` }
+      }
+      // An OpenCode before `--format json` prints its own text: keep answering it, without inventing a method.
       const text = [...output.stdout, ...output.stderr].join('\n')
       if (/no authenticated integrations|no credentials/i.test(text))
         return { state: 'unauthenticated', method: null, detail: 'OpenCode has no signed-in integration in this profile; run accounts.login.' }
@@ -365,8 +454,14 @@ const opencodeDriver: Driver = {
   statusUnknown: '',
   login: ['auth', 'login', '--standalone'],
   loginNote: 'Pick OpenCode Go (or another integration) in the wizard.',
-  quota: null,
-  quotaUnknown: 'OpenCode exposes no plan quota through its CLI; usage windows stay unknown.',
+  quota: {
+    args: ['api', 'GET', '/api/experimental/usage/limits', '--standalone'],
+    stdin: [],
+    // The command prints one reply and exits: wait for the exit instead of matching a line.
+    done: () => false,
+    parse: opencodeQuota,
+  },
+  quotaUnknown: `OpenCode Go usage windows need an OpenCode ${opencodeUsageMinimum} or newer; update opencode.`,
   turnWindows: {},
 }
 

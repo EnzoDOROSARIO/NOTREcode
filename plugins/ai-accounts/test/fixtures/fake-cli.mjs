@@ -1,11 +1,12 @@
-// A stand-in for the official subscription CLIs (`claude`, `codex`, `opencode`, `copilot`). It answers the exact
-// commands ai-accounts runs (auth status, login status, auth list, Claude's get_usage control request, Codex app-server's
-// account/rateLimits/read) from a fixture, per profile. It only knows which account it serves through the profile
-// environment variable, so a correct answer proves the profile isolation. No real CLI runs in tests: they would touch
-// the user's subscriptions.
+// A stand-in for the official subscription CLIs (`claude`, `codex`, `opencode`, `copilot`, `vibe`). It answers the exact
+// commands ai-accounts runs (auth status, login status, auth list, OpenCode's usage limits, Claude's get_usage control
+// request, Codex app-server's account/rateLimits/read, Vibe's setup) from a fixture, per profile. It only knows which
+// account it serves through the profile environment variable, so a correct answer proves the profile isolation. No real
+// CLI runs in tests: they would touch the user's subscriptions.
 //
 // argv: --as <kind> --fixture <json> <the driver's own args…>
-// The fixture maps a profile directory's basename to { loggedIn, method, fiveHour, sevenDay, resetsAt, extra, primary, secondary }.
+// The fixture maps a profile directory's basename to { loggedIn, method, integration, rolling, weekly, monthly,
+// usageEndpoint, fiveHour, sevenDay, resetsAt, extra, primary, secondary }.
 const argv = process.argv.slice(2)
 const flag = name => {
   const index = argv.indexOf(name)
@@ -21,6 +22,7 @@ const profileDir = {
   codex: process.env.CODEX_HOME,
   opencode: process.env.XDG_CONFIG_HOME?.replace(/\/config$/, ''),
   copilot: process.env.COPILOT_HOME,
+  vibe: process.env.VIBE_HOME,
 }[kind]
 const profile = profileDir === undefined ? undefined : fixture[profileDir.split('/').filter(Boolean).at(-1)]
 
@@ -123,10 +125,49 @@ const codex = () => {
 
 const opencode = () => {
   if (rest[0] === 'auth' && rest[1] === 'list') {
-    process.stdout.write(profile?.loggedIn === true ? '● OpenCode Go api\n' : 'No authenticated integrations\n')
+    const signedIn = profile?.loggedIn === true
+    // `auth list --format json`: `[]` is signed out; otherwise one entry per integration, `opencode` being the Console.
+    if (rest.includes('--format')) {
+      write(signedIn ? [{ id: profile.integration ?? 'opencode', name: profile.method ?? 'OpenCode Go', connections: [] }] : [])
+      return
+    }
+    process.stdout.write(signedIn ? '● OpenCode Go api\n' : 'No authenticated integrations\n')
+    return
+  }
+  if (rest[0] === 'api' && rest[1] === 'GET' && rest[2] === '/api/experimental/usage/limits') {
+    // An OpenCode before the endpoint existed answers 404 on stderr and exits 1.
+    if (profile?.usageEndpoint === 'missing') {
+      process.stderr.write('HTTP 404 /api/experimental/usage/limits\n')
+      process.exitCode = 1
+      return
+    }
+    if (profile?.loggedIn !== true) {
+      write({ location: 'signed-out', data: null })
+      return
+    }
+    write({
+      location: 'workspace',
+      data: {
+        workspace: { id: 'fake-workspace' },
+        go: {
+          rolling: { percent: profile.rolling ?? 25, limited: false, resetsAt: null },
+          weekly: { percent: profile.weekly ?? 50, limited: false, resetsAt: null },
+          monthly: { percent: profile.monthly ?? 10, limited: false, resetsAt: null },
+        },
+        budgets: [],
+      },
+    })
     return
   }
   if (rest[0] === 'auth' && rest[1] === 'login') return
+  process.stderr.write(`fake opencode: unexpected args ${rest.join(' ')}\n`)
+  process.exitCode = 2
+}
+
+const vibe = () => {
+  // `vibe --setup` completes the sign-in; the fake has nothing to ask.
+  if (rest[0] === '--setup') return
+  process.stderr.write(`fake vibe: unexpected args ${rest.join(' ')}\n`)
   process.exitCode = 2
 }
 
@@ -134,6 +175,7 @@ if (kind === 'claude') claude()
 else if (kind === 'codex') codex()
 else if (kind === 'opencode') opencode()
 else if (kind === 'copilot' && rest[0] === 'login') process.exitCode = 0
+else if (kind === 'vibe') vibe()
 else {
   process.stderr.write(`fake cli: unknown kind ${kind}\n`)
   process.exitCode = 2
