@@ -2,6 +2,7 @@ import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { rankByLabel } from './fuzzy.ts'
 import type { Row } from './lists.ts'
 import type { Model } from './model.ts'
+import { screens } from './screens/index.ts'
 
 /** What a slash command does in the TUI. The names follow the REPL's (`apps/cli/src/command-table.ts` `replCommands`). */
 type SlashCommand =
@@ -23,6 +24,8 @@ type SlashCommand =
 
 type SlashAction =
   | { readonly _tag: 'Command'; readonly name: SlashCommand }
+  /** One declarative screen (`screens/spec.ts`), opened like the palette does. */
+  | { readonly _tag: 'Screen'; readonly id: string }
   /** An exposed operation: opened like the palette does, with `threadId` filled from the open thread. */
   | { readonly _tag: 'Operation'; readonly tool: ToolDescriptor }
 
@@ -110,6 +113,14 @@ const allRows = (model: Model): ReadonlyArray<SlashRow> => {
       },
     ]
   })
+  const screenRows: ReadonlyArray<SlashRow> = screens.map(spec => ({
+    key: `slash:${spec.slash}`,
+    name: spec.slash,
+    label: `/${spec.slash}`,
+    detail: `${spec.title} · ${spec.load.operation}`,
+    argument: 'none',
+    action: { _tag: 'Screen', id: spec.id },
+  }))
   const operations = tools.filter(usable).map((tool): SlashRow => ({
     key: `slash-op:${tool.operation}`,
     name: tool.operation,
@@ -118,7 +129,7 @@ const allRows = (model: Model): ReadonlyArray<SlashRow> => {
     argument: 'none',
     action: { _tag: 'Operation', tool },
   }))
-  return [...local, ...aliases, ...operations]
+  return [...local, ...screenRows, ...aliases, ...operations]
 }
 
 /** The word being typed after `/` while the menu applies: `/mo` → `mo`; null once a space starts the arguments. */

@@ -8,7 +8,9 @@ import type { ModelInfo } from '@maocode/models/contracts'
 import type { ReviewSummary } from '@maocode/reviews/contracts'
 import type { RunState, RunSummary } from '@maocode/runs/contracts'
 import type { Message, MessagesEvent, Thread, ThreadSearchHit, ThreadsEvent } from '@maocode/threads/contracts'
+import type { Schema } from 'effect'
 import type { InputEvent } from '../input/keys.ts'
+import type { ScreenRow } from './screens/spec.ts'
 import { emptyLive, type LiveStep, type SteerStatus } from './timeline.ts'
 
 export type Focus = 'sidebar' | 'timeline' | 'composer' | 'card'
@@ -33,6 +35,17 @@ export type Overlay =
   | { readonly _tag: 'Help' }
   | { readonly _tag: 'OpForm'; readonly tool: ToolDescriptor; readonly input: Field; readonly confirming: boolean; readonly error: string }
   | { readonly _tag: 'OpResult'; readonly operation: string; readonly text: string; readonly isError: boolean; readonly scroll: number }
+  /** One declarative screen (`screens/spec.ts`): its loaded rows, the selected row, the section Tab is in, and its state. */
+  | {
+      readonly _tag: 'Screen'
+      readonly id: string
+      readonly index: number
+      readonly section: number
+      readonly rows: ReadonlyArray<ScreenRow>
+      /** The action key asked once and waiting for its second press, or null. */
+      readonly confirming: string | null
+      readonly error: string
+    }
 
 /** What a mouse event lands on; the view records one per drawn region, row and button (`Frame.hits`). */
 export type Target =
@@ -170,6 +183,16 @@ export type Msg =
   | { readonly _tag: 'ContextLoaded'; readonly thread: string; readonly context: NonNullable<Model['context']> }
   | { readonly _tag: 'GoalLoaded'; readonly thread: string; readonly goal: Goal | null }
   | { readonly _tag: 'ReviewLoaded'; readonly thread: string; readonly review: ReviewSummary | null }
+  | { readonly _tag: 'ScreenLoaded'; readonly id: string; readonly output: Schema.Json }
+  | { readonly _tag: 'ScreenFailed'; readonly id: string; readonly message: string }
+  | {
+      readonly _tag: 'ScreenActionDone'
+      readonly id: string
+      readonly operation: string
+      readonly text: string
+      readonly isError: boolean
+      readonly after: 'reload' | 'result'
+    }
   | { readonly _tag: 'Invoked'; readonly operation: string; readonly text: string; readonly isError: boolean }
   | { readonly _tag: 'Notice'; readonly text: string }
 
@@ -196,6 +219,8 @@ export type Command =
   | { readonly _tag: 'LoadGoal'; readonly thread: string }
   | { readonly _tag: 'LoadReview'; readonly thread: string }
   | { readonly _tag: 'DecideReview'; readonly reviewId: string; readonly decision: 'accept' | 'changes' | 'reject' }
+  | { readonly _tag: 'LoadScreen'; readonly id: string; readonly operation: string; readonly input: Schema.Json }
+  | { readonly _tag: 'ScreenAction'; readonly id: string; readonly operation: string; readonly input: Schema.Json; readonly after: 'reload' | 'result' }
   | { readonly _tag: 'Invoke'; readonly operation: string; readonly input: string; readonly render?: RenderSpec | undefined }
 
 /** A long-lived kernel stream the model wants open; the runtime diffs the set by key after every update. */

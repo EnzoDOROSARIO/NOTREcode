@@ -1,0 +1,76 @@
+import { Result, Schema } from 'effect'
+
+/** What a screen's load receives: the open thread id, for the operations scoped to a thread. */
+interface ScreenContext {
+  readonly thread: string | null
+}
+
+/** One row of a screen: what it shows, the section Tab moves through, and the output its actions read. */
+export interface ScreenRow {
+  readonly key: string
+  readonly label: string
+  readonly detail: string
+  /** The section title the row belongs to; Tab moves through them in the order the rows first name one. */
+  readonly section?: string | undefined
+  /** The decoded operation output the row's actions take their input from; never rendered. */
+  readonly data: Schema.Json
+}
+
+/** What a row's key does: one operation, an optional second press, and what follows its answer. */
+interface ScreenAction {
+  readonly key: string
+  readonly label: string
+  readonly operation: string
+  readonly input: (row: ScreenRow) => Schema.Json
+  /** The key must be pressed twice, once to ask and once to run: for operations that change something. */
+  readonly confirm: boolean
+  /** After the operation answers: reload the screen, show its result, or open its input form. */
+  readonly after: 'reload' | 'result' | 'form'
+}
+
+/** One declarative screen: the operation it loads, how the output becomes rows, and the keys that act on a row. */
+export interface ScreenSpec {
+  readonly id: string
+  readonly title: string
+  /** The `/slash` name and the palette row that open the screen. */
+  readonly slash: string
+  readonly load: { readonly operation: string; readonly input: (context: ScreenContext) => Schema.Json }
+  /** Decodes the operation's output with Effect Schema; a shape mismatch becomes the screen's error line. */
+  readonly rows: (output: Schema.Json) => ReadonlyArray<ScreenRow>
+  readonly actions: ReadonlyArray<ScreenAction>
+}
+
+const sectionOf = (row: ScreenRow | undefined) => row?.section ?? ''
+
+/** Decoding a screen's operation output once, and moving through its rows' sections. */
+export class ScreenSpecs {
+  /** Decodes an operation's output at the screen boundary into the shape the screen declares. */
+  static readonly decode = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, output: Schema.Json): S['Type'] => {
+    const decoded = Schema.decodeUnknownResult(schema)(output)
+    if (Result.isFailure(decoded)) throw new Error(`the operation output does not match the screen: ${String(decoded.failure)}`)
+    return decoded.success
+  }
+
+  /** The section titles in the order the rows first name them; one unnamed section for a flat list. */
+  static readonly sections = (rows: ReadonlyArray<ScreenRow>): ReadonlyArray<string> => {
+    const titles: Array<string> = []
+    for (const row of rows) {
+      const title = sectionOf(row)
+      if (!titles.includes(title)) titles.push(title)
+    }
+    return titles
+  }
+
+  /** The section index of the row at `index`, 0 for a flat list. */
+  static readonly sectionIndex = (rows: ReadonlyArray<ScreenRow>, index: number): number =>
+    Math.max(0, ScreenSpecs.sections(rows).indexOf(sectionOf(rows[index])))
+
+  /** The first row of the section `delta` sections away, wrapping; a flat list just moves `delta` rows. */
+  static readonly moveSection = (rows: ReadonlyArray<ScreenRow>, index: number, delta: number) => {
+    const titles = ScreenSpecs.sections(rows)
+    if (titles.length <= 1) return { index: rows.length === 0 ? 0 : (index + delta + rows.length) % rows.length, section: 0 }
+    const section = (ScreenSpecs.sectionIndex(rows, index) + delta + titles.length) % titles.length
+    const start = rows.findIndex(row => sectionOf(row) === titles[section])
+    return { index: start === -1 ? index : start, section }
+  }
+}

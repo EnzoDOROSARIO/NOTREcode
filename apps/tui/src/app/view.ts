@@ -7,6 +7,8 @@ import { Layout } from './layout.ts'
 import { Lists, type Row } from './lists.ts'
 import { type Line, markdownLines, type Span } from './markdown.ts'
 import type { Field, Model, Target } from './model.ts'
+import { screenOf } from './screens/index.ts'
+import { ScreenSpecs } from './screens/spec.ts'
 import { Slash } from './slash.ts'
 import type { Theme, ThemeRole } from './theme.ts'
 import type { Item } from './timeline.ts'
@@ -481,6 +483,34 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         overlay.confirming ? { ...theme.overlay, ...theme.warn, bg: theme.overlay.bg } : theme.overlay,
       )
       return cursor
+    }
+    case 'Screen': {
+      const spec = screenOf(overlay.id)
+      const sections = ScreenSpecs.sections(overlay.rows)
+      const section = sections[overlay.section] ?? sections[0] ?? ''
+      const rect = overlayRect(model, { width: 90, height: Math.min(22, Math.max(7, overlay.rows.length + 4)) })
+      overlayBox(screen, rect, theme, hits)
+      Canvas.box(screen, rect, theme.focusBorder, `${spec?.title ?? overlay.id}${section === '' ? '' : ` · ${section}`} · ${overlay.rows.length}`)
+      const inner = { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 3 }
+      const rows: ReadonlyArray<Row<number>> = overlay.rows.map((row, index) => ({ key: row.key, label: row.label, detail: row.detail, action: index }))
+      drawList(screen, inner, rows, overlay.index, theme, hits)
+      const footer = rect.y + rect.height - 2
+      const actions = (spec?.actions ?? []).map(action => `[${action.key}] ${action.label}${action.confirm ? ' twice' : ''}`).join('  ')
+      Canvas.put(
+        screen,
+        inner.x,
+        footer,
+        Text.fit(
+          overlay.confirming === null
+            ? `${actions === '' ? '' : `${actions}  `}[esc] close`
+            : `press ${overlay.confirming} again to run it · any other key cancels`,
+          inner.width,
+        ),
+        overlay.confirming === null ? { ...theme.overlay, ...theme.muted, bg: theme.overlay.bg } : { ...theme.overlay, ...theme.warn, bg: theme.overlay.bg },
+      )
+      if (overlay.error !== '')
+        Canvas.put(screen, inner.x, footer, Text.fit(` ! ${overlay.error}`, inner.width), { ...theme.overlay, ...theme.error, bg: theme.overlay.bg })
+      return null
     }
     case 'OpResult': {
       const rect = overlayRect(model, { width: 90, height: model.height - 4 })

@@ -144,6 +144,25 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
         : command.decision === 'changes'
           ? Effect.asVoid(connection.invoke(reviewsRequestChanges, { reviewId: command.reviewId }))
           : Effect.asVoid(connection.invoke(reviewsReject, { reviewId: command.reviewId }))
+    case 'LoadScreen':
+      return Effect.gen(function* () {
+        const result = yield* connection.invokeEncoded(command.operation, command.input).pipe(Effect.result)
+        if (result._tag === 'Failure') return yield* emit({ _tag: 'ScreenFailed', id: command.id, message: describe(result.failure) })
+        const output = yield* Schema.decodeUnknownEffect(Schema.Json)(result.success)
+        yield* emit({ _tag: 'ScreenLoaded', id: command.id, output })
+      })
+    case 'ScreenAction':
+      return Effect.gen(function* () {
+        const result = yield* connection.invokeEncoded(command.operation, command.input).pipe(Effect.result)
+        yield* emit({
+          _tag: 'ScreenActionDone',
+          id: command.id,
+          operation: command.operation,
+          text: result._tag === 'Failure' ? describe(result.failure) : (JSON.stringify(result.success, null, 2) ?? 'null'),
+          isError: result._tag === 'Failure',
+          after: command.after,
+        })
+      })
     case 'Invoke':
       return Effect.gen(function* () {
         const input = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(command.input).pipe(Effect.option)

@@ -2,6 +2,7 @@ import type { AgentEvent } from '@maocode/agent-loop/contracts'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'
 import type { Message, Thread, ThreadsEvent } from '@maocode/threads/contracts'
+import type { Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
 import { editField, insert } from './field.ts'
 import { Layout } from './layout.ts'
@@ -20,6 +21,8 @@ import {
   TuiModel,
 } from './model.ts'
 import { Slash, type SlashRow } from './slash.ts'
+import { screenOf } from './screens/index.ts'
+import { ScreenSpecs } from './screens/spec.ts'
 import { emptyLive, timelineItems } from './timeline.ts'
 
 export interface Next {
@@ -187,6 +190,14 @@ const openPicker = (model: Model): Next => {
   return run({ ...model, overlay: { _tag: 'Picker', query: emptyField, index: 0 } }, ...commands)
 }
 
+/** Opens a screen and loads the one operation it names, with the open thread when it takes one. */
+const openScreen = (model: Model, id: string): Next => {
+  const spec = screenOf(id)
+  if (spec === undefined) return stay({ ...model, notice: `unknown screen ${id}` })
+  const overlay: Overlay = { _tag: 'Screen', id, index: 0, section: 0, rows: [], confirming: null, error: '' }
+  return run({ ...model, notice: '', overlay }, { _tag: 'LoadScreen', id, operation: spec.load.operation, input: spec.load.input({ thread: model.selected }) })
+}
+
 const startSearch = (model: Model): Model => ({
   ...model,
   focus: 'sidebar',
@@ -220,6 +231,8 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
       return run(closed, { _tag: 'Invoke', operation: action.tool.operation, input: JSON.stringify({ threadId: action.thread }), render: action.tool.render })
     case 'Help':
       return stay({ ...closed, overlay: { _tag: 'Help' } })
+    case 'Screen':
+      return openScreen(closed, action.id)
     case 'Quit':
       return stay({ ...closed, quit: true })
     case 'OpenThread':
@@ -246,6 +259,7 @@ const openOperation = (model: Model, tool: ToolDescriptor): Next => {
 const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
   const action = row.action
   if (action._tag === 'Operation') return openOperation(model, action.tool)
+  if (action._tag === 'Screen') return openScreen(model, action.id)
   switch (action.name) {
     case 'new':
       return openThread(model, null)
@@ -415,6 +429,40 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
       if (key.id === 'pageup') return stay({ ...model, overlay: { ...overlay, scroll: Math.max(0, overlay.scroll - 10) } })
       if (key.id === 'pagedown') return stay({ ...model, overlay: { ...overlay, scroll: overlay.scroll + 10 } })
       return stay({ ...model, overlay: { _tag: 'None' } })
+    }
+    case 'Screen': {
+      const rows = overlay.rows
+      const delta = key.id === 'up' || key.id === 'k' ? -1 : key.id === 'down' || key.id === 'j' ? 1 : 0
+      if (delta !== 0) return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, delta, rows.length), confirming: null } })
+      if (key.id === 'tab' || key.id === 'shift+tab') {
+        const moved = ScreenSpecs.moveSection(rows, overlay.index, key.id === 'tab' ? 1 : -1)
+        return stay({ ...model, overlay: { ...overlay, index: moved.index, section: moved.section, confirming: null } })
+      }
+      const spec = screenOf(overlay.id)
+      const row = rows[overlay.index]
+      const action = key.id === 'char' && key.text.length === 1 ? spec?.actions.find(entry => entry.key === key.text) : undefined
+      if (spec === undefined || row === undefined || action === undefined) return stay(model)
+      if (action.confirm && overlay.confirming !== action.key) return stay({ ...model, overlay: { ...overlay, confirming: action.key } })
+      if (action.after === 'form') {
+        const tool = model.tools?.find(entry => entry.operation === action.operation)
+        if (tool === undefined)
+          return stay({
+            ...model,
+            overlay: { ...overlay, confirming: null, error: `${action.operation} is not exposed: run it from the CLI, or open the palette` },
+          })
+        const input = JSON.stringify(action.input(row))
+        return stay({ ...model, overlay: { _tag: 'OpForm', tool, input: { text: input, caret: 1 }, confirming: false, error: '' } })
+      }
+      let input: Schema.Json
+      try {
+        input = action.input(row)
+      } catch (error) {
+        return stay({ ...model, overlay: { ...overlay, confirming: null, error: error instanceof Error ? error.message : String(error) } })
+      }
+      return run(
+        { ...model, overlay: { ...overlay, confirming: null, error: '' } },
+        { _tag: 'ScreenAction', id: overlay.id, operation: action.operation, input, after: action.after },
+      )
     }
   }
 }
@@ -782,6 +830,34 @@ const update = (model: Model, msg: Msg): Next => {
     case 'ReviewLoaded':
       if (msg.thread !== model.selected) return stay(model)
       return stay({ ...model, review: msg.review, focus: msg.review !== null && model.pending === null ? 'card' : model.focus })
+    case 'ScreenLoaded': {
+      const overlay = model.overlay
+      if (overlay._tag !== 'Screen' || overlay.id !== msg.id) return stay(model)
+      const spec = screenOf(msg.id)
+      if (spec === undefined) return stay({ ...model, overlay: { ...overlay, error: `unknown screen ${msg.id}` } })
+      try {
+        return stay({ ...model, overlay: { ...overlay, rows: spec.rows(msg.output), section: 0, error: '' } })
+      } catch (error) {
+        return stay({ ...model, overlay: { ...overlay, rows: [], error: error instanceof Error ? error.message : String(error) } })
+      }
+    }
+    case 'ScreenFailed': {
+      const overlay = model.overlay
+      return overlay._tag === 'Screen' && overlay.id === msg.id ? stay({ ...model, overlay: { ...overlay, error: msg.message } }) : stay(model)
+    }
+    case 'ScreenActionDone': {
+      const overlay = model.overlay
+      if (overlay._tag !== 'Screen' || overlay.id !== msg.id) return stay(model)
+      if (msg.after === 'result')
+        return stay({ ...model, overlay: { _tag: 'OpResult', operation: msg.operation, text: msg.text, isError: msg.isError, scroll: 0 } })
+      if (msg.isError) return stay({ ...model, overlay: { ...overlay, confirming: null, error: msg.text } })
+      const spec = screenOf(msg.id)
+      if (spec === undefined) return stay({ ...model, overlay: { ...overlay, confirming: null, error: msg.text } })
+      return run(
+        { ...model, overlay: { ...overlay, confirming: null, error: '' } },
+        { _tag: 'LoadScreen', id: msg.id, operation: spec.load.operation, input: spec.load.input({ thread: model.selected }) },
+      )
+    }
     case 'Invoked':
       return stay({ ...model, notice: '', overlay: { _tag: 'OpResult', operation: msg.operation, text: msg.text, isError: msg.isError, scroll: 0 } })
     case 'Notice':

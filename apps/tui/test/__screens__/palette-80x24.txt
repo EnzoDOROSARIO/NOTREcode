@@ -1,10 +1,9 @@
 ┌─ threads 4 ──────────┐┌─ Fix the flaky watcher test ────────────── ↑ 17 ─────┐
-│/ search              ││  The watcher races its first event with the          │
-│●┌─ palette ────────────────────────────────────────────────────────────────┐ │
-│ │ ›                                                                        │ │
+│/┌─ palette ────────────────────────────────────────────────────────────────┐ │
+│●│ ›                                                                        │ │
 │ │   New thread            ctrl+n                                           │ │
-│ │ › Choose agent or model ctrl+o                                           │'│
-│ │   Search threads        ctrl+f                                           │ │
+│ │ › Choose agent or model ctrl+o                                           │ │
+│ │   Search threads        ctrl+f                                           │'│
 │ │   Toggle sidebar        ctrl+b                                           │ │
 │ │   Open inbox            ctrl+t                                           │ │
 │ │   Approve pending call  a                                                │ │
@@ -12,6 +11,7 @@
 │ │   Interrupt run         ctrl+c                                           │ │
 │ │   Keys                  f1                                               │ │
 │ │   Quit                  ctrl+q                                           │ │
+│ │   Open Health           /health · health.list                            │ │
 │ │   threads.list          One page of threads, most recently updated firs… │ │
 │ │   threads.rename        Rename a thread.                                 │ │
 │ │   runs.list             Runs, most recently updated first, filtered by … │ │

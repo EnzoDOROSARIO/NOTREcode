@@ -1,0 +1,42 @@
+import { Schema } from 'effect'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
+
+const HealthEntry = Schema.Struct({
+  key: Schema.String,
+  source: Schema.String,
+  problem: Schema.String,
+  hint: Schema.String,
+  state: Schema.Literals(['failing', 'recovered']),
+  count: Schema.Int,
+})
+
+const HealthOutput = Schema.Struct({ entries: Schema.Array(HealthEntry) })
+const RowKey = Schema.Struct({ key: Schema.String })
+
+const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
+  ScreenSpecs.decode(HealthOutput, output).entries.map(entry => ({
+    key: entry.key,
+    label: `${entry.state === 'failing' ? '✗' : '✓'} ${entry.source}${entry.count > 1 ? ` · ${entry.count}×` : ''}`,
+    detail: `${entry.problem} — ${entry.hint}`,
+    section: entry.state,
+    data: { key: entry.key },
+  }))
+
+/** The background failures `health.list` keeps, with `d` to dismiss one once its cause is fixed. */
+export const healthScreen: ScreenSpec = {
+  id: 'health',
+  title: 'Health',
+  slash: 'health',
+  load: { operation: 'health.list', input: () => ({}) },
+  rows,
+  actions: [
+    {
+      key: 'd',
+      label: 'Dismiss',
+      operation: 'health.dismiss',
+      input: row => ({ key: ScreenSpecs.decode(RowKey, row.data).key }),
+      confirm: true,
+      after: 'reload',
+    },
+  ],
+}
