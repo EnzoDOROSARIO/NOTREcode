@@ -11,6 +11,7 @@ import { SecureRandom } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
 import { bundleExternals } from './build-externals.ts'
+import { readUiFolders, uiAssetsPlugin } from './ui-assets.ts'
 import { prepareWebAssets, webAssetsPlugin } from './web-assets.ts'
 
 /** The release targets, named `<os>-<arch>` like the assets, `SHA256SUMS` and the one-liner in `apps/cli/README.md`. */
@@ -79,6 +80,11 @@ const buildCli = Effect.fn('cli build')(function* () {
     : undefined
   if (webAssets !== undefined) yield* Console.log(`web assets\t${webAssets.files} files\t${(webAssets.gzipBytes / 1024).toFixed(0)} KiB gz`)
 
+  // Every built-in plugin's `ui/` folder rides along too, embedded like the UI's own files: a binary has no folder to
+  // read, so without this map every panel said "This view could not load" (`ui.module` served nothing).
+  const uiAssets = yield* readUiFolders({ root: repo }).pipe(Effect.mapError(error => new BuildFailed({ message: error.message, hint: error.hint })))
+  if (uiAssets.count > 0) yield* Console.log(`plugin ui\t${uiAssets.count} files\t${(uiAssets.bytes / 1024).toFixed(0)} KiB`)
+
   // Dynamic imports stay lazy only when they are real chunks; the entry is one file and each command keeps its own.
   yield* Effect.promise(() =>
     build({
@@ -87,8 +93,8 @@ const buildCli = Effect.fn('cli build')(function* () {
       transform: { define: { 'globalThis.MAO_BUILD_ID': JSON.stringify(buildId) } },
       // `bun:sqlite` has no ESM specifier for a Node bundle, and the iroh addon cannot be bundled at all.
       external: [...bundleExternals],
-      // The only module the UI's map replaces; `--no-web` leaves the placeholder `null`, so the bundle reads the disk.
-      plugins: webAssets === undefined ? [] : [webAssetsPlugin(webAssets)],
+      // The only modules these maps replace; `--no-web` leaves the UI's placeholder `null`, so the bundle reads the disk.
+      plugins: [...(webAssets === undefined ? [] : [webAssetsPlugin(webAssets)]), ...(uiAssets.count === 0 ? [] : [uiAssetsPlugin(uiAssets)])],
       logLevel: 'warn',
       output: { dir: dist, entryFileNames: 'mao.mjs', format: 'esm', minify: true, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
     }),

@@ -407,13 +407,10 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
                     const packageRoot = pluginPackageRoot('@maocode/inbox')
                     return [
                       ...(yield* plugin.setup),
-                      // A compiled `mao` has no package folder to serve `ui/` from: pushes work, the Settings page does not.
-                      ...(packageRoot === undefined
-                        ? []
-                        : [
-                            yield* serveUiFolder({ plugin: 'web-push', root: packageRoot }),
-                            contributeUi({ plugin: 'web-push', entries: [inbox.pushSettingsSection] }),
-                          ]),
+                      // A compiled `mao` has no package folder: the embedded UI map serves the Settings page instead (`root`
+                      // may be undefined, and `ui.module` then answers from the bundle).
+                      yield* serveUiFolder({ plugin: 'web-push', root: packageRoot }),
+                      contributeUi({ plugin: 'web-push', entries: [inbox.pushSettingsSection] }),
                     ]
                   }),
                 }),

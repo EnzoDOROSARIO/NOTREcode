@@ -163,10 +163,6 @@ describe('web: the served UI', () => {
                   ],
                   expose: ['@default', '@ui', '@admin'],
                 },
-                // The clients chip is a plugin module file (`plugins/server-clients/ui/`), and a built CLI does not carry a
-                // builtin's `ui/` folder (its root resolves inside the bundle): a builtin UI module in a bundled `mao serve`
-                // is its own fix. This proof is the served page's sign-in and live thread list, so the chip stays off.
-                plugins: { builtin: { 'server-clients': { config: { panel: false } } } },
               },
               null,
               2,

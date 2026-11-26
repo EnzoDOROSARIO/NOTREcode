@@ -119,10 +119,10 @@ export const activityBuiltin = (): BuiltinPlugin =>
               contribute(activity.activityScan).impl({ name: 'plugin-host', match: { keys: ['plugin'] }, run: plugins.run }),
               // `tools.exposed` belongs to the mcp built-in; the layout's operations to the layout built-in.
               ...(active.builtin.includes('mcp') ? [tools] : []),
-              // A compiled `mao` has no package folder to serve `ui/` from: the operations load, the Activity panel does not.
-              ...(active.builtin.includes('docklayout') && packageRoot !== undefined
+              // A compiled `mao` has no package folder: the embedded UI map serves the Activity panel instead (`root` may be
+              // undefined, and `ui.module` answers from the bundle).
+              ...(active.builtin.includes('docklayout')
                 ? [
-                    // Loaded here, never at boot: the UI reader is only reachable from a layout generation with a package root.
                     yield* (yield* Effect.promise(() => import('@maocode/docklayout/serve-ui'))).serveUiFolder({ plugin: 'activity', root: packageRoot }),
                     contributeUi({ plugin: 'activity', entries: [exposures.activityPanel] }),
                   ]

@@ -169,15 +169,9 @@ describe('web: the served UI from an insecure origin', () => {
                 },
                 // The trial's tailnet bind mints over plain HTTP without asking; a LAN address is outside loopback and the
                 // tailnet, so the web app only mints there when the address is named (its own rule, unrelated to this fix).
-                // The clients chip is a plugin module file (`plugins/server-clients/ui/`), and a bundle does not carry a
-                // builtin's `ui/` folder yet (a separate fix): this proof is the sign-in and the thread list on an
-                // insecure origin, so the chip stays off.
-                plugins: {
-                  builtin: {
-                    'web-app': { config: { allowInsecureOrigins: [address.address] } },
-                    'server-clients': { config: { panel: false } },
-                  },
-                },
+                // The clients chip is a plugin module file (`plugins/server-clients/ui/`), served from the bundle's
+                // embedded UI map: the page loading it here is part of the proof.
+                plugins: { builtin: { 'web-app': { config: { allowInsecureOrigins: [address.address] } } } },
               },
               null,
               2,
