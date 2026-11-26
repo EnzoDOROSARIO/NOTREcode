@@ -118,3 +118,33 @@ jobs:
             gh release create "$TAG" "${assets[@]}" --title "$TAG" --generate-notes --verify-tag
           fi
           gh release view "$TAG" --json tagName,url,assets --jq '.tagName, .url, (.assets[].name)'
+
+      # The repository is private, so a host with nothing installed cannot download a GitHub Release asset without a
+      # token, which is exactly what `mao assist`'s one-liner does. Optional public mirror: the same verified bytes under
+      # `cli/<version>/` in an S3-compatible bucket (Cloudflare R2), plus `cli/latest.txt` with the newest version's base
+      # URL. Missing secrets or variable only skip this step with a notice: the GitHub Release stays the source of truth.
+      # README.md#hosting-the-release-binaries lists the bucket, token, secrets and variable to create.
+      - name: Mirror the assets to the public release bucket
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          MAO_RELEASE_BASE_URL: ${{ vars.MAO_RELEASE_BASE_URL }}
+        run: |
+          if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_BUCKET" ] || [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ] || [ -z "$MAO_RELEASE_BASE_URL" ]; then
+            echo "::notice title=release mirror skipped::R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY or the MAO_RELEASE_BASE_URL variable is not set; the GitHub Release only."
+            exit 0
+          fi
+          version="${TAG#cli-v}"
+          prefix="cli/${version}"
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          for asset in mao-darwin-arm64 mao-darwin-x64 mao-linux-x64 mao-linux-arm64 SHA256SUMS; do
+            aws s3 cp "apps/cli/dist/${asset}" "s3://${R2_BUCKET}/${prefix}/${asset}" \
+              --endpoint-url "${endpoint}" --only-show-errors
+          done
+          printf '%s\n' "${MAO_RELEASE_BASE_URL%/}/${prefix}/" > "$RUNNER_TEMP/latest.txt"
+          aws s3 cp "$RUNNER_TEMP/latest.txt" "s3://${R2_BUCKET}/cli/latest.txt" \
+            --endpoint-url "${endpoint}" --only-show-errors
+          echo "::notice title=release mirrored::${MAO_RELEASE_BASE_URL%/}/${prefix}/"
