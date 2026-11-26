@@ -1,3 +1,4 @@
+import { activityList } from '@maocode/activity/contracts'
 import { definePlugin } from '@maocode/kernel'
 import { operations as agentLoopOperations } from '@maocode/agent-loop/contracts'
 import { operations as assistOperations } from '@maocode/assist/contracts'
@@ -20,6 +21,7 @@ import { operations as memoryOperations } from '@maocode/memory/contracts'
 import { modelsInvoke, modelsList } from '@maocode/models/contracts'
 import { decisionsRecent, usageRecord, usageReport } from '@maocode/observability'
 import { operations as pluginManagerOperations } from '@maocode/plugin-manager/contracts'
+import { operations as portalsOperations } from '@maocode/portals/contracts'
 import { processOperations } from '@maocode/processes/contracts'
 import { promptsList, promptsRemove, promptsSave } from '@maocode/prompt-stash/contracts'
 import { operations as pairingOperations } from '@maocode/pairing/contracts'
@@ -95,6 +97,7 @@ const cliContracts = [
   usageRecord,
   usageReport,
   decisionsRecent,
+  activityList,
   ...budgetsOperations,
   modelsList,
   modelsInvoke,
@@ -114,6 +117,7 @@ const cliContracts = [
   ...checkpointOperations,
   ...processOperations,
   ...pluginManagerOperations,
+  ...portalsOperations,
   ...codeIntelOperations,
   ...agentLoopOperations,
   agentContext,
