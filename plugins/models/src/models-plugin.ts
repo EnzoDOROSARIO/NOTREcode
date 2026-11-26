@@ -63,12 +63,15 @@ const recommend = (models: ReadonlyArray<ModelInfo>): ModelRecommendation => {
     .toSorted((left, right) => priceOf(left) - priceOf(right) || left.id.localeCompare(right.id))
   const fallbacks = fallbackProviders.flatMap(provider => models.filter(model => model.available && model.provider === provider).map(model => model.id))
   const choices = [...real.map(model => model.id), ...(fallbacks.length > 0 ? fallbacks : ['offline/default'])]
+  // Only `offline` is the demo that answers "add a model": a scripted provider answers a real prompt from its file.
+  const usable = models.some(model => model.available && model.provider !== 'offline')
   const first = real[0]
   if (first !== undefined)
     return {
       recommended: first.id,
       choices,
       fallback: false,
+      usable,
       reason: first.price === null ? `${first.id}: available, price unknown` : `${first.id}: the cheapest available model`,
     }
   const recommended = choices[0] ?? 'offline/default'
@@ -76,6 +79,7 @@ const recommend = (models: ReadonlyArray<ModelInfo>): ModelRecommendation => {
     recommended,
     choices,
     fallback: true,
+    usable,
     reason: `no model account is configured, so ${recommended} answers without a provider; add an account (mao setup, or mao plugins configure models) and pick again`,
   }
 }

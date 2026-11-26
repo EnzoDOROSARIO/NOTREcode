@@ -353,9 +353,18 @@ describe('models.recommend', () => {
         )[0]
       const pick = yield* kernel.invoke(modelsRecommend, {})
       assert.isFalse(pick.fallback)
+      assert.isTrue(pick.usable)
       assert.strictEqual(pick.recommended, cheapest?.id)
       assert.strictEqual(pick.choices[0], pick.recommended)
       assert.deepStrictEqual(pick.choices.slice(-2), ['scripted/default', 'offline/default'])
+    }),
+  )
+
+  it.effect('a scripted model answers a real prompt without an account, so it is usable though not a priced model', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([scriptedModels({ turns: [] }), offlineModels()])
+      const pick = yield* kernel.invoke(modelsRecommend, {})
+      assert.deepInclude(pick, { recommended: 'scripted/default', fallback: true, usable: true })
     }),
   )
 
@@ -363,7 +372,7 @@ describe('models.recommend', () => {
     Effect.gen(function* () {
       const kernel = yield* modelsKernel([offlineModels(), anthropicProvider()])
       const pick = yield* kernel.invoke(modelsRecommend, {})
-      assert.deepInclude(pick, { recommended: 'offline/default', fallback: true, choices: ['offline/default'] })
+      assert.deepInclude(pick, { recommended: 'offline/default', fallback: true, usable: false, choices: ['offline/default'] })
       assert.include(pick.reason, 'mao setup')
       for (const _ of [1, 2]) assert.strictEqual(textOf(yield* collect(kernel, ask('offline/default', 'hi'))), offlineReply)
     }),

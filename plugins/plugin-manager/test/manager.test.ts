@@ -362,13 +362,15 @@ describe('plugin manager', () => {
               before.steps.map(step => [step.plugin, step.id, step.status, step.unattended]),
               [
                 ['harness', 'trust', 'done', 'run'],
-                // config.get and models.recommend come with the CLI's capabilities: not loaded in a bare runtime.
+                // config.get, accounts.adopt and models.recommend come with the CLI's capabilities: not loaded in a bare runtime.
+                ['harness', 'model-source', 'unavailable', 'leave'],
                 ['harness', 'default-model', 'unavailable', 'run'],
                 ['harness', 'subscription-agent', 'unavailable', 'run'],
                 ['harness', 'approvals', 'unavailable', 'run'],
+                // The essentials come first; the extras (network, an API-key account) follow in their old order.
+                ['harness', 'first-thread', 'todo', 'run'],
                 ['harness', 'network-sandbox', 'done', 'leave'],
                 ['harness', 'model-account', 'todo', 'leave'],
-                ['harness', 'first-thread', 'todo', 'run'],
               ],
             )
             assert.isTrue(before.complete, 'only optional steps are left, and unavailable ones cannot block')

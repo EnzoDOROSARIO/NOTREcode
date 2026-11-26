@@ -232,6 +232,11 @@ export const ModelRecommendation = Schema.Struct({
   choices: Schema.Array(Schema.String),
   /** True when no real model is available and `recommended` is a fallback that replies without a provider. */
   fallback: Schema.Boolean,
+  /**
+   * True when a turn can answer at all: a real or scripted model, or a signed-in subscription agent (`agents`). False on
+   * a fresh install, where only the offline demo answers; setup never calls itself complete before it turns true.
+   */
+  usable: Schema.Boolean,
   /** Why this one, with the next step when it is a fallback. */
   reason: Schema.String,
   /**

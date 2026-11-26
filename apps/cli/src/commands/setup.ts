@@ -122,6 +122,12 @@ const walk = <R>(options: {
     }
   })
 
+/** What setup says when a model is the one thing left: the offline demo answers until then, so it is not an error. */
+const connectModelLine = 'setup almost done: connect a model (mao accounts adopt, or mao setup on a terminal); the offline demo answers until then'
+
+/** The only required step still todo is `harness/model-source`: nothing answers but the offline demo. */
+const onlyConnectModelLeft = (left: ReadonlyArray<OnboardingStepStatus>) => left.length === 1 && left[0]?.plugin === 'harness' && left[0].id === 'model-source'
+
 const summarize = (report: OnboardingReport) =>
   Effect.gen(function* () {
     const out = yield* Output
@@ -129,7 +135,9 @@ const summarize = (report: OnboardingReport) =>
     yield* out.line(
       report.complete && left.length === 0
         ? 'setup complete'
-        : `${left.length} step${left.length === 1 ? '' : 's'} left: run \`mao setup\` again when ready (\`--skip <plugin>/<id>\` stops asking)`,
+        : onlyConnectModelLeft(left)
+          ? connectModelLine
+          : `${left.length} step${left.length === 1 ? '' : 's'} left: run \`mao setup\` again when ready (\`--skip <plugin>/<id>\` stops asking)`,
     )
   })
 
@@ -263,7 +271,14 @@ export const setup = (options: SetupOptions = { yes: false, skip: [], unskip: []
           Effect.gen(function* () {
             yield* listSteps(report)
             const out = yield* Output
-            yield* out.line(report.complete ? 'setup complete' : 'setup incomplete: run `mao setup` on a terminal for the guided version, or `mao setup --yes`')
+            const left = report.steps.filter(step => step.status === 'todo' && !step.optional)
+            yield* out.line(
+              report.complete
+                ? 'setup complete'
+                : onlyConnectModelLeft(left)
+                  ? connectModelLine
+                  : 'setup incomplete: run `mao setup` on a terminal for the guided version, or `mao setup --yes`',
+            )
           }),
         )
         return report

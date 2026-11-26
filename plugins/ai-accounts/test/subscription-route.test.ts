@@ -82,6 +82,7 @@ describe('models.recommend with adopted subscriptions (dogfooding F7)', () => {
       const kernel = yield* kernelWith({ accounts: [view('codex-default', 'codex', null), view('opencode-default', 'opencode', null)], checked })
       const recommended = yield* kernel.invoke(modelsRecommend, {})
       assert.deepStrictEqual(recommended.agents, ['codex'])
+      assert.isTrue(recommended.usable, 'an adopted, signed-in subscription answers, so setup may call itself complete')
       assert.strictEqual(recommended.recommended, 'offline/default')
       assert.include(recommended.reason, 'your codex subscription runs turns through its official CLI as agent codex')
       assert.include(recommended.reason, '`mao config set agent-loop.defaultAgent codex`')
@@ -107,6 +108,7 @@ describe('models.recommend with adopted subscriptions (dogfooding F7)', () => {
       const kernel = yield* kernelWith({ accounts: [view('claude-default', 'claude', 'authenticated')] })
       const recommended = yield* kernel.invoke(modelsRecommend, {})
       assert.deepStrictEqual([recommended.agents, recommended.runtimesMissing], [[], ['claude-code']])
+      assert.isFalse(recommended.usable, 'a login whose runtime is off cannot answer yet')
       assert.include(recommended.reason, 'your claude subscription is not a model')
       assert.include(recommended.reason, '`mao plugins enable agent-runtimes`')
     }),

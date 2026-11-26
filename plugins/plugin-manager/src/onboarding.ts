@@ -21,6 +21,16 @@ const harnessLead: ReadonlyArray<OnboardingStep> = [
 /** The harness's steps after the plugins' own (accounts adopted first, so the model pick sees them). */
 const harnessTail: ReadonlyArray<OnboardingStep> = [
   {
+    id: 'model-source',
+    title: 'Connect a model',
+    hint: 'Adopt a Claude Code or Codex login (mao accounts adopt) or add an API key; until then the offline demo answers.',
+    check: { operation: 'models.recommend', path: 'usable', anyOf: [true] },
+    action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins' },
+    command: 'mao accounts adopt',
+    // Never claims to be done while nothing answers but the offline demo: setup is not complete before it.
+    unattended: 'leave',
+  },
+  {
     id: 'default-model',
     title: 'Pick a default model',
     hint: 'The cheapest available model is offered first; with no account the offline fallback answers until you add one.',
@@ -189,6 +199,29 @@ export const CheckingOnboarding = Context.Reference<boolean>('maocode/plugin-man
 const stepKey = (plugin: string, id: string) => `${plugin}/${id}`
 
 /**
+ * The steps that decide whether maocode can answer at all, in the order a first run asks them: trust and a model before
+ * the optional extras (archive sources, profiles, a second thread). Setup used to walk them in plugin load order, which
+ * buried a usable model under four optional steps.
+ */
+const essentialOrder: ReadonlyArray<string> = [
+  'harness/trust',
+  'ai-accounts/adopt-logins',
+  'ai-accounts/agent-runtimes',
+  'harness/model-source',
+  'harness/default-model',
+  'harness/subscription-agent',
+  'harness/approvals',
+  'harness/first-thread',
+]
+
+/** The essentials first in `essentialOrder`; every other step keeps its current (plugin load) order. */
+const essentialFirst = (steps: ReadonlyArray<OnboardingStepStatus>): ReadonlyArray<OnboardingStepStatus> => {
+  const rank = new Map(essentialOrder.map((key, index) => [key, index]))
+  const rankOf = (step: OnboardingStepStatus) => rank.get(stepKey(step.plugin, step.id)) ?? essentialOrder.length
+  return steps.toSorted((left, right) => rankOf(left) - rankOf(right))
+}
+
+/**
  * Runs a step's check through the kernel. A check whose operation is not loaded is unavailable; one that fails is not
  * done. A step the user skipped and that is not done reports `skipped`.
  */
@@ -229,4 +262,5 @@ export class Onboarding {
   static readonly fillTemplate = fillTemplate
   static readonly evaluateStep = evaluateStep
   static readonly stepKey = stepKey
+  static readonly essentialFirst = essentialFirst
 }

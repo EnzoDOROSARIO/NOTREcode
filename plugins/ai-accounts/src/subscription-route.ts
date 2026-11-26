@@ -57,9 +57,11 @@ export const subscriptionRoute = (options: {
               : missing !== undefined
                 ? `your ${missing.kind} subscription is not a model: it runs turns through its official CLI as agent ${missing.agent} once \`mao plugins enable agent-runtimes\` loads it`
                 : undefined
-          if (why === undefined || loaded.some(candidate => candidate.agent === current)) return { ...recommendation, agents: [], runtimesMissing: [] }
+          if (why === undefined || loaded.some(candidate => candidate.agent === current))
+            return { ...recommendation, usable: recommendation.usable || loaded.length > 0, agents: [], runtimesMissing: [] }
           return {
             ...recommendation,
+            usable: recommendation.usable || loaded.length > 0,
             agents: ordered.map(candidate => candidate.agent),
             runtimesMissing,
             reason: recommendation.fallback ? `${recommendation.reason}; or ${why}` : `${recommendation.reason}; ${why}`,

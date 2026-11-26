@@ -999,7 +999,9 @@ export const makeManager = (options: ManagerOptions) =>
         ]
         if (input.plugin !== undefined && input.plugin !== 'harness') yield* find(collected, input.plugin)
         const selected = input.plugin === undefined ? groups : groups.filter(group => group.plugin === input.plugin)
-        const steps: ReadonlyArray<OnboardingStepStatus> = (yield* Effect.forEach(selected, group => evaluate(collected, group.plugin, group.steps))).flat()
+        const steps: ReadonlyArray<OnboardingStepStatus> = Onboarding.essentialFirst(
+          (yield* Effect.forEach(selected, group => evaluate(collected, group.plugin, group.steps))).flat(),
+        )
         return { complete: steps.every(step => step.optional || step.status !== 'todo'), steps }
       })
 

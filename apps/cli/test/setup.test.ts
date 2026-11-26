@@ -12,6 +12,7 @@ interface Step {
   readonly plugin: string
   readonly id: string
   readonly status: string
+  readonly optional: boolean
   readonly action: {
     readonly prompts: ReadonlyArray<{ readonly key: string; readonly default: string | null; readonly choices: ReadonlyArray<string> }>
   } | null
@@ -19,8 +20,9 @@ interface Step {
 
 const statusOf = (steps: ReadonlyArray<Step>) => Object.fromEntries(steps.map(step => [`${step.plugin}/${step.id}`, step.status]))
 
-// Fourteen in-process `mao` calls, each booting the full CLI profile (SQLite, every capability).
-const boots = 20_000
+// Sixteen in-process `mao` calls, each booting the full CLI profile (SQLite, every capability), and the setup walk reads
+// its status again after every action: 21 s at load 30, so 60 s leaves room.
+const boots = 60_000
 
 describe('mao setup: a real first run', () => {
   live(
@@ -56,12 +58,23 @@ describe('mao setup: a real first run', () => {
           'ai-accounts/adopt-logins': 'todo',
           'sessions/session-sources': 'todo',
           'sessions/import-recent': 'todo',
+          'harness/model-source': 'todo',
           'harness/default-model': 'todo',
           'harness/approvals': 'todo',
           'harness/first-thread': 'todo',
         })
         const order = fresh.steps.map((step: Step) => `${step.plugin}/${step.id}`)
         assert.isBelow(order.indexOf('ai-accounts/adopt-logins'), order.indexOf('harness/default-model'), 'logins are adopted before the model is picked')
+        // The essentials (a usable model, approvals) come before the optional extras (archive sources, profiles).
+        assert.isBelow(order.indexOf('ai-accounts/adopt-logins'), order.indexOf('sessions/session-sources'), 'logins are adopted before the archive sources')
+        assert.isBelow(
+          order.indexOf('harness/model-source'),
+          order.indexOf('sessions/session-sources'),
+          'a usable model is asked for before the optional extras',
+        )
+        assert.isBelow(order.indexOf('harness/model-source'), order.indexOf('harness/first-thread'))
+        const modelSource = fresh.steps.find((step: Step) => step.id === 'model-source')
+        assert.strictEqual(modelSource?.optional, false, 'nothing answers without a model: never optional')
         const model = fresh.steps.find((step: Step) => step.id === 'default-model')
         assert.deepStrictEqual(model.action.prompts[0].choices, ['offline/default'], 'no account: the offline fallback is the only choice')
         assert.isFalse(fresh.complete)
@@ -72,23 +85,28 @@ describe('mao setup: a real first run', () => {
         const outcomes = Object.fromEntries(unattended.outcomes.map((each: { step: string; outcome: string }) => [each.step, each.outcome]))
         assert.deepStrictEqual(outcomes, {
           'ai-accounts/adopt-logins': 'done',
+          'harness/model-source': 'left',
+          'harness/default-model': 'done',
+          'harness/approvals': 'done',
+          'harness/first-thread': 'done',
           'sessions/session-sources': 'left',
           'sessions/import-recent': 'left',
           'config/profile': 'done',
           'config/own-profile': 'left',
-          'harness/default-model': 'done',
-          'harness/approvals': 'done',
           'harness/model-account': 'left',
-          'harness/first-thread': 'done',
         })
-        assert.isTrue(unattended.report.complete)
+        // A run that adopted a login but can still only answer with the offline demo is not "complete".
+        assert.isFalse(unattended.report.complete)
         // Dogfooding F12: each line says what was adopted, which model and which thread, not only the action's label.
         const messages = Object.fromEntries(unattended.outcomes.map((each: { step: string; message: string }) => [each.step, each.message]))
         assert.strictEqual(messages['ai-accounts/adopt-logins'], 'Adopt logins: claude-default, codex-default, opencode-default')
+        assert.strictEqual(messages['harness/model-source'], 'harness/model-source: left for you (mao accounts adopt)')
         assert.strictEqual(messages['harness/default-model'], 'Use this model: offline/default')
         assert.match(messages['harness/first-thread'], /^Create thread: "First thread" \(\S+\)$/u)
         const text = yield* mao('setup', '--yes')
-        assert.include(text.stdout, 'setup complete', 'a second run resumes: nothing left to do')
+        const almostDone = 'setup almost done: connect a model (mao accounts adopt, or mao setup on a terminal); the offline demo answers until then'
+        assert.include(text.stdout, almostDone, 'the last line names the one thing left')
+        assert.notInclude(text.stdout, 'setup complete')
         yield* recordOutput({ name: 'setup-yes', command: 'mao --json setup --yes', text: yes.output, replace })
 
         const accounts = JSON.parse((yield* mao('--json', 'ops', 'run', 'accounts.list', '{}')).stdout)
