@@ -98,7 +98,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 1. ✓ File tools (read, write, edit, patch, find, search) and a shell, confined to the thread's workspace.
 2. ✓ Language-server diagnostics come back with the edit that caused them, plus symbol navigation.
 3. ✓ Files are formatted on write (oxfmt, prettier, biome, gofmt, rustfmt, ruff).
-4. ○ Rename and code actions through the language server.
+4. ✓ Rename and code actions through the language server, previewed as a diff and applied through the same patch path and approvals as file edits.
 5. ✓ Web fetch returns readable markdown and is guarded against requests to internal addresses. Web search works over pluggable providers.
 6. ✓ Tool search: a small toolset is always loaded and the rest is found on demand, on every channel. Agents defer their catalog; an MCP client without its own tool search and the web page's WebMCP list a core plus `tools.search`, `tools.describe` and `tools.call` (11 tools, ~1.7k tokens instead of 305 tools, ~55k with the `full` profile), and `tools.call` runs any tool they do not list. Claude Code still gets every tool and defers them itself. `mao tools surface mcp` shows what each channel lists.
 7. ✓ Tools from MCP servers become operations any agent or plugin can call.
