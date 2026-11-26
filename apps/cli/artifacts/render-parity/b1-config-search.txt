@@ -1,4 +1,7 @@
 $ mao config search port
+  portals.defaultTtlSeconds = (plugin default)  [default]  How long a portal a thread opens stays reachable when `portals.open` names no lifetime. Default 28 800 seconds (8 hours).
+  portals.enabled = false  [default]  Load the portals plugin. A thread’s local dev server, opened as a portal for everyone who may read the thread: localhost only, an expiry, a revoke and an audit trail.
+  portals.maxTtlSeconds = (plugin default)  [default]  The longest a portal may live, and the lifetime `portals.extend` may reach without an approval. Default 604 800 seconds (7 days).
   relay.portalBurst = (plugin default)  [default]  Portal records the installation's relay socket may send at once. Default 240.
   relay.portalRecordsPerSecond = (plugin default)  [default]  Portal records per second on the installation's relay socket, across every open portal. Default 120: portals leave the hub's 200/s to device traffic, so one page load through a portal never starves a phone.
   server.port = 7340  [default]  The port `mao serve` binds; 0 picks a free one.
@@ -24,5 +27,5 @@ $ mao config search port
   web-app.allowInsecureOrigins = (plugin default)  [default]  Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway: loopback and tailnet origins need no entry. The page shows a warning bar for such an origin, since the session token then travels in the clear.
   webmcp.devtools = (plugin default)  [default]  The Chrome DevTools endpoint the page channel attaches to: `http://127.0.0.1:9222` for a Chrome started with --remote-debugging-port=9222, or a ws:// page URL. Default `http://127.0.0.1:9222`.
   webmcp.origins = (plugin default)  [default]  Origins whose page registers WebMCP tools, as `scheme://host[:port]` (`:*` matches any port). Replaces the defaults: loopback, and the origins this installation serves (server.host:server.port, a wildcard bind’s LAN addresses, federation.publicUrl). Add a hosted or foreign origin here.
-25 settings found
+28 settings found
 

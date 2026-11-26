@@ -8084,7 +8084,7 @@
             "config",
             "defaultTtlSeconds"
           ],
-          "description": "portals defaultTtlSeconds.",
+          "description": "How long a portal a thread opens stays reachable when `portals.open` names no lifetime. Default 28 800 seconds (8 hours).",
           "scopes": [
             "installation",
             "project"
@@ -8130,7 +8130,7 @@
             "config",
             "maxTtlSeconds"
           ],
-          "description": "portals maxTtlSeconds.",
+          "description": "The longest a portal may live, and the lifetime `portals.extend` may reach without an approval. Default 604 800 seconds (7 days).",
           "scopes": [
             "installation",
             "project"
