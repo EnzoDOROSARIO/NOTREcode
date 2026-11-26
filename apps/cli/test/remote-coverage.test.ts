@@ -158,6 +158,29 @@ describe('remote coverage', () => {
       assert.notInclude(expose, 'web.redeem', `web.redeem is pre-auth: only the /web/login route calls it, never an exposed token`)
   })
 
+  /**
+   * Participant profiles: a client renders every author, watcher and device with a name, so the five reads and the
+   * caller's own edits are `@default`. Editing another identity (`setFor`) and listing every stored profile (`list`, who
+   * exists here and what other installations announced) are `@admin`; the peer-only `announce` is in no group, so a
+   * client token is refused it and only the federation allowlist reaches it.
+   */
+  it('participants reads and the caller’s own edits are @default, editing another identity or listing all is @admin', () => {
+    const plain = exposureOf(['@default'])
+    const ui = exposureOf(['@default', '@ui'])
+    const admin = exposureOf(['@default', '@admin'])
+    for (const operation of ['participants.get', 'participants.resolve', 'participants.set', 'participants.nickname', 'participants.avatar']) {
+      assert.include(plain, operation, `${operation} renders a client’s authors and edits only the caller`)
+      assert.include(admin, operation, `@admin serves ${operation}`)
+    }
+    for (const operation of ['participants.setFor', 'participants.list']) {
+      assert.notInclude(plain, operation, `${operation} edits another identity or lists every participant, so a client token must not reach it`)
+      assert.notInclude(ui, operation, `${operation} edits another identity or lists every participant, so a UI token must not reach it`)
+      assert.include(admin, operation, `@admin serves ${operation}`)
+    }
+    for (const expose of [plain, ui, admin])
+      assert.notInclude(expose, 'participants.announce', 'the peer allowlist reaches participants.announce; no client token does')
+  })
+
   it('config.export and the capability grants are @admin, the family a client token never reaches', () => {
     const plain = exposureOf(['@default'])
     const admin = exposureOf(['@default', '@admin'])

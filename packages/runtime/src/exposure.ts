@@ -34,6 +34,13 @@ export const clientOperations: ReadonlyArray<string> = [
   'presence.list',
   'presence.watch',
   'presence.leave',
+  // Participant profiles: a client names every author, watcher and device it already lists, and edits only its own
+  // name, color and avatar. Editing another identity and listing every profile stay @admin.
+  'participants.get',
+  'participants.resolve',
+  'participants.set',
+  'participants.nickname',
+  'participants.avatar',
   // Attachment thumbnails and the artifact list: metadata, read handles and bytes on request.
   'artifacts.get',
   'artifacts.list',
@@ -285,6 +292,11 @@ export const adminOperations: ReadonlyArray<string> = [
   // used (secrets.list), and stale workspace roots with the changes they hold (leftovers.list).
   'secrets.list',
   'leftovers.list',
+  // Participant profiles: `setFor` edits another identity's name, color or avatar, and `list` names every participant
+  // this installation stores, including what peers announced (rule 11). `announce` is in no group: only the
+  // federation allowlist reaches it.
+  'participants.setFor',
+  'participants.list',
 ]
 
 export const adminExposure = '@admin'
