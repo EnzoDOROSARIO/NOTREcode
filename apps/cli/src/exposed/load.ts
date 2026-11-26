@@ -29,8 +29,9 @@ const unknownPath = ([first, second]: ReadonlyArray<string>) => {
 }
 
 /**
- * Whether this invocation needs the generated table to be current: help lists it, completing a command name lists it,
- * and a path the hand-written tree does not know may be a generated command. A hand-written command (or completing its
+ * Whether this invocation needs the generated table to be current: completing a command name lists it, and a path the
+ * hand-written tree does not know may be a generated command. `--help` reads the cached table instead (`cachedForHelp`):
+ * help never boots a runtime, so it never writes the installation home. A hand-written command (or completing its
  * arguments), `-p` and a prompt never reach a generated command, so they never pay for a boot (and, except completion,
  * never read the manifest).
  */
@@ -39,9 +40,13 @@ export const needsCurrent = (args: ReadonlyArray<string>) => {
     const before = commandWords((args[1] === '--' ? args.slice(2) : args.slice(1)).slice(0, -1))
     return (!before.flagged && before.words.length <= 1) || unknownPath(before.words)
   }
-  if (args.includes('--help') || args.includes('-h')) return true
+  // Help always reads the cached table (`generatedFor`), stale or not: it never needs a boot.
+  if (helpRequested(args)) return false
   return unknownPath(commandWords(args).words)
 }
+
+/** `--help` (and `-h`) lists the generated commands from the cached manifest, stale or not: help writes nothing. */
+const helpRequested = (args: ReadonlyArray<string>) => args.includes('--help') || args.includes('-h')
 
 /**
  * The generated commands for this invocation, from the per-project manifest. When it must be current and is stale (or
@@ -74,10 +79,14 @@ const groupOf = (args: ReadonlyArray<string>) => {
 /**
  * For one argv (`runCli`); `current` for a caller that lists every command (`mao guide commands`, the REPL's `/help`).
  * An argv that needs no current table never reaches a generated command (`needsCurrent`), so it reads no manifest at all;
- * only completing an argument does, for the id lists of generated commands.
+ * only completing an argument does, for the id lists of generated commands. `--help` reads the cached manifest without
+ * refreshing it: a help call boots no runtime and writes nothing (not even a missing manifest).
  */
 export const generatedFor = {
-  args: (args: ReadonlyArray<string>) =>
-    needsCurrent(args) ? load(true, groupOf(args)) : args[0] === '__complete' ? load(false) : Effect.succeed(generatedCommands.none),
+  args: (args: ReadonlyArray<string>) => {
+    if (args[0] === '__complete') return needsCurrent(args) ? load(true, groupOf(args)) : load(false)
+    if (helpRequested(args)) return load(false, groupOf(args))
+    return needsCurrent(args) ? load(true, groupOf(args)) : Effect.succeed(generatedCommands.none)
+  },
   current: load(true),
 }

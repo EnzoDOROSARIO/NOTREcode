@@ -294,8 +294,10 @@ describe('planning commands from exposure', () => {
     )
   })
 
-  it('only help, completion and paths the hand-written tree does not know need a current manifest', () => {
-    assert.isTrue(needsCurrent(['--help']))
+  it('only completion and paths the hand-written tree does not know need a current manifest', () => {
+    // `--help` reads the cached table instead: help never boots a runtime, so it never writes the installation home.
+    assert.isFalse(needsCurrent(['--help']))
+    assert.isFalse(needsCurrent(['threads', 'list', '--help']))
     assert.isTrue(needsCurrent(['__complete', '--', 'notes', '']))
     assert.isTrue(needsCurrent(['__complete', '--', '']))
     assert.isTrue(needsCurrent(['__complete', '--', 'notes', 'get', '']))
@@ -333,6 +335,9 @@ describe('planning commands from exposure', () => {
       // Completing an argument still reads the cached list as is (`idLists`); a generated path would boot to refresh it.
       const completing = yield* generatedFor.args(['__complete', '--', 'threads', 'show', '']).pipe(Effect.provide(env))
       assert.strictEqual(completing.commands.length, 1)
+      // Help lists the same cached commands without refreshing them (a stale or missing manifest stays untouched).
+      const helping = yield* generatedFor.args(['--help']).pipe(Effect.provide(env))
+      assert.strictEqual(helping.commands.length, 1)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

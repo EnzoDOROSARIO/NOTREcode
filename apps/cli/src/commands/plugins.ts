@@ -78,6 +78,25 @@ const describeChanges = (files: ReadonlyArray<FileChange>, generation: Generatio
 const managedRemote = <A, E = never>(target: RemoteTarget, use: (caller: Caller) => Effect.Effect<A, CliFailure | E, CliEnvironment>) =>
   withCaller(target, managerProfile, use)
 
+/**
+ * A plugin change boots the runtime anyway, so it also refreshes the generated-command manifest: the next `mao --help`
+ * lists what the plugin added or removed, and help itself never has to boot (or write) again. A remote change runs on
+ * another installation's server, whose own manifest follows there; this one is left alone.
+ */
+const managedRemoteChange = <A, E = never>(target: RemoteTarget, use: (caller: Caller) => Effect.Effect<A, CliFailure | E, CliEnvironment>) =>
+  target._tag === 'Remote'
+    ? managedRemote(target, use)
+    : managedRemote(target, caller =>
+        Effect.flatMap(use(caller), value =>
+          Effect.flatMap(Kernel, kernel =>
+            exposedManifest.refresh(kernel).pipe(
+              Effect.catchCause(cause => Effect.logDebug('the CLI command manifest was not rewritten; the next command rebuilds it', cause)),
+              Effect.as(value),
+            ),
+          ),
+        ),
+      )
+
 const list = (options: { readonly query: string | undefined; readonly target: RemoteTarget }) =>
   managedRemote(options.target, caller =>
     Effect.gen(function* () {
@@ -233,7 +252,7 @@ const install = (
       readonly target: RemoteTarget
     },
 ) =>
-  managedRemote(options.target, caller =>
+  managedRemoteChange(options.target, caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const result = yield* withGrant(options, grant =>
@@ -263,7 +282,7 @@ const install = (
 const walkOnboarding = (caller: Caller, plugin: string) => runSteps({ calls: caller, plugin })
 
 const update = (options: { readonly id: string | undefined; readonly target: RemoteTarget } & GrantOptions) =>
-  managedRemote(options.target, caller =>
+  managedRemoteChange(options.target, caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const results = yield* withGrant(options, grant =>
@@ -281,7 +300,7 @@ const update = (options: { readonly id: string | undefined; readonly target: Rem
   )
 
 const remove = (options: { readonly id: string; readonly yes: boolean; readonly target: RemoteTarget }) =>
-  managedRemote(options.target, caller =>
+  managedRemoteChange(options.target, caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const accepted = yield* confirm({
@@ -302,7 +321,7 @@ const remove = (options: { readonly id: string; readonly yes: boolean; readonly 
   )
 
 const toggle = (options: { readonly id: string; readonly project: boolean; readonly enabled: boolean } & GrantOptions & { readonly target: RemoteTarget }) =>
-  managedRemote(options.target, caller =>
+  managedRemoteChange(options.target, caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const input = { id: options.id, ...(options.project ? { scope: 'project' as const } : {}) }

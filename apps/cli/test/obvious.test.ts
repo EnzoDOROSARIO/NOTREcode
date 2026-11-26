@@ -45,7 +45,7 @@ const section = (help: string, heading: string): ReadonlyArray<string> => {
   return names
 }
 
-/** The generated commands from the manifest `--help` wrote, so the positional rule is checked without running them all. */
+/** The generated commands from the manifest `--help` reads, so the positional rule is checked without running them all. */
 const generatedPlan = (dirs: Scratch) =>
   Effect.gen(function* () {
     const operations = yield* exposedManifest.load({ mode: 'cached', boot: () => Effect.succeed([]) })
@@ -72,6 +72,9 @@ interface HandWrittenTree {
   readonly groups: ReadonlyArray<string>
 }
 
+/** One generated command boots once and writes the manifest; every later `--help` reads it without a boot. */
+const warmManifest = (dirs: Scratch) => run(dirs, ['health', 'list', '--json'])
+
 /** The hand-written tree as the parser sees it: its top-level names, and those with subcommands (the groups). */
 const handWritten = (): HandWrittenTree => {
   const tree = cliTree.handWritten()
@@ -91,6 +94,8 @@ describe('a bare command group answers', () => {
   live('every group listed in --help answers, never with "unknown command"', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
+      // A fresh home has no manifest: one generated command writes it, then `--help` lists it without booting.
+      yield* warmManifest(dirs)
       const help = yield* run(dirs, ['--help'])
       assert.strictEqual(help.exitCode, 0, help.text)
       const hand = handWritten()
@@ -165,6 +170,7 @@ describe('a generated command takes the id it acts on as an argument', () => {
   live('the one required identifier a command acts on is also its positional argument', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
+      yield* warmManifest(dirs)
       const help = yield* run(dirs, ['--help'])
       assert.strictEqual(help.exitCode, 0, help.text)
       const commands = yield* generatedPlan(dirs)

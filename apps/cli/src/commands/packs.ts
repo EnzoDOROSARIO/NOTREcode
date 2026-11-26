@@ -15,7 +15,9 @@ import { confirm } from '../confirm.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
+import { Kernel } from '@maocode/kernel'
 import { Runtime } from '@maocode/runtime'
+import { exposedManifest } from '../exposed/manifest.ts'
 import { type CliEnvironment } from '../runtime.ts'
 import { readInput } from '../stdin.ts'
 
@@ -24,6 +26,21 @@ const profile = { pluginLoad: 'once' as const }
 /** A hand-written packs command that can make its calls on the installation's server (`--remote` / `--remote-url`). */
 const managedRemote = <A, E = never>(target: RemoteTarget, use: (caller: Caller) => Effect.Effect<A, CliFailure | E, CliEnvironment>) =>
   withCaller(target, profile, use)
+
+/** A pack change boots the runtime anyway: refresh the generated-command manifest so the next `mao --help` shows it. */
+const managedRemoteChange = <A, E = never>(target: RemoteTarget, use: (caller: Caller) => Effect.Effect<A, CliFailure | E, CliEnvironment>) =>
+  target._tag === 'Remote'
+    ? managedRemote(target, use)
+    : managedRemote(target, caller =>
+        Effect.flatMap(use(caller), value =>
+          Effect.flatMap(Kernel, kernel =>
+            exposedManifest.refresh(kernel).pipe(
+              Effect.catchCause(cause => Effect.logDebug('the CLI command manifest was not rewritten; the next command rebuilds it', cause)),
+              Effect.as(value),
+            ),
+          ),
+        ),
+      )
 
 const decodePack = Schema.decodeUnknownEffect(Schema.fromJsonString(AnyPack))
 
@@ -122,7 +139,7 @@ const install = (options: {
   readonly grant: ReadonlyArray<string>
   readonly target: RemoteTarget
 }) =>
-  managedRemote(options.target, caller =>
+  managedRemoteChange(options.target, caller =>
     Effect.gen(function* () {
       const selector = yield* selectorOf(options)
       const scope = options.project ? { scope: 'project' as const } : {}
@@ -152,7 +169,7 @@ const update = (options: {
   readonly grant: ReadonlyArray<string>
   readonly target: RemoteTarget
 }) =>
-  managedRemote(options.target, caller =>
+  managedRemoteChange(options.target, caller =>
     Effect.gen(function* () {
       const selector = options.from === undefined ? { name: options.name } : yield* selectorOf({ pack: options.from, plugin: options.plugin })
       const source = 'name' in selector ? {} : selector
