@@ -72,18 +72,70 @@ describe('mao get-help: the host side of a help session', () => {
   )
 
   live(
-    '--method code refuses with the seam named, and --minutes bounds are checked before anything starts',
+    '--method code runs the real pairing method, and --minutes bounds are checked before anything starts',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        // No seam left for the code method: without a relay it fails on the relay requirement, not on the method.
         const code = yield* settle(dirs.home, dirs.project, ['get-help', '--yes', '--method', 'code'])
         assert.isFalse(code.success)
-        assert.include(code.failure?.hint ?? '', 'pairing.offer')
+        assert.include(code.failure?.message ?? '', 'the relay is not enabled')
         const minutes = yield* settle(dirs.home, dirs.project, ['get-help', '--yes', '--minutes', '0'])
         assert.isFalse(minutes.success)
         assert.include(minutes.failure?.message ?? '', '--minutes must be between 1 and 525600')
       }),
     20_000,
+  )
+
+  live(
+    '--method code: the host prints a code, the helper joins with mao join, one code on both screens, and the host approves',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const helper = yield* scratch
+        const relay = yield* serveRelay({})
+        yield* installRelay(dirs, relay)
+        // The helper's own installation: it runs the pairing methods, so it needs the relay plugin on, not a relay URL.
+        yield* installRelay(helper, relay)
+        const help = yield* startCli({ home: dirs.home, project: dirs.project, args: ['get-help', '--yes', '--scope', 'read', '--method', 'code'] })
+        const code = yield* help.nextLine
+        assert.include(code, 'mao-door-1:')
+        yield* awaitStatus(help, 'pairing code ready for read')
+        // Nothing is paired before the helper asks, and nothing exists once it does: the owner's decision creates it.
+        const before = yield* settle(dirs.home, dirs.project, ['devices', 'list'])
+        assert.include(before.output, 'No paired devices')
+
+        const joining = yield* startCli({ home: helper.home, project: helper.project, args: ['join', code, '--name', 'laptop'] })
+        yield* awaitStatus(help, 'helper laptop is joining')
+        // The owner has a code to compare but has not compared it: still no device to reach anything.
+        const pending = yield* settle(dirs.home, dirs.project, ['devices', 'list'])
+        assert.include(pending.output, 'No paired devices', 'unapproved: the code admitted nothing')
+
+        const hostScreen = yield* help.stderr
+        const shown = /shows code ([0-9A-Z]{4}-[0-9A-Z]{4})/u.exec(hostScreen)?.[1] ?? ''
+        assert.match(shown, /^[0-9A-Z]{4}-[0-9A-Z]{4}$/u)
+        yield* help.send('y')
+        yield* awaitStatus(help, 'session live')
+        const joined = yield* joining.nextLine.pipe(Effect.timeout(Duration.seconds(20)))
+        assert.match(joined, /\tdevice dev_/u)
+        // Both screens show one code: the host compared its own with the helper's before answering.
+        yield* awaitStatus(joining, shown)
+        // The credential never reaches a terminal on either side.
+        const helperScreen = yield* joining.stderr
+        assert.notInclude(`${helperScreen}${joined}`, 'mrt_')
+        yield* joining.stop
+
+        const listed = yield* settle(dirs.home, dirs.project, ['devices', 'list'])
+        assert.include(listed.stdout, '\tlaptop\t')
+        assert.include(listed.stdout, '\tconfirmed')
+        yield* help.send('q')
+        yield* awaitStatus(help, 'session ended; audit written to')
+        yield* help.stop
+        const after = yield* settle(dirs.home, dirs.project, ['devices', 'list', '--all'])
+        assert.include(after.stdout, '\trevoked ')
+      }),
+    // Two installations boot a runtime each (config writes and the commands), a relay, a door and a decision.
+    120_000,
   )
 })
 

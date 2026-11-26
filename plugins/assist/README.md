@@ -3,20 +3,24 @@
 The host's side of a help session: a person on this machine lets someone else (and that person's agent) act on it, for a
 while, inside a scope, with every call on the host's terminal and a stop key that revokes them.
 
-The other two pieces live elsewhere on purpose: pairing a device through the relay is `@maocode/relay` (`devices.pair`,
-`devices.confirm`, `devices.revoke`, `relay.serve`), and the helper's own command (`mao join`) and the no-install one-liner
-belong to lanes A3/A4 of the help-link plan. This plugin is the **host's guard**: what a scope exposes, what the host is
-asked, and what the host's log keeps.
+The other pieces live elsewhere on purpose: pairing a device is `@maocode/relay` (`devices.*`, `relay.serve`, and the
+`link`/`code` pairing methods of `@maocode/pairing`), the helper's own command is `mao join` in the CLI, and the
+no-install one-liner is lane A3 of the help-link plan. This plugin is the **host's guard**: what a scope exposes, what the
+host is asked, and what the host's log keeps.
 
 ## What `mao get-help` does with it
 
 1. **Consent, before anything dials.** The scope as verbs, the lifetime, the approval mode and the audit path are printed
    first; a piped run without `--yes` starts nothing, so EOF is never mistaken for agreement.
-2. **A scoped, expiring device.** `devices.pair { expose: AssistScopes.operations(scope), deviceTtlSeconds: minutes, confirm: true }`:
-   the helper only ever reaches the operations the scope lists, the device expires by itself, and nothing it calls runs
-   before the host has compared the match code.
-3. **The match code.** The host prints the code both screens show and answers y/N. `y` runs `devices.confirm`; `n` revokes
-   the device and the session never opens.
+2. **A scoped, expiring device, with the method you chose.** `--method link` (default) mints a one-time link with
+   `devices.pair { expose: AssistScopes.operations(scope), deviceTtlSeconds: minutes, confirm: true }`; `--method code`
+   mints a `pairing.offer { method: 'code' }` door and the helper runs `mao join <code>`. Either way the helper only ever
+   reaches the operations the scope lists, the device expires by itself, and nothing it calls runs before the host has
+   compared the match code — with `code`, the owner's `pairing.decide` creates the device, so an unapproved code has
+   nothing to admit.
+3. **The match code.** The host prints the code both screens show and answers y/N. With `link`, `y` runs `devices.confirm`
+   and `n` revokes the device; with `code`, `y` runs `pairing.decide { allow: true }` and `n` refuses the request, after
+   which no device exists to revoke. Either way the session never opens on `n`.
 4. **The live log.** Every call from that device becomes one terminal line (≤160 characters) and one JSONL record in
    `mao-get-help-<timestamp>.log`: `{at, caller, operation, verdict, detail}`. Verdicts are `read`, `approved`, `trusted`,
    `refused`, `unanswered`, `denied`.
@@ -62,4 +66,6 @@ refuses everything; an unanswered change times out. `scopes.test.ts` proves the 
 `apps/cli/test/get-help.system.test.ts` drives the command itself against a loopback relay and a real paired device: the
 printed link, the match code both screens show, a read logged without asking, a write parked until the host answers, `q`
 revoking the device with the next connection refused. It also pins that a closed terminal (EOF) admits nothing before the
-code is compared and stops a live session like `q`; the recorded sample is `apps/cli/artifacts/get-help.txt`.
+code is compared and stops a live session like `q`, and drives `--method code` end to end with a second installation
+running `mao join`: no device while the request waits, one code on both screens, and one confirmed device after the
+approval. The recorded sample is `apps/cli/artifacts/get-help.txt`.

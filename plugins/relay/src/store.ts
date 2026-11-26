@@ -487,6 +487,26 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
       ),
     ).pipe(Effect.map(rows => (rows[0] === undefined ? undefined : deviceOf(rows[0]))))
 
+  /** A live `link` pairing by its id, so a client can tell a waiting offer from one that expired. */
+  const pairing = Effect.fn('relay pairing read')(function* (id: string) {
+    const now = yield* Clock.currentTimeMillis
+    const rows = yield* run(
+      sql`SELECT expose, expires_at, device_ttl_ms, approve FROM relay_pairings WHERE id = ${id} AND kind = 'link' AND expires_at >= ${now}`.pipe(
+        Effect.flatMap(decodeDoors),
+      ),
+    )
+    const row = rows[0]
+    return row === undefined ? undefined : { expiresAt: row.expires_at }
+  })
+
+  /** Every request parked at one door, newest first, decided or not: what a client watching the door reads. */
+  const requestsFor = (door: string) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const rows = yield* run(sql`${requestSelect} WHERE r.door = ${door} ORDER BY r.created_at DESC`.pipe(Effect.flatMap(decodeRequests)))
+      return rows.map(row => requestOf(row, now))
+    })
+
   const select = (where: 'did' | 'id' | 'token_hash', value: string) =>
     run(
       sql`SELECT id, did, name, expose, expires_at, approve, confirmed_at, sas, created_at, last_seen_at, revoked_at FROM relay_devices WHERE ${sql(where)} = ${value}`.pipe(
@@ -505,6 +525,8 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     refuseRequest,
     clearRequestToken,
     deviceByPairing,
+    pairing,
+    requestsFor,
     pairingSecret,
     completePairing,
     byDid: (did: string) => select('did', did),

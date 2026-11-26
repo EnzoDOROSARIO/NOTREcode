@@ -726,15 +726,25 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'pair',
     summary:
-      'Print a single-use pairing link and its QR code; --scope picks the device grant, --expires its lifetime, --approve its run approvals, --confirm holds it until you compare the code both screens show.',
-    target: ops('devices.pair'),
-    json: 'Pairing {id, link, qr, expiresAt, relay, rendezvous, installation, expose, deviceExpiresAt, approve, confirm}',
+      'Print a single-use pairing link (the `link` pairing method) and its QR code; --scope picks the device grant, --expires its lifetime, --approve its run approvals, --confirm holds it until you compare the code both screens show.',
+    target: ops('pairing.offer'),
+    json: 'PairingOffer {id, method, expiresAt, present: [{kind, value}], reach}',
+  },
+  {
+    path: 'join',
+    summary:
+      'Join a pairing someone started elsewhere: pass the `mao-door-1:` code `mao get-help --method code` printed (the owner decides) or a `mao pair` link, and compare the code with their screen.',
+    target: ops('pairing.accept'),
+    json: 'PairingAccepted {installation, deviceId, sas, path, credentials}',
+    remote: {
+      localOnly: 'joining makes this installation a device of another one, from this machine’s own key: it cannot be pointed at another server',
+    },
   },
   {
     path: 'get-help',
     summary:
-      'Start a help session on this machine: a scoped, expiring helper device pairs through this installation’s relay, you compare its match code, and every call it makes is logged (reads run, changes wait for your y / a / n). --scope reads|files|shell, --minutes, --trust-session.',
-    target: ops('devices.pair', 'devices.confirm', 'devices.revoke', 'relay.serve'),
+      'Start a help session on this machine: a scoped, expiring helper device pairs through this installation’s relay, you compare its match code, and every call it makes is logged (reads run, changes wait for your y / a / n). --scope reads|files|shell, --method link|code, --minutes, --trust-session.',
+    target: ops('devices.pair', 'devices.confirm', 'devices.revoke', 'relay.serve', 'pairing.offer', 'pairing.requests', 'pairing.decide'),
     json: 'nothing on stdout but the pairing link; the session screen and the live log are diagnostics (stderr)',
     remote: {
       localOnly:

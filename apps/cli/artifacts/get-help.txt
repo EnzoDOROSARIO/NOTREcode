@@ -3,12 +3,13 @@ Help session on this machine
   scope       files: reads files, and creates, edits, moves or deletes files under the workspace root
   approvals   reads run without asking and are logged; every change waits for your y / a / n (120 s, then refused)
   lifetime    60 minute(s), then the helper’s device expires by itself
+  joining     a one-time pairing link it opens
   audit       <tmp>/project/mao-get-help-<time>.log (one JSONL line per call; the same lines print here)
   stop        q then Enter, or Ctrl-C: the helper’s device is revoked and the session ends
-pairing link ready for files (60 min, helper admitted only after you compare its code). Send it to the helper: they join with `mao relay pair <link>` until `mao join` lands (lane A4).
+pairing link ready for files (60 min, helper admitted only after you compare its code). Send it to the helper: they join with `mao join <link>`.
 https://app.maocode.test/#relay=wss%3A%2F%2Frelay.example.com&rv=<rendezvous>&did=<installation>&pid=<pairing>&sk=<redacted>
 relay connected; waiting for the helper to join
-helper laptop is joining and shows code <code>; compare it with their screen, then answer. A different code means someone is between you: answer n.
+helper laptop is joining (files) and shows code <code>; compare it with their screen, then answer. A different code means someone is between you: answer n.
 session live for laptop: reads are logged, every change asks you. Press q then Enter (or Ctrl-C) to stop.
 <time> read       fs.read …<helper-did>
 <time> read       workspace.root …<helper-did>

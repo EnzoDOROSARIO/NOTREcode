@@ -75,6 +75,11 @@ export const PairingGrant = Schema.Struct({
   deviceTtlSeconds: Schema.optionalKey(Positive),
   /** Let the device approve runs. Only a method that can carry it sets it. */
   approve: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Hold the device until the owner compares the match code both screens show, as `devices.pair { confirm: true }` does. The
+   * `link` method honors it; a method whose owner decision is its consent (`code`) ignores it, and no method narrows a grant.
+   */
+  confirm: Schema.optionalKey(Schema.Boolean),
 })
 export type PairingGrant = typeof PairingGrant.Type
 

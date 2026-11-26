@@ -1,7 +1,8 @@
-import { type Device, devicesConfirm, devicesList, devicesPair, devicesRevoke, devicesSelf, relayStatus } from '@maocode/relay/contracts'
+import { type Device, devicesConfirm, devicesList, devicesRevoke, devicesSelf, relayStatus } from '@maocode/relay/contracts'
 import { PairOptions } from '@maocode/relay/pair-options'
+import { type PairingGrant, pairingOffer } from '@maocode/pairing/contracts'
 import type { RuntimeShape } from '@maocode/runtime'
-import { Effect } from 'effect'
+import { Clock, Effect } from 'effect'
 import { confirm } from '../confirm.ts'
 import { cliErrors } from '../errors.ts'
 import { Output, render } from '../output.ts'
@@ -16,6 +17,9 @@ const requireRelay = (runtime: RuntimeShape) =>
           'Run `mao plugins enable relay`, set relay.url (wss://…) and relay.appUrl (https://…), then `mao serve` to hold the connection.',
         ),
       )
+
+/** A grant the flags fill in one field at a time: the contract's shape, with its optional keys writable. */
+type WritableGrant = { -readonly [Key in keyof PairingGrant]: PairingGrant[Key] }
 
 const since = (at: number | null) => (at === null ? 'never' : new Date(at).toISOString().replace(/\.\d+Z$/, 'Z'))
 
@@ -33,7 +37,7 @@ const confirmDevice = (options: { readonly id: string; readonly code: string }) 
     }),
   )
 
-/** `mao pair`: a one-time pairing link as a terminal QR code; the phone scans it and pairs through the relay. */
+/** `mao pair`: the `link` pairing method's offer, printed as its QR code and the link a phone opens. */
 const pair = (options: {
   /** Operation ids and groups; `--scope` replaces it, and neither keeps the historical `@default`. */
   readonly expose?: ReadonlyArray<string> | undefined
@@ -60,19 +64,22 @@ const pair = (options: {
       if ('problem' in deviceTtl)
         return yield* cliErrors.failure(deviceTtl.problem, 'Pass --expires 2h (or 30m, 7d, 3600); leave it out for a device that never expires.')
       const expose = options.scope === undefined ? (options.expose ?? ['@default']) : PairOptions.exposeOf(options.scope)
-      const deviceLifetime = deviceTtl.seconds === undefined ? {} : { deviceTtlSeconds: deviceTtl.seconds }
-      const approval = options.approve ? { approve: true } : {}
-      const confirmation = options.confirm ? { confirm: true } : {}
-      const pairing = yield* kernel
-        .invoke(devicesPair, { expose, ttlSeconds: options.ttlSeconds, ...deviceLifetime, ...approval, ...confirmation })
-        .pipe(Effect.mapError(cliErrors.renderError))
+      // Each flag adds its grant field only when it was given: an omitted lifetime is not the same as a default one.
+      const grant: WritableGrant = { expose }
+      if (deviceTtl.seconds !== undefined) grant.deviceTtlSeconds = deviceTtl.seconds
+      if (options.approve) grant.approve = true
+      if (options.confirm) grant.confirm = true
+      const offer = yield* kernel.invoke(pairingOffer, { method: 'link', grant, ttlSeconds: options.ttlSeconds }).pipe(Effect.mapError(cliErrors.renderError))
+      const presented = (kind: 'link' | 'qr') => offer.present.find(each => each.kind === kind)?.value ?? ''
+      // The offer says where and until when, not the device's lifetime: this command named it, so it prints it back.
+      const deviceExpiresAt = deviceTtl.seconds === undefined ? null : (yield* Clock.currentTimeMillis) + deviceTtl.seconds * 1_000
       yield* render(
-        pairing,
+        offer,
         Effect.gen(function* () {
-          yield* out.line(pairing.qr)
-          yield* out.line(pairing.link)
+          yield* out.line(presented('qr'))
+          yield* out.line(presented('link'))
           yield* out.status(
-            `Scan with the phone, or open the link on it. Single use, expires ${since(pairing.expiresAt)}; grants ${pairing.expose.join(', ')}. The device ${pairing.deviceExpiresAt === null ? 'never expires (mao devices revoke ends it)' : `expires ${since(pairing.deviceExpiresAt)}`}. ${pairing.approve ? 'It may approve runs.' : 'Approvals stay with you (pair with --approve to grant them).'}${pairing.confirm ? ' It waits for you to compare the 8-character code both screens show and run `mao devices confirm`.' : ''} Keep \`mao serve\` running so the phone can reach this installation.`,
+            `Scan with the phone, or open the link on it. Single use, expires ${since(offer.expiresAt)}; grants ${expose.join(', ')}. The device ${deviceExpiresAt === null ? 'never expires (mao devices revoke ends it)' : `expires ${since(deviceExpiresAt)}`}. ${options.approve ? 'It may approve runs.' : 'Approvals stay with you (pair with --approve to grant them).'}${options.confirm ? ' It waits for you to compare the 8-character code both screens show and run `mao devices confirm`.' : ''} Keep \`mao serve\` running so the phone can reach this installation.`,
           )
         }),
       )

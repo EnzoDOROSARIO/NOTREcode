@@ -2,6 +2,7 @@ import { FederationEvents, KeyIdentities, loadInstallationIdentity, LocalInstall
 import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage-sqlite'
+import { PairingFailure } from '@maocode/pairing/contracts'
 import { Clock, Duration, Effect, Option, PubSub, Queue, Ref, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
@@ -26,6 +27,7 @@ import {
 import { installationAddress, runRelayHost } from './host.ts'
 import { deviceExposure } from './device-exposure.ts'
 import { PairingLinks } from './link.ts'
+import { relayPairingMethods } from './pairing-methods.ts'
 import { type PeerApp, PeerUrls } from './peer.ts'
 import { terminalQr } from './qr.ts'
 import { deviceRefusal, makeDeviceStore, migrations } from './store.ts'
@@ -35,6 +37,8 @@ export interface RelayPluginOptions extends RelayOptions {
   readonly expandExposure?: ((entries: ReadonlyArray<string>) => ReadonlyArray<string>) | undefined
   /** How often a parked `code` joiner re-reads its request for the owner's decision, made in this or another process. */
   readonly requestDecisionCheck?: Duration.Input | undefined
+  /** How often `pairing.watch` re-reads its offer. Default 1 s. */
+  readonly pairingCheck?: Duration.Input | undefined
 }
 
 /** How long a self-revoking device keeps its session so the answer is delivered; reconnects are refused from the start. */
@@ -426,6 +430,19 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
         contribute(relayServe).impl({ name: 'host', strength: 'default', run: serve }),
         contribute(relayPair).impl({ name: 'channel', strength: 'default', run: pairPeer }),
         devicePolicy,
+        // The pairing protocol's methods are this plugin's: `link` is `devices.pair` over the pairing contract, `code` is
+        // the door protocol. Contributed here so installing the relay is what gives an installation a way to pair; each
+        // one is `whenLoaded`, so a kernel that runs the relay without the pairing contract (a unit test of the relay
+        // alone) still loads instead of failing on operations nobody registered.
+        ...relayPairingMethods({
+          url: options.url,
+          appUrl: options.appUrl,
+          identity,
+          rendezvous: address.rendezvous,
+          store,
+          mintLink: input => pair(input).pipe(Effect.mapError(error => new PairingFailure({ message: error.message, hint: error.hint }))),
+          check: options.pairingCheck ?? Duration.seconds(1),
+        }).map(whenLoaded),
         whenLoaded(exposures),
       ]
     }),

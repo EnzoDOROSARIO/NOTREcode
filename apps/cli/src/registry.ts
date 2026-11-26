@@ -21,6 +21,7 @@ import { decisionsRecent, usageRecord, usageReport } from '@maocode/observabilit
 import { operations as pluginManagerOperations } from '@maocode/plugin-manager/contracts'
 import { processOperations } from '@maocode/processes/contracts'
 import { promptsList, promptsRemove, promptsSave } from '@maocode/prompt-stash/contracts'
+import { operations as pairingOperations } from '@maocode/pairing/contracts'
 import { operations as relayOperations } from '@maocode/relay/contracts'
 import { operations as skillsOperations } from '@maocode/skills/contracts'
 import { operations as sessionsOperations } from '@maocode/sessions/contracts'
@@ -92,6 +93,7 @@ const cliContracts = [
   instructionsList,
   ...memoryOperations,
   ...relayOperations,
+  ...pairingOperations,
   ...workspaceOperations,
   ...integrationQueueOperations,
   ...inboxOperations,

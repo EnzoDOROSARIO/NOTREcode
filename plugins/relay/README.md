@@ -4,7 +4,9 @@ Reach an installation behind NAT from a phone or from another installation ([pee
 dials the same relay, and everything between them is end-to-end encrypted. The relay forwards opaque strings and never
 sees a key, a token or a plaintext frame. Pairing is a QR code (`mao pair`); each paired phone is a device with its own
 did:key, its own scoped token and its own exposure, listed and revocable. Inspired by Paseo's relay (PS2) and Happier's
-pairing (HA1); gaps H23 and F9 in [plans/14-gap-audit.md](../../plans/14-gap-audit.md). Threat model:
+pairing (HA1); gaps H23 and F9 in [plans/14-gap-audit.md](../../plans/14-gap-audit.md). Two pairing methods ship here, on
+the `@maocode/pairing` protocol: `link` (a one-time link and its QR, `mao pair`) and `code` (a reusable door a person
+reads out, `mao get-help --method code` + `mao join`). Threat model:
 [plans/08-security.md](../../plans/08-security.md#relay-threat-model).
 
 ```
@@ -15,15 +17,15 @@ phone (browser)                    relay (Node or Durable Object)              i
 
 ## Entries
 
-| Entry                      | Exports                                                                                                                                                                                   |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@maocode/relay`           | `relayPlugin(options)`, `RelayOptions`, `runRelayHost`, `installationAddress`, `makeRelayHub`, `makeRelayApp`, `rendezvousOf`, `PairingLinks`, `terminalQr`, `relayCryptoLayer`           |
-| `@maocode/relay/contracts` | The operations below, `Device`, `Pairing`, `RelayStatus`, `RelayEvent`, `RelayFailure`                                                                                                    |
-| `@maocode/relay/client`    | Browser-safe: `pairDevice`, `relayWebSocketConstructor`, `layerRelayWebSocket`, `transportUrlOf`, `DeviceCredentials`, `PairingLinks`, `relayCryptoLayer`                                 |
-| `@maocode/relay/hub`       | Platform-neutral relay core (`makeRelayHub`, `parseRelayPath`, limits, close codes); the Durable Object (`deploy/src/relay-object.ts`) drives it                                          |
-| `@maocode/relay/node`      | `serveRelay({ port?, host?, limits?, tap? })`; `node plugins/relay/src/node.ts` runs a standalone relay (`MAOCODE_RELAY_HOST`, `MAOCODE_RELAY_PORT`)                                      |
-| `@maocode/relay/config`    | `RelayOptions` alone, so the runtime declares the built-in without loading the plugin; `RelayPeerApp` (where a composition root hands its federation app to the relay)                    |
-| `@maocode/relay/peer`      | Installation peers (VT8): `PeerUrls` (`relays://…/v1/rendezvous/<id>/<did>`), `makeRelayHttpClient` (scoped: federation's HTTP client over the relay, pooled channels), `serveHttpTunnel` |
+| Entry                      | Exports                                                                                                                                                                                         |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@maocode/relay`           | `relayPlugin(options)`, `RelayOptions`, `runRelayHost`, `installationAddress`, `makeRelayHub`, `makeRelayApp`, `rendezvousOf`, `PairingLinks`, `PairingDoors`, `terminalQr`, `relayCryptoLayer` |
+| `@maocode/relay/contracts` | The operations below, `Device`, `Pairing`, `RelayStatus`, `RelayEvent`, `RelayFailure`                                                                                                          |
+| `@maocode/relay/client`    | Browser-safe: `pairDevice`, `pairByCode`, `openChannel`, `relayWebSocketConstructor`, `layerRelayWebSocket`, `transportUrlOf`, `DeviceCredentials`, `PairingLinks`, `relayCryptoLayer`          |
+| `@maocode/relay/hub`       | Platform-neutral relay core (`makeRelayHub`, `parseRelayPath`, limits, close codes); the Durable Object (`deploy/src/relay-object.ts`) drives it                                                |
+| `@maocode/relay/node`      | `serveRelay({ port?, host?, limits?, tap? })`; `node plugins/relay/src/node.ts` runs a standalone relay (`MAOCODE_RELAY_HOST`, `MAOCODE_RELAY_PORT`)                                            |
+| `@maocode/relay/config`    | `RelayOptions` alone, so the runtime declares the built-in without loading the plugin; `RelayPeerApp` (where a composition root hands its federation app to the relay)                          |
+| `@maocode/relay/peer`      | Installation peers (VT8): `PeerUrls` (`relays://…/v1/rendezvous/<id>/<did>`), `makeRelayHttpClient` (scoped: federation's HTTP client over the relay, pooled channels), `serveHttpTunnel`       |
 
 | Operation         | Kind     | Channels                                                 | Notes                                                                                                                                                                                                                                                                                                             |
 | ----------------- | -------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -85,6 +87,40 @@ guard, all off one predicate (`deviceRefusal` in `src/store.ts`: revoked → exp
 opt-in for the same reason `--approve` is: a QR-only pairing keeps its one-scan flow, while a helper session (see
 `plans/help-link.md`) asks for it. The code is kept only while a device waits (it is worthless without that device's
 live handshake) and cleared on confirmation (`test/confirmation.test.ts`).
+
+### The two pairing methods (`link`, `code`)
+
+Pairing is a protocol with pluggable methods ([`@maocode/pairing`](../pairing/README.md)); this plugin contributes both
+methods every installation has, each with `strength: 'normal'` and `match: { keys: [id] }`, so `pairing.offer`,
+`pairing.accept`, `pairing.decide` and `pairing.watch` route on the method and nothing in the kernel learns what a
+carrier is. Both end in the same `devices.*` registry, so a device's exposure, lifetime, approval and revocation do not
+depend on which method paired it. `mao pair` is `pairing.offer { method: 'link' }`; `mao join` is `pairing.accept` on
+whichever value it was given.
+
+| Method | Presents                | Who decides               | What a leak costs                                                                                   |
+| ------ | ----------------------- | ------------------------- | --------------------------------------------------------------------------------------------------- |
+| `link` | the link, its QR        | nobody (single use + TTL) | one device, until the owner sees `devices list`; `--confirm` makes the owner compare the code first |
+| `code` | one `mao-door-1:` value | the owner, every joiner   | nothing: the door carries no secret, and the owner's `pairing.decide` is what creates the device    |
+
+**A door** is a pairing row of kind `code` (`src/door.ts` prints it as `mao-door-1:<base64url>`): the relay to dial, the
+rendezvous, the installation did to pin, the door id and when it expires — **no secret**. The joiner opens a
+`request`-mode channel (`PairingMode` `request`, `ClientAuth.Request`): no pairing secret is mixed into the keys, the
+handshake still pins the installation's did and authenticates the joiner by a signature over the transcript, and the
+match code comes out of that transcript on both sides. The host parks the request in `relay_requests` and waits; the
+joiner reads its code out; the owner compares it and answers `pairing.decide { allow, confirm: true }`, which is what
+creates the device (confirmed: the decision _is_ the consent) and what the serving channel hands the token to. Until
+then **no device exists**, so an unapproved code has nothing to admit.
+
+The door stops answering when its offer expires, when five requests have been refused (`maxRefusedRequests`), or when
+five joiners are parked at once (`maxPendingRequests`); the joiner gives up at the door's own `expiresAt`. Every method
+scoped operation is owner-side: `pairing.*` is in no exposure group, so a paired phone granted `@default` cannot mint an
+offer, read the requests, decide one or join as someone else (`test/pairing-methods.test.ts` proves each refusal with
+`OperationDenied`). The decision reaches a serving process that may not be the one the owner typed in: the host polls
+its request row (`requestDecisionCheck`, default 1 s, as the revocation check already does), so `mao serve` and
+`mao pairing decide` can be two processes.
+
+`pairing.accept` answers the contract's `credentials: null`: the token a joiner received stays with it, because this
+build has no secret writer to put behind a `secret:` reference, and no log, artifact or terminal ever sees it.
 
 The phone opens the link; the page (`apps/web/src/web/pair.ts`) pairs in the browser and stores its credentials, then
 the app connects with the unchanged transport client over `relays://`:
@@ -257,12 +293,25 @@ apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
    is refused (`Unauthenticated`, the hint names `mao devices confirm`) until the owner retypes it, a code that differs
    admits nothing, the code may be typed without its dash and in any case, and a pairing that did not ask for
    confirmation still admits its device at once.
-9. `apps/cli/test/relay.system.test.ts`: `mao pair --confirm` QR → a device pairs → `devices list` shows its code →
-   `mao devices confirm <id> --code <code>` → `devices list`, `relay status`, `revoke` (recorded in
-   `apps/cli/artifacts/relay-pair.txt`).
-10. `apps/web/test/relay-pair.system.test.ts`: Chromium pairs on the page (WebCrypto), the page shows the match code, then
+9. `pairing-code.test.ts` (Node relay, loopback): the door round-trips through its prefix only; the joiner reads a
+   Crockford code off its own handshake and the owner sees that same code on its request; **no device exists before the
+   approval**, and the approval creates a confirmed one whose token reaches the joiner through the channel (and is then
+   cleared from the request row); a refusal pairs nothing; five refusals burn the door; an expired door is refused, as is
+   a joiner pinning another installation's key.
+10. `pairing-methods.test.ts` (through `@maocode/pairing`): `pairing.methods` lists `link` (link + QR, no decision) and
+    `code` (one code, owner decides); a link offer pairs through `pairing.accept` and `pairing.watch` reports the device;
+    `grant.confirm` holds a link device until `devices.confirm`; a code offer parks the joiner until `pairing.decide`,
+    which creates the device and whose `Paired` event carries the same code; five refusals burn it; and a paired phone is
+    refused `OperationDenied` on all four `pairing.*` operations.
+11. `apps/cli/test/relay.system.test.ts`: `mao pair --confirm` QR → a device pairs → `devices list` shows its code →
+    `mao devices confirm <id> --code <code>` → `devices list`, `relay status`, `revoke` (recorded in
+    `apps/cli/artifacts/relay-pair.txt`; the output is unchanged by `mao pair` now minting through `pairing.offer`).
+12. `apps/cli/test/get-help.system.test.ts --method code`: the host prints one `mao-door-1:` code, `mao join` on another
+    installation parks its request, **no device exists while the request waits**, and the host's approval shows one code on
+    both screens and one confirmed device (the link method's whole session is the same file's other tests).
+13. `apps/web/test/relay-pair.system.test.ts`: Chromium pairs on the page (WebCrypto), the page shows the match code, then
     the app lists threads over `relays://` (screenshots `apps/web/artifacts/relay-*.png`).
-11. `deploy/test/relay.system.test.ts`: the same pairing and call through the `RelayRoom` Durable Object in workerd; the
+14. `deploy/test/relay.system.test.ts`: the same pairing and call through the `RelayRoom` Durable Object in workerd; the
     bundle stays free of `node:`.
 
 ## Open

@@ -503,6 +503,9 @@ importers:
       '@maocode/observability':
         specifier: workspace:*
         version: link:../../plugins/observability
+      '@maocode/pairing':
+        specifier: workspace:*
+        version: link:../../plugins/pairing
       '@maocode/plugin-host':
         specifier: workspace:*
         version: link:../../packages/plugin-host
@@ -1203,6 +1206,9 @@ importers:
       '@maocode/observability':
         specifier: workspace:*
         version: link:../../plugins/observability
+      '@maocode/pairing':
+        specifier: workspace:*
+        version: link:../../plugins/pairing
       '@maocode/plugin-host':
         specifier: workspace:*
         version: link:../plugin-host
@@ -3222,6 +3228,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/pairing':
+        specifier: workspace:*
+        version: link:../pairing
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
