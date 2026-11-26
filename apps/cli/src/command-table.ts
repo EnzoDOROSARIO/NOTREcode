@@ -69,6 +69,9 @@ export const commandGroups: Readonly<Record<string, string>> = {
   workspaces: "One JJ workspace per thread: create, inspect, snapshot, integrate a thread's work onto its base, remove.",
   memory: 'Durable notes and ranked search.',
   drafts: 'Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed.',
+  spaces:
+    'Spaces: a titled tree of Markdown pages a thread, a project or the team shares; people and agents edit a page at the same time, with a history and a rewind.',
+  'spaces page': 'The pages of a space: create, read, write, append, patch, move, rename, remove, history, restore.',
   layout: "The web panel layout: this device's arrangement, reset to the default, named presets.",
   ui: 'The UI plugins contribute: panel kinds and slot items, with their order and where their code loads from.',
   budgets:

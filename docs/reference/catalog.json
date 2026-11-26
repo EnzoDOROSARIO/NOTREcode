@@ -11593,6 +11593,286 @@
       ]
     },
     {
+      "id": "spaces",
+      "description": "Spaces: a titled tree of Markdown pages shared by a thread, a project or the team; people and agents edit a page at the same time, with a history and a rewind.",
+      "version": "0.1.0",
+      "enabledByDefault": false,
+      "permissions": [],
+      "operations": [
+        {
+          "id": "spaces.create",
+          "kind": "mutation",
+          "description": "Create a space: a titled tree of Markdown pages scoped to a thread, a project or the team. The slug (its path segment) comes from the title and is made unique. Runs only when the user asked. Returns the space; add pages with `spaces_page_create`.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao spaces create"
+          ]
+        },
+        {
+          "id": "spaces.get",
+          "kind": "query",
+          "description": "Read one space and its whole page tree, each page with its path, without any body. Use `spaces_page_read` for a body. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao spaces get"
+          ]
+        },
+        {
+          "id": "spaces.list",
+          "kind": "query",
+          "description": "List spaces, newest first, without their pages or bodies. `scope` keeps the spaces of one thread, project or the team. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao spaces list"
+          ]
+        },
+        {
+          "id": "spaces.page.append",
+          "kind": "mutation",
+          "description": "Append Markdown to a page without reading it first. Runs only when the user asked. `under` names a heading (any level): the text lands at the end of that section instead of the end of the page. Merges with people typing, so it needs no `baseVersion`. Returns the body after the edit.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao spaces page append"
+          ]
+        },
+        {
+          "id": "spaces.page.create",
+          "kind": "mutation",
+          "description": "Create a page under a space, or under `parent` (a page path), with an optional starting Markdown text. Runs only when the user asked. The slug is derived from the title and made unique among its siblings. Returns the page, its path and its body at the first revision.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao spaces page create"
+          ]
+        },
+        {
+          "id": "spaces.page.history",
+          "kind": "query",
+          "description": "List a page’s revisions, newest first: one per agent edit, one per human checkpoint (at most every 60 seconds or when the author changes) and one per restore. Each carries its whole text, so a caller can restore any of them. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao spaces page history"
+          ]
+        },
+        {
+          "id": "spaces.page.move",
+          "kind": "mutation",
+          "description": "Move a page under another page of the same space, or back to the root when `parent` is omitted. Runs only when the user asked. The path changes; agents holding the old path get `PageNotFound` naming the new siblings. Returns the moved page.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao spaces page move"
+          ]
+        },
+        {
+          "id": "spaces.page.patch",
+          "kind": "mutation",
+          "description": "Replace exact text fragments in a page body without replacing the whole body. Runs only when the user asked. Each `find` must match exactly once, or the call fails `PatchAnchorFailed` and no edit of the call is applied: include enough surrounding text to be unambiguous. Merges with people typing. Returns the body after the edits.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao spaces page patch"
+          ]
+        },
+        {
+          "id": "spaces.page.read",
+          "kind": "query",
+          "description": "Read one page by path (`launch/plan`) or uuid: its metadata, its whole Markdown body, the `version` a whole-body write must pass as `baseVersion`, and the newest revision. `maxChars` returns a prefix and sets `truncated`. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao spaces page read"
+          ]
+        },
+        {
+          "id": "spaces.page.remove",
+          "kind": "mutation",
+          "description": "Delete a page, every page under it and their bodies. Runs only when the user asked. Irreversible: `confirm: true` is required. A failed read aborts the whole removal instead of deleting part of it.",
+          "destructive": true,
+          "readOnly": false,
+          "commands": [
+            "mao spaces page remove"
+          ]
+        },
+        {
+          "id": "spaces.page.rename",
+          "kind": "mutation",
+          "description": "Change a page title. Runs only when the user asked. The slug and path stay as they are, so an address an agent or a person already holds keeps working. Returns the renamed page.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao spaces page rename"
+          ]
+        },
+        {
+          "id": "spaces.page.restore",
+          "kind": "mutation",
+          "description": "Rewind a page to an earlier revision by applying its text as a new edit, never by rewriting history. Runs only when the user asked. People editing the page at that moment keep their editors in sync: they receive the rewind as a normal update. Returns the restored body and the new revision number.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao spaces page restore"
+          ]
+        },
+        {
+          "id": "spaces.page.write",
+          "kind": "mutation",
+          "description": "Replace the whole body of a page. Runs only when the user asked. Pass the `version` from `spaces_page_read` as `baseVersion`: when the page moved since (another edit, a person typing), the call fails `PageChangedSinceRead` and nothing changes, so a whole-body write never silently overwrites someone. Returns the body after the edit.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao spaces page write"
+          ]
+        },
+        {
+          "id": "spaces.remove",
+          "kind": "mutation",
+          "description": "Delete a space, every page under it and their bodies. Runs only when the user asked. Irreversible: `confirm: true` is required. A failed read aborts the whole removal instead of deleting part of it.",
+          "destructive": true,
+          "readOnly": false,
+          "commands": [
+            "mao spaces remove"
+          ]
+        },
+        {
+          "id": "spaces.scopeOf",
+          "kind": "query",
+          "description": "Resolve the scope of a space or a page, for a guard that decides a `spaces.*` call on it: the thread or project it belongs to, or neither for a team space. Internal: members calls it, no channel exposes it. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": []
+        }
+      ],
+      "settings": [
+        {
+          "key": "spaces.checkpointSeconds",
+          "path": [
+            "plugins",
+            "builtin",
+            "spaces",
+            "config",
+            "checkpointSeconds"
+          ],
+          "description": "Seconds between two checkpoints of the same author's edits: a page rewrite is kept once per person per window, so a history is bounded. Default 60.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 86400
+          }
+        },
+        {
+          "key": "spaces.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "spaces",
+            "enabled"
+          ],
+          "description": "Load the spaces plugin. Spaces: a titled tree of Markdown pages shared by a thread, a project or the team; people and agents edit a page at the same time, with a history and a rewind.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": false,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "spaces.maxPages",
+          "path": [
+            "plugins",
+            "builtin",
+            "spaces",
+            "config",
+            "maxPages"
+          ],
+          "description": "Pages one installation keeps across every space; creating past it is refused and points at the page to remove. Default 2000.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 1000000
+          }
+        },
+        {
+          "key": "spaces.maxRevisionsPerPage",
+          "path": [
+            "plugins",
+            "builtin",
+            "spaces",
+            "config",
+            "maxRevisionsPerPage"
+          ],
+          "description": "Revisions one page keeps, oldest dropped first: an agent edit, a human checkpoint and a restore each write one. Default 100.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 10000
+          }
+        },
+        {
+          "key": "spaces.pinnedInlineChars",
+          "path": [
+            "plugins",
+            "builtin",
+            "spaces",
+            "config",
+            "pinnedInlineChars"
+          ],
+          "description": "Inline characters of pinned page text one thread adds to its instructions; index pins stay a title and a path. Default 4000.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 0,
+            "maximum": 1000000
+          }
+        }
+      ]
+    },
+    {
       "id": "task-collab",
       "description": "Task collaboration on the backlog: publish an item to a pool of agents, several claims and contributions, a verification before completion, signed receipts.",
       "version": "0.1.0",

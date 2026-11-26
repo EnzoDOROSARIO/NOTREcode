@@ -1,0 +1,110 @@
+{
+  "plugin": "spaces",
+  "features": [
+    {
+      "id": "tree",
+      "title": "A tree of pages for a thread, a project or the team",
+      "summary": "Create a space, add nested pages under it, and address every page by the path an agent holds (launch/plan).",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["spaces.create", "spaces.list", "spaces.get", "spaces.page.create", "spaces.page.read", "spaces.page.move", "spaces.page.rename"],
+      "settings": ["spaces.maxPages"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/spaces.test.ts",
+          "test": "creates a space and a nested page, then reads the page by path"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/address.test.ts",
+          "test": "names the siblings in the hint when a segment is missing"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/spaces-session.txt" }
+      ]
+    },
+    {
+      "id": "live-edit",
+      "title": "People and agents edit a page at the same time",
+      "summary": "An agent write, append or patch arrives as a server-side Yjs edit, so it merges with a person typing instead of overwriting them; a whole-body write refuses once the page moved.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["spaces.page.write", "spaces.page.append", "spaces.page.patch"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/co-editing.test.ts",
+          "test": "a client typing while append and patch run keeps all three edits and both sides converge"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/spaces.test.ts",
+          "test": "writes the whole body and fails PageChangedSinceRead when the page moved"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/spaces.test.ts",
+          "test": "appends and patches text, and refuses an ambiguous patch anchor without changing the page"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/spaces-session.txt" }
+      ]
+    },
+    {
+      "id": "history",
+      "title": "A page history you can rewind",
+      "summary": "Every agent edit, every checkpoint of a person's edits and every restore is a revision; restoring applies the old text forward, so live editors stay in sync.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["spaces.page.history", "spaces.page.restore"],
+      "settings": ["spaces.checkpointSeconds", "spaces.maxRevisionsPerPage"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/spaces.test.ts",
+          "test": "lists every revision newest first and restores an old text as a new revision"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/checkpoints.test.ts",
+          "test": "writes one revision when the author changes or the window passed, never one per keystroke"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/spaces-session.txt" }
+      ]
+    },
+    {
+      "id": "remove",
+      "title": "Delete a page or a whole space",
+      "summary": "A removal takes the subtree and its bodies with it, needs an explicit confirm, and aborts before deleting anything when a read fails.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["spaces.remove", "spaces.page.remove"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/spaces.test.ts",
+          "test": "refuses a page removal without confirm at the wire boundary, and leaves the page"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/spaces.test.ts",
+          "test": "removes a page and the subtree under it, then the space"
+        }
+      ]
+    },
+    {
+      "id": "access",
+      "title": "Rights decided on the space's own scope",
+      "summary": "Members decides every spaces call on the thread, project or team the space belongs to: a project viewer reads a page but cannot edit it, and a guest reaches no space.",
+      "surfaces": ["server"],
+      "operations": ["spaces.scopeOf"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/spaces.test.ts",
+          "test": "(a) and (b): a project viewer reads a page, but appending to it or updating its draft is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/spaces.test.ts",
+          "test": "(e) a scope that cannot be resolved is refused, and nothing is written"
+        }
+      ]
+    }
+  ]
+}
