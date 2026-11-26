@@ -788,7 +788,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'get-help',
     summary:
-      'Start a help session on this machine: a scoped, expiring helper device pairs through this installation’s relay, you compare its match code, and every call it makes is logged (reads run, changes wait for your y / a / n). --scope reads|files|shell, --method link|code, --minutes, --trust-session. --join takes the line a helper printed with `mao assist` (nothing is printed to share; the helper’s request is the scope, narrowed only by --scope).',
+      'Start a help session on this machine: a scoped, expiring helper device pairs through this installation’s relay, you compare its match code, and every call it makes is logged (reads run, changes wait for your y / a / n). --scope read|files|shell, --method link|code, --minutes, --trust-session. --join takes the line a helper printed with `mao assist` (nothing is printed to share; the helper’s request is the scope, narrowed only by --scope).',
     target: ops(
       'devices.pair',
       'devices.confirm',
@@ -809,7 +809,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'assist',
     summary:
-      'Help someone else’s machine: mint a peer pairing on this installation, print one self-verifying line for the host to paste (it downloads the release binary into a temp dir, checks it against the SHA256 embedded in the line, and runs `get-help --join`; no install, no sudo), then join the pairing the host delivers back. --scope reads|files|shell, --minutes, --name, --release-url.',
+      'Help someone else’s machine: mint a peer pairing on this installation, print one self-verifying line for the host to paste (it downloads the release binary into a temp dir, checks it against the SHA256 embedded in the line, and runs `get-help --join`; no install, no sudo), then join the pairing the host delivers back. --scope read|files|shell, --minutes, --name, --release-url.',
     target: ops('devices.pair', 'relay.serve'),
     json: 'nothing on stdout but the one line; the session screen is diagnostics (stderr)',
     remote: {

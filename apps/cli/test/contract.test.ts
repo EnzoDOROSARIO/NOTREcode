@@ -71,6 +71,30 @@ describe('command table', () => {
   })
 
   live(
+    'every --scope value a command summary promises is one the parser accepts',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // A summary is what many people read instead of `--help`, so a vocabulary it invents (`reads` for `read`) is a
+        // refusal waiting to happen. Only the table's own words are checked here, against the real parser.
+        const promised = commandTable.flatMap(entry => {
+          const listed = /--scope ([a-z]+(?:\|[a-z]+)+)/u.exec(entry.summary)
+          return listed === null ? [] : [{ path: entry.path, values: (listed[1] ?? '').split('|') }]
+        })
+        assert.isAbove(promised.length, 0, 'the table prints its --scope vocabulary somewhere')
+        for (const { path, values } of promised)
+          for (const value of values) {
+            // `--minutes 0` stops the command right after parsing (its bounds check), before any consent or relay work.
+            const run = yield* runCliIn({ home: dirs.home, project: dirs.project, args: [...path.split(' '), '--scope', value, '--minutes', '0'] })
+            assert.include(run.failure?.message ?? '', '--minutes must be between', `mao ${path} --scope ${value} reaches its own checks`)
+          }
+      }),
+    // Six in-process CLI boots, each importing the command tree and booting the runtime once: the first one pays for the
+    // module graph, the others reuse it.
+    20_000,
+  )
+
+  live(
     "every visible command's --help ends with its --json shape, from the table",
     () =>
       Effect.gen(function* () {
