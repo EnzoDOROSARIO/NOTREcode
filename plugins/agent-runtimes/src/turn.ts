@@ -120,8 +120,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
         for (const event of events) {
           if (event._tag === 'Session') {
+            // A protocol may name its session on every line (opencode does): the marker records a change, not a line.
+            const previous = yield* Ref.get(sessionId)
             yield* Ref.set(sessionId, event.sessionId)
-            if (event.sessionId !== input.sessionId)
+            if (event.sessionId !== previous)
               yield* post([
                 {
                   _tag: 'Extension',
