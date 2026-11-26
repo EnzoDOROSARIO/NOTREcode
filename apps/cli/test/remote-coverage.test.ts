@@ -53,6 +53,9 @@ const adminWrites = [
   'threads.import',
   'mcp.servers.add',
   'triggers.remove',
+  // Confirming a device by its match code is the owner's decision to admit it: pairing, listing, confirming and
+  // revoking are one family, and all of them are @admin (devices.self stays @default for the device itself).
+  'devices.confirm',
 ] as const
 
 /** Every command that reaches another installation through `--url`, so its help must accept it. */
@@ -219,6 +222,59 @@ describe('remote coverage', () => {
         yield* server.stop
       }),
     // `mao serve` boots the whole CLI profile in this process, then two HTTP calls: over 2 s at load 30.
+    120_000,
+  )
+
+  it('device management is one @admin family, so a new member cannot land in the default group by omission', () => {
+    const admin = exposureOf(['@admin'])
+    const deviceManagement = admin.filter(operation => operation.startsWith('devices.') || operation.startsWith('relay.'))
+    assert.includeMembers(deviceManagement, ['devices.pair', 'devices.list', 'devices.revoke', 'devices.confirm', 'relay.status'])
+    for (const operation of deviceManagement)
+      assert.notInclude(exposureOf(['@default']), operation, `${operation} manages who reaches this installation, so @default must not serve it`)
+  })
+
+  liveHttp(
+    'a @default token is refused every device-management call with 403, not just one id',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        // No `server.expose`: the installation's default, `@default`.
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({ server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }] } }),
+        )
+        const server = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], env: { MAOCODE_SECRET_ME: 'me-token' } })
+        const url = yield* server.nextLine
+        const post = (operation: string, body: unknown) =>
+          Effect.gen(function* () {
+            const client = yield* HttpClient.HttpClient
+            const response = yield* client.execute(
+              HttpClientRequest.post(`${url}/invoke/${operation}`).pipe(
+                HttpClientRequest.setHeader('authorization', 'Bearer me-token'),
+                HttpClientRequest.bodyJsonUnsafe(body),
+              ),
+            )
+            return { status: response.status, body: yield* response.json }
+          })
+        // Every owner-level call: revoking, pairing and confirming all change who may reach this installation. A token
+        // that may read config must reach none of them, whichever one it names.
+        const ownerCalls: Readonly<Record<string, unknown>> = {
+          'devices.pair': {},
+          'devices.list': {},
+          'devices.revoke': { id: 'dev_none', confirm: true },
+          'devices.confirm': { id: 'dev_none', code: 'AAAA-AAAA' },
+          'relay.status': {},
+        }
+        for (const [operation, body] of Object.entries(ownerCalls)) {
+          const refused = yield* post(operation, body)
+          assert.strictEqual(refused.status, 403, `${operation} on a @default token: ${JSON.stringify(refused.body)}`)
+          assert.include(JSON.stringify(refused.body), 'server.expose', `the refusal of ${operation} says how to allow it`)
+        }
+        yield* server.stop
+      }),
+    // `mao serve` boots the whole CLI profile in this process, then five HTTP calls: over 2 s at load 30.
     120_000,
   )
 })

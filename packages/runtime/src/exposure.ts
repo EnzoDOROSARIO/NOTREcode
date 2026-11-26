@@ -247,9 +247,11 @@ export const adminOperations: ReadonlyArray<string> = [
   'sessions.importRecent',
   // It fetches over the network and writes installation-wide rows every client would then read: @admin only.
   'models.catalog.refresh',
-  // Who may reach this installation: pairing a device grants access, revoking ends it.
+  // Who may reach this installation: pairing a device grants access, confirming its match code admits it, listing
+  // reveals every device, revoking ends access. `devices.self` stays @default: a paired device sees itself.
   'devices.pair',
   'devices.list',
+  'devices.confirm',
   'devices.revoke',
   'relay.status',
   // Creating an organization turns membership on for everyone; removing one deletes its memberships.
