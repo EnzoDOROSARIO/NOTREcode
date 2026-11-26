@@ -89,6 +89,14 @@ const settle = (step: OnboardingStepStatus, outcome: StepOutcome['outcome'], mes
 const defaultsOf = (step: OnboardingStepStatus): Record<string, string> =>
   Object.fromEntries((step.action?.prompts ?? []).map(prompt => [prompt.key, prompt.default ?? '']))
 
+/** `models.recommend agents is ["codex"]`: what the step's check answered, JSON cut short so the line stays readable. */
+const observedText = (step: OnboardingStepStatus) => {
+  if (step.observed === undefined) return 'the check did not answer'
+  const json = JSON.stringify(step.observed.value) ?? 'null'
+  const value = json.length > 80 ? `${json.slice(0, 79)}…` : json
+  return `${step.observed.operation} ${step.observed.path ?? '(value)'} is ${value}`
+}
+
 /**
  * Walks the pending steps one at a time, reading the status again after each action: an earlier step (adopting a login)
  * changes what a later one offers (the models to pick from). `decide` answers one step, or leaves it.
@@ -115,12 +123,23 @@ const walk = <R>(options: {
         outcome.outcome === 'ran'
           ? after?.status === 'done' || after === undefined
             ? { ...outcome, outcome: 'done' }
-            : { ...outcome, message: `${outcome.message}: ran, but the check still fails — ${next.hint}` }
+            : {
+                ...outcome,
+                message: `${outcome.message}: did not take effect (${observedText(after)}) → ${next.command ?? next.hint}`,
+              }
           : outcome
       outcomes.push(final)
       yield* out.status(`  ${final.outcome === 'done' ? '✓' : final.outcome === 'failed' ? '✕' : '·'} ${final.message}`)
     }
   })
+
+/**
+ * The guided walk, for its test: `mao setup`'s behavior without a terminal or a runtime boot, on a scripted
+ * `onboarding.status` and step actions.
+ */
+export class SetupWalk {
+  static readonly walk = walk
+}
 
 /** What setup says when a model is the one thing left: the offline demo answers until then, so it is not an error. */
 const connectModelLine = 'setup almost done: connect a model (mao accounts adopt, or mao setup on a terminal); the offline demo answers until then'

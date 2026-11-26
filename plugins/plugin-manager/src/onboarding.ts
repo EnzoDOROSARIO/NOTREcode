@@ -263,7 +263,13 @@ const evaluateStep = (plugin: string, step: OnboardingStep, registered: Readonly
     if (done) return { ...base, action: null, status: 'done', hint: step.hint } satisfies OnboardingStepStatus
     const action = yield* actionOf(step)
     const status = skipped.has(stepKey(plugin, step.id)) ? 'skipped' : 'todo'
-    return { ...base, action, status, hint: step.hint } satisfies OnboardingStepStatus
+    const reported: OnboardingStepStatus = { ...base, action, status, hint: step.hint }
+    // What the check saw, so a setup action that ran without taking effect names the state it left behind.
+    if (Option.isNone(json)) return reported satisfies OnboardingStepStatus
+    return {
+      ...reported,
+      observed: { operation: step.check.operation, path: step.check.path ?? null, value: valueAt(json.value, step.check.path) },
+    } satisfies OnboardingStepStatus
   })
 
 /** Onboarding checks: evaluate a step through the kernel, and fill an action input from prompt answers. */

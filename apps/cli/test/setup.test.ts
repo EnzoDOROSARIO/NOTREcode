@@ -1,8 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { offlineReply } from '@maocode/models'
-import { Effect, FileSystem, Path, type Scope } from 'effect'
+import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { writeFixtureHome } from '../../../plugins/sessions/test/fixtures.ts'
+import { SetupWalk } from '../src/commands/setup.ts'
+import { cliErrors } from '../src/errors.ts'
+import { bufferedOutput } from '../src/output.ts'
 import { recordOutput, runCliIn, scratch } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -149,5 +152,59 @@ describe('mao setup: a real first run', () => {
         assert.deepInclude(statusOf(done.steps), { 'sessions/session-sources': 'done', 'sessions/import-recent': 'done' })
       }),
     boots,
+  )
+
+  /**
+   * Dogfooding F7: setup printed `<label>: ran, but the check still fails — <static hint>`, which never said what the
+   * check saw, so a step whose action did not take effect left the user guessing. The walk reports the check's own
+   * operation, path and value (its `observed` field), then the command that fixes it.
+   */
+  live(
+    'a step that ran without taking effect reports the value its check saw and the command that fixes it',
+    () =>
+      Effect.gen(function* () {
+        const buffered = yield* bufferedOutput
+        const step = {
+          plugin: 'stepper',
+          id: 'never',
+          title: 'A step that never takes effect',
+          status: 'todo' as const,
+          optional: false,
+          unattended: 'run' as const,
+          hint: 'The check never passes.',
+          command: 'mao config set stepper.done true',
+          action: { operation: 'stepper.run', input: {}, label: 'Step it', prompts: [] },
+          observed: { operation: 'stepper.done', path: 'done', value: false },
+        }
+        const invoked: Array<string> = []
+        const calls = {
+          invokeEncoded: (operationId: string) => {
+            invoked.push(operationId)
+            // The action runs; the check answers the same value before and after it.
+            if (operationId === 'stepper.run') return Effect.succeed({ ran: true } satisfies Schema.Json)
+            if (operationId === 'onboarding.status') return Effect.succeed({ complete: false, steps: [step] } satisfies Schema.Json)
+            return Effect.fail(cliErrors.failure(`unexpected ${operationId}`, 'Fix the test.', 'operation_failed'))
+          },
+        }
+        const walked = yield* SetupWalk.walk({ calls, plugin: undefined, decide: () => Effect.succeed({ _tag: 'Answers' as const, answers: {} }) }).pipe(
+          Effect.provide(buffered.layer),
+        )
+        const output = yield* buffered.text
+        assert.deepStrictEqual(
+          {
+            message: walked.outcomes[0]?.message,
+            outcome: walked.outcomes[0]?.outcome,
+          },
+          {
+            message: 'Step it: did not take effect (stepper.done done is false) → mao config set stepper.done true',
+            outcome: 'ran',
+          },
+        )
+        assert.include(output, 'did not take effect (stepper.done done is false) → mao config set stepper.done true')
+        assert.notInclude(output, 'ran, but the check still fails')
+        assert.deepStrictEqual(invoked, ['onboarding.status', 'stepper.run', 'onboarding.status', 'onboarding.status'])
+        yield* recordOutput({ name: 'setup-step-did-not-take-effect', command: 'mao setup --yes', text: output, replace: [] })
+      }),
+    10_000,
   )
 })

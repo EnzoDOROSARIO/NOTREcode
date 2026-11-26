@@ -125,6 +125,11 @@ export const OnboardingStepStatus = Schema.Struct({
   unattended: Schema.Literals(['run', 'leave']),
   hint: Schema.String,
   command: Schema.NullOr(Schema.String),
+  /**
+   * What the check's operation answered at the path it reads, when the step is not done: setup reports the value it saw
+   * when its action ran and the check still fails, so the user sees the state instead of guessing at it.
+   */
+  observed: Schema.optionalKey(Schema.Struct({ operation: Schema.String, path: Schema.NullOr(Schema.String), value: Schema.Json })),
   action: Schema.NullOr(
     Schema.Struct({
       operation: Schema.String,

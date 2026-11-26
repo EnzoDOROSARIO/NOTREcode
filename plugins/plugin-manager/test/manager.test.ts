@@ -114,6 +114,9 @@ describe('plugin manager', () => {
             )
             assert.include(invalid.hint, 'mao plugins info greeter')
             assert.strictEqual(yield* greet('ada'), 'hello ada', 'an invalid config changes nothing')
+            // A step that is not done reports what its check saw, so setup names it when an action does not take effect.
+            const pending = yield* kernel.invoke(onboardingStatus, { plugin: 'greeter' })
+            assert.deepStrictEqual(pending.steps[0]?.observed, { operation: 'plugins.info', path: 'config.greeting', value: null })
 
             const builtin = yield* Effect.flip(kernel.invoke(pluginsConfigure, { id: 'runs', config: { pollIntervalMillis: 1 } }))
             assert.strictEqual(builtin._tag, 'PluginConfigInvalid')
@@ -131,6 +134,7 @@ describe('plugin manager', () => {
               complete: true,
               steps: [steps.steps[0] ?? assert.fail('a step')].map(step => ({ ...step, status: 'done' as const })),
             })
+            assert.isUndefined(steps.steps[0]?.observed, 'a done step reports no value: there is nothing to fix')
             yield* kernel.invoke(pluginsConfigure, { id: 'greeter', config: null })
             assert.strictEqual(yield* greet('ada'), 'hello ada', 'null restores the defaults')
           }),
