@@ -234,9 +234,11 @@ export const relayPairingMethods = (deps: PairingMethodDeps): ReadonlyArray<Cont
           'Ask for a fresh pairing code (on the other machine, `mao get-help --method code` mints one), then join it again.',
         )
       return { request: toPairingRequest(approved.request), decision: 'allowed' as const, deviceId: approved.device.id }
+    }).pipe(
       // The approval mints the device's token: the store's randomness lives in the relay's crypto layer, as it does for
       // `devices.pair`, so the impl provides it here instead of asking every caller for it.
-    }).pipe(Effect.provide(relayCryptoLayer))
+      Effect.provide(relayCryptoLayer),
+    )
   }
 
   /** One door from the offering side: nobody yet, a joiner asking, paired, or gone. Read from the store, so a decision in another process shows up. */
