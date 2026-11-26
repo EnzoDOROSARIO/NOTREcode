@@ -1369,6 +1369,9 @@ importers:
       '@maocode/secret-stores':
         specifier: workspace:*
         version: link:../../plugins/secret-stores
+      '@maocode/secret-vaults':
+        specifier: workspace:*
+        version: link:../../plugins/secret-vaults
       '@maocode/self-improve':
         specifier: workspace:*
         version: link:../../plugins/self-improve
@@ -3680,6 +3683,28 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+
+  plugins/secret-vaults:
+    dependencies:
+      '@maocode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/secret-stores':
+        specifier: workspace:*
+        version: link:../secret-stores
 
   plugins/self-improve:
     dependencies:

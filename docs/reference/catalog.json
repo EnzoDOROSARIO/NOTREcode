@@ -10607,6 +10607,151 @@
       ]
     },
     {
+      "id": "secret-vaults",
+      "description": "Read secret:ALIAS from the vault CLIs this machine has: the `secret` CLI, 1Password, Bitwarden, pass and Doppler. Off by default and read-only: map each alias to its vault item, and the vault keeps owning the value.",
+      "version": "0.1.0",
+      "enabledByDefault": false,
+      "permissions": [
+        "fs",
+        "process",
+        "secrets"
+      ],
+      "operations": [],
+      "settings": [
+        {
+          "key": "secret-vaults.bw",
+          "path": [
+            "plugins",
+            "builtin",
+            "secret-vaults",
+            "config",
+            "bw"
+          ],
+          "description": "Bitwarden CLI: alias → the item name `bw get password` reads; needs an unlocked `BW_SESSION` where the server starts.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        },
+        {
+          "key": "secret-vaults.doppler",
+          "path": [
+            "plugins",
+            "builtin",
+            "secret-vaults",
+            "config",
+            "doppler"
+          ],
+          "description": "Doppler CLI: alias → the secret name `doppler secrets get --plain` reads; needs `doppler login` before the server starts.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        },
+        {
+          "key": "secret-vaults.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "secret-vaults",
+            "enabled"
+          ],
+          "description": "Load the secret-vaults plugin. Read secret:ALIAS from the vault CLIs this machine has: the `secret` CLI, 1Password, Bitwarden, pass and Doppler. Off by default and read-only: map each alias to its vault item, and the vault keeps owning the value.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": false,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "secret-vaults.op",
+          "path": [
+            "plugins",
+            "builtin",
+            "secret-vaults",
+            "config",
+            "op"
+          ],
+          "description": "1Password CLI: each alias → an `op://vault/item/field` reference read with `op read`; read-only here.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        },
+        {
+          "key": "secret-vaults.pass",
+          "path": [
+            "plugins",
+            "builtin",
+            "secret-vaults",
+            "config",
+            "pass"
+          ],
+          "description": "pass: alias → the entry under `maocode/` that `pass show` reads (its first line); read-only here.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        },
+        {
+          "key": "secret-vaults.secret-cli",
+          "path": [
+            "plugins",
+            "builtin",
+            "secret-vaults",
+            "config",
+            "secret-cli"
+          ],
+          "description": "The user-owned `secret` CLI: alias → item name, read with `secret get`; the vault stays the only writer.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        }
+      ]
+    },
+    {
       "id": "secrets",
       "description": "List the secret references the configuration and plugins use and whether each is set; values never leave the server.",
       "version": "0.1.0",

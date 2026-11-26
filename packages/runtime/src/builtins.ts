@@ -37,6 +37,7 @@ import { backupBuiltin } from './backup-builtin.ts'
 import { doctorBuiltin } from './doctor-builtin.ts'
 import { secretsBuiltin } from './secrets-builtin.ts'
 import { secretStoresBuiltin } from './secret-stores-builtin.ts'
+import { secretVaultsBuiltin } from './secret-vaults-builtin.ts'
 import { prStewardBuiltin } from './pr-steward-builtin.ts'
 import { poolsBuiltin } from './pools-builtin.ts'
 import { discoveryBuiltin } from './discovery-builtin.ts'
@@ -525,6 +526,8 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   secretsBuiltin(),
   // After secrets: the stores `secret:ALIAS` resolves from when the environment does not have it.
   secretStoresBuiltin(),
+  // Off by default: each vault is another program that must already hold the value, and v1 only reads it.
+  secretVaultsBuiltin(),
   prStewardBuiltin(),
   // Bounds calls made under a lease (models.invoke, fleet.run) through contributions that apply only when those load.
   poolsBuiltin(),

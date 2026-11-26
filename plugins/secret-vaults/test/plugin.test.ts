@@ -1,0 +1,150 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { type KernelShape, makeKernel } from '@maocode/kernel'
+import { backendSecretsLookup, secretBackends, secretsLookup, secretsSet } from '@maocode/runtime-contracts/secret-backends'
+import { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from '@maocode/runtime-contracts/secrets'
+import { fileBackend, secretStoresPlugin } from '@maocode/secret-stores'
+import { ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path, Redacted, type Scope } from 'effect'
+import { secretVaultsPlugin } from '../src/plugin.ts'
+import type { SecretVaultsOptions } from '../src/settings.ts'
+import { configureFake, fakeArgv, fakeVaults, type FakeVaults } from './fake-vaults.ts'
+
+/** The value no operation output, error or log of the chain may contain. */
+const sentinel = 'sk-chain-vault-sentinel-never-print-5b7a'
+
+/** The op reference the plugin maps one alias to; the fake answers exactly this item. */
+const reference = 'op://maocode/anthropic/api-key'
+
+interface Session {
+  readonly fake: FakeVaults
+  readonly home: string
+  readonly kernel: KernelShape
+  readonly secrets: SecretsShape
+}
+
+/**
+ * One kernel with the runtime's real wiring: the environment first, then the secret-stores chain over the plain file
+ * and the five vault backends this plugin registers. The fakes are the only vault programs on `PATH`, so no real vault
+ * is called; `writeTo: file` keeps `secrets.set` away from the read-only vault rows.
+ */
+const session = (options: { readonly vaults?: SecretVaultsOptions } = {}) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-secret-vaults-chain-' })
+    const fake = yield* fakeVaults()
+    const kernel = yield* makeKernel([
+      secretStoresPlugin({ home, platform: 'darwin', backends: [yield* fileBackend({ home })], writeTo: 'file' }),
+      secretVaultsPlugin({ platform: 'darwin', env: fake.env, vaults: options.vaults }),
+    ])
+    const lookup = backendSecretsLookup({ kernel: Effect.succeed(Option.some(kernel)) })
+    const layer = layerEnvSecrets({ lookup }).pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))))
+    const secrets = yield* Effect.service(Secrets).pipe(Effect.provide(layer))
+    return { fake, home, kernel, secrets } satisfies Session
+  }).pipe(Effect.provide(NodeServices.layer))
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), 10_000)
+
+describe('the secret-vaults plugin', () => {
+  live('registers five read-only vault rows, after the keyring and before the plain file', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* session({})
+      const report = yield* kernel.invoke(secretBackends, {})
+      assert.deepStrictEqual(report.order, ['bw', 'doppler', 'op', 'pass', 'secret-cli', 'file'])
+      assert.strictEqual(report.writeTo, 'file')
+      for (const row of report.backends.filter(each => each.kind === 'vault')) {
+        assert.deepInclude(row, { state: 'ready', writable: false, order: 20, next: null })
+        assert.isAbove(row.location.length, 0)
+      }
+      const file = report.backends.find(row => row.id === 'file')
+      assert.deepInclude(file, { state: 'ready', writable: true, order: 90 })
+    }),
+  )
+
+  live('resolves a mapped alias through the chain, and the value appears in no operation output', () =>
+    Effect.gen(function* () {
+      const { fake, kernel, secrets } = yield* session({ vaults: { op: { items: { ANTHROPIC_API_KEY: reference } } } })
+      yield* configureFake(fake, { name: reference, value: sentinel })
+
+      // Every log line a resolution and a backend report produce is captured: the value may never be in one.
+      const logs: Array<string> = []
+      const collector = Logger.make(options => {
+        logs.push(String(options.message))
+      })
+      const capturing = <A, E>(effect: Effect.Effect<A, E>) => effect.pipe(Effect.provideService(Logger.CurrentLoggers, new Set([collector])))
+      const resolved = yield* capturing(secrets.resolve('secret:ANTHROPIC_API_KEY'))
+      assert.strictEqual(Redacted.value(resolved), sentinel)
+      yield* capturing(kernel.invoke(secretBackends, {}))
+      assert.deepStrictEqual(
+        logs.filter(line => line.includes(sentinel)),
+        [],
+      )
+      const looked = yield* kernel.invoke(secretsLookup, { alias: 'ANTHROPIC_API_KEY' })
+      assert.deepInclude(looked, { store: 'op' })
+
+      // The internal lookup refuses to encode; every exposed output and the vault argv stay free of the value.
+      const refused = yield* kernel.invokeEncoded('secrets.lookup', { alias: 'ANTHROPIC_API_KEY' }).pipe(Effect.exit)
+      assert.isTrue(refused._tag === 'Failure')
+      for (const encoded of [
+        refused,
+        yield* kernel.invokeEncoded('secrets.backends', {}),
+        yield* kernel.invokeEncoded('secrets.backend.names', { backend: 'op' }),
+        yield* kernel.invokeEncoded('secrets.backend.get', { backend: 'bw', alias: 'ANTHROPIC_API_KEY' }),
+      ])
+        assert.notInclude(JSON.stringify(encoded), sentinel)
+      assert.notInclude(yield* fakeArgv(fake), sentinel)
+    }),
+  )
+
+  live('a read-only vault never receives secrets.set: the key lands in the writable file store', () =>
+    Effect.gen(function* () {
+      const { kernel, secrets } = yield* session({ vaults: { bw: { names: { ANTHROPIC_API_KEY: 'anthropic' } } } })
+      const stored = yield* kernel.invoke(secretsSet, { value: Redacted.make(sentinel), alias: 'STORED_KEY' })
+      assert.deepInclude(stored, { alias: 'STORED_KEY', store: 'file' })
+      const report = yield* kernel.invoke(secretBackends, {})
+      assert.strictEqual(report.backends.find(row => row.id === 'bw')?.writable, false)
+      assert.strictEqual(Redacted.value(yield* secrets.resolve('secret:STORED_KEY')), sentinel)
+      assert.notInclude(JSON.stringify(yield* kernel.invokeEncoded('secrets.backends', {})), sentinel)
+    }),
+  )
+
+  live('a ready vault without the alias fails with the next command, not a value or a dead end', () =>
+    Effect.gen(function* () {
+      const { kernel, secrets } = yield* session({})
+      const failure = yield* Effect.flip(secrets.resolve('secret:NOT_SET'))
+      assert.instanceOf(failure, SecretNotFound)
+      assert.include(failure.hint, 'mao secrets set NOT_SET')
+      assert.notInclude(JSON.stringify(failure), sentinel)
+      assert.isTrue(Option.isNone(yield* kernel.invoke(secretsLookup, { alias: 'NOT_SET' }).pipe(Effect.map(looked => Option.fromNullishOr(looked.value)))))
+    }),
+  )
+
+  live('no vault CLI installed: every row says missing with its install command, and the boot still works', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-secret-vaults-absent-' })
+      const empty = path.join(home, 'bin')
+      yield* fs.makeDirectory(empty)
+      const kernel = yield* makeKernel([
+        secretStoresPlugin({ home, platform: 'darwin', backends: [yield* fileBackend({ home })] }),
+        secretVaultsPlugin({ platform: 'darwin', env: { PATH: empty } }),
+      ])
+      const report = yield* kernel.invoke(secretBackends, {})
+      const vaultRows = report.backends.filter(row => row.kind === 'vault')
+      assert.lengthOf(vaultRows, 5)
+      for (const row of vaultRows) {
+        assert.strictEqual(row.state, 'missing')
+        assert.isNotNull(row.next)
+        assert.notInclude(String(row.next), 'undefined')
+      }
+    }),
+  )
+
+  live('loads alone without the secret-stores seams, leaving the registry quiet instead of failing', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([secretVaultsPlugin({ platform: 'darwin', env: { PATH: '/nonexistent' } })])
+      assert.isTrue(Option.isNone(yield* Effect.option(kernel.operation('secrets.backends'))))
+    }),
+  )
+})

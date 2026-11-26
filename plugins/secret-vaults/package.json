@@ -1,0 +1,21 @@
+{
+  "name": "@maocode/secret-vaults",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./settings": "./src/settings.ts"
+  },
+  "dependencies": {
+    "@maocode/host": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/secret-stores": "workspace:*"
+  }
+}

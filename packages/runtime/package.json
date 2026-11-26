@@ -65,6 +65,7 @@
     "@maocode/runs": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/secret-stores": "workspace:*",
+    "@maocode/secret-vaults": "workspace:*",
     "@maocode/self-improve": "workspace:*",
     "@maocode/server-clients": "workspace:*",
     "@maocode/share-links": "workspace:*",
