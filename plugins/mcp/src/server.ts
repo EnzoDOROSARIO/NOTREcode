@@ -1,5 +1,6 @@
 import {
   type ApprovalIssuerShape,
+  CallerGrant,
   type Invocation,
   type KernelShape,
   type Participant,
@@ -55,14 +56,23 @@ const invocationOf = (options: McpServeOptions) =>
     const headers = yield* CallerHeaders
     const token = bearer(headers?.['authorization'])
     const correlationId = `mcp:${crypto.randomUUID()}`
-    if (token === undefined) return { participant: callerOf(options, context.clientInfo), scope: options.scope ?? {}, correlationId } satisfies Invocation
+    if (token === undefined)
+      return { invocation: { participant: callerOf(options, context.clientInfo), scope: options.scope ?? {}, correlationId }, granted: undefined }
     const authenticate = options.authenticate
     if (authenticate === undefined) return yield* new McpSchema.InvalidParams({ message: 'this MCP endpoint does not accept bearer tokens' })
     const authenticated: Authenticated = yield* authenticate
       .authenticate(token)
       .pipe(Effect.mapError(error => new McpSchema.InvalidParams({ message: `${error.reason}` })))
-    return { participant: authenticated.participant, scope: authenticated.scope, correlationId } satisfies Invocation
+    return {
+      invocation: { participant: authenticated.participant, scope: authenticated.scope, correlationId },
+      // The token's grant travels with the call: an operation that starts work on the owner's behalf (runs.start) checks it.
+      granted: authenticated.granted,
+    }
   })
+
+/** The caller's grant on one MCP call, for the operations that check what they start; a caller without one is unrestricted. */
+const granted = <A, E, R>(caller: { readonly granted: ReadonlySet<string> | undefined }, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  caller.granted === undefined ? effect : Effect.provideService(effect, CallerGrant, caller.granted)
 
 const text = (value: string) => McpSchema.TextContent.make({ type: 'text', text: value })
 
@@ -98,8 +108,9 @@ const supportsElicitation = Effect.map(McpSchema.McpRequestContext, context => c
 /** Calls the operation as the MCP caller; an `Ask` verdict becomes an elicitation the client's user answers. */
 const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: unknown) =>
   Effect.gen(function* () {
-    const invocation = yield* invocationOf(options)
-    const call = options.kernel.invokeEncoded(tool.operation, payload ?? {}).pipe(withInvocation(invocation))
+    const caller = yield* invocationOf(options)
+    const invocation = caller.invocation
+    const call = granted(caller, options.kernel.invokeEncoded(tool.operation, payload ?? {})).pipe(withInvocation(invocation))
     const first = yield* Effect.result(call)
     if (first._tag === 'Success') return toolResult(first.success)
     const error = first.failure
@@ -121,7 +132,10 @@ const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: unkno
 
 const readResource = (options: McpServeOptions, resource: ResourceDescriptor) =>
   Effect.gen(function* () {
-    const invocation = yield* invocationOf(options).pipe(Effect.mapError(error => new McpSchema.InternalError({ message: error.message })))
+    const invocation = yield* invocationOf(options).pipe(
+      Effect.map(caller => caller.invocation),
+      Effect.mapError(error => new McpSchema.InternalError({ message: error.message })),
+    )
     const output = yield* options.kernel.invokeEncoded(resource.read, resource.readInput).pipe(
       withInvocation(invocation),
       Effect.mapError(error => new McpSchema.InternalError({ message: `${resource.read}: ${error._tag}` })),

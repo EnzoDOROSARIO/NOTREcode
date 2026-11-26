@@ -1,4 +1,5 @@
 import {
+  CallerGrant,
   contribute,
   CurrentInvocation,
   definePlugin,
@@ -6,8 +7,10 @@ import {
   Kernel,
   KernelHandle,
   type KernelShape,
+  OperationDenied,
   type Pin,
   type PinRef,
+  Verdict,
   withInvocation,
 } from '@maocode/kernel'
 import { migrate } from '@maocode/storage-sqlite'
@@ -183,6 +186,11 @@ const makeEngine = (options: {
   readonly heartbeatMillis: number
   /** Run records (`runs.record`): the plugin set at start and what each step recorded. */
   readonly records: boolean
+  /**
+   * The start operation the calling environment lacks for a kind, or `undefined` when it may start it: checked again when
+   * a run is created outside `runs.start` (`runs.fork`), so a restricted caller cannot start a kind by forking a run.
+   */
+  readonly missingStartOperation: (kind: string) => Effect.Effect<string | undefined, never, Kernel>
 }) => {
   const { journal, wake, pollInterval, timerPollInterval, parkedPins, leaseMillis, heartbeatMillis } = options
   const { locks, owner } = options.drivers
@@ -965,6 +973,15 @@ const makeEngine = (options: {
   /** `runs.start`, with `seed` written right after the run row (a fork copies the steps it keeps there). */
   const startSeeded = (input: typeof runsStart.input.Type, seed: Effect.Effect<void, JournalError | StaleEpoch>) =>
     Effect.gen(function* () {
+      // `runs.start` checks this in its admit guard; a fork creates a run without passing through it.
+      const missing = yield* options.missingStartOperation(input.kind)
+      if (missing !== undefined)
+        return yield* new OperationDenied({
+          operationId: runsStart.id,
+          by: 'granted-kind',
+          reason: `starting run kind ${input.kind} spends ${missing}, which this caller was not granted: grant it with \`mao pair --expose ${missing}\` (or \`--scope ui\`) for a paired device, or add ${missing} to server.expose for a token`,
+          hint: `Grant ${missing} to this caller: \`mao pair --expose ${missing}\` (or \`--scope ui\`) for a paired device, or add it to server.expose for a token.`,
+        })
       const kernel = yield* Kernel
       const kinds = yield* kernel.invoke(runsKinds, {})
       if (!kinds.some(entry => entry.kind === input.kind)) {
@@ -1312,6 +1329,22 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       const journal = yield* makeJournal({ onEvent: Effect.asVoid(PubSub.publish(wake, undefined)) })
       const timers = yield* PubSub.sliding<void>(1)
       const drivers = driversOf(yield* SqlClient.SqlClient)
+      /**
+       * The start operation this caller lacks to start `kind`, or `undefined` when it may start it. A caller that reached
+       * this kernel through a server starts a kind only when its grant covers that kind's start operation: `runs.start`
+       * (and `runs.fork`) is not a blank cheque for the kinds that spend the owner's model accounts or machines. A local
+       * caller carries no grant and is unrestricted.
+       */
+      const missingStartOperation = (kind: string) =>
+        Effect.gen(function* () {
+          const grant = yield* CallerGrant
+          if (grant === undefined) return undefined
+          const kernel = yield* Kernel
+          const listed = yield* Effect.result(kernel.invoke(runsKinds, {}))
+          // The registry is this plugin's own operation: if it cannot answer, the start fails on it right after.
+          const startOperation = listed._tag === 'Failure' ? undefined : listed.success.find(entry => entry.kind === kind)?.startOperation
+          return startOperation === undefined || grant.has(startOperation) ? undefined : startOperation
+        })
       const engine = makeEngine({
         journal,
         wake,
@@ -1323,6 +1356,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         leaseMillis: options.lease ?? 15_000,
         heartbeatMillis: options.heartbeat ?? 5_000,
         records: options.records ?? true,
+        missingStartOperation,
       })
       // The timer fiber lives as long as this generation; it reaches the kernel once it is live.
       const handle = yield* KernelHandle
@@ -1336,8 +1370,17 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         ...(options.storageWarning === false ? [] : [Housekeeping.storageCheckLoop({ warning: options.storageWarning ?? {}, retention: options.retention })]),
       ]
       for (const loop of housekeeping) yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(loop, Kernel, kernel)))
+      const kindGranted = (input: typeof runsStart.input.Type) =>
+        Effect.map(missingStartOperation(input.kind), startOperation =>
+          startOperation === undefined
+            ? Verdict.allow
+            : Verdict.deny(
+                `starting run kind ${input.kind} spends ${startOperation}, which this caller was not granted: grant it with \`mao pair --expose ${startOperation}\` (or \`--scope ui\`) for a paired device, or add ${startOperation} to server.expose for a token`,
+              ),
+        )
       return [
         contribute(runsKinds).impl({ name: 'registry', run: () => Effect.succeed([]) }),
+        contribute(runsStart).admit({ name: 'granted-kind', guard: kindGranted }),
         contribute(runsStart).impl({ name: 'journal', run: engine.start }),
         contribute(runsDrive).impl({ name: 'journal', run: engine.drive }),
         contribute(runsResume).impl({

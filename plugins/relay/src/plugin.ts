@@ -2,7 +2,7 @@ import { FederationEvents, KeyIdentities, loadInstallationIdentity, LocalInstall
 import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage-sqlite'
-import { Clock, Duration, Effect, Option, PubSub, Queue, Ref, Stream } from 'effect'
+import { Clock, Duration, Effect, Option, PubSub, Queue, Ref, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
 import { relayCryptoLayer } from './channel.ts'
@@ -24,6 +24,7 @@ import {
   relayStatus,
 } from './contracts.ts'
 import { installationAddress, runRelayHost } from './host.ts'
+import { deviceExposure } from './device-exposure.ts'
 import { PairingLinks } from './link.ts'
 import { type PeerApp, PeerUrls } from './peer.ts'
 import { terminalQr } from './qr.ts'
@@ -95,7 +96,13 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
       const sessions = yield* Ref.make(0)
       const connection = yield* Ref.make<RelayStatus['connection']>(null)
       const expand = options.expandExposure ?? (entries => entries)
-      const exposureOf = (device: Device) => new Set(expand(device.expose))
+      /**
+       * The operations `tools.list` offers in the current generation, for a device whose pairing asked for `@tools`. `[]`
+       * until `relay.serve` resolves them: a device asking for tools it cannot be given yet is refused those calls, never
+       * waved through.
+       */
+      let tools: ReadonlySet<string> = new Set()
+      const exposureOf = (device: Device) => deviceExposure({ entries: device.expose, expand, tools })
       const withCrypto = Effect.provide(relayCryptoLayer)
       /**
        * Every call from a paired device re-reads its row. That enforces the pairing's lifetime per call instead of only at
@@ -251,6 +258,23 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                     : Effect.void,
                 ),
               )
+            // What `@tools` stands for, resolved once per generation: a device granted `@tools` gets the current tool set.
+            const ToolIds = Schema.Struct({ operations: Schema.Array(Schema.String) })
+            const kernel = yield* Kernel
+            const resolveTools = kernel.invokeEncoded('tools.ids', {}).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(ToolIds)),
+              Effect.map(list => new Set(list.operations)),
+              Effect.tap(ids => Effect.sync(() => (tools = ids))),
+              Effect.catchCause(cause =>
+                Effect.logDebug('the relay could not list the exposed tools; a device granted @tools calls none until the next generation', cause),
+              ),
+            )
+            yield* resolveTools
+            yield* kernel.generations.pipe(
+              Stream.drop(1),
+              Stream.runForEach(() => resolveTools),
+              Effect.forkScoped,
+            )
             yield* runRelayHost(
               {
                 relay,

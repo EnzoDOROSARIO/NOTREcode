@@ -327,7 +327,7 @@ const serveDevice = (
                 reason: 'this device is waiting for its owner to confirm the match code; the owner runs mao devices confirm <id> --code XXXX-XXXX',
               }),
             )
-          return { participant: { id: found.did, kind: 'human' as const }, scope: {} }
+          return { participant: { id: found.did, kind: 'human' as const }, scope: {}, granted: options.exposureOf(found) }
         }),
     })
     const exposure = options.exposureOf(device)

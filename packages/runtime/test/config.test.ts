@@ -219,4 +219,11 @@ describe('exposure groups', () => {
     assert.notInclude(exposureOf(['@default']), 'agent.run')
     assert.deepStrictEqual(exposureOf(['@ui', 'agents.list']), exposureOf(['@ui']))
   })
+
+  it('@tools alone expands to nothing here: its ids are the generation’s, so the server and the relay resolve them', () => {
+    // Static expansion cannot know what `tools.list` offers: the server profile resolves it through `tools.ids` and the
+    // relay does the same for a device that asked for `@tools` (`plugins/relay/src/plugin.ts`). Elsewhere, nothing.
+    assert.deepStrictEqual(exposureOf(['@tools']), [])
+    assert.deepStrictEqual(exposureOf(['@tools', 'tools.list']), ['tools.list'])
+  })
 })

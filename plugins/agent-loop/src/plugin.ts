@@ -330,6 +330,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           description: 'One native agent turn: model calls and tool calls on a thread until the model stops.',
           input: TurnInput,
           output: TurnOutput,
+          startOperation: agentRun.id,
           run: body,
           fork: forkTurn,
         }),

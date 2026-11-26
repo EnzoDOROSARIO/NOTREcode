@@ -302,6 +302,9 @@ const groups = new Map<string, ReadonlyArray<string>>([
   [defaultExposure, clientOperations],
   [adminExposure, adminOperations],
   [uiExposure, uiOperations],
+  // `@tools` has no static ids: what it stands for depends on the kernel generation. The server profile resolves it
+  // through `tools.ids` (`server.ts`); a paired device asking for it gets the same resolution through the relay plugin
+  // (`plugins/relay/src/plugin.ts`). Expanding it to nothing here is the answer for every other caller.
   [toolsExposure, []],
 ])
 

@@ -74,12 +74,24 @@ interface Live {
   tools: boolean
   /** The operations `tools.list` answered in the current generation. */
   exposedTools: ReadonlySet<string>
+  /**
+   * Every id this server serves a caller, `@tools` included: the grant handed to the kernel with each call, so an
+   * operation that starts work on the owner's behalf (`runs.start`) can refuse what the caller was not granted.
+   */
+  granted: ReadonlySet<string>
   routes: ReadonlyArray<MountedRoute>
 }
 
 const ToolIds = Schema.Struct({ operations: Schema.Array(Schema.String) })
 
 const admin = new Set(adminOperations)
+
+/** Everything this server serves a caller: the expanded `server.expose`, plus the current generation's tools under `@tools`. */
+const grantOf = (options: { readonly expose: ReadonlySet<string>; readonly tools: boolean; readonly exposedTools: ReadonlySet<string> }) => {
+  const granted = new Set(options.expose)
+  if (options.tools) for (const id of options.exposedTools) if (!admin.has(id)) granted.add(id)
+  return granted
+}
 
 /**
  * Binds the transport for the server profile; lives as long as the runtime's scope. One `HttpServer` carries the
@@ -88,11 +100,13 @@ const admin = new Set(adminOperations)
 export const startServer = Effect.fn('runtime server start')(function* (options: StartServerOptions) {
   const runtimeScope = yield* Scope.Scope
   const services = yield* Effect.context<Path.Path | Secrets>()
-  const live: Live = { tokens: new Map(), expose: new Set(), tools: false, exposedTools: new Set(), routes: [] }
+  const live: Live = { tokens: new Map(), expose: new Set(), tools: false, exposedTools: new Set(), granted: new Set(), routes: [] }
   const authenticate = Layer.succeed(Authenticate, {
     authenticate: (token: string) => {
       const found = live.tokens.get(token)
-      return found ? Effect.succeed(found) : Effect.fail(new Unauthenticated({ reason: 'unknown token; check the token the client connects with' }))
+      return found
+        ? Effect.succeed({ ...found, granted: live.granted })
+        : Effect.fail(new Unauthenticated({ reason: 'unknown token; check the token the client connects with' }))
     },
   })
   const served = (id: string) => live.expose.has(id) || (live.tools && live.exposedTools.has(id) && !admin.has(id))
@@ -140,10 +154,13 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     Effect.gen(function* () {
       const tokens = yield* tokenTable(settings.config)
       const mcp = settings.mcpPath === undefined ? [] : [yield* mcpRoute(settings.mcpPath, settings.config.participant)]
+      const expose = new Set(exposureOf([...settings.config.server.expose, ...(settings.extraExpose ?? [])]))
+      const tools = settings.config.server.expose.includes(toolsExposure)
       return {
         tokens,
-        expose: new Set(exposureOf([...settings.config.server.expose, ...(settings.extraExpose ?? [])])),
-        tools: settings.config.server.expose.includes(toolsExposure),
+        expose,
+        tools,
+        granted: grantOf({ expose, tools, exposedTools: live.exposedTools }),
         routes: [...(settings.mounts ?? []), ...mcp],
       }
     })
@@ -156,6 +173,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     Effect.tap(ids =>
       Effect.sync(() => {
         live.exposedTools = ids
+        live.granted = grantOf({ expose: live.expose, tools: live.tools, exposedTools: ids })
       }),
     ),
     Effect.catchCause(cause => Effect.logDebug('the server could not list the exposed tools; @tools serves none until the next generation', cause)),

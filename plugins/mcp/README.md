@@ -145,7 +145,9 @@ tokens. `tools.surface` ([src/surface.ts](src/surface.ts)) cuts it per channel, 
    `{ kind: 'mcp', id: 'mcp:<client name>', onBehalfOf: <installation participant> }`, HTTP callers as their bearer
    token's participant. An `Ask` verdict becomes an MCP elicitation when the client supports it (an accepted answer
    re-runs the call with an `ApprovalGrant` for that exact input); otherwise the call returns `isError` with the reason
-   and what to do. Denials, invalid input and operation failures are tool errors with the encoded `WireError`.
+   and what to do. Denials, invalid input and operation failures are tool errors with the encoded `WireError`. The bearer
+   token's grant travels with the call (`CallerGrant`), so `runs.start` refuses a kind the token was not granted, exactly
+   as over the transport.
 3. **The MCP server follows generations.** Tools and resources are re-synced on every `kernel.generations` change; added
    ones emit `tools/list_changed`, removed ones disappear from lists (`EnabledWhen`) and answer "not found".
 4. **Client connections outlive generations.** `mcpPlugin`'s `operations` and `version` are getters over the tool lists

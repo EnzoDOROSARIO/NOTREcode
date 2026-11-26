@@ -1,4 +1,14 @@
-import { type AnyOperation, CurrentInvocation, InvalidInput, type Invocation, Kernel, type KernelShape, OperationDenied, WireError } from '@maocode/kernel'
+import {
+  type AnyOperation,
+  CallerGrant,
+  CurrentInvocation,
+  InvalidInput,
+  type Invocation,
+  Kernel,
+  type KernelShape,
+  OperationDenied,
+  WireError,
+} from '@maocode/kernel'
 import { Cause, Deferred, Duration, Effect, FiberMap, Latch, Option, Queue, Schema, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -106,6 +116,14 @@ const invocationOf = (dispatch: Dispatch, request: Request): Invocation => ({
 const exposed = (dispatch: Dispatch, operationId: string) =>
   ensureExposed({ kernel: dispatch.kernel, exposure: dispatch.exposure, operationId, participant: dispatch.authenticated.participant })
 
+/** The caller's grant, for the operations that must check what they start against it; a caller without one is unrestricted. */
+const grantEffect = <A, E, R>(dispatch: Dispatch, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  dispatch.authenticated.granted === undefined ? effect : Effect.provideService(effect, CallerGrant, dispatch.authenticated.granted)
+
+/** The same grant on a stream's environment: provided for the whole stream, so every element reads it. */
+const grantStream = <A, E, R>(dispatch: Dispatch, stream: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> =>
+  dispatch.authenticated.granted === undefined ? stream : Stream.provideService(stream, CallerGrant, dispatch.authenticated.granted)
+
 const invalidResume = (operationId: string, step: 'decode' | 'encode', message: string) =>
   new InvalidInput({
     operationId,
@@ -136,10 +154,13 @@ const inputAt = (operation: AnyOperation, input: unknown, cursor: string | undef
 }
 
 const invoke = (dispatch: Dispatch, request: Request) =>
-  exposed(dispatch, request.operation).pipe(
-    Effect.andThen(dispatch.kernel.invokeEncoded(request.operation, request.input)),
-    Effect.provideService(CurrentInvocation, invocationOf(dispatch, request)),
-    Effect.withSpan('operation invoke', { attributes: { operation: request.operation, participant: dispatch.authenticated.participant.id } }),
+  grantEffect(
+    dispatch,
+    exposed(dispatch, request.operation).pipe(
+      Effect.andThen(dispatch.kernel.invokeEncoded(request.operation, request.input)),
+      Effect.provideService(CurrentInvocation, invocationOf(dispatch, request)),
+      Effect.withSpan('operation invoke', { attributes: { operation: request.operation, participant: dispatch.authenticated.participant.id } }),
+    ),
   )
 
 // Provided on the whole stream: the kernel reads the invocation when the stream starts, not when it is built.
@@ -157,6 +178,7 @@ const stream = (dispatch: Dispatch, request: Request, cursor: string | undefined
         .pipe(Stream.mapEffect(output => Effect.map(Cursor.ofElement(operation, output), elementCursor => ({ output, cursor: elementCursor })))),
     ),
     Stream.provideService(CurrentInvocation, invocationOf(dispatch, request)),
+    stream => grantStream(dispatch, stream),
   )
 
 const isSocketClosed = (error: Socket.SocketError) => error.reason._tag === 'SocketCloseError'

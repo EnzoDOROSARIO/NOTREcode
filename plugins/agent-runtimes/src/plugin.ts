@@ -179,6 +179,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
           description: 'One external agent CLI turn on a thread: spawn the CLI in the workspace, post its output, record its usage.',
           input: ExternalTurnInput,
           output: ExternalTurnOutput,
+          startOperation: agentRun.id,
           run: body,
         }),
         contribute(agentRun).impl({

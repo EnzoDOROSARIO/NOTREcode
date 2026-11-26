@@ -310,6 +310,12 @@ export const RunKindInfo = Schema.Struct({
   compensateOn: Schema.optionalKey(CompensateOn),
   /** The kind's default run timeout; `runs.start { timeoutMillis }` overrides it. */
   timeoutMillis: Schema.optionalKey(Schema.Number),
+  /**
+   * The operation that starts this kind, when starting it spends the owner's resources (model calls, a machine). A
+   * caller whose grant does not include it cannot start the kind through `runs.start`, even when it is granted
+   * `runs.start` itself. Absent means any caller the server exposes `runs.start` to may start it.
+   */
+  startOperation: Schema.optionalKey(Schema.String),
 })
 
 export const runsKinds = defineOperation({

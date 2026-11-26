@@ -6,6 +6,12 @@ import { Unauthenticated } from './errors.ts'
 export interface Authenticated {
   readonly participant: Participant
   readonly scope: ScopeChain
+  /**
+   * The operation ids this caller may use, when the server's exposure is per caller (a paired device, a scoped token).
+   * The transport passes it as the kernel's `CallerGrant`, so an operation that spends the owner's resources can refuse
+   * a caller granted the operation but not what it starts. Absent means no restriction beyond the exposure itself.
+   */
+  readonly granted?: ReadonlySet<string>
 }
 
 /** Maps a bearer token to a participant and its scope. Replace the layer to plug in sessions, API keys or signed tokens. */

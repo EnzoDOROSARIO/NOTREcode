@@ -32,6 +32,7 @@ export { CurrentPin } from './pin.ts'
 export { DecisionLog, makeDecisionRing, type Decision, type DecisionLogShape, type PlanExplanation, type PlanStep } from './explain.ts'
 export { makePlanCache, type PlanCache, type PlanCachePolicy, type PlanCacheStats } from './plan-cache.ts'
 export {
+  CallerGrant,
   CurrentInvocation,
   localParticipant,
   withInvocation,

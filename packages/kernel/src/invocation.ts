@@ -48,6 +48,16 @@ export const CurrentInvocation = Context.Reference<Invocation>('maocode/CurrentI
   defaultValue: () => ({ participant: localParticipant, scope: {}, correlationId: 'local' }),
 })
 
+/**
+ * The operation ids the caller that reached this kernel may use, when it came in through a server: a transport token, a
+ * paired device, an MCP session. Absent for a local process (the person at the keyboard), where nothing is restricted.
+ *
+ * A server passes what its exposure serves for that caller. An operation acting on the owner's resources checks it
+ * against its own start operation before acting: `runs.start` only starts a kind whose start operation is granted, so a
+ * device granted `runs.start` cannot start an agent turn it was never given.
+ */
+export const CallerGrant = Context.Reference<ReadonlySet<string> | undefined>('maocode/CallerGrant', { defaultValue: () => undefined })
+
 export const withInvocation =
   (invocation: Invocation) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
