@@ -1,0 +1,55 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Kernel } from '@maocode/kernel'
+import { Effect, Layer, Option } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { builtinPlugins, local, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
+import { environment, platform, scratch } from './harness.ts'
+
+const session = <A, E>(options: {
+  readonly home: string
+  readonly profile?: ProfileOptions
+  readonly use: Effect.Effect<A, E, Kernel | Runtime | SqlClient.SqlClient>
+}) => options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ MAOCODE_HOME: options.home })))))
+
+/**
+ * The invites built-in (invite-collab C4, lead decision 2026-11-26): on by default because an installation that never
+ * invites pays nothing, placed after the four built-ins it composes, and registering its four operations without
+ * touching the database at setup.
+ */
+describe('the invites built-in', () => {
+  it('is registered on by default, after the grant, link, profile and rule it composes', () => {
+    const ids = builtinPlugins.map(entry => entry.id)
+    const invites = builtinPlugins.find(entry => entry.id === 'invites')
+    assert.isDefined(invites, 'the runtime ships the invites entry')
+    assert.isTrue(invites.enabledByDefault, 'invitations cost nothing until the first call, so they are on by default')
+    assert.include(invites.description, 'Invitations', 'the settings catalog explains what the built-in is for')
+    assert.deepStrictEqual(
+      invites.manifest?.requires?.plugins,
+      ['threads', 'members', 'web-app', 'participants'],
+      'the grant, the browser link, the guest profile and the member rule are requirements, not notes',
+    )
+    for (const required of ['threads', 'members', 'participants', 'web-app']) assert.isBelow(ids.indexOf(required), ids.indexOf('invites'))
+  })
+
+  it.live(
+    'loads on a fresh home, registers every operation and writes no table at setup',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            assert.include((yield* kernel.invoke(runtimeInfo, {})).plugins.builtin, 'invites')
+            for (const operation of ['invites.create', 'invites.list', 'invites.revoke', 'invites.audit'])
+              assert.isTrue(Option.isSome(yield* Effect.option(kernel.operation(operation))), `${operation} is registered`)
+            const sql = yield* SqlClient.SqlClient
+            const tables = yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('invites', 'invite_events')`
+            assert.deepStrictEqual(tables, [], 'nothing migrates or runs at setup: the tables appear with the first invitation')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    10_000,
+  )
+})

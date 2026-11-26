@@ -43,6 +43,7 @@
     "@maocode/handoff": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/integration-queue": "workspace:*",
+    "@maocode/invites": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/language-host": "workspace:*",
     "@maocode/leftovers": "workspace:*",
