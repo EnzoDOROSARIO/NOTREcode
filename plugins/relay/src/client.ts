@@ -2,7 +2,7 @@ import { KeyIdentities, type KeyIdentity } from '@maocode/federation/identity'
 import { Cause, Clock, Duration, Effect, Exit, Fiber, Layer, Option, Queue, Schema } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
-import { type Carrier, type CarrierPath, CarrierClosed, CarrierMalformed, CarrierWriteFailed } from './carrier.ts'
+import { type Carrier, type CarrierPath, CarrierClosed, CarrierMalformed, CarrierWriteFailed, type DirectCarrier, type DirectReach } from './carrier.ts'
 import {
   Bytes,
   channelError,
@@ -17,6 +17,7 @@ import {
 } from './channel.ts'
 import type { PairingDoor } from './door.ts'
 import { type PairingLink, parseRelayUrl, relayUrlOf } from './link.ts'
+import { defaultHeadStarts, raceCarriers } from './race.ts'
 
 export { PairingLinks, parseRelayUrl, relayUrlOf, type PairingLink } from './link.ts'
 export { relayCryptoLayer } from './channel.ts'
@@ -82,6 +83,53 @@ export const dialRelayCarrier = Effect.fn('relay carrier dial')(function* (optio
   const path: CarrierPath = { kind: 'relay', via: options.via }
   return { path, receive, send } satisfies Carrier
 })
+
+/** Ladder order of the direct kinds: LAN before iroh, and the relay after both. */
+const ladder: ReadonlyArray<DirectReach['kind']> = ['lan', 'iroh']
+
+/** How long each rung waits behind the race's start; tests shorten them, the defaults are the plan's happy eyeballs. */
+export interface HeadStarts {
+  readonly lan: Duration.Input
+  readonly iroh: Duration.Input
+  readonly relay: Duration.Input
+}
+
+/**
+ * The carrier a joiner reaches the installation on: the relay alone when the offer listed no direct reach (or this side
+ * has no carrier for it), else a race of LAN direct, iroh and the relay with their head starts, the first established
+ * winning. Whichever wins, the same end-to-end handshake runs over it, so a direct path changes the latency, never the trust.
+ */
+const reachInstallation = (options: {
+  readonly relay: string
+  readonly rendezvous: string
+  readonly installation: string
+  readonly identity: KeyIdentity
+  readonly reaches: ReadonlyArray<DirectReach>
+  readonly carriers: ReadonlyArray<DirectCarrier>
+  readonly headStarts: HeadStarts
+}) => {
+  const direct = ladder.flatMap(kind =>
+    options.reaches
+      .filter(reach => reach.kind === kind)
+      .flatMap(reach =>
+        options.carriers
+          .filter(carrier => carrier.kind === kind)
+          .map(carrier => ({
+            kind,
+            headStart: options.headStarts[kind],
+            dial: carrier.dial({ identity: options.identity, installation: options.installation, reach }),
+          })),
+      ),
+  )
+  return raceCarriers({
+    direct,
+    fallback: {
+      kind: 'relay',
+      headStart: options.headStarts.relay,
+      dial: dialRelayCarrier({ socketUrl: `${options.relay.replace(/\/+$/, '')}/v1/rendezvous/${options.rendezvous}?role=client`, via: options.relay }),
+    },
+  })
+}
 
 /** One open relay channel with the handshake done: read the next record, send sealed ones, and the path they take. */
 export const openChannel = Effect.fn('relay channel open')(function* (options: {
@@ -188,13 +236,21 @@ export const pairByCode = Effect.fn('relay device pair by code')(function* (opti
   readonly name: string
   /** Called as soon as the handshake fixed the code, before the owner decides: it is what the joiner reads out. */
   readonly onCode?: ((sas: string) => Effect.Effect<void>) | undefined
+  /** The direct carriers this side has (`RelayCarriers`); the door's reaches of other kinds are skipped. Default none: relay only. */
+  readonly carriers?: ReadonlyArray<DirectCarrier> | undefined
+  readonly headStarts?: HeadStarts | undefined
 }) {
   const identities = yield* KeyIdentities
   const device = yield* identities.generate
   const channel = yield* openChannel({
-    carrier: yield* dialRelayCarrier({
-      socketUrl: `${options.door.relay.replace(/\/+$/, '')}/v1/rendezvous/${options.door.rendezvous}?role=client`,
-      via: options.door.relay,
+    carrier: yield* reachInstallation({
+      relay: options.door.relay,
+      rendezvous: options.door.rendezvous,
+      installation: options.door.installation,
+      identity: device,
+      reaches: options.door.direct ?? [],
+      carriers: options.carriers ?? [],
+      headStarts: options.headStarts ?? defaultHeadStarts,
     }),
     rendezvous: options.door.rendezvous,
     installation: options.door.installation,

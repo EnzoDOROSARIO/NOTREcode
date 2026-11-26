@@ -5,6 +5,7 @@ import {
   PairingFailure,
   type PairingMethod,
   type PairingPath,
+  type PairingReach,
   type PairingRequest,
   pairingAccept,
   pairingDecide,
@@ -16,9 +17,10 @@ import {
 } from '@maocode/pairing/contracts'
 import { Duration, Effect, Layer, Option, Schedule, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
+import type { CarrierPath, DirectCarrier, DirectReach } from './carrier.ts'
 import { relayCryptoLayer } from './channel.ts'
-import { pairByCode, pairDevice } from './client.ts'
-import { PairingDoors } from './door.ts'
+import { type HeadStarts, pairByCode, pairDevice } from './client.ts'
+import { type PairingDoor, PairingDoors } from './door.ts'
 import { PairingLinks } from './link.ts'
 import type { DeviceStore } from './store.ts'
 
@@ -59,6 +61,12 @@ export interface PairingMethodDeps {
     readonly approve?: boolean | undefined
     readonly confirm?: boolean | undefined
   }) => Effect.Effect<{ readonly id: string; readonly link: string; readonly qr: string; readonly expiresAt: number }, PairingFailure>
+  /** The direct reaches the serving process listens on now (iroh); a `code` offer lists them for the joiner to race. */
+  readonly directReaches: Effect.Effect<ReadonlyArray<DirectReach>>
+  /** The direct carriers this side can dial when it joins; none means the relay path only. */
+  readonly carriers: Effect.Effect<ReadonlyArray<DirectCarrier>>
+  /** The race's head starts; default the plan's (`defaultHeadStarts`). */
+  readonly headStarts?: HeadStarts | undefined
   /** How often a watcher re-reads its offer (the owner's decision, or the joiner showing up). Default 1 s. */
   readonly check: Duration.Input
 }
@@ -92,6 +100,16 @@ const stored = <A, R>(effect: Effect.Effect<A, { readonly message: string; reado
   effect.pipe(Effect.mapError(error => failure(error.message, error.hint)))
 
 const pairingPath = (via: string): PairingPath => ({ kind: 'relay', via })
+
+/** A direct reach as the pairing contract lists it; an iroh endpoint is dialed by the installation's did, whose key is its id. */
+const reachOf = (installation: string, reach: DirectReach): ReadonlyArray<PairingReach> => {
+  if (reach.kind === 'iroh')
+    return reach.relayUrl === undefined
+      ? [{ _tag: 'Iroh', endpoint: installation, addresses: reach.addresses }]
+      : [{ _tag: 'Iroh', endpoint: installation, addresses: reach.addresses, relayUrl: reach.relayUrl }]
+  const [url] = reach.addresses
+  return url === undefined || url === '' ? [] : [{ _tag: 'Lan', url }]
+}
 
 /** A parked request as the pairing contract reads it: the door it waits at is the offer it belongs to. */
 const toPairingRequest = (row: {
@@ -149,23 +167,21 @@ export const relayPairingMethods = (deps: PairingMethodDeps): ReadonlyArray<Cont
           })
           .pipe(Effect.provide(relayCryptoLayer)),
       )
+      const direct = yield* deps.directReaches
+      const fields: PairingDoor = {
+        relay: deps.url,
+        rendezvous: deps.rendezvous,
+        installation: deps.identity.did,
+        door: door.id,
+        expiresAt: door.expiresAt,
+      }
       return {
         id: door.id,
         method: 'code' as const,
         expiresAt: door.expiresAt,
-        present: [
-          {
-            kind: 'code' as const,
-            value: PairingDoors.format({
-              relay: deps.url,
-              rendezvous: deps.rendezvous,
-              installation: deps.identity.did,
-              door: door.id,
-              expiresAt: door.expiresAt,
-            }),
-          },
-        ],
-        reach: [{ _tag: 'Relay' as const, url: deps.url, rendezvous: deps.rendezvous }],
+        present: [{ kind: 'code' as const, value: PairingDoors.format(direct.length === 0 ? fields : { ...fields, direct }) }],
+        // Richest first, as the joiner races them: direct carriers, then the relay that always applies.
+        reach: [...direct.flatMap(reach => reachOf(deps.identity.did, reach)), { _tag: 'Relay' as const, url: deps.url, rendezvous: deps.rendezvous }],
       }
     })
   }
@@ -175,11 +191,17 @@ export const relayPairingMethods = (deps: PairingMethodDeps): ReadonlyArray<Cont
    * or nothing, and this build has no secret writer, so `credentials: null` says "nothing to resolve". No log, artifact
    * or terminal ever sees the credential.
    */
-  const accepted = (paired: { readonly installation: string; readonly deviceId: string; readonly sas: string; readonly relay: string }): PairingAccepted => ({
+  const accepted = (paired: {
+    readonly installation: string
+    readonly deviceId: string
+    readonly sas: string
+    readonly path: CarrierPath
+  }): PairingAccepted => ({
     installation: paired.installation,
     deviceId: paired.deviceId,
     sas: paired.sas,
-    path: pairingPath(paired.relay),
+    // The carrier that won the race: both screens show the same path the handshake ran on.
+    path: { kind: paired.path.kind, via: paired.path.via },
     credentials: null,
   })
 
@@ -201,7 +223,7 @@ export const relayPairingMethods = (deps: PairingMethodDeps): ReadonlyArray<Cont
       const door = PairingDoors.parse(input.value)
       if (Option.isNone(door)) return yield* notACode
       return accepted(
-        yield* pairByCode({ door: door.value, name: input.name }).pipe(
+        yield* pairByCode({ door: door.value, name: input.name, carriers: yield* deps.carriers, headStarts: deps.headStarts }).pipe(
           Effect.provide(accepting),
           Effect.mapError(error => failure(error.message, hintOf(error))),
         ),

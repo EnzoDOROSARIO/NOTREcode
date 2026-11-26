@@ -2772,6 +2772,83 @@
       ]
     },
     {
+      "id": "carrier-iroh",
+      "description": "Direct peer-to-peer paths for relay pairing and help sessions over iroh (QUIC hole punching), raced against the relay.",
+      "version": "0.1.0",
+      "enabledByDefault": false,
+      "permissions": [
+        "net"
+      ],
+      "operations": [],
+      "settings": [
+        {
+          "key": "carrier-iroh.bindAddr",
+          "path": [
+            "plugins",
+            "builtin",
+            "carrier-iroh",
+            "config",
+            "bindAddr"
+          ],
+          "description": "carrier-iroh bindAddr.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        },
+        {
+          "key": "carrier-iroh.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "carrier-iroh",
+            "enabled"
+          ],
+          "description": "Load the carrier-iroh plugin. Direct peer-to-peer paths for relay pairing and help sessions over iroh (QUIC hole punching), raced against the relay.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": false,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "carrier-iroh.relays",
+          "path": [
+            "plugins",
+            "builtin",
+            "carrier-iroh",
+            "config",
+            "relays"
+          ],
+          "description": "carrier-iroh relays.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        }
+      ]
+    },
+    {
       "id": "checkpoints",
       "description": "A checkpoint at every agent turn start; rewind files and conversation together.",
       "version": "0.1.0",

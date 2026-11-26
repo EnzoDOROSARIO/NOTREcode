@@ -19,6 +19,7 @@ import { Secrets } from './secrets.ts'
 import type { TrustStore } from './trust.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
 import { reviewsBuiltin } from './reviews-builtin.ts'
+import { carrierIrohBuiltin } from './carrier-iroh-builtin.ts'
 import { relayBuiltin } from './relay-builtin.ts'
 import { backlogBuiltin } from './backlog-builtin.ts'
 import { collabBuiltins } from './collab-builtin.ts'
@@ -404,6 +405,8 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   advisorBuiltin(),
   reviewsBuiltin(),
   relayBuiltin(),
+  // Off by default: iroh may contact n0's relays; when on, it registers a carrier the relay races against its own path.
+  carrierIrohBuiltin(),
   // After threads, runs and reviews: the backlog observes messages.send and the review decisions.
   backlogBuiltin(),
   // Off by default: it lands workspaces itself, so it loads once the installation asks for a queue.

@@ -16,6 +16,11 @@
     "@number0/iroh": "1.2.0",
     "effect": "catalog:"
   },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/pairing": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*"
+  },
   "optionalDependencies": {
     "@number0/iroh-darwin-arm64": "1.2.0",
     "@number0/iroh-linux-arm64-gnu": "1.2.0",

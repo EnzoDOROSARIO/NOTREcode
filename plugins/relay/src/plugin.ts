@@ -6,8 +6,9 @@ import { PairingFailure } from '@maocode/pairing/contracts'
 import { Clock, Duration, Effect, Option, PubSub, Queue, Ref, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
+import { type CarrierPath, type DirectReach, RelayCarriers } from './carrier.ts'
 import { relayCryptoLayer } from './channel.ts'
-import { pairDevice } from './client.ts'
+import { type HeadStarts, pairDevice } from './client.ts'
 import { RelayPeerApp, type RelayOptions } from './config.ts'
 import {
   type Device,
@@ -24,7 +25,7 @@ import {
   relayServe,
   relayStatus,
 } from './contracts.ts'
-import { installationAddress, runRelayHost } from './host.ts'
+import { installationAddress, listenDirect, runRelayHost } from './host.ts'
 import { deviceExposure } from './device-exposure.ts'
 import { PairingLinks } from './link.ts'
 import { relayPairingMethods } from './pairing-methods.ts'
@@ -39,7 +40,12 @@ export interface RelayPluginOptions extends RelayOptions {
   readonly requestDecisionCheck?: Duration.Input | undefined
   /** How often `pairing.watch` re-reads its offer. Default 1 s. */
   readonly pairingCheck?: Duration.Input | undefined
+  /** How long LAN direct, iroh and the relay wait behind a join's race start. Default 0, 250 ms and 1.5 s. */
+  readonly headStarts?: HeadStarts | undefined
 }
+
+/** How many device paths `relay.status` keeps: the recent ones a person checks, not a history. */
+const devicePathsKept = 32
 
 /** How long a self-revoking device keeps its session so the answer is delivered; reconnects are refused from the start. */
 const selfRevokeGrace = Duration.millis(200)
@@ -103,6 +109,14 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
       const connection = yield* Ref.make<RelayStatus['connection']>(null)
       /** How the current connection's records travel; both sides show it. `null` while no connection is held. */
       const connectionPath = yield* Ref.make<RelayStatus['path']>(null)
+      /** The direct reaches the serving process listens on now; a `code` offer lists them so a joiner can race them. */
+      const directReaches = yield* Ref.make<ReadonlyArray<DirectReach>>([])
+      const devicePaths = yield* Ref.make<ReadonlyArray<{ readonly deviceId: string; readonly path: CarrierPath }>>([])
+      const recordPath = (device: Device, path: CarrierPath) =>
+        Ref.update(devicePaths, all => [{ deviceId: device.id, path }, ...all.filter(each => each.deviceId !== device.id)].slice(0, devicePathsKept))
+      /** Carrier plugins (`carrier-iroh`) register here; absent in a kernel that composes the relay alone, which then serves the relay path only. */
+      const carriers = yield* Effect.serviceOption(RelayCarriers)
+      const currentCarriers = Option.match(carriers, { onNone: () => Effect.succeed([]), onSome: registry => registry.current })
       const expand = options.expandExposure ?? (entries => entries)
       /**
        * The operations `tools.list` offers in the current generation, for a device whose pairing asked for `@tools`. `[]`
@@ -301,25 +315,33 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               Stream.runForEach(() => resolveTools),
               Effect.forkScoped,
             )
-            yield* runRelayHost(
-              {
-                relay,
-                identity,
-                store,
-                exposureOf,
-                revoked,
-                sessions,
-                rekeyEvery: options.rekeyEvery,
-                revocationCheck: Duration.seconds(options.revocationCheckSeconds ?? 30),
-                requestDecisionCheck: options.requestDecisionCheck,
-                peerApp: yield* peerApp,
-                paired: (device, path) =>
+            const hostOptions = {
+              relay,
+              identity,
+              store,
+              exposureOf,
+              revoked,
+              sessions,
+              rekeyEvery: options.rekeyEvery,
+              revocationCheck: Duration.seconds(options.revocationCheckSeconds ?? 30),
+              requestDecisionCheck: options.requestDecisionCheck,
+              peerApp: yield* peerApp,
+              paired: (device: Device, path: CarrierPath) =>
+                Effect.andThen(
+                  recordPath(device, path),
                   device.confirmedAt === null && device.sas !== null
                     ? emit({ _tag: 'Paired', deviceId: device.id, name: device.name, sas: device.sas, path })
                     : Effect.void,
-              },
-              emit,
-            ).pipe(
+                ),
+              connected: recordPath,
+            }
+            // Beside the relay, while this stream runs: each registered carrier listens and serves its peers the same way.
+            const reaches = yield* listenDirect({ ...hostOptions, kernel, rendezvous: address.rendezvous, carriers: yield* currentCarriers }).pipe(
+              Effect.provide(relayCryptoLayer),
+            )
+            yield* Ref.set(directReaches, reaches)
+            yield* Effect.addFinalizer(() => Ref.set(directReaches, []))
+            yield* runRelayHost(hostOptions, emit).pipe(
               Effect.provide(relayCryptoLayer),
               Effect.provide(Socket.layerWebSocketConstructorGlobal),
               Effect.ensuring(Ref.set(connection, null)),
@@ -420,6 +442,8 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 peerUrl: options.url === undefined ? null : PeerUrls.format({ relay: options.url, rendezvous: address.rendezvous, installation: identity.did }),
                 connection: yield* Ref.get(connection),
                 path: yield* Ref.get(connectionPath),
+                direct: yield* Ref.get(directReaches),
+                devicePaths: yield* Ref.get(devicePaths),
                 sessions: yield* Ref.get(sessions),
                 devices: counts.devices,
                 pendingPairings: counts.pairings,
@@ -440,6 +464,9 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
           identity,
           rendezvous: address.rendezvous,
           store,
+          directReaches: Ref.get(directReaches),
+          carriers: currentCarriers,
+          headStarts: options.headStarts,
           mintLink: input => pair(input).pipe(Effect.mapError(error => new PairingFailure({ message: error.message, hint: error.hint }))),
           check: options.pairingCheck ?? Duration.seconds(1),
         }).map(whenLoaded),

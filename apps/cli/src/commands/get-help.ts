@@ -11,8 +11,9 @@ import {
 } from '@maocode/assist'
 import type { KernelShape } from '@maocode/kernel'
 import { pairingDecide, pairingOffer, pairingRequests } from '@maocode/pairing/contracts'
+import { describeCarrierPath } from '@maocode/relay/carrier'
 import { RelayOptions } from '@maocode/relay/config'
-import { type Device, devicesConfirm, devicesList, devicesPair, devicesRevoke, relayServe } from '@maocode/relay/contracts'
+import { type Device, devicesConfirm, devicesList, devicesPair, devicesRevoke, relayServe, relayStatus } from '@maocode/relay/contracts'
 import { Clock, Deferred, Duration, Effect, Option, Path, Ref, Schedule, Schema, Stdio, Stream, Terminal } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { Output } from '../output.ts'
@@ -326,7 +327,12 @@ const runSession = (args: {
         const admitted = admittedDevice.value
         yield* Ref.set(pairedDevice, admitted.id)
         yield* session.open(deviceOf(admitted))
-        yield* out.status(`session live for ${admitted.name}: reads are logged, every change asks you. Press q then Enter (or Ctrl-C) to stop.`)
+        // The carrier the helper's handshake won on, as its own screen shows it: a direct path or the relay.
+        const status = yield* kernel.invoke(relayStatus, {}).pipe(Effect.mapError(cliErrors.renderError))
+        const path = status.devicePaths.find(each => each.deviceId === admitted.id)?.path
+        yield* out.status(
+          `session live for ${admitted.name}${path === undefined ? '' : ` (${describeCarrierPath(path)})`}: reads are logged, every change asks you. Press q then Enter (or Ctrl-C) to stop.`,
+        )
 
         // The live log and the answer loop are separate: a change must not wait for the next log line to be printed.
         yield* liveLog(session).pipe(

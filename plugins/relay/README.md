@@ -172,21 +172,30 @@ mao relay pair --link 'mao-relay-pair:#…' --name laptop-a
 4. **URL form.** Peer URLs put the did in the path (`…/rendezvous/<id>/<did>`), not in the query like device URLs, so
    federation can append `/federation/call`. Federation's `HostUrl` and `federation.publicUrl` accept `relay(s)://`.
 
-### Iroh: deferred
+### Path ladder: LAN direct, iroh, then the relay
 
-[Iroh](https://www.iroh.computer/) dials peers by public key with QUIC hole punching and falls back to its relays when a
-direct path fails. Deferred, not adopted:
+A carrier plugin registers a `DirectCarrier` in `RelayCarriers` (`src/carrier.ts`; the runtime provides it, empty by
+default, and the `carrier-iroh` built-in registers iroh while its generation lives). Then:
 
-1. **It adds no reachability we lack.** The relay already reaches an installation behind NAT with end-to-end encryption
-   and per-peer revocation; Iroh's gain is a direct path (lower latency, no relay bandwidth), which federation's
-   request/response and NDJSON traffic does not need yet.
-2. **It does not run where our relay runs.** Iroh is Rust over UDP. Node needs a native addon or a sidecar process; a
-   browser (the phone client) and Cloudflare Durable Objects cannot open UDP sockets, so the WebSocket relay would stay
-   for them anyway, and Golden rule 6 (runs anywhere) would hold only for half the peers.
-3. **Two key systems.** Iroh node ids are Ed25519 keys of its own; mapping them to our did:key and to device
-   revocation is new identity surface.
-4. **Revisit when** peers move large data (workspace sync, artifacts), so relay bandwidth or latency is measured as a
-   problem, or Iroh ships a WebTransport/WASM client that works in browsers and workerd.
+1. **The installation listens beside the relay.** While `relay.serve` runs, each registered carrier listens
+   (`listenDirect`, `src/host.ts`) and every peer it accepts is served exactly like a relay client: same handshake,
+   pairing, match code and transport. A carrier this platform lacks (`CarrierUnavailable`, no iroh prebuild on Intel
+   Macs) or that cannot bind (`CarrierDialFailed`) is logged with its hint and left out.
+2. **A `code` offer lists the reaches.** The door gains `direct: [{ kind: 'iroh', addresses, relayUrl? }]` and the offer's
+   `reach` lists `Iroh` before `Relay`. Links stay relay-only: a phone browser cannot open UDP.
+3. **The joiner races them** (`raceCarriers`, `src/race.ts`): LAN direct at once, iroh after 250 ms, the relay after
+   1.5 s (`headStarts`, plugin option), and a rung starts at once when every one before it failed. The first carrier
+   established wins; the losers are interrupted and their sockets and endpoints closed (in the background, awaited by the
+   caller's scope). The same end-to-end handshake runs on the winner, so a direct path changes latency, never trust.
+   When every rung fails the join fails with the relay's own error and hint.
+4. **Both sides report the path.** `PairResult.path` and `pairing.accept`'s `path` are the winner's
+   (`iroh-direct`, `iroh-relayed`, `lan`, `relay`); the installation records each device's path on pairing and on every
+   session, and `relay.status` (`mao relay status`) lists them in `devicePaths` with the reaches it listens on in
+   `direct`; `mao get-help` prints it in its "session live" line (`direct (iroh) 192.168.1.4:51820`).
+
+Iroh was deferred here until 1.0 and official Node bindings made it a native addon keyed by our own Ed25519 seed (the
+endpoint id is the key the did:key embeds, so no second identity exists); see `plugins/carrier-iroh/README.md`.
+Not yet raced: resumed device sessions (`RelaySocket`) still dial the relay; a LAN WebSocket carrier has no plugin yet.
 
 ## Protocol
 

@@ -38,11 +38,11 @@ IrohCarrier.listen(identity) ── reach {did, endpoint, addresses, relayUrl} �
 
 ## Entries
 
-| Entry                           | Exports                                                                                                                                                                                 |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@maocode/carrier-iroh`         | `IrohCarrier` (service), `irohCarrierLayer(options)`, `makeIrohCarrier(options)`, `IrohOptions`, `relaySettingOf`, `IrohUnavailable`, `IrohCarrierFailed`, `carrierIrohPlugin(options)` |
-| `@maocode/carrier-iroh/config`  | `IrohOptions`, `relaySettingOf`, `bindAddressOf`, so a runtime declares the built-in from the Schema without loading the binding                                                        |
-| `@maocode/carrier-iroh/carrier` | `IrohCarrier`, `irohCarrierLayer`, `makeIrohCarrier`, `maxRecordBytes`, the `IrohCarriers`/`IrohReach` types                                                                            |
+| Entry                           | Exports                                                                                                                                                                                                                |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@maocode/carrier-iroh`         | `IrohCarrier` (service), `irohCarrierLayer(options)`, `makeIrohCarrier(options)`, `irohDirectCarrier(carriers)`, `IrohOptions`, `relaySettingOf`, `IrohUnavailable`, `IrohCarrierFailed`, `carrierIrohPlugin(options)` |
+| `@maocode/carrier-iroh/config`  | `IrohOptions`, `relaySettingOf`, `bindAddressOf`, so a runtime declares the built-in from the Schema without loading the binding                                                                                       |
+| `@maocode/carrier-iroh/carrier` | `IrohCarrier`, `irohCarrierLayer`, `makeIrohCarrier`, `maxRecordBytes`, the `IrohCarriers`/`IrohReach` types                                                                                                           |
 
 The capability is a Context service, not an operation: a `Carrier` is a live socket, not a serializable value, so the
 carrier family stays a seam between plugins (the way `RelayPeerApp` and `ModelsConfig` are). A consumer that races
@@ -54,6 +54,15 @@ const carriers = yield * IrohCarrier
 const listening = yield * carriers.listen({ identity }) // reach first, then wait for a peer
 const peer = yield * carriers.dial({ identity, did, addresses, relayUrl })
 ```
+
+## Wiring (`carrier-iroh` built-in, off by default)
+
+`packages/runtime/src/carrier-iroh-builtin.ts` declares the built-in from `IrohOptions` and imports this package only when
+it is enabled. Its setup probes the binding once and, when it loaded, registers `irohDirectCarrier(carriers)` in
+`@maocode/relay`'s `RelayCarriers` for as long as the generation lives. The relay then listens on iroh while
+`relay.serve` runs, lists the iroh reach in `code` offers, and races it on a join: see the relay README's "Path ladder".
+`IrohUnavailable` becomes the relay's `CarrierUnavailable` and `IrohCarrierFailed` its `CarrierDialFailed`, each with
+its hint. Enable it with `mao plugins enable carrier-iroh`; `mao config set carrier-iroh.relays '[]'` keeps n0 out.
 
 ## Platforms
 
@@ -70,6 +79,11 @@ handshake, both match codes equal, a sealed record in each direction, both sides
 the 2-byte bound refused, the n0 counters at zero and the home relay `null`, and the unavailable path. A platform with no
 prebuild skips the transport tests; the unavailable, service and did:key tests run everywhere.
 
+`test/race.test.ts` runs the path ladder end to end against a loopback relay: a serving installation listening on iroh,
+a `code` offer listing `Iroh` then `Relay`, and `pairing.accept` winning on `iroh-direct` with the same path on both
+sides; the relay fallback when the binding is absent on either side (an injected loader); and a losing iroh dial whose
+endpoint is closed once the relay won.
+
 ## Limits (unproven here)
 
 1. **Not cross-NAT, not two machines.** Hole punching needs an iroh relay, and no test contacts one; the relayed path
@@ -80,9 +94,8 @@ prebuild skips the transport tests; the unavailable, service and did:key tests r
 3. **No bundler swap is wired yet.** `src/native.ts` is still the single module a per-target build replaces with a
    `require` of the embedded platform package (the trick `poc/iroh-carrier/bench/compile.ts` proves); no released
    `mao` bundle embeds it yet.
-4. **Not wired into the runtime.** The package ships the plugin entry (`carrierIrohPlugin`, off by default at its
-   built-in) and the `IrohCarrier` layer; the built-in entry that provides that layer to other plugins, and the consumer
-   that races it against LAN and the relay, land with the carrier-picking chunk.
+4. **Resumed sessions still use the relay.** The race covers the `code` join (pairing); a device's later sessions
+   (`RelaySocket`) dial the relay until its credentials carry the reach.
 
 ## Files
 
@@ -93,5 +106,7 @@ prebuild skips the transport tests; the unavailable, service and did:key tests r
 | `src/endpoint.ts`      | endpoint bind (Ed25519 seed, `applyMinimal`, relay setting), relay mode, dialable addresses     |
 | `src/identity.ts`      | did:key → 32-byte endpoint id (base58btc + multicodec), checked against the federation identity |
 | `src/config.ts`        | `IrohOptions`, `relaySettingOf` (`undefined → n0`, `[] → off`), `bindAddressOf`                 |
-| `src/plugin.ts`        | the `carrier-iroh` plugin entry: decode config, probe the binding once, return no contributions |
+| `src/plugin.ts`        | the `carrier-iroh` plugin entry: decode config, probe the binding, register in `RelayCarriers`  |
+| `src/direct.ts`        | `irohDirectCarrier`: the iroh carrier as the relay's `DirectCarrier` (listen, dial, errors)     |
 | `test/carrier.test.ts` | the channel over two offline endpoints, n0 never configured, unavailable fallback, did decoding |
+| `test/race.test.ts`    | the relay's race with iroh: iroh-direct wins, relay fallback, losing endpoint closed            |

@@ -1,5 +1,6 @@
 import { Option, Schema } from 'effect'
 import { Base64Url } from 'effect/encoding'
+import { DirectReach } from './carrier.ts'
 
 /**
  * What a `code` offer hands the person who joins: a reusable **door** that names the installation and where to ask, and
@@ -18,6 +19,11 @@ export const PairingDoor = Schema.Struct({
   door: Schema.String,
   /** When the door stops answering; the joiner gives up at that instant instead of waiting forever. */
   expiresAt: Schema.Number,
+  /**
+   * The direct carriers the installation listened on when it minted the door (iroh's bound addresses, its iroh relay), in
+   * ladder order. A joiner races them against the relay and keeps the first that connects; absent means relay only.
+   */
+  direct: Schema.optionalKey(Schema.Array(DirectReach)),
 })
 export type PairingDoor = typeof PairingDoor.Type
 

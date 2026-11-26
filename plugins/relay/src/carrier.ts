@@ -1,4 +1,5 @@
-import { Data, type Effect, Schema } from 'effect'
+import type { KeyIdentity } from '@maocode/federation/identity'
+import { Context, Data, Effect, Ref, Schema, type Scope } from 'effect'
 
 /**
  * How the records of one end-to-end channel travel between a device and the installation, reported to both sides. The
@@ -11,6 +12,20 @@ export const CarrierPath = Schema.Struct({
   via: Schema.String,
 })
 export type CarrierPath = typeof CarrierPath.Type
+
+/** The words both screens print for a path: `direct (iroh) 192.168.1.4:51820`, `via n0 relay …`, `via wss://relay.example.com`. */
+export const describeCarrierPath = (path: CarrierPath): string => {
+  switch (path.kind) {
+    case 'lan':
+      return `direct (LAN) ${path.via}`
+    case 'iroh-direct':
+      return `direct (iroh) ${path.via}`
+    case 'iroh-relayed':
+      return `via iroh relay ${path.via}`
+    case 'relay':
+      return `via ${path.via}`
+  }
+}
 
 /** The carrier ended: no more records, and the code its peer or transport closed it with. */
 export class CarrierClosed extends Data.TaggedError('CarrierClosed')<{ readonly code: number; readonly reason: string }> {}
@@ -33,3 +48,73 @@ export interface Carrier {
   /** Hands one record to the peer. */
   readonly send: (record: Uint8Array) => Effect.Effect<void, CarrierWriteFailed>
 }
+
+/**
+ * Where a joiner can reach an installation without the relay: the kind of direct carrier and the addresses it bound.
+ * An iroh reach is dialed by the installation's did (its key is the endpoint id), so the reach carries no identity of
+ * its own; `relayUrl` is the iroh relay that coordinates hole punching, absent when `iroh.relays: []`.
+ */
+export const DirectReach = Schema.Struct({
+  kind: Schema.Literals(['lan', 'iroh']),
+  addresses: Schema.Array(Schema.String),
+  relayUrl: Schema.optionalKey(Schema.String),
+})
+export type DirectReach = typeof DirectReach.Type
+
+/** This platform has no such carrier (no iroh prebuild on Intel Macs): the race skips it and the relay path still works. */
+export class CarrierUnavailable extends Data.TaggedError('CarrierUnavailable')<{
+  readonly kind: DirectReach['kind']
+  readonly message: string
+  readonly hint: string
+}> {}
+
+/** A direct carrier could not bind, dial or accept. The race reads it as a lost candidate; alone it carries its next step. */
+export class CarrierDialFailed extends Data.TaggedError('CarrierDialFailed')<{
+  readonly kind: DirectReach['kind']
+  readonly message: string
+  readonly hint: string
+}> {}
+
+/** One open direct listener: what to put in an offer, and the next peer that connected through it. */
+export interface DirectListening {
+  readonly reach: DirectReach
+  readonly accept: Effect.Effect<Carrier, CarrierDialFailed>
+}
+
+/**
+ * A carrier beside the relay that a plugin contributes (`carrier-iroh`): the installation listens on it while it serves,
+ * and a joiner dials it from the reach an offer carries. The end-to-end channel runs over it unchanged, so it never
+ * holds a key, a token or a plaintext frame.
+ */
+export interface DirectCarrier {
+  readonly kind: DirectReach['kind']
+  readonly listen: (options: { readonly identity: KeyIdentity }) => Effect.Effect<DirectListening, CarrierUnavailable | CarrierDialFailed, Scope.Scope>
+  readonly dial: (options: {
+    readonly identity: KeyIdentity
+    /** The installation's did: the key an iroh endpoint id is. */
+    readonly installation: string
+    readonly reach: DirectReach
+  }) => Effect.Effect<Carrier, CarrierUnavailable | CarrierDialFailed, Scope.Scope>
+}
+
+export interface RelayCarriersShape {
+  /** The direct carriers registered now, in registration order. Read per offer, serve and join, so enabling one applies to the next. */
+  readonly current: Effect.Effect<ReadonlyArray<DirectCarrier>>
+  /** Adds a carrier for as long as the caller's scope lives: a plugin registers in its setup and is gone with its generation. */
+  readonly register: (carrier: DirectCarrier) => Effect.Effect<void, never, Scope.Scope>
+}
+
+/**
+ * Where a carrier plugin hands its carrier to the relay. A composition root provides it (the runtime does, empty by
+ * default); without it the relay knows only its own WebSocket path and nothing changes.
+ */
+export class RelayCarriers extends Context.Service<RelayCarriers, RelayCarriersShape>()('maocode/relay/RelayCarriers') {}
+
+export const makeRelayCarriers: Effect.Effect<RelayCarriersShape> = Effect.map(Ref.make<ReadonlyArray<DirectCarrier>>([]), registered => ({
+  current: Ref.get(registered),
+  register: carrier =>
+    Effect.acquireRelease(
+      Ref.update(registered, all => [...all, carrier]),
+      () => Ref.update(registered, all => all.filter(each => each !== carrier)),
+    ),
+}))

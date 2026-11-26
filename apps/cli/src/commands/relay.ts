@@ -1,3 +1,4 @@
+import { describeCarrierPath } from '@maocode/relay/carrier'
 import { type Device, devicesConfirm, devicesList, devicesRevoke, devicesSelf, relayStatus } from '@maocode/relay/contracts'
 import { PairOptions } from '@maocode/relay/pair-options'
 import { type PairingGrant, pairingOffer } from '@maocode/pairing/contracts'
@@ -165,6 +166,9 @@ const status = (options: { readonly target: RemoteTarget }) =>
           if (result.peerUrl !== null) yield* out.line(`peer url     ${result.peerUrl}`)
           yield* out.line(`devices      ${result.devices} paired, ${result.pendingPairings} pairing link(s) open`)
           yield* out.line(`connection   ${result.connection ?? 'held by `mao serve`, not this command'}`)
+          for (const reach of result.direct)
+            yield* out.line(`direct       ${reach.kind} ${reach.addresses.join(', ')}${reach.relayUrl === undefined ? '' : ` (relay ${reach.relayUrl})`}`)
+          for (const each of result.devicePaths) yield* out.line(`path         ${each.deviceId} ${describeCarrierPath(each.path)}`)
         }),
       )
     }),

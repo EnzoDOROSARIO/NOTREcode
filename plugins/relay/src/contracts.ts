@@ -1,6 +1,6 @@
 import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
-import { CarrierPath } from './carrier.ts'
+import { CarrierPath, DirectReach } from './carrier.ts'
 
 /**
  * Phone access through an end-to-end encrypted relay. `devices.pair` mints a one-time pairing link (and its QR code);
@@ -135,6 +135,10 @@ export const RelayStatus = Schema.Struct({
   connection: Schema.NullOr(Schema.Literals(['connecting', 'connected', 'reconnecting'])),
   /** How the records of the current connection travel, on both sides of it; `null` while no connection is held. */
   path: Schema.NullOr(CarrierPath),
+  /** Direct carriers this process listens on beside the relay (iroh), with the addresses its offers list; empty when none is enabled or this process serves nothing. */
+  direct: Schema.Array(DirectReach),
+  /** The path each device that paired or connected while this process serves took, newest first: `direct (iroh)` or `via` the relay. */
+  devicePaths: Schema.Array(Schema.Struct({ deviceId: Schema.String, path: CarrierPath })),
   sessions: Schema.Int,
   devices: Schema.Int,
   pendingPairings: Schema.Int,

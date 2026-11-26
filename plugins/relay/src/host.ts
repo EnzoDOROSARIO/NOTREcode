@@ -6,7 +6,7 @@ import { Cause, Clock, Data, Duration, Effect, Option, type PubSub, Queue, Ref, 
 import { Digest, Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
-import { type Carrier, CarrierClosed, type CarrierPath, CarrierMalformed, CarrierWriteFailed } from './carrier.ts'
+import { type Carrier, CarrierClosed, type CarrierPath, CarrierMalformed, CarrierWriteFailed, type DirectCarrier, type DirectReach } from './carrier.ts'
 import { acceptClient, Bytes, channelError, ClientAuth, ChannelMessages, HostAuth, type SecureSession, sasOf } from './channel.ts'
 import type { Device, RelayEvent } from './contracts.ts'
 import { type PeerApp, serveHttpTunnel } from './peer.ts'
@@ -61,6 +61,8 @@ export interface RelayHostOptions {
   readonly helloTimeout?: Duration.Input | undefined
   /** Sees the devices that pair while this host runs, with the path their records take: `mao serve` prints their match code for the owner to confirm. */
   readonly paired?: ((device: Device, path: CarrierPath) => Effect.Effect<void>) | undefined
+  /** Sees each device session that opens, with the path its records take: `relay.status` lists them. */
+  readonly connected?: ((device: Device, path: CarrierPath) => Effect.Effect<void>) | undefined
   /** The peer-facing app (federation's) a paired installation reaches over an `http` channel; none refuses such channels. */
   readonly peerApp?: Option.Option<PeerApp> | undefined
 }
@@ -347,6 +349,7 @@ const serveDevice = (
     }
     yield* answer({ _tag: 'Resumed', deviceId: device.id })
     yield* options.store.touch(device.id).pipe(Effect.ignore({ log: 'Debug' }))
+    if (options.connected !== undefined) yield* options.connected(device, options.carrier.path)
     yield* Ref.update(options.sessions, count => count + 1)
     yield* Effect.addFinalizer(() => Ref.update(options.sessions, count => count - 1))
 
@@ -407,6 +410,50 @@ const serveDevice = (
     yield* pump.pipe(Effect.raceFirst(transport), Effect.raceFirst(revocation))
     return yield* new DeviceClosed({ code: 1000, reason: 'session ended' })
   }).pipe(Effect.scoped, Effect.withSpan('relay device serve', { attributes: { client: options.client } }))
+
+/**
+ * The installation's direct listeners beside the relay, for as long as the caller's scope lives: one per registered
+ * carrier (iroh), each peer it accepts served exactly as a relay client is, with the same handshake, pairing and
+ * transport. Answers the reaches an offer lists. A carrier this platform lacks (`CarrierUnavailable`) or that cannot
+ * bind (`CarrierDialFailed`) is logged with its hint and left out: the relay path still serves every device.
+ */
+export const listenDirect = (
+  options: RelayHostOptions & { readonly kernel: KernelShape; readonly rendezvous: string; readonly carriers: ReadonlyArray<DirectCarrier> },
+) =>
+  Effect.gen(function* () {
+    const listened = yield* Effect.forEach(options.carriers, carrier =>
+      Effect.gen(function* () {
+        const listening = yield* carrier.listen({ identity: options.identity }).pipe(
+          Effect.map(Option.some),
+          Effect.catchTags({
+            CarrierUnavailable: error =>
+              Effect.as(Effect.logInfo('relay direct carrier absent', { kind: error.kind, reason: error.message, hint: error.hint }), Option.none()),
+            CarrierDialFailed: error =>
+              Effect.as(Effect.logWarning('relay direct carrier did not bind', { kind: error.kind, reason: error.message, hint: error.hint }), Option.none()),
+          }),
+        )
+        if (Option.isNone(listening)) return Option.none<DirectReach>()
+        let accepted = 0
+        yield* listening.value.accept.pipe(
+          Effect.flatMap(peer =>
+            serveDevice({ ...options, client: `${carrier.kind}:${(accepted += 1)}`, carrier: peer }).pipe(
+              Effect.catchTag('ChannelError', error => Effect.logDebug('relay device refused', error.reason)),
+              Effect.catchTag('DeviceClosed', closed => Effect.logDebug('relay direct device closed', { code: closed.code, reason: closed.reason })),
+              Effect.forkScoped,
+            ),
+          ),
+          Effect.forever,
+          Effect.catchTag('CarrierDialFailed', error =>
+            Effect.logWarning('relay direct listener stopped', { kind: error.kind, reason: error.message, hint: error.hint }),
+          ),
+          Effect.forkScoped,
+        )
+        return Option.some(listening.value.reach)
+      }),
+    )
+    const reaches: ReadonlyArray<DirectReach> = listened.flatMap(Option.toArray)
+    return reaches
+  }).pipe(Effect.withSpan('relay direct listen', { attributes: { carriers: options.carriers.length } }))
 
 /**
  * The installation's side of the carrier seam: the carrier the relay produces for one device, and the handshake and

@@ -1125,6 +1125,9 @@ importers:
       '@maocode/budgets':
         specifier: workspace:*
         version: link:../../plugins/budgets
+      '@maocode/carrier-iroh':
+        specifier: workspace:*
+        version: link:../../plugins/carrier-iroh
       '@maocode/compositions':
         specifier: workspace:*
         version: link:../../plugins/compositions
@@ -1902,6 +1905,16 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/pairing':
+        specifier: workspace:*
+        version: link:../pairing
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
     optionalDependencies:
       '@number0/iroh-darwin-arm64':
         specifier: 1.2.0
