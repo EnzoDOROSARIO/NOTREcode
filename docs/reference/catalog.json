@@ -6031,7 +6031,7 @@
           "readOnly": true,
           "commands": [
             "mao tools",
-            "mao mcp serve"
+            "mao get-help"
           ]
         },
         {
@@ -8726,7 +8726,7 @@
           "readOnly": false,
           "commands": [
             "mao devices pair",
-            "mao get-help"
+            "mao assist"
           ]
         },
         {
@@ -8829,6 +8829,7 @@
           "destructive": false,
           "readOnly": false,
           "commands": [
+            "mao assist",
             "mao get-help"
           ]
         },
