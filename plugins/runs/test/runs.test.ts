@@ -663,3 +663,30 @@ describe('a run id read accepts the prefix a list prints', () => {
     }).pipe(Effect.provide(platform)),
   )
 })
+
+describe('runs.list filters by the word the approval prompts use', () => {
+  it.live('--state parked selects the runs waiting for approval or paused, not the settled ones', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* restart({
+        db,
+        use: session =>
+          Effect.gen(function* () {
+            yield* session.kernel.invoke(runsStart, { ...lines(file, 'A'), runId: 'done' })
+            yield* session.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['deploy'] }, runId: 'parked' })
+            const parked = yield* session.kernel.invoke(runsList, { states: ['parked'] })
+            assert.deepStrictEqual(
+              parked.map(run => run.runId),
+              ['parked'],
+              '`parked` is waitingApproval or paused, never a settled run',
+            )
+            const waiting = yield* session.kernel.invoke(runsList, { states: ['waitingApproval'] })
+            assert.deepStrictEqual(
+              waiting.map(run => run.runId),
+              ['parked'],
+            )
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+})

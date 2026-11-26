@@ -96,7 +96,7 @@ export const commandGroups: Readonly<Record<string, string>> = {
   compositions: 'Compositions: how operations compose, as versioned data; history, diff, rollback, proposals a person approves, building blocks.',
   hooks: 'Claude Code / Codex hooks (hooks.json, .claude/settings.json) running as contributions: list, approve, revoke, history.',
   backup: 'Back up the whole installation to one archive (database, config, plugins, lockfile, trust) and restore it into this or a fresh home.',
-  traces: 'Traces the tracing plugin kept locally: list them, open one as a span tree; `mao runs inspect` joins them with a run.',
+  traces: 'Traces the tracing plugin kept locally: list them, open one as a span tree; `mao traces list --run-id <run>` joins them with a run.',
   health: 'Background failures that would otherwise only be logged, each with a recovery hint; dismiss one once fixed.',
 }
 

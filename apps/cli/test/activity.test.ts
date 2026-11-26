@@ -1,7 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { activityList } from '@maocode/activity/contracts'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
+import { CommandSpec } from 'effect/cli'
+import { ConfigProvider, Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
+import { cliTree } from '../src/cli.ts'
+import { exposedManifest } from '../src/exposed/manifest.ts'
+import { exposedPlan } from '../src/exposed/plan.ts'
 import { recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
@@ -96,6 +100,83 @@ describe('mao activity', () => {
         })
       }),
     // Two CLI boots, each loading the runtime and its plugin host.
+    60_000,
+  )
+})
+
+/**
+ * Every `→` line the timeline prints is a command a person can paste. The adapters name it, so the check runs over their
+ * sources and parses each `mao …` against the real command tree: `mao runs inspect <id>` was a dead end (unknown
+ * subcommand, QA 2026-11-26, B17).
+ */
+const adapterSources = [
+  'plugins/runs/src/activity.ts',
+  'plugins/observability/src/activity.ts',
+  'plugins/triggers/src/activity.ts',
+  'plugins/server-clients/src/activity.ts',
+  'packages/runtime/src/activity-builtin.ts',
+  'plugins/activity/src/plugin.ts',
+  'plugins/activity/src/contracts.ts',
+]
+
+/** The words right after each `mao` in the source, up to the first word that cannot be a command word. */
+const commandWords = (text: string): ReadonlyArray<ReadonlyArray<string>> =>
+  [...text.matchAll(/mao ((?:[a-z0-9-]+ ?)+)/gu)]
+    .map(match =>
+      (match[1] ?? '')
+        .trim()
+        .split(' ')
+        .filter(word => word.length > 0),
+    )
+    .filter(words => words.length > 0)
+
+describe('every command an activity row suggests exists', () => {
+  live(
+    'each `mao …` in the activity adapters parses against the real command tree',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        // `--help` writes the cached manifest, so the generated half of the tree is the one a reader gets.
+        const help = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['--help'] })
+        assert.strictEqual(help.exitCode, 0, help.output)
+        const operations = yield* exposedManifest
+          .load({ mode: 'cached', boot: () => Effect.succeed([]) })
+          .pipe(
+            Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: dirs.home, MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project } }))),
+          )
+        const tree = cliTree.make({ commands: exposedPlan.commands({ operations }) })
+
+        const repository = path.resolve(import.meta.dirname, '..', '..', '..')
+        let checked = 0
+        for (const file of adapterSources) {
+          const source = yield* fs.readFileString(path.join(repository, file))
+          for (const words of commandWords(source)) {
+            // Walk the words while they are real command words; a leaf command takes the rest as arguments (`<id>`, flags).
+            let resolved: ReturnType<typeof CommandSpec.resolve> = CommandSpec.resolve(tree, ['mao'])
+            let depth = 0
+            for (const index of words.keys()) {
+              const next = CommandSpec.resolve(tree, ['mao', ...words.slice(0, index + 1)])
+              if (Option.isNone(next)) break
+              resolved = next
+              depth = index + 1
+            }
+            assert.isTrue(Option.isSome(resolved), `${file}: "\`mao ${words.join(' ')}\`" is not a command`)
+            if (depth === 0) continue
+            const command = Option.getOrThrow(resolved)
+            const cut = words.slice(depth).filter(word => !word.startsWith('-'))
+            // A bare group prints its help (golden rule 11); a word that is not one of its subcommands is the dead end.
+            if (command.subcommands.length > 0 && cut.length > 0)
+              assert.fail(
+                `${file}: "\`mao ${words.join(' ')}\`" stops at the group \`mao ${words.slice(0, depth).join(' ')}\`; no subcommand \`${cut[0] ?? ''}\``,
+              )
+            checked += 1
+          }
+        }
+        assert.isAbove(checked, 5, 'the adapters name the command each row digs in with')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
+    // One CLI boot (for the cached manifest) plus reading seven sources.
     60_000,
   )
 })

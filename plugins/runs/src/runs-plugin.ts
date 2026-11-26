@@ -72,6 +72,7 @@ import { RunRecords } from './records.ts'
 import { journalOrder, replayRun } from './replay.ts'
 import { type Journal, makeJournal, migrations, type ProjectScope, type RunRow, type SignalRow } from './journal.ts'
 import { type LifecycleView, type MachineEvent, RunLifecycle } from './run-machine.ts'
+import { parkedStates } from './run-schemas.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
 
 /** A decision lives in the journal under its wait key. `{ value }` is the pre-decision envelope, kept so an older run can resume after rePin. */
@@ -1760,7 +1761,13 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           name: 'journal',
           run: input =>
             Effect.map(
-              journal.listRuns({ limit: input.limit ?? 100, states: input.states, kind: input.kind, threadId: input.threadId, project: input.project }),
+              journal.listRuns({
+                limit: input.limit ?? 100,
+                states: input.states?.flatMap(state => (state === 'parked' ? parkedStates : [state])),
+                kind: input.kind,
+                threadId: input.threadId,
+                project: input.project,
+              }),
               rows => rows.map(summary),
             ),
         }),

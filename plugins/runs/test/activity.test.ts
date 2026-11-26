@@ -65,7 +65,7 @@ const byId = <A extends { readonly id: string }>(entries: ReadonlyArray<A>, id: 
 
 describe('activity.list over runs', () => {
   it.effect(
-    'one entry per run: the level its state earns, `<kind> <state>` as the title and `mao runs inspect` as the way in',
+    'one entry per run: the level its state earns, `<kind> <state>` as the title and `mao runs show` as the way in',
     () =>
       Effect.gen(function* () {
         const kernel = yield* makeKernel(plugins())
@@ -86,12 +86,12 @@ describe('activity.list over runs', () => {
           kind: 'run',
           level: 'info',
           title: 'fixture turn completed',
-          inspect: 'mao runs inspect turn-1',
+          inspect: 'mao runs show turn-1',
           thread: null,
           project: null,
         })
         const failed = byId(listed.entries, 'run:boom-1')
-        assert.deepInclude(failed, { level: 'error', title: 'fixture boom failed', detail: 'defect: disk full', inspect: 'mao runs inspect boom-1' })
+        assert.deepInclude(failed, { level: 'error', title: 'fixture boom failed', detail: 'defect: disk full', inspect: 'mao runs show boom-1' })
         const cancelled = byId(listed.entries, 'run:wait-1')
         assert.deepInclude(cancelled, { level: 'warn', title: 'fixture wait cancelled', detail: 'changed my mind' })
 

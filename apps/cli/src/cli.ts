@@ -587,10 +587,16 @@ const serverUnload = Command.make('unload', { project: serverProjectArgument }, 
   runServerCommands(module => module.serverCommands.unload({ path: Option.getOrUndefined(config.project) ?? '.' })),
 ).pipe(described('server unload'))
 
-const server = Command.make('server').pipe(
-  described('server'),
-  Command.withSubcommands([serverRun, serverStatus, serverStop, serverRestart, serverReload, serverUnload]),
-)
+/**
+ * The `server` group: its own subcommands, then the generated reads under it (`mao server clients`,
+ * `mao server history`). Without the generated half, `mao server history` was a suggestion the parser refused, since the
+ * activity timeline names it as the way into server sessions.
+ */
+const server = (generated: Generated) =>
+  Command.make('server').pipe(
+    described('server'),
+    generatedCommands.withGenerated(generated, 'server', [serverRun, serverStatus, serverStop, serverRestart, serverReload, serverUnload]),
+  )
 
 const pluginIdArgument = Argument.String('id').pipe(Argument.withDescription('Plugin id (`mao plugins list`).'))
 const projectScopeFlag = Flag.Boolean('project').pipe(
@@ -2334,7 +2340,7 @@ const builders = [
   ['guide', (generated: Generated) => generatedCommands.attach(generated, guide)],
   ['completions', (generated: Generated) => generatedCommands.attach(generated, completions)],
   ['serve', (generated: Generated) => generatedCommands.attach(generated, serve)],
-  ['server', () => server],
+  ['server', (generated: Generated) => server(generated)],
   ['plugins', (generated: Generated) => plugins(generated)],
   ['packs', (generated: Generated) => packs(generated)],
   ['skills', (generated: Generated) => skills(generated)],

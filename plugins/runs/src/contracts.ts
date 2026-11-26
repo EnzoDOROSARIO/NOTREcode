@@ -1,8 +1,8 @@
 import { defineOperation, PlanDrift } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
-import { CompensationState, PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState } from './run-schemas.ts'
+import { CompensationState, PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState, RunStateFilter } from './run-schemas.ts'
 
-export { CompensationState, PendingApproval, PendingWait, RunState }
+export { CompensationState, PendingApproval, PendingWait, RunState, RunStateFilter }
 
 export class RunNotFound extends Schema.TaggedError<RunNotFound>()('RunNotFound', {
   runId: Schema.String,
@@ -258,7 +258,8 @@ export const runsList = defineOperation({
   kind: 'query',
   description: 'Runs, most recently updated first, filtered by state, kind, thread or project.',
   input: Schema.Struct({
-    states: Schema.optionalKey(Schema.Array(RunState)),
+    /** Repeatable; `parked` selects the runs waiting for approval or paused, the two states nothing drives on its own. */
+    states: Schema.optionalKey(Schema.Array(RunStateFilter).annotate({ description: 'The states to include; `parked` means waitingApproval or paused.' })),
     kind: Schema.optionalKey(Schema.String),
     threadId: Schema.optionalKey(Schema.String),
     /** The absolute project path runs record at start; a run started before runs recorded it is left out. */

@@ -9,6 +9,16 @@ const runStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused', 
 export const RunState = Schema.Literals(runStates)
 export type RunState = typeof RunState.Type
 
+/**
+ * A `runs.list` filter value: any state, plus `parked`, the word the CLI help and the approval prompts use for the two
+ * states a run waits in (`waitingApproval` and `paused`). Not a state itself: the list expands it.
+ */
+export const RunStateFilter = Schema.Literals([...runStates, 'parked'])
+export type RunStateFilter = typeof RunStateFilter.Type
+
+/** The states `parked` stands for; the list filters on them. */
+export const parkedStates: ReadonlyArray<RunState> = ['waitingApproval', 'paused']
+
 /** `onReject: 'return'` marks a wait whose rejection resumes the body instead of failing the run; absent means fail. */
 export const PendingApproval = Schema.Struct({ key: Schema.String, reason: Schema.String, onReject: Schema.optionalKey(ApprovalMode) })
 export type PendingApproval = typeof PendingApproval.Type
