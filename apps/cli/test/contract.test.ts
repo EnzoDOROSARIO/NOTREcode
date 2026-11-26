@@ -81,7 +81,10 @@ describe('command table', () => {
           assert.include(result.stdout, `--json: ${entry.json}`, `mao ${entry.path} --help shows its JSON shape`)
         }
       }),
-    10_000,
+    // ~113 in-process `--help` calls: the first imports and boots the runtime to build the exposed manifest (1.4-2.2 s
+    // under Node, more under Vite), each other one rebuilds the whole command tree (~22 ms median). 4.6-5.3 s alone at
+    // load 18 on an M4, the same at edc99a4d; 10 s timed out under full-suite load.
+    30_000,
   )
 })
 
