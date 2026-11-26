@@ -2,6 +2,7 @@ import { definePlugin } from '@maocode/kernel'
 import { WebToolsConfig } from '@maocode/web-tools/config'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { nodeDns } from './lazy-dns.ts'
 import { Secrets } from './secrets.ts'
 
 /**
@@ -22,7 +23,7 @@ export const webToolsBuiltin = (): BuiltinPlugin =>
     },
     // Imported lazily: a boot evaluates neither the HTML parser nor the providers until the entry is enabled.
     load: async config => {
-      const [{ webToolsPlugin }, NodeDns] = await Promise.all([import('@maocode/web-tools'), import('@effect/platform-node/NodeDns')])
+      const { webToolsPlugin } = await import('@maocode/web-tools')
       const declared = webToolsPlugin({ config })
       return [
         definePlugin({
@@ -31,7 +32,7 @@ export const webToolsBuiltin = (): BuiltinPlugin =>
           operations: declared.operations ?? [],
           setup: Effect.gen(function* () {
             const secrets = yield* Secrets
-            return yield* webToolsPlugin({ config, dns: NodeDns.layer, resolveSecret: ref => secrets.resolve(ref) }).setup
+            return yield* webToolsPlugin({ config, dns: nodeDns, resolveSecret: ref => secrets.resolve(ref) }).setup
           }),
         }),
       ]
