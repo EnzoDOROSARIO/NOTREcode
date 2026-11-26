@@ -5,6 +5,7 @@ import { Effect, FileSystem, Option, Path, Ref } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig } from './config.ts'
+import { exposureOf, guestExposure } from './exposure.ts'
 import { ownerAuthorityOf } from './owner-token.ts'
 import { WebAppMount } from './web-mount.ts'
 
@@ -62,7 +63,16 @@ export const webAppBuiltin = (): BuiltinPlugin =>
               mount.app,
               Option.some((kernel: KernelShape) => web.webAppRoute({ kernel, assets })),
             )
-            yield* Ref.set(mount.credentials, Option.some(yield* web.WebSessions.fromSql({ sql })))
+            // An invitation's browser session carries the `@guest` ceiling name; a resolver without this answer refuses it.
+            yield* Ref.set(
+              mount.credentials,
+              Option.some(
+                yield* web.WebSessions.fromSql({
+                  sql,
+                  ceilingOf: name => (name === guestExposure ? new Set(exposureOf([guestExposure])) : undefined),
+                }),
+              ),
+            )
             return contributed
           }),
         }),
