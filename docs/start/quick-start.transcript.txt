@@ -152,7 +152,7 @@ $ mao plugins list
 ● participants       builtin   0.1.0           Display names, kind badges, colors and avatars for every participant, with a nickname each viewer picks.
 ● server-clients     builtin   0.1.0           Who is connected to this installation’s server, what each client is running now and the session history.
 ● docklayout         builtin   0.1.0           Dockable panel layouts per device and named presets, and the UI contributions (panel kinds, slot items) plugins declare.
-● webmcp             builtin   0.1.0           WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page` drives an open page from outside the browser.
+● webmcp             builtin   0.1.0           WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page tools` drives an open page from outside the browser.
 ✕ web                builtin   -               Web UI preferences shared by every browser of the installation (theme).
 …
 $ mao threads list

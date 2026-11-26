@@ -12821,7 +12821,7 @@
     },
     {
       "id": "webmcp",
-      "description": "WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page` drives an open page from outside the browser.",
+      "description": "WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page tools` drives an open page from outside the browser.",
       "version": "0.1.0",
       "enabledByDefault": true,
       "permissions": [],
@@ -12888,7 +12888,7 @@
             "webmcp",
             "enabled"
           ],
-          "description": "Load the webmcp plugin. WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page` drives an open page from outside the browser.",
+          "description": "Load the webmcp plugin. WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page tools` drives an open page from outside the browser.",
           "scopes": [
             "installation",
             "project"

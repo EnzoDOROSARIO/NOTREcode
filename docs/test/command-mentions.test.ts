@@ -44,13 +44,13 @@ describe('docs command mentions', () => {
     const unknown = '`mao nope`'
     assert.deepStrictEqual(CommandMentions.validate({ pages: [page(unknown, { route: 'packages/kernel' })], commands }), [])
     assert.deepStrictEqual(CommandMentions.validate({ pages: [page(unknown, { route: 'plugins/goals' })], commands }), [])
-    assert.deepStrictEqual(CommandMentions.validate({ pages: [page(unknown, { route: 'catalog/goals' })], commands }), [])
     assert.deepStrictEqual(
       CommandMentions.validate({ pages: [page(unknown, { route: 'guides/plugin-author', source: 'docs/guide/plugin-author.md' })], commands }),
       [],
     )
     assert.strictEqual(CommandMentions.validate({ pages: [page(unknown, { route: 'guides/what-you-can-do' })], commands }).length, 1)
     assert.strictEqual(CommandMentions.validate({ pages: [page(unknown, { route: 'start/quick-start' })], commands }).length, 1)
+    assert.strictEqual(CommandMentions.validate({ pages: [page(unknown, { route: 'catalog/goals' })], commands }).length, 1)
     assert.strictEqual(CommandMentions.validate({ pages: [page(unknown, { route: '' })], commands }).length, 1)
   })
 

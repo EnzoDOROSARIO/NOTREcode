@@ -107,10 +107,12 @@ empty environment) and read files.
    → Preset → Review → Apply → Done on both viewports and the installation config holds the choice.
 8. `apps/cli/test/setup-web.test.ts`: the request guard (Host, Origin, POST without Origin, token).
 9. `guide/hello-plugin/test/hello.test.ts`, `hello-plugin.system.test.ts`, `hello-panel.test.ts`: the executable guide.
-10. `command-mentions.test.ts`, and the `docs:check` gate it feeds: every `mao …` a Start or Guides page tells someone to
-    run names a command the registry publishes (`/start/quick-start (line 65) mentions mao thread list, which is not a
-    command`); a shell block's command lines count, a terminal recording does not, and the plugin-author guide may run
-    the `hello` plugin it writes.
+10. `command-mentions.test.ts`, and the `docs:check` gate it feeds: every `mao …` an Overview, Start, Guides or catalog
+    page tells someone to run names a command the registry publishes (`/start/quick-start (line 65) mentions mao thread
+    list, which is not a command`); a shell block's command lines count, a terminal recording does not, and the
+    plugin-author guide may run the `hello` plugin it writes. A catalog page renders its plugin's description, so a
+    description that names a group instead of a command is fixed at the source (`packages/runtime/src/*-builtin.ts`)
+    and `docs/reference/catalog.json` regenerated.
 11. `quick-start.system.test.ts`: every `<!-- doc-run -->` block of the two Start pages runs on one scratch installation
     with the offline model as its default (no account, token or network), exits 0, and prints what
     [quick-start.transcript.txt](start/quick-start.transcript.txt) holds; regenerate that file with

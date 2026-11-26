@@ -14,11 +14,10 @@ interface Mention {
 }
 
 /**
- * The pages a person is onboarded through: the Overview, Start and the Guides. A package, plugin or app README is developer
- * documentation, and a generated catalog page carries plugin descriptions and terminal recordings, so both use shorthand
- * (`mao plugins …`, `mao page`, the REPL's `mao ›` prompt) that is not a command.
+ * The pages a person is onboarded through: the Overview, Start, the Guides and the plugin catalog. A package, plugin or
+ * app README is developer documentation and uses shorthand (`mao plugins …`, `mao config …`) that is not a command.
  */
-const checked = (route: string) => route === '' || route.startsWith('start/') || route.startsWith('guides/')
+const checked = (route: string) => route === '' || route.startsWith('start/') || route.startsWith('guides/') || route.startsWith('catalog/')
 
 /**
  * Pages whose `mao` lines name commands the registry does not publish: the plugin-author guide runs the `hello` plugin
