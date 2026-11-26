@@ -1,5 +1,5 @@
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { type CliResult, runCliIn, type Scratch, startCli } from './harness.ts'
+import { type CliResult, type CliRunOptions, runCliIn, type Scratch, startCli } from './harness.ts'
 
 /**
  * Recording helpers shared by the parity tests: `MAOCODE_RENDER_BASELINE=1` captures the expected transcript under
@@ -23,14 +23,36 @@ const sortActivities = (text: string) =>
     return `${head}${[...entries].sort((left, right) => left.trim().localeCompare(right.trim())).join(',')}${tail}`
   })
 
+/**
+ * A content hash, masked to the width it had: a plugin version (`1.0.0+811c9dc5`) carries one, and `plugins list` pads
+ * its version column, so a shorter placeholder would leave the baseline's columns misaligned against what a reader sees.
+ */
+const maskedHash = (hash: string) => `<${'h'.repeat(Math.max(hash.length - 2, 0))}>`
+
+/**
+ * A run's pin names the plugin generation it started with, one row per loaded built-in: the plugin set again, so a
+ * built-in that lands moved the baseline. Keep the pin's shape (an array of strings) and drop what it enumerated.
+ */
+const maskPinPlugins = (text: string) =>
+  text.replace(
+    /("pin": \{\n\s*"identity": "[^"]*",\n\s*"plugins": \[)\n[\s\S]*?\n(\s*)\]/u,
+    (_whole, head: string, indent: string) => `${head}\n${indent}  "<plugin>"\n${indent}]`,
+  )
+
 const normalize = (text: string, dirs: Scratch) =>
   sortActivities(
-    recordedIds
-      .reduce((current, pattern) => current.replace(pattern, match => `<${match.includes('_') ? match.split('_')[0] : 'id'}>`), text)
-      .replaceAll(dirs.root, '<root>')
-      .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
-      .replace(/fingerprint [0-9a-f]{8,}/gu, 'fingerprint <hash>')
-      .replace(/\b1\d{12}\b/gu, '<ms>'),
+    maskPinPlugins(
+      recordedIds
+        .reduce((current, pattern) => current.replace(pattern, match => `<${match.includes('_') ? match.split('_')[0] : 'id'}>`), text)
+        .replaceAll(dirs.root, '<root>')
+        .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
+        .replace(/fingerprint [0-9a-f]{8,}/gu, 'fingerprint <hash>')
+        // Content hashes name what a build composed (a plugin version's `+<hash>`, a run's pinned plan identity), not what
+        // a command prints: a baseline that recorded them moved whenever any built-in's code changed.
+        .replace(/(\d+\.\d+\.\d+)\+([0-9a-f]{8,})/gu, (_whole, version: string, hash: string) => `${version}+${maskedHash(hash)}`)
+        .replace(/"identity":\s*"([0-9a-f]{8,})"/gu, (_whole, hash: string) => `"identity": "${maskedHash(hash)}"`)
+        .replace(/\b1\d{12}\b/gu, '<ms>'),
+    ),
   )
 
 const baselineDirectory = Path.Path.pipe(Effect.map(path => path.resolve(import.meta.dirname, '..', 'artifacts', 'render-parity')))
@@ -42,7 +64,7 @@ const captureMode = Config.option(Config.String('MAOCODE_RENDER_BASELINE')).pipe
 )
 
 /** Records (`MAOCODE_RENDER_BASELINE=1`) or compares one command's transcript; mismatches are collected, not thrown. */
-export const parityRecorder = (dirs: Scratch, env: Readonly<Record<string, string>> = {}) =>
+export const parityRecorder = (dirs: Scratch, env: Readonly<Record<string, string>> = {}, options: { readonly builtins?: ReadonlyArray<string> } = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -50,9 +72,16 @@ export const parityRecorder = (dirs: Scratch, env: Readonly<Record<string, strin
     const directory = yield* baselineDirectory
     yield* fs.makeDirectory(directory, { recursive: true })
     const mismatches: Array<string> = []
+    const pinned: Pick<CliRunOptions, 'builtins'> = options.builtins === undefined ? {} : { builtins: options.builtins }
     const check = (name: string, args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
       Effect.gen(function* () {
-        const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args, env: { ...env, ...extra } })
+        const result: CliResult = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args,
+          env: { ...env, ...extra },
+          ...pinned,
+        })
         // `--yes` is the generated command's confirmation, not part of what it prints: a baseline recorded from a
         // hand-written command that never asked reads the same.
         const shown = args.filter(arg => arg !== '--yes')

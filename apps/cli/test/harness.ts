@@ -3,6 +3,7 @@ import { Cause, Config, ConfigProvider, Effect, Exit, Fiber, FileSystem, Layer, 
 import { runCli, runMain } from '../src/cli.ts'
 import { cliErrors, type CliFailure } from '../src/errors.ts'
 import { bufferedOutput, Output, type OutputShape } from '../src/output.ts'
+import { ProfileBuiltins } from '../src/runtime.ts'
 
 export interface Scratch {
   readonly root: string
@@ -48,6 +49,8 @@ export interface CliRunOptions {
   readonly keepOpen?: boolean
   /** A live stdin a test writes to: the command's `readLine` takes from it instead of the preset lines. */
   readonly input?: Queue.Queue<string, Terminal.QuitError> | undefined
+  /** Compose only these built-in entry ids (`ProfileBuiltins`): a render baseline pins a fixed, minimal set. */
+  readonly builtins?: ReadonlyArray<string>
 }
 
 export interface CliResult {
@@ -102,6 +105,7 @@ const environment = (options: CliRunOptions) =>
     ),
     Stdio.layerTest({ stdin: Stream.make(new TextEncoder().encode(options.stdin ?? '')), stdinIsTerminal: Effect.succeed(false) }),
     scriptedTerminal(options.lines ?? [], options.keepOpen ?? false, options.input),
+    options.builtins === undefined ? Layer.empty : Layer.succeed(ProfileBuiltins, options.builtins),
   )
 
 /** Drives the real CLI in-process: the same `runMain` the binary uses, with a temp home and a buffered output. */

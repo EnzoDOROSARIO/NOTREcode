@@ -434,6 +434,8 @@ export interface CliBuiltinsOptions {
   readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined
   /** Turn on auto-workspace provisioning for the threads this profile creates. */
   readonly autoWorkspace: boolean
+  /** Keep only these built-in entry ids (`ProfileBuiltins`); omitted means every entry. The `config` entry is always added. */
+  readonly builtins?: ReadonlyArray<string>
 }
 
 /**
@@ -448,34 +450,35 @@ export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinP
     scriptedTurns: options.scriptedTurns,
     autoWorkspace: options.autoWorkspace,
   }
-  // `config` comes last: its settings registry covers every entry before it.
-  return withConfigBuiltin(
-    [
-      ...builtinPlugins,
-      pluginManagerBuiltin,
-      modelsEntry({ ...entry, enabled: options.enabled.has('models') }),
-      toolsEntry({ ...entry, enabled: options.enabled.has('tools') }),
-      instructionsEntry({ ...entry, enabled: options.enabled.has('instructions') }),
-      memoryEntry({ ...entry, enabled: options.enabled.has('memory') }),
-      workspaceEntry({ ...entry, enabled: options.enabled.has('workspace') }),
-      checkpointsEntry({ ...entry, enabled: options.enabled.has('checkpoints') }),
-      processesEntry({ ...entry, enabled: options.enabled.has('processes') }),
-      codeIntelEntry({ ...entry, enabled: options.enabled.has('code-intel') }),
-      agentLoopEntry({ ...entry, enabled: options.enabled.has('agent-loop') }),
-      codemodeEntry({ ...entry, enabled: false }),
-      watchtowerEntry({ ...entry, enabled: options.enabled.has('watchtower') }),
-      sessionsEntry({ ...entry, enabled: options.enabled.has('sessions') }),
-      aiAccountsEntry({ ...entry, enabled: options.enabled.has('ai-accounts') }),
-      agentRuntimesEntry({ ...entry, enabled: false }),
-    ],
-    { enabledByDefault: options.enabled.has('config') },
-  )
+  const entries = [
+    ...builtinPlugins,
+    pluginManagerBuiltin,
+    modelsEntry({ ...entry, enabled: options.enabled.has('models') }),
+    toolsEntry({ ...entry, enabled: options.enabled.has('tools') }),
+    instructionsEntry({ ...entry, enabled: options.enabled.has('instructions') }),
+    memoryEntry({ ...entry, enabled: options.enabled.has('memory') }),
+    workspaceEntry({ ...entry, enabled: options.enabled.has('workspace') }),
+    checkpointsEntry({ ...entry, enabled: options.enabled.has('checkpoints') }),
+    processesEntry({ ...entry, enabled: options.enabled.has('processes') }),
+    codeIntelEntry({ ...entry, enabled: options.enabled.has('code-intel') }),
+    agentLoopEntry({ ...entry, enabled: options.enabled.has('agent-loop') }),
+    codemodeEntry({ ...entry, enabled: false }),
+    watchtowerEntry({ ...entry, enabled: options.enabled.has('watchtower') }),
+    sessionsEntry({ ...entry, enabled: options.enabled.has('sessions') }),
+    aiAccountsEntry({ ...entry, enabled: options.enabled.has('ai-accounts') }),
+    agentRuntimesEntry({ ...entry, enabled: false }),
+  ]
+  // `config` comes last: its settings registry covers every entry before it, so a pinned set narrows the registry too.
+  const only = options.builtins
+  return withConfigBuiltin(only === undefined ? entries : entries.filter(entry => only.includes(entry.id)), { enabledByDefault: options.enabled.has('config') })
 }
 
 export interface CliRuntimeOptions {
   readonly project: string
   /** Capabilities the command turns on by default. Omitted: all of them. */
   readonly capabilities?: ReadonlyArray<Capability>
+  /** Keep only these built-in entry ids; omitted means every entry (`ProfileBuiltins` feeds it). */
+  readonly builtins?: ReadonlyArray<string>
   /** Extra plugins the runtime loads for every command (the ops registry, tests). */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
   /** Hot plugin loading. One-shot commands pass `off` so the plugin host is never imported; `config` keeps `plugins.load`. */
@@ -497,12 +500,14 @@ export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
   Effect.gen(function* () {
     const platform = yield* Effect.context<PlatformServices>()
     const enabled = new Set<Capability>(options.capabilities ?? capabilities)
+    const pinned: Pick<CliBuiltinsOptions, 'builtins'> = options.builtins === undefined ? {} : { builtins: options.builtins }
     const builtins = cliBuiltins({
       project: options.project,
       enabled,
       platform: Layer.succeedContext(platform),
       scriptedTurns: options.scriptedTurns,
       autoWorkspace: options.autoWorkspace ?? false,
+      ...pinned,
     })
     const profileOptions = {
       project: options.project,

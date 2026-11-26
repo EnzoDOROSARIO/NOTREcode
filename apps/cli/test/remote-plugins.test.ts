@@ -1,8 +1,9 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, type Scope } from 'effect'
-import type { Scratch } from './harness.ts'
+import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
+import { capabilities, cliBuiltins } from '../src/profile.ts'
 import { mao, parityRecorder, remoteParity } from './parity.ts'
+import { runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
  * The plugin-manager batch of the remote-cmds plan (B4): every `mao plugins …` / `mao packs …` command that used to
@@ -92,6 +93,14 @@ const revertTarget = (history: string) => {
 
 const setState = (dirs: Scratch, args: ReadonlyArray<string>) => mao(dirs, args)
 
+/**
+ * The built-ins the plugin-manager baselines boot: one enabled built-in with a content-hashed version (`mcp`), one
+ * disabled by default (`tracing`, the `○` glyph), the one that owns the commands under test, and `threads`/`runs` for
+ * the runtime itself. The `config` entry comes last on its own, so the set is fixed: adding a built-in moves no
+ * baseline. What the full profile lists instead is asserted below, never recorded.
+ */
+const baselineBuiltins = ['threads', 'runs', 'mcp', 'tracing', 'plugin-manager'] as const
+
 describe('the plugin-manager batch prints what the hand-written commands printed', () => {
   it.live(
     'history, list, info, permissions, onboarding, sync, configure, remove, revert and the packs commands',
@@ -99,8 +108,11 @@ describe('the plugin-manager batch prints what the hand-written commands printed
       Effect.gen(function* () {
         const dirs = yield* packageScratch
         const source = yield* greeterSource(dirs)
-        const parity = yield* parityRecorder(dirs)
+        const parity = yield* parityRecorder(dirs, {}, { builtins: baselineBuiltins })
         const check = parity.check
+        // A pack installs built-in switches by name (`plugins.builtin.checkpoints.enabled`), and its output lists packs,
+        // not the plugin set: these cases keep the full profile, where a document naming any built-in still boots.
+        const packs = yield* parityRecorder(dirs)
 
         // Before anything is installed: the plugin host loaded no file, the lockfile is empty and only built-in packs exist.
         yield* check('plugins-history-empty', ['plugins', 'history'])
@@ -108,8 +120,8 @@ describe('the plugin-manager batch prints what the hand-written commands printed
         yield* check('plugins-list', ['plugins', 'list'])
         yield* check('plugins-permissions', ['plugins', 'permissions'])
         yield* check('plugins-onboarding-mcp', ['plugins', 'onboarding', 'mcp'])
-        yield* check('packs-list', ['packs', 'list'])
-        yield* check('packs-export', ['packs', 'export', 'parity', '--include', 'agents,skills'])
+        yield* packs.check('packs-list', ['packs', 'list'])
+        yield* packs.check('packs-export', ['packs', 'export', 'parity', '--include', 'agents,skills'])
 
         // `trusted`: the greeter runs in-process, so a loaded machine cannot time its isolated setup out.
         const installed = yield* setState(dirs, ['plugins', 'install', source, '--grant', 'trusted'])
@@ -134,10 +146,10 @@ describe('the plugin-manager batch prints what the hand-written commands printed
 
         const packInstalled = yield* setState(dirs, ['packs', 'install', 'coding-default', '--yes'])
         assert.isTrue(packInstalled.success, packInstalled.output)
-        yield* check('packs-list-installed', ['packs', 'list'])
-        yield* check('packs-remove', ['packs', 'remove', 'coding-default', '--yes'])
-        yield* check('packs-remove-missing', ['packs', 'remove', 'coding-default', '--yes'])
-        assert.deepStrictEqual(parity.mismatches, [])
+        yield* packs.check('packs-list-installed', ['packs', 'list'])
+        yield* packs.check('packs-remove', ['packs', 'remove', 'coding-default', '--yes'])
+        yield* packs.check('packs-remove-missing', ['packs', 'remove', 'coding-default', '--yes'])
+        assert.deepStrictEqual([...parity.mismatches, ...packs.mismatches], [])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // About twenty in-process boots of the full CLI profile, each importing the greeter module from disk.
     240_000,
@@ -226,5 +238,51 @@ describe('the plugin-manager batch prints what the hand-written commands printed
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // `mao serve` and two full CLI profiles boot in this process, then one serve-side call per command checked.
     240_000,
+  )
+})
+
+/** `plugins list --json` / `config schema --json` rows of the full profile, decoded once at the boundary. */
+const PluginRows = Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String })))
+const SchemaSections = Schema.fromJsonString(Schema.Struct({ plugins: Schema.Array(Schema.Struct({ id: Schema.String })) }))
+
+/**
+ * Not a baseline: what the full profile lists, compared to the registry instead of to recorded text.
+ *
+ * `plugins list` and `config schema` enumerate the installation, so their text moves with every built-in and every
+ * setting added; recording it proved nothing about the command's rendering, only that the plugin set had not changed.
+ * The baselines boot a fixed, minimal set instead (above); this is the assertion that a full boot still shows every
+ * built-in the CLI registers, which is the part a pinned baseline cannot cover.
+ */
+describe('the full profile lists every built-in the CLI registers', () => {
+  it.live(
+    'plugins list and config schema cover the registry, and nothing else',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const withOutput = (args: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
+            assert.isTrue(result.success, result.output)
+            return result.stdout
+          })
+        // Every entry a full boot composes: the runtime's own, the plugin manager, one per capability and `config` last.
+        const registered = cliBuiltins({
+          project: dirs.project,
+          enabled: new Set(capabilities),
+          platform: NodeServices.layer,
+          scriptedTurns: undefined,
+          autoWorkspace: false,
+        }).map(entry => entry.id)
+        assert.isAbove(registered.length, 1)
+
+        const listed = Schema.decodeUnknownSync(PluginRows)(yield* withOutput(['plugins', 'list', '--json'])).map(row => row.id)
+        assert.deepStrictEqual([...listed].sort(), [...registered].sort())
+
+        // `config schema` adds the runtime's own settings section, which is not a plugin entry.
+        const sections = Schema.decodeUnknownSync(SchemaSections)(yield* withOutput(['config', 'schema', '--json'])).plugins.map(section => section.id)
+        assert.deepStrictEqual([...sections].sort(), ['runtime', ...registered].sort())
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Two full-profile boots of the CLI in this process.
+    120_000,
   )
 })

@@ -58,6 +58,15 @@ export interface SharedRuntimeShape {
 
 export const SharedRuntime = Context.Reference<SharedRuntimeShape | undefined>('maocode/cli/SharedRuntime', { defaultValue: () => undefined })
 
+/**
+ * The built-in entry ids a profile composes: unset (every real boot) means every entry the CLI ships. The render-parity
+ * baselines provide a fixed, minimal set, so a baseline proves what a command prints and not the built-in list of the
+ * day: adding a built-in or one of its settings moves no baseline, while a deliberate printer change still fails one.
+ */
+export const ProfileBuiltins = Context.Reference<ReadonlyArray<string> | undefined>('maocode/cli/ProfileBuiltins', {
+  defaultValue: () => undefined,
+})
+
 /** Runs `use` on the shared runtime when there is one; `undefined` means the caller boots its own profile. */
 const onSharedRuntime = <A, E>(use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>) =>
   Effect.gen(function* () {
@@ -146,9 +155,10 @@ export const withCoreRuntime = <A, E>(
     const shared = yield* onSharedRuntime(use)
     if (shared !== undefined) return shared.value
     const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
+    const only = yield* ProfileBuiltins
     const layer: ProfileLayer = local({
       project,
-      builtins: [...builtinPlugins, pluginManagerBuiltin, ...capabilityPlaceholders],
+      builtins: [...builtinPlugins, pluginManagerBuiltin, ...capabilityPlaceholders].filter(entry => only === undefined || only.includes(entry.id)),
       pluginLoad: options.pluginLoad ?? 'off',
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
     })
@@ -158,6 +168,8 @@ export const withCoreRuntime = <A, E>(
 export interface CliRuntimeOptions {
   /** Capabilities to turn on by default; omitted means every one of them. */
   readonly capabilities?: ReadonlyArray<Capability>
+  /** Keep only these built-in entry ids; omitted means every entry (`ProfileBuiltins` feeds it). */
+  readonly builtins?: ReadonlyArray<string>
   /** `config`: the installation's `plugins.load` (default `watch`), for long-running commands. Omitted: one-shot loading. */
   readonly pluginLoad?: 'watch' | 'once' | 'off' | 'config'
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
@@ -216,9 +228,12 @@ export const withCliRuntime = <A, E>(
     const enabled = new Set<Capability>(capabilityList ?? everyCapability)
     // Only a command that can call a model loads the script; the file itself is read from MAOCODE_SCRIPTED_MODEL.
     const scriptedTurns = enabled.has('models') ? yield* loadScriptedTurns : undefined
+    const only = yield* ProfileBuiltins
+    const pinned: Pick<CliRuntimeOptions, 'builtins'> = only === undefined ? {} : { builtins: only }
     const layer: ProfileLayer = yield* cliRuntimeLayer({
       project,
       scriptedTurns,
+      ...pinned,
       ...(capabilityList === undefined ? {} : { capabilities: capabilityList }),
       pluginLoad,
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
