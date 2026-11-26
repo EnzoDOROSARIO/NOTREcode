@@ -4,14 +4,15 @@ import { contribute, definePlugin, type Invocation, type KernelShape, makeKernel
 import { projectChecksPlugin } from '@maocode/project-checks'
 import { type CheckDefinition, checksGet, checksRun } from '@maocode/project-checks/contracts'
 import { runsPlugin } from '@maocode/runs'
+import { runsWatch } from '@maocode/runs/contracts'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
-import { messagesList, threadsCreate } from '@maocode/threads/contracts'
+import { messagesList, messagesSend, ThreadsStorageFailure, threadsCreate } from '@maocode/threads/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { workspaceJjPlugin } from '@maocode/workspace-jj'
 import { workspacesCreate, workspacesSnapshot } from '@maocode/workspace-jj/contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Deferred, Effect, Fiber, FileSystem, Layer, Path, Stream, Tracer } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Layer, Logger, Path, Stream, Tracer } from 'effect'
 import {
   type IntegrationEntry,
   type IntegrationQueueOptions,
@@ -68,16 +69,20 @@ const jj = (command: string, args: ReadonlyArray<string>, cwd: string) =>
 
 /** One kernel on `filename`: runs, threads, jj workspaces, the file/shell tools, project checks and the queue. */
 /** `declared` is the project's checks (project-checks config); the queue's own `checks` option names ids, so they differ. */
-const boot = (input: {
-  readonly filename: string
-  readonly declared?: ReadonlyArray<CheckDefinition>
-  /** Load a checks plugin that dies in `checks.run`, to prove a crash is not "no checks declared". */
-  readonly checksCrash?: boolean | undefined
-} & IntegrationQueueOptions) =>
+const boot = (
+  input: {
+    readonly filename: string
+    readonly declared?: ReadonlyArray<CheckDefinition>
+    /** Load a checks plugin that dies in `checks.run`, to prove a crash is not "no checks declared". */
+    readonly checksCrash?: boolean | undefined
+    /** Load a thread store whose `messages.send` fails, to prove a recovery that cannot be posted is logged. */
+    readonly messagesFail?: boolean | undefined
+  } & IntegrationQueueOptions,
+) =>
   Effect.gen(function* () {
     const command = yield* executable('jj')
     const git = yield* executable('git')
-    const { filename, declared, checksCrash, ...options } = input
+    const { filename, declared, checksCrash, messagesFail, ...options } = input
     // Built for the whole test, not around this effect: a layer provided to `boot` closes its connection when it returns.
     const services = yield* Layer.build(node({ filename }))
     return yield* makeKernel([
@@ -87,6 +92,7 @@ const boot = (input: {
       toolsCorePlugin(),
       projectChecksPlugin(declared === undefined ? {} : { checks: [...declared] }),
       ...(checksCrash === true ? [crashingChecksPlugin] : []),
+      ...(messagesFail === true ? [brokenMessagesPlugin] : []),
       integrationQueuePlugin(options),
     ]).pipe(Effect.provideContext(services))
   })
@@ -105,6 +111,19 @@ const recordingTracer = () => {
   }
 }
 
+/** A thread store whose `messages.send` fails: the queue must log the unsent recovery, not drop it silently. */
+const brokenMessagesPlugin = definePlugin({
+  id: 'fixture-broken-messages',
+  version: '1.0.0',
+  setup: Effect.succeed([
+    contribute(messagesSend).impl({
+      name: 'broken',
+      strength: 'force',
+      run: () => Effect.fail(new ThreadsStorageFailure({ message: 'the thread store is read-only', hint: 'Fix the database file.' })),
+    }),
+  ]),
+})
+
 /** A project-checks stand-in whose `checks.run` dies: the queue must refuse, never call it "nothing to check". */
 const crashingChecksPlugin = definePlugin({
   id: 'fixture-crashing-checks',
@@ -117,6 +136,13 @@ const crashingChecksPlugin = definePlugin({
     }),
   ]),
 })
+
+/** Waits until the integration run `runId` is final: the recovery is logged inside the run, before it ends. */
+const runSettled = (kernel: KernelShape, runId: string) =>
+  kernel.stream(runsWatch, { runId }).pipe(
+    Stream.takeUntil(event => event.event._tag === 'Lifecycle' && ['completed', 'failed', 'cancelled'].includes(event.event.state)),
+    Stream.runDrain,
+  )
 
 /** A project repository with a `main` bookmark and an empty working-copy change on top of it. */
 const initRepo = Effect.gen(function* () {
@@ -340,6 +366,37 @@ describe('integration queue (real jj)', () => {
         yield* Effect.forEach(Array.from({ length: 8 }), () => Effect.yieldNow, { discard: true })
         const pumps = spans.filter(name => name === 'integration queue drain')
         assert.strictEqual(pumps.length, 1, `a landing runs one drain; saw ${pumps.length}`)
+      }).pipe(Effect.provide(platform)),
+    60_000,
+  )
+
+  it.live(
+    'a recovery that cannot be posted is logged with its reason, not dropped silently',
+    () =>
+      Effect.gen(function* () {
+        const { root } = yield* initRepo
+        const kernel = yield* boot({ filename: yield* database, messagesFail: true })
+        const first = yield* preparedThread(kernel, { root, title: 'first', file: 'README.md', content: 'first\n', message: 'first edits README' })
+        const second = yield* preparedThread(kernel, { root, title: 'second', file: 'README.md', content: 'second\n', message: 'second edits README' })
+        const logs: Array<string> = []
+        const collector = Logger.make(options => {
+          logs.push(String(options.message))
+        })
+        const capturing = <A, E>(effect: Effect.Effect<A, E>) => effect.pipe(Effect.provideService(Logger.CurrentLoggers, new Set([collector])))
+
+        const watched = yield* collect(kernel, 2)
+        yield* capturing(kernel.invoke(integrationsEnqueue, { thread: first.id }).pipe(withInvocation(asThread(first.id))))
+        yield* capturing(kernel.invoke(integrationsEnqueue, { thread: second.id }).pipe(withInvocation(asThread(second.id))))
+        const outcome = yield* Fiber.join(watched)
+
+        const parked = [...outcome.latest.values()].find(entry => entry.thread === second.id)
+        assert.strictEqual(parked?.status, 'conflicted')
+        // The warning is logged inside the run, before it ends: wait for the run, not for the settled entry event.
+        yield* runSettled(kernel, parked?.runId ?? '')
+        assert.isTrue(
+          logs.some(line => line.includes('the recovery was not posted')),
+          `the unsent recovery is logged; saw ${JSON.stringify(logs)}`,
+        )
       }).pipe(Effect.provide(platform)),
     60_000,
   )

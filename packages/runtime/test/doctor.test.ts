@@ -1,10 +1,37 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
+import { Kernel, contribute, defineOperation, definePlugin } from '@maocode/kernel'
 import { healthReport } from '@maocode/observability'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Layer, Schema } from 'effect'
 import { DoctorReport, local, type ProfileOptions, Runtime } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
+
+/** A broken accounts store: `accounts.list` fails with a real error, which the doctor check must report. */
+class FixtureAccountsFailure extends Schema.TaggedError<FixtureAccountsFailure>()('FixtureAccountsFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const accountsListFixture = defineOperation({
+  id: 'accounts.list',
+  kind: 'query',
+  description: 'A fixture accounts store that cannot be read. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Unknown),
+  error: FixtureAccountsFailure,
+})
+
+const brokenAccountsPlugin = definePlugin({
+  id: 'fixture-broken-accounts',
+  version: '1.0.0',
+  operations: [accountsListFixture],
+  setup: Effect.succeed([
+    contribute(accountsListFixture).impl({
+      name: 'broken',
+      run: () => Effect.fail(new FixtureAccountsFailure({ message: 'the account store is unreadable', hint: 'Repair or replace the store.' })),
+    }),
+  ]),
+})
 
 /** The nine built-in checks a plugin may only append to. */
 const builtinChecks = ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'health', 'disk'] as const
@@ -41,6 +68,30 @@ describe('installation.doctor', () => {
             // A fresh home has no last known good build: a warning, and ai-accounts is opt-in in this profile.
             assert.strictEqual(report.findings.find(finding => finding.check === 'lkg')?.status, 'warn')
             assert.strictEqual(report.findings.find(finding => finding.check === 'accounts')?.status, 'skipped')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+
+  it.live(
+    'a broken accounts store is a fail finding with its cause and a hint, not "ai-accounts is off"',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off', plugins: [brokenAccountsPlugin] },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            // The encoded boundary answers JSON: decode it into the report a client reads.
+            const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
+            const accounts = report.findings.find(finding => finding.check === 'accounts')
+            assert.strictEqual(accounts?.status, 'fail', 'a failed accounts.list is not skipped')
+            assert.include(accounts?.summary ?? '', 'the account store is unreadable')
+            assert.include(accounts?.hint ?? '', 'mao accounts list')
+            assert.strictEqual(report.worst, 'fail')
           }),
         })
       }).pipe(Effect.provide(platform)),

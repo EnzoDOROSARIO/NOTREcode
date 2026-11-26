@@ -1,4 +1,3 @@
-
 /**
  * `mao pair --scope`: named exposure presets for a device, so the owner grants a capability set instead of remembering
  * operation ids. A value that is not a preset is passed through as an exposure entry (`@default`, `@admin`, an operation

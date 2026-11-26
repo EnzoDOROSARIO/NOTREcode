@@ -2,7 +2,7 @@ import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { healthList } from '@maocode/observability'
 import { pluginsHistory } from '@maocode/plugin-host/contracts'
-import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Cause, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { RuntimeConfig } from './config.ts'
 import { type DoctorFinding, installationDoctor } from './doctor-contracts.ts'
@@ -26,6 +26,25 @@ const worstOf = (findings: ReadonlyArray<DoctorFinding>): 'ok' | 'warn' | 'fail'
   }, 'ok')
 
 const defaultDiskWarnMegabytes = 1024
+
+/** What a failed encoded call carries: a kernel error keeps the operation's error inside its `error` field. */
+const FailedCall = Schema.Struct({
+  _tag: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
+  hint: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.Unknown),
+})
+const decodeFailedCall = Schema.decodeUnknownOption(FailedCall)
+
+/** A failure's one-line detail, from the outermost message or the operation error a kernel error wraps. */
+const failureText = (error: unknown) => {
+  if (error instanceof Error && error.message !== '') return error.message
+  const failed = Option.getOrUndefined(decodeFailedCall(error))
+  if (failed === undefined) return String(error)
+  if (failed.message !== undefined && failed.message !== '') return failed.message
+  const inner = Option.getOrUndefined(decodeFailedCall(failed.error))
+  return inner?.message ?? (typeof failed.error === 'string' ? failed.error : undefined) ?? failed.hint ?? failed._tag ?? 'the call failed'
+}
 
 /** The stored auth of one account, decoded locally so the `accounts` check needs no ai-accounts dependency. */
 const AccountsView = Schema.Array(
@@ -177,15 +196,23 @@ export const doctorPlugin = definePlugin({
 
     const accountsCheck = Effect.fn('doctor accounts')(function* () {
       const kernel = yield* Kernel
-      const accounts = yield* kernel.invokeEncoded('accounts.list', {}).pipe(
+      // Only a missing operation means the plugin is off. A store that cannot answer is a real failure: saying "off"
+      // would hide every account problem behind a skipped check.
+      const listed = yield* kernel.invokeEncoded('accounts.list', {}).pipe(
         Effect.flatMap(encoded => Schema.decodeUnknownEffect(AccountsView)(encoded)),
-        Effect.map(Option.some),
-        Effect.catchTag('ResolutionError', () => Effect.succeed(Option.none())),
-        Effect.orElseSucceed(() => Option.none()),
+        Effect.map(accounts => ({ _tag: 'listed' as const, accounts })),
+        Effect.catchTag('ResolutionError', () => Effect.succeed({ _tag: 'off' as const })),
+        Effect.catchCause(cause => Effect.succeed({ _tag: 'failed' as const, detail: failureText(Cause.squash(cause)) })),
       )
-      if (Option.isNone(accounts)) return skipped('accounts', 'ai-accounts is off')
-      const signedOut = accounts.value.filter(view => view.account.enabled && view.auth?.state === 'unauthenticated')
-      if (signedOut.length === 0) return ok('accounts', `${accounts.value.length} account(s), every enabled one signed in`)
+      if (listed._tag === 'off') return skipped('accounts', 'ai-accounts is off')
+      if (listed._tag === 'failed')
+        return fail(
+          'accounts',
+          `the accounts could not be listed: ${listed.detail}`,
+          'Run `mao accounts list`; if that fails too, fix the ai-accounts store (dataDir in config.json) or disable the plugin with `mao plugins disable ai-accounts`.',
+        )
+      const signedOut = listed.accounts.filter(view => view.account.enabled && view.auth?.state === 'unauthenticated')
+      if (signedOut.length === 0) return ok('accounts', `${listed.accounts.length} account(s), every enabled one signed in`)
       const ids = signedOut.map(view => view.account.id)
       return warn('accounts', `${ids.length} enabled account(s) are signed out: ${ids.join(', ')}`, `mao accounts login ${ids[0] ?? '<id>'}`)
     })

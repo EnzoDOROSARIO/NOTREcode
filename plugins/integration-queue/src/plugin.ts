@@ -197,7 +197,15 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           const as = serviceInvocation(entry)
           const threads = yield* Effect.option(kernel.operation(messagesSend.id))
           if (Option.isSome(threads))
-            yield* kernel.invoke(messagesSend, { thread: entry.thread, parts: [{ _tag: 'Text', text }] }).pipe(withInvocation(as), Effect.ignore)
+            yield* kernel.invoke(messagesSend, { thread: entry.thread, parts: [{ _tag: 'Text', text }] }).pipe(
+              withInvocation(as),
+              Effect.catchCause(cause =>
+                Effect.logWarning(
+                  `integration ${entry.id}: the recovery was not posted to thread ${entry.thread}; it is still ${entry.status}, read it with \`mao integrations list\``,
+                  cause,
+                ),
+              ),
+            )
           if (Option.isNone(yield* Effect.option(kernel.operation(notificationsSend.id)))) return true
           yield* kernel
             .invoke(notificationsSend, {
@@ -207,7 +215,15 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
               thread: entry.thread,
               source: { kind: 'integration', id: entry.id.slice(0, 200) },
             })
-            .pipe(withInvocation(as), Effect.ignore)
+            .pipe(
+              withInvocation(as),
+              Effect.catchCause(cause =>
+                Effect.logWarning(
+                  `integration ${entry.id}: the requester was not notified; it is still ${entry.status}, read it with \`mao integrations list\``,
+                  cause,
+                ),
+              ),
+            )
           return true
         }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning(`integration ${entry.id}: the recovery was not posted`, cause), false)))
 
