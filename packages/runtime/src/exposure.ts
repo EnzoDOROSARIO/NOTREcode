@@ -367,6 +367,14 @@ export const uiOperations: ReadonlyArray<string> = [
   'threads.fork',
   'threads.handoff',
   'handoff.list',
+  // The Workspaces and Checkpoints panels (`effect-ui/islands.ts`): a thread workspace's patch, and one thread's rewind
+  // points with what changed since one. The rows themselves are @default (`workspaces.list`, `workspaces.status`); these
+  // read the tree and the conversation's past, like `threads.diff`, so a full client gets them and a `@default` token does
+  // not. Creating, integrating or removing a workspace and rewinding stay @admin (they write a repository).
+  'workspaces.get',
+  'workspaces.diff',
+  'checkpoints.list',
+  'checkpoints.diff',
   // Invitations (invites built-in): the thread header's Invite sheet creates, lists and revokes them, and an invitee
   // redeems an installation link. A guest never reaches any of them (see `guestOperations`).
   'invites.create',

@@ -32,6 +32,20 @@ describe('exposure groups the web UI depends on', () => {
     assert.include(plain, 'devices.self', 'a paired device sees itself')
   })
 
+  it('serves the Workspaces and Checkpoints panel reads to a full client, never to a @default token', () => {
+    const plain = exposureOf(['@default'])
+    const ui = exposureOf(['@default', '@ui'])
+    for (const operation of ['workspaces.get', 'workspaces.diff', 'checkpoints.list', 'checkpoints.diff']) {
+      assert.notInclude(plain, operation, `${operation} reads a workspace's tree or a thread's past: not a @default read`)
+      assert.include(ui, operation, `the panel the owner opens reads ${operation}`)
+    }
+    // The writes in the same family stay with the owner: a client token cannot branch or delete a workspace, or rewind.
+    for (const operation of ['workspaces.create', 'workspaces.integrate', 'workspaces.remove', 'checkpoints.rewind']) {
+      assert.notInclude(ui, operation, `${operation} stays @admin`)
+      assert.include(exposureOf(['@admin']), operation, `@admin serves ${operation}`)
+    }
+  })
+
   it('names each operation in one group only, so a read is never widened by an overlap', () => {
     const groups = { '@default': clientOperations, '@ui': uiOperations, '@admin': adminOperations }
     for (const [name, operations] of Object.entries(groups)) {
