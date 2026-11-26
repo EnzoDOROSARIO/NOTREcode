@@ -76,6 +76,8 @@ jobs:
       # `gh attestation verify <file> --repo <owner>/<repo>` proves which run and workflow produced it. Subjects are the
       # same bytes uploaded below, attested before the release exists; a failed attestation fails the release.
       - name: Attest the build provenance of the five assets
+        # GitHub offers attestations only for public repositories (and organisation-owned private ones).
+        if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
