@@ -1,0 +1,78 @@
+import { assert, describe, it } from '@effect/vitest'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { capabilityBuiltins } from '../src/builtins.ts'
+import { capabilities, type Capability } from '../src/capabilities.ts'
+
+/**
+ * The one declaration of the capability built-ins both profiles compose (`apps/cli/src/profile.ts`, the dev web app's
+ * `apps/web/src/server/profile.ts`). Pinning it here fails when an entry gains a capability id nobody can turn on, when a
+ * capability has no entry, or when an entry needing a project loads without one.
+ */
+
+const entriesOf = (options: { readonly project?: string | null; readonly enabled: ReadonlyArray<Capability> }) =>
+  capabilityBuiltins({
+    project: options.project === undefined ? '/p/maocode' : options.project,
+    platform: NodeServices.layer,
+    enabled: new Set(options.enabled),
+    scriptedTurns: undefined,
+  })
+
+/** Every entry, in the order a profile composes them: `config` stays out on purpose (each profile adds it last). */
+const declarationOrder = [
+  'models',
+  'tools',
+  'instructions',
+  'memory',
+  'workspace',
+  'checkpoints',
+  'processes',
+  'code-intel',
+  'agent-loop',
+  'codemode',
+  'watchtower',
+  'sessions',
+  'ai-accounts',
+  'agent-runtimes',
+]
+
+/** Entries a profile never turns on by capability: codemode spends a process, agent-runtimes a subscription. */
+const optIn = new Set(['codemode', 'agent-runtimes'])
+
+/** Entries that read or write the project's tree: without a project they stay off, whatever a config says. */
+const needingProject = new Set(['tools', 'instructions', 'workspace', 'checkpoints', 'code-intel'])
+
+describe('the shared capability built-ins', () => {
+  it('declares every capability id exactly once, in the documented order, each with a description and a config schema', () => {
+    const builtins = entriesOf({ enabled: [] })
+    assert.deepStrictEqual(
+      builtins.map(builtin => builtin.id),
+      declarationOrder,
+    )
+    for (const builtin of builtins) {
+      assert.isNotEmpty(builtin.description, `${builtin.id} says what it is for`)
+      assert.isNotNull(builtin.configSchema, `${builtin.id} has a config Schema, which the settings registry reads`)
+    }
+    for (const capability of capabilities) if (capability !== 'config') assert.include(declarationOrder, capability, `${capability} has an entry`)
+  })
+
+  it('turns on exactly the capabilities the profile names, and keeps every other entry declared and off', () => {
+    const enabled = entriesOf({ enabled: capabilities })
+    for (const builtin of enabled) assert.isTrue(builtin.enabledByDefault || optIn.has(builtin.id), `${builtin.id} is on when its capability is`)
+    assert.isTrue(
+      enabled.filter(builtin => builtin.id === 'codemode' || builtin.id === 'agent-runtimes').every(builtin => !builtin.enabledByDefault),
+      'codemode and agent-runtimes stay off until a plugin entry or setup turns them on',
+    )
+    const none = entriesOf({ enabled: [] })
+    assert.deepStrictEqual(
+      none.filter(builtin => builtin.enabledByDefault).map(builtin => builtin.id),
+      [],
+      'an empty enabled set turns nothing on',
+    )
+  })
+
+  it('keeps the entries that read the project off when the profile has none (the dev app without --project)', () => {
+    const enabled = entriesOf({ project: null, enabled: capabilities })
+    for (const builtin of enabled)
+      assert.strictEqual(builtin.enabledByDefault, !needingProject.has(builtin.id) && !optIn.has(builtin.id), `${builtin.id} with no project`)
+  })
+})
