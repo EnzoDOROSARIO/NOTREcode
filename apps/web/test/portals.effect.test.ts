@@ -1,0 +1,272 @@
+// @vitest-environment happy-dom
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { Locator, Story } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import type { Portal, PortalListed } from '@maocode/portals/contracts'
+import type { Process } from '@maocode/processes/contracts'
+import { Effect } from 'effect'
+import {
+  ClosePortal,
+  CopyLink,
+  ExtendPortal,
+  LoadPortals,
+  LoadProcesses,
+  MintTicket,
+  OpenPortal,
+  PortalsMessage,
+  PortalsNoDeps,
+} from '../src/web/views/islands/portals-component.ts'
+
+/**
+ * The Portals panel: one thread's portals from `portals.list`, opened on a port or on a process this installation runs
+ * (`processes.list`), with the time each has left, an extend and a close behind a confirmation, a ticket that opens the
+ * gateway URL in a browser tab and the `mao-portal:` link a teammate attaches. Nothing here opens a listener without a
+ * click, and a refusal keeps the rows it read and says how to recover.
+ */
+
+/** A portal as `portals.open` and the other writes answer it: a full record. */
+const portalRecord = (change: Partial<Portal> & Pick<Portal, 'id'>): Portal => ({
+  thread: 't1',
+  owner: 'web-dev',
+  port: 5173,
+  process: 'dev',
+  title: 'Web dev server',
+  createdAt: 1_700_000_000_000,
+  expiresAt: 1_700_028_800_000,
+  closedAt: null,
+  status: 'open',
+  ...change,
+})
+
+/** A row as `portals.list` answers it: the full record, or the same one without the port a reader may not see. */
+const portal = (change: Partial<PortalListed> & Pick<PortalListed, 'id'>): PortalListed => portalRecord(change)
+
+const process = (name: string, over: Partial<Process> = {}): Process => ({
+  name,
+  command: 'pnpm run dev',
+  cwd: '/p/maocode',
+  env: {},
+  ports: { web: 5173 },
+  restart: { policy: 'never', maxRestarts: 3 },
+  status: 'running',
+  pid: 4242,
+  exitCode: null,
+  restarts: 0,
+  startedAt: 1_700_000_000_000,
+  updatedAt: 1_700_000_000_000,
+  log: `/p/home/processes/${name}.log`,
+  note: null,
+  ...over,
+})
+
+const button = (name: string) => HtmlLocator.role('button', { name })
+
+const inPortal = (id: string, locator: Parameters<typeof Locator.inside>[1]) => Locator.inside(Locator.attr('data-portal', id), locator)
+
+const loaded = (portals: ReadonlyArray<PortalListed>, now = 1_700_000_100_000) => PortalsMessage.Loaded({ threadId: 't1', portals: [...portals], now })
+
+const processes = (rows: ReadonlyArray<Process>) => PortalsMessage.LoadedProcesses({ processes: [...rows], error: '' })
+
+describe('Portals on Effect UI', () => {
+  it.effect('scene: with no thread open it says where portals come from', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PortalsNoDeps, {})
+      s.resolve(LoadPortals, PortalsMessage.Loaded({ threadId: '', portals: [], now: 0 }))
+        .resolve(LoadProcesses, processes([process('dev')]))
+        .expect(Locator.text('Open a thread to see its portals'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: a failed read shows why as an alert, and no empty state claims there is none', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PortalsNoDeps, {})
+      s.resolve(LoadPortals, PortalsMessage.Failed({ message: 'PortalRefused: nothing listens on 127.0.0.1:5173 — start the server first' }))
+        .resolve(LoadProcesses, processes([process('dev')]))
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText('PortalRefused: nothing listens on 127.0.0.1:5173 — start the server first')
+        .expect(Locator.text('No portal on this thread yet'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a row names its port, its owner and the time it has left, and a closed one says so', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PortalsNoDeps, {})
+      const closedWithoutPort: PortalListed = {
+        id: 'ptl_b',
+        thread: 't1',
+        owner: 'web-dev',
+        title: 'Web dev server',
+        createdAt: 1_700_000_000_000,
+        expiresAt: 1_700_028_800_000,
+        closedAt: 1_700_000_050_000,
+        status: 'closed',
+      }
+      s.resolve(LoadPortals, loaded([portal({ id: 'ptl_a' }), closedWithoutPort]))
+        .resolve(LoadProcesses, processes([process('dev')]))
+        .expect(Locator.attr('data-status', 'open'))
+        .toExist()
+        .expect(inPortal('ptl_a', Locator.text('127.0.0.1:5173')))
+        .toExist()
+        .expect(inPortal('ptl_a', Locator.text('7 h 58 min left')))
+        .toExist()
+        .expect(inPortal('ptl_b', Locator.text('closed')))
+        .toExist()
+        .expect(inPortal('ptl_b', button('Close')))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: Open needs a port or a process, then opens exactly that on the open thread', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PortalsNoDeps, {})
+      s.resolve(LoadPortals, loaded([]))
+        .resolve(LoadProcesses, processes([process('dev')]))
+        .expect(button('Open'))
+        .toBeDisabled()
+        .type(HtmlLocator.label('Port'), '5173')
+        .click(button('Open'))
+        .expectExact(OpenPortal.make({ thread: 't1', port: 5173, ttlSeconds: 28_800 }))
+        .resolve(OpenPortal, PortalsMessage.Opened({ portal: portalRecord({ id: 'ptl_a' }) }))
+        .expect(Locator.text('Opened 127.0.0.1:5173 · Web dev server.'))
+        .toExist()
+        .expectExact(LoadPortals)
+        .resolve(LoadPortals, loaded([portal({ id: 'ptl_a' })]))
+    }),
+  )
+
+  it.effect('scene: picking a process opens on its port, and a refused port says what to do', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PortalsNoDeps, {})
+      s.resolve(LoadPortals, loaded([]))
+        .resolve(LoadProcesses, processes([process('dev')]))
+        .change(HtmlLocator.label('Process'), 'dev')
+        .click(button('Open'))
+        .expectExact(OpenPortal.make({ thread: 't1', process: 'dev', ttlSeconds: 28_800 }))
+        .resolve(OpenPortal, PortalsMessage.Failed({ message: 'PortalRefused: 5173 is this server’s own port — pick another one' }))
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText('PortalRefused: 5173 is this server’s own port — pick another one')
+    }),
+  )
+
+  it.effect('scene: Close asks first, then closes that portal and reads the list again', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PortalsNoDeps, {})
+      s.resolve(LoadPortals, loaded([portal({ id: 'ptl_a' })]))
+        .resolve(LoadProcesses, processes([]))
+        .click(inPortal('ptl_a', button('Close')))
+        .expect(Locator.attr('data-confirm', 'close'))
+        .toExist()
+        .click(Locator.inside(Locator.attr('data-confirm', 'close'), Locator.attr('data-action', 'confirm')))
+        .expectExact(ClosePortal.make({ id: 'ptl_a' }))
+        .resolve(ClosePortal, PortalsMessage.Closed({ portal: portalRecord({ id: 'ptl_a', status: 'closed', closedAt: 1_700_000_100_000 }) }))
+        .expect(Locator.text('Closed Web dev server; every open channel ended.'))
+        .toExist()
+        .expectExact(LoadPortals)
+        .resolve(LoadPortals, loaded([portal({ id: 'ptl_a', status: 'closed', closedAt: 1_700_000_100_000 })]))
+    }),
+  )
+
+  it.effect('scene: Cancel closes the confirmation without closing the portal', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PortalsNoDeps, {})
+      s.resolve(LoadPortals, loaded([portal({ id: 'ptl_a' })]))
+        .resolve(LoadProcesses, processes([]))
+        .click(inPortal('ptl_a', button('Close')))
+        .expect(Locator.attr('data-confirm', 'close'))
+        .toExist()
+        .click(Locator.inside(Locator.attr('data-confirm', 'close'), Locator.attr('data-action', 'cancel')))
+        .expect(Locator.attr('data-confirm', 'close'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: Extend asks first and pushes the expiry out by the selected lifetime', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PortalsNoDeps, {})
+      s.resolve(LoadPortals, loaded([portal({ id: 'ptl_a' })]))
+        .resolve(LoadProcesses, processes([]))
+        .change(HtmlLocator.label('Lifetime'), '86400')
+        .click(inPortal('ptl_a', button('Extend')))
+        .expect(Locator.attr('data-confirm', 'extend'))
+        .toExist()
+        .click(Locator.inside(Locator.attr('data-confirm', 'extend'), Locator.attr('data-action', 'confirm')))
+        .expectExact(ExtendPortal.make({ portal: 'ptl_a', ttlSeconds: 86_400 }))
+        .resolve(ExtendPortal, PortalsMessage.Extended({ portal: portalRecord({ id: 'ptl_a', expiresAt: 1_700_086_500_000 }) }))
+        .expect(Locator.text('Web dev server now expires'))
+        .toExist()
+        .expectExact(LoadPortals)
+        .resolve(LoadPortals, loaded([portal({ id: 'ptl_a', expiresAt: 1_700_086_500_000 })]))
+    }),
+  )
+
+  it.effect('scene: Open in browser mints a ticket and says which URL it opened', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PortalsNoDeps, {})
+      s.resolve(LoadPortals, loaded([portal({ id: 'ptl_a' })]))
+        .resolve(LoadProcesses, processes([]))
+        .click(inPortal('ptl_a', button('Open in browser')))
+        .expectExact(MintTicket.make({ id: 'ptl_a' }))
+        .resolve(MintTicket, PortalsMessage.Ticked({ id: 'ptl_a', url: 'http://127.0.0.1:41234/__mao_portal/enter?t=abc', openedTab: true }))
+        .expect(Locator.text('Opened in a new tab: http://127.0.0.1:41234/__mao_portal/enter?t=abc'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: Copy link reads the mao-portal link for a teammate and shows it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PortalsNoDeps, {})
+      s.resolve(LoadPortals, loaded([portal({ id: 'ptl_a' })]))
+        .resolve(LoadProcesses, processes([]))
+        .click(inPortal('ptl_a', button('Copy link')))
+        .expectExact(CopyLink.make({ id: 'ptl_a' }))
+        .resolve(CopyLink, PortalsMessage.Linked({ id: 'ptl_a', link: 'mao-portal:ptl_a', copied: true }))
+        .expect(Locator.text('mao-portal:ptl_a'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: a read of processes that failed keeps the port form and says how to recover', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PortalsNoDeps, {})
+      s.resolve(LoadPortals, loaded([]))
+        .resolve(
+          LoadProcesses,
+          PortalsMessage.LoadedProcesses({ processes: [], error: 'OperationDenied: processes.list is not exposed — pass a port instead' }),
+        )
+        .expect(Locator.text('Processes are off: pass a port instead.'))
+        .toExist()
+        .expect(button('Open'))
+        .toExist()
+    }),
+  )
+
+  it.effect('story: the confirmation is the Model, and a refused close keeps the rows', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(PortalsNoDeps, {})
+      s.resolve(LoadPortals, loaded([portal({ id: 'ptl_a' })])).resolve(LoadProcesses, processes([]))
+      s.send(PortalsMessage.ClickedClose({ id: 'ptl_a' }))
+      assert.strictEqual(s.model.pending, 'close:ptl_a')
+      s.send(PortalsMessage.Confirmed())
+      assert.strictEqual(s.model.busy, true)
+      s.resolve(ClosePortal, PortalsMessage.Failed({ message: 'PortalRefused: no portal ptl_a on this installation' }))
+      assert.strictEqual(s.model.portals.length, 1)
+      assert.strictEqual(s.model.error, 'PortalRefused: no portal ptl_a on this installation')
+      assert.strictEqual(s.model.busy, false)
+    }),
+  )
+
+  it.effect('story: a subscription keeps the time left honest while the panel stays open', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(PortalsNoDeps, {})
+      s.resolve(LoadPortals, loaded([portal({ id: 'ptl_a' })])).resolve(LoadProcesses, processes([]))
+      s.subscription(
+        'portals:"t1"',
+        PortalsMessage.Loaded({ threadId: 't1', portals: [portal({ id: 'ptl_a', expiresAt: 1_700_000_130_000 })], now: 1_700_000_120_000 }),
+      )
+      assert.strictEqual(s.model.now, 1_700_000_120_000)
+      assert.strictEqual(s.model.portals[0]?.expiresAt, 1_700_000_130_000)
+    }),
+  )
+})

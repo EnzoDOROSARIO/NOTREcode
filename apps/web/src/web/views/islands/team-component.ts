@@ -24,7 +24,7 @@ import { IslandEvents } from '../../effect-ui/island.ts'
 import { describeError } from '../../errors.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
-import { copyText } from '../../ui/clipboard.ts'
+import { copyText } from '../../clipboard.ts'
 
 /**
  * The Team panel (`plans/team-space.md`, chunk E): the signed roster with its roles, the threads of every teammate this

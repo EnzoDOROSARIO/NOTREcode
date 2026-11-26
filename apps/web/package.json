@@ -43,6 +43,7 @@
     "@maocode/observability": "workspace:*",
     "@maocode/plugin-host": "workspace:*",
     "@maocode/plugin-manager": "workspace:*",
+    "@maocode/portals": "workspace:*",
     "@maocode/processes": "workspace:*",
     "@maocode/relay": "workspace:*",
     "@maocode/reviews": "workspace:*",

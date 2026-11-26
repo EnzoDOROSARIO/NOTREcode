@@ -1,6 +1,12 @@
 import { Effect, Schema } from 'effect'
 
-/** Copying is unavailable and the text has to be selected by hand. */
+/**
+ * Putting text the page shows onto the clipboard. `navigator.clipboard` exists only in a secure context (https,
+ * localhost or a tailnet HTTPS origin): a phone opening the app over plain HTTP on a LAN address gets the textarea
+ * fallback instead, so a copy button still works there.
+ */
+
+/** Copying is unavailable and the line has to be selected by hand. */
 export class CopyUnavailable extends Schema.TaggedError<CopyUnavailable>()('CopyUnavailable', {
   message: Schema.String,
   hint: Schema.String,

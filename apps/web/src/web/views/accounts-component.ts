@@ -16,12 +16,12 @@ import {
   LoginInstructions,
 } from '@maocode/ai-accounts/contracts'
 import { Context, Effect, Schema } from 'effect'
+import { copyText, CopyUnavailable } from '../clipboard.ts'
 import { inlineError, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
-import { CopyUnavailable, copyText } from '../ui/clipboard.ts'
 
 /**
  * Settings › Accounts as an Effect UI component: the CLI logins detected on this machine, one row per account with its

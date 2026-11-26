@@ -1,4 +1,6 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { contributeUi } from '@maocode/docklayout/contracts'
+import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { KeyIdentities, loadInstallationIdentity } from '@maocode/federation'
 import { type KeyIdentity } from '@maocode/federation/identity'
 import {
@@ -20,7 +22,7 @@ import { processesList } from '@maocode/processes/contracts'
 import { PortalChannelRefused, RelayPortals } from '@maocode/relay/config'
 import { relayStatus } from '@maocode/relay/contracts'
 import { migrate } from '@maocode/storage-sqlite'
-import { Clock, Context, Effect, Layer, Option, PubSub, Schema, Stream } from 'effect'
+import { Clock, Context, Effect, Layer, Option, Path, PubSub, Schema, Stream } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -96,6 +98,12 @@ const describeError = (error: unknown): string =>
   error instanceof Error
     ? error.message
     : Option.match(Schema.decodeUnknownOption(FailureMessage)(error), { onNone: () => 'the portal stream failed', onSome: each => each.message })
+
+/** The plugin's own `ui/` folder, served through `ui.module` like every plugin's UI (`serveUiFolder`). */
+const uiRoot = Effect.gen(function* () {
+  const path = yield* Path.Path
+  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
+})
 
 const storeFailure = (message: string) =>
   new PortalStorageFailure({ message, hint: 'Retry; if it keeps failing, check that the SQLite database file is writable and not locked.' })
@@ -691,6 +699,26 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
             ),
         })
 
+      // The status bar's count of this thread's open portals (`statusbar.items`): off with `plugins.builtin.portals.config.panel`.
+      const ui = settings.panel
+        ? [
+            yield* serveUiFolder({ plugin: 'portals', root: yield* uiRoot }),
+            contributeUi({
+              plugin: 'portals',
+              entries: [
+                {
+                  _tag: 'SlotItem',
+                  plugin: 'portals',
+                  slot: 'statusbar.items',
+                  id: 'portals.status',
+                  title: 'Portals',
+                  source: { _tag: 'Module', path: 'ui/portals-status.js' },
+                },
+              ],
+            }),
+          ]
+        : []
+
       return [
         contribute(portalsOpen).impl({ name: 'sqlite-listen', strength: 'default', run: open }),
         contribute(portalsClose).impl({ name: 'sqlite-listen', strength: 'default', run: close }),
@@ -728,6 +756,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
               : Effect.succeed(Verdict.allow),
         }),
         whenLoaded(exposures),
+        ...ui,
       ]
     }),
   })

@@ -1007,21 +1007,24 @@ const sidebarView = (model: Model, h: HtmlBuilder<Message>): Html => {
 }
 
 /** The thread list as a panel: the left sidebar's Threads by default, with the plugins' sidebar sections and status items. */
-const threadsPanelView = (model: Model, h: HtmlBuilder<Message>): Html =>
-  h.div(
+const threadsPanelView = (model: Model, h: HtmlBuilder<Message>): Html => {
+  const openThreadIds = Object.values(model.threads).flatMap(item => (item.threadView.threadId === '' ? [] : [item.threadView.threadId]))
+  return h.div(
     [h.Class(classes(styles.threadsPanel, phoneTargets)), h.DataAttribute('threads-panel', '')],
     [
-      children.threadList.view(model, h, {
-        activeId: currentThreadId(model),
-        openIds: Object.values(model.threads).flatMap(item => (item.threadView.threadId === '' ? [] : [item.threadView.threadId])),
-      }),
+      children.threadList.view(model, h, { activeId: currentThreadId(model), openIds: openThreadIds }),
       filled(shellSlots.sidebar) ? h.div([h.Class(styles.sidebarSlot)], [sidebarSlot(model, h, { slot: { name: shellSlots.sidebar, input: {} } })]) : null,
-      // Plugin status items (`statusbar.items`): one quiet row under the list, wrapping when crowded.
+      // Plugin status items (`statusbar.items`): one quiet row under the list, wrapping when crowded. The slot carries
+      // the focused thread (else the first open one), so the portals count follows the panel the person is looking at.
       filled(shellSlots.statusbar)
-        ? h.div([h.Class(styles.statusRow), h.DataAttribute('statusbar', '')], [statusSlot(model, h, { slot: { name: shellSlots.statusbar, input: {} } })])
+        ? h.div(
+            [h.Class(styles.statusRow), h.DataAttribute('statusbar', '')],
+            [statusSlot(model, h, { slot: { name: shellSlots.statusbar, input: { threadId: currentThreadId(model) || openThreadIds[0] || '' } } })],
+          )
         : null,
     ],
   )
+}
 
 /** The phone's way to the threads drawer (and Settings in it); hidden on a wide screen, where the sidebar is a column. */
 const drawerButton = (model: Model, h: HtmlBuilder<Message>, id: string): Html =>
