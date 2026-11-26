@@ -51,6 +51,28 @@ const assertRecovered = (schedule: Schedule, outcome: Outcome, baseline: Outcome
 
 describe('recovery closes the crash windows of the runs journal', () => {
   it.effect(
+    'R2a (B2): a timeout whose cancel signal was never recorded still cancels the run',
+    () =>
+      Effect.gen(function* () {
+        const schedule: Schedule = { steps: timeoutSteps, crashes: [{ lifetime: 1, at: { match: /INTO run_signals/ } }] }
+        const { baseline, outcome, violations } = yield* drive(schedule)
+        assertRecovered(schedule, outcome, baseline, violations)
+      }).pipe(Effect.provide(platform)),
+    KERNELS,
+  )
+
+  it.effect(
+    'R2b (B2): a timeout whose deadline was never cleared still cancels the run',
+    () =>
+      Effect.gen(function* () {
+        const schedule: Schedule = { steps: timeoutSteps, crashes: [{ lifetime: 1, at: { match: /^\s*UPDATE runs SET deadline_at = NULL/ } }] }
+        const { baseline, outcome, violations } = yield* drive(schedule)
+        assertRecovered(schedule, outcome, baseline, violations)
+      }).pipe(Effect.provide(platform)),
+    KERNELS,
+  )
+
+  it.effect(
     'R3 (B3): a wake settles its wait in the same transaction, so the next park has no stale row',
     () =>
       Effect.gen(function* () {

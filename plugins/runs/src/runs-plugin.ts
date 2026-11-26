@@ -1079,16 +1079,22 @@ const makeEngine = (options: {
       return delivery
     })
 
-  /** A parked run past its deadline is cancelled: one fire across processes, through the usual cancel signal. */
+  /**
+   * A parked run past its deadline is cancelled: one fire across processes, through the usual cancel signal.
+   *
+   * The signal is recorded before the deadline is cleared, on purpose: a crash in between leaves the deadline set, so
+   * the next tick fires again and the signal id `cancel` makes that idempotent; a crash after the expiry leaves a
+   * pending signal that recovery applies (B2 of the crash-window inventory).
+   */
   const timeOutParked = (run: { readonly run_id: string; readonly timeout_millis: number | null }) =>
     Effect.gen(function* () {
-      if (!(yield* journal.expireDeadline(run.run_id))) return
       yield* journal.recordSignal({
         runId: run.run_id,
         signalId: 'cancel',
         kind: 'cancel',
         payload: { key: null, by: timerParticipant.id, reason: timeoutReason(run.timeout_millis) },
       })
+      if (!(yield* journal.expireDeadline(run.run_id))) return
       yield* kick(run.run_id)
     }).pipe(
       Effect.withSpan('run timeout', { attributes: { runId: run.run_id } }),
