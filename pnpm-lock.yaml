@@ -603,6 +603,9 @@ importers:
       '@maocode/budgets':
         specifier: workspace:*
         version: link:../../plugins/budgets
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@maocode/goals':
         specifier: workspace:*
         version: link:../../plugins/goals

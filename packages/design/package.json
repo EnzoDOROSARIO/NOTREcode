@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./css": "./src/css.ts",
-    "./preset": "./src/preset.ts"
+    "./preset": "./src/preset.ts",
+    "./tokens": "./src/tokens.ts"
   },
   "dependencies": {
     "yumcss": "catalog:"
