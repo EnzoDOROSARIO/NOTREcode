@@ -59,7 +59,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 12. ◐ Every plugin describes its features in user terms: what it does for you, where it lives, how to try it, and a screenshot. Each built-in has a catalog entry (pitch, use cases, key settings, screenshots) that feeds the website and the profile builder, and `docs:check` fails without one; it is per plugin, not per feature, and onboarding and an in-app gallery do not read it yet.
 13. ○ A calm first run. The first screen fits the window and the composer is always visible. Finished setup steps stay visible but folded. There is never more than one prompt at a time.
 14. ○ An empty thread offers three starter tasks for the current project. Picking one puts it in the composer without sending it.
-15. ○ Every empty view offers one next action.
+15. ✓ Every empty view offers one next action.
 16. ○ "What's new" lists plugin changes since the user's last visit, in user terms.
 17. ✓ Settings open in a dialog that can expand to the whole window or open as a tab, then be docked, split or moved like any other panel.
 18. ◐ Each setting has a control for its type (switch, choice, number with its bounds, text, secret reference, list, key–value list, a group of fields, an on/off switch for a value that may be off), and the value is checked before it is sent. JSON remains only for shapes none of these draws (a list of objects, a union of objects). The plugin manager's config form still uses its own generated fields.
