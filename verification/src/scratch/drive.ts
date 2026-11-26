@@ -1,5 +1,5 @@
 import { Host } from '@maocode/host'
-import { chromium } from '@playwright/test'
+import { chromium, type Locator, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Scratch, ScratchFailure, type ScratchState } from './instance.ts'
@@ -68,6 +68,79 @@ export const viewports = {
 export type ViewportName = keyof typeof viewports
 
 /**
+ * One interaction before a capture, in the order the flags gave it: visible text (`--click`), a CSS selector
+ * (`--select`), or an ARIA role and exact accessible name (`--role tab:Usage`). Selector and role steps refuse anything
+ * but exactly one visible match, searched in the topmost open dialog first.
+ */
+export type ShotStep =
+  | { readonly kind: 'text'; readonly text: string }
+  | { readonly kind: 'select'; readonly selector: string }
+  | { readonly kind: 'role'; readonly role: string; readonly name: string }
+
+/** The last open dialog in DOM order, the one drawn on top; nothing when none is open. */
+const topmostDialog = async (page: Page): Promise<Locator | undefined> => {
+  let top: Locator | undefined
+  for (const dialog of await page.getByRole('dialog').all()) if (await dialog.isVisible()) top = dialog
+  return top
+}
+
+/** The one visible match, or an error saying how many matched (the caller names the step). */
+const onlyVisible = async (locator: Locator): Promise<Locator> => {
+  // A drawer slides in and a dialog mounts on the update after the click that opens it: wait for one match to show,
+  // then count. Counting at once would refuse a step whose target was still sliding in (a phone's Menu drawer).
+  await locator
+    .first()
+    .waitFor({ state: 'visible', timeout: 5_000 })
+    .catch(() => undefined)
+  const matches: Array<Locator> = []
+  for (const element of await locator.all()) if (await element.isVisible()) matches.push(element)
+  const [match] = matches
+  if (matches.length !== 1 || match === undefined) throw new Error(`matched ${matches.length} visible element(s); expected exactly 1`)
+  return match
+}
+
+/** An ARIA role Playwright accepts; the flag is a string, and an unknown role fails at the call naming the step. */
+type Role = Parameters<Page['getByRole']>[0]
+// SAFETY: the flag is user input and Playwright is the check: getByRole rejects an unknown role, and the step's catch
+// reports it naming the --role value.
+const roleOf = (role: string): Role => role as Role
+
+/** Runs the ordered steps on one viewport's page; a dialog opened by an earlier step scopes the later ones. */
+const runSteps = async (page: Page, steps: ReadonlyArray<ShotStep>): Promise<void> => {
+  for (const step of steps) {
+    const dialog = await topmostDialog(page)
+    const where = dialog === undefined ? '' : ' in the open dialog'
+    const label =
+      step.kind === 'text'
+        ? `--click '${step.text}'`
+        : step.kind === 'select'
+          ? `--select '${step.selector}'${where}`
+          : `--role '${step.role}:${step.name}'${where}`
+    try {
+      switch (step.kind) {
+        case 'text':
+          await page.getByText(step.text, { exact: true }).first().click()
+          break
+        case 'select':
+          await (await onlyVisible(dialog === undefined ? page.locator(step.selector) : dialog.locator(step.selector))).click()
+          break
+        case 'role':
+          await (
+            await onlyVisible(
+              dialog === undefined
+                ? page.getByRole(roleOf(step.role), { name: step.name, exact: true })
+                : dialog.getByRole(roleOf(step.role), { name: step.name, exact: true }),
+            )
+          ).click()
+          break
+      }
+    } catch (error) {
+      throw new Error(`${label}: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`)
+    }
+  }
+}
+
+/**
  * One capture's page and where its files go: the local scratch instance's URL and evidence until the remote mode, then
  * the remote page (or the local web app served against a remote transport) with its own evidence directory.
  */
@@ -90,8 +163,8 @@ export const shoot = Effect.fn('scratch shot')(function* (
     readonly name: string
     readonly at: string
     readonly expect: string | undefined
-    /** Text clicked before the shot (a sidebar thread row, so its timeline is shown), on every viewport. */
-    readonly click: ReadonlyArray<string>
+    /** Ordered interactions run on every viewport before the shot (and before `expect` is awaited). */
+    readonly steps: ReadonlyArray<ShotStep>
     readonly viewports: ReadonlyArray<ViewportName>
     /** Text to tap first on a phone viewport: there the thread list is the `Threads` switcher item, not a sidebar. */
     readonly phoneTap: string | undefined
@@ -134,7 +207,7 @@ export const shoot = Effect.fn('scratch shot')(function* (
           await page.goto(`${options.url}${options.at}`)
           await page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 60_000 })
           if (options.phoneTap !== undefined && viewport.touch) await page.getByText(options.phoneTap, { exact: true }).first().click()
-          for (const text of options.click) await page.getByText(text, { exact: true }).first().click()
+          await runSteps(page, options.steps)
           if (options.expect !== undefined) await page.getByText(options.expect).first().waitFor({ state: 'visible', timeout: 30_000 })
           await page.screenshot({ path: file, fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' })
         } catch (error) {

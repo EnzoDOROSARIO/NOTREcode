@@ -11,10 +11,46 @@ import { parse } from '../src/scratch/usage.ts'
  * found through the catalog page, so a fixture repository is the narrowest proof.
  */
 
-it.effect('preserves repeated click flags in order', () =>
+it.effect('preserves repeated interaction flags in the order they were given', () =>
   Effect.gen(function* () {
-    const parsed = yield* parse(['shot', '--click', 'thread', '--click', 'check'])
-    expect(parsed.clicks).toEqual(['thread', 'check'])
+    const parsed = yield* parse(['shot', '--click', 'thread', '--select', '#open-settings', '--role', 'tab:Usage', '--click', 'check'])
+    expect(parsed.steps).toEqual([
+      { kind: 'text', text: 'thread' },
+      { kind: 'select', selector: '#open-settings' },
+      { kind: 'role', role: 'tab', name: 'Usage' },
+      { kind: 'text', text: 'check' },
+    ])
+  }),
+)
+
+it.effect('--role refuses a value that is not <role>:<name>, naming the shape to pass', () =>
+  Effect.gen(function* () {
+    for (const value of ['Usage', ':Usage', 'tab:', ' :Usage']) {
+      const refused = yield* Effect.result(parse(['shot', '--name', 'x', '--role', value]))
+      expect(refused._tag, value).toBe('Failure')
+      if (refused._tag === 'Failure') {
+        expect(refused.failure._tag).toBe('UsageError')
+        expect(refused.failure.message).toContain(`--role ${value} is not <role>:<name>`)
+        expect(refused.failure.hint).toContain("--role 'tab:Usage'")
+      }
+    }
+    // The name may itself hold a colon; the first one splits role from name.
+    const parsed = yield* parse(['shot', '--name', 'x', '--role', 'button:Open: settings'])
+    expect(parsed.steps).toEqual([{ kind: 'role', role: 'button', name: 'Open: settings' }])
+  }),
+)
+
+it.effect('--select refuses an empty selector, and a missing value, before any browser starts', () =>
+  Effect.gen(function* () {
+    const empty = yield* Effect.result(parse(['shot', '--name', 'x', '--select', '']))
+    expect(empty._tag).toBe('Failure')
+    if (empty._tag === 'Failure') {
+      expect(empty.failure._tag).toBe('UsageError')
+      expect(empty.failure.message).toBe('--select needs a CSS selector')
+    }
+    const missing = yield* Effect.result(parse(['shot', '--name', 'x', '--select']))
+    expect(missing._tag).toBe('Failure')
+    if (missing._tag === 'Failure') expect(missing.failure.message).toBe('--select needs a value')
   }),
 )
 

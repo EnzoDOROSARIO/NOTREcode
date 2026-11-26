@@ -1,4 +1,5 @@
 import { Effect, Option, Runtime, Schema } from 'effect'
+import type { ShotStep } from './drive.ts'
 
 export class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String, hint: Schema.String }) {
   override readonly [Runtime.errorExitCode] = 2
@@ -8,7 +9,8 @@ export class UsageError extends Schema.TaggedError<UsageError>()('UsageError', {
 export interface Parsed {
   readonly command: string | undefined
   readonly flags: ReadonlyMap<string, string>
-  readonly clicks: ReadonlyArray<string>
+  /** `--click`, `--select` and `--role` in the order they were given: one ordered list per viewport. */
+  readonly steps: ReadonlyArray<ShotStep>
   readonly switches: ReadonlySet<string>
   readonly rest: ReadonlyArray<string>
 }
@@ -24,16 +26,23 @@ One scripted scratch maocode instance: web + kernel on --port 0, its own MAOCODE
   up [--evidence <dir>] [--turns <file>]  start one; prints its --dir and URL (state in <dir>/state.json, mode 600)
   doctor --dir <dir>                       read-only health: process group, page, home, scripted model
   mao --dir <dir> -- <mao args…>           run the real CLI on the scratch home; appended to <evidence>/cli.txt
-  shot --dir <dir> --name <n> [--at /path] [--expect <text>] [--click <text>] [--phone-tap <button>]
+  shot --dir <dir> --name <n> [--at /path] [--expect <text>] [--click <text>]
+                                           [--select <css>] [--role <role>:<name>] [--phone-tap <button>]
                                            [--viewport desktop|phone|both]
                                            full-page screenshots <evidence>/<n>-<viewport>.png;
-                                           --click opens what that text names first (a sidebar thread, so its timeline is shown);
+                                           --click/--select/--role run in the order given, on every viewport, before the
+                                           shot; --click opens what that text names first (a sidebar thread, so its timeline
+                                           is shown); --select clicks the one visible element that CSS selector matches;
+                                           --role clicks the one visible element with that ARIA role and exact accessible name
+                                           (like --role tab:Usage); both search the topmost open dialog first when one is open,
+                                           and fail naming the selector/role unless exactly one visible element matches;
                                            --phone-tap Threads opens the phone's thread list first
   shot --dir <dir> --feature <plugin>/<id> [--update]
                                            walk the feature's \`reach\` (at/expect/phoneTap) at both viewports, name the
                                            pair <plugin>-<id>; --update copies it onto the feature's screenshot proof
   shot --url <url> --token secret:ALIAS …  drive an already-running \`mao serve\` on another machine (e.g. over Tailscale):
-                                           --name/--feature, --at, --expect, --click, --phone-tap and --viewport work as above.
+                                           --name/--feature, --at, --expect, --click, --select, --role, --phone-tap and
+                                           --viewport work as above.
                                            The remote web page is used as is when it serves the app; otherwise the repo's
                                            web app is served locally against that transport. The token is read from
                                            $MAOCODE_SECRET_<ALIAS> and never printed
@@ -53,6 +62,8 @@ const valued = new Set([
   '--at',
   '--expect',
   '--click',
+  '--select',
+  '--role',
   '--phone-tap',
   '--viewport',
   '--feature',
@@ -75,10 +86,20 @@ export const splitFeature = (value: string) => {
   return Option.some([value.slice(0, slash), value.slice(slash + 1)] as const)
 }
 
+/** `<role>:<name>` as `--role` takes it (`tab:Usage`): a bare role, or an empty half, is the mistake to name. */
+const splitRole = (value: string) => {
+  const colon = value.indexOf(':')
+  if (colon <= 0 || colon === value.length - 1) return Option.none<readonly [string, string]>()
+  const role = value.slice(0, colon)
+  const name = value.slice(colon + 1)
+  if (role.trim() === '' || name.trim() === '') return Option.none<readonly [string, string]>()
+  return Option.some([role, name] as const)
+}
+
 export const parse = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const flags = new Map<string, string>()
-    const clicks: string[] = []
+    const steps: Array<ShotStep> = []
     const switches = new Set<string>()
     const separator = args.indexOf('--')
     const head = separator === -1 ? args : args.slice(0, separator)
@@ -89,8 +110,23 @@ export const parse = (args: ReadonlyArray<string>) =>
       if (valued.has(arg)) {
         const value = head[++index]
         if (value === undefined) return yield* new UsageError({ message: `${arg} needs a value`, hint: usage })
-        if (arg === '--click') clicks.push(value)
-        else flags.set(arg, value)
+        if (arg === '--click') steps.push({ kind: 'text', text: value })
+        else if (arg === '--select') {
+          if (value.trim() === '')
+            return yield* new UsageError({
+              message: '--select needs a CSS selector',
+              hint: `Pass the selector as one quoted argument, like --select '#open-settings' or --select '[data-settings-panel]'. ${usage}`,
+            })
+          steps.push({ kind: 'select', selector: value })
+        } else if (arg === '--role') {
+          const split = splitRole(value)
+          if (Option.isNone(split))
+            return yield* new UsageError({
+              message: `--role ${value} is not <role>:<name>`,
+              hint: `Pass --role 'tab:Usage': the part before the colon is the ARIA role, the part after is its exact accessible name. ${usage}`,
+            })
+          steps.push({ kind: 'role', role: split.value[0], name: split.value[1] })
+        } else flags.set(arg, value)
       } else if (switched.has(arg) || arg === '-h') switches.add(arg === '-h' ? '--help' : arg)
       else if (command === undefined && !arg.startsWith('-')) command = arg
       else return yield* new UsageError({ message: `unknown argument ${arg}`, hint: usage })
@@ -120,5 +156,5 @@ export const parse = (args: ReadonlyArray<string>) =>
         message: '--token only authenticates a remote installation',
         hint: 'Pass --token secret:ALIAS together with --url <url>; export MAOCODE_SECRET_ALIAS with a token from the remote server’s server.tokens. A local scratch instance needs no token.',
       })
-    return { command, flags, clicks, switches, rest } satisfies Parsed
+    return { command, flags, steps, switches, rest } satisfies Parsed
   })

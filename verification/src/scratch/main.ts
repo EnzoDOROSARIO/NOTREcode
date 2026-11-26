@@ -141,7 +141,7 @@ const smoke = (parsed: Parsed) => {
       name: 'threads',
       at: '/',
       expect: title,
-      click: [],
+      steps: [],
       viewports: ['desktop', 'phone'],
       phoneTap: 'Threads',
     })
@@ -359,7 +359,7 @@ const capture = (parsed: Parsed, source: ShootSource) =>
         name: target.name,
         at: target.at,
         expect: target.expect,
-        click: parsed.clicks,
+        steps: parsed.steps,
         viewports: viewportsShot,
         phoneTap: target.phoneTap,
       })
@@ -379,7 +379,7 @@ const capture = (parsed: Parsed, source: ShootSource) =>
       name,
       at: parsed.flags.get('--at') ?? '/',
       expect: parsed.flags.get('--expect'),
-      click: parsed.clicks,
+      steps: parsed.steps,
       viewports: yield* viewportsOf(parsed),
       phoneTap: parsed.flags.get('--phone-tap'),
     })
@@ -461,7 +461,7 @@ const remoteSmoke = (parsed: Parsed) => {
         name: 'remote',
         at: '/',
         expect: title,
-        click: [],
+        steps: [],
         viewports: ['desktop', 'phone'],
         phoneTap: 'Threads',
       })

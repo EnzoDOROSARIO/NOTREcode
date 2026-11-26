@@ -45,9 +45,21 @@ $S down --dry-run && $S down             # stops the process group, deletes the 
 3. `shot` waits for the live connection and for `--expect` to be **visible** before shooting; on failure it saves
    `<name>-<viewport>-failed.png`: look at it first. `--click <text>` clicks that exact text first, which is how a
    screenshot opens a thread's timeline (click its sidebar row) rather than the new-thread page.
-4. On a phone (390×844) the thread list is the `Threads` switcher item, not a sidebar: pass `--phone-tap Threads`.
-5. For page-level actions use `$S mao -- page call page.state --launch <web-url>` (WebMCP, the agent's own path).
-6. `--json` on any command prints the result as one JSON line.
+4. `--click`, `--select <css>` and `--role <role>:<name>` form one ordered list, run in flag order on **every** viewport.
+   `--select '#open-settings'` clicks the one visible element that selector matches; `--role 'tab:Usage'` clicks the one
+   visible element with that ARIA role and exact accessible name. Both search the topmost open dialog first, so a tab
+   inside Settings is never confused with the rail tab behind it, and both refuse, naming the selector or role, when
+   nothing or more than one visible element matches. Reach Settings › Usage on both viewports (a phone opens its Menu
+   drawer first; the selector and role steps are the same list):
+
+   ```sh
+   $S shot --name settings-usage --phone-tap Menu --select '#open-settings' --role 'tab:Usage' \
+     --expect "No model calls recorded per thread yet."
+   ```
+
+5. On a phone (390×844) the thread list is the `Threads` switcher item, not a sidebar: pass `--phone-tap Threads`.
+6. For page-level actions use `$S mao -- page call page.state --launch <web-url>` (WebMCP, the agent's own path).
+7. `--json` on any command prints the result as one JSON line.
 
 ## 3. Drive a remote installation
 
@@ -67,8 +79,9 @@ $S smoke --url http://100.64.0.5:3080 --token secret:REMOTE   # runtime.info, a 
 2. `--url` is what `mao serve` printed (it serves no page). The repo's web app is served locally on a loopback port and
    wired to that transport by the meta tags the page reads; a URL that already serves the app (a Vite or built page) is
    opened as is, and the tags are injected only when that page declares neither.
-3. `--name`, `--at`, `--expect`, `--click`, `--phone-tap`, `--viewport` and `shot --feature`/`--update` keep their local
-   meaning. `--update` still copies onto the feature's proof paths in **this** repository.
+3. `--name`, `--at`, `--expect`, `--click`, `--select`, `--role`, `--phone-tap`, `--viewport` and
+   `shot --feature`/`--update` keep their local meaning. `--update` still copies onto the feature's proof paths in
+   **this** repository.
 4. Evidence defaults to `verification/results/scratch/<time>/` and stays here (`--evidence <dir>` changes it).
 5. `up`, `down`, `doctor`, `mao`, `map` and `processes` own the local instance and refuse `--url` with that hint.
    `up --remote` does not exist: start the server there yourself.
