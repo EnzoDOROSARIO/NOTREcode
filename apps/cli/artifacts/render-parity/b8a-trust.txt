@@ -1,0 +1,3 @@
+$ mao trust
+trusted	store	/private<root>/project	trusted; its .maocode/ loads from the next command
+

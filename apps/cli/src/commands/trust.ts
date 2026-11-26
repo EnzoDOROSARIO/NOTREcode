@@ -1,9 +1,10 @@
 import { type TrustReport, trustGrant, trustStatus } from '@maocode/runtime'
 import { Effect } from 'effect'
+import { withCaller } from '../caller.ts'
 import { confirm } from '../confirm.ts'
 import { cliErrors } from '../errors.ts'
 import { Output, render } from '../output.ts'
-import { withCliRuntime } from '../runtime.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
 
 /** Trust needs no capability: the runtime plugin serves its operations in every profile. */
 const core = { capabilities: [] } as const
@@ -26,31 +27,29 @@ const summary = (report: TrustReport) => `${report.status}\t${report.source}\t${
  * `mao trust`: shows what the project would load, asks once (or `--yes`), then records the human grant. An already
  * trusted project is reported unchanged, so the command is safe to repeat.
  */
-const grant = (options: { readonly yes: boolean }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const before = yield* kernel.invoke(trustStatus, {}).pipe(Effect.mapError(cliErrors.renderError))
-        if (before.status === 'trusted') return yield* render(before, out.line(`${summary(before)}\talready trusted`))
-        // The preview goes to stderr: stdout keeps only the result, so `--json` output stays one document.
-        if (!options.yes) {
-          yield* out.status(`${before.project} is ${before.status}; trusting it loads:`)
-          yield* describeLoads(before).pipe(Effect.provideService(Output, { ...out, line: text => out.status(text) }))
-        }
-        const accepted = yield* confirm({
-          yes: options.yes,
-          question: `Trust ${before.project}? Its .maocode/ plugins and hooks will run as you.`,
-          unattended: {
-            message: `${before.project} is ${before.status} and nobody can be asked (stdin is not a terminal, or --json)`,
-            hint: 'Re-run `mao trust --yes` to trust it, or `mao trust status` to see what it would load first.',
-          },
-        })
-        if (!accepted) return yield* cliErrors.failure(`${before.project} stays ${before.status}`, 'Run `mao trust` again when you want its .maocode/ to load.')
-        const granted = yield* kernel.invoke(trustGrant, { confirm: true }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(granted, out.line(`${summary(granted)}\ttrusted; its .maocode/ loads from the next command`))
-      }),
-    core,
+const grant = (target: RemoteTarget, options: { readonly yes: boolean }) =>
+  withCaller(target, core, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const before = yield* caller.invoke(trustStatus, {}).pipe(Effect.mapError(cliErrors.renderError))
+      if (before.status === 'trusted') return yield* render(before, out.line(`${summary(before)}\talready trusted`))
+      // The preview goes to stderr: stdout keeps only the result, so `--json` output stays one document.
+      if (!options.yes) {
+        yield* out.status(`${before.project} is ${before.status}; trusting it loads:`)
+        yield* describeLoads(before).pipe(Effect.provideService(Output, { ...out, line: text => out.status(text) }))
+      }
+      const accepted = yield* confirm({
+        yes: options.yes,
+        question: `Trust ${before.project}? Its .maocode/ plugins and hooks will run as you.`,
+        unattended: {
+          message: `${before.project} is ${before.status} and nobody can be asked (stdin is not a terminal, or --json)`,
+          hint: 'Re-run `mao trust --yes` to trust it, or `mao trust status` to see what it would load first.',
+        },
+      })
+      if (!accepted) return yield* cliErrors.failure(`${before.project} stays ${before.status}`, 'Run `mao trust` again when you want its .maocode/ to load.')
+      const granted = yield* caller.invoke(trustGrant, { confirm: true }).pipe(Effect.mapError(cliErrors.renderError))
+      yield* render(granted, out.line(`${summary(granted)}\ttrusted; its .maocode/ loads from the next command`))
+    }),
   )
 
 /** The trust commands, grouped so the module has one export. */

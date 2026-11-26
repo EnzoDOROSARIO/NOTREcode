@@ -1,0 +1,5 @@
+$ mao wake <id> on timer 30m --message 'Check the deploy.'
+<trg>	on	timer	after 30 minutes	0 fires	wake <id> on timer 30m
+wake <id> on timer 30m: after 30 minutes (once) → wakes <id>
+fires while `mao serve` (or `mao triggers run`) runs; see why with `mao triggers history <trg>`
+

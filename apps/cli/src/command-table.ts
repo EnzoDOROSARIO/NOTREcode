@@ -311,6 +311,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     replaces: ['wake.me'],
     json: '{trigger, summary}',
     complete: 'thread',
+    remote: { via: 'remote' },
   },
   {
     path: 'triggers run',
@@ -555,6 +556,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Trust this project so its .maocode/ config, plugins and hooks load: shows what would load and asks once (--yes skips).',
     target: ops('trust.status', 'trust.grant'),
     json: 'TrustReport {project, status, source, fingerprint, trustedFingerprint, reaskOnChange, loads, hint}',
+    remote: { via: 'remote' },
   },
   {
     path: 'checkpoints rewind',
@@ -577,6 +579,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('reviews.comment'),
     replaces: ['reviews.comment'],
     json: 'ReviewComment {id, file, line, side, body, delivered}',
+    remote: { via: 'remote' },
   },
   {
     path: 'envelopes list',
@@ -597,12 +600,14 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('inbox.list'),
     replaces: ['inbox.list'],
     json: '{items: AttentionItem[]}',
+    remote: { via: 'remote' },
   },
   {
     path: 'inbox read',
     summary: 'Mark inbox items read by id, or every unread item with --all.',
     target: ops('inbox.markRead', 'inbox.markAllRead'),
     json: '{marked: number}',
+    remote: { via: 'remote' },
   },
   {
     path: 'page tools',
@@ -640,6 +645,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Add an MCP server (`-- <command…>` or --url) whose tools become mcp.<name>.<tool> operations; --header/--env take secret:ALIAS.',
     target: ops('mcp.servers.add'),
     json: 'ServerStatus',
+    remote: { via: 'remote' },
   },
   {
     path: 'acp',
@@ -649,7 +655,13 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     repl: false,
     remote: { localOnly: 'an editor spawns mao acp on its own machine and talks to it over stdio' },
   },
-  { path: 'memory note', summary: 'Save a durable note.', target: ops('memory.note'), json: 'Note' },
+  {
+    path: 'memory note',
+    summary: 'Save a durable note.',
+    target: ops('memory.note'),
+    json: 'Note',
+    remote: { via: 'remote' },
+  },
   {
     path: 'fleet enroll',
     summary: 'Issue a short-lived token and print the `mao worker join` command for the other machine.',
@@ -726,6 +738,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Enable a source (claude, codex, opencode, pi, maocode) so its local session files are indexed; --off disables it and drops its sessions.',
     target: ops('sessions.enable'),
     json: 'SourceStatus',
+    remote: { via: 'remote' },
   },
   {
     path: 'federation id',

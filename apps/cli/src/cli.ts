@@ -866,10 +866,10 @@ const workspaces = (generated: Generated) =>
 const yesTrustFlag = Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Trust without asking (scripts, CI).'))
 
 const trust = (generated: Generated) =>
-  Command.make('trust', { yes: yesTrustFlag }, config =>
+  Command.make('trust', { yes: yesTrustFlag, ...remoteFlags }, config =>
     run(
       () => import('./commands/trust.ts'),
-      module => module.trust.grant({ yes: config.yes }),
+      module => module.trust.grant(targetOf(config), { yes: config.yes }),
     ),
   ).pipe(described('trust'), generatedCommands.withGenerated(generated, 'trust', []))
 
@@ -933,11 +933,17 @@ const processes = (generated: Generated) =>
   )
 
 const inbox = (generated: Generated) =>
-  Command.make('inbox', { all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Include read items.')) }, config =>
-    run(
-      () => import('./commands/inbox.ts'),
-      module => module.inbox.list({ all: config.all }),
-    ),
+  Command.make(
+    'inbox',
+    {
+      all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Include read items.')),
+      ...remoteFlags,
+    },
+    config =>
+      run(
+        () => import('./commands/inbox.ts'),
+        module => module.inbox.list(targetOf(config), { all: config.all }),
+      ),
   ).pipe(
     described('inbox'),
     generatedCommands.withGenerated(generated, 'inbox', [
@@ -946,11 +952,12 @@ const inbox = (generated: Generated) =>
         {
           ids: Argument.variadic(Argument.String('id')).pipe(Argument.withDescription('Item ids from `mao inbox`.')),
           all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Mark every unread item read.')),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/inbox.ts'),
-            module => module.inbox.read({ ids: config.ids, all: config.all }),
+            module => module.inbox.read(targetOf(config), { ids: config.ids, all: config.all }),
           ),
       ).pipe(described('inbox read')),
     ]),
@@ -991,11 +998,12 @@ const review = (generated: Generated) =>
           at: Argument.String('file:line').pipe(Argument.withDescription('The line, as path:line of the reviewed diff.')),
           body: Argument.String('text').pipe(Argument.withDescription('The comment.')),
           old: Flag.Boolean('old').pipe(Flag.withDefault(false), Flag.withDescription('The line number is on the old side (a deleted line).')),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/review.ts'),
-            module => module.review.comment({ reviewId: config.id, at: config.at, body: config.body, old: config.old }),
+            module => module.review.comment(targetOf(config), { reviewId: config.id, at: config.at, body: config.body, old: config.old }),
           ),
       ).pipe(described('review comment')),
     ]),
@@ -1238,12 +1246,13 @@ const mcp = (generated: Generated) =>
           subscribe: repeated('subscribe', 'Resource URI to subscribe to; its updates become events (repeatable).'),
           tools: repeated('tool', 'Register only this tool (repeatable). Default: every tool.'),
           replace: Flag.Boolean('replace').pipe(Flag.withDefault(false), Flag.withDescription('Replace a server with the same name.')),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/mcp.ts'),
             module =>
-              module.mcp.add({
+              module.mcp.add(targetOf(config), {
                 name: config.name,
                 command: config.command,
                 url: Option.getOrUndefined(config.url),
@@ -1538,11 +1547,12 @@ const memory = (generated: Generated) =>
           scope: Flag.Literals('scope', memoryScopes).pipe(Flag.withDefault('project'), Flag.withDescription('personal | project | team.')),
           kind: Flag.Literals('kind', memoryKinds).pipe(Flag.withDefault('project'), Flag.withDescription('user | feedback | project | reference.')),
           tags: Flag.String('tags').pipe(Flag.withDefault(''), Flag.withDescription('Comma-separated tags.')),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/memory.ts'),
-            module => module.memory.note({ text: config.text, scope: config.scope, kind: config.kind, tags: commaList(config.tags) }),
+            module => module.memory.note(targetOf(config), { text: config.text, scope: config.scope, kind: config.kind, tags: commaList(config.tags) }),
           ),
       ).pipe(described('memory note')),
     ]),
@@ -1568,8 +1578,9 @@ const sessions = (generated: Generated) =>
         {
           source: Argument.Literals('source', sessionSourceIds).pipe(Argument.withDescription('claude | codex | opencode | pi | maocode.')),
           off: Flag.Boolean('off').pipe(Flag.withDefault(false), Flag.withDescription('Disable the source and drop its sessions from the index.')),
+          ...remoteFlags,
         },
-        config => run(sessionsModule, module => module.sessionsCommands.enable({ source: config.source, enabled: !config.off })),
+        config => run(sessionsModule, module => module.sessionsCommands.enable(targetOf(config), { source: config.source, enabled: !config.off })),
       ).pipe(described('sessions enable')),
     ]),
   )
@@ -2020,13 +2031,14 @@ const wake = Command.make(
     message: Flag.optional(Flag.String('message')).pipe(Flag.withDescription('What the agent reads when it wakes.')),
     agent: Flag.optional(Flag.String('agent')).pipe(Flag.withDescription('Agent to run (default: the thread’s last one).')),
     once: Flag.optional(Flag.Boolean('once')).pipe(Flag.withDescription('Disable after the first wake (default: one-shot sources only).')),
+    ...remoteFlags,
   },
   config =>
     run(
       () => import('./commands/wake.ts'),
       module => {
         const optional = <A>(key: string, value: Option.Option<A>) => Option.match(value, { onNone: () => ({}), onSome: each => ({ [key]: each }) })
-        return module.triggers.wake({
+        return module.triggers.wake(targetOf(config), {
           threadId: config.thread,
           on: config.source,
           ...optional('target', config.target),

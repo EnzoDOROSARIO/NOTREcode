@@ -1,0 +1,3 @@
+$ mao inbox read <id>
+marked 1 read
+

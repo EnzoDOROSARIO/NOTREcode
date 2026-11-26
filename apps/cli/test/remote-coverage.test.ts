@@ -75,19 +75,14 @@ const gaps = [
   'config import',
   'config set',
   'drafts watch',
-  'inbox',
-  'inbox read',
-  'mcp add',
-  'memory note',
+  'ops run',
   'ops watch',
   'processes logs',
-  'review comment',
+  'relay status',
   'runs watch',
-  'sessions enable',
   'share',
   'threads tail',
-  'trust',
-  'wake',
+  'tool',
 ] as const
 
 describe('remote coverage', () => {

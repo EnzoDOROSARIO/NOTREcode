@@ -5,7 +5,6 @@ import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
-import { withCliRuntime } from '../runtime.ts'
 
 /** Reviews and envelopes are a runtime built-in: reads need only the core profile. */
 const core = { capabilities: [] } as const
@@ -41,24 +40,22 @@ const list = (options: { readonly status: ReviewStatus | undefined; readonly thr
   )
 
 /** `file:line` (new side) or `file:line --old`. */
-const comment = (options: { readonly reviewId: string; readonly at: string; readonly body: string; readonly old: boolean }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const match = /^(.+):(\d+)$/.exec(options.at)
-        if (match?.[1] === undefined || match[2] === undefined)
-          return yield* cliErrors.failure(
-            `${options.at} is not file:line`,
-            'Name the line as path:line, e.g. `src/a.ts:12` (see `mao review show`).',
-            'invalid_value',
-          )
-        const added = yield* kernel
-          .invoke(reviewsComment, { reviewId: options.reviewId, file: match[1], line: Number(match[2]), body: options.body, side: options.old ? 'old' : 'new' })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(added, out.line(`${added.id}\t${added.file}:${added.line}\tsent with your next message or request for changes`))
-      }),
-    core,
+const comment = (target: RemoteTarget, options: { readonly reviewId: string; readonly at: string; readonly body: string; readonly old: boolean }) =>
+  withCaller(target, core, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const match = /^(.+):(\d+)$/.exec(options.at)
+      if (match?.[1] === undefined || match[2] === undefined)
+        return yield* cliErrors.failure(
+          `${options.at} is not file:line`,
+          'Name the line as path:line, e.g. `src/a.ts:12` (see `mao review show`).',
+          'invalid_value',
+        )
+      const added = yield* caller
+        .invoke(reviewsComment, { reviewId: options.reviewId, file: match[1], line: Number(match[2]), body: options.body, side: options.old ? 'old' : 'new' })
+        .pipe(Effect.mapError(cliErrors.renderError))
+      yield* render(added, out.line(`${added.id}\t${added.file}:${added.line}\tsent with your next message or request for changes`))
+    }),
   )
 
 const envelopeLine = (envelope: Envelope) =>

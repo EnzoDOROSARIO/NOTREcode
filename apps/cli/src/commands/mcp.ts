@@ -1,7 +1,9 @@
 import { mcpServersAdd, type ServerConfig } from '@maocode/mcp/contracts'
 import { Effect, Layer } from 'effect'
+import { withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
 import { Output, render } from '../output.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
 import { withCliRuntime } from '../runtime.ts'
 
 /** The MCP client and the tool catalog are a runtime built-in: the core profile serves them. */
@@ -80,27 +82,25 @@ const statusLine = (status: {
   readonly error: string | null
 }) => [status.name, status.state, `${status.operations.length} tools`, status.target, status.error ?? ''].join('\t')
 
-const add = (options: AddOptions) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const server: ServerConfig = {
-          name: options.name,
-          transport: yield* transportOf(options),
-          ...(options.subscribe.length === 0 ? {} : { subscribe: options.subscribe }),
-          ...(options.tools.length === 0 ? {} : { tools: options.tools }),
-        }
-        const status = yield* kernel.invoke(mcpServersAdd, { server, replace: options.replace }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          status,
-          Effect.gen(function* () {
-            yield* out.line(statusLine(status))
-            for (const operation of status.operations) yield* out.line(`  ${operation}`)
-          }),
-        )
-      }),
-    core,
+const add = (target: RemoteTarget, options: AddOptions) =>
+  withCaller(target, core, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const server: ServerConfig = {
+        name: options.name,
+        transport: yield* transportOf(options),
+        ...(options.subscribe.length === 0 ? {} : { subscribe: options.subscribe }),
+        ...(options.tools.length === 0 ? {} : { tools: options.tools }),
+      }
+      const status = yield* caller.invoke(mcpServersAdd, { server, replace: options.replace }).pipe(Effect.mapError(cliErrors.renderError))
+      yield* render(
+        status,
+        Effect.gen(function* () {
+          yield* out.line(statusLine(status))
+          for (const operation of status.operations) yield* out.line(`  ${operation}`)
+        }),
+      )
+    }),
   )
 
 export const mcp = { serve, add }

@@ -1,0 +1,3 @@
+$ mao review comment <id>-r1 greeting.txt:1 'Capitalize it'
+<id>	greeting.txt:1	sent with your next message or request for changes
+
