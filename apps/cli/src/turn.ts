@@ -1,9 +1,22 @@
 import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
-import { type KernelShape } from '@maocode/kernel'
+import { type OperationDef, type StreamKind, type UnaryKind, type WireError } from '@maocode/kernel'
+import type { ClientError } from '@maocode/transport/client'
 import { type PendingApproval, type RunEvent, type RunState, type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { type AttachmentInput, type MessagePart, messagesSend } from '@maocode/threads/contracts'
-import { Deferred, Effect, Fiber, Ref, Semaphore, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Ref, Schema, Semaphore, Stream } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
+
+/**
+ * What a turn reaches operations through: a `Kernel` in this process, or a transport connection to the shared server. It
+ * is structural rather than `Pick<KernelShape, …>` because a remote call also fails with `Disconnected`,
+ * `Unauthenticated` and `ProtocolError`, which `cliErrors.renderError` already renders as a hint.
+ */
+export interface ReplCalls {
+  readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>) => Effect.Effect<O, E | ClientError>
+  readonly stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: NoInfer<I>) => Stream.Stream<O, E | ClientError>
+  readonly invokeEncoded: (operationId: string, input: Schema.Json) => Effect.Effect<unknown, WireError | ClientError>
+  readonly streamEncoded: (operationId: string, input: Schema.Json) => Stream.Stream<unknown, unknown>
+}
 
 /**
  * One event of a turn as the CLI renders it. This is the `stream-json` vocabulary: the wire encoding of `agent.events`
@@ -115,7 +128,8 @@ const makeTranscript = () => {
 }
 
 interface TurnOptions<R> {
-  readonly kernel: KernelShape
+  /** A kernel in this process, or the connection a thin REPL holds: the same four call shapes either way. */
+  readonly kernel: ReplCalls
   readonly threadId: string
   /**
    * `message`: post it and start the native loop. `answer`: answer the approval a parked run waits for (the REPL's
@@ -142,17 +156,17 @@ export interface TurnOutcome {
  * Answers parked approvals until the run is terminal or someone chose to leave it parked. `runs.approve`/`runs.reject`
  * drive the resumed run in this process and return once it rests again.
  */
-const settle = <R>(kernel: KernelShape, runId: string, decide: Decide<R>) =>
+const settle = <R>(calls: ReplCalls, runId: string, decide: Decide<R>) =>
   Effect.gen(function* () {
-    let run: RunSummary = yield* kernel.invoke(runsGet, { runId }).pipe(Effect.mapError(cliErrors.renderError))
+    let run: RunSummary = yield* calls.invoke(runsGet, { runId }).pipe(Effect.mapError(cliErrors.renderError))
     while (run.state === 'waitingApproval' && run.pendingApproval !== null) {
       const pending = run.pendingApproval
       const answer = yield* decide(pending, run)
       if (answer === 'park') return run
       const signalled =
         answer === 'approve'
-          ? yield* kernel.invoke(runsApprove, { runId: run.runId, approval: pending.key }).pipe(Effect.mapError(cliErrors.renderError))
-          : yield* kernel
+          ? yield* calls.invoke(runsApprove, { runId: run.runId, approval: pending.key }).pipe(Effect.mapError(cliErrors.renderError))
+          : yield* calls
               .invoke(runsReject, { runId: run.runId, approval: pending.key, reason: 'rejected by the operator from the CLI' })
               .pipe(Effect.mapError(cliErrors.renderError))
       run = signalled.run
@@ -161,16 +175,16 @@ const settle = <R>(kernel: KernelShape, runId: string, decide: Decide<R>) =>
   })
 
 /** Answers the approval the run waits for now; `runs.approve` drives the resumed run here until it rests again. */
-const answer = (kernel: KernelShape, options: { readonly runId: string; readonly answer: 'approve' | 'reject'; readonly reason: string | undefined }) =>
+const answer = (calls: ReplCalls, options: { readonly runId: string; readonly answer: 'approve' | 'reject'; readonly reason: string | undefined }) =>
   options.answer === 'approve'
-    ? kernel.invoke(runsApprove, { runId: options.runId }).pipe(Effect.mapError(cliErrors.renderError))
-    : kernel
+    ? calls.invoke(runsApprove, { runId: options.runId }).pipe(Effect.mapError(cliErrors.renderError))
+    : calls
         .invoke(runsReject, { runId: options.runId, reason: options.reason ?? 'rejected by the operator from the CLI' })
         .pipe(Effect.mapError(cliErrors.renderError))
 
 /** Waits until a run rests (terminal, parked or paused), following its journal from the start. */
-const untilResting = (kernel: KernelShape, runId: string) =>
-  kernel.stream(runsWatch, { runId }).pipe(
+const untilResting = (calls: ReplCalls, runId: string) =>
+  calls.stream(runsWatch, { runId }).pipe(
     Stream.filter(entry => entry.event._tag === 'Lifecycle' && restingStates.includes(entry.event.state)),
     Stream.runHead,
     Effect.mapError(cliErrors.renderError),
@@ -180,12 +194,12 @@ const untilResting = (kernel: KernelShape, runId: string) =>
  * After Ctrl-C: `agent.interrupt` ends the turn at its next step boundary (a parked one at once), then wait for that
  * terminal state, so the run never stays `running` behind a closed process. Bounded: a hung driver cannot hold the exit.
  */
-const interruptRun = (kernel: KernelShape, runId: string, driver: Fiber.Fiber<unknown, unknown>) =>
+const interruptRun = (calls: ReplCalls, runId: string, driver: Fiber.Fiber<unknown, unknown>) =>
   Effect.gen(function* () {
-    yield* kernel.invoke(agentInterrupt, { runId, reason: 'interrupted from the CLI (Ctrl-C)' }).pipe(Effect.ignore)
+    yield* calls.invoke(agentInterrupt, { runId, reason: 'interrupted from the CLI (Ctrl-C)' }).pipe(Effect.ignore)
     // This process may be the run's driver (`runs.approve` drives the resumed run here): let it reach the boundary where
     // the interrupt cancels the run, instead of killing it mid-step and leaving the run `running` with no driver.
-    const terminal = kernel.stream(runsWatch, { runId }).pipe(
+    const terminal = calls.stream(runsWatch, { runId }).pipe(
       Stream.filter(entry => entry.event._tag === 'Lifecycle' && terminalStates.includes(entry.event.state)),
       Stream.runHead,
       Effect.ignore,
@@ -201,14 +215,14 @@ const interruptRun = (kernel: KernelShape, runId: string, driver: Fiber.Fiber<un
  */
 const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFailure, R> =>
   Effect.gen(function* () {
-    const kernel = options.kernel
+    const calls = options.kernel
     const currentRun = yield* Ref.make<string | null>(null)
     const steps = yield* Ref.make(0)
     const turnFinished = yield* Deferred.make<void>()
     const subscribed = yield* Deferred.make<void>()
     const emit = (event: TurnEvent) => Effect.flatMap(Ref.get(currentRun), runId => options.emit({ runId, event }))
 
-    const events = yield* kernel.stream(agentEvents, { threadId: options.threadId }).pipe(
+    const events = yield* calls.stream(agentEvents, { threadId: options.threadId }).pipe(
       Stream.filter(isAgentProgress),
       Stream.onStart(Deferred.succeed(subscribed, undefined)),
       Stream.runForEach(event =>
@@ -232,10 +246,10 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
         : yield* Effect.gen(function* () {
             const attachments = start.attachments ?? []
             if (start.parts.length > 0 || attachments.length > 0)
-              yield* kernel
+              yield* calls
                 .invoke(messagesSend, { thread: options.threadId, parts: start.parts, ...(attachments.length === 0 ? {} : { attachments }) })
                 .pipe(Effect.mapError(cliErrors.renderError))
-            const started = yield* kernel
+            const started = yield* calls
               .invoke(agentRun, {
                 threadId: options.threadId,
                 wait: false,
@@ -248,7 +262,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     yield* Ref.set(currentRun, runId)
     if (options.onRun !== undefined) yield* options.onRun(runId)
 
-    const following = yield* kernel.stream(runsWatch, { runId }).pipe(
+    const following = yield* calls.stream(runsWatch, { runId }).pipe(
       Stream.runForEach(entry => emit(fromRunEvent(entry))),
       Effect.catchCause(() => Effect.void),
       Effect.forkChild({ startImmediately: true }),
@@ -256,15 +270,15 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
 
     // Detached from this fiber's interruption: on Ctrl-C the driver keeps going until `agent.interrupt` ends the run.
     const driver = yield* Effect.gen(function* () {
-      if (start._tag === 'answer') yield* answer(kernel, { runId, answer: start.answer, reason: start.reason })
-      else yield* untilResting(kernel, runId)
-      const run = yield* settle(kernel, runId, options.decide)
+      if (start._tag === 'answer') yield* answer(calls, { runId, answer: start.answer, reason: start.reason })
+      else yield* untilResting(calls, runId)
+      const run = yield* settle(calls, runId, options.decide)
       // The native loop publishes TurnFinished before its run settles, so waiting for it flushes queued deltas. An
       // external runtime publishes no agent.events: its terminal run state is the completion signal. Bounded either way.
       if (run.state === 'completed' && run.kind === turnRunKind) yield* Deferred.await(turnFinished).pipe(Effect.timeoutOption('5 seconds'))
       return { run, steps: yield* Ref.get(steps) }
     }).pipe(Effect.forkDetach({ startImmediately: true }))
-    const outcome = yield* Fiber.join(driver).pipe(Effect.onInterrupt(() => interruptRun(kernel, runId, driver)))
+    const outcome = yield* Fiber.join(driver).pipe(Effect.onInterrupt(() => interruptRun(calls, runId, driver)))
 
     yield* Fiber.interrupt(following)
     yield* Fiber.interrupt(events)
