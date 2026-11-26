@@ -13,6 +13,7 @@
     "./tracing": "./src/tracing-entry.ts"
   },
   "dependencies": {
+    "@maocode/activity": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:"

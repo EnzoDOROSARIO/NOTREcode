@@ -1,5 +1,6 @@
 import { contribute, definePlugin } from '@maocode/kernel'
 import { Effect } from 'effect'
+import { decisionsActivity } from './activity.ts'
 import { decisionsRecent } from './contracts.ts'
 import { type AllowedPolicy, DecisionRing } from './decisions.ts'
 
@@ -24,6 +25,7 @@ export const makeDecisionsPlugin = (options: DecisionsOptions = {}) =>
           run: input =>
             persisted === undefined ? Effect.sync(() => ({ entries: ring.recent(input.limit) })) : Effect.map(persisted(input.limit), entries => ({ entries })),
         }),
+        ...decisionsActivity,
       ]
     }),
   })
