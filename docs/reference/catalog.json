@@ -5593,6 +5593,14 @@
           "commands": []
         },
         {
+          "id": "tools.ids",
+          "kind": "query",
+          "description": "The operation ids tools.list would list for the same input, without building their JSON Schemas: for callers that only need ids.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": []
+        },
+        {
           "id": "tools.list",
           "kind": "query",
           "description": "Exposed operations as tools with the JSON Schema of their input and output, and exposed resources. Agents and the MCP server derive their tool lists from it.",
@@ -9657,6 +9665,201 @@
       ]
     },
     {
+      "id": "share-links",
+      "description": "Read-only public links to a thread: one token per link, optional passphrase and expiry, redacted text-only pages.",
+      "version": "0.1.0",
+      "enabledByDefault": false,
+      "permissions": [],
+      "operations": [
+        {
+          "id": "shareLinks.create",
+          "kind": "mutation",
+          "description": "Create a read-only public link to a thread's messages: text only, credentials and home paths redacted, optionally protected by a passphrase and an expiry. The link is shown once. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao share-links create"
+          ]
+        },
+        {
+          "id": "shareLinks.list",
+          "kind": "query",
+          "description": "A thread's share links, or every link when `thread` is omitted; revoked and expired ones are left out unless `includeInactive` is true. Never returns a token. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao share-links list"
+          ]
+        },
+        {
+          "id": "shareLinks.open",
+          "kind": "mutation",
+          "description": "Render one page of a share link: the thread read as its creator, redacted, or the passphrase form, or the same 404 for unknown, expired and revoked links. Runs only when a viewer opens a share link (the /share/ route).",
+          "destructive": false,
+          "readOnly": false,
+          "commands": []
+        },
+        {
+          "id": "shareLinks.revoke",
+          "kind": "mutation",
+          "description": "Turns the link off at once for every viewer and deletes its snapshot; cannot be undone (create a new link). Runs only when the user asked.",
+          "destructive": true,
+          "readOnly": false,
+          "commands": [
+            "mao share-links revoke"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "share-links.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "share-links",
+            "enabled"
+          ],
+          "description": "Load the share-links plugin. Read-only public links to a thread: one token per link, optional passphrase and expiry, redacted text-only pages.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": false,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "share-links.maxChars",
+          "path": [
+            "plugins",
+            "builtin",
+            "share-links",
+            "config",
+            "maxChars"
+          ],
+          "description": "share-links maxChars.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 100,
+            "maximum": 1000000
+          }
+        },
+        {
+          "key": "share-links.maxMessages",
+          "path": [
+            "plugins",
+            "builtin",
+            "share-links",
+            "config",
+            "maxMessages"
+          ],
+          "description": "share-links maxMessages.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        {
+          "key": "share-links.passphraseIterations",
+          "path": [
+            "plugins",
+            "builtin",
+            "share-links",
+            "config",
+            "passphraseIterations"
+          ],
+          "description": "share-links passphraseIterations.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1000,
+            "maximum": 10000000
+          }
+        },
+        {
+          "key": "share-links.viewsPerMinute",
+          "path": [
+            "plugins",
+            "builtin",
+            "share-links",
+            "config",
+            "viewsPerMinute"
+          ],
+          "description": "share-links viewsPerMinute.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 100000
+          }
+        },
+        {
+          "key": "share-links.wrongPassphrasesPer15Minutes",
+          "path": [
+            "plugins",
+            "builtin",
+            "share-links",
+            "config",
+            "wrongPassphrasesPer15Minutes"
+          ],
+          "description": "share-links wrongPassphrasesPer15Minutes.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 100000
+          }
+        }
+      ]
+    },
+    {
       "id": "skills",
       "description": "Skills: SKILL.md folders installed under <home>/skills (packs) or in the project (.agents/skills), listed and read on demand.",
       "version": "0.1.0",
@@ -10044,6 +10247,16 @@
           ]
         },
         {
+          "id": "threads.housekeeping",
+          "kind": "query",
+          "description": "Auto-archive state: whether the sweeper runs, how long a thread idles before it settles and before its total idle time archives it, and every settled thread with its archive time and why it is kept. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao threads housekeeping"
+          ]
+        },
+        {
           "id": "threads.import",
           "kind": "mutation",
           "description": "Import an exported thread as a new thread with new ids, keeping every message, its provenance and the source ids as `importedFrom`. Requires `asNew: true`; runs only when the user asked.",
@@ -10070,6 +10283,26 @@
           "commands": [
             "mao threads list",
             "mao "
+          ]
+        },
+        {
+          "id": "threads.purge",
+          "kind": "mutation",
+          "description": "Deletes archived threads for good, with their messages, search entries and lineage links. A thread unarchived since the preview is skipped. Runs, workspaces, artifacts and memory notes that name it stay. Cannot be undone: requires `confirm: true` and runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao threads purge"
+          ]
+        },
+        {
+          "id": "threads.purgeable",
+          "kind": "query",
+          "description": "Archived threads whose `archivedAt` is at least `olderThanDays` old (default 30), oldest first, with their message counts. Read-only; the preview `threads.purge` takes ids from.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao threads purgeable"
           ]
         },
         {
@@ -10123,24 +10356,51 @@
       ],
       "settings": [
         {
-          "key": "threads.config",
+          "key": "threads.archiveAfterDays",
           "path": [
             "plugins",
             "builtin",
             "threads",
-            "config"
+            "config",
+            "archiveAfterDays"
           ],
-          "description": "The threads plugin's configuration.",
+          "description": "Days without a write before a thread is archived, total idle. Default 7.",
           "scopes": [
             "installation",
             "project"
           ],
           "apply": "live",
           "secret": false,
-          "default": null,
+          "default": 7,
           "env": null,
           "control": {
-            "_tag": "Json"
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 3650
+          }
+        },
+        {
+          "key": "threads.autoArchive",
+          "path": [
+            "plugins",
+            "builtin",
+            "threads",
+            "config",
+            "autoArchive"
+          ],
+          "description": "Archive a thread after archiveAfterDays without a write. Default true.",
+          "scopes": [
+            "installation",
+            "project",
+            "thread"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": true,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
           }
         },
         {
@@ -10162,6 +10422,56 @@
           "env": null,
           "control": {
             "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "threads.settleAfterHours",
+          "path": [
+            "plugins",
+            "builtin",
+            "threads",
+            "config",
+            "settleAfterHours"
+          ],
+          "description": "Hours without a write before a thread counts as settled (what `threads.housekeeping` reports). Default 24.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": 24,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 8760
+          }
+        },
+        {
+          "key": "threads.sweepEveryMinutes",
+          "path": [
+            "plugins",
+            "builtin",
+            "threads",
+            "config",
+            "sweepEveryMinutes"
+          ],
+          "description": "How often the sweep looks for settled threads. Default 60.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": 60,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 1440
           }
         }
       ]
