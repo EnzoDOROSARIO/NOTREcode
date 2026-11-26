@@ -2,6 +2,7 @@ import { type EventBusSettings, layerFromSettings } from '@maocode/events-bus'
 import { definePlugin, Kernel, type KernelShape, layer as kernelLayer, type ObserverFailureHandler, type Plugin } from '@maocode/kernel'
 import { reportHealth, sqlDecisionRing, sqlUsageStore } from '@maocode/observability'
 import { makeRelayCarriers, RelayCarriers } from '@maocode/relay/carrier'
+import { makeRelayPortals, RelayPortals } from '@maocode/relay/config'
 import { RelayPeerApp } from '@maocode/relay/config'
 // Contracts only: the runs plugin itself (and XState) loads with its built-in, not with every module that boots a runtime.
 import { type RecoveryReport, runsRecover } from '@maocode/runs/contracts'
@@ -470,6 +471,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         }),
         // Empty until a carrier plugin (carrier-iroh) registers in its setup; the relay reads it per serve and join.
         Layer.effect(RelayCarriers, makeRelayCarriers),
+        // Empty until the portals built-in registers its server in its setup; the relay asks it per portal channel.
+        Layer.effect(RelayPortals, makeRelayPortals),
         Layer.succeed(PluginControl, pluginControl),
         Layer.succeed(ConfigStore, store),
         Layer.succeed(LiveConfig, liveConfig),

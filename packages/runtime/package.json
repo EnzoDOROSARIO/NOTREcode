@@ -52,6 +52,7 @@
     "@maocode/plugin-host": "workspace:*",
     "@maocode/policies": "workspace:*",
     "@maocode/pools": "workspace:*",
+    "@maocode/portals": "workspace:*",
     "@maocode/pr-steward": "workspace:*",
     "@maocode/presence": "workspace:*",
     "@maocode/project-checks": "workspace:*",

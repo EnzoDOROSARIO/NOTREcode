@@ -41,6 +41,7 @@
     "@maocode/pairing": "workspace:*",
     "@maocode/plugin-host": "workspace:*",
     "@maocode/plugin-manager": "workspace:*",
+    "@maocode/portals": "workspace:*",
     "@maocode/processes": "workspace:*",
     "@maocode/prompt-stash": "workspace:*",
     "@maocode/relay": "workspace:*",

@@ -9,9 +9,13 @@ const Seconds = (minimum: number, maximum: number) => Schema.Int.check(Schema.is
 
 export const PortalsOptions = Schema.Struct({
   /** Lifetime of a new portal when `portals.open` names no `ttlSeconds`. Default 28 800 (8 hours). */
-  defaultTtlSeconds: Schema.optionalKey(Seconds(60, 31_536_000)),
+  defaultTtlSeconds: Schema.optionalKey(Seconds(60, 31_536_000)).annotate({
+    description: 'How long a portal a thread opens stays reachable when `portals.open` names no lifetime. Default 28 800 seconds (8 hours).',
+  }),
   /** The longest a portal may live, and what `portals.extend` may reach without an approval. Default 604 800 (7 days). */
-  maxTtlSeconds: Schema.optionalKey(Seconds(60, 31_536_000)),
+  maxTtlSeconds: Schema.optionalKey(Seconds(60, 31_536_000)).annotate({
+    description: 'The longest a portal may live, and the lifetime `portals.extend` may reach without an approval. Default 604 800 seconds (7 days).',
+  }),
 })
 export type PortalsOptions = typeof PortalsOptions.Type
 

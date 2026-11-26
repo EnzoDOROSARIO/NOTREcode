@@ -1038,6 +1038,29 @@ const checkpoints = (generated: Generated) =>
     ]),
   )
 
+const portalLink = Argument.String('link').pipe(
+  Argument.withDescription('The `mao-portal:…` link the owner installation printed (`mao portals link <id>` there).'),
+)
+
+const portals = (generated: Generated) =>
+  Command.make('portals').pipe(
+    described('portals'),
+    generatedCommands.withGenerated(generated, 'portals', [
+      Command.make(
+        'attach',
+        {
+          link: portalLink,
+          port: Flag.optional(Flag.Int('port')).pipe(Flag.withDescription('Loopback port to listen on (default: a free one).')),
+        },
+        config =>
+          run(
+            () => import('./commands/portals.ts'),
+            module => module.portals.attach({ link: config.link, port: Option.getOrUndefined(config.port) }),
+          ),
+      ).pipe(described('portals attach')),
+    ]),
+  )
+
 const processName = Argument.String('name').pipe(Argument.withDescription('Process name (`mao ps` lists them).'))
 
 const processes = (generated: Generated) =>
@@ -2349,6 +2372,7 @@ const builders = [
   ['trust', (generated: Generated) => trust(generated)],
   ['secrets', (generated: Generated) => secrets(generated)],
   ['checkpoints', (generated: Generated) => checkpoints(generated)],
+  ['portals', (generated: Generated) => portals(generated)],
   ['processes', (generated: Generated) => processes(generated)],
   ['inbox', (generated: Generated) => inbox(generated)],
   ['review', (generated: Generated) => review(generated)],

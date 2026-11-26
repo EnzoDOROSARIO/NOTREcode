@@ -7977,6 +7977,178 @@
       ]
     },
     {
+      "id": "portals",
+      "description": "A thread’s local dev server, opened as a portal for everyone who may read the thread: localhost only, an expiry, a revoke and an audit trail.",
+      "version": "0.1.0",
+      "enabledByDefault": false,
+      "permissions": [
+        "net"
+      ],
+      "operations": [
+        {
+          "id": "portals.attach",
+          "kind": "stream",
+          "description": "Serve one portal on this machine over the owner installation’s relay channel, at `http://<id>.portal.localhost:<port>` (and the loopback form it prints), until interrupted. Needs a `mao-portal:` link from the owner (`mao portals link <id>`) and a pairing with the owner installation. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao portals attach"
+          ]
+        },
+        {
+          "id": "portals.audit",
+          "kind": "query",
+          "description": "A thread's newest portal events (opened, closed, extended, connected, refused), at most 1000. Read-only; needs the `manage` right.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao portals audit"
+          ]
+        },
+        {
+          "id": "portals.close",
+          "kind": "mutation",
+          "description": "Close a portal at once for every viewer; closing a portal that is already closed changes nothing. Needs `confirm: true`. Runs only when the user asked.",
+          "destructive": true,
+          "readOnly": false,
+          "commands": [
+            "mao portals close"
+          ]
+        },
+        {
+          "id": "portals.connect",
+          "kind": "query",
+          "description": "The one access check every carrier runs as the viewer: the port to forward to, or a refusal when the portal is closed, expired, or the viewer may not read its thread. Internal: carriers call it, it is never a tool.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": []
+        },
+        {
+          "id": "portals.extend",
+          "kind": "mutation",
+          "description": "Push a portal’s expiry out to `ttlSeconds` from now (it never moves backwards). Past `portals.maxTtlSeconds` the call needs a person’s approval. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao portals extend"
+          ]
+        },
+        {
+          "id": "portals.link",
+          "kind": "query",
+          "description": "The `mao-portal:<id>` link another installation attaches to. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao portals link"
+          ]
+        },
+        {
+          "id": "portals.list",
+          "kind": "query",
+          "description": "A thread's portals, newest first, with their status (`open`, `closed` or `expired`). The owner's port and process name are left out for a caller without the `manage` right. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao portals list"
+          ]
+        },
+        {
+          "id": "portals.open",
+          "kind": "mutation",
+          "description": "Open a portal: a local 127.0.0.1 port of this machine that everyone who may read the thread can reach, with an 8 hour lifetime by default. The port is probed first and refused when nothing listens on it. The agent may open one for a thread manager when the user asked. Runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao portals open"
+          ]
+        },
+        {
+          "id": "portals.ticket",
+          "kind": "mutation",
+          "description": "Mint a single-use gateway ticket for one portal (valid 60 seconds) and return the `/__mao_portal/enter?t=…` URL a browser opens. Runs only when a viewer asked to open the portal in a browser.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao portals ticket"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "portals.defaultTtlSeconds",
+          "path": [
+            "plugins",
+            "builtin",
+            "portals",
+            "config",
+            "defaultTtlSeconds"
+          ],
+          "description": "portals defaultTtlSeconds.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 60,
+            "maximum": 31536000
+          }
+        },
+        {
+          "key": "portals.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "portals",
+            "enabled"
+          ],
+          "description": "Load the portals plugin. A thread’s local dev server, opened as a portal for everyone who may read the thread: localhost only, an expiry, a revoke and an audit trail.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": false,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "portals.maxTtlSeconds",
+          "path": [
+            "plugins",
+            "builtin",
+            "portals",
+            "config",
+            "maxTtlSeconds"
+          ],
+          "description": "portals maxTtlSeconds.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 60,
+            "maximum": 31536000
+          }
+        }
+      ]
+    },
+    {
       "id": "pr-steward",
       "description": "Watches GitHub PRs for a thread: wakes its agent on review feedback or failing CI, keeps the branch updated, never merges on its own.",
       "version": "0.1.0",

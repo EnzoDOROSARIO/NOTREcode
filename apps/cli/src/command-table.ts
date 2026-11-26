@@ -77,6 +77,7 @@ export const commandGroups: Readonly<Record<string, string>> = {
   secrets:
     'Stored keys: put a pasted credential on this machine behind a backend (OS keyring, plain 0600 file, a vault), delete one, and see every store with the one command that makes it usable.',
   checkpoints: 'Rewind points taken at every agent turn start: list them, see what changed, rewind files and conversation.',
+  portals: 'A thread’s local dev server, opened to the people who may read the thread: list, open, close, extend, link, ticket, attach.',
   processes: 'Long-running processes (dev servers, watchers) under a supervisor that survives restarts.',
   code: 'Code intelligence: language-server diagnostics.',
   mcp: 'MCP: serve the exposed tools to MCP clients, and use MCP servers as operations.',
@@ -662,6 +663,16 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('envelopes.list'),
     json: 'Envelope[]',
     remote: { via: 'remote' },
+  },
+  {
+    path: 'portals attach',
+    summary: 'Serve a portal on this machine over the owner installation’s relay: http://<id>.portal.localhost:<port>, plus the loopback form.',
+    target: ops('portals.attach'),
+    json: 'not JSON: it prints the URL once, then streams until interrupted',
+    remote: {
+      localOnly: "the listener serves this machine's loopback, so running it on a server would serve the wrong machine; the browser it is for runs here",
+    },
+    repl: false,
   },
   {
     path: 'processes logs',
