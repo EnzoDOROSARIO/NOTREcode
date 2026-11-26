@@ -104,6 +104,20 @@ A small renderer of our own on `effect/Terminal`, with frames diffed cell by cel
 | cmux (`~/.references/cmux/cmux-tui`)       | Rust multiplexer over libghostty-vt                                                                                    | Out of scope (a terminal emulator, not a UI toolkit); its stable-id resource protocol is the remote model we already have in the transport.                                                                                                                                                             |
 | Own renderer on `effect/Terminal`          | ~600 lines: `render/` (text width, cell grid, SGR at four depths, paint diff), `input/keys.ts` (mouse + paste decoder) | **Chosen**: Effect services end to end (`Terminal` for input, size and output; the same `Connection` the SDK uses), no native code, no React, nothing at startup but our own modules (first frame 46 ms from the bundle), works over SSH (plain ANSI, no terminal queries), testable as pure functions. |
 
+### Framework (`DECIDED` 2026-11-26)
+
+We keep this renderer instead of Effect UI's terminal target (`@effect/ui-opentui`, which draws through OpenTUI). One sidebar pane, measured on the same Apple M-series machine under load:
+
+| Check                | This renderer (Node 24 bundle) | Effect UI + OpenTUI (Bun 1.4.2 / Node 26.5.1)                                           |
+| -------------------- | ------------------------------ | --------------------------------------------------------------------------------------- |
+| First frame (median) | 51 ms                          | 265 ms / 199 ms                                                                         |
+| Peak memory          | 15 MB (6 MB on Bun)            | 31 MB / 50 MB                                                                           |
+| Installed code       | 7.3 kB of JS                   | ~25 MB: 175 kB JS + 18 MB `@opentui/core` + 7 MB native dylib                           |
+| Runtime              | the pinned Node 24             | Node ≥ 26.4 with `--experimental-ffi`, or Bun                                           |
+| Platforms            | any Node                       | prebuilts for darwin / linux (glibc, musl) / win32 × x64, arm64: no Android, no FreeBSD |
+
+OpenTUI wraps a one-line row by default and truncates with `...` where we end with `…`; both are fixable, but it also needs a layout pass we do not have. Revisit when OpenTUI ships prebuilts for our targets and runs on the pinned Node without FFI, or when we want its layout engine: the route would be an Effect UI `Host` over our own `Canvas` (`CANDIDATE`), not this target. Two golden rules decide it today: runs anywhere (6) and a warm start under 50 ms (10).
+
 ### How it works
 
 1. **Elm-style loop** ([src/runtime.ts](src/runtime.ts)). Input, resizes, kernel answers and subscription events are `Msg`s in one bounded queue. `Update.apply` (pure) returns the next model and `Command`s; each command is a kernel call forked in the TUI's scope and answers with messages. Subscriptions are declared from the model (`TuiModel.subscriptions`: the thread list, the inbox, the open thread's messages and agent events, the active run) and diffed by key after every batch, like Foldkit's. A batch of messages draws one frame, so a burst of deltas costs one paint.
