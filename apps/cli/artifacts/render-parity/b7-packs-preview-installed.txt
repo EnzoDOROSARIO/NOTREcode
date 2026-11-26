@@ -1,0 +1,4 @@
+$ mao packs preview <root>/project/parity-pack.json
+update pack parity-pack@1.0.0
+  = skill   skill parity-skill (1 file)
+

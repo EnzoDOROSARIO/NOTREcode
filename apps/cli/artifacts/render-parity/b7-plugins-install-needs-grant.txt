@@ -1,0 +1,6 @@
+$ mao plugins install <root>/vault
+vault asks for:
+  fs.write:$data
+  secret:TOKEN
+
+[exit 1] vault needs permissions that were not granted: fs.write:$data, secret:TOKEN

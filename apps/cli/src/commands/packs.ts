@@ -16,13 +16,14 @@ import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import { Runtime } from '@maocode/runtime'
-import { type CliEnvironment, withCliRuntime } from '../runtime.ts'
+import { type CliEnvironment } from '../runtime.ts'
 import { readInput } from '../stdin.ts'
 
 const profile = { pluginLoad: 'once' as const }
 
 /** A hand-written packs command that can make its calls on the installation's server (`--remote` / `--remote-url`). */
-const managedRemote = <A>(target: RemoteTarget, use: (caller: Caller) => Effect.Effect<A, CliFailure, CliEnvironment>) => withCaller(target, profile, use)
+const managedRemote = <A, E = never>(target: RemoteTarget, use: (caller: Caller) => Effect.Effect<A, CliFailure | E, CliEnvironment>) =>
+  withCaller(target, profile, use)
 
 const decodePack = Schema.decodeUnknownEffect(Schema.fromJsonString(AnyPack))
 
@@ -76,17 +77,19 @@ const showPlan = (plan: PackPlan) =>
     for (const warning of plan.warnings) yield* out.line(`  warning: ${warning}`)
   })
 
-const preview = (options: { readonly pack: string; readonly plugin?: string | undefined; readonly path?: string | undefined; readonly project: boolean }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const selector = yield* selectorOf(options)
-        const plan = yield* kernel
-          .invoke(packsPreview, { ...selector, ...(options.project ? { scope: 'project' as const } : {}) })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(plan, showPlan(plan))
-      }),
-    profile,
+const preview = (options: {
+  readonly pack: string
+  readonly plugin?: string | undefined
+  readonly path?: string | undefined
+  readonly project: boolean
+  readonly target: RemoteTarget
+}) =>
+  managedRemote(options.target, caller =>
+    Effect.gen(function* () {
+      const selector = yield* selectorOf(options)
+      const plan = yield* caller.invoke(packsPreview, { ...selector, ...(options.project ? { scope: 'project' as const } : {}) })
+      yield* render(plan, showPlan(plan))
+    }),
   )
 
 const showResult = (result: PackApplyResult, verb: string) =>
@@ -117,26 +120,28 @@ const install = (options: {
   readonly yes: boolean
   readonly project: boolean
   readonly grant: ReadonlyArray<string>
+  readonly target: RemoteTarget
 }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const selector = yield* selectorOf(options)
-        const scope = options.project ? { scope: 'project' as const } : {}
-        const plan = yield* kernel.invoke(packsPreview, { ...selector, ...scope }).pipe(Effect.mapError(cliErrors.renderError))
-        if (!options.yes) yield* showPlan(plan)
-        const accepted = yield* confirm({
-          yes: options.yes,
-          question: `${planHeader(plan)}? Each item above is applied through its operation; mao packs remove ${plan.pack} undoes it.`,
-          unattended: { message: `installing pack ${plan.pack} needs a confirmation`, hint: `Re-run \`mao packs install ${options.pack} --yes\`.` },
-        })
-        if (!accepted) return yield* cliErrors.failure(`pack ${plan.pack} was not installed`, '`mao packs preview <pack>` shows what it contains.')
-        const result = yield* kernel
-          .invoke(packsInstall, { ...selector, ...scope, ...(options.grant.length === 0 ? {} : { grant: options.grant }), confirm: true })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(result, showResult(result, plan.installed ? 'updated' : 'installed'))
-      }),
-    profile,
+  managedRemote(options.target, caller =>
+    Effect.gen(function* () {
+      const selector = yield* selectorOf(options)
+      const scope = options.project ? { scope: 'project' as const } : {}
+      const plan = yield* caller.invoke(packsPreview, { ...selector, ...scope })
+      if (!options.yes) yield* showPlan(plan)
+      const accepted = yield* confirm({
+        yes: options.yes,
+        question: `${planHeader(plan)}? Each item above is applied through its operation; mao packs remove ${plan.pack} undoes it.`,
+        unattended: { message: `installing pack ${plan.pack} needs a confirmation`, hint: `Re-run \`mao packs install ${options.pack} --yes\`.` },
+      })
+      if (!accepted) return yield* cliErrors.failure(`pack ${plan.pack} was not installed`, '`mao packs preview <pack>` shows what it contains.')
+      const result = yield* caller.invoke(packsInstall, {
+        ...selector,
+        ...scope,
+        ...(options.grant.length === 0 ? {} : { grant: options.grant }),
+        confirm: true,
+      })
+      yield* render(result, showResult(result, plan.installed ? 'updated' : 'installed'))
+    }),
   )
 
 const update = (options: {
@@ -145,26 +150,28 @@ const update = (options: {
   readonly plugin?: string | undefined
   readonly yes: boolean
   readonly grant: ReadonlyArray<string>
+  readonly target: RemoteTarget
 }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const selector = options.from === undefined ? { name: options.name } : yield* selectorOf({ pack: options.from, plugin: options.plugin })
-        const source = 'name' in selector ? {} : selector
-        const plan = yield* kernel.invoke(packsPreview, selector).pipe(Effect.mapError(cliErrors.renderError))
-        if (!options.yes) yield* showPlan(plan)
-        const accepted = yield* confirm({
-          yes: options.yes,
-          question: `Update pack ${options.name} as listed above?`,
-          unattended: { message: `updating pack ${options.name} needs a confirmation`, hint: `Re-run \`mao packs update ${options.name} --yes\`.` },
-        })
-        if (!accepted) return yield* cliErrors.failure(`pack ${options.name} was not updated`, '`mao packs preview` shows the diff.')
-        const result = yield* kernel
-          .invoke(packsUpdate, { name: options.name, ...source, ...(options.grant.length === 0 ? {} : { grant: options.grant }), confirm: true })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(result, showResult(result, 'updated'))
-      }),
-    profile,
+  managedRemote(options.target, caller =>
+    Effect.gen(function* () {
+      const selector = options.from === undefined ? { name: options.name } : yield* selectorOf({ pack: options.from, plugin: options.plugin })
+      const source = 'name' in selector ? {} : selector
+      const plan = yield* caller.invoke(packsPreview, selector)
+      if (!options.yes) yield* showPlan(plan)
+      const accepted = yield* confirm({
+        yes: options.yes,
+        question: `Update pack ${options.name} as listed above?`,
+        unattended: { message: `updating pack ${options.name} needs a confirmation`, hint: `Re-run \`mao packs update ${options.name} --yes\`.` },
+      })
+      if (!accepted) return yield* cliErrors.failure(`pack ${options.name} was not updated`, '`mao packs preview` shows the diff.')
+      const result = yield* caller.invoke(packsUpdate, {
+        name: options.name,
+        ...source,
+        ...(options.grant.length === 0 ? {} : { grant: options.grant }),
+        confirm: true,
+      })
+      yield* render(result, showResult(result, 'updated'))
+    }),
   )
 
 type Part = 'plugins' | 'agents' | 'skills' | 'triggers' | 'mcpServers' | 'prompts'

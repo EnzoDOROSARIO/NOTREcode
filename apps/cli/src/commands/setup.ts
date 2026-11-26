@@ -1,7 +1,7 @@
-import type { KernelShape } from '@maocode/kernel'
 import { Onboarding, onboardingSkip, onboardingStatus, type OnboardingReport, type OnboardingStepStatus } from '@maocode/plugin-manager'
 import { Effect, Option, Schema, Stdio } from 'effect'
 import { Prompt } from 'effect/cli'
+import { callerOf } from '../caller.ts'
 import { type CliFailure, cliErrors } from '../errors.ts'
 import { Output, render } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
@@ -18,13 +18,32 @@ export interface StepOutcome {
   readonly message: string
 }
 
+/**
+ * One encoded call by operation id: a step names the operation that finishes it, so the walk does not import every
+ * action's Schema, and the side that runs the walk decodes the input. Local it is this process's kernel; a
+ * `--remote` parent hands over its caller, so the steps run on the installation's server.
+ */
+export interface StepCalls {
+  readonly invokeEncoded: (operationId: string, input: Schema.Json) => Effect.Effect<Schema.Json, CliFailure>
+}
+
 const ask = <A>(prompt: Prompt.Prompt<A>) =>
   Prompt.run(prompt).pipe(
     Effect.catchTag('QuitError', () => Effect.fail(cliErrors.failure('setup stopped', 'Run `mao setup` again to continue where you left off.', 'cancelled'))),
   )
 
-const status = (kernel: KernelShape, plugin?: string) =>
-  kernel.invoke(onboardingStatus, plugin === undefined ? {} : { plugin }).pipe(Effect.mapError(cliErrors.renderError))
+const status = (calls: StepCalls, plugin?: string) =>
+  calls
+    .invokeEncoded(onboardingStatus.id, plugin === undefined ? {} : { plugin })
+    .pipe(
+      Effect.flatMap(report =>
+        Schema.decodeUnknownEffect(Schema.toCodecJson(onboardingStatus.output))(report).pipe(
+          Effect.mapError(() =>
+            cliErrors.failure('onboarding.status answered an unexpected shape', 'Check `mao ops describe onboarding.status`.', 'operation_failed'),
+          ),
+        ),
+      ),
+    )
 
 const Adopted = Schema.Struct({ adopted: Schema.Array(Schema.Struct({ id: Schema.String })) })
 const Created = Schema.Struct({ id: Schema.String, title: Schema.String })
@@ -47,12 +66,12 @@ const describeRun = (label: string, answers: Readonly<Record<string, string>>, o
   return detail === '' ? label : `${label}: ${detail}`
 }
 
-/** Calls a step's action through the kernel with these answers, like any other channel would. */
-const runAction = (kernel: KernelShape, step: OnboardingStepStatus, answers: Readonly<Record<string, string>>) =>
+/** Calls a step's action through the caller with these answers, like any other channel would. */
+const runAction = (calls: StepCalls, step: OnboardingStepStatus, answers: Readonly<Record<string, string>>) =>
   Effect.gen(function* () {
     const action = step.action
     if (action === null) return { step: keyOf(step), outcome: 'left', message: 'no action: follow the hint' } satisfies StepOutcome
-    const result = yield* Effect.result(kernel.invokeEncoded(action.operation, Onboarding.fillTemplate(action.input, answers)))
+    const result = yield* Effect.result(calls.invokeEncoded(action.operation, Onboarding.fillTemplate(action.input, answers)))
     if (result._tag === 'Success')
       return { step: keyOf(step), outcome: 'ran', message: describeRun(action.label, answers, result.success) } satisfies StepOutcome
     const failure = cliErrors.renderError(result.failure)
@@ -75,7 +94,7 @@ const defaultsOf = (step: OnboardingStepStatus): Record<string, string> =>
  * changes what a later one offers (the models to pick from). `decide` answers one step, or leaves it.
  */
 const walk = <R>(options: {
-  readonly kernel: KernelShape
+  readonly calls: StepCalls
   readonly plugin: string | undefined
   readonly decide: (step: OnboardingStepStatus) => Effect.Effect<Decision, CliFailure, R>
 }) =>
@@ -84,13 +103,13 @@ const walk = <R>(options: {
     const seen = new Set<string>()
     const outcomes: Array<StepOutcome> = []
     for (;;) {
-      const report = yield* status(options.kernel, options.plugin)
+      const report = yield* status(options.calls, options.plugin)
       const next = report.steps.find(step => step.status === 'todo' && !seen.has(keyOf(step)))
       if (next === undefined) return { report, outcomes }
       seen.add(keyOf(next))
       const decision = yield* options.decide(next)
-      const outcome = decision._tag === 'Outcome' ? decision.outcome : yield* runAction(options.kernel, next, decision.answers)
-      const checked = outcome.outcome === 'ran' ? yield* status(options.kernel, options.plugin) : undefined
+      const outcome = decision._tag === 'Outcome' ? decision.outcome : yield* runAction(options.calls, next, decision.answers)
+      const checked = outcome.outcome === 'ran' ? yield* status(options.calls, options.plugin) : undefined
       const after = checked?.steps.find(step => keyOf(step) === keyOf(next))
       const final: StepOutcome =
         outcome.outcome === 'ran'
@@ -118,13 +137,13 @@ const summarize = (report: OnboardingReport) =>
  * The guided setup on a terminal: each pending step shows its hint and offers its action (asking for the values it
  * needs), skip, or later; skipped and finished steps are listed once. Re-running resumes where it stopped.
  */
-export const runSteps = (options: { readonly kernel: KernelShape; readonly plugin?: string }) =>
+export const runSteps = (options: { readonly calls: StepCalls; readonly plugin?: string }) =>
   Effect.gen(function* () {
     const out = yield* Output
-    for (const step of (yield* status(options.kernel, options.plugin)).steps)
+    for (const step of (yield* status(options.calls, options.plugin)).steps)
       if (step.status !== 'todo') yield* out.line(`${mark(step)} ${step.title}${step.status === 'skipped' ? ' (skipped)' : ''}`)
     const walked = yield* walk({
-      kernel: options.kernel,
+      calls: options.calls,
       plugin: options.plugin,
       decide: step =>
         Effect.gen(function* () {
@@ -145,7 +164,7 @@ export const runSteps = (options: { readonly kernel: KernelShape; readonly plugi
           )
           if (choice === 'later') return settle(step, 'left', 'left for later')
           if (choice === 'skip') {
-            yield* options.kernel.invoke(onboardingSkip, { plugin: step.plugin, id: step.id }).pipe(Effect.mapError(cliErrors.renderError))
+            yield* options.calls.invokeEncoded(onboardingSkip.id, { plugin: step.plugin, id: step.id })
             return settle(step, 'skipped', `skipped (mao setup --unskip ${keyOf(step)} offers it again)`)
           }
           const answers: Record<string, string> = {}
@@ -170,9 +189,9 @@ export const runSteps = (options: { readonly kernel: KernelShape; readonly plugi
   })
 
 /** `--yes`: every pending step whose `unattended` is `run` runs with its defaults; the others are left and listed. */
-const runUnattended = (kernel: KernelShape) =>
+const runUnattended = (calls: StepCalls) =>
   walk({
-    kernel,
+    calls,
     plugin: undefined,
     decide: step =>
       Effect.succeed(
@@ -218,6 +237,7 @@ export const setup = (options: SetupOptions = { yes: false, skip: [], unskip: []
       Effect.gen(function* () {
         const settings = yield* CliSettings
         const stdio = yield* Stdio.Stdio
+        const calls = callerOf(kernel)
         for (const [keys, skipped] of [
           [options.skip, true],
           [options.unskip, false],
@@ -231,13 +251,13 @@ export const setup = (options: SetupOptions = { yes: false, skip: [], unskip: []
             yield* kernel.invoke(onboardingSkip, { ...step, skipped }).pipe(Effect.mapError(cliErrors.renderError))
           }
         if (options.yes) {
-          const walked = yield* runUnattended(kernel)
+          const walked = yield* runUnattended(calls)
           yield* render({ outcomes: walked.outcomes, report: walked.report }, Effect.andThen(listSteps(walked.report), summarize(walked.report)))
           return walked.report
         }
         const interactive = !settings.json && (yield* stdio.stdinIsTerminal)
-        if (interactive) return yield* runSteps({ kernel })
-        const report = yield* status(kernel)
+        if (interactive) return yield* runSteps({ calls })
+        const report = yield* status(calls)
         yield* render(
           report,
           Effect.gen(function* () {

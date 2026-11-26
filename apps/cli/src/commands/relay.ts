@@ -3,7 +3,8 @@ import { PairOptions } from '@maocode/relay/pair-options'
 import { type PairingGrant, pairingOffer } from '@maocode/pairing/contracts'
 import type { RuntimeShape } from '@maocode/runtime'
 import { Clock, Effect } from 'effect'
-import { type Caller, withCaller } from '../caller.ts'
+import { type Caller, callerOf, withCaller } from '../caller.ts'
+import { confirm } from '../confirm.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
@@ -36,11 +37,7 @@ const withRelay = <A>(
 ): Effect.Effect<A, CliFailure, CliRequirements> =>
   target._tag === 'Remote'
     ? withCaller(target, core, use)
-    : withCoreRuntime(({ kernel, runtime }) =>
-        requireRelay(runtime).pipe(
-          Effect.andThen(use({ invoke: (operation, input) => kernel.invoke(operation, input).pipe(Effect.mapError(cliErrors.renderError)) })),
-        ),
-      )
+    : withCoreRuntime(({ kernel, runtime }) => requireRelay(runtime).pipe(Effect.andThen(use(callerOf(kernel)))))
 
 const since = (at: number | null) => (at === null ? 'never' : new Date(at).toISOString().replace(/\.\d+Z$/, 'Z'))
 

@@ -444,26 +444,30 @@ const budgets = (generated: Generated) =>
           disable: Flag.Boolean('disable').pipe(Flag.withDefault(false), Flag.withDescription('Keep the budget but stop enforcing it.')),
           enable: Flag.Boolean('enable').pipe(Flag.withDefault(false), Flag.withDescription('Enforce a disabled budget again.')),
           noResume: Flag.Boolean('no-resume').pipe(Flag.withDefault(false), Flag.withDescription('Do not resume the runs the budget held.')),
+          ...remoteFlags,
         },
         config =>
           run(budgetsModule, module =>
-            module.budgets.set({
-              id: config.id,
-              scope: Option.getOrUndefined(config.scope),
-              subject: Option.getOrUndefined(config.subject),
-              metric: Option.getOrUndefined(config.metric),
-              window: Option.getOrUndefined(config.window),
-              rollingMinutes: Option.getOrUndefined(config.rollingMinutes),
-              limit: Option.getOrUndefined(config.limit),
-              alertPercent: Option.getOrUndefined(config.alertPercent),
-              pausePercent: Option.getOrUndefined(config.pausePercent),
-              onExceed: Option.getOrUndefined(config.onExceed),
-              account: Option.getOrUndefined(config.account),
-              quotaWindow: Option.getOrUndefined(config.quotaWindow),
-              notify: Option.getOrUndefined(config.notify),
-              enabled: config.disable ? false : config.enable ? true : undefined,
-              resume: !config.noResume,
-            }),
+            module.budgets.set(
+              {
+                id: config.id,
+                scope: Option.getOrUndefined(config.scope),
+                subject: Option.getOrUndefined(config.subject),
+                metric: Option.getOrUndefined(config.metric),
+                window: Option.getOrUndefined(config.window),
+                rollingMinutes: Option.getOrUndefined(config.rollingMinutes),
+                limit: Option.getOrUndefined(config.limit),
+                alertPercent: Option.getOrUndefined(config.alertPercent),
+                pausePercent: Option.getOrUndefined(config.pausePercent),
+                onExceed: Option.getOrUndefined(config.onExceed),
+                account: Option.getOrUndefined(config.account),
+                quotaWindow: Option.getOrUndefined(config.quotaWindow),
+                notify: Option.getOrUndefined(config.notify),
+                enabled: config.disable ? false : config.enable ? true : undefined,
+                resume: !config.noResume,
+              },
+              targetOf(config),
+            ),
           ),
       ).pipe(described('budgets set')),
       Command.make(
@@ -503,8 +507,8 @@ const budgets = (generated: Generated) =>
             ),
           ),
       ).pipe(described('budgets override')),
-      Command.make('resume', { id: budgetArgument, subject: budgetSubject }, config =>
-        run(budgetsModule, module => module.budgets.resume({ id: config.id, subject: Option.getOrUndefined(config.subject) })),
+      Command.make('resume', { id: budgetArgument, subject: budgetSubject, ...remoteFlags }, config =>
+        run(budgetsModule, module => module.budgets.resume({ id: config.id, subject: Option.getOrUndefined(config.subject) }, targetOf(config))),
       ).pipe(described('budgets resume')),
     ]),
   )
@@ -553,6 +557,7 @@ const pluginManagerCommands = [
       path: subpathFlag,
       disabled: Flag.Boolean('disabled').pipe(Flag.withDefault(false), Flag.withDescription('Install without enabling it.')),
       ...grantFlags,
+      ...remoteFlags,
     },
     config =>
       run(pluginsModule, module =>
@@ -563,10 +568,11 @@ const pluginManagerCommands = [
           onboard: false,
           grant: config.grant,
           yes: config.yes,
+          target: targetOf(config),
         }),
       ),
   ).pipe(described('plugins install')),
-  Command.make('add', { source: sourceArgument, path: subpathFlag, ...grantFlags }, config =>
+  Command.make('add', { source: sourceArgument, path: subpathFlag, ...grantFlags, ...remoteFlags }, config =>
     run(pluginsModule, module =>
       module.plugins.install({
         source: config.source,
@@ -575,13 +581,21 @@ const pluginManagerCommands = [
         onboard: true,
         grant: config.grant,
         yes: config.yes,
+        target: targetOf(config),
       }),
     ),
   ).pipe(described('plugins add')),
   Command.make(
     'update',
-    { id: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Plugin id; default: every installed plugin.')), ...grantFlags },
-    config => run(pluginsModule, module => module.plugins.update({ id: Option.getOrUndefined(config.id), grant: config.grant, yes: config.yes })),
+    {
+      id: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Plugin id; default: every installed plugin.')),
+      ...grantFlags,
+      ...remoteFlags,
+    },
+    config =>
+      run(pluginsModule, module =>
+        module.plugins.update({ id: Option.getOrUndefined(config.id), grant: config.grant, yes: config.yes, target: targetOf(config) }),
+      ),
   ).pipe(described('plugins update')),
   Command.make('info', { id: pluginIdArgument, ...remoteFlags }, config =>
     run(pluginsModule, module => module.plugins.info({ id: config.id, target: targetOf(config) })),
@@ -600,11 +614,22 @@ const pluginManagerCommands = [
     },
     config => run(pluginsModule, module => module.plugins.remove({ id: config.id, yes: config.yes, target: targetOf(config) })),
   ).pipe(described('plugins remove')),
-  Command.make('enable', { id: pluginIdArgument, project: projectScopeFlag, ...grantFlags }, config =>
-    run(pluginsModule, module => module.plugins.toggle({ id: config.id, project: config.project, enabled: true, grant: config.grant, yes: config.yes })),
+  Command.make('enable', { id: pluginIdArgument, project: projectScopeFlag, ...grantFlags, ...remoteFlags }, config =>
+    run(pluginsModule, module =>
+      module.plugins.toggle({
+        id: config.id,
+        project: config.project,
+        enabled: true,
+        grant: config.grant,
+        yes: config.yes,
+        target: targetOf(config),
+      }),
+    ),
   ).pipe(described('plugins enable')),
-  Command.make('disable', { id: pluginIdArgument, project: projectScopeFlag }, config =>
-    run(pluginsModule, module => module.plugins.toggle({ id: config.id, project: config.project, enabled: false, grant: [], yes: false })),
+  Command.make('disable', { id: pluginIdArgument, project: projectScopeFlag, ...remoteFlags }, config =>
+    run(pluginsModule, module =>
+      module.plugins.toggle({ id: config.id, project: config.project, enabled: false, grant: [], yes: false, target: targetOf(config) }),
+    ),
   ).pipe(described('plugins disable')),
   Command.make(
     'configure',
@@ -675,13 +700,14 @@ const packs = (generated: Generated) =>
   Command.make('packs').pipe(
     described('packs'),
     generatedCommands.withGenerated(generated, 'packs', [
-      Command.make('preview', { pack: packArgument, plugin: marketplacePluginFlag, path: packSubpathFlag, project: projectScopeFlag }, config =>
+      Command.make('preview', { pack: packArgument, plugin: marketplacePluginFlag, path: packSubpathFlag, project: projectScopeFlag, ...remoteFlags }, config =>
         run(packsModule, module =>
           module.packs.preview({
             pack: config.pack,
             plugin: Option.getOrUndefined(config.plugin),
             path: Option.getOrUndefined(config.path),
             project: config.project,
+            target: targetOf(config),
           }),
         ),
       ).pipe(described('packs preview')),
@@ -694,6 +720,7 @@ const packs = (generated: Generated) =>
           yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Install without showing the preview and asking.')),
           project: projectScopeFlag,
           grant: packGrantFlag,
+          ...remoteFlags,
         },
         config =>
           run(packsModule, module =>
@@ -704,6 +731,7 @@ const packs = (generated: Generated) =>
               yes: config.yes,
               project: config.project,
               grant: config.grant,
+              target: targetOf(config),
             }),
           ),
       ).pipe(described('packs install')),
@@ -715,6 +743,7 @@ const packs = (generated: Generated) =>
           plugin: marketplacePluginFlag,
           yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Update without showing the diff and asking.')),
           grant: packGrantFlag,
+          ...remoteFlags,
         },
         config =>
           run(packsModule, module =>
@@ -724,6 +753,7 @@ const packs = (generated: Generated) =>
               plugin: Option.getOrUndefined(config.plugin),
               yes: config.yes,
               grant: config.grant,
+              target: targetOf(config),
             }),
           ),
       ).pipe(described('packs update')),

@@ -374,6 +374,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Create a budget, or change one (flags override its current fields); raising a limit resumes the runs it held.',
     target: ops('budgets.get', 'budgets.set'),
     json: '{entry: BudgetEntry, previous: BudgetEntry|null, resumed: string[]}',
+    remote: { via: 'remote' },
   },
   {
     path: 'budgets remove',
@@ -394,6 +395,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Resume the runs a budget held: paused ones continue, refused ones retry.',
     target: ops('budgets.resume'),
     json: '{resumed: string[], released: string[]}',
+    remote: { via: 'remote' },
   },
   {
     path: 'serve',
@@ -435,18 +437,21 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Install a plugin from a directory, a git URL (#ref, --path) or npm:<package>, lock it and load it now.',
     target: ops('plugins.install'),
     json: 'InstallResult {id, version, lock, files, generation, onboarding}',
+    remote: { via: 'remote' },
   },
   {
     path: 'plugins add',
     summary: 'Install a plugin, then walk through its onboarding steps (accounts, keys, settings) on a terminal.',
     target: ops('plugins.install', 'onboarding.status'),
     json: 'InstallResult',
+    remote: { via: 'remote' },
   },
   {
     path: 'plugins update',
     summary: 'Fetch installed plugins again from their source (a branch moves, an npm range resolves anew) and load them.',
     target: ops('plugins.update'),
     json: '{id, from, to, changed}[]',
+    remote: { via: 'remote' },
   },
   {
     path: 'plugins remove',
@@ -460,12 +465,14 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Enable a plugin (installation, or --project) and load it now; missing requirements say how to fix them.',
     target: ops('plugins.enable'),
     json: 'ChangeResult {id, files, generation}',
+    remote: { via: 'remote' },
   },
   {
     path: 'plugins disable',
     summary: 'Disable a plugin (installation, or --project) and unload it now.',
     target: ops('plugins.disable'),
     json: 'ChangeResult {id, files, generation}',
+    remote: { via: 'remote' },
   },
   {
     path: 'plugins configure',
@@ -487,6 +494,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'What installing or updating a pack (name, .json, directory, Claude Code plugin or marketplace, git URL) would add, change, remove or skip.',
     target: ops('packs.preview'),
     json: 'PackPlan {pack, origin, installed, items: [{kind, id, action, detail, operation, reason}], unmapped, warnings}',
+    remote: { via: 'remote' },
   },
   {
     path: 'packs install',
@@ -494,12 +502,14 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
       'Install a pack (name, .json, directory, Claude Code plugin or marketplace, git URL): shows the preview, then applies each item through its operation.',
     target: ops('packs.preview', 'packs.install'),
     json: 'PackApplyResult {pack, installed, enabled, configured, items, unmapped, files, generation, record}',
+    remote: { via: 'remote' },
   },
   {
     path: 'packs update',
     summary: 'Bring an installed pack to its new version (from where it was installed, or --from): shows the diff, then applies it.',
     target: ops('packs.preview', 'packs.update'),
     json: 'PackApplyResult {pack, installed, enabled, configured, items, unmapped, files, generation, record}',
+    remote: { via: 'remote' },
   },
   {
     path: 'packs export',

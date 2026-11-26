@@ -1,4 +1,4 @@
-import { type AnyOperation, WireError } from '@maocode/kernel'
+import { type AnyOperation, type OperationDef, type UnaryKind, WireError } from '@maocode/kernel'
 import { Runtime, Secrets } from '@maocode/runtime'
 import { Effect, Option, Redacted, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
@@ -43,10 +43,79 @@ const unreachable = (target: ServerTarget) => (error: { readonly message: string
     'server_unreachable',
   )
 
+/** The input as the transport sends it: canonical JSON, whatever the operation's input codec encodes to. */
+const toJson = (operationId: string, value: unknown): Effect.Effect<Schema.Json, CliFailure> =>
+  Schema.decodeUnknownEffect(Schema.Json)(value).pipe(
+    Effect.mapError(error =>
+      cliErrors.failure(`${operationId} input is not JSON: ${error.message}`, `Check the value against \`mao ops describe ${operationId}\`.`, 'invalid_value'),
+    ),
+  )
+
+/** One `POST /invoke/<id>` with an already-encoded body: a non-200 answer fails with the wire error. */
+const post = (target: ServerTarget, operationId: string, input: Schema.Json): Effect.Effect<Schema.Json, WireError | CliFailure> =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient
+    const request = HttpClientRequest.post(`${target.url}/invoke/${operationId}`).pipe(
+      HttpClientRequest.setHeader('authorization', `Bearer ${target.token}`),
+      HttpClientRequest.bodyJsonUnsafe(input),
+    )
+    const response = yield* client.execute(request).pipe(Effect.mapError(unreachable(target)))
+    const body = yield* response.json.pipe(Effect.mapError(unreachable(target)))
+    if (response.status === 200) return body
+    const wire = decodeWireError(body)
+    if (Option.isSome(wire)) return yield* Effect.fail(wire.value)
+    return yield* Effect.fail(
+      cliErrors.failure(
+        `${operationId} failed with HTTP ${response.status}: ${JSON.stringify(body).slice(0, 300)}`,
+        'The server and this command must run the same version; restart `mao serve` and retry.',
+      ),
+    )
+  }).pipe(Effect.provide(FetchHttpClient.layer))
+
+/** The operation's input encoded to JSON (its Schema validates it, naming the field and the fix), then its output decoded. */
+const exchange = <I, O, E>(target: ServerTarget, operation: OperationDef<I, O, E, UnaryKind>, input: I): Effect.Effect<O, WireError | CliFailure> =>
+  Schema.encodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(
+    Effect.mapError(error =>
+      cliErrors.failure(
+        `${operation.id} input is not valid: ${error.message}`,
+        `Check the value against \`mao ops describe ${operation.id}\`.`,
+        'invalid_value',
+      ),
+    ),
+    Effect.flatMap(body => toJson(operation.id, body)),
+    Effect.flatMap(body => post(target, operation.id, body)),
+    Effect.flatMap(body =>
+      Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))(body).pipe(
+        Effect.mapError(error =>
+          cliErrors.failure(
+            `${operation.id} answered a value this CLI cannot decode: ${error.message}`,
+            'The server and this command must run the same version; restart `mao serve` and retry.',
+          ),
+        ),
+      ),
+    ),
+  )
+
 /**
- * One unary call over the transport's HTTP surface (`POST /invoke/<id>`), authenticated with the installation's token.
- * It decodes the operation's own output and turns a wire failure into the same actionable CLI failure a local call gets.
- * It brings its own fetch client, so the CLI loads one only for the commands that reach a server.
+ * The installation's HTTP surface, grouped so this module keeps two callable exports (`serverTarget`, `invokeServer`).
+ * `wire` and `rendered` take the operation contract, so the input Schema validates a typed value before it crosses.
+ */
+export class ServerCalls {
+  /** One call with wire failures kept: a command that reads the operation's own error needs it. */
+  static readonly wire = exchange
+
+  /** `wire` with the failure rendered the way a command prints it. */
+  static readonly rendered = <I, O, E>(target: ServerTarget, operation: OperationDef<I, O, E, UnaryKind>, input: I): Effect.Effect<O, CliFailure> =>
+    exchange(target, operation, input).pipe(Effect.mapError(renderedFailure))
+}
+
+/** The failure a command prints: a wire error rendered the way the command's own wording would, or the CLI failure as is. */
+const renderedFailure = (error: WireError | CliFailure): CliFailure => (Schema.is(WireError)(error) ? cliErrors.renderCommandError(error) : error)
+
+/**
+ * One unary call over the transport's HTTP surface, with a failure rendered the way a command prints it: a command
+ * names what failed, not the operation it called (`ThreadNotFound (thread nope)`), and the local call paths render the
+ * same way, so one command reads the same whether it ran here or on the server.
  */
 export const invokeServer = <O>(
   target: ServerTarget,
@@ -59,33 +128,17 @@ export const invokeServer = <O>(
    */
   options: { readonly renderError?: (error: WireError) => CliFailure } = {},
 ): Effect.Effect<O, CliFailure> =>
-  Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient
-    const request = HttpClientRequest.post(`${target.url}/invoke/${operation.id}`).pipe(
-      HttpClientRequest.setHeader('authorization', `Bearer ${target.token}`),
-      HttpClientRequest.bodyJsonUnsafe(input),
-    )
-    const response = yield* client.execute(request).pipe(Effect.mapError(unreachable(target)))
-    const body = yield* response.json.pipe(Effect.mapError(unreachable(target)))
-    if (response.status !== 200) {
-      const wire = decodeWireError(body)
-      // The caller picks the wording: a generated command prints what failed without the id it called
-      // (`ThreadNotFound (thread nope)`), and `ops run` keeps the id. Either way, what it prints is what its local call
-      // prints, so one command reads the same whether it ran here or on the server.
-      if (Option.isSome(wire)) return yield* Effect.fail((options.renderError ?? cliErrors.renderCommandError)(wire.value))
-      return yield* Effect.fail(
-        cliErrors.failure(
-          `${operation.id} failed with HTTP ${response.status}: ${JSON.stringify(body).slice(0, 300)}`,
-          'The server and this command must run the same version; restart `mao serve` and retry.',
-        ),
-      )
-    }
-    return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))(body).pipe(
-      Effect.mapError(error =>
-        cliErrors.failure(
-          `${operation.id} answered a value this CLI cannot decode: ${error.message}`,
-          'The server and this command must run the same version; restart `mao serve` and retry.',
+  toJson(operation.id, input).pipe(
+    Effect.flatMap(body => post(target, operation.id, body)),
+    Effect.flatMap(body =>
+      Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))(body).pipe(
+        Effect.mapError(error =>
+          cliErrors.failure(
+            `${operation.id} answered a value this CLI cannot decode: ${error.message}`,
+            'The server and this command must run the same version; restart `mao serve` and retry.',
+          ),
         ),
       ),
-    )
-  }).pipe(Effect.provide(FetchHttpClient.layer))
+    ),
+    Effect.mapError(error => (Schema.is(WireError)(error) ? (options.renderError ?? cliErrors.renderCommandError)(error) : error)),
+  )

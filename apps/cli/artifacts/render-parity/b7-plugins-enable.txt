@@ -1,0 +1,5 @@
+$ mao plugins enable greeter --grant trusted
+enabled greeter
+  <root>/home/config.json: plugins.installed.greeter.enabled = true
+  generation 3: +greeter
+

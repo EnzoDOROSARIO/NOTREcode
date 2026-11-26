@@ -71,8 +71,6 @@ const overRemote = commandTable.filter(entry => entry.remote !== undefined && 'v
  */
 const gaps = [
   'accept',
-  'budgets resume',
-  'budgets set',
   'config export',
   'config import',
   'config set',
@@ -82,14 +80,6 @@ const gaps = [
   'mcp add',
   'memory note',
   'ops watch',
-  'packs install',
-  'packs preview',
-  'packs update',
-  'plugins add',
-  'plugins disable',
-  'plugins enable',
-  'plugins install',
-  'plugins update',
   'processes logs',
   'review comment',
   'runs watch',

@@ -1,0 +1,5 @@
+$ mao packs update parity-pack
+updated pack parity-pack: nothing to change
+  <root>/home/packs/installed/parity-pack.json: 1 item recorded
+  undo: mao packs remove parity-pack
+

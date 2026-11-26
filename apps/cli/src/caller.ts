@@ -1,7 +1,7 @@
-import type { OperationDef, UnaryKind } from '@maocode/kernel'
-import { Effect, Schema } from 'effect'
+import { type KernelShape, type OperationDef, type UnaryKind, WireError } from '@maocode/kernel'
+import { Effect, Option, Schema } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
-import { invokeServer, serverTarget } from './remote.ts'
+import { ServerCalls, invokeServer, serverTarget } from './remote.ts'
 import type { RemoteTarget } from './remote-flags.ts'
 import { type CliEnvironment, type CliRequirements, type CliRuntimeOptions, withCliRuntime, withCoreRuntime } from './runtime.ts'
 
@@ -9,52 +9,65 @@ import { type CliEnvironment, type CliRequirements, type CliRuntimeOptions, with
 export interface Caller {
   readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I) => Effect.Effect<O, CliFailure>
   /**
-   * One call by operation id, printing the encoded JSON it answers: for a command whose operation the caller names at
-   * runtime (`ops run`, `mao tool`), where no CLI-side Schema is there to decode the output with. A failure keeps the
-   * operation id (`threads.get failed: ThreadNotFound (thread nope)`), the way the local call always rendered it.
+   * The same call, keeping the operation's own typed error: a command that reacts to one failure (an install asking for
+   * more permissions than it was granted) reads its fields. The wire carries them through the operation's error Schema.
+   * Every other command uses `invoke`, which renders the failure the way the command prints it.
    */
-  readonly invokeEncoded: (operation: string, input: typeof Schema.Json.Type) => Effect.Effect<unknown, CliFailure>
+  readonly invokeTyped: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I) => Effect.Effect<O, CliFailure | E>
+  /**
+   * One call by operation id with a JSON input, answering the encoded output: a command that names its operation at
+   * runtime (`ops run`, `mao tool`, `plugins add`'s onboarding) does not know its Schema, and the side that runs it
+   * decodes the input. A failure keeps the operation id the caller named, the way `ops run` prints it.
+   */
+  readonly invokeEncoded: (operationId: string, input: Schema.Json) => Effect.Effect<Schema.Json, CliFailure>
 }
 
-/** The wire's input codec: `--input`, flags and positionals build a value, and the server decodes its own schema. */
-const encodedInput = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I): Effect.Effect<unknown, CliFailure> =>
-  Schema.encodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(
-    Effect.mapError(error =>
-      cliErrors.failure(
-        `${operation.id} input is not valid: ${error.message}`,
-        `Check the value against \`mao ops describe ${operation.id}\`.`,
-        'invalid_value',
-      ),
+const isWireError = Schema.is(WireError)
+
+/** The operation's own error when the wire carries it (`OperationFailed`), else the failure a command prints. */
+const typedFailure = <E>(operation: { readonly error?: Schema.Codec<E, unknown> }, error: WireError | CliFailure): CliFailure | E => {
+  if (!isWireError(error)) return error
+  if (error._tag !== 'OperationFailed' || operation.error === undefined) return cliErrors.renderCommandError(error)
+  return Option.getOrElse(Schema.decodeUnknownOption(Schema.toCodecJson(operation.error))(error.error), () => cliErrors.renderCommandError(error))
+}
+
+/** This process's kernel behind a `Caller`, for a command that can also run the same calls on a server. */
+export const callerOf = (kernel: KernelShape): Caller => ({
+  invoke: (operation, input) => kernel.invoke(operation, input).pipe(Effect.mapError(cliErrors.renderError)),
+  invokeTyped: (operation, input) =>
+    kernel.invoke(operation, input).pipe(Effect.mapError(error => (isWireError(error) ? cliErrors.renderError(error) : error))),
+  invokeEncoded: (operationId, input) =>
+    kernel.invokeEncoded(operationId, input).pipe(
+      Effect.flatMap(output => Schema.decodeUnknownEffect(Schema.Json)(output)),
+      Effect.mapError(cliErrors.renderError),
     ),
-  )
+})
 
 /**
  * Runs `use` with a caller for `target`, so a hand-written command makes one code path work in both places. Local
  * boots the profile the command asks for (its capabilities included). Remote boots only the core profile, because all it
  * needs is `server.host:server.port` and the token, then sends one `POST /invoke/<id>` per call: the work runs there.
+ * `E` is an operation's own error a command reacts to (`invokeTyped`); the runtime renders it either way.
  */
-export const withCaller = <A>(
+export const withCaller = <A, E = never>(
   target: RemoteTarget,
   profile: CliRuntimeOptions,
-  use: (caller: Caller) => Effect.Effect<A, CliFailure, CliEnvironment>,
-): Effect.Effect<A, CliFailure, CliRequirements> =>
+  use: (caller: Caller) => Effect.Effect<A, CliFailure | E, CliEnvironment>,
+): Effect.Effect<A, CliFailure | E, CliRequirements> =>
   target._tag === 'Remote'
     ? withCoreRuntime(
         () =>
           Effect.flatMap(serverTarget({ url: target.url }), server =>
             use({
-              invoke: (operation, input) => Effect.flatMap(encodedInput(operation, input), body => invokeServer(server, operation, body)),
-              invokeEncoded: (operation, input) =>
-                invokeServer(server, { id: operation, output: Schema.Unknown }, input, { renderError: cliErrors.renderWireError }),
+              invoke: (operation, input) => ServerCalls.rendered(server, operation, input),
+              invokeTyped: (operation, input) => ServerCalls.wire(server, operation, input).pipe(Effect.mapError(error => typedFailure(operation, error))),
+              invokeEncoded: (operationId, input) =>
+                invokeServer(server, { id: operationId, output: Schema.Unknown }, input, { renderError: cliErrors.renderWireError }).pipe(
+                  Effect.flatMap(output => Schema.decodeUnknownEffect(Schema.Json)(output)),
+                  Effect.mapError(cliErrors.renderError),
+                ),
             }),
           ),
         { pluginLoad: 'off' },
       )
-    : withCliRuntime(
-        ({ kernel }) =>
-          use({
-            invoke: (operation, input) => kernel.invoke(operation, input).pipe(Effect.mapError(cliErrors.renderError)),
-            invokeEncoded: (operation, input) => kernel.invokeEncoded(operation, input).pipe(Effect.mapError(cliErrors.renderWireError)),
-          }),
-        profile,
-      )
+    : withCliRuntime(({ kernel }) => use(callerOf(kernel)), profile)

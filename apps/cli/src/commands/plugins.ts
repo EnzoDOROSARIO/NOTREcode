@@ -27,7 +27,7 @@ import { cliErrors, type CliFailure } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
-import { type CliEnvironment, type CliServices, withCliRuntime } from '../runtime.ts'
+import { type CliEnvironment } from '../runtime.ts'
 import { readInput } from '../stdin.ts'
 import { runSteps } from './setup.ts'
 
@@ -66,11 +66,8 @@ const describeChanges = (files: ReadonlyArray<FileChange>, generation: Generatio
     yield* out.line(`  ${describeGeneration(generation)}`)
   })
 
-const managed = <A, E>(use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>) =>
-  withCliRuntime(services => use(services).pipe(Effect.mapError(cliErrors.renderError)), managerProfile)
-
 /** A hand-written command that can make its calls on the installation's server (`--remote` / `--remote-url`). */
-const managedRemote = <A>(target: RemoteTarget, use: (caller: Caller) => Effect.Effect<A, CliFailure, CliEnvironment>) =>
+const managedRemote = <A, E = never>(target: RemoteTarget, use: (caller: Caller) => Effect.Effect<A, CliFailure | E, CliEnvironment>) =>
   withCaller(target, managerProfile, use)
 
 const list = (options: { readonly query: string | undefined; readonly target: RemoteTarget }) =>
@@ -224,13 +221,15 @@ const nextSteps = (steps: ReadonlyArray<OnboardingStepStatus>) =>
   })
 
 const install = (
-  options: { readonly source: string; readonly path: string | undefined; readonly disabled: boolean; readonly onboard: boolean } & GrantOptions,
+  options: { readonly source: string; readonly path: string | undefined; readonly disabled: boolean; readonly onboard: boolean } & GrantOptions & {
+      readonly target: RemoteTarget
+    },
 ) =>
-  managed(({ kernel }) =>
+  managedRemote(options.target, caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const result = yield* withGrant(options, grant =>
-        kernel.invoke(pluginsInstall, {
+        caller.invokeTyped(pluginsInstall, {
           source: options.source,
           ...(options.path === undefined ? {} : { path: options.path }),
           ...(options.disabled ? { enable: false } : {}),
@@ -245,16 +244,22 @@ const install = (
           if (!options.onboard) yield* nextSteps(result.onboarding)
         }),
       )
-      if (options.onboard && result.onboarding.some(step => step.status !== 'done')) yield* runSteps({ kernel, plugin: result.id })
+      if (options.onboard && result.onboarding.some(step => step.status !== 'done')) yield* walkOnboarding(caller, result.id)
     }),
   )
 
-const update = (options: { readonly id: string | undefined } & GrantOptions) =>
-  managed(({ kernel }) =>
+/**
+ * The steps after an install: the prompts and answers stay on the terminal's side, and each step's operation runs where
+ * `--remote` pointed (the caller's own kernel here, the installation's server there).
+ */
+const walkOnboarding = (caller: Caller, plugin: string) => runSteps({ calls: caller, plugin })
+
+const update = (options: { readonly id: string | undefined; readonly target: RemoteTarget } & GrantOptions) =>
+  managedRemote(options.target, caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const results = yield* withGrant(options, grant =>
-        kernel.invoke(pluginsUpdate, { ...(options.id === undefined ? {} : { id: options.id }), ...(grant.length === 0 ? {} : { grant }) }),
+        caller.invokeTyped(pluginsUpdate, { ...(options.id === undefined ? {} : { id: options.id }), ...(grant.length === 0 ? {} : { grant }) }),
       )
       yield* render(
         results,
@@ -288,14 +293,14 @@ const remove = (options: { readonly id: string; readonly yes: boolean; readonly 
     }),
   )
 
-const toggle = (options: { readonly id: string; readonly project: boolean; readonly enabled: boolean } & GrantOptions) =>
-  managed(({ kernel }) =>
+const toggle = (options: { readonly id: string; readonly project: boolean; readonly enabled: boolean } & GrantOptions & { readonly target: RemoteTarget }) =>
+  managedRemote(options.target, caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const input = { id: options.id, ...(options.project ? { scope: 'project' as const } : {}) }
       const result = options.enabled
-        ? yield* withGrant(options, grant => kernel.invoke(pluginsEnable, { ...input, ...(grant.length === 0 ? {} : { grant }) }))
-        : yield* kernel.invoke(pluginsDisable, input)
+        ? yield* withGrant(options, grant => caller.invokeTyped(pluginsEnable, { ...input, ...(grant.length === 0 ? {} : { grant }) }))
+        : yield* caller.invoke(pluginsDisable, input)
       yield* render(
         result,
         Effect.gen(function* () {

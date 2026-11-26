@@ -10,11 +10,11 @@ import {
   budgetsSet,
   budgetsStatus,
 } from '@maocode/budgets/contracts'
-import type { KernelShape } from '@maocode/kernel'
+import { InvalidInput } from '@maocode/kernel'
 import { pluginsEnable } from '@maocode/plugin-manager/contracts'
 import { runsGet } from '@maocode/runs/contracts'
 import { Effect, Option, Schema } from 'effect'
-import { type Caller, withCaller } from '../caller.ts'
+import { callerOf, type Caller, withCaller } from '../caller.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
@@ -56,25 +56,19 @@ const definitionLine = (budget: Budget, source: string) =>
     source,
   ].join('\t')
 
-/** This process's kernel behind a `Caller`, so a budgets command reads the same whichever side `--remote` picked. */
-const localCaller = (kernel: KernelShape): Caller => ({
-  invoke: (operation, input) => kernel.invoke(operation, input).pipe(Effect.mapError(cliErrors.renderError)),
-  invokeEncoded: (operation, input) => kernel.invokeEncoded(operation, input).pipe(Effect.mapError(cliErrors.renderWireError)),
-})
-
 /**
  * The reads: the core profile here, one `POST /invoke` per call on the server. Budgets is a runtime built-in, so the core
  * profile serves it; the budget definitions themselves may be config or stored, which is the kernel's business.
  */
 const onBudgetsRead = <A>(target: RemoteTarget, use: (caller: Caller) => Effect.Effect<A, CliFailure, CliEnvironment>) =>
-  target._tag === 'Remote' ? withCaller(target, { capabilities: [] }, use) : withCoreRuntime(({ kernel }) => use(localCaller(kernel)))
+  target._tag === 'Remote' ? withCaller(target, { capabilities: [] }, use) : withCoreRuntime(({ kernel }) => use(callerOf(kernel)))
 
 /**
  * The writes: the full profile, so a plugin that decorates `budgets.remove`/`budgets.override` or replaces `runs.get`
  * serves the command exactly as it serves the server (the resumed runs are read back here, or there).
  */
 const onBudgetsWrite = <A>(target: RemoteTarget, use: (caller: Caller) => Effect.Effect<A, CliFailure, CliEnvironment>) =>
-  target._tag === 'Remote' ? withCaller(target, {}, use) : withCliRuntime(({ kernel }) => use(localCaller(kernel)))
+  target._tag === 'Remote' ? withCaller(target, {}, use) : withCliRuntime(({ kernel }) => use(callerOf(kernel)))
 
 /**
  * Budgets are on once one is defined: say how to define one instead of a resolution error. The probe reads the list, so it
@@ -180,20 +174,32 @@ interface SetFlags {
 }
 
 /** Creating a budget is the opt-in: `mao budgets set` turns the built-in on first, live, instead of asking for a separate step. */
-const ensureBudgets = (kernel: KernelShape) =>
+const ensureBudgets = (caller: Caller) =>
   Effect.gen(function* () {
-    if (Option.isSome(yield* Effect.option(kernel.operation(budgetsList.id)))) return false
-    yield* kernel.invoke(pluginsEnable, { id: 'budgets' }).pipe(Effect.mapError(cliErrors.renderError))
+    const listed = yield* Effect.result(caller.invoke(budgetsList, {}))
+    if (listed._tag === 'Success') return false
+    // With no budget defined the built-in is off, so `budgets.list` is not served at all; any other failure is real.
+    if (listed.failure.code !== 'not_found') return yield* Effect.fail(listed.failure)
+    yield* caller.invoke(pluginsEnable, { id: 'budgets' })
     return true
   })
 
+/**
+ * The flags over the current definition, decoded by `budgets.set`'s own input Schema: a call that runs here and one that
+ * runs on the server refuse the same value with the same message.
+ */
+const setInput = (input: { readonly budget: unknown; readonly resume: boolean }) =>
+  Schema.decodeUnknownEffect(Schema.toCodecJson(budgetsSet.input))({ ...input, wait: true }).pipe(
+    Effect.mapError(error => cliErrors.renderWireError(new InvalidInput({ operationId: budgetsSet.id, by: 'boundary', message: error.message }))),
+  )
+
 /** Flags over the current definition: `mao budgets set daily --limit 9000` raises an existing budget and keeps the rest. */
-const set = (flags: SetFlags) =>
-  withCliRuntime(({ kernel }) =>
+const set = (flags: SetFlags, target: RemoteTarget) =>
+  onBudgetsWrite(target, caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      const enabled = yield* ensureBudgets(kernel)
-      const current = Option.map(yield* Effect.option(kernel.invoke(budgetsGet, { id: flags.id })), view => view.entry.budget)
+      const enabled = yield* ensureBudgets(caller)
+      const current = Option.map(yield* Effect.option(caller.invoke(budgetsGet, { id: flags.id })), view => view.entry.budget)
       const given = Object.fromEntries(
         Object.entries({
           scope: flags.scope,
@@ -211,18 +217,14 @@ const set = (flags: SetFlags) =>
           enabled: flags.enabled,
         }).filter(([, value]) => value !== undefined),
       )
-      // Validated by budgets.set's input Schema at the kernel boundary, which names the field and the fix.
       const budget = { ...Option.getOrElse(current, () => ({})), ...given, id: flags.id }
-      const result = yield* kernel.invokeEncoded(budgetsSet.id, { budget, resume: flags.resume, wait: true }).pipe(Effect.mapError(cliErrors.renderError))
-      const decoded = yield* Schema.decodeUnknownEffect(budgetsSet.output)(result).pipe(
-        Effect.mapError(() => cliErrors.failure('budgets.set answered with an unexpected shape', 'Check `mao ops describe budgets.set`.', 'operation_failed')),
-      )
+      const decoded = yield* caller.invoke(budgetsSet, yield* setInput({ budget, resume: flags.resume }))
       yield* render(
         decoded,
         Effect.gen(function* () {
           if (enabled) yield* out.line('enabled budgets')
           yield* out.line(`${decoded.previous === null ? 'created' : 'updated'}\t${definitionLine(decoded.entry.budget, decoded.entry.source)}`)
-          yield* Effect.forEach(yield* resumedLines(localCaller(kernel), decoded), line => out.line(line), { discard: true })
+          yield* Effect.forEach(yield* resumedLines(caller, decoded), line => out.line(line), { discard: true })
         }),
       )
     }),
@@ -286,16 +288,18 @@ const override = (
     }),
   )
 
-const resume = (options: { readonly id: string; readonly subject: string | undefined }) =>
-  withCliRuntime(({ kernel }) =>
+const resume = (options: { readonly id: string; readonly subject: string | undefined }, target: RemoteTarget) =>
+  onBudgetsWrite(target, caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      yield* requireBudgets(localCaller(kernel))
-      const result = yield* kernel
-        .invoke(budgetsResume, { id: options.id, ...(options.subject === undefined ? {} : { subject: options.subject }), wait: true })
-        .pipe(Effect.mapError(cliErrors.renderError))
+      yield* requireBudgets(caller)
+      const result = yield* caller.invoke(budgetsResume, {
+        id: options.id,
+        ...(options.subject === undefined ? {} : { subject: options.subject }),
+        wait: true,
+      })
       const lines = [
-        ...(yield* resumedLines(localCaller(kernel), result)),
+        ...(yield* resumedLines(caller, result)),
         ...(result.released.length === 0 ? [] : [`released\t${result.released.join(', ')} (no longer paused or failed)`]),
       ]
       yield* render(
