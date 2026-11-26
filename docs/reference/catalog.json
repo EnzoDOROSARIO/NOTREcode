@@ -1,6 +1,97 @@
 {
   "plugins": [
     {
+      "id": "activity",
+      "description": "What happened recently in this installation: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions as one newest-first timeline, with the kinds that could not be read and the ones the caller may not read.",
+      "version": "0.1.0",
+      "enabledByDefault": true,
+      "permissions": [
+        "fs"
+      ],
+      "operations": [
+        {
+          "id": "activity.list",
+          "kind": "query",
+          "description": "What happened recently in this installation: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions, one timeline newest first, with the kinds that could not be read. Read-only. Kinds you may not read are reported withheld.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao activity"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "activity.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "activity",
+            "enabled"
+          ],
+          "description": "Load the activity plugin. What happened recently in this installation: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions as one newest-first timeline, with the kinds that could not be read and the ones the caller may not read.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": true,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "activity.kinds",
+          "path": [
+            "plugins",
+            "builtin",
+            "activity",
+            "config",
+            "kinds"
+          ],
+          "description": "activity kinds.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        },
+        {
+          "key": "activity.limit",
+          "path": [
+            "plugins",
+            "builtin",
+            "activity",
+            "config",
+            "limit"
+          ],
+          "description": "activity limit.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 500
+          }
+        }
+      ]
+    },
+    {
       "id": "advisor",
       "description": "Ask a second model for a review or an opinion on a thread: it reads a bounded excerpt and answers in text.",
       "version": "1.0.0",

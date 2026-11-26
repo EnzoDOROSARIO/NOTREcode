@@ -5,8 +5,9 @@
       "id": "timeline",
       "title": "Activity timeline",
       "summary": "One newest-first read across the installation's history, with the kinds that could not be read and the ones the caller may not read reported beside it.",
-      "surfaces": ["server"],
-      "operations": [],
+      "surfaces": ["cli", "agent", "server"],
+      "operations": ["activity.list", "activity.scan"],
+      "settings": ["activity.kinds", "activity.limit"],
       "proof": [
         {
           "kind": "unit",
@@ -22,7 +23,23 @@
           "kind": "unit",
           "file": "plugins/activity/test/activity.test.ts",
           "test": "withholds a kind the caller may not read, and never scans it"
-        }
+        },
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/activity-builtin.test.ts",
+          "test": "exposes the timeline, contributes the Activity panel and lists plugin generations"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/activity-builtin.test.ts",
+          "test": "reports the plugin kind failed with its recovery hint when the plugin host did not load, and hides no other kind"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/cli/test/activity.test.ts",
+          "test": "lists a plugin generation as one timeline row and answers decodable JSON"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/activity.txt" }
       ]
     }
   ]
