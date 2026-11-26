@@ -1,9 +1,9 @@
 import { capabilitiesList } from '@maocode/federation/contracts'
-import { loadInstallation, runtimePaths } from '@maocode/runtime'
 import { messagesList, ThreadExport, threadsCreate, threadsGet, threadsImport } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Schema } from 'effect'
 import { withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
+import { federationHome, federationOff } from '../federation-hint.ts'
 import { formats } from '../format.ts'
 import { messageText } from '../message-text.ts'
 import { Output, render } from '../output.ts'
@@ -42,11 +42,7 @@ const create = (target: RemoteTarget, title: string) =>
  * `federation.enabled` decides whether this installation holds remote threads at all: read from the installation file
  * without booting a runtime, the way `cli.defaultInterface` is read, so the refusal costs no profile.
  */
-const federationEnabled = Effect.gen(function* () {
-  const paths = yield* runtimePaths({ project: null }).pipe(Effect.mapError(cliErrors.renderError))
-  const installation = yield* loadInstallation({ home: paths.home }).pipe(Effect.mapError(cliErrors.renderError))
-  return installation.value.federation?.enabled === true
-})
+const federationEnabled = Effect.map(federationHome, found => found.enabled)
 
 const show = (target: RemoteTarget, thread: string) =>
   withCaller(target, core, caller =>
@@ -73,11 +69,10 @@ const remoteList = (target: RemoteTarget) =>
   Effect.gen(function* () {
     const out = yield* Output
     const enabled = yield* federationEnabled
-    if (!enabled)
-      return yield* cliErrors.failure(
-        'federation is not enabled in this installation',
-        'Run `mao config set federation.enabled true` and `mao config set federation.publicUrl http://<reachable host>:<port>`, then run `mao accept` on the invitation another installation shared.',
-      )
+    if (!enabled) {
+      const { home } = yield* federationHome
+      return yield* federationOff(home)
+    }
     yield* withCaller(target, core, caller =>
       Effect.gen(function* () {
         const held = yield* caller.invoke(capabilitiesList, {})

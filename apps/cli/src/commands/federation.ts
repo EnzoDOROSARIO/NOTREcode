@@ -10,6 +10,7 @@ import {
 import { configGet } from '@maocode/config/contracts'
 import { Effect, Schema } from 'effect'
 import { type Caller, withCaller } from '../caller.ts'
+import { federationHome, federationOff } from '../federation-hint.ts'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
@@ -27,16 +28,13 @@ const operationIdOf: Record<FederatedOperationName, string> = {
   watch: 'messages.watch',
 }
 
-const federationOff = cliErrors.failure(
-  'federation is not enabled in this installation',
-  'Run `mao config set federation.enabled true` and `mao config set federation.publicUrl http://<reachable host>:<port>`, then start a server with `mao serve`.',
-)
-
 const requireFederation = (caller: Caller) =>
-  caller.invoke(configGet, { key: 'federation.enabled' }).pipe(
-    Effect.mapError(cliErrors.renderError),
-    Effect.flatMap(found => (found.settings[0]?.value === true ? Effect.void : Effect.fail(federationOff))),
-  )
+  Effect.gen(function* () {
+    const { home } = yield* federationHome
+    const found = yield* caller.invoke(configGet, { key: 'federation.enabled' }).pipe(Effect.mapError(cliErrors.renderError))
+    if (found.settings[0]?.value === true) return
+    return yield* Effect.fail(federationOff(home))
+  })
 
 /**
  * This installation's did:key and the URL peers reach it at; creates the key on first use. The switch is read through

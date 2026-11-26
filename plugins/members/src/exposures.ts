@@ -26,7 +26,10 @@ import {
 
 const orgs = { list: orgsList.id, rows: 'orgs' }
 const access = [
-  '{thread}: {visibility} in {org|default:no organization}',
+  '{thread}: {visibility}[[ in {org}]]',
+  // With no organization a shared thread reaches nobody new, so the next step is making one: QA 2026-11-26, C4.4 read
+  // "shared in no organization" and had nothing to do next.
+  '{org|missing:no organization yet: `mao orgs create <id>` makes one, then `mao threads share <thread>` shares this thread with its members}',
   'your rights: {rights|join:, }',
   { each: 'grants', lines: ['  {participant}: {rights|join:, } (by {grantedBy})'] },
 ]
