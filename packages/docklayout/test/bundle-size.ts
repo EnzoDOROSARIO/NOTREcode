@@ -26,7 +26,14 @@ import { pureCalls } from './demo/vite.ts'
  * a dock on its first frame after the body loads, so splitting the dock view into another chunk would only add a
  * round trip: budget 16 400.
  */
-export const layoutBudgets = { eagerGzipBytes: 5_000, bodyGzipBytes: 16_400 } as const
+/**
+ * 2026-11-25 (panel-nav): phone close-back and zen mode, both user-requested features with no lazy split (the phone
+ * switcher and the zen view are the same view.ts, and the `recent` list plus `zen` live in the eager Model). Measured
+ * with `node packages/docklayout/test/print-bundle-size.ts` in that order: base 16 334 B gz, +`recent` list and
+ * close-back 16 439 B gz, +zen mode 16 869 B gz (eager 4 871 B gz, still under its 5 000). The lazy-body budget moves
+ * to 17 200: the measured 16 869 plus ~300 B of headroom, rounded up to 100.
+ */
+export const layoutBudgets = { eagerGzipBytes: 5_000, bodyGzipBytes: 17_200 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
