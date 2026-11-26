@@ -1,0 +1,90 @@
+# invites
+
+Invite people into one thread: the owner (or anyone with the thread's `manage` right) picks **one person** or **anyone
+with the link**, a **viewer** who reads or a **member** who also sends messages and steers agent turns, and gets a
+browser link the invited person opens without an account. `invites.list` says who joined, and `invites.revoke` takes
+access away again.
+
+The plugin owns no policy. It composes operations that already exist:
+
+1. `threads.share` grants the invitation's guest pattern `guest:<inviteId>:*` exactly the invitation's rights.
+2. `web.guestLogin` mints the capped, expiring browser link; each use signs in the next `guest:<inviteId>:<n>` and the
+   session credential carries the `@guest` ceiling, so the transport refuses anything outside that family.
+3. The [`members`](../members) rule decides every guest call on the one granted thread, with or without an organization:
+   a guest reaches nothing else, and a call without a thread is refused.
+4. `participants.setFor` names a one-person invitation's guest, `web.guestSessions` says who joined, and
+   `web.guestRevoke` ends the browser sessions and unused links.
+
+## Roles and bounds
+
+The lead decision of 2026-11-26 fixes these; the plugin enforces them and its settings cannot widen them.
+
+|          | one person                                                                              | anyone with the link                  |
+| -------- | --------------------------------------------------------------------------------------- | ------------------------------------- |
+| Who      | one browser, single use                                                                 | at most 10 live sign-ins (default 10) |
+| How long | 24 hours by default, 7 days at most                                                     | the same                              |
+| Rights   | `viewer`: read. `member`: read, send, steer. `approve` only when the invitation says so | the same                              |
+
+A link never grants `owner` or `admin`: those are membership roles, not invitations. "Anyone with the link" is a live
+viewer sign-in (it shows up in presence, has a name, co-edits), not the account-free static page
+[`share-links`](../share-links) keeps.
+
+## The link origin
+
+The link is built on the address a guest's browser reaches, in this order:
+
+1. `--origin <url>` on the invitation;
+2. `plugins.builtin.web-app.config.publicUrl` (a VPS, a reverse proxy, a tailnet name, a tunnel);
+3. the address this server bound, when that is a tailnet one (`*.ts.net`, `100.64.0.0/10`, `fd7a:115c:a1e0::/48`).
+
+A loopback or other plain-HTTP origin is refused: it would only open on this machine. With no usable URL,
+`invites.create` fails `no-origin`, names the three fixes and mints nothing.
+
+## Who may invite
+
+`invites.create`, `invites.list` and `invites.revoke` need `manage` on the thread. With **no organization** membership is
+not enforced, so the manage right would allow everyone: there only the installation owner may invite. A guest never
+invites. With `members` not loaded the call fails `members-off` and points at `mao plugins enable members` **before**
+sharing anything or minting a credential.
+
+`invites.audit` is `@admin` (it is the read that names who acted), with the same owner-or-manage decision. Every
+operation has a denial test: a token without the right, a member viewer, and a guest.
+
+## Revoking
+
+`invites.revoke { id, confirm: true }` fails closed, in this order:
+
+1. remove the grant (`threads.unshare` of `guest:<inviteId>:*`); a failure here changes nothing else;
+2. end the browser sessions and unused links (`web.guestRevoke`);
+3. mark the invitation revoked and record the event.
+
+So a guest loses the thread even if ending its session fails, and a failed revoke never leaves a half-revoked
+invitation. A second revoke is a no-op. Removing the grant also ends the guest's open watches, because the members guards
+wrap subscriptions.
+
+## Operations
+
+Every operation is exposed through `exposeTools`: one declaration gives the agent tool, the MCP tool, `mao invites …` and
+the palette action.
+
+| Operation                                                                                | Kind                  | What it does                                                                                                                                |
+| ---------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invites.create {thread, role, target, name?, ttlSeconds?, maxUses?, approve?, origin?}` | mutation              | Shares the thread with the guest pattern, mints the browser link, names a one-person guest, records the invitation.                         |
+| `invites.list {thread}`                                                                  | query                 | The thread's invitations newest first: status, uses, and who joined (numbered guest and profile name). Never a code, a token or an address. |
+| `invites.revoke {id, confirm: true}`                                                     | mutation, destructive | Removes the grant first, then the browser sessions and unused links, then marks it revoked.                                                 |
+| `invites.audit {thread}`                                                                 | query, `@admin`       | The thread's newest invitation events: created, joined, revoked, refused with its reason. Participant ids only.                             |
+
+## Configuration (`plugins.builtin.invites.config`)
+
+| Field         | Default | Meaning                                                                                       |
+| ------------- | ------- | --------------------------------------------------------------------------------------------- |
+| `ttlSeconds`  | 86400   | How long a link stays redeemable when the invitation does not say (5 minutes to 7 days).      |
+| `maxUses`     | 10      | How many browser sessions an "anyone with the link" invitation signs in by default (1 to 10). |
+| `auditEvents` | 1000    | How many audit events one thread keeps; the oldest go first.                                  |
+
+## Evidence
+
+`plugins/invites/test/invites.test.ts` drives real threads, members, participants and web-app plugins on a real SQLite
+file: a created link redeemed into a guest that reaches only its thread, the roles' refusals, every denial, a revoke that
+removes access before it ends sessions, and the bounded audit trail. `apps/cli/artifacts/invites-session.txt` records
+`mao invites create`, `list`, `revoke` and `audit` on a scratch installation (refresh it with `MAOCODE_SCREENSHOTS=1`).

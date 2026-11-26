@@ -72,6 +72,7 @@ export const commandGroups: Readonly<Record<string, string>> = {
   spaces:
     'Spaces: a titled tree of Markdown pages a thread, a project or the team shares; people and agents edit a page at the same time, with a history and a rewind.',
   'spaces page': 'The pages of a space: create, read, write, append, patch, move, rename, remove, history, restore.',
+  invites: 'Invitations into a thread: a browser link for one person or anyone, as a viewer or a member; list who joined and revoke access.',
   layout: "The web panel layout: this device's arrangement, reset to the default, named presets.",
   ui: 'The UI plugins contribute: panel kinds and slot items, with their order and where their code loads from.',
   budgets:

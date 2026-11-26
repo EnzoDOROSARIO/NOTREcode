@@ -1,0 +1,688 @@
+import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { Clock, Context, Effect, Layer, Option, Schema } from 'effect'
+import { SecureRandom } from 'effect/crypto'
+import { SqlClient } from 'effect/sql'
+import {
+  type Invite,
+  type InviteEvent,
+  InviteFailure,
+  type InviteRight,
+  type InviteRole,
+  type InviteStatus,
+  invitesAudit,
+  invitesCreate,
+  invitesList,
+  invitesRevoke,
+  operations,
+} from './contracts.ts'
+import { InvitesOptions, type ResolvedInvitesOptions, resolveInvitesOptions } from './settings.ts'
+import { makeInviteStore, type StoredInvite } from './store.ts'
+
+/**
+ * Invitations that compose existing operations and own no policy of their own: `threads.share` grants the invitation's
+ * guest pattern (`guest:<inviteId>:*`), `web.guestLogin` mints the capped, expiring browser link whose session carries
+ * the `@guest` ceiling, and the members rule decides every guest call on the one granted thread. This plugin decides who
+ * may invite (manage, or the installation owner while no organization exists), keeps the rows and the bounded audit
+ * trail, and revokes in the order that fails closed: remove the grant first, so access is gone even if ending the
+ * sessions fails.
+ */
+
+/** `plugins.builtin.invites.config` plus the host seams a test needs. */
+export interface InvitesPluginOptions extends InvitesOptions {
+  /** Test and host injection: a fixed clock. Omitted uses the runtime's. */
+  readonly now?: Effect.Effect<number> | undefined
+}
+
+const failure = (reason: InviteFailure['reason'], message: string, hint: string) => new InviteFailure({ reason, message, hint })
+
+const membersOff = () =>
+  failure(
+    'members-off',
+    'membership is not loaded, so an invitation has nothing to grant and no rule to check',
+    'Enable it with `mao plugins enable members` (on by default), then retry.',
+  )
+
+const forbiddenGuest = () =>
+  failure(
+    'forbidden',
+    'a guest cannot invite anyone: it acts only on the thread it was invited to',
+    'Ask the person who shared the thread for another invitation link.',
+  )
+
+const forbiddenManage = (thread: string) =>
+  failure(
+    'forbidden',
+    `you have no manage right on thread ${thread}, so you cannot invite people to it`,
+    'Ask its creator, an owner or an admin to invite them, or to share it with you with the manage right.',
+  )
+
+const forbiddenRead = (thread: string) =>
+  failure(
+    'forbidden',
+    `thread ${thread} is not readable as you, so its invitations are not yours to manage`,
+    'Ask for read access on the thread first (`mao threads share`).',
+  )
+
+const forbiddenOwner = () =>
+  failure(
+    'forbidden',
+    'with no organization, only the installation owner can invite people into a thread',
+    'Create one with `mao orgs create <id>` so a thread’s owner can invite, or ask the installation owner.',
+  )
+
+const notFoundThread = (thread: string) => failure('not-found', `no thread ${thread}`, 'List the threads with `mao threads list` and use one of those ids.')
+
+const notFoundInvite = (id: string) =>
+  failure('not-found', `no invitation ${id}`, 'List the thread’s invitations with `mao invites list <thread>` and use one of those ids.')
+
+const noOrigin = () =>
+  failure(
+    'no-origin',
+    'no browser-reachable URL is configured, so the invitation link would only open on this machine',
+    'Name the address a guest’s browser reaches, one of: this machine’s tailnet URL (`mao config set web-app.publicUrl http://<host>.ts.net:<port>`), an https tunnel URL (`tailscale funnel <port>` or `cloudflared tunnel --url http://127.0.0.1:<port>`, then set it as web-app.publicUrl), or `--origin <url>` for this invitation.',
+  )
+
+const storage = (message: string) => failure('storage', message, 'Retry; if it keeps failing, check that the SQLite database is healthy (`mao doctor`).')
+
+const invalid = (message: string, hint: string) => failure('invalid', message, hint)
+
+// Wire shapes: the internal operations this plugin calls, decoded once.
+const ThreadAccess = Schema.Struct({ enforced: Schema.Boolean, rights: Schema.Array(Schema.String) })
+const decodeAccess = Schema.decodeUnknownOption(ThreadAccess)
+const MembersMe = Schema.Struct({ installationOwner: Schema.Boolean })
+const decodeMe = Schema.decodeUnknownOption(MembersMe)
+const ConfigSettings = Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Json })) })
+const decodeConfig = Schema.decodeUnknownOption(ConfigSettings)
+const RuntimeServer = Schema.Struct({ server: Schema.NullOr(Schema.Struct({ url: Schema.String })) })
+const decodeServer = Schema.decodeUnknownOption(RuntimeServer)
+const GuestLink = Schema.Struct({ link: Schema.String, expiresAt: Schema.Int, warnings: Schema.Array(Schema.String) })
+const decodeGuestLink = Schema.decodeUnknownOption(GuestLink)
+const GuestSessions = Schema.Struct({
+  sessions: Schema.Array(Schema.Struct({ participant: Schema.Struct({ id: Schema.String }), createdAt: Schema.Int })),
+})
+const decodeGuestSessions = Schema.decodeUnknownOption(GuestSessions)
+type GuestSession = (typeof GuestSessions.Type.sessions)[number]
+const Profiles = Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.String })) })
+const decodeProfiles = Schema.decodeUnknownOption(Profiles)
+const ResolutionError = Schema.Struct({ _tag: Schema.Literal('ResolutionError'), kind: Schema.String })
+const decodeResolution = Schema.decodeUnknownOption(ResolutionError)
+const MembersFailure = Schema.Struct({ _tag: Schema.Literal('MembersFailure'), reason: Schema.String, message: Schema.String })
+const decodeMembersFailure = Schema.decodeUnknownOption(MembersFailure)
+const OperationDenied = Schema.Struct({ _tag: Schema.Literal('OperationDenied'), reason: Schema.String })
+const decodeDenied = Schema.decodeUnknownOption(OperationDenied)
+const WebFailure = Schema.Struct({ _tag: Schema.Literal('WebFailure'), message: Schema.String, hint: Schema.String })
+const decodeWebFailure = Schema.decodeUnknownOption(WebFailure)
+const WithMessage = Schema.Struct({ message: Schema.String })
+const decodeMessage = Schema.decodeUnknownOption(WithMessage)
+const isUnknownOperation = (error: unknown) =>
+  Option.match(decodeResolution(error), { onNone: () => false, onSome: value => value.kind === 'UnknownOperation' })
+
+const messageOf = (error: unknown) => Option.match(decodeMessage(error), { onNone: () => 'unexpected answer', onSome: value => value.message })
+
+/** The default private-CIDR and MagicDNS names a tailnet hands out: plain http is the norm there (serve-web decision 4). */
+const tailnetHost = (hostname: string) => {
+  if (hostname.endsWith('.ts.net')) return true
+  if (hostname.startsWith('fd7a:115c:a1e0:')) return true
+  return /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./u.test(hostname)
+}
+
+const urlOf = (raw: string): URL | undefined => {
+  try {
+    return new URL(raw)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * A URL a guest's browser could actually open from elsewhere: https anywhere, plain http on the tailnet. Loopback and
+ * other plain-HTTP origins are refused: they only reach a browser on this machine, which is `web.login` and share-links,
+ * not an invitation (invite-collab lead decision: a local-only server uses a tailnet or tunnel URL in v1).
+ */
+const reachableOrigin = (raw: string | undefined): string | undefined => {
+  if (raw === undefined) return undefined
+  const url = urlOf(raw)
+  if (url === undefined) return undefined
+  if (url.protocol === 'https:') return raw
+  if (url.protocol === 'http:' && tailnetHost(url.hostname)) return raw
+  return undefined
+}
+
+const base32 = 'abcdefghijklmnopqrstuvwxyz234567'
+
+/** 16 base32 characters from 10 random bytes, the width the plan names for `inv_<id>`. */
+const encodeBase32 = (bytes: Uint8Array, length: number): string => {
+  let output = ''
+  let buffer = 0
+  let bits = 0
+  for (const byte of bytes) {
+    buffer = ((buffer << 8) | byte) & 0xffff
+    bits += 8
+    while (bits >= 5 && output.length < length) {
+      bits -= 5
+      output += base32[(buffer >>> bits) & 31] ?? ''
+    }
+    if (output.length >= length) break
+  }
+  return output
+}
+
+const prefixOf = (id: string) => `guest:${id}`
+const patternOf = (id: string) => `guest:${id}:*`
+/** A one-person invitation is a single use, so its guest is the first numbered session. */
+const guestOf = (id: string) => `guest:${id}:1`
+
+const rightsOf = (role: InviteRole, approve: boolean | undefined): ReadonlyArray<InviteRight> =>
+  role === 'viewer' ? ['read'] : approve === true ? ['read', 'queue', 'steer', 'approve'] : ['read', 'queue', 'steer']
+
+/** Where an invitation stands, computed at read time: revoked outranks expiry, and a joined invitation outranks pending. */
+const statusOf = (options: { readonly revokedAt: number | null; readonly expiresAt: number; readonly joined: number; readonly at: number }): InviteStatus => {
+  if (options.revokedAt !== null) return 'revoked'
+  if (options.expiresAt <= options.at) return 'expired'
+  if (options.joined > 0) return 'joined'
+  return 'pending'
+}
+
+const exposures = exposeTools({
+  name: 'invites',
+  entries: [
+    {
+      _tag: 'Tool',
+      operation: invitesCreate.id,
+      title: 'Invite someone into a thread',
+      render: {
+        _tag: 'Text',
+        lines: [
+          'invite {invite.id} · {invite.role} · {invite.target} (up to {invite.maxUses} use(s))',
+          '{link}',
+          { each: 'warnings', lines: [{ status: 'warning: {.}' }] },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: invitesList.id,
+      title: 'Who an invitation let join',
+      render: {
+        _tag: 'Table',
+        rows: 'invites',
+        columns: [
+          { label: 'id', value: '{id}' },
+          { label: 'role', value: '{role}' },
+          { label: 'status', value: '{status}' },
+          { label: 'joined', value: '{joined|count}' },
+          { label: 'uses', value: '{uses}/{maxUses}' },
+        ],
+        empty: 'no invitation.',
+        after: ['[[{@count} invitation(s) · revoke one with `mao invites revoke <id> --yes`]]'],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: invitesRevoke.id,
+      destructive: true,
+      title: 'Revoke an invitation',
+      render: { _tag: 'Text', lines: ['revoked {id} · {status}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: invitesAudit.id,
+      title: 'What happened to a thread’s invitations',
+      render: {
+        _tag: 'Table',
+        rows: 'events',
+        columns: [
+          { label: 'at', value: '{at|time}' },
+          { label: 'kind', value: '{kind}' },
+          { label: 'invite', value: '{invite|default:—}' },
+          { label: 'who', value: '{participant|default:—}' },
+          { label: 'reason', value: '{reason|default:—}' },
+        ],
+        empty: 'no invitation event.',
+      },
+    },
+  ],
+})
+
+export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
+  definePlugin({
+    id: 'invites',
+    version: '0.1.0',
+    operations,
+    setup: Effect.gen(function* () {
+      const settings: ResolvedInvitesOptions = resolveInvitesOptions(yield* Schema.decodeUnknownEffect(InvitesOptions)(options))
+      const sql = yield* SqlClient.SqlClient
+      const store = yield* makeInviteStore(sql)
+      const random = Context.get(yield* Layer.build(SecureRandom.layerWebCrypto), SecureRandom.SecureRandom)
+      const now = options.now ?? Clock.currentTimeMillis
+
+      const inviteId = Effect.map(
+        Effect.map(random.randomBytes(10), bytes => encodeBase32(bytes, 16)),
+        suffix => `inv_${suffix}`,
+      )
+
+      /** The access answer the members guards give the caller: `threads.access` decides on the thread's own grants. */
+      const readAccess = (thread: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const output = yield* kernel.invokeEncoded('threads.access', { thread }).pipe(
+            Effect.catch(error => {
+              if (isUnknownOperation(error)) return Effect.fail(membersOff())
+              const denied = decodeDenied(error)
+              if (Option.isSome(denied)) return Effect.fail(forbiddenRead(thread))
+              const members = decodeMembersFailure(error)
+              if (Option.isSome(members)) {
+                if (members.value.reason === 'not-found') return Effect.fail(notFoundThread(thread))
+                if (members.value.reason === 'forbidden') return Effect.fail(forbiddenRead(thread))
+                return Effect.fail(storage(members.value.message))
+              }
+              return Effect.fail(storage(messageOf(error)))
+            }),
+          )
+          const decoded = decodeAccess(output)
+          if (Option.isNone(decoded)) return yield* storage('threads.access returned an unexpected answer')
+          return decoded.value
+        })
+
+      /**
+       * Who may invite: a holder of the thread's `manage` right, or the installation owner while no organization exists
+       * (membership off means the manage right would allow everyone, so the owner is the fail-closed answer). A guest is
+       * always refused, whatever grant it holds.
+       */
+      const requireManage = (thread: string) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          if (invocation.participant.id.startsWith('guest:')) return yield* forbiddenGuest()
+          const access = yield* readAccess(thread)
+          if (access.enforced) {
+            if (access.rights.includes('manage')) return
+            return yield* forbiddenManage(thread)
+          }
+          const kernel = yield* Kernel
+          const output = yield* kernel
+            .invokeEncoded('members.me', {})
+            .pipe(Effect.catch(error => (isUnknownOperation(error) ? Effect.fail(membersOff()) : Effect.fail(storage(messageOf(error))))))
+          const me = decodeMe(output)
+          if (Option.isNone(me)) return yield* storage('members.me returned an unexpected answer')
+          if (me.value.installationOwner) return
+          return yield* forbiddenOwner()
+        })
+
+      /** `web-app.publicUrl`, when the config plugin answers: the origin a VPS, a reverse proxy or a tailnet name uses. */
+      const configuredOrigin = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const output = yield* kernel.invokeEncoded('config.get', { plugin: 'web-app' }).pipe(
+          Effect.map(Option.some),
+          Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
+        )
+        if (Option.isNone(output)) return undefined
+        const decoded = decodeConfig(output.value)
+        if (Option.isNone(decoded)) return yield* storage('config.get returned an unexpected answer')
+        const setting = decoded.value.settings.find(entry => entry.key === 'web-app.publicUrl')
+        return setting !== undefined && typeof setting.value === 'string' ? setting.value : undefined
+      })
+
+      /** The address this server bound, when it is serving: the fallback for a tailnet-only installation. */
+      const boundUrl = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const output = yield* kernel.invokeEncoded('runtime.info', {}).pipe(
+          Effect.map(Option.some),
+          Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
+        )
+        if (Option.isNone(output)) return undefined
+        const decoded = decodeServer(output.value)
+        if (Option.isNone(decoded)) return yield* storage('runtime.info returned an unexpected answer')
+        return decoded.value.server === null ? undefined : decoded.value.server.url
+      })
+
+      /** The origin the link is built on: the input, web-app's publicUrl, then a bound tailnet URL; else no usable URL. */
+      const originOf = (explicit: string | undefined) =>
+        Effect.gen(function* () {
+          const configured = explicit ?? (yield* configuredOrigin)
+          if (configured !== undefined) {
+            const usable = reachableOrigin(configured)
+            if (usable !== undefined) return usable
+            return yield* noOrigin()
+          }
+          const bound = yield* boundUrl
+          const usable = reachableOrigin(bound)
+          if (usable !== undefined) return usable
+          return yield* noOrigin()
+        })
+
+      const shareFailure = (error: unknown, thread: string) => {
+        if (isUnknownOperation(error)) return membersOff()
+        const members = decodeMembersFailure(error)
+        if (Option.isSome(members)) {
+          if (members.value.reason === 'not-found') return notFoundThread(thread)
+          if (members.value.reason === 'forbidden') return forbiddenManage(thread)
+          return storage(members.value.message)
+        }
+        return storage(messageOf(error))
+      }
+
+      /** Grants the invitation's guest pattern; nothing else has been minted yet. */
+      const grant = (input: { readonly thread: string; readonly pattern: string; readonly rights: ReadonlyArray<InviteRight> }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel
+            .invokeEncoded('threads.share', { thread: input.thread, with: input.pattern, rights: input.rights })
+            .pipe(Effect.catch(error => Effect.fail(shareFailure(error, input.thread))))
+        })
+
+      const mintFailure = (error: unknown) => {
+        if (isUnknownOperation(error))
+          return invalid(
+            'the web-app built-in is not loaded, so no browser link can be minted',
+            'Enable it with `mao plugins enable web-app` (on by default), then retry.',
+          )
+        const web = decodeWebFailure(error)
+        // `web.guestLogin` only fails with WebFailure while resolving its origin: no origin a browser can open.
+        if (Option.isSome(web)) return failure('no-origin', web.value.message, web.value.hint)
+        return storage(messageOf(error))
+      }
+
+      /** The browser link, exactly as web-app builds it: capped uses, expiring, the session carrying `@guest`. */
+      const mintGuest = (input: {
+        readonly prefix: string
+        readonly thread: string
+        readonly maxUses: number
+        readonly ttlSeconds: number
+        readonly origin: string
+      }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const output = yield* kernel
+            .invokeEncoded('web.guestLogin', {
+              prefix: input.prefix,
+              ceiling: '@guest',
+              maxUses: input.maxUses,
+              ttlSeconds: input.ttlSeconds,
+              thread: input.thread,
+              origin: input.origin,
+            })
+            .pipe(Effect.catch(error => Effect.fail(mintFailure(error))))
+          const decoded = decodeGuestLink(output)
+          if (Option.isNone(decoded)) return yield* storage('web.guestLogin returned an unexpected answer')
+          return decoded.value
+        })
+
+      /** Removes what a half-made invitation minted, and says what could not be removed; the caller still fails. */
+      const cleanup = (input: { readonly prefix: string; readonly thread: string }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const problems = yield* Effect.all(
+            [
+              kernel.invokeEncoded('web.guestRevoke', { prefix: input.prefix }).pipe(
+                Effect.as(undefined),
+                Effect.catch(error => Effect.succeed(`web.guestRevoke: ${messageOf(error)}`)),
+              ),
+              kernel.invokeEncoded('threads.unshare', { thread: input.thread, with: `${input.prefix}:*` }).pipe(
+                Effect.as(undefined),
+                Effect.catch(error => Effect.succeed(`threads.unshare: ${messageOf(error)}`)),
+              ),
+            ],
+            { concurrency: 2 },
+          )
+          return problems.filter((problem): problem is string => problem !== undefined)
+        })
+
+      /** A failure after the grant exists: remove it and the link, then fail with the original reason (or the cleanup). */
+      const cleanupThenFail = (input: { readonly prefix: string; readonly thread: string; readonly cause: InviteFailure }) =>
+        Effect.gen(function* () {
+          const problems = yield* cleanup({ prefix: input.prefix, thread: input.thread })
+          if (problems.length === 0) return yield* input.cause
+          return yield* storage(`${input.cause.message}; the cleanup did not finish: ${problems.join('; ')}`)
+        })
+
+      const guestSessions = (id: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const output = yield* kernel.invokeEncoded('web.guestSessions', { prefix: prefixOf(id) }).pipe(
+            Effect.map(Option.some),
+            Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
+          )
+          if (Option.isNone(output)) return []
+          const decoded = decodeGuestSessions(output.value)
+          if (Option.isNone(decoded)) return yield* storage('web.guestSessions returned an unexpected answer')
+          return decoded.value.sessions
+        })
+
+      const namesOf = (ids: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          if (ids.length === 0) return new Map<string, string>()
+          const kernel = yield* Kernel
+          const output = yield* kernel.invokeEncoded('participants.resolve', { ids }).pipe(
+            Effect.map(Option.some),
+            Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
+          )
+          if (Option.isNone(output)) return new Map<string, string>()
+          const decoded = decodeProfiles(output.value)
+          if (Option.isNone(decoded)) return yield* storage('participants.resolve returned an unexpected answer')
+          return new Map(decoded.value.profiles.map(profile => [profile.participant, profile.name] as const))
+        })
+
+      const viewOf = (row: StoredInvite, sessions: ReadonlyArray<GuestSession>, names: ReadonlyMap<string, string>) =>
+        Effect.gen(function* () {
+          const at = yield* now
+          const joined = sessions
+            .map(session => ({ participant: session.participant.id, name: names.get(session.participant.id) ?? null, at: session.createdAt }))
+            .sort((left, right) => right.at - left.at)
+          return {
+            id: row.id,
+            thread: row.thread,
+            role: row.role,
+            target: row.target,
+            name: row.name,
+            rights: [...row.rights],
+            createdBy: row.created_by,
+            createdAt: row.created_at,
+            expiresAt: row.expires_at,
+            maxUses: row.max_uses,
+            uses: joined.length,
+            revokedAt: row.revoked_at,
+            status: statusOf({ revokedAt: row.revoked_at, expiresAt: row.expires_at, joined: joined.length, at }),
+            joined,
+          } satisfies Invite
+        })
+
+      /** One invitation with who joined it: the sessions web-app minted for its prefix, named by their profiles. */
+      const describe = (row: StoredInvite) =>
+        Effect.gen(function* () {
+          const sessions = yield* guestSessions(row.id)
+          const names = yield* namesOf(sessions.map(session => session.participant.id))
+          return yield* viewOf(row, sessions, names)
+        })
+
+      /**
+       * A refusal is the answer; the audit row is best effort. An audit write that fails must never turn a refusal into
+       * something else, and the caller sees the refusal, not the bookkeeping.
+       */
+      const refuse = (input: { readonly thread: string; readonly participant: string; readonly at: number; readonly cause: InviteFailure }) =>
+        Effect.gen(function* () {
+          if (input.cause.reason === 'forbidden' || input.cause.reason === 'no-origin')
+            yield* store
+              .event(
+                { invite: null, thread: input.thread, kind: 'refused', participant: input.participant, reason: input.cause.reason, at: input.at },
+                settings.auditEvents,
+              )
+              .pipe(Effect.catch(error => Effect.logWarning(`invites: the refused attempt was not recorded: ${error.message}`)))
+          return yield* input.cause
+        })
+
+      const create = (input: typeof invitesCreate.input.Type) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const at = yield* now
+          if (input.target === 'anyone' && input.name !== undefined)
+            return yield* invalid(
+              'a link for anyone has no single person to name',
+              'Create it without --name, or invite one person with --target person --name Bea.',
+            )
+          if (input.role === 'viewer' && input.approve === true)
+            return yield* invalid('a viewer invitation cannot approve runs', 'Use --role member with --approve, or drop --approve.')
+          const refuseWith = (cause: InviteFailure) => refuse({ thread: input.thread, participant: invocation.participant.id, at, cause })
+          yield* requireManage(input.thread).pipe(Effect.catch(error => refuseWith(error)))
+          const origin = yield* originOf(input.origin).pipe(Effect.catch(error => refuseWith(error)))
+          const id = yield* inviteId
+          const prefix = prefixOf(id)
+          const rights = rightsOf(input.role, input.approve)
+          const ttlSeconds = input.ttlSeconds ?? settings.ttlSeconds
+          const maxUses = input.target === 'person' ? 1 : Math.min(input.maxUses ?? settings.maxUses, settings.maxUses)
+          const thread = input.thread
+          yield* grant({ thread, pattern: patternOf(id), rights })
+          const minted = yield* mintGuest({ prefix, thread, maxUses, ttlSeconds, origin }).pipe(
+            Effect.catch(error => cleanupThenFail({ prefix, thread, cause: error })),
+          )
+          const warnings: Array<string> = [...minted.warnings]
+          if (input.target === 'person' && input.name !== undefined) {
+            const named = yield* Effect.gen(function* () {
+              const kernel = yield* Kernel
+              return yield* kernel.invokeEncoded('participants.setFor', { participant: guestOf(id), name: input.name }).pipe(
+                Effect.as(true),
+                Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(false) : Effect.fail(storage(messageOf(error))))),
+              )
+            }).pipe(Effect.catch(error => cleanupThenFail({ prefix, thread, cause: error })))
+            if (!named)
+              warnings.push('the invited person will show as a guest: the participants plugin is not loaded. `mao plugins enable participants` names them.')
+          }
+          const row = {
+            id,
+            thread,
+            role: input.role,
+            target: input.target,
+            name: input.target === 'person' ? (input.name ?? null) : null,
+            rights,
+            createdBy: invocation.participant.id,
+            createdAt: at,
+            expiresAt: minted.expiresAt,
+            maxUses,
+          }
+          yield* store
+            .create(row, { invite: id, thread, kind: 'created', participant: invocation.participant.id, reason: null, at }, settings.auditEvents)
+            .pipe(Effect.catch(error => cleanupThenFail({ prefix, thread, cause: error })))
+          return {
+            invite: {
+              id,
+              thread,
+              role: row.role,
+              target: row.target,
+              name: row.name,
+              rights: [...rights],
+              createdBy: row.createdBy,
+              createdAt: at,
+              expiresAt: row.expiresAt,
+              maxUses,
+              uses: 0,
+              revokedAt: null,
+              status: 'pending' as const,
+              joined: [],
+            } satisfies Invite,
+            link: minted.link,
+            warnings,
+          }
+        })
+
+      const list = (input: typeof invitesList.input.Type) =>
+        Effect.gen(function* () {
+          yield* requireManage(input.thread)
+          const rows = yield* store.listByThread(input.thread)
+          const invites = yield* Effect.forEach(
+            rows,
+            row =>
+              Effect.gen(function* () {
+                const sessions = yield* guestSessions(row.id)
+                const names = yield* namesOf(sessions.map(session => session.participant.id))
+                return yield* viewOf(row, sessions, names)
+              }),
+            { concurrency: 4 },
+          )
+          return { thread: input.thread, invites }
+        })
+
+      const unshareFailure = (error: unknown, row: StoredInvite) => {
+        if (isUnknownOperation(error)) return membersOff()
+        return failure(
+          'storage',
+          `invitation ${row.id} was not revoked: its guest grant could not be removed (${messageOf(error)})`,
+          `Retry; nothing else changed. If it keeps failing, remove the grant with \`mao threads unshare ${row.thread} --with ${patternOf(row.id)}\`.`,
+        )
+      }
+
+      const guestRevokeFailure = (error: unknown, row: StoredInvite) => {
+        if (isUnknownOperation(error))
+          return failure(
+            'storage',
+            `the guest grant of invitation ${row.id} is removed, but its browser sessions could not be ended because web-app is not loaded`,
+            `Enable it with \`mao plugins enable web-app\`, then retry \`mao invites revoke ${row.id} --yes\` to end the sessions.`,
+          )
+        return failure(
+          'storage',
+          `the guest grant of invitation ${row.id} is removed, but its browser sessions could not be ended (${messageOf(error)})`,
+          `Retry \`mao invites revoke ${row.id} --yes\`; the grant is already gone, so retrying only ends the sessions.`,
+        )
+      }
+
+      const revoke = (input: typeof invitesRevoke.input.Type) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const row = yield* store.byId(input.id)
+          if (row === null) return yield* notFoundInvite(input.id)
+          yield* requireManage(row.thread)
+          if (row.revoked_at !== null) return yield* describe(row)
+          const prefix = prefixOf(row.id)
+          const kernel = yield* Kernel
+          // 1. Access first: once the grant is gone, a guest loses the thread even if ending its sessions fails.
+          yield* kernel
+            .invokeEncoded('threads.unshare', { thread: row.thread, with: patternOf(row.id) })
+            .pipe(Effect.catch(error => Effect.fail(unshareFailure(error, row))))
+          // 2. Then the browser sessions and the unused links.
+          yield* kernel.invokeEncoded('web.guestRevoke', { prefix }).pipe(Effect.catch(error => Effect.fail(guestRevokeFailure(error, row))))
+          // 3. Only then the row and the event.
+          const at = yield* now
+          yield* store.revoke({ id: row.id, at })
+          yield* store.event(
+            { invite: row.id, thread: row.thread, kind: 'revoked', participant: invocation.participant.id, reason: null, at },
+            settings.auditEvents,
+          )
+          const revoked = yield* store.byId(row.id)
+          if (revoked === null) return yield* storage(`invitation ${row.id} vanished while it was being revoked`)
+          return yield* describe(revoked)
+        })
+
+      const audit = (input: typeof invitesAudit.input.Type) =>
+        Effect.gen(function* () {
+          yield* requireManage(input.thread)
+          const rows = yield* store.listByThread(input.thread)
+          const recorded = yield* store.events({ thread: input.thread, limit: settings.auditEvents })
+          const joined = yield* Effect.forEach(
+            rows,
+            row =>
+              Effect.map(guestSessions(row.id), sessions =>
+                sessions.map((session): InviteEvent => ({
+                  invite: row.id,
+                  thread: row.thread,
+                  kind: 'joined',
+                  participant: session.participant.id,
+                  reason: null,
+                  at: session.createdAt,
+                })),
+              ),
+            { concurrency: 4 },
+          )
+          const events = [...recorded, ...joined.flat()].sort((left, right) => right.at - left.at).slice(0, settings.auditEvents)
+          return { thread: input.thread, events }
+        })
+
+      return [
+        contribute(invitesCreate).impl({ name: 'invites', strength: 'default', run: create }),
+        contribute(invitesList).impl({ name: 'invites', strength: 'default', run: list }),
+        contribute(invitesRevoke).impl({ name: 'invites', strength: 'default', run: revoke }),
+        contribute(invitesAudit).impl({ name: 'invites', strength: 'default', run: audit }),
+        whenLoaded(exposures),
+      ]
+    }),
+  })
+
+export const invitesPlugin = makeInvitesPlugin()

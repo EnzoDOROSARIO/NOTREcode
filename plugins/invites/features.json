@@ -1,0 +1,148 @@
+{
+  "plugin": "invites",
+  "features": [
+    {
+      "id": "invite",
+      "title": "Invite someone into a thread with a browser link",
+      "summary": "Pick one person or anyone with the link, as a viewer or a member; the server hands back a link built on the address a guest's browser reaches, expiring in 24 hours by default and 7 days at most.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["invites.create"],
+      "settings": ["invites.ttlSeconds", "invites.maxUses"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "the link reaches that thread only, and the list names who joined"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "a viewer reads but cannot send; a member sends, and only an approving member invite may approve"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "anyone with the link signs in up to its cap of browsers, never more than ten"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/invites-session.txt"
+        }
+      ]
+    },
+    {
+      "id": "joined",
+      "title": "See who joined through an invitation",
+      "summary": "invites.list shows each invitation's status and the numbered guest that signed in with its profile name; it never returns a code, a token or an address.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["invites.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "the link reaches that thread only, and the list names who joined"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/invites-session.txt"
+        }
+      ]
+    },
+    {
+      "id": "revoke",
+      "title": "Revoke an invitation, removing access first",
+      "summary": "A revoke removes the guest grant before it ends sessions or marks anything, so a guest loses the thread even when ending the session fails; a failed or refused revoke changes nothing.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["invites.revoke"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "removes access before anything else, then ends the sessions and marks the invitation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "a refused revoke changes nothing: the guest keeps the thread and the row keeps its status"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "removes the grant first: when web-app cannot end the sessions, access is already gone and nothing is marked"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/invites-session.txt"
+        }
+      ]
+    },
+    {
+      "id": "audit",
+      "title": "An invitation audit trail, bounded and without addresses",
+      "summary": "invites.audit returns the newest events of one thread (created, joined, revoked, refused with its reason), capped by invites.auditEvents; participant ids only.",
+      "surfaces": ["cli", "agent", "mcp", "server"],
+      "operations": ["invites.audit"],
+      "settings": ["invites.auditEvents"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "records created, joined, revoked and a refused attempt, with no address or user agent"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "stays bounded to the newest events per thread"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/invites-session.txt"
+        }
+      ]
+    },
+    {
+      "id": "access",
+      "title": "Only manage, or the installation owner, may invite",
+      "summary": "Creating, listing, revoking and auditing need manage on the thread or the installation owner while no organization exists; a guest never invites, and members off refuses before anything is granted or minted.",
+      "surfaces": ["server"],
+      "operations": ["invites.create", "invites.list", "invites.revoke", "invites.audit"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "with no organization, only the installation owner creates, lists, revokes and audits"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "with an organization, the manage right decides: a viewer is refused every invitation operation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "a guest cannot invite anyone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "members off refuses before minting anything: no credential, no grant, no table"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "with no browser-reachable URL it fails with the three fixes and mints nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/invites-exposure.test.ts",
+          "test": "serves creating, listing and revoking to a full client, and never to a @default token"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/invites-exposure.test.ts",
+          "test": "keeps invites.audit on @admin: it names who acted, like every read of other people\u2019s sessions"
+        }
+      ]
+    }
+  ]
+}

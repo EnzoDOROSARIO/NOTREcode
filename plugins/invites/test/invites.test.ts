@@ -1,0 +1,376 @@
+import { assert, describe, it } from '@effect/vitest'
+import { type KernelShape, withInvocation } from '@maocode/kernel'
+import { membersAdd, orgsCreate } from '@maocode/members/contracts'
+import { messagesList, threadsCreate, threadsGet, threadsList } from '@maocode/threads/contracts'
+import { Effect, Exit } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { invitesAudit } from '../src/index.ts'
+import {
+  alice,
+  as,
+  countOf,
+  createInvite,
+  createThread,
+  database,
+  failureText,
+  grants,
+  guestSessions,
+  invitesKernel,
+  invitesKernelWithoutMembers,
+  invitesKernelWithoutWebApp,
+  listInvites,
+  mac,
+  origin,
+  reasonOf,
+  redeem,
+  revokeInvite,
+  root,
+  send,
+  tables,
+} from './harness.ts'
+
+/**
+ * Invitations compose threads, members, participants and web-app: these tests drive the real plugins and a real SQLite
+ * file, so a guest is an ordinary participant id (`guest:<inviteId>:<n>`) the member rule confines to the one thread the
+ * invitation granted, and a revoke is proved by what the guest can no longer call.
+ */
+
+const audit = (kernel: KernelShape, who: typeof root, thread: string) => kernel.invoke(invitesAudit, { thread }).pipe(withInvocation(who))
+
+const shareWithOrg = (kernel: KernelShape) =>
+  Effect.gen(function* () {
+    yield* kernel.invoke(orgsCreate, { id: 'acme' }).pipe(withInvocation(root))
+    yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'alice', role: 'viewer' }).pipe(withInvocation(root))
+  })
+
+describe('invites: one person', () => {
+  it.effect('the link reaches that thread only, and the list names who joined', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const invited = yield* createThread(kernel, root, 'Pairing')
+      const other = yield* createThread(kernel, root, 'Elsewhere')
+      yield* send(kernel, invited.id, root, 'the plan')
+      yield* send(kernel, other.id, root, 'a secret')
+      const created = yield* createInvite(kernel, root, { thread: invited.id, name: 'Bea' })
+      assert.strictEqual(created.invite.role, 'member')
+      assert.strictEqual(created.invite.target, 'person')
+      assert.strictEqual(created.invite.maxUses, 1, 'one person is a single use')
+      assert.strictEqual(created.invite.status, 'pending')
+      assert.deepStrictEqual(created.invite.rights, ['read', 'queue', 'steer'])
+      assert.strictEqual(created.invite.expiresAt - created.invite.createdAt, 3_600_000, 'the settings ttl is the default')
+      assert.isTrue(created.link.startsWith(`${origin}/?thread=${invited.id}#login=`), created.link)
+      assert.notInclude(JSON.stringify(created.invite), 'login=', 'the view never carries the code')
+
+      const redeemed = yield* redeem(kernel, created.link)
+      assert.strictEqual(redeemed.participant.id, `guest:${created.invite.id}:1`)
+      const guest = as(redeemed.participant.id)
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(threadsList, {}).pipe(withInvocation(guest))).threads.map(thread => thread.id),
+        [invited.id],
+        'a guest lists only the thread its invitation granted',
+      )
+      assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: invited.id }).pipe(withInvocation(guest))).id, invited.id)
+      assert.lengthOf((yield* kernel.invoke(messagesList, { thread: invited.id }).pipe(withInvocation(guest))).messages, 1)
+      assert.include(
+        failureText(yield* Effect.exit(kernel.invoke(threadsGet, { thread: other.id }).pipe(withInvocation(guest)))),
+        'OperationDenied',
+        'another thread is refused',
+      )
+      assert.include(
+        failureText(yield* Effect.exit(kernel.invoke(threadsCreate, { title: 'Mine now' }).pipe(withInvocation(guest)))),
+        'a guest acts only on the thread it was invited to',
+        'a guest never creates a thread',
+      )
+
+      const listed = yield* listInvites(kernel, root, invited.id)
+      assert.lengthOf(listed.invites, 1)
+      const invite = listed.invites[0]
+      assert.isDefined(invite)
+      assert.strictEqual(invite?.status, 'joined')
+      assert.strictEqual(invite?.uses, 1)
+      assert.strictEqual(invite?.joined[0]?.participant, `guest:${created.invite.id}:1`)
+      assert.strictEqual(invite?.joined[0]?.name, 'Bea', 'the one-person name is the guest profile')
+      assert.notInclude(JSON.stringify(listed), 'login=', 'never a code')
+      assert.notInclude(JSON.stringify(listed), '203.0.113.9', 'never an address')
+      assert.notInclude(JSON.stringify(listed), 'test-browser', 'never a user agent')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a viewer reads but cannot send; a member sends, and only an approving member invite may approve', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root, 'Review')
+      const viewer = yield* createInvite(kernel, root, { thread: thread.id, role: 'viewer' })
+      assert.deepStrictEqual(viewer.invite.rights, ['read'])
+      const viewerGuest = as((yield* redeem(kernel, viewer.link)).participant.id)
+      assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(viewerGuest))).id, thread.id)
+      assert.include(failureText(yield* Effect.exit(send(kernel, thread.id, viewerGuest, 'let me speak'))), 'has no queue grant', 'a viewer cannot send')
+
+      const member = yield* createInvite(kernel, root, { thread: thread.id, role: 'member' })
+      const memberGuest = as((yield* redeem(kernel, member.link)).participant.id)
+      yield* send(kernel, thread.id, memberGuest, 'a member may speak')
+      assert.include(member.invite.rights, 'steer', 'a member may start and steer a turn')
+
+      const approver = yield* createInvite(kernel, root, { thread: thread.id, role: 'member', approve: true })
+      assert.deepStrictEqual(approver.invite.rights, ['read', 'queue', 'steer', 'approve'])
+      const viewerApprove = yield* Effect.exit(createInvite(kernel, root, { thread: thread.id, role: 'viewer', approve: true }))
+      assert.strictEqual(reasonOf(failureText(viewerApprove)), 'invalid')
+      assert.lengthOf((yield* listInvites(kernel, root, thread.id)).invites, 3, 'the invalid attempts minted nothing')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('anyone with the link signs in up to its cap of browsers, never more than ten', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root, 'Drop in')
+      const created = yield* createInvite(kernel, root, { thread: thread.id, target: 'anyone', maxUses: 2 })
+      assert.strictEqual(created.invite.maxUses, 2)
+      const first = yield* redeem(kernel, created.link)
+      const second = yield* redeem(kernel, created.link)
+      assert.strictEqual(first.participant.id, `guest:${created.invite.id}:1`)
+      assert.strictEqual(second.participant.id, `guest:${created.invite.id}:2`)
+      const third = yield* Effect.exit(redeem(kernel, created.link))
+      assert.isTrue(Exit.isFailure(third), 'a third sign-in is refused once the cap is reached')
+      assert.include(failureText(third), 'not valid')
+      const listed = yield* listInvites(kernel, root, thread.id)
+      assert.strictEqual(listed.invites[0]?.uses, 2)
+      assert.lengthOf(listed.invites[0]?.joined ?? [], 2)
+
+      const tooMany = yield* Effect.exit(
+        kernel.invokeEncoded('invites.create', {
+          thread: thread.id,
+          role: 'viewer',
+          target: 'anyone',
+          maxUses: 50,
+          origin,
+        }),
+      )
+      assert.isTrue(Exit.isFailure(tooMany), 'the lead decision caps anyone at 10 uses')
+      const namedAnyone = yield* Effect.exit(createInvite(kernel, root, { thread: thread.id, target: 'anyone', name: 'Bea' }))
+      assert.strictEqual(reasonOf(failureText(namedAnyone)), 'invalid')
+      const shortTtl = yield* Effect.exit(createInvite(kernel, root, { thread: thread.id, ttlSeconds: 60 }))
+      assert.isTrue(Exit.isFailure(shortTtl), 'five minutes is the shortest link')
+      const longTtl = yield* Effect.exit(createInvite(kernel, root, { thread: thread.id, ttlSeconds: 604_801 }))
+      assert.isTrue(Exit.isFailure(longTtl), 'seven days is the longest link')
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+describe('invites: who may', () => {
+  it.effect('with no organization, only the installation owner creates, lists, revokes and audits', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root, 'Owner only')
+      const created = yield* createInvite(kernel, root, { thread: thread.id, name: 'Bea' })
+      yield* redeem(kernel, created.link)
+
+      const attempts: ReadonlyArray<Exit.Exit<unknown, unknown>> = [
+        yield* Effect.exit(createInvite(kernel, mac, { thread: thread.id, name: 'Not me' })),
+        yield* Effect.exit(listInvites(kernel, mac, thread.id)),
+        yield* Effect.exit(revokeInvite(kernel, mac, created.invite.id)),
+        yield* Effect.exit(audit(kernel, mac, thread.id)),
+      ]
+      for (const refused of attempts) {
+        const text = failureText(refused)
+        assert.strictEqual(reasonOf(text), 'forbidden', text)
+        assert.include(text, 'installation owner', 'the refusal names who can invite here')
+      }
+      // Nothing the refused revoke touched changed: the guest still reads, the invitation is still joined.
+      const guest = as(`guest:${created.invite.id}:1`)
+      assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(guest))).id, thread.id)
+      const listed = yield* listInvites(kernel, root, thread.id)
+      assert.strictEqual(listed.invites[0]?.status, 'joined')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('with an organization, the manage right decides: a viewer is refused every invitation operation', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      yield* shareWithOrg(kernel)
+      const thread = yield* createThread(kernel, root, 'Members')
+      const created = yield* createInvite(kernel, root, { thread: thread.id, role: 'viewer' })
+      yield* redeem(kernel, created.link)
+      assert.strictEqual(
+        (yield* kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(alice))).id,
+        thread.id,
+        'a viewer reads the shared thread',
+      )
+
+      const attempts: ReadonlyArray<Exit.Exit<unknown, unknown>> = [
+        yield* Effect.exit(createInvite(kernel, alice, { thread: thread.id })),
+        yield* Effect.exit(listInvites(kernel, alice, thread.id)),
+        yield* Effect.exit(revokeInvite(kernel, alice, created.invite.id)),
+        yield* Effect.exit(audit(kernel, alice, thread.id)),
+      ]
+      for (const refused of attempts) {
+        const text = failureText(refused)
+        assert.strictEqual(reasonOf(text), 'forbidden', text)
+        assert.include(text, 'manage', 'the refusal names the right that is missing')
+      }
+      const guest = as(`guest:${created.invite.id}:1`)
+      assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(guest))).id, thread.id)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a guest cannot invite anyone', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root, 'Guest tries')
+      const guest = as('guest:inv_guest:1')
+      const refused = yield* Effect.exit(createInvite(kernel, guest, { thread: thread.id }))
+      assert.strictEqual(reasonOf(failureText(refused)), 'forbidden')
+      assert.include(failureText(refused), 'a guest cannot invite anyone')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('members off refuses before minting anything: no credential, no grant, no table', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernelWithoutMembers()
+      const thread = yield* createThread(kernel, root, 'No members')
+      const refused = yield* Effect.exit(createInvite(kernel, root, { thread: thread.id }))
+      const text = failureText(refused)
+      assert.strictEqual(reasonOf(text), 'members-off', text)
+      assert.include(text, 'plugins enable members', 'the hint is the command that turns it on')
+      const sql = yield* SqlClient.SqlClient
+      assert.strictEqual(yield* countOf(sql, 'web_logins'), 0, 'no browser link was minted')
+      assert.notInclude(yield* tables(sql), 'invites', 'nothing was recorded, not even an audit row')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('with no browser-reachable URL it fails with the three fixes and mints nothing', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root, 'No URL')
+      const refused = yield* Effect.exit(createInvite(kernel, root, { thread: thread.id }, false))
+      const text = failureText(refused)
+      assert.strictEqual(reasonOf(text), 'no-origin', text)
+      assert.include(text, 'tailnet', 'the tailnet URL is one option')
+      assert.include(text, 'tunnel', 'an https tunnel is another')
+      assert.include(text, '--origin', 'a one-off origin is the third')
+      const sql = yield* SqlClient.SqlClient
+      assert.strictEqual(yield* countOf(sql, 'web_logins'), 0, 'no browser link was minted')
+      assert.strictEqual(yield* countOf(sql, 'invites'), 0, 'no invitation row was written')
+      const access = yield* grants(kernel, root, thread.id)
+      assert.deepStrictEqual(
+        access.grants.map(grant => grant.participant).filter(participant => participant.startsWith('guest:')),
+        [],
+        'no grant was left behind',
+      )
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+describe('invites: revoke', () => {
+  it.effect('removes access before anything else, then ends the sessions and marks the invitation', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root, 'Revoked')
+      const created = yield* createInvite(kernel, root, { thread: thread.id, name: 'Bea' })
+      yield* redeem(kernel, created.link)
+      const guest = as(`guest:${created.invite.id}:1`)
+      assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(guest))).id, thread.id)
+
+      const revoked = yield* revokeInvite(kernel, root, created.invite.id)
+      assert.strictEqual(revoked.status, 'revoked')
+      assert.isNotNull(revoked.revokedAt)
+      // The grant is gone: the guest loses the thread whatever its session still says.
+      assert.include(failureText(yield* Effect.exit(kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(guest)))), 'OperationDenied')
+      assert.deepStrictEqual((yield* kernel.invoke(threadsList, {}).pipe(withInvocation(guest))).threads, [])
+      // Then the browser sessions and the unused codes are gone too, and the link cannot sign anyone in.
+      const sessions = yield* guestSessions(kernel, created.invite.id)
+      assert.lengthOf(sessions.sessions, 1)
+      assert.isNotNull(sessions.sessions[0]?.revokedAt, 'the guest session is revoked')
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(redeem(kernel, created.link))), 'the used link stays dead')
+      const again = yield* revokeInvite(kernel, root, created.invite.id)
+      assert.strictEqual(again.status, 'revoked', 'a second revoke is a no-op')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a refused revoke changes nothing: the guest keeps the thread and the row keeps its status', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      yield* shareWithOrg(kernel)
+      const thread = yield* createThread(kernel, root, 'Guarded')
+      const created = yield* createInvite(kernel, root, { thread: thread.id })
+      yield* redeem(kernel, created.link)
+      const refused = yield* Effect.exit(revokeInvite(kernel, alice, created.invite.id))
+      assert.strictEqual(reasonOf(failureText(refused)), 'forbidden')
+      const guest = as(`guest:${created.invite.id}:1`)
+      assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(guest))).id, thread.id)
+      assert.strictEqual((yield* listInvites(kernel, root, thread.id)).invites[0]?.status, 'joined')
+      const sessions = yield* guestSessions(kernel, created.invite.id)
+      assert.isNull(sessions.sessions[0]?.revokedAt ?? null, 'no session was ended')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('removes the grant first: when web-app cannot end the sessions, access is already gone and nothing is marked', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root, 'Half revoke')
+      const created = yield* createInvite(kernel, root, { thread: thread.id })
+      yield* redeem(kernel, created.link)
+      // The same database, a generation without web-app: the grant and the row are readable, ending sessions is not.
+      const withoutWebApp = yield* invitesKernelWithoutWebApp()
+      const refused = yield* Effect.exit(revokeInvite(withoutWebApp, root, created.invite.id))
+      const text = failureText(refused)
+      assert.strictEqual(reasonOf(text), 'storage', text)
+      assert.include(text, 'sessions could not be ended', 'the failure says what part is left')
+      const guest = as(`guest:${created.invite.id}:1`)
+      assert.include(
+        failureText(yield* Effect.exit(kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(guest)))),
+        'OperationDenied',
+        'removing the grant came first, so access is gone',
+      )
+      const listed = yield* listInvites(withoutWebApp, root, thread.id)
+      assert.isDefined(listed.invites[0])
+      assert.isNull(listed.invites[0].revokedAt, 'the row was not marked: the revoke did not finish')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('an unknown invitation is a not-found with a recovery path', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const refused = yield* Effect.exit(revokeInvite(kernel, root, 'inv_aaaaaaaaaaaaaaaa'))
+      const text = failureText(refused)
+      assert.strictEqual(reasonOf(text), 'not-found')
+      assert.include(text, 'invites list', 'the hint says how to find the id')
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+describe('invites: audit', () => {
+  it.effect('records created, joined, revoked and a refused attempt, with no address or user agent', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root, 'Audited')
+      const created = yield* createInvite(kernel, root, { thread: thread.id })
+      yield* redeem(kernel, created.link)
+      yield* revokeInvite(kernel, root, created.invite.id)
+      // A refused create by a token that is not the installation owner: the refusal is recorded.
+      yield* Effect.exit(createInvite(kernel, mac, { thread: thread.id }))
+      const { events } = yield* audit(kernel, root, thread.id)
+      const kinds = new Set(events.map(event => event.kind))
+      for (const kind of ['created', 'joined', 'revoked', 'refused'] as const) assert.include([...kinds], kind, `${kind} is recorded`)
+      const refused = events.find(event => event.kind === 'refused')
+      assert.strictEqual(refused?.reason, 'forbidden')
+      assert.strictEqual(refused?.invite, null, 'a refused attempt minted no invitation')
+      assert.strictEqual(events.filter(event => event.kind === 'revoked').length, 1, 'a second revoke writes no event')
+      assert.notInclude(JSON.stringify(events), '203.0.113.9')
+      assert.notInclude(JSON.stringify(events), 'test-browser')
+      assert.include(failureText(yield* Effect.exit(audit(kernel, mac, thread.id))), 'installation owner', 'the audit is the same owner-or-manage decision')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('stays bounded to the newest events per thread', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel({ auditEvents: 2 })
+      const thread = yield* createThread(kernel, root, 'Bounded')
+      yield* createInvite(kernel, root, { thread: thread.id })
+      yield* createInvite(kernel, root, { thread: thread.id })
+      yield* createInvite(kernel, root, { thread: thread.id })
+      const { events } = yield* audit(kernel, root, thread.id)
+      assert.lengthOf(events, 2, 'only the newest two events survive')
+      assert.strictEqual(events.filter(event => event.kind === 'created').length, 2)
+    }).pipe(Effect.provide(database)),
+  )
+})

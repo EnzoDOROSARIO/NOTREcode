@@ -1,0 +1,25 @@
+{
+  "name": "@maocode/invites",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts",
+    "./settings": "./src/settings.ts"
+  },
+  "dependencies": {
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/members": "workspace:*",
+    "@maocode/participants": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "@maocode/web-app": "workspace:*"
+  }
+}
