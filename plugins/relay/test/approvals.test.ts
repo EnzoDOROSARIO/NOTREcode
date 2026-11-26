@@ -1,10 +1,11 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, makeKernel } from '@maocode/kernel'
+import { definePlugin, makeKernel, type Invocation } from '@maocode/kernel'
 import { reviewsAccept, reviewsPlugin } from '@maocode/reviews'
 import { awaitApproval, runKind, runsApprove, runsGet, runsPlugin, runsReject, runsStart } from '@maocode/runs'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
+import { threadsList } from '@maocode/threads/contracts'
 import { connect, type TransportClient } from '@maocode/transport/client'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Queue, Schema, type Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
@@ -103,6 +104,9 @@ const installation = Effect.gen(function* () {
 const clientOf = (credentials: DeviceCredentials) =>
   connect(RelaySocket.url(credentials), { token: credentials.token }).pipe(Effect.provide(RelaySocket.layer(credentials)))
 
+/** The guard a device's calls meet: its row is re-read, and an approval needs the owner's grant. */
+const pairedDeviceGuard = 'paired-device'
+
 /** Starts the run and asserts it parked; returns the run id. */
 const startParked = (client: TransportClient, runId: string) =>
   Effect.gen(function* () {
@@ -110,6 +114,32 @@ const startParked = (client: TransportClient, runId: string) =>
     assert.strictEqual(started.state, 'waitingApproval')
     return runId
   })
+
+describe('the paired-device guard', () => {
+  it.live(
+    'sits on the device-reachable operations, not on every operation',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel } = yield* installation
+          // The guard reads the caller: a paired device is a did:key, so explain the plan for one.
+          const device: Invocation = { participant: { id: 'did:key:z6MkplanScopeTest', kind: 'human' }, scope: {}, correlationId: 'plan-scope' }
+          const gated = (explanation: { readonly steps: ReadonlyArray<{ readonly contribution: string }> }) =>
+            explanation.steps.some(step => step.contribution.endsWith(pairedDeviceGuard))
+
+          // An operation a device cannot reach keeps compiling to its bare implementation: no row read, no hook.
+          const unreachable = yield* kernel.explain(threadsList, device)
+          assert.isTrue(unreachable.direct, 'threads.list is not in the device exposure: nothing wraps it')
+          assert.isFalse(gated(unreachable))
+          // `devices.self` and the approval operations still check the row and the grant.
+          assert.isTrue(gated(yield* kernel.explain(devicesSelf, device)), 'devices.self is device-reachable')
+          assert.isTrue(gated(yield* kernel.explain(runsApprove, device)), 'an approval always checks the grant')
+          assert.isTrue(gated(yield* kernel.explain(reviewsAccept, device)), 'accepting a review always checks the grant')
+        }),
+      ),
+    10_000,
+  )
+})
 
 describe('a paired device answering its own parked approval', () => {
   it.live(

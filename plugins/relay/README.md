@@ -192,11 +192,15 @@ direct path fails. Deferred, not adopted:
 6. **QR by `uqr`** (MIT, zero dependencies), adopted: an encoder needs Reed-Solomon, masking and version selection, and
    writing one would need a decoder to prove. The test decodes the matrix with `jsQR` (dev dependency).
 7. **Off by default** (PS2): the built-in dials a third party. `relay.serve` runs only in the server profile.
-8. **Lifetime and approvals are enforced on every call.** The relay plugin admits every operation and re-reads the
-   calling device's row when the participant is a did:key (a local caller, an agent or a federation peer never matches
-   a row): an expired or revoked device is refused with the pairing hint even between session checks, which also close
-   the session (`4411` expired, `4410` revoked). The same guard refuses `runs.approve`/`runs.reject` for a device whose
-   pairing did not grant `approve`, because that device started the run whose approval it would answer.
+8. **Lifetime and approvals are enforced on every device-reachable call.** The relay plugin admits the operations a
+   paired device can reach (the exposure groups `@default`/`@ui`/`@admin`, as the runtime expands them, plus its own
+   `devices.*`/`relay.*` operations) and re-reads the calling device's row when the participant is a did:key (a local
+   caller, an agent or a federation peer never matches a row): an expired, revoked or unconfirmed device is refused with
+   the pairing hint even between session checks, which also close the session (`4411` expired, `4410` revoked). The
+   operations that decide a parked gate declare `approval: true` (`runs.approve`, `reviews.accept`, `hooks.approve`,
+   `compositions.approve`, `capabilities.accept`, `agent.plan.approve`), and the guard refuses them for a device whose
+   pairing did not grant `approve`, because that device started the work whose decision it would make. An operation a
+   device cannot reach installs no guard at all, so it keeps compiling to its bare implementation (architecture rule 7).
 9. **A grant covers what it starts.** A device's exposure is what it may call, not what those calls may spend: `@default`
    holds `runs.start`, so `runs.start` checks the started kind against the caller's grant. A kind that spends the owner's
    resources declares its start operation (`agent.turn` → `agent.run`), and a device not paired with it is refused at

@@ -103,16 +103,25 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
        */
       let tools: ReadonlySet<string> = new Set()
       const exposureOf = (device: Device) => deviceExposure({ entries: device.expose, expand, tools })
+      /**
+       * The operations a paired device can reach: the exposure groups `devices.pair` offers, expanded by the runtime
+       * (`exposureOf`), plus this plugin's own operations (a device reaches `devices.self`, and a stale one must be refused
+       * wherever it calls). The guard below is installed only on these and on the operations that decide a parked gate, so
+       * an unrelated operation keeps compiling to its bare implementation instead of paying a row read per call
+       * (architecture rule 7). A device's lifetime, revocation and confirmation are also refused per call by the relay
+       * host's `Authenticate`, so no call of a stale device slips through where this guard is absent.
+       */
+      const reachableByDevice = new Set([...expand(['@default', '@ui', '@admin']), ...operations.map(operation => operation.id)])
       const withCrypto = Effect.provide(relayCryptoLayer)
       /**
-       * Every call from a paired device re-reads its row. That enforces the pairing's lifetime per call instead of only
-       * at the next session check, and it keeps an approval an owner-granted capability: deciding a parked gate (a run
-       * approval, a review, a hook, a composition, a plan, a capability) would answer the device's own request. The
-       * operations that decide one declare `approval: true`, so the guard names the family, not one id. A rejection
-       * stays allowed: refusing a call grants nothing.
+       * Every call from a paired device to a device-reachable operation re-reads its row. That enforces the pairing's
+       * lifetime as well as the transport's own check, and it keeps an approval an owner-granted capability: deciding a
+       * parked gate (a run approval, a review, a hook, a composition, a plan, a capability) would answer the device's own
+       * request. The operations that decide one declare `approval: true`, so the guard names the family, not one id. A
+       * rejection stays allowed: refusing a call grants nothing.
        */
       const devicePolicy = contributeEach({
-        select: () => true,
+        select: operation => operation.approval === true || reachableByDevice.has(operation.id),
         build: operation => ({
           phase: 'admit',
           name: 'paired-device',
@@ -136,7 +145,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 )
               if (operation.approval !== true || device.approve) return Verdict.allow
               return Verdict.deny(
-                'this device may not approve runs: only the owner grants that, with mao pair --approve; until then a person on the installation approves it (mao runs approve <run>)',
+                'this device may not approve or accept a decision: only the owner grants that, with mao pair --approve; until then a person on the installation decides it (mao runs approve <run>, or the review card)',
               )
             }),
         }),
