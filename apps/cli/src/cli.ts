@@ -561,6 +561,9 @@ const serveInstall = Command.make(
     ),
     host: Flag.optional(Flag.String('host')).pipe(Flag.withDescription('Address the unit serves instead of server.host from config.')),
     port: Flag.optional(Flag.Int('port')).pipe(Flag.withDescription('Port the unit serves instead of server.port from config.')),
+    project: Flag.optional(Flag.String('project')).pipe(
+      Flag.withDescription("Directory the server treats as its project instead of the installation home (the unit's WorkingDirectory and MAOCODE_PROJECT)."),
+    ),
   },
   config =>
     run(
@@ -572,6 +575,7 @@ const serveInstall = Command.make(
           directory: Option.getOrUndefined(config.dir),
           host: Option.getOrUndefined(config.host),
           port: Option.getOrUndefined(config.port),
+          project: Option.getOrUndefined(config.project),
         }),
     ),
 ).pipe(described('serve install'))

@@ -21,7 +21,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 const command: ServiceCommand = { executable: '/usr/bin/node', args: ['/opt/mao/mao.mjs', 'serve', '--host', '100.64.12.34', '--port', '7340'] }
 
-const unit = () => serveUnit.systemdUnit({ command, home: '/home/alice/.maocode', host: '100.64.12.34', port: 7340 })
+const unit = () => serveUnit.systemdUnit({ command, home: '/home/alice/.maocode', workingDirectory: '/home/alice/.maocode', host: '100.64.12.34', port: 7340 })
 
 describe('mao serve install', () => {
   it('systemd: runs this binary on its address, survives a restart, and needs no SuccessExitStatus', () => {
@@ -32,17 +32,29 @@ describe('mao serve install', () => {
     assert.include(text, 'KillMode=process')
     assert.include(text, 'WantedBy=default.target')
     assert.notInclude(text, 'SuccessExitStatus', 'mao serve exits 0 on SIGTERM/SIGINT, so the 130 workaround is gone')
+    // A home directory is a poor project: it reads the whole home and warns about an untrusted `~/.maocode` on every start.
+    assert.include(text, 'WorkingDirectory=/home/alice/.maocode')
+    assert.include(text, 'Environment=MAOCODE_PROJECT=/home/alice/.maocode')
+    assert.notInclude(text, 'WorkingDirectory=%h', 'the whole home is neither the project nor a safe working directory')
     // A user unit, not a system one: no User=, no root-owned state.
     assert.notInclude(text, 'User=')
   })
 
   it('launchd: runs the same command, restarts on failure and starts at login', () => {
-    const text = serveUnit.launchdAgent({ command, home: '/Users/alice/.maocode', host: '127.0.0.1', port: 7340 })
+    const text = serveUnit.launchdAgent({
+      command,
+      home: '/Users/alice/.maocode',
+      workingDirectory: '/Users/alice/.maocode',
+      host: '127.0.0.1',
+      port: 7340,
+    })
     assert.include(text, '<key>Label</key>')
     assert.include(text, '<string>com.maocode.serve</string>')
     assert.include(text, '<string>/opt/mao/mao.mjs</string>')
     assert.include(text, '<string>serve</string>')
     assert.include(text, '<string>--port</string>')
+    assert.include(text, '<key>WorkingDirectory</key>')
+    assert.include(text, '<key>MAOCODE_PROJECT</key>')
     assert.include(text, '<key>RunAtLoad</key>')
     assert.include(text, '<key>SuccessfulExit</key>')
     assert.notInclude(text, 'KillMode', 'that is a systemd-only setting')
@@ -52,6 +64,7 @@ describe('mao serve install', () => {
     const text = serveUnit.systemdUnit({
       command: { executable: '/opt/mao home/mao', args: ['serve', '--host', '127.0.0.1'] },
       home: '/home/alice/.maocode',
+      workingDirectory: '/home/alice/.maocode',
       host: '127.0.0.1',
       port: 7340,
     })
@@ -150,6 +163,50 @@ describe('mao serve install', () => {
         assert.isTrue(publicBind.success, publicBind.output)
         assert.include(publicBind.stderr, 'server.tokens is empty')
         assert.include(publicBind.stderr, 'neither loopback nor a tailnet address')
+      }),
+    60_000,
+  )
+
+  live(
+    'working directory: the installation home, or the project the user named, never the whole home',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const flavor = serveUnit.flavorOf(globalThis.process.platform ?? 'unknown')
+        assert.isTrue(flavor !== undefined, 'this platform has a service flavor')
+        if (flavor === undefined) return
+        const directory = path.join(dirs.root, 'units')
+        const file = path.join(directory, serveUnit.fileNameOf(flavor))
+        const read = () => fs.readFileString(file)
+        const install = (...args: ReadonlyArray<string>) =>
+          runCliIn({ home: dirs.home, project: dirs.project, args: ['serve', 'install', '--dir', directory, '--host', '127.0.0.1', '--port', '9000', ...args] })
+
+        // No --project: the installation home is the project. `WorkingDirectory=%h` made the whole home the project, so
+        // every remote thread recorded it and each start warned about the untrusted `~/.maocode` it found there.
+        const fallback = yield* install()
+        assert.isTrue(fallback.success, fallback.output)
+        const fallbackText = yield* read()
+        assert.notInclude(fallbackText, 'WorkingDirectory=%h')
+        if (flavor === 'systemd') {
+          assert.include(fallbackText, `WorkingDirectory=${dirs.home}`)
+          assert.include(fallbackText, `Environment=MAOCODE_PROJECT=${dirs.home}`)
+        } else {
+          assert.strictEqual(workingDirectoryOf(fallbackText), dirs.home)
+          assert.include(fallbackText, `<key>MAOCODE_PROJECT</key>\n    <string>${dirs.home}</string>`)
+        }
+
+        const chosen = yield* install('--project', dirs.project)
+        assert.isTrue(chosen.success, chosen.output)
+        const text = yield* read()
+        if (flavor === 'systemd') {
+          assert.include(text, `WorkingDirectory=${dirs.project}`)
+          assert.include(text, `Environment=MAOCODE_PROJECT=${dirs.project}`)
+        } else {
+          assert.strictEqual(workingDirectoryOf(text), dirs.project)
+          assert.include(text, `<key>MAOCODE_PROJECT</key>\n    <string>${dirs.project}</string>`)
+        }
       }),
     60_000,
   )
@@ -280,6 +337,9 @@ const launchdArguments = (text: string): ReadonlyArray<string> => {
 }
 
 /** The exact argv the generated unit, or agent, runs. */
+/** The `WorkingDirectory` a launchd agent names, which is the project the server acts on. */
+const workingDirectoryOf = (text: string): string | undefined => /<key>WorkingDirectory<\/key>\s*<string>([^<]*)<\/string>/u.exec(text)?.[1]
+
 const unitArguments = (text: string, flavor: 'systemd' | 'launchd'): ReadonlyArray<string> =>
   flavor === 'systemd' ? systemdArguments(text) : launchdArguments(text)
 

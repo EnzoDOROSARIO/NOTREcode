@@ -33,6 +33,9 @@ export interface ServiceUnitOptions {
   readonly command: ServiceCommand
   /** The installation home, pinned in the environment so the service reads the same config the install read. */
   readonly home: string
+  /** The directory the server treats as its project. Never `%h`: a home directory is a poor project (and reads every
+   * `~/.maocode` it finds), so the installation home or an explicit `--project` is the honest default. */
+  readonly workingDirectory: string
   /** The address in the description: `127.0.0.1`, a tailnet address, … */
   readonly host: string
   readonly port: number
@@ -51,9 +54,10 @@ After=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h
+WorkingDirectory=${options.workingDirectory}
 Environment=NO_COLOR=1
 Environment=MAOCODE_HOME=${options.home}
+Environment=MAOCODE_PROJECT=${options.workingDirectory}
 ExecStart=${execStart}
 Restart=on-failure
 RestartSec=5
@@ -91,9 +95,11 @@ ${argumentsXml}
     <string>1</string>
     <key>MAOCODE_HOME</key>
     <string>${xmlEscape(options.home)}</string>
+    <key>MAOCODE_PROJECT</key>
+    <string>${xmlEscape(options.workingDirectory)}</string>
   </dict>
   <key>WorkingDirectory</key>
-  <string>${xmlEscape(options.home)}</string>
+  <string>${xmlEscape(options.workingDirectory)}</string>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
@@ -135,6 +141,8 @@ export interface InstallOptions {
   readonly directory: string | undefined
   readonly host: string | undefined
   readonly port: number | undefined
+  /** The project the server acts on; the installation home when absent. */
+  readonly project: string | undefined
 }
 
 const InstallationHints = Schema.Struct({
@@ -226,7 +234,13 @@ export const installServe = (options: InstallOptions) =>
     const directory = options.directory ?? unitsDirectory({ flavor, userHome, xdgConfigHome: environment.XDG_CONFIG_HOME ?? undefined })
     const file = path.join(directory, fileNameOf(flavor))
     const runnable = currentCommand(host, serviceArgs(resolved))
-    const unit = { command: runnable, home: hints.home, host: resolved.host, port: resolved.port }
+    const unit = {
+      command: runnable,
+      home: hints.home,
+      workingDirectory: path.resolve(options.project ?? hints.home),
+      host: resolved.host,
+      port: resolved.port,
+    }
 
     if (options.remove) {
       // The service manager first, while the file still names the unit; then the file; then the supervisor the unit leaves.
