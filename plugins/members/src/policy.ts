@@ -65,6 +65,7 @@ export const defaultOperationRights = {
   'agent.mode': 'steer',
   'agent.delegate': 'steer',
   'threads.handoff': 'steer',
+  'advisor.ask': 'steer',
   'runs.start': 'steer',
   'runs.cancel': 'steer',
   'runs.pause': 'steer',

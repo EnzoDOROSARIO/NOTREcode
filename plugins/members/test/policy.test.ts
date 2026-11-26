@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Membership } from '../src/contracts.ts'
-import { type DecideOptions, emptySnapshot, Policy, type Snapshot } from '../src/policy.ts'
+import { type DecideOptions, defaultOperationRights, emptySnapshot, Policy, type Snapshot } from '../src/policy.ts'
 
 const member = (participant: string, role: string, options: { readonly org?: string; readonly project?: string } = {}): Membership => ({
   org: options.org ?? 'acme',
@@ -35,6 +35,12 @@ const base: DecideOptions = {
 }
 
 describe('policy', () => {
+  it('requires steer to ask an advisor', () => {
+    assert.strictEqual(defaultOperationRights['advisor.ask'], defaultOperationRights['agent.run'])
+    const request = { ...base, operation: 'advisor.ask', right: 'steer' as const }
+    assert.isFalse(Policy.decide(request).allowed)
+    assert.isTrue(Policy.decide({ ...request, thread: { id: 't2', project: 'web', createdBy: 'ana' } }).allowed)
+  })
   it('a project role overrides the organization role in that project only', () => {
     assert.isFalse(Policy.decide(base).allowed, 'viewer in the organization')
     assert.isTrue(Policy.decide({ ...base, thread: { id: 't2', project: 'web', createdBy: 'ana' } }).allowed, 'member in project web')
