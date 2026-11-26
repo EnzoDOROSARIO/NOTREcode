@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, withInvocation } from '@maocode/kernel'
 import { builtinPlugins, configResolve, ConfigLayers, LiveConfig, local, runtimeInfo, UserProfileFile, UserProfiles } from '@maocode/runtime'

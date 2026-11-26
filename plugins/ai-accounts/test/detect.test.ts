@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { accountsAdd, accountsAdopt, accountsDetect, accountsList, accountsLogin, accountsRemove } from '../src/contracts.ts'

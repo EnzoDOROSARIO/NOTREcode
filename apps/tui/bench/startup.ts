@@ -5,7 +5,8 @@
  *   node apps/tui/bench/startup.ts [runs=7]            # the sources, as `node src/main.ts` runs them
  *   node apps/tui/bench/startup.ts [runs=7] --bundle   # a rolldown bundle with the compile cache, as `mao` ships
  */
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host } from '@maocode/host'
 import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

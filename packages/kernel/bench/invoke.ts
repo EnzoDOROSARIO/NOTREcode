@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, Stdio } from 'effect'
 import { contribute, definePlugin, makeKernel, Verdict, withInvocation } from '../src/index.ts'
 import { coreThreads, threadsList } from '../test/fixtures.ts'

@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type Invocation, makeKernel, type Plugin } from '@maocode/kernel'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { type ApprovalsOptions, approvalsPlugin, ShellJobs, type ToolsCoreOptions, toolsCorePlugin, Workspace } from '../src/index.ts'

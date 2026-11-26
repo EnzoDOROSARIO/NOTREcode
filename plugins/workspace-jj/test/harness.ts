@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type Invocation, makeKernel } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'

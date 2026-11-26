@@ -39,7 +39,7 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 ## Use
 
 ```ts
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin } from '@maocode/agent-loop'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
 import { claudeCodeRuntime, codexRuntime } from '@maocode/agent-runtimes'

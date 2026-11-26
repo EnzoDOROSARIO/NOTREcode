@@ -19,7 +19,7 @@ Hot plugin loading for the kernel, with a safety net: every version is kept by c
 ## Use
 
 ```ts
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@maocode/kernel'
 import { makePluginHost } from '@maocode/plugin-host'
 import { Effect, Layer } from 'effect'

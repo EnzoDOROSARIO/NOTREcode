@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { KeyIdentities } from '@maocode/federation'
 import { startInstallation } from '@maocode/federation/node'
 import { node } from '@maocode/storage-sqlite/node'

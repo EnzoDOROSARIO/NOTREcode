@@ -1,4 +1,5 @@
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host } from '@maocode/host'
 import { Console, Effect, FileSystem, Option, Path, Redacted, Schema, Stdio } from 'effect'
 import { decodeFile } from '../features/schema.ts'

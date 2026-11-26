@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema, type Scope } from 'effect'
 import { runCliIn, type Scratch, scratch } from './harness.ts'

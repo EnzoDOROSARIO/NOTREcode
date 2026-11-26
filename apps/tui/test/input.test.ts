@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { localConnection } from '@maocode/sdk'

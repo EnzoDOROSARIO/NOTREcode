@@ -1,5 +1,5 @@
 import { makeKernel, type Plugin } from '@maocode/kernel'
-import { NodeSocketServer } from '@effect/platform-node'
+import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { Effect, FileSystem, Path } from 'effect'
 import { makePluginHost, type IsolationGrant, type IsolationOptions } from '../src/index.ts'
 import { basePlugin } from './fixtures.ts'
@@ -10,7 +10,7 @@ import { basePlugin } from './fixtures.ts'
  */
 const isolatedSource = (options: { readonly id: string; readonly fixtures: string }) => `
 import { contribute, defineOperation, definePlugin, invoke } from '@maocode/kernel'
-import { NodeSocket } from '@effect/platform-node'
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { Context, Effect, FileSystem, Option, Redacted, Schema } from 'effect'
 import { born, explode, greet } from '${options.fixtures}'
 

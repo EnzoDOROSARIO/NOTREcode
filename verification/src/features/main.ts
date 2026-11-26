@@ -1,4 +1,5 @@
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Runtime, Schema, Stdio } from 'effect'
 import { Features } from './check.ts'
 

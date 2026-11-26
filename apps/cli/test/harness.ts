@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Cause, Config, ConfigProvider, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Queue, Ref, type Scope, Stdio, Stream, Terminal } from 'effect'
 import { runCli, runMain } from '../src/cli.ts'
 import { cliErrors, type CliFailure } from '../src/errors.ts'

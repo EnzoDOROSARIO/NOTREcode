@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { definePlugin, defineOperation, contribute, type Invocation } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
 import { Effect, FileSystem, Layer, Schema } from 'effect'

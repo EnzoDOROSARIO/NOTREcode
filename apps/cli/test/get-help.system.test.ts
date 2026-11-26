@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type DeviceCredentials, pairDevice, PairingLinks, relayCryptoLayer, RelaySocket } from '@maocode/relay/client'
 import { serveRelay } from '@maocode/relay/node'

@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, silenceWarnings } from '@maocode/host'
 import { Cause, Config, Console, Effect, Exit, Fiber, Layer, Option, Stdio, Stream } from 'effect'
 import { runMain } from './cli.ts'

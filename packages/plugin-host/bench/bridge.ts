@@ -2,7 +2,7 @@
  * Isolation bridge overhead per call: an isolated plugin's contribution against the same work in-process.
  * `node packages/plugin-host/bench/bridge.ts [iterations]` (default 2000). Numbers go to the README's isolation section.
  */
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, Layer, Stdio } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { born, greet } from '../test/fixtures.ts'

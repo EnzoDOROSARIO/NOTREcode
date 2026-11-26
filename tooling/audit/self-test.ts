@@ -1,4 +1,4 @@
-import { NodeRuntime } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import { Console, Effect, Schema } from 'effect'
 import { Audit, type Finding } from './rules.ts'
 

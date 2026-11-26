@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import { type ProfileOptions, Runtime, server } from '@maocode/runtime'
 import { Effect, Layer } from 'effect'

@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { chromium } from '@playwright/test'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'

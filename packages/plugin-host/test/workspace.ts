@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@maocode/kernel'
 import { Effect, FileSystem, Layer, Option, Path, PubSub } from 'effect'
 import * as Digest from 'effect/crypto/Digest'

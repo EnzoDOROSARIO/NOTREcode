@@ -35,7 +35,7 @@ Setup needs `FileSystem`, `Path` and `ChildProcessSpawner` (all in `NodeServices
 point. Servers are started lazily, kept per workspace root and plugin scope, and stopped when that scope closes.
 
 ```ts
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@maocode/kernel'
 import { codeIntelPlugin } from '@maocode/code-intel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'

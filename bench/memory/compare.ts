@@ -7,7 +7,7 @@
  * `machine|scenario|variant`, against the newest ledger entry for that key whose commit differs. Exit 1 when any row
  * regressed, so the periodic `memory/ledger` check can run it as-is.
  */
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { Host } from '../../packages/host/src/index.ts'
 import { compareLedger, MemoryEntry } from '../../verification/src/memory/ledger.ts'

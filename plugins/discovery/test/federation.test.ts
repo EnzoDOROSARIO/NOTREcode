@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { startInstallation } from '@maocode/federation/node'
 import { Effect, FileSystem, Path } from 'effect'
 import { discoveryPublish, discoveryRevoke, discoverySearch } from '../src/contracts.ts'

@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import type { Kernel } from '@maocode/kernel'
 import { builtinPlugins, local, type ProfileOptions, type Runtime } from '@maocode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, type Schema } from 'effect'

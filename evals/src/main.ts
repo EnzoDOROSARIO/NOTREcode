@@ -4,7 +4,8 @@
  *
  * Never part of `pnpm test`: a real run spends tokens. See evals/README.md.
  */
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Config, Console, Effect, Option, Schema, Stdio } from 'effect'
 import { type EvalMode, evalModes, type EvalOptions, runEval } from './runner.ts'
 

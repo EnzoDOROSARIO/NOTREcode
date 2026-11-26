@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { ConfigProvider, Effect, Layer, Option, Schema } from 'effect'
 import { LkgData } from '../src/lkg/data.ts'

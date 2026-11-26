@@ -1,7 +1,8 @@
 // Per-call cost of a plugin operation served in-process (TypeScript), over stdio (Python, Go), as WASM (Extism, main
 // thread and worker) and as Lua (wasmoon). Same kernel, sequential encoded calls after a warm-up.
 // Run: node packages/language-host/bench/per-call.ts [calls] — GO_BINARY=/path/to/go adds the Go example.
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { layerNode } from '@maocode/host'
 import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'

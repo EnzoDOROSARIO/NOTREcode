@@ -11,7 +11,7 @@
  *
  * Nothing leaves the machine: every harness is pointed at a local mock LLM streaming for 30 s, so no token is spent.
  */
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

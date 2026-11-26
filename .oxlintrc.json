@@ -92,6 +92,12 @@
     "no-restricted-imports": [
       "error",
       {
+        "paths": [
+          {
+            "name": "@effect/platform-node",
+            "message": "Import the module you use (`import * as NodeServices from '@effect/platform-node/NodeServices'`): the barrel also loads NodeRedis and the whole `redis` client (~650 modules, half of a CLI command's startup when run from source)."
+          }
+        ],
         "patterns": [
           {
             "group": ["node:*"],

@@ -4,7 +4,8 @@
  * `MAOCODE_HOME=<home> MAOCODE_PROJECT=<dir> node apps/cli/bench/generated-table.ts [runs]` after one `mao --help` there
  * (which writes the manifest). Prints the median and p90 of each step in milliseconds.
  */
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, Stdio } from 'effect'
 import { cliTree } from '../src/cli.ts'
 import { generatedCommands } from '../src/exposed/commands.ts'

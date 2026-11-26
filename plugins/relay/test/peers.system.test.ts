@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { capabilitiesAccept, capabilitiesGrant, federatedOperations, installationInfo, resourcesResolve, ResourceIds } from '@maocode/federation/contracts'
 import { startInstallation } from '@maocode/federation/node'

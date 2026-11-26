@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { accountsAdd, accountsObserveRateLimits, aiAccountsPlugin } from '@maocode/ai-accounts'
 import { contribute, defineOperation, definePlugin, makeApprovalIssuer, makeKernel, withApproval, withInvocation } from '@maocode/kernel'

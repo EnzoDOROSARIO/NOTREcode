@@ -3,7 +3,7 @@ import { agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimi
 import { contribute, defineOperation, definePlugin, type KernelShape } from '@maocode/kernel'
 import { Effect, FileSystem, Schema, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import {
   accountsAdd,
   accountsDisable,

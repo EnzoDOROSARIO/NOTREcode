@@ -1,6 +1,6 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { connect } from '@maocode/transport/client'
 import { Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'

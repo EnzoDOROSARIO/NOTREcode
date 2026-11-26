@@ -1,4 +1,4 @@
-import { NodeRuntime } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { Config, Console, Effect } from 'effect'
 import { HttpServer } from 'effect/http'

@@ -1,4 +1,5 @@
-import { NodeHttpServer, NodeServices } from '@effect/platform-node'
+import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Layer } from 'effect'
 import { HttpServer, HttpServerResponse } from 'effect/http'

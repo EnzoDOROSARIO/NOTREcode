@@ -1,4 +1,5 @@
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host } from '@maocode/host'
 import { migrate } from '@maocode/storage-sqlite'
 import { platformSqlite } from '@maocode/storage-sqlite/platform'

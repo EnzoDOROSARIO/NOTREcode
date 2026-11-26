@@ -3,7 +3,8 @@
 // when the generation drains. Each reload edits the plugin file (a new version with a 256 KiB payload) and reloads.
 // An isolated TypeScript plugin (a Node child per generation) is released the same way.
 // Run: node --expose-gc packages/language-host/bench/reload-rss.ts <ts|isolated|lua|wasm|stdio> [reloads]
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@maocode/host'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'

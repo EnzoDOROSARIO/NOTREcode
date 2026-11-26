@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { NodeHttpServer } from '@effect/platform-node'
+import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { ConfigProvider, Effect, Layer, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { anthropicProvider } from '../src/anthropic.ts'

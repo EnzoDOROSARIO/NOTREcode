@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { AssistAudit, auditLineLimit, type AssistAuditEntry } from '../src/index.ts'
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { FileSystem } from 'effect'
 
 const entry: AssistAuditEntry = {

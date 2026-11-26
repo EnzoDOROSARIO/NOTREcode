@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type InvokeError, type KernelShape, makeKernel } from '@maocode/kernel'
 import { Clock, Duration, Effect, FileSystem, Path } from 'effect'
 import { processesLogs, processesShutdown, type ProcessesError as ProcessesFailure } from '../src/contracts.ts'

@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { node } from '@maocode/storage-sqlite/node'
 import { Context, Deferred, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'

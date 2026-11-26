@@ -2,7 +2,8 @@
 // bundle with code-split chunks, Effect included. Tree-shaking Effect is where the startup goes: a script's first
 // `connectLocal()` call retires ~1.9 G instructions from this bundle against ~8.8 G from the sources, and ~6.5 G when
 // only the workspace is bundled and `effect` stays an import (plans/20-build.md). `--out-dir <dir>` builds elsewhere.
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Stdio } from 'effect'
 import { build } from 'rolldown'
 

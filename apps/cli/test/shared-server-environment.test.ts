@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host } from '@maocode/host'
 import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'

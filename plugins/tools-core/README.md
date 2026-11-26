@@ -36,7 +36,7 @@ Every error is a `Schema.TaggedError` with a `hint` that says what to do next (`
 - `ShellJobs` service, `ShellJobs.layer`: the background job table and the scope jobs run in.
 
 ```ts
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel, withInvocation } from '@maocode/kernel'
 import { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { fsRead, shellRun } from '@maocode/tools-core/contracts'

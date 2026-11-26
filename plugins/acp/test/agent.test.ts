@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel, type KernelShape } from '@maocode/kernel'
 import { runsPlugin } from '@maocode/runs'

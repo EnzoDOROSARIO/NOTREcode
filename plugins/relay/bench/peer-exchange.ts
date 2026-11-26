@@ -1,4 +1,5 @@
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { capabilitiesAccept, capabilitiesGrant, federatedOperations, ResourceIds } from '@maocode/federation/contracts'
 import { startInstallation } from '@maocode/federation/node'
 import { withInvocation } from '@maocode/kernel'

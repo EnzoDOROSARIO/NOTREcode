@@ -1,4 +1,5 @@
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, Path, Stdio } from 'effect'
 import { checks } from './checks/index.ts'
 import { Periodic } from './periodic.ts'

@@ -1,4 +1,5 @@
-import { NodeHttpServer, NodeServices } from '@effect/platform-node'
+import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type Invocation, makeKernel, type Plugin } from '@maocode/kernel'
 import { modelsConfig, modelsPlugin, type ModelsSettings, envSecrets } from '@maocode/models'
 import { memoryUsageStore, usagePlugin } from '@maocode/observability'

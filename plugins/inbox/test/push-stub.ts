@@ -1,4 +1,4 @@
-import { NodeHttpServer } from '@effect/platform-node'
+import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { Cause, Effect, Exit, Layer, Option, Queue, Schema } from 'effect'
 import { Aead, CryptoError, KeyAgreement, Kdf, Signature } from 'effect/crypto'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'

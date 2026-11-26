@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { offlineReply } from '@maocode/models'
 import { Effect, FileSystem, Path, type Scope } from 'effect'

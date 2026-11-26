@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@maocode/host'
 import { contribute, defineOperation, definePlugin, makeKernel, type WireError } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Config, Console, Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
 import { connectLocal } from '../local.ts'
 import { connect } from '../remote.ts'

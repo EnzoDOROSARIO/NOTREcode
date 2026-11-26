@@ -8,7 +8,8 @@
  * `Secrets` that resolves granted aliases through the host, a `PluginControl` that answers the plugin's own config,
  * and the Node platform services, limited by the permission model.
  */
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import {
   type AnyOperation,
   type Contribution,

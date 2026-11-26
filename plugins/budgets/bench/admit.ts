@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { contribute, contributeEach, CurrentInvocation, defineOperation, definePlugin, invoke, makeKernel, Verdict } from '@maocode/kernel'
 import { sqlUsageStore, usagePlugin, usageRecord, usageReport } from '@maocode/observability'
 import { node } from '@maocode/storage-sqlite/node'

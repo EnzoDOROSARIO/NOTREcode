@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import type { InvokeError } from '@maocode/kernel'
 import { Clock, Duration, Effect, FileSystem, Option, Path, Schedule, Schema, Stream } from 'effect'

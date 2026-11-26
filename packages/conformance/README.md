@@ -7,7 +7,7 @@ It reports and never fixes: each finding names the operation, what is wrong and 
 ## Plugins: `runConformance(plugin, options)`
 
 ```ts
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assertConformance } from '@maocode/conformance'
 import { Effect } from 'effect'
 import notes from '../src/plugin.ts'

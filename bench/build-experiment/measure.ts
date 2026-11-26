@@ -10,7 +10,8 @@
  *
  * Results are appended to `dist/results.jsonl` (one object per measurement, with `uptime` before and after).
  */
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Cause, Clock, Console, Duration, Effect, FileSystem, Option, Path, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Host } from '../../packages/host/src/index.ts'

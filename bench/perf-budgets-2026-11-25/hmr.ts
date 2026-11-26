@@ -10,7 +10,7 @@
  * and imports kernel and Effect by absolute file URL, so it resolves like an installed plugin without writing into the
  * repo. Appends JSON lines to `results/hmr.jsonl`.
  */
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Effect, FileSystem, Layer, Option, Path, PubSub } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { definePlugin, makeKernel } from '../../packages/kernel/src/index.ts'

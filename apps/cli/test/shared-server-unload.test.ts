@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
 import { awaitApproval, runKind, runsPlugin, runsStart } from '@maocode/runs'
 import { node } from '@maocode/storage-sqlite/node'

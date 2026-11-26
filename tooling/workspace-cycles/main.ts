@@ -1,4 +1,5 @@
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, Path, Schema, Stdio } from 'effect'
 import { WorkspaceGraph } from './cycles.ts'
 import { WorkspaceUsage } from './unused.ts'

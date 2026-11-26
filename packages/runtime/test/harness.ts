@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { contribute, CurrentInvocation, defineOperation, definePlugin, invoke, type Invocation } from '@maocode/kernel'
 import { activity, runKind } from '@maocode/runs'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'

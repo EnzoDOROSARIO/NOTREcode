@@ -3,7 +3,8 @@
  * vitest: set MAOCODE_SMOKE_CLAUDE=1 and run `node plugins/agent-runtimes/test/smoke.ts`. MAOCODE_SMOKE_WORKSPACE picks the
  * workspace (default: the current directory); MAOCODE_CLAUDE_BIN picks the binary (default: `claude` on PATH).
  */
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
 import { Kernel, definePlugin, type Plugin } from '@maocode/kernel'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'

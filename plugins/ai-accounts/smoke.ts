@@ -10,7 +10,8 @@
  *
  * Prints states, methods, window percentages and resets only: never a token, an email or the CLI's raw output.
  */
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@maocode/kernel'
 import { envSecrets } from '@maocode/models'
 import { node } from '@maocode/storage-sqlite/node'

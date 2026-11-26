@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { FileSystem } from 'effect/FileSystem'
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { semanticColors, themeNames, type ThemeName } from '../src/preset.ts'
 
 type Scheme = 'light' | 'dark'

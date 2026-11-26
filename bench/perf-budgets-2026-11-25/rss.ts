@@ -20,7 +20,7 @@
  * The artifacts are built by `node apps/cli/build.ts --out-dir /tmp/mao-perf-budgets-2026-11-25/dist` and live outside
  * the repo.
  */
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Host } from '../../packages/host/src/index.ts'

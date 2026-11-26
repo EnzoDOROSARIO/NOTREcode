@@ -141,7 +141,7 @@ plugin's setup captures the store and the JJ runner in its contributions. It con
 `threads.create`, which `@maocode/threads` defines, so that plugin must be loaded too.
 
 ```ts
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'

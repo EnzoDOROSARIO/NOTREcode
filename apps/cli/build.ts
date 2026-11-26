@@ -3,7 +3,8 @@
 // (`dist/mao-bun-bytecode`, installed as `mao`). `--plain-binary` also builds `dist/mao-bun`.
 // `--targets <a,b>` builds the GitHub Release set instead: `dist/mao-<os>-<arch>` per target plus `dist/SHA256SUMS`.
 // `--no-web` skips the UI: the bundle then serves `apps/web/dist` from disk, or answers 503 when a checkout has none.
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Clock, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { SecureRandom } from 'effect/crypto'

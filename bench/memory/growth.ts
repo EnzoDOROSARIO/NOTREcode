@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Schema, Stdio } from 'effect'
 import { connectLocal } from '../../packages/sdk/src/index.ts'
 

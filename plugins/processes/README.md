@@ -54,7 +54,7 @@ thread's `workspace.root` (`@maocode/tools-core`), and the recipe of a thread wo
 `env`/`ports` a caller passes: `env: (await workspaces.recipe).environment`, or `ports` from the same view.
 
 ```ts
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@maocode/kernel'
 import { processesPlugin } from '@maocode/processes'
 import { processesFollow, processesLogs, processesStart, processesStop } from '@maocode/processes/contracts'

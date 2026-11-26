@@ -49,7 +49,7 @@ The composition root every entry point uses (CLI, server, worker, tests): it rea
 ## Use
 
 ```ts
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Kernel } from '@maocode/kernel'
 import { local } from '@maocode/runtime'
 import { threadsCreate } from '@maocode/threads/contracts'

@@ -1,4 +1,4 @@
-import { NodeSocketServer } from '@effect/platform-node'
+import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { assert, describe, it, layer } from '@effect/vitest'
 import { type KernelShape, makeKernel } from '@maocode/kernel'
 import { Context, Effect, Fiber, FileSystem, Layer, Path } from 'effect'

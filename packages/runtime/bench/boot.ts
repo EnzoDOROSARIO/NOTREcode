@@ -3,7 +3,8 @@
  * `node packages/runtime/bench/boot.ts [runs] [pluginLoad]`; pluginLoad is `off` (one-shot CLI) or `once` (plugin host).
  * The first boot of a process includes module evaluation and migrations; later boots reuse the home (warm).
  */
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { ConfigProvider, Console, Effect, FileSystem, Layer, Stdio } from 'effect'
 
 const bench = Effect.gen(function* () {

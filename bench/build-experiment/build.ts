@@ -12,7 +12,8 @@
  * 5. `packages`: a per-package build of every workspace package (each `exports` entry, dependencies external), to time
  *    what a per-package build step costs.
  */
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Host } from '../../packages/host/src/index.ts'

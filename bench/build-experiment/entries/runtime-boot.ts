@@ -2,7 +2,7 @@
  * The bare runtime: import `@maocode/runtime`, boot the local profile once (config, SQLite, kernel, built-ins), read
  * `runtime.info`. Prints the time from process start to ready. `MAOCODE_HOME` names the home.
  */
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, Layer } from 'effect'
 import { local, Runtime } from '../../../packages/runtime/src/index.ts'
 

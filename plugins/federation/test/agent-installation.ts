@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { AgentLoopSettings, ThreadSettings, agentLoopPlugin } from '@maocode/agent-loop'
 import { withConfigBuiltin } from '@maocode/config/builtin'
 import { instructionsPlugin } from '@maocode/instructions'

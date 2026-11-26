@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, type Plugin, Verdict } from '@maocode/kernel'
 import { instructionsPlugin } from '@maocode/instructions'
 import { memoryPlugin, type MemoryOptions } from '@maocode/memory'

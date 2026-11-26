@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type KernelShape, withInvocation } from '@maocode/kernel'
 import { anthropicProvider, type ModelRequest, modelsInvoke, modelsList, openAiCompatibleProvider, scriptedModels } from '@maocode/models'

@@ -6,7 +6,7 @@
  *
  * Streams one answer that should call the offered tool, prints every part and the recorded usage.
  */
-import { NodeRuntime } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import { makeKernel } from '@maocode/kernel'
 import { memoryUsageStore, usagePlugin, usageReport } from '@maocode/observability'
 import { Config, Console, Effect, Layer, Option, Stream } from 'effect'
