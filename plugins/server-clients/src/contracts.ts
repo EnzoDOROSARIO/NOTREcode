@@ -1,0 +1,141 @@
+import { defineOperation } from '@maocode/kernel'
+import { ClientInfo } from '@maocode/transport'
+import { Schema } from 'effect'
+
+/**
+ * Who is connected to this installation's server, what each client is running right now, and the row history of past
+ * sessions. All three answer `@admin` only: they name every connected participant, its address, its host and the
+ * threads it touches (rule 11). In-flight state is memory only; the history is one row per session, never per call.
+ */
+
+const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+/** Bounds every string that reaches an answer, so a self-reported client cannot grow a snapshot. */
+const Text = (maximum: number) => Schema.String.check(Schema.isMaxLength(maximum))
+
+/**
+ * The operations an agent turn runs. `activeTurns` counts in-flight calls in this named family, so adding a turn
+ * operation is one edit here, not a new field on the answer (rule 3).
+ */
+export const turnOperations: ReadonlySet<string> = new Set(['agent.run', 'runs.start', 'runs.resume'])
+
+export const SessionTransport = Schema.Literals(['websocket', 'relay', 'http'])
+export type SessionTransport = typeof SessionTransport.Type
+
+export const SessionVia = Schema.Literals(['token', 'device', 'peer'])
+export type SessionVia = typeof SessionVia.Type
+
+export const SessionParticipant = Schema.Struct({
+  /** The participant id the transport authenticated, never taken from the connection's own claims. */
+  id: Text(200),
+  kind: Text(40),
+  /** Set for a federation peer (another installation speaking for this participant), else null. */
+  installation: Schema.NullOr(Text(200)),
+})
+export type SessionParticipant = typeof SessionParticipant.Type
+
+/** One call running right now: the request id the transport tracks, its operation and the input's top-level thread. */
+export const InFlightCall = Schema.Struct({
+  requestId: Text(200),
+  operation: Text(200),
+  kind: Schema.Literals(['invoke', 'stream']),
+  /** The input's top-level `thread` string when it has one; no other payload is kept. */
+  thread: Schema.NullOr(Text(200)),
+  since: Millis,
+})
+export type InFlightCall = typeof InFlightCall.Type
+
+/** One connection or HTTP client, as of the last change: `server.clients` answers these. */
+export const ClientSession = Schema.Struct({
+  id: Text(200),
+  transport: SessionTransport,
+  participant: SessionParticipant,
+  via: SessionVia,
+  /** Self-reported and untrusted, shown as given; null for a client that did not say (an old `mao`). */
+  client: Schema.NullOr(ClientInfo),
+  remoteAddress: Schema.NullOr(Text(255)),
+  /** The address is not loopback (a relay channel is always remote). */
+  remote: Schema.Boolean,
+  openedAt: Millis,
+  lastSeenAt: Millis,
+  closedAt: Schema.NullOr(Millis),
+  calls: Count,
+  inFlight: Schema.Array(InFlightCall),
+  /** The session holding the call that asked, when the transport attributes it (`CurrentInvocation` correlation id). */
+  self: Schema.Boolean,
+})
+export type ClientSession = typeof ClientSession.Type
+
+/** A persisted session, the shape `server.history` answers: a `ClientSession` without what only memory knows. */
+export const HistorySession = Schema.Struct({
+  id: Text(200),
+  transport: SessionTransport,
+  participant: SessionParticipant,
+  via: SessionVia,
+  client: Schema.NullOr(ClientInfo),
+  remoteAddress: Schema.NullOr(Text(255)),
+  remote: Schema.Boolean,
+  openedAt: Millis,
+  lastSeenAt: Millis,
+  closedAt: Schema.NullOr(Millis),
+  calls: Count,
+})
+export type HistorySession = typeof HistorySession.Type
+
+export class ServerClientsStorageFailure extends Schema.TaggedError<ServerClientsStorageFailure>()('ServerClientsStorageFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** The hint a process that runs no server gets instead of an empty list: where to go and what to run. */
+export const notServingHint = 'No server runs in this process; start it with mao serve, then run mao server clients --remote-url <address>'
+
+export const serverClients = defineOperation({
+  id: 'server.clients',
+  kind: 'query',
+  description:
+    'Who is connected to this installation’s server right now: each session’s participant, transport, how it proved who it is, the client it says it is, its address and host, when it opened, how many calls it made and which calls run in flight (with the thread each touches), plus how many are remote and how many agent turns are running. In this process’s server only: a process that runs no server answers `serving: false` with the command that reaches one. @admin only, read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    /** This process runs a server profile and tracks its connections; `false` means the other fields are empty. */
+    serving: Schema.Boolean,
+    hint: Schema.NullOr(Schema.String),
+    clients: Schema.Array(ClientSession),
+    /** Sessions whose address is not loopback. */
+    remote: Count,
+    /** In-flight calls in `turnOperations` (`agent.run`, `runs.start`, `runs.resume`). */
+    activeTurns: Count,
+  }),
+})
+
+export const serverHistory = defineOperation({
+  id: 'server.history',
+  kind: 'query',
+  description:
+    'Past client sessions of this installation’s server, newest first: one row per session (never per call) with who connected, how, from which address and host, when it opened and closed and how many calls it made. Answers from the SQLite rows, so a process that runs no server still reads what its server recorded. Keeps `historyDays` (default 30) and prunes older closed rows. @admin only, read-only; `limit` and `participant` narrow the list.',
+  input: Schema.Struct({
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+    participant: Schema.optionalKey(Text(200)),
+  }),
+  output: Schema.Struct({ sessions: Schema.Array(HistorySession) }),
+  error: ServerClientsStorageFailure,
+})
+
+export const serverActivity = defineOperation({
+  id: 'server.activity',
+  kind: 'subscription',
+  description:
+    'Follow the connected clients: the current `server.clients` answer first, then one new answer per change (a session opens or closes, a call starts or ends), at most four per second. In this process only, like `server.clients`. @admin only, read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    serving: Schema.Boolean,
+    hint: Schema.NullOr(Schema.String),
+    clients: Schema.Array(ClientSession),
+    remote: Count,
+    activeTurns: Count,
+  }),
+  onGenerationChange: 'restart',
+})
+
+export const operations = [serverClients, serverHistory, serverActivity]

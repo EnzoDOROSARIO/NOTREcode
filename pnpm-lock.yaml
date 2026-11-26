@@ -1272,6 +1272,9 @@ importers:
       '@maocode/self-improve':
         specifier: workspace:*
         version: link:../../plugins/self-improve
+      '@maocode/server-clients':
+        specifier: workspace:*
+        version: link:../../plugins/server-clients
       '@maocode/share-links':
         specifier: workspace:*
         version: link:../../plugins/share-links
@@ -3353,6 +3356,9 @@ importers:
       '@maocode/pairing':
         specifier: workspace:*
         version: link:../pairing
+      '@maocode/server-clients':
+        specifier: workspace:*
+        version: link:../server-clients
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -3484,6 +3490,57 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+
+  plugins/server-clients:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
+      '@maocode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/server-clients/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/inbox':
+        specifier: workspace:*
+        version: link:../../inbox
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../../runs
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
+      '@maocode/server-clients':
+        specifier: workspace:*
+        version: link:..
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@maocode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
 
   plugins/sessions:
     dependencies:
