@@ -77,6 +77,35 @@ describe('layout update', () => {
     expect(current().layout.groups.g1?.active, 'an open instance is focused, not duplicated').toBe('p0')
   })
 
+  it('closes a second instance of a single-instance kind or key in a restored or applied document', async () => {
+    const leaf = (group: string) => ({ size: 0.25, node: { _tag: 'Leaf' as const, group } })
+    const layout = {
+      ...emptyLayout,
+      root: { _tag: 'Branch' as const, orientation: 'row' as const, children: ['g1', 'g2', 'g3', 'g4'].map(leaf) },
+      groups: {
+        g1: { id: 'g1', panels: ['p1'], active: 'p1' },
+        g2: { id: 'g2', panels: ['p2', 'p5'], active: 'p2' },
+        g3: { id: 'g3', panels: ['p3'], active: 'p3' },
+        g4: { id: 'g4', panels: ['p4'], active: 'p4' },
+      },
+      panels: {
+        p1: { id: 'p1', kind: 'counter', params: {} },
+        p2: { id: 'p2', kind: 'counter', params: {} },
+        p3: { id: 'p3', kind: 'thread', params: { threadId: 't1' } },
+        p4: { id: 'p4', kind: 'thread', params: { threadId: 't1' } },
+        p5: { id: 'p5', kind: 'notes', params: {} },
+      },
+      active: 'g1',
+      seq: 6,
+    }
+    const document = { version: documentVersion, layout, states: {} }
+    const { send, current } = await setup()
+    send(Message.Restored({ document, notice: '' }))
+    expect(Object.keys(current().layout.panels).sort()).toEqual(['p1', 'p3', 'p5'])
+    send(Message.AppliedDocument({ document }))
+    expect(Object.keys(current().layout.panels).sort()).toEqual(['p1', 'p3', 'p5'])
+  })
+
   it('drags a tab past the threshold onto a group edge, and a click never moves it', async () => {
     const { send, current } = await setup()
     send(Message.OpenedPanel({ kind: 'notes', params: {} }))

@@ -4,7 +4,7 @@ import { stepGesture } from './gesture.ts'
 import { idleGesture } from './gesture-schema.ts'
 import { documentVersion, LayoutDocument } from './layout/document.ts'
 import { Layouts } from './layout/ops.ts'
-import { type DockSide, type Layout, minimumFraction, type SplitNode } from './layout/schema.ts'
+import { type DockSide, type Layout, minimumFraction, type Panel, type SplitNode } from './layout/schema.ts'
 import { type KeyCommand, Message, type Model } from './model.ts'
 import type { Registry } from './registry.ts'
 import { LayoutStore } from './store.ts'
@@ -139,6 +139,29 @@ export const makeUpdate = <R>(options: {
   /** Panel states follow their panels; slot states (`slot:` keys) are not the layout's to drop. */
   const keepStates = (states: Model['states'], layout: Layout): Model['states'] =>
     Object.fromEntries(Object.entries(states).filter(([key]) => key.startsWith('slot:') || layout.panels[key] !== undefined))
+
+  /** Which open panel this one duplicates: its kind when single-instance, else its kind and instance key. */
+  const identity = (panel: Panel): string | undefined => {
+    const kind = registry.kind(panel.kind)
+    if (kind?.multiple === false) return panel.kind
+    const key = kind?.instanceKey?.(panel.params)
+    return key === undefined ? undefined : `${panel.kind}/${key}`
+  }
+
+  /**
+   * A layout from storage, a preset or an older build can hold a second instance of a single-instance kind or key: the
+   * shell draws such kinds through one placement, and two draws of it crash the page. Later copies close.
+   */
+  const singleInstances = (layout: Layout): Layout => {
+    const seen = new Set<string>()
+    return Layouts.panelOrder(layout).reduce((next, panel) => {
+      const id = identity(panel)
+      if (id === undefined) return next
+      if (seen.has(id)) return Layouts.closePanel(next, { panel: panel.id })
+      seen.add(id)
+      return next
+    }, layout)
+  }
 
   const focusActiveTab = (layout: Layout) => {
     const panel = Layouts.activePanel(layout)
@@ -306,7 +329,7 @@ export const makeUpdate = <R>(options: {
         // A change made before the saved layout arrived wins: it is newer than what was stored.
         if (model.revision > 0) return { model: { ...model, restored: true, notice } }
         const restored = document ?? options.defaultDocument()
-        return { model: { ...model, layout: upgrade(restored.layout), stored: restored.states, states: {}, restored: true, notice } }
+        return { model: { ...model, layout: singleInstances(upgrade(restored.layout)), stored: restored.states, states: {}, restored: true, notice } }
       },
       SaveDue: ({ revision }) =>
         revision === model.revision && model.restored ? { model, commands: [SaveLayout({ revision, document: documentOf(model, registry) })] } : { model },
@@ -429,7 +452,14 @@ export const makeUpdate = <R>(options: {
         return { model: { ...model, states: { ...model.states, [instance]: started.state } }, commands }
       },
       AppliedDocument: ({ document }) => ({
-        model: { ...model, layout: upgrade(document.layout), stored: document.states, states: {}, menu: null, revision: model.revision + 1 },
+        model: {
+          ...model,
+          layout: singleInstances(upgrade(document.layout)),
+          stored: document.states,
+          states: {},
+          menu: null,
+          revision: model.revision + 1,
+        },
       }),
       FocusedElement: () => ({ model }),
     })
