@@ -77,6 +77,7 @@ export const clientOperations: ReadonlyArray<string> = [
   'onboarding.skip',
   'accounts.detect',
   'models.recommend',
+  'models.limits',
   'plugins.isolation',
   'sessions.sources',
   // Skills the Plugins page shows with each pack.
@@ -247,6 +248,8 @@ export const adminOperations: ReadonlyArray<string> = [
   'triggers.remove',
   'sessions.enable',
   'sessions.importRecent',
+  // It fetches over the network and writes installation-wide rows every client would then read: @admin only.
+  'models.catalog.refresh',
   // Who may reach this installation: pairing a device grants access, revoking ends it.
   'devices.pair',
   'devices.list',

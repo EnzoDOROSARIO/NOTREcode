@@ -226,4 +226,13 @@ describe('exposure groups', () => {
     assert.deepStrictEqual(exposureOf(['@tools']), [])
     assert.deepStrictEqual(exposureOf(['@tools', 'tools.list']), ['tools.list'])
   })
+
+  it('models.catalog.refresh is admin-only: a @default or @ui client reads the catalog but never refreshes it', () => {
+    // It fetches over the network and writes the rows every client then reads: the local owner (in-process CLI) and an
+    // @admin token may run it; a @default token or a paired device asking for @default/@ui is refused.
+    assert.notInclude(exposureOf(['@default']), 'models.catalog.refresh')
+    assert.notInclude(exposureOf(['@default', '@ui']), 'models.catalog.refresh')
+    assert.include(exposureOf(['@admin']), 'models.catalog.refresh')
+    assert.include(exposureOf(['@default', '@ui']), 'models.limits')
+  })
 })
