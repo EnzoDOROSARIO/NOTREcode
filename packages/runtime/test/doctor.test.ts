@@ -33,6 +33,27 @@ const brokenAccountsPlugin = definePlugin({
   ]),
 })
 
+const pluginsListFixture = defineOperation({
+  id: 'plugins.list',
+  kind: 'query',
+  description: 'A fixture plugin manager whose list cannot be read. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Unknown),
+  error: FixtureAccountsFailure,
+})
+
+const brokenPluginListPlugin = definePlugin({
+  id: 'fixture-broken-plugin-list',
+  version: '1.0.0',
+  operations: [pluginsListFixture],
+  setup: Effect.succeed([
+    contribute(pluginsListFixture).impl({
+      name: 'broken',
+      run: () => Effect.fail(new FixtureAccountsFailure({ message: 'the plugin index is unreadable', hint: 'Repair the plugin index.' })),
+    }),
+  ]),
+})
+
 /** The nine built-in checks a plugin may only append to. */
 const builtinChecks = ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'health', 'disk'] as const
 
@@ -92,6 +113,28 @@ describe('installation.doctor', () => {
             assert.include(accounts?.summary ?? '', 'the account store is unreadable')
             assert.include(accounts?.hint ?? '', 'mao accounts list')
             assert.strictEqual(report.worst, 'fail')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+
+  it.live(
+    'a plugin list that cannot be read is a fail finding with its cause, not "no unmet requirements"',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off', plugins: [brokenPluginListPlugin] },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
+            const plugins = report.findings.find(finding => finding.check === 'plugins')
+            assert.strictEqual(plugins?.status, 'fail', 'a failed plugins.list is not read as nothing unmet')
+            assert.include(plugins?.summary ?? '', 'the plugin index is unreadable')
+            assert.include(plugins?.hint ?? '', 'mao plugins list')
           }),
         })
       }).pipe(Effect.provide(platform)),

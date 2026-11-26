@@ -141,12 +141,20 @@ export const doctorPlugin = definePlugin({
       const kernel = yield* Kernel
       // A hand-edited config is applied without a boot check, so an enabled plugin whose manifest requirements are unmet
       // only shows here (and in `plugins.list`): name it with the fix, or nothing tells the user why it does not work.
-      const unmet = yield* kernel.invokeEncoded('plugins.list', {}).pipe(
+      // Only a missing operation means the plugin manager is off; a list that cannot be read is not "nothing unmet".
+      const listed = yield* kernel.invokeEncoded('plugins.list', {}).pipe(
         Effect.flatMap(encoded => Schema.decodeUnknownEffect(RequirementsView)(encoded)),
-        Effect.map(plugins => plugins.filter(plugin => plugin.missing.length > 0)),
-        Effect.catchTag('ResolutionError', () => Effect.succeed([])),
-        Effect.orElseSucceed(() => []),
+        Effect.map(plugins => ({ _tag: 'listed' as const, unmet: plugins.filter(plugin => plugin.missing.length > 0) })),
+        Effect.catchTag('ResolutionError', () => Effect.succeed({ _tag: 'listed' as const, unmet: [] })),
+        Effect.catch(error => Effect.succeed({ _tag: 'failed' as const, detail: failureText(error) })),
       )
+      if (listed._tag === 'failed')
+        return fail(
+          'plugins',
+          `the plugins could not be listed: ${listed.detail}`,
+          'Run `mao plugins list`; if that fails too, check the plugin manager store under dataDir in config.json, then run `mao doctor` again.',
+        )
+      const unmet = listed.unmet
       if (unmet.length > 0) {
         const described = unmet.flatMap(plugin =>
           plugin.missing.map(item =>
