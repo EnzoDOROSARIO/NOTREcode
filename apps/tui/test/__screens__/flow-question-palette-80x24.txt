@@ -1,7 +1,6 @@
 ┌─ threads 1 ──────────┐┌─ Ask me one thing ───────────────────────────────────┐
-│/ search              ││ you                                                  │
-│●┌─ palette ────────────────────────────────────────────────────────────────┐ │
-│ │ ›                                                                        │ │
+│/┌─ palette ────────────────────────────────────────────────────────────────┐ │
+│●│ ›                                                                        │ │
 │ │ › New thread            ctrl+n                                           │ │
 │ │   Choose agent or model ctrl+o                                           │ │
 │ │   Search threads        ctrl+f                                           │ │
@@ -16,6 +15,7 @@
 │ │   Open Usage            /usage · usage.report                            │ │
 │ │   Open Budgets          /budgets · budgets.status                        │ │
 │ │   Open Plugins          /plugins · plugins.list                          │ │
+│ │   Open Accounts         /accounts · accounts.list                        │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ steer · enter next step · meta+enter now ───────────┐

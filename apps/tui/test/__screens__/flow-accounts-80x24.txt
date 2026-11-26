@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Accounts · enabled · 2 ─────────────────────────────────────────────────┐ │
+│ │ › ? Claude Max claude · status not checked · quota not read              │ │
+│ │   ○ Codex Pro  codex · disabled · quota not read                         │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ [l] Login  [a] Adopt logins twice  [esc] close                           │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  ctrl+k palette · ctrl+o model · ctrl+n new · tab focus

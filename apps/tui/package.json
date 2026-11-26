@@ -32,6 +32,7 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@maocode/ai-accounts": "workspace:*",
     "@maocode/checkpoints": "workspace:*",
     "@maocode/processes": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
