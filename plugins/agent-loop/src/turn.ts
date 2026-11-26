@@ -394,7 +394,10 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             output: { error: `unknown tool ${call.toolName}; call one of the offered tools` },
             isError: true,
           } satisfies ToolOutcome
-        const approval = yield* awaitApproval(`${agent.id} — ${first.reason}`, { key: name, onReject: 'return' })
+        // A guard that already names the call (tools-core: "shell.run runs: …") is quoted as is; any other reason says which
+        // operation the agent wants to run, so the person approving always knows what they approve.
+        const sentence = first.reason.includes(operation.id) ? `${agent.id} — ${first.reason}` : `${agent.id} wants to run ${operation.id}: ${first.reason}`
+        const approval = yield* awaitApproval(sentence, { key: name, onReject: 'return' })
         if (approval._tag === 'Rejected') {
           // The rejection is an answer to the model, not the end of the turn: an error result it can read and react to.
           const reason = approval.reason === undefined ? '' : `: ${approval.reason}`
