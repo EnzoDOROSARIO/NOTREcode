@@ -11,6 +11,7 @@ runtime: The runtime: plugins, approvals, identity, trust, server, fleet, federa
   trust.reaskOnChange (boolean; installation; live) default true
   cli.defaultInterface (string; installation; live) default repl
   tui.mouse (boolean; installation; live) default true
+  assist.releaseBaseUrl (string; installation; live) default (plugin default)
   server.host (string; installation; reconnect) default 127.0.0.1
   server.port (integer; installation; reconnect) default 7340
   server.tokens (array, secret refs; installation; live) default []

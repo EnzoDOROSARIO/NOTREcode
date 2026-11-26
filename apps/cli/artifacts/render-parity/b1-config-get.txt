@@ -10,6 +10,7 @@ $ mao config get
   trust.reaskOnChange = true  [default]
   cli.defaultInterface = repl  [default]
   tui.mouse = true  [default]
+  assist.releaseBaseUrl = (plugin default)  [default]
   server.host = 127.0.0.1  [default]
   server.port = 7340  [default]
   server.tokens = []  [default]
