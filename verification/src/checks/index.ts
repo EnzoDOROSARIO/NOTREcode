@@ -7,6 +7,7 @@ import { dockerReal, hetznerReal, sshReal } from './compute.ts'
 import { tsrsLsp, typescriptLanguageServer } from './code-intel.ts'
 import { cloudflarePlan, vpsPlan } from './deploy.ts'
 import { loopbackTwoProcesses } from './fleet.ts'
+import { memoryLedger } from './memory.ts'
 import { microvmLifecycle, microvmReal } from './microvm.ts'
 import { anthropicHaiku, deepseekFlash } from './models.ts'
 import { featureMap, smoke } from './scratch.ts'
@@ -33,6 +34,7 @@ export const checks: ReadonlyArray<Check> = [
   browserBundle,
   featureMap,
   smoke,
+  memoryLedger,
   fetchPublic,
   loopbackTwoProcesses,
   dockerReal,
