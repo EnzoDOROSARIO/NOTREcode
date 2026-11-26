@@ -1,0 +1,102 @@
+# Builds the macOS and Linux `mao` binaries and attaches them to a GitHub Release on a `cli-v*` tag.
+# The build itself is `apps/cli/build.ts --targets …` (one rolldown bundle, then one `bun build --compile` per target):
+# Bun cross-compiles, so this single Linux job produces every asset and each one is verified locally first.
+# Signing is `SHA256SUMS` only for v1; minisign is an open item in `apps/cli/README.md`.
+name: release-cli
+
+on:
+  push:
+    tags:
+      - 'cli-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to release, e.g. cli-v0.0.1'
+        required: true
+
+# Only the release itself writes to the repository (creating it and uploading assets).
+permissions:
+  contents: write
+
+# Two releases must never interleave their uploads; a rerun of the same tag replaces its assets in place.
+concurrency:
+  group: release-cli-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+
+jobs:
+  release:
+    # One runner builds all four assets because Bun downloads the target's runtime; no macOS runner is needed for the
+    # darwin binaries. `macos-14` would only prove the arm64 asset on real hardware (see the README open item). Pinned to
+    # the x64 image (`ubuntu-latest` is migrating to arm64, and the smoke step runs `mao-linux-x64`).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+
+      # pnpm 12 comes from `packageManager` in package.json, so this job cannot drift from the lockfile's version.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node from .node-version
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      # Bun compiles the binaries; the release pins it because the bytecode format and `--format=esm` behavior are
+      # version-sensitive (plans/upstream-issues.md row 4 keeps the rolldown-bundle-then-compile order for that reason).
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the four release binaries and SHA256SUMS
+        run: node apps/cli/build.ts --targets darwin-arm64,darwin-x64,linux-x64,linux-arm64
+
+      - name: Verify SHA256SUMS against the built assets
+        working-directory: apps/cli/dist
+        run: |
+          ls -l mao-darwin-arm64 mao-darwin-x64 mao-linux-x64 mao-linux-arm64
+          sha256sum -c SHA256SUMS
+
+      # The runner's own asset is the one it can execute: a hash-verified download is only worth shipping if it boots, and
+      # the tag has to name this build's version or the release would advertise the wrong one.
+      - name: Smoke-test the native asset and match its version to the tag
+        working-directory: apps/cli/dist
+        run: |
+          home=$(mktemp -d)
+          printed=$(MAOCODE_HOME="$home" ./mao-linux-x64 --version)
+          rm -rf "$home"
+          echo "$printed"
+          if [ "$printed" != "mao ${TAG#cli-v}" ]; then
+            echo "::error::tag $TAG does not match the binary's version ($printed)"
+            exit 1
+          fi
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets=(
+            apps/cli/dist/mao-darwin-arm64
+            apps/cli/dist/mao-darwin-x64
+            apps/cli/dist/mao-linux-x64
+            apps/cli/dist/mao-linux-arm64
+            apps/cli/dist/SHA256SUMS
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$TAG" "${assets[@]}" --title "$TAG" --generate-notes --verify-tag
+          fi
+          gh release view "$TAG" --json tagName,url,assets --jq '.tagName, .url, (.assets[].name)'

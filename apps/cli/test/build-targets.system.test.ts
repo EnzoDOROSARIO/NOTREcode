@@ -1,0 +1,107 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+
+const root = new URL('../../../', import.meta.url)
+
+/** `darwin-arm64`, `linux-x64`: the asset naming of `build.ts --targets`, from this machine's own answers. */
+const hostTarget = `${globalThis.process.platform === 'linux' ? 'linux' : globalThis.process.platform}-${globalThis.process.arch === 'x64' ? 'x64' : globalThis.process.arch}`
+const releaseTargets = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64']
+const hostIsReleaseTarget = releaseTargets.includes(hostTarget)
+
+const run = (command: string, args: ReadonlyArray<string>, options: { readonly cwd: string; readonly env?: Record<string, string> }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const started = ChildProcess.make(command, [...args], { ...options, extendEnv: true, stdin: 'ignore' })
+      const child = yield* spawner.spawn(started)
+      const [stdout, stderr, exitCode] = yield* Effect.all(
+        [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
+        { concurrency: 'unbounded' },
+      )
+      return { stdout, stderr, exitCode: Number(exitCode) }
+    }),
+  )
+
+const SumsLine = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{64}  mao-(darwin-(arm64|x64)|linux-(x64|arm64))$/u, { message: 'a `shasum -a 256` line for one release asset' }),
+)
+
+describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release assets', () => {
+  it.live(
+    'builds the host target as `mao-<os>-<arch>`, writes SHA256SUMS that verifies, and the binary runs `--version`',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const digest = yield* Digest.Digest
+          const project = yield* path.fromFileUrl(root)
+          const dist = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-release-assets-' }), 'dist')
+          const asset = `mao-${hostTarget}`
+
+          const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--targets', hostTarget], {
+            cwd: project,
+          })
+          assert.strictEqual(built.exitCode, 0, built.stderr)
+
+          // One asset per requested target, a real executable: the Bun runtime alone is ~60 MiB.
+          assert.isTrue(yield* fs.exists(path.join(dist, asset)))
+          const size = Number((yield* fs.stat(path.join(dist, asset))).size)
+          assert.isAbove(size, 16 * 1024 * 1024)
+
+          // SHA256SUMS: one line per asset, `shasum -a 256 -c` format, and the hash is over the bytes on disk.
+          const sums = yield* fs.readFileString(path.join(dist, 'SHA256SUMS'))
+          const lines = sums.trimEnd().split('\n')
+          assert.lengthOf(lines, 1, sums)
+          const line = yield* Schema.decodeUnknownEffect(SumsLine)(lines[0])
+          assert.include(line, `  ${asset}`)
+          const expected = yield* digest.digestHex(Digest.sha256, yield* fs.readFile(path.join(dist, asset)))
+          assert.isTrue(line.startsWith(expected), `${line} starts with ${expected}`)
+
+          // The reader's own tool: the one-liner in the README runs `shasum -a 256 -c` (Linux may only have `sha256sum`).
+          for (const checker of [
+            ['shasum', ['-a', '256', '-c', 'SHA256SUMS']],
+            ['sha256sum', ['-c', 'SHA256SUMS']],
+          ] as const) {
+            const [command, args] = checker
+            const checked = yield* run(command, args, { cwd: dist }).pipe(Effect.option)
+            if (Option.isNone(checked)) continue
+            assert.strictEqual(checked.value.exitCode, 0, checked.value.stderr)
+            assert.include(checked.value.stdout, `${asset}: OK`)
+          }
+
+          // A cross-built binary for this machine boots and answers the global flag; no home is written for `--version`.
+          const home = path.join(path.dirname(dist), 'home')
+          const version = yield* run(path.join(dist, asset), ['--version'], { cwd: path.dirname(dist), env: { MAOCODE_HOME: home } })
+          assert.strictEqual(version.exitCode, 0, version.stderr)
+          assert.match(version.stdout, /^mao \d+\.\d+\.\d+\n$/u)
+        }),
+      ).pipe(Effect.provide(Digest.layerWebCrypto), Effect.provide(NodeServices.layer)),
+    // A rolldown build plus one Bun cross-compile (~130 MiB, plus the runtime download on a cold cache).
+    180_000,
+  )
+
+  it.live(
+    'refuses an unknown target and --no-binaries instead of shipping a partial set',
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const project = yield* path.fromFileUrl(root)
+        const dist = path.join(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'maocode-release-refuse-' }), 'dist')
+        const build = (...args: ReadonlyArray<string>) => run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, ...args], { cwd: project })
+
+        const unknown = yield* build('--targets', 'windows-x64')
+        assert.strictEqual(unknown.exitCode, 1, unknown.stderr)
+        assert.include(unknown.stdout + unknown.stderr, 'unknown release target: windows-x64')
+        assert.include(unknown.stdout + unknown.stderr, releaseTargets.join(', '))
+
+        const conflicting = yield* build('--targets', hostTarget, '--no-binaries')
+        assert.strictEqual(conflicting.exitCode, 1, conflicting.stderr)
+        assert.include(conflicting.stdout + conflicting.stderr, 'cannot be combined with --no-binaries')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+})

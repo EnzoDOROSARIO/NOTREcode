@@ -524,6 +524,39 @@ mao lkg promote --from apps/cli/dist && mao lkg install-shim    # pin it as last
 
 Later updates: `mao upgrade` (see [Upgrading](#upgrading)).
 
+### Release binaries (macOS and Linux)
+
+`node apps/cli/build.ts --targets <os>-<arch>[,…]` builds the GitHub Release set instead of the local artifacts: one
+`bun build --compile` per target, named `dist/mao-<os>-<arch>`, then `dist/SHA256SUMS`. Targets are `darwin-arm64`,
+`darwin-x64`, `linux-x64`, `linux-arm64`; an unknown name fails the build rather than shipping a partial set, and
+`--targets` cannot be combined with `--no-binaries`.
+
+```sh
+node apps/cli/build.ts --targets darwin-arm64,darwin-x64,linux-x64,linux-arm64
+cd apps/cli/dist && shasum -a 256 -c SHA256SUMS   # or: sha256sum -c SHA256SUMS
+```
+
+Bun cross-compiles, so one host (a Linux runner in CI, an arm64 Mac here) produces all four assets; it downloads each
+target's own runtime on first use, so a release build needs the network but not the target OS. Every asset is the same
+`--compile --minify --bytecode --format=esm` build of `dist/mao.mjs`, with the same reasons as `mao-bun-bytecode` above.
+The compile order matters: Bun 1.4.2 drops an `export * from <external>` binding when it bundles the sources
+([plans/upstream-issues.md](../../plans/upstream-issues.md) row 4), so the binaries are compiled from rolldown's output.
+
+`.github/workflows/release-cli.yml` runs that command on a `cli-v*` tag (or by hand with an existing tag), refuses a tag
+that does not match the built binary's `--version`, verifies `SHA256SUMS`, smoke-runs the runner's own asset, then creates
+or updates the GitHub Release with the four assets and `SHA256SUMS`. It builds on `ubuntu-24.04` only: the darwin assets
+are cross-compiled, not built on a Mac (open item 24 below).
+
+**Verifying a download** (`shasum` on macOS, `sha256sum` on Linux), exactly what the `get-help` one-liner does (plan
+`help-link` §5.4):
+
+```sh
+curl -fsSLo mao "https://github.com/<owner>/<repo>/releases/download/cli-v<version>/mao-<os>-<arch>"
+curl -fsSL "https://github.com/<owner>/<repo>/releases/download/cli-v<version>/SHA256SUMS" | shasum -a 256 -c - --ignore-missing
+```
+
+`--ignore-missing` lets one `SHA256SUMS` cover all four assets: only the file present in the directory is checked.
+
 **Startup, Node bundle vs Bun bytecode binary** (`hyperfine -N --warmup 5 --runs 30`, Apple M4, Node 24.11.1, Bun from
 nixpkgs, a home with one thread, load average 17–20 from other agents, so read the minimums; 2026-11-24):
 
@@ -992,6 +1025,18 @@ $ mao threads digest <thread>
     it, but `mao doctor && deploy` does not stop on a failing check. A non-zero exit (1 for `fail`, 2 for `warn`?) needs a
     decision first: a warn is often expected (no last known good build on a fresh home), and the failure code must not
     collide with `config_invalid`.
+23. **Release assets are unsigned beyond `SHA256SUMS`.** Plan `help-link` §12.5 leaves minisign to the user, so v1 ships
+    hashes only: a binary is as trustworthy as the HTTPS download of `SHA256SUMS` itself (a compromised release account
+    can replace both). Open. Adding it later: a `MAOCODE_MINISIGN_KEY` (**a `secret:` reference, never printed**) signs
+    `dist/SHA256SUMS` into `dist/SHA256SUMS.minisig`, the workflow uploads both, and the `get-help` one-liner gains a
+    `minisign -Vm` step before `chmod +x`.
+24. **The darwin assets are cross-compiled on Linux, never run on macOS in CI.** `build-targets.system.test.ts` proves the
+    host's own target boots, and an arm64 Mac ran `mao-darwin-arm64 --version` by hand (2026-11-26), but the first real
+    macOS runner job (a `macos-14` matrix leg) is what would catch a target-specific regression, and nothing yet proves
+    `mao-darwin-x64` beyond Rosetta on that same Mac.
+25. **No release has been created.** The workflow is written and linted (`actionlint`, with `shellcheck` on its run
+    blocks) but pushing a `cli-v*` tag is the lead's call; the tag must equal `apps/cli/src/cli.ts`'s `version`
+    (`cli-v0.0.1` today), and `version` is still the hard-coded `0.0.1` rather than a tag-derived value.
 
 ## Runtime / kernel changes wanted (not made)
 

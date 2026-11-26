@@ -1,9 +1,37 @@
 // Builds the distributable CLI: one minified rolldown bundle for Node, then (when bun is on PATH) the Bun bytecode binary,
 // the default install artifact (`dist/mao-bun-bytecode`, installed as `mao`). `--plain-binary` also builds `dist/mao-bun`.
+// `--targets <a,b>` builds the GitHub Release set instead: `dist/mao-<os>-<arch>` per target plus `dist/SHA256SUMS`.
 import { NodeRuntime, NodeServices } from '@effect/platform-node'
-import { Console, Effect, FileSystem, Path, Stdio } from 'effect'
+import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
+
+/** The release targets, named `<os>-<arch>` like the assets, `SHA256SUMS` and the one-liner in `apps/cli/README.md`. */
+const releaseTargets = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'] as const
+type ReleaseTarget = (typeof releaseTargets)[number]
+
+class BuildFailed extends Schema.TaggedError<BuildFailed>()('BuildFailed', { message: Schema.String, hint: Schema.String }) {}
+
+/** `--targets darwin-arm64,linux-x64`: comma-separated; an unknown name fails instead of silently shipping fewer assets. */
+const parseTargets = (raw: string | undefined) =>
+  Effect.gen(function* () {
+    if (raw === undefined || raw.trim() === '') return undefined
+    const names = raw
+      .split(',')
+      .map(name => name.trim())
+      .filter(name => name !== '')
+    const unknown = names.filter(name => !releaseTargets.some(target => target === name))
+    if (unknown.length > 0)
+      return yield* new BuildFailed({
+        message: `unknown release target${unknown.length === 1 ? '' : 's'}: ${unknown.join(', ')}`,
+        hint: `Pass --targets with a comma-separated subset of: ${releaseTargets.join(', ')}.`,
+      })
+    const targets = releaseTargets.filter(target => names.includes(target))
+    if (targets.length === 0)
+      return yield* new BuildFailed({ message: '--targets was empty', hint: `Pass --targets with one of: ${releaseTargets.join(', ')}.` })
+    return targets
+  })
 
 const buildCli = Effect.fn('cli build')(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -16,6 +44,13 @@ const buildCli = Effect.fn('cli build')(function* () {
   const dist = outDirFlag === -1 ? path.join(root, 'dist') : path.resolve(argv[outDirFlag + 1] ?? 'dist')
   const binaries = !argv.includes('--no-binaries')
   const plainBinary = argv.includes('--plain-binary')
+  const targetsFlag = argv.indexOf('--targets')
+  const targets = yield* parseTargets(targetsFlag === -1 ? undefined : argv[targetsFlag + 1])
+  if (targets !== undefined && !binaries)
+    return yield* new BuildFailed({
+      message: '--targets builds release binaries, so it cannot be combined with --no-binaries',
+      hint: 'Drop --no-binaries for a release build, or drop --targets for the Node bundle alone.',
+    })
   const entry = path.join(root, 'src/main.ts')
 
   yield* fs.remove(dist, { recursive: true, force: true })
@@ -36,6 +71,59 @@ const buildCli = Effect.fn('cli build')(function* () {
   const bundle = yield* fs.stat(path.join(dist, 'mao.mjs'))
   yield* Console.log(`dist/mao.mjs\t${(Number(bundle.size) / 1024).toFixed(0)} KiB`)
   if (!binaries) return
+
+  // `--compile-executable-path` is not used: Bun downloads the target's own runtime (one ~80 MiB fetch per new target), so
+  // a release build needs the network; it does not need the target's OS, which is what lets one host build every asset.
+  const crossCompile = (target: ReleaseTarget) => {
+    const name = `mao-${target}`
+    const command = [
+      'build',
+      '--compile',
+      '--minify',
+      '--bytecode',
+      '--format=esm',
+      `--target=bun-${target}`,
+      '--outfile',
+      path.join(dist, name),
+      path.join(dist, 'mao.mjs'),
+    ]
+    return spawner.exitCode(ChildProcess.make('bun', command, { cwd: root, stdout: 'inherit', stderr: 'inherit' })).pipe(
+      Effect.mapError(
+        () =>
+          new BuildFailed({
+            message: `release binaries need bun, and it is not on PATH (target ${target})`,
+            hint: `Run \`nix run nixpkgs#bun -- node apps/cli/build.ts --targets ${target}\`, or install Bun 1.4 or newer.`,
+          }),
+      ),
+      Effect.filterOrFail(
+        code => code === 0,
+        () =>
+          new BuildFailed({
+            message: `bun could not compile the ${target} binary`,
+            hint: `Run \`bun ${command.join(' ')}\` in ${root} to see Bun's own error (a download failure needs the network: Bun fetches the target's runtime).`,
+          }),
+      ),
+      Effect.andThen(fs.stat(path.join(dist, name))),
+      Effect.andThen(info => Console.log(`dist/${name}\t${(Number(info.size) / 1024 / 1024).toFixed(0)} MiB`)),
+    )
+  }
+
+  const sha256 = (name: string) =>
+    Effect.gen(function* () {
+      const digest = yield* Digest.Digest
+      return yield* digest.digestHex(Digest.sha256, yield* fs.readFile(path.join(dist, name)))
+    }).pipe(Effect.provide(Digest.layerWebCrypto))
+
+  if (targets !== undefined) {
+    yield* Effect.forEach(targets, crossCompile, { discard: true })
+    // `shasum -a 256 -c SHA256SUMS` and `sha256sum -c SHA256SUMS` both accept this format from inside `dist/`; the names
+    // are relative so one file verifies the set wherever it is unpacked, and sorted so a rebuild produces the same file.
+    const names = targets.map(target => `mao-${target}`).sort()
+    const lines = yield* Effect.forEach(names, name => Effect.map(sha256(name), hash => `${hash}  ${name}`))
+    yield* fs.writeFileString(path.join(dist, 'SHA256SUMS'), `${lines.join('\n')}\n`)
+    yield* Console.log(`dist/SHA256SUMS\t${names.length} file${names.length === 1 ? '' : 's'}\tverify with \`shasum -a 256 -c SHA256SUMS\` in ${dist}`)
+    return
+  }
 
   // Release binary: `bun build --compile --bytecode --format=esm` clears the startup budgets the Node bundle cannot
   // (README "Build and packaging" has the numbers). `--format=esm`: the bytecode variant defaults to CJS, which rejects
@@ -61,4 +149,7 @@ const buildCli = Effect.fn('cli build')(function* () {
   )
 })
 
-buildCli().pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
+// The failure report Node prints carries the message only; the hint is what tells a maintainer how to fix the build.
+buildCli()
+  .pipe(Effect.tapErrorTag('BuildFailed', error => Console.error(`hint: ${error.hint}`)))
+  .pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
