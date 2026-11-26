@@ -3,6 +3,7 @@ import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform } from './dev-session.ts'
+import { writeScreenshotReported } from './screenshot-write.ts'
 
 /**
  * The served UI on the real thing, two processes plus a browser. Process 1 is the built CLI bundle (`--no-binaries`),
@@ -118,9 +119,8 @@ const shoot = (page: Page, name: string) =>
     const fs = yield* FileSystem.FileSystem
     const directory = path.resolve(import.meta.dirname, '..', 'artifacts')
     yield* fs.makeDirectory(directory, { recursive: true })
-    yield* Effect.promise(() =>
-      page.screenshot({ path: path.join(directory, name), fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' }),
-    )
+    const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' }))
+    yield* writeScreenshotReported({ file: path.join(directory, name), bytes })
   })
 
 const connected = (page: Page) => Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 }))

@@ -4,6 +4,7 @@ import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Scratch, ScratchFailure, type ScratchState } from './instance.ts'
 import { PageMeta, type PageConnection } from './page-meta.ts'
+import { writeScreenshotReported } from '../../../apps/web/test/screenshot-write.ts'
 
 /** What a recorded `mao` call printed; the transcript keeps it verbatim after `$ mao …`. */
 export interface Recording {
@@ -186,7 +187,7 @@ export const shoot = Effect.fn('scratch shot')(function* (
   for (const name of options.viewports) {
     const viewport = viewports[name]
     const file = path.join(options.evidence, `${options.name}-${name}.png`)
-    yield* Effect.tryPromise({
+    const bytes = yield* Effect.tryPromise({
       try: async () => {
         const page = await browser.newPage({
           viewport: { width: viewport.width, height: viewport.height },
@@ -209,7 +210,7 @@ export const shoot = Effect.fn('scratch shot')(function* (
           if (options.phoneTap !== undefined && viewport.touch) await page.getByText(options.phoneTap, { exact: true }).first().click()
           await runSteps(page, options.steps)
           if (options.expect !== undefined) await page.getByText(options.expect).first().waitFor({ state: 'visible', timeout: 30_000 })
-          await page.screenshot({ path: file, fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' })
+          return await page.screenshot({ fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' })
         } catch (error) {
           // What the page showed when the wait gave up: the first thing to look at.
           await page.screenshot({ path: file.replace(/\.png$/u, '-failed.png'), fullPage: true }).catch(() => undefined)
@@ -227,6 +228,7 @@ export const shoot = Effect.fn('scratch shot')(function* (
               : `Look at ${file.replace(/\.png$/u, '-failed.png')}; read ${options.log} for server errors.`,
         }),
     })
+    yield* writeScreenshotReported({ file, bytes })
     files.push(file)
   }
   return files

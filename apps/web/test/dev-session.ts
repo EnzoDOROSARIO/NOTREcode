@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { chromium, type Page } from '@playwright/test'
 import { Console, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
+import { writeScreenshotReported } from './screenshot-write.ts'
 
 const Ready = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUrl: Schema.String, home: Schema.String }))
 
@@ -20,9 +21,10 @@ export const layout = Effect.map(Path.Path, path => {
     // `MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/web/test/web.system.test.ts`.
     shoot: (page: Page, name: string) =>
       screenshots
-        ? Effect.promise(() =>
-            page.screenshot({ path: path.join(artifacts, name), fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' }),
-          )
+        ? Effect.gen(function* () {
+            const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' }))
+            yield* writeScreenshotReported({ file: path.join(artifacts, name), bytes })
+          })
         : Effect.void,
   }
 })

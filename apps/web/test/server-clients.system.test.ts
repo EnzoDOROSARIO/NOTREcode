@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { openSession, platform, seeAttached, seeText, webmcpBrowser, type Viewport } from './dev-session.ts'
+import { writeScreenshotReported } from './screenshot-write.ts'
 
 /**
  * The `server-clients` web surface on the real thing: a real `mao serve` process tracks its connections, a real `mao`
@@ -153,7 +154,8 @@ const shoot = (page: Page, name: string) =>
     const directory = yield* Path.Path.pipe(Effect.map(path => path.resolve(import.meta.dirname, '..', '..', '..', 'plugins', 'server-clients', 'artifacts')))
     const fs = yield* FileSystem.FileSystem
     yield* fs.makeDirectory(directory, { recursive: true })
-    yield* Effect.promise(() => page.screenshot({ path: `${directory}/${name}`, fullPage: true, animations: 'disabled' }))
+    const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled' }))
+    yield* writeScreenshotReported({ file: `${directory}/${name}`, bytes })
   })
 
 /** A click on a control, by keyboard: focus it, press Enter. */
