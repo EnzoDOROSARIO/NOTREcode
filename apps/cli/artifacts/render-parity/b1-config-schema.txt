@@ -76,6 +76,7 @@ budgets: Budgets: refuse calls before they overspend, alert at 80 %, pause runs 
   budgets.operations (array; installation/project; live) default (plugin default)
   budgets.maxOutputTokens (integer; installation/project; live) default (plugin default)
   budgets.cacheMillis (integer; installation/project; live) default (plugin default)
+  budgets.alertRecipients (string; installation/project; live) default both
 triggers: Wake anything on anything: triggers (source + filter + action) over timers, runs, threads, processes, tests, events, webhooks, polls and scripts; wake.me.
   triggers.enabled (boolean; installation/project; live) default true
   triggers.maxDepth (integer; installation/project; live) default (plugin default)

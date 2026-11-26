@@ -66,6 +66,7 @@ $ mao config get
   budgets.operations = (plugin default)  [default]
   budgets.maxOutputTokens = (plugin default)  [default]
   budgets.cacheMillis = (plugin default)  [default]
+  budgets.alertRecipients = both  [default]
   triggers.enabled = true  [default]
   triggers.maxDepth = (plugin default)  [default]
   triggers.reconcileIntervalMillis = (plugin default)  [default]
