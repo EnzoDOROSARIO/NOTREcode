@@ -1,10 +1,11 @@
-import { Kernel, type KernelShape } from '@maocode/kernel'
+import { Kernel, type KernelShape, type Plugin, definePlugin } from '@maocode/kernel'
 import { type MountedApp, Runtime, type RuntimeShape } from '@maocode/runtime'
 import { runsDriving, runsList } from '@maocode/runs/contracts'
 import { layerStaticTokens, makeTransportApp } from '@maocode/transport'
 import { Clock, Context, Duration, Effect, Exit, Layer, Option, Ref, Schema, Scope, Semaphore, Stdio, Stream, type SubscriptionRef, Terminal } from 'effect'
 import type { ScriptedStep } from '@maocode/models'
 import { type PlatformServices, cliRuntimeLayer } from '../profile.ts'
+import { environmentPlugin } from './environment-plugin.ts'
 import { SharedServerEnvironment, type SessionRegistryShape } from './sessions.ts'
 import { type ProjectRuntimeInfo, type SharedServerHost, SharedServerRefused, sharedServerExposure, sharedServerPlugin } from './server-plugin.ts'
 
@@ -166,12 +167,24 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
     const boot = (project: string): Effect.Effect<Entry, ProjectRefused, PlatformServices | Stdio.Stdio | Terminal.Terminal> =>
       Effect.gen(function* () {
         const plugin = sharedServerPlugin({ project, sessions: options.sessions, host })
+        // The environment plugin reads the daemon's registry: its setup runs here, so bind the service to this boot
+        // instead of widening the runtime's declared services (`RuntimeServices` is the runtime's, not one entry point's).
+        const boundEnvironment: Plugin<never> = definePlugin({
+          id: environmentPlugin.id,
+          version: environmentPlugin.version,
+          operations: environmentPlugin.operations ?? [],
+          setup: Effect.provideService(environmentPlugin.setup, SharedServerEnvironment, {
+            envFor: options.sessions.envFor,
+            projectEnv: options.sessions.projectEnv,
+          }),
+        })
         const scope = yield* Scope.fork(daemonScope)
         const runtimeLayer = yield* cliRuntimeLayer({
           project,
           pluginLoad: 'config',
           mode: 'local',
-          plugins: [plugin],
+          // The project's own kernel answers `shell.environment` per thread: the daemon serves many terminals at once.
+          plugins: [plugin, boundEnvironment],
           scriptedTurns: options.scriptedTurns,
         })
         const layer = runtimeLayer.pipe(

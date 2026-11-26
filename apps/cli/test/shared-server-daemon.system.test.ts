@@ -4,12 +4,12 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@maocode/agent-loop/contracts'
 import { configGet } from '@maocode/config/contracts'
 import { runsCancel, runsDriving, runsGet } from '@maocode/runs/contracts'
-import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { runtimeInfo, trustGrant } from '@maocode/runtime'
 import { connect } from '@maocode/transport/client'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { serverInfo, serverSession } from '../src/shared-server/server-plugin.ts'
+import { serverBind, serverInfo, serverSession } from '../src/shared-server/server-plugin.ts'
 import { ServerFile } from '../src/shared-server/slot.ts'
 import { scratch } from './harness.ts'
 
@@ -286,6 +286,62 @@ describe('mao server run: one daemon, one runtime per project', () => {
         assert.strictEqual(yield* boots(), 2, 'the project unloaded once its waiting run ended')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     // Spawns the CLI from sources, runs one scripted turn that parks, and waits two project idle windows.
+    60_000,
+  )
+
+  it.live(
+    "runs a thread's tools in the environment of the terminal that bound it",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const pa = path.join(dirs.root, 'pa')
+        yield* fs.makeDirectory(pa, { recursive: true })
+        // The scripted turn prints the probe variable from its shell: only the bound terminal's env carries it.
+        const script = path.join(dirs.root, 'turns.json')
+        yield* fs.writeFileString(
+          script,
+          JSON.stringify([{ toolCalls: [{ name: 'shell_run', params: { command: 'printf %s "$MAO_PROBE"' } }] }, { text: ['done'] }]),
+        )
+        // Tools run unasked, so the turn reaches its shell rather than parking on an approval.
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ approvals: { mode: 'full-access' } }))
+        const daemon = yield* spawnDaemon({ home: dirs.home, env: { ...knobs(60_000), MAOCODE_SCRIPTED_MODEL: script } })
+        yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
+        const slot = yield* eventually(readServer(dirs.home), 'server.json did not appear')
+        const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
+        const paReal = yield* fs.realPath(pa)
+        const probe = 'from-the-terminal-9f2'
+        const pathEnv = globalThis.process?.env?.PATH ?? '/usr/bin'
+        const messages = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const client = yield* connect(wsFor({ file: slot.file, project: paReal }), { token })
+            // The session must outlive the turn: interrupting its stream starts the detach grace and drops the binding.
+            const attached = yield* Deferred.make<string>()
+            const session = yield* client
+              .stream(serverSession, { cwd: paReal, project: paReal, env: { PATH: pathEnv, MAO_PROBE: probe }, client: { pid: 1, build: 'test' } })
+              .pipe(
+                Stream.tap(event => (event._tag === 'Attached' ? Deferred.succeed(attached, event.sessionId) : Effect.void)),
+                Stream.runDrain,
+                Effect.forkScoped,
+              )
+            const sessionId = yield* Deferred.await(attached)
+            const thread = yield* client.invoke(threadsCreate, { title: 'thread env' })
+            yield* client.invoke(serverBind, { sessionId, thread: thread.id })
+            yield* client.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'print the probe' }] })
+            yield* client.invoke(agentRun, { threadId: thread.id, wait: true })
+            const messages = (yield* client.invoke(messagesList, { thread: thread.id })).messages
+            yield* Fiber.interrupt(session)
+            return messages
+          }),
+        )
+        assert.include(
+          JSON.stringify(messages),
+          probe,
+          `the turn's shell ran with the terminal that bound the thread: ${JSON.stringify(messages).slice(0, 1200)}`,
+        )
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // Spawns the CLI from sources, then runs one scripted model turn with a tool call.
     60_000,
   )
 
