@@ -46,6 +46,8 @@ export const Message = defineMessageUnion({
   CommittedAt: { key: Schema.String, path: Schema.Array(Schema.String), text: Schema.String },
   /** A switch, select, add or remove: the value at `path` is replaced and the setting saved. */
   SetAt: { key: Schema.String, path: Schema.Array(Schema.String), value: Schema.Json },
+  /** A field's `(default)` entry: the value at `path` is taken back out and the setting saved. */
+  UnsetAt: { key: Schema.String, path: Schema.Array(Schema.String) },
   Reset: { key: Schema.String },
   Saved: { key: Schema.String, notice: Schema.String },
   Refused: { key: Schema.String, message: Schema.String },

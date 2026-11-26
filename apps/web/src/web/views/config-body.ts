@@ -11,10 +11,10 @@ import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { Message, type Model } from './config.ts'
 import { ButtonStyles } from '../ui/button.ts'
-import { fieldId, settingControl } from './setting-fields.ts'
+import { fieldId, shapeControl } from './setting-fields.ts'
 import { type Shape, SettingShape } from './setting-shape.ts'
 
-const { defaultFor, isWide, parseText, problemOf, setIn, at: shapeAt, of: shapeOf } = SettingShape
+const { applyAt, invalidText, isWide, omitIn, parseText, problemOf, at: shapeAt, of: shapeOf } = SettingShape
 
 const savedNotice = (result: { readonly key: string; readonly restartRequired: boolean; readonly note: string | null }) =>
   [`Saved ${result.key}.`, result.restartRequired ? 'Applies after a restart.' : '', result.note ?? ''].filter(part => part !== '').join(' ')
@@ -93,6 +93,19 @@ const withoutPrefix = <A>(record: { readonly [key: string]: A }, prefix: string)
 
 const draftKey = (key: string, path: ReadonlyArray<string>) => `${key}::${path.join('/')}`
 
+/** A setting's whole value after an edit: refused (reason under the row, nothing sent) or saved and read again. */
+const applyRoot = (model: Model, key: string, root: Schema.Json): Update.Return<Model, Message, KernelClient> => {
+  const info = infoOf(model, key)
+  if (info === undefined) return { model }
+  const drafts = withoutPrefix(model.drafts, `${key}::`)
+  const problem = problemOf(shapeFor(info), root)
+  if (problem !== undefined) return { model: { ...model, drafts, pending: { ...model.pending, [key]: root }, errors: { ...model.errors, [key]: problem } } }
+  return {
+    model: { ...model, drafts, pending: { ...model.pending, [key]: root }, errors: withoutKey(model.errors, key) },
+    commands: [SetValue({ key, value: root })],
+  }
+}
+
 /**
  * Replaces the value at `path` inside a setting and saves the whole setting, unless its shape refuses it: then the
  * edit stays on screen with what to enter instead, and nothing is sent. A `$on` last segment is a value that may be
@@ -102,41 +115,29 @@ const setAt = (model: Model, key: string, path: ReadonlyArray<string>, value: Sc
   const info = infoOf(model, key)
   const setting = model.settings.find(entry => entry.key === key)
   if (info === undefined || setting === undefined) return { model }
-  const shape = shapeFor(info)
-  const toggled = path.at(-1) === '$on'
-  const target = toggled ? path.slice(0, -1) : path
-  const inner = shapeAt(shape, target)
-  const next =
-    toggled && value === true
-      ? target.length === 0 && setting.default !== null
-        ? setting.default
-        : defaultFor(inner?.kind === 'nullable' ? inner.inner : (inner ?? shape))
-      : toggled
-        ? null
-        : value
-  const root = setIn(model.pending[key] ?? setting.value, target, next)
-  const drafts = withoutPrefix(model.drafts, `${key}::`)
-  const problem = problemOf(shape, root)
-  if (problem !== undefined) return { model: { ...model, drafts, pending: { ...model.pending, [key]: root }, errors: { ...model.errors, [key]: problem } } }
-  return {
-    model: { ...model, drafts, pending: { ...model.pending, [key]: root }, errors: withoutKey(model.errors, key) },
-    commands: [SetValue({ key, value: root })],
-  }
+  const root = applyAt({ shape: shapeFor(info), root: model.pending[key] ?? setting.value, path, value, rootDefault: setting.default })
+  return applyRoot(model, key, root)
+}
+
+/** Takes the value at `path` back out (an optional field's `(default)` entry) and saves the whole setting. */
+const unsetAt = (model: Model, key: string, path: ReadonlyArray<string>): Update.Return<Model, Message, KernelClient> => {
+  const setting = model.settings.find(entry => entry.key === key)
+  if (setting === undefined || infoOf(model, key) === undefined) return { model }
+  return applyRoot(model, key, omitIn(model.pending[key] ?? setting.value, path))
 }
 
 const commitAt = (model: Model, key: string, path: ReadonlyArray<string>, text: string): Update.Return<Model, Message, KernelClient> => {
   const info = infoOf(model, key)
-  const shape = info === undefined ? undefined : shapeAt(shapeFor(info), path)
+  const setting = model.settings.find(entry => entry.key === key)
+  if (info === undefined || setting === undefined) return { model }
+  const shape = shapeAt(shapeFor(info), path, model.pending[key] ?? setting.value)
   if (shape === undefined) return { model }
   return Option.match(parseText(shape, text), {
     onNone: () => ({
       model: {
         ...model,
         drafts: { ...model.drafts, [draftKey(key, path)]: text },
-        errors: {
-          ...model.errors,
-          [key]: `${path.length === 0 ? key : path.join('.')} is not valid ${shape.kind === 'json' ? 'JSON' : `for a ${shape.kind}`}. Fix it, or Reset.`,
-        },
+        errors: { ...model.errors, [key]: invalidText(shape, path) },
       },
     }),
     onSome: value => setAt(model, key, path, value),
@@ -163,6 +164,7 @@ const update = (model: Model, message: Message) =>
     EditedAt: ({ key, path, text }) => ({ model: { ...model, drafts: { ...model.drafts, [draftKey(key, path)]: text } } }),
     CommittedAt: ({ key, path, text }) => commitAt(model, key, path, text),
     SetAt: ({ key, path, value }) => setAt(model, key, path, value),
+    UnsetAt: ({ key, path }) => unsetAt(model, key, path),
     Reset: ({ key }) => ({
       model: { ...model, pending: withoutKey(model.pending, key), drafts: withoutPrefix(model.drafts, `${key}::`), errors: withoutKey(model.errors, key) },
       commands: [UnsetValue({ key })],
@@ -237,6 +239,7 @@ const styles = {
   source: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   control: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1, minWidth: 0, '& > :first-child': { flex: '1 1 auto', minWidth: 0 } }),
   json: css.class(fieldBase, { minHeight: '64px', maxHeight: '160px', overflowY: 'auto', fontFamily: 'mono', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  deprecated: css.class({ color: 'warning-ink', fontSize: 'xs' }),
   checkbox: css.class({ width: '18px', height: '18px', margin: 0, accentColor: 'accent', cursor: 'pointer' }),
   portable: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   changes: css.class({ margin: 0, paddingLeft: 3, fontFamily: 'mono', fontSize: 'xs' }),
@@ -263,6 +266,15 @@ const matches = (model: Model, setting: EffectiveSetting) => {
     .every(word => haystack.includes(word))
 }
 
+/** What a deprecated setting says: since when, when it goes away, why, and what to use instead. */
+const deprecationText = (deprecation: { readonly since: string; readonly removeAfter?: string; readonly replacement?: string; readonly reason: string }) =>
+  [
+    `Deprecated since ${deprecation.since}`,
+    deprecation.removeAfter === undefined ? '' : `, removed after ${deprecation.removeAfter}`,
+    `. ${deprecation.reason}`,
+    deprecation.replacement === undefined ? '' : ` Use ${deprecation.replacement} instead.`,
+  ].join('')
+
 const rowView = (model: Model, info: SettingInfo, setting: EffectiveSetting, h: HtmlBuilder<Message>) => {
   const shape = shapeFor(info)
   return h.keyed('li')(
@@ -273,6 +285,7 @@ const rowView = (model: Model, info: SettingInfo, setting: EffectiveSetting, h: 
       h.DataAttribute('key', info.key),
       h.DataAttribute('shape', shape.kind === 'nullable' ? `nullable-${shape.inner.kind}` : shape.kind),
       h.DataAttribute('wide', String(isWide(shape))),
+      h.DataAttribute('deprecated', String(info.deprecated !== undefined)),
     ],
     [
       h.div(
@@ -280,6 +293,9 @@ const rowView = (model: Model, info: SettingInfo, setting: EffectiveSetting, h: 
         [
           h.label([h.Class(styles.key), h.For(fieldId(info.key))], [info.key]),
           h.span([], [info.description]),
+          ...(info.deprecated === undefined
+            ? []
+            : [h.span([h.Class(styles.deprecated), h.DataAttribute('setting-deprecated', info.key)], [deprecationText(info.deprecated)])]),
           h.span([h.Class(styles.source)], [sourceText(setting), info.apply === 'restart' ? ' · restart' : ' · live']),
           ...(setting.note === null ? [] : [h.span([h.Class(styles.source)], [setting.note])]),
           ...(model.errors[info.key] === undefined ? [] : [h.span([h.Class(inlineError), h.Role('alert')], [model.errors[info.key] ?? ''])]),
@@ -288,7 +304,22 @@ const rowView = (model: Model, info: SettingInfo, setting: EffectiveSetting, h: 
       h.div(
         [h.Class(styles.control)],
         [
-          settingControl({ model, info, setting, shape, h }),
+          shapeControl({
+            h,
+            shape,
+            root: model.pending[info.key] ?? setting.value,
+            key: info.key,
+            label: info.key,
+            invalid: model.errors[info.key] !== undefined,
+            idOf: path => fieldId(info.key, path),
+            draftOf: path => model.drafts[draftKey(info.key, path)],
+            events: {
+              edited: (path, text) => Message.EditedAt({ key: info.key, path, text }),
+              committed: (path, text) => Message.CommittedAt({ key: info.key, path, text }),
+              set: (path, value) => Message.SetAt({ key: info.key, path, value }),
+              unset: path => Message.UnsetAt({ key: info.key, path }),
+            },
+          }),
           ...(setting.modified && setting.source !== 'env'
             ? [
                 Button.view(

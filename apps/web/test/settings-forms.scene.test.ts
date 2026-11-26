@@ -24,7 +24,7 @@ const configure = Command.define('ConfigurePlugin', {
   execute: () => Effect.die('scene'),
 })
 
-const info = (fields: { readonly key: string; readonly jsonSchema: Schema.Json } & Partial<SettingInfo>): SettingInfo => ({
+const info = (fields: Omit<Partial<SettingInfo>, 'key' | 'jsonSchema'> & { readonly key: string; readonly jsonSchema: Schema.Json }): SettingInfo => ({
   plugin: 'x',
   description: '',
   path: [fields.key],
@@ -35,9 +35,10 @@ const info = (fields: { readonly key: string; readonly jsonSchema: Schema.Json }
   default: null,
   env: null,
   ...fields,
+  jsonSchema: Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(fields.jsonSchema),
 })
 
-const setting = (fields: { readonly key: string; readonly value: Schema.Json } & Partial<EffectiveSetting>): EffectiveSetting => ({
+const setting = (fields: Omit<Partial<EffectiveSetting>, 'key' | 'value'> & { readonly key: string; readonly value: Schema.Json }): EffectiveSetting => ({
   plugin: 'x',
   source: 'default',
   default: null,
@@ -132,10 +133,7 @@ const managerModel = (detail: PluginDetail, fields: Partial<ManagerModel> = {}):
 })
 
 const providerSchema = jsonOf(
-  Schema.Union([
-    Schema.Struct({ id: Schema.Literal('brave'), key: Schema.String }),
-    Schema.Struct({ id: Schema.Literal('searxng'), url: Schema.String }),
-  ]),
+  Schema.Union([Schema.Struct({ id: Schema.Literal('brave'), key: Schema.String }), Schema.Struct({ id: Schema.Literal('searxng'), url: Schema.String })]),
 )
 
 const greeterSchema = jsonOf(
@@ -188,9 +186,7 @@ describe('web: Settings draws one typed control per setting shape (Scene)', () =
   it('an optional choice keeps a (default) entry that takes the value back out', () => {
     scene(
       configModel({
-        infos: [
-          info({ key: 'x.prefs', jsonSchema: jsonOf(Schema.Struct({ mode: Schema.optionalKey(Schema.Literals(['short', 'long'])) })) }),
-        ],
+        infos: [info({ key: 'x.prefs', jsonSchema: jsonOf(Schema.Struct({ mode: Schema.optionalKey(Schema.Literals(['short', 'long'])) })) })],
         values: [setting({ key: 'x.prefs', value: { mode: 'long' } })],
       }),
       Scene.expect(Scene.label('x.prefs mode')).toHaveValue('long'),
