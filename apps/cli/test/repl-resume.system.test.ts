@@ -1,0 +1,124 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { assert, describe, it } from '@effect/vitest'
+import { messagesSend, threadsCreate, threadsList } from '@maocode/threads/contracts'
+import { connect } from '@maocode/transport/client'
+import { Effect, FileSystem, Layer, Option, Path, Schedule, Schema } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { ServerFile } from '../src/shared-server/slot.ts'
+import { scratch } from './harness.ts'
+import { spawnPty } from './pty.ts'
+
+/**
+ * `mao -c` and `mao -r <id>` on a terminal (QA 2026-11-26, item 2): `-c` opened a *new* thread and `-r` showed no
+ * history. Both now resolve the thread before the prompt and print its last messages.
+ */
+
+const platform = Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor)
+const decodeServerFile = Schema.decodeUnknownOption(Schema.fromJsonString(ServerFile))
+const cli = `${import.meta.dirname}/../src/main.ts`
+const daemonKnobs = { MAOCODE_SHARED_SERVER_IDLE_MS: '120000', MAOCODE_SHARED_SERVER_PROJECT_IDLE_MS: '120000', MAOCODE_SHARED_SERVER_GRACE_MS: '200' } as const
+
+const readServer = (home: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const directory = path.join(home, 'servers')
+    const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []))
+    const decoded = yield* Effect.forEach(
+      names.filter(name => name !== 'key'),
+      name =>
+        fs.readFileString(path.join(directory, name, 'server.json')).pipe(
+          Effect.map(text => decodeServerFile(text)),
+          Effect.orElseSucceed(() => Option.none()),
+        ),
+      { concurrency: 'unbounded' },
+    )
+    const file = decoded.flatMap(Option.toArray)[0]
+    return file === undefined ? undefined : { file, directory: path.join(directory, `${file.build}-${file.envKey}`) }
+  })
+
+const eventually = <A, E, R>(read: Effect.Effect<A | undefined, E, R>, message: string) =>
+  Effect.gen(function* () {
+    const found = yield* read.pipe(
+      Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: (value): value is A => value !== undefined }),
+      Effect.timeoutOption('60 seconds'),
+    )
+    if (Option.isNone(found) || found.value === undefined) return yield* Effect.fail(new Error(message))
+    return found.value
+  })
+
+const ws = (file: ServerFile, project: string) => `${file.url.replace(/^http/, 'ws')}?project=${encodeURIComponent(project)}`
+
+describe('resuming a thread from a terminal', () => {
+  it.live(
+    '-c continues the most recent thread of the project and -r opens the named one, both printing their history',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const project = yield* fs.realPath(dirs.project)
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const node = globalThis.process?.execPath ?? 'node'
+        const daemon = yield* spawner.spawn(
+          ChildProcess.make(node, [cli, 'server', 'run'], {
+            env: { MAOCODE_HOME: dirs.home, ...daemonKnobs },
+            extendEnv: true,
+            stdin: 'ignore',
+            killSignal: 'SIGKILL',
+          }),
+        )
+        yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')))
+        const slot = yield* eventually(readServer(dirs.home), 'the shared server wrote no server.json')
+        const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
+
+        // Two threads with messages, seeded over the transport: no model and no turn are needed to resume a conversation.
+        const seeded = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const client = yield* connect(ws(slot.file, project), { token })
+            const older = yield* client.invoke(threadsCreate, { title: 'older thread', project })
+            yield* client.invoke(messagesSend, { thread: older.id, parts: [{ _tag: 'Text', text: 'older question' }] })
+            const newest = yield* client.invoke(threadsCreate, { title: 'newest thread', project })
+            yield* client.invoke(messagesSend, { thread: newest.id, parts: [{ _tag: 'Text', text: 'new question' }] })
+            return { older, newest }
+          }),
+        )
+        const threadsNow = Effect.gen(function* () {
+          const client = yield* connect(ws(slot.file, project), { token })
+          return yield* client.invoke(threadsList, { project, limit: 20 })
+        }).pipe(Effect.scoped)
+
+        const open = (args: ReadonlyArray<string>, pidName: string) =>
+          Effect.acquireRelease(
+            spawnPty({
+              args,
+              cwd: project,
+              env: { HOME: dirs.home, MAOCODE_HOME: dirs.home, PATH: globalThis.process?.env?.PATH ?? '/usr/bin:/bin' },
+              pidFile: path.join(dirs.root, pidName),
+            }),
+            session => session.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')),
+          )
+        const leave = (session: { readonly type: (input: string) => Effect.Effect<boolean> }) => session.type('/exit\n')
+
+        const continued = yield* open(['-c'], 'continue.pid')
+        const continuedBanner = yield* continued.waitFor(`thread ${seeded.newest.id}`, '-c opened the most recent thread of the project')
+        assert.notInclude(continuedBanner, 'new thread with your first message', '-c did not start a new thread')
+        yield* continued.waitFor('new question', '-c printed the resumed thread history')
+        assert.notInclude(continuedBanner, 'older question', '-c did not open the older thread')
+        yield* leave(continued)
+        yield* continued.exitWithin('3 seconds')
+
+        const resumed = yield* open(['-r', seeded.older.id], 'resume.pid')
+        const resumedBanner = yield* resumed.waitFor(`thread ${seeded.older.id}`, '-r opened the named thread')
+        yield* resumed.waitFor('older question', '-r printed the resumed thread history')
+        assert.notInclude(resumedBanner, 'new question', '-r did not open the other thread')
+        yield* leave(resumed)
+        yield* resumed.exitWithin('3 seconds')
+
+        const threads = yield* threadsNow
+        assert.strictEqual(threads.threads.length, 2, 'resuming creates no thread')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    180_000,
+  )
+})

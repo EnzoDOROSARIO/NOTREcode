@@ -2060,6 +2060,7 @@ const replCommand = (options: {
   readonly agent: string | undefined
   readonly model: string | undefined
   readonly thread: string | undefined
+  readonly continueLast: boolean
   readonly initialPrompt: string | undefined
 }) =>
   Effect.gen(function* () {
@@ -2082,6 +2083,7 @@ const repl = Command.make(
       agent: Option.getOrUndefined(config.agent),
       model: Option.getOrUndefined(config.model),
       thread: Option.getOrUndefined(config.resume),
+      continueLast: false,
       initialPrompt: undefined,
     }),
 ).pipe(described('repl'))
@@ -2151,6 +2153,12 @@ const rootHandler = (config: {
 }) =>
   Effect.gen(function* () {
     const prompt = Option.getOrUndefined(config.prompt)
+    if (config.continueLast && Option.isSome(config.resume))
+      return yield* cliErrors.failure(
+        '-c and --resume both pick a thread',
+        'Use one: -c for the latest thread here, --resume <id> for a specific one.',
+        'invalid_value',
+      )
     if (config.print)
       return yield* run(
         () => import('./commands/headless.ts'),
@@ -2175,13 +2183,14 @@ const rootHandler = (config: {
       if (prompt !== undefined) return yield* unknownCommand(prompt)
       return yield* new CliError.ShowHelp({ commandPath: ['mao'], errors: [] })
     }
-    // `cli.defaultInterface: tui` opens the full-screen UI; a prompt, an agent, a model or --resume keep the REPL.
-    const plain = prompt === undefined && Option.isNone(config.agent) && Option.isNone(config.model) && Option.isNone(config.resume)
+    // `cli.defaultInterface: tui` opens the full-screen UI; a prompt, an agent, a model, -c or --resume keep the REPL.
+    const plain = prompt === undefined && Option.isNone(config.agent) && Option.isNone(config.model) && !config.continueLast && Option.isNone(config.resume)
     if (plain && (yield* defaultInterface) === 'tui') return yield* tuiCommand({ url: undefined, tokenEnv: undefined, color: undefined, mouse: undefined })
     return yield* replCommand({
       agent: Option.getOrUndefined(config.agent),
       model: Option.getOrUndefined(config.model),
       thread: Option.getOrUndefined(config.resume),
+      continueLast: config.continueLast,
       initialPrompt: prompt,
     })
   })

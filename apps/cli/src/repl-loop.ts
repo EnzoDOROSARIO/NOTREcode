@@ -32,6 +32,8 @@ export interface ReplOptions {
   readonly model: string | undefined
   /** Open this thread instead of starting a new one with the first message. */
   readonly thread: string | undefined
+  /** `mao -c`: open the most recent thread of this project, instead of starting a new one. */
+  readonly continueLast: boolean
   /** `mao "<prompt>"` on a terminal: the first message. */
   readonly initialPrompt: string | undefined
 }
@@ -158,10 +160,39 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
       })
       const opened = (thread: { readonly id: string; readonly project: string | null }, runId: string | null = null) =>
         options.onThread?.({ threadId: thread.id, project: thread.project ?? options.project, runId }) ?? Effect.void
-      if (options.options.thread !== undefined) {
-        const thread = yield* calls.invoke(threadsGet, { thread: options.options.thread }).pipe(Effect.mapError(cliErrors.renderError))
+      /** The last messages of a thread: what a resume prints before the prompt, and `/switch` prints too. */
+      const showHistory = (thread: { readonly id: string; readonly title: string }) =>
+        Effect.gen(function* () {
+          const page = yield* calls.invoke(messagesList, { thread: thread.id, limit: 10, order: 'desc' }).pipe(Effect.mapError(cliErrors.renderError))
+          yield* out.status(`[thread ${thread.id}: ${thread.title}]`)
+          for (const message of [...page.messages].reverse()) {
+            const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
+            if (text.length > 0) yield* out.line(`${message.author.kind}: ${text}`)
+          }
+        })
+      // `--resume <id>` opens that thread; `-c` opens the most recently updated thread of this project. Both print its
+      // last messages, so a resumed session shows where the conversation was.
+      const resumed: Effect.Effect<{ readonly id: string; readonly title: string; readonly project: string | null }, CliFailure> | undefined =
+        options.options.thread === undefined
+          ? options.options.continueLast
+            ? Effect.gen(function* () {
+                const page = yield* calls.invoke(threadsList, { project: options.project, limit: 1 }).pipe(Effect.mapError(cliErrors.renderError))
+                const latest = page.threads[0]
+                if (latest === undefined)
+                  return yield* cliErrors.failure(
+                    `no thread in ${options.project} to continue`,
+                    'Drop -c to start a new thread, or pass --resume <threadId> (`mao threads list`).',
+                    'not_found',
+                  )
+                return latest
+              })
+            : undefined
+          : calls.invoke(threadsGet, { thread: options.options.thread }).pipe(Effect.mapError(cliErrors.renderError))
+      if (resumed !== undefined) {
+        const thread = yield* resumed
         yield* Ref.update(session, current => ({ ...current, threadId: thread.id, project: thread.project ?? current.project }))
         yield* opened(thread)
+        yield* showHistory(thread)
       }
 
       const historyFile = path.join(options.home, 'history')
@@ -442,12 +473,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                 yield* out.status(`[project ${thread.project}]`)
               }
               yield* Ref.update(session, state => ({ ...state, threadId: thread.id, runId: null }))
-              const page = yield* calls.invoke(messagesList, { thread: thread.id, limit: 10, order: 'desc' }).pipe(Effect.mapError(cliErrors.renderError))
-              yield* out.status(`[thread ${thread.id}: ${thread.title}]`)
-              for (const message of [...page.messages].reverse()) {
-                const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
-                if (text.length > 0) yield* out.line(`${message.author.kind}: ${text}`)
-              }
+              yield* showHistory(thread)
               yield* opened(thread)
               return false
             }
