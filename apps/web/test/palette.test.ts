@@ -57,6 +57,7 @@ describe('command palette rows', () => {
         'action:island.checkpoints',
         'action:island.portals',
         'action:island.team',
+        'action:island.access-requests',
       ],
     )
     assert.deepStrictEqual(rows[0]?.action, { _tag: 'Page', name: 'thread.new', input: {} })
@@ -103,6 +104,7 @@ describe('command palette rows', () => {
         ['action:island.checkpoints', 'Open Checkpoints', { _tag: 'Page', name: 'island.checkpoints', input: {} }],
         ['action:island.portals', 'Open Portals', { _tag: 'Page', name: 'island.portals', input: {} }],
         ['action:island.team', 'Open Team', { _tag: 'Page', name: 'island.team', input: {} }],
+        ['action:island.access-requests', 'Open Access requests', { _tag: 'Page', name: 'island.access-requests', input: {} }],
       ],
     )
     // No thread, nothing to wake on: the wake row is gone, whatever else the query's fuzzy match reaches.
@@ -142,6 +144,7 @@ describe('command palette rows', () => {
         'action:island.skills',
         'action:island.memory',
         'action:island.instructions',
+        'action:island.access-requests',
       ],
     )
     // A registered Settings island is listed for a query naming it, and never at rest: the strip has enough tabs.
@@ -181,8 +184,9 @@ describe('command palette rows', () => {
     assert.strictEqual(Palette.nextKey(rows, 'action:island.invite', 1), 'action:island.checkpoints')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.checkpoints', 1), 'action:island.portals')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.portals', 1), 'action:island.team')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.team', 1), 'action:thread.new')
-    assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', -1), 'action:island.team')
+    assert.strictEqual(Palette.nextKey(rows, 'action:island.team', 1), 'action:island.access-requests')
+    assert.strictEqual(Palette.nextKey(rows, 'action:island.access-requests', 1), 'action:thread.new')
+    assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', -1), 'action:island.access-requests')
   })
 })
 

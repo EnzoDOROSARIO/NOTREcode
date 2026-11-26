@@ -133,4 +133,11 @@ export const islands: ReadonlyArray<IslandEntry> = [
     place: 'settings',
     load: () => import('../views/islands/instructions-component.ts').then(module => ({ component: module.Instructions, events: module.InstructionsEvents })),
   },
+  {
+    id: 'access-requests',
+    label: 'Access requests',
+    icon: h => icon('users', h, 'sm'),
+    place: 'panel',
+    load: () => import('../views/islands/access-component.ts').then(module => ({ component: module.AccessRequests, events: module.AccessRequestsEvents })),
+  },
 ]

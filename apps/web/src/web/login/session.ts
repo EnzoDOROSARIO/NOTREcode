@@ -35,6 +35,116 @@ const clear = (): void => globalThis.localStorage?.removeItem(storageKey)
 
 const Refusal = Schema.Struct({ error: Schema.String, hint: Schema.optionalKey(Schema.String) })
 
+/**
+ * The owner-approved way in: the browser asks for access and keeps the request id this origin's own tab holds, then
+ * polls until the owner approves. Neither the request id nor the session token is ever printed; both stay in this tab.
+ */
+const requestStorageKey = 'maocode.accessRequest'
+
+const AccessCreated = Schema.Struct({ requestId: Schema.String, matchCode: Schema.String, host: Schema.String, expiresAt: Schema.Int })
+
+const KeptRequest = Schema.Struct({ requestId: Schema.String, matchCode: Schema.String, host: Schema.String, expiresAt: Schema.Int })
+type KeptRequest = typeof KeptRequest.Type
+
+export const AccessStatus = Schema.Union([
+  Schema.TaggedStruct('Pending', { matchCode: Schema.String, host: Schema.String, expiresAt: Schema.Int }),
+  Schema.TaggedStruct('Approved', { token: Schema.String, participant: LoginParticipant, expiresAt: Schema.Int }),
+  Schema.TaggedStruct('Denied', {}),
+  Schema.TaggedStruct('Expired', {}),
+  Schema.TaggedStruct('Used', {}),
+])
+export type AccessStatus = typeof AccessStatus.Type
+
+const decodeCreated = Schema.decodeUnknownOption(Schema.fromJsonString(AccessCreated))
+const decodeStatus = Schema.decodeUnknownOption(Schema.fromJsonString(AccessStatus))
+const decodeKept = Schema.decodeUnknownOption(Schema.fromJsonString(KeptRequest))
+
+const failureOf = (options: { readonly response: Response; readonly body: string; readonly hint: string }): LoginFailed => {
+  const server = Schema.decodeUnknownOption(Schema.fromJsonString(Refusal))(options.body)
+  return Option.match(server, {
+    onNone: () => new LoginFailed({ message: `the server refused the request (HTTP ${String(options.response.status)})`, hint: options.hint }),
+    onSome: value => new LoginFailed({ message: value.error, hint: value.hint ?? options.hint }),
+  })
+}
+
+/** `POST /web/request`: one pending request; the id it returns is the only way to poll it, and it stays in this tab. */
+const requestAccess = (name: string): Effect.Effect<typeof AccessCreated.Type, LoginFailed> =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise({
+      try: () =>
+        fetch('/web/request', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(name.trim() === '' ? {} : { name: name.trim().slice(0, 40) }),
+        }),
+      catch: error =>
+        new LoginFailed({
+          message: `could not reach this server: ${reasonOf(error)}`,
+          hint: 'Check that the `mao serve` process is still running, then reload the page.',
+        }),
+    })
+    const body = yield* Effect.tryPromise({
+      try: () => response.text(),
+      catch: error =>
+        new LoginFailed({ message: `the request answer could not be read (HTTP ${String(response.status)}): ${reasonOf(error)}`, hint: freshLinkHint }),
+    })
+    if (!response.ok)
+      return yield* Effect.fail(
+        failureOf({
+          response,
+          body,
+          hint: 'Run `mao web login` for a link instead, or wait for the owner to clear a pending request and ask again.',
+        }),
+      )
+    const decoded = decodeCreated(body)
+    if (Option.isNone(decoded))
+      return yield* Effect.fail(new LoginFailed({ message: 'the server answered a request this page cannot read', hint: freshLinkHint }))
+    return decoded.value
+  })
+
+/** `POST /web/request/status`: the owner's answer, and the one session token when approved. */
+const pollAccess = (requestId: string): Effect.Effect<AccessStatus, LoginFailed> =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise({
+      try: () => fetch('/web/request/status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestId }) }),
+      catch: error =>
+        new LoginFailed({
+          message: `could not reach this server: ${reasonOf(error)}`,
+          hint: 'Check that the `mao serve` process is still running, then reload the page.',
+        }),
+    })
+    const body = yield* Effect.tryPromise({
+      try: () => response.text(),
+      catch: error =>
+        new LoginFailed({ message: `the status answer could not be read (HTTP ${String(response.status)}): ${reasonOf(error)}`, hint: freshLinkHint }),
+    })
+    if (!response.ok) return yield* Effect.fail(failureOf({ response, body, hint: freshLinkHint }))
+    const decoded = decodeStatus(body)
+    if (Option.isNone(decoded))
+      return yield* Effect.fail(new LoginFailed({ message: 'the server answered a status this page cannot read', hint: freshLinkHint }))
+    return decoded.value
+  })
+
+/** The request this tab keeps, if it is still inside its five minutes; an expired one is forgotten. */
+const keptRequest = (): Option.Option<KeptRequest> => {
+  const raw = globalThis.sessionStorage?.getItem(requestStorageKey) ?? ''
+  const decoded = decodeKept(raw)
+  if (Option.isNone(decoded)) return Option.none()
+  if (decoded.value.expiresAt <= Date.now()) {
+    globalThis.sessionStorage?.removeItem(requestStorageKey)
+    return Option.none()
+  }
+  return decoded
+}
+
+const rememberRequest = (request: KeptRequest): void =>
+  globalThis.sessionStorage?.setItem(requestStorageKey, Schema.encodeSync(Schema.fromJsonString(KeptRequest))(request))
+const forgetRequest = (): void => globalThis.sessionStorage?.removeItem(requestStorageKey)
+
+/** Saves a session the owner approved, then the page reloads and probes it exactly like a redeemed link. */
+const adopt = (session: { readonly token: string; readonly participant: { readonly id: string; readonly kind: string } }): void =>
+  save({ token: session.token, participant: session.participant })
+
 const freshLinkHint = 'Run `mao web login` for a fresh link: a link works once, for ten minutes.'
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : 'the server did not answer')
@@ -106,4 +216,10 @@ export class LoginSession {
   static readonly clear = clear
   static readonly signIn = signIn
   static readonly probe = probe
+  static readonly request = requestAccess
+  static readonly poll = pollAccess
+  static readonly keptRequest = keptRequest
+  static readonly rememberRequest = rememberRequest
+  static readonly forgetRequest = forgetRequest
+  static readonly adopt = adopt
 }
