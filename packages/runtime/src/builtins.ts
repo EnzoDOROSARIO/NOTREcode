@@ -13,7 +13,7 @@ import type { LiveConfig } from './live-config.ts'
 import type { WebAppMount } from './web-mount.ts'
 import type { FederationMount } from './federation-mount.ts'
 import { McpConfig } from './mcp-endpoint.ts'
-import type { PluginManifest } from './manifest.ts'
+import { type PluginManifest, requiredPlugins } from './manifest.ts'
 import { ServerClientsOptions } from '@maocode/server-clients/settings'
 import type { ServerConnections } from '@maocode/server-clients'
 import { drainObserversOnClose } from './observers.ts'
@@ -553,7 +553,24 @@ export const resolveBuiltins = (options: { readonly builtins: ReadonlyArray<Buil
         problem: `plugins.builtin names unknown plugins: ${unknown.join(', ')}`,
         hint: `Use one of ${[...known].join(', ')}; hot plugins go in a plugin directory instead.`,
       })
-    const enabled = options.builtins.filter(entry => isBuiltinEnabled(entry, options.config))
+    // `requires.plugins` is a dependency, not a note: enabling an entry enables the built-ins it needs, transitively,
+    // so a runtime that contributes to `agent.run` never loads without the loop that defines it (the generation would be
+    // rejected for everyone who boots this set). A required id this entry point does not ship stays a reported gap
+    // (`plugins.list` missing), never a silent half-load.
+    const configured = options.builtins.filter(entry => isBuiltinEnabled(entry, options.config))
+    const byId = new Map(options.builtins.map(entry => [entry.id, entry]))
+    const enabledIds = new Set(configured.map(entry => entry.id))
+    const pending = [...enabledIds]
+    while (pending.length > 0) {
+      const entry = byId.get(pending.pop() ?? '')
+      if (entry === undefined) continue
+      for (const required of requiredPlugins(entry.manifest ?? {})) {
+        if (!byId.has(required.id) || enabledIds.has(required.id)) continue
+        enabledIds.add(required.id)
+        pending.push(required.id)
+      }
+    }
+    const enabled = options.builtins.filter(entry => enabledIds.has(entry.id))
     const resolved = yield* Effect.forEach(enabled, entry =>
       entry.resolve(options.config.plugins.builtin[entry.id]?.config ?? {}).pipe(
         Effect.map(plugins => ({ id: entry.id, plugins })),

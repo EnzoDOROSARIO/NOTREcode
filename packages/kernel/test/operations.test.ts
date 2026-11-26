@@ -84,6 +84,8 @@ describe('universal operations', () => {
       assert.instanceOf(error, GenerationRejected)
       assert.deepStrictEqual(error.errors[0]?.involved, ['a/impl', 'b/impl'])
       assert.strictEqual(error.errors[0]?.kind, 'ImplConflict')
+      // The error names its causes itself: every surface that prints only `message` (a log line, Cause.pretty) still says what failed.
+      assert.match(error.message, /ImplConflict threads\.list/)
       const fixed = plugin('b', Effect.succeed([contribute(threadsList).impl({ name: 'impl', overrides: ['a/impl'], run: () => Effect.succeed([]) })]))
       const kernel = yield* makeKernel([coreThreads, a, fixed])
       assert.strictEqual((yield* kernel.explain(threadsList)).impl.winner, 'b/impl')

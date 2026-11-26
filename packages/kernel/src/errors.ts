@@ -85,7 +85,19 @@ export class OperationFailed extends Schema.TaggedError<OperationFailed>()('Oper
   hint,
 }) {}
 
+/**
+ * Why a generation was refused, in the error itself: a log line, `Cause.pretty` or a host that only forwards `message`
+ * still names what failed instead of printing a bare tag. The full list stays in `errors`, each with its own hint.
+ */
+export const generationRejectedMessage = (errors: ReadonlyArray<ResolutionError>): string => {
+  const named = errors.map(each => `${each.kind} ${each.operationId}`)
+  const [first, second, third] = named
+  const more = named.length > 3 ? `, +${named.length - 3} more` : ''
+  return `the plugin generation was rejected: ${[first, second, third].filter(each => each !== undefined).join(', ')}${more}`
+}
+
 export class GenerationRejected extends Schema.TaggedError<GenerationRejected>()('GenerationRejected', {
+  message: Schema.String,
   errors: Schema.Array(ResolutionError),
   hint,
 }) {}

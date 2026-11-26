@@ -1,4 +1,4 @@
-import { WireError } from '@maocode/kernel'
+import { GenerationRejected, WireError } from '@maocode/kernel'
 import { Option, Schema } from 'effect'
 
 /**
@@ -135,6 +135,17 @@ const renderWireError = (error: WireError): CliFailure => {
 }
 
 /**
+ * A rejected plugin generation is the whole `errors` list, and its promise is that each entry carries its own hint: a
+ * reader who sees only `GenerationRejected` cannot fix anything, so both the message and the hint enumerate them.
+ */
+const renderRejected = (error: GenerationRejected): CliFailure =>
+  failure(
+    error.errors.length === 0 ? 'the plugin generation was rejected' : error.message,
+    [...error.errors.map(each => `${each.operationId}: ${each.hint ?? each.message}`), error.hint ?? 'Fix each resolution error above, then retry.'].join('\n'),
+    'not_applied',
+  )
+
+/**
  * A command that names its operation (generated ones, `mao <group> <verb>`) says what failed without repeating the
  * operation id: `ThreadNotFound (thread nope)`, as the hand-written commands it replaced did. `ops run` keeps the id.
  */
@@ -158,6 +169,7 @@ const isWireError = Schema.is(WireError)
  */
 const renderError = (error: unknown): CliFailure => {
   if (isCliFailure(error)) return error
+  if (Schema.is(GenerationRejected)(error)) return renderRejected(error)
   if (isWireError(error)) return renderWireError(error)
   const hint = hintOf(error)
   const code = codeOfTag(detailOf(error)?._tag)

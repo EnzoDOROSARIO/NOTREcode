@@ -2,15 +2,49 @@ import { assert, describe, it } from '@effect/vitest'
 import { inboxCounts, inboxList, notificationsSend } from '@maocode/inbox/contracts'
 import { pushPublicKey } from '@maocode/inbox/web-push'
 import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
-import { Kernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, Kernel } from '@maocode/kernel'
 import { runsStart } from '@maocode/runs'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Layer, Option, Schema } from 'effect'
-import { builtinPlugins, local, operationsExplain, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
+import { builtin, builtinPlugins, local, operationsExplain, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
 import { environment, platform, scratch, shoutPlugin } from './harness.ts'
 
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
   options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ MAOCODE_HOME: options.home })))))
+
+const NoConfig = Schema.Struct({})
+
+const needsLoop = defineOperation({
+  id: 'fixture.needsLoop',
+  kind: 'query',
+  description: 'fixture: an operation the required built-in defines and the entry that requires it extends',
+  input: Schema.Struct({}),
+  output: Schema.String,
+})
+
+/** The loop: defines the operation. The runtime: requires it and contributes an impl, so it only boots beside it. */
+const loopEntry = builtin({
+  id: 'fixture-loop',
+  description: 'fixture: the operation a runtime needs',
+  enabledByDefault: false,
+  config: NoConfig,
+  plugins: () => [definePlugin({ id: 'fixture-loop', version: '1.0.0', operations: [needsLoop], setup: Effect.succeed([]) })],
+})
+
+const runtimeEntry = builtin({
+  id: 'fixture-runtime',
+  description: 'fixture: a runtime over the loop',
+  enabledByDefault: false,
+  config: NoConfig,
+  manifest: { requires: { plugins: ['fixture-loop'] } },
+  plugins: () => [
+    definePlugin({
+      id: 'fixture-runtime',
+      version: '1.0.0',
+      setup: Effect.succeed([contribute(needsLoop).impl({ name: 'runtime', run: () => Effect.succeed('ran') })]),
+    }),
+  ],
+})
 
 const isPresent = (id: string) =>
   Effect.gen(function* () {
@@ -103,6 +137,26 @@ describe('built-in plugins', () => {
             entries.map(entry => entry.id),
             'members.settings',
           )
+        }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('enabling a built-in enables the built-ins its manifest requires, so the generation it asks for exists', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      // The shape `mao plugins enable agent-runtimes` produced: a runtime that contributes to `agent.run` loaded without
+      // the loop that defines it, and every command booting the plugin set was rejected (UnknownOperation agent.run).
+      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-runtime': { enabled: true } } } })
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'off', builtins: [...builtinPlugins, loopEntry, runtimeEntry] },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const ids = (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin
+          assert.include(ids, 'fixture-loop', 'the requirement loads too')
+          assert.include(ids, 'fixture-runtime')
+          assert.strictEqual(yield* kernel.invoke(needsLoop, {}), 'ran')
         }),
       })
     }).pipe(Effect.provide(platform)),

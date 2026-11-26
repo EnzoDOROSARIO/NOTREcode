@@ -5,7 +5,7 @@ import { ArrangementSlotRef, type ArrangementSpec, rearrangeSpec } from './arran
 import { EncodedBoundary } from './boundary.ts'
 import { erase } from './erase.ts'
 import type { Contribution, EachContribution } from './contribution.ts'
-import { GenerationRejected, type InvokeError, PlanDrift, ResolutionError, resolutionError } from './errors.ts'
+import { GenerationRejected, generationRejectedMessage, type InvokeError, PlanDrift, ResolutionError, resolutionError } from './errors.ts'
 import { errorHints } from './hints.ts'
 import { CurrentInvocation, type Invocation, type ScopeLevel, type ScopeRanking, scopeRanking } from './invocation.ts'
 import {
@@ -420,7 +420,11 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
     const first = yield* buildGeneration(nextId++, plugins, undefined, settings)
     if (first.errors.length > 0) {
       yield* closeGeneration(first.generation)
-      return yield* new GenerationRejected({ errors: first.errors, hint: errorHints.rejected })
+      return yield* new GenerationRejected({
+        message: generationRejectedMessage(first.errors),
+        errors: first.errors,
+        hint: errorHints.rejected,
+      })
     }
     let current = first.generation
     const retained = new Map<number, Generation>([[current.id, current]])
@@ -543,7 +547,11 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
         }
         if (built.errors.length > 0) {
           yield* closeGeneration(built.generation)
-          return yield* new GenerationRejected({ errors: built.errors, hint: errorHints.rejected })
+          return yield* new GenerationRejected({
+            message: generationRejectedMessage(built.errors),
+            errors: built.errors,
+            hint: errorHints.rejected,
+          })
         }
         // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `current` is reassigned below
         const previous = current

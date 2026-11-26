@@ -16,6 +16,7 @@ export { whenLoaded } from './when-loaded.ts'
 export {
   ApprovalRequired,
   GenerationRejected,
+  generationRejectedMessage,
   InvalidInput,
   OperationDenied,
   OperationFailed,

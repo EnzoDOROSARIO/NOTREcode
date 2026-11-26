@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { type CliResult, recordOutput, runCliIn } from './harness.ts'
+import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
 
 /** A plugin source the CLI installs: `greet.say`, a config Schema and one onboarding step. */
 const greeterFiles = {
@@ -159,5 +159,32 @@ describe('mao plugins, packs and setup', () => {
       }).pipe(Effect.provide(NodeServices.layer)),
     // About twenty full CLI boots (every capability plus the plugin host), each importing plugin modules from disk.
     120_000,
+  )
+})
+
+describe('mao plugins enable agent-runtimes', () => {
+  /**
+   * The one step setup tells a subscription user to run: `mao plugins enable agent-runtimes`. It used to leave the
+   * generation invalid for every command that boots plugins with a narrow capability list, so `mao status`,
+   * `mao threads list` and `mao runs show` exited 5 with GenerationRejected and no cause printed.
+   */
+  it.live(
+    'the commands that boot the plugin set keep working, and the agents the runtimes add are listed',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const enabled = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['plugins', 'enable', 'agent-runtimes'] })
+        assert.isTrue(enabled.success, enabled.output)
+        const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status'] })
+        assert.isTrue(status.success, status.output)
+        assert.include(status.stdout, 'agent-runtimes')
+        const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['agents', 'list'] })
+        assert.isTrue(listed.success, listed.output)
+        assert.include(listed.stdout, 'codex')
+        const threads = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list'] })
+        assert.isTrue(threads.success, threads.output)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
+    // A fresh home boots SQLite and the capability set the runtimes imply.
+    60_000,
   )
 })
