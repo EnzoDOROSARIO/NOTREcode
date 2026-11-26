@@ -31,6 +31,10 @@ export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}) =>
       return runKind({
         kind: 'watchtower.weekly',
         description: `Scan the watched harnesses and render the comparison report, unless the newest scan is younger than ${settings.intervalDays ?? 7} days (force: true scans anyway). Runs only when the user or a schedule started it.`,
+        // The weekly run is `watchtower.scan` then `watchtower.report`, journaled: the scan is what spends (a clone or a
+        // fetch per watched source on the owner's machine), so starting it needs the scan capability. Cron and the owner
+        // start it locally, where no grant applies.
+        startOperation: watchtowerScan.id,
         input: WeeklyInput,
         output: WeeklyResult,
         run: input =>

@@ -126,6 +126,25 @@ const lifecycleEvent = (view: LifecycleView) => ({
 const conflict = (runId: string, state: RunSummary['state'], message: string) => new RunStateConflict({ runId, state, message })
 
 /**
+ * Why a caller may not start a run of a kind. `Missing`: the kind declares a start operation the caller's grant lacks.
+ * `Undeclared`: the plugin declared none, so a caller that reached this installation through a server is refused (fail
+ * closed) until the kind says what it costs.
+ */
+type StartRefusal = { readonly _tag: 'Missing'; readonly startOperation: string } | { readonly _tag: 'Undeclared' }
+
+/** The denial text for a refusal: `what` names the run, kind or child the caller asked for. */
+const startRefusalText = (what: string, refusal: StartRefusal): { readonly reason: string; readonly hint: string } =>
+  refusal._tag === 'Missing'
+    ? {
+        reason: `${what} spends ${refusal.startOperation}, which this caller was not granted: grant it with \`mao pair --expose ${refusal.startOperation}\` (or \`--scope ui\`) for a paired device, or add ${refusal.startOperation} to server.expose for a token`,
+        hint: `Grant ${refusal.startOperation} to this caller: \`mao pair --expose ${refusal.startOperation}\` (or \`--scope ui\`) for a paired device, or add it to server.expose for a token.`,
+      }
+    : {
+        reason: `${what} declares no startOperation, so a caller that reached this installation over a server may not start it: the plugin that registers it must name the operation a caller needs (\`startOperation: 'agent.run'\`), or \`startOperation: null\` for a kind any exposed caller may start`,
+        hint: `Ask the plugin that registers this run kind to declare \`startOperation\` (the operation a user calls to start it), or \`startOperation: null\` when any exposed caller may start it, then retry. The person at the keyboard can start it without a grant.`,
+      }
+
+/**
  * Kernel pins of runs started in this process and parked since (waiting for approval, paused). Holding the pin keeps
  * the pinned generation alive, so a hot reload while a run waits does not turn its approval into `PlanDrift`: the run
  * resumes on the plugins it started with. Outlives generations (the runs plugin's own setup runs again on each one).
@@ -188,10 +207,10 @@ const makeEngine = (options: {
   /** Run records (`runs.record`): the plugin set at start and what each step recorded. */
   readonly records: boolean
   /**
-   * The start operation the calling environment lacks for a kind, or `undefined` when it may start it: checked again when
-   * a run is created outside `runs.start` (`runs.fork`), so a restricted caller cannot start a kind by forking a run.
+   * Why the calling environment may not start a kind, or `undefined` when it may: checked again when a run is created
+   * outside `runs.start` (`runs.fork`) and when a body starts a child, so neither is a way around the gate.
    */
-  readonly missingStartOperation: (kind: string) => Effect.Effect<string | undefined, never, Kernel>
+  readonly startRefusal: (kind: string) => Effect.Effect<StartRefusal | undefined, never, Kernel>
 }) => {
   const { journal, wake, pollInterval, timerPollInterval, parkedPins, leaseMillis, heartbeatMillis } = options
   const { locks, owner } = options.drivers
@@ -583,14 +602,11 @@ const makeEngine = (options: {
     Effect.gen(function* () {
       // A child is a run of its own kind, so `runs.start`'s rule covers it: the caller must be granted what that kind
       // spends. Checked before the row exists, so a refused child writes nothing.
-      const missing = yield* options.missingStartOperation(spec.kind)
-      if (missing !== undefined)
-        return yield* new OperationDenied({
-          operationId: runsStart.id,
-          by: 'granted-kind',
-          reason: `the child run ${spec.childRunId} of kind ${spec.kind} spends ${missing}, which this caller was not granted: grant it with \`mao pair --expose ${missing}\` (or \`--scope ui\`) for a paired device, or add ${missing} to server.expose for a token`,
-          hint: `Grant ${missing} to this caller: \`mao pair --expose ${missing}\` (or \`--scope ui\`) for a paired device, or add it to server.expose for a token.`,
-        })
+      const refusal = yield* options.startRefusal(spec.kind)
+      if (refusal !== undefined) {
+        const text = startRefusalText(`the child run ${spec.childRunId} of kind ${spec.kind}`, refusal)
+        return yield* new OperationDenied({ operationId: runsStart.id, by: 'granted-kind', reason: text.reason, hint: text.hint })
+      }
       const kernel = yield* Kernel
       const existing = yield* journal.loadRun(spec.childRunId)
       if (Option.isNone(existing)) {
@@ -1046,14 +1062,11 @@ const makeEngine = (options: {
   const startSeeded = (input: typeof runsStart.input.Type, seed: Effect.Effect<void, JournalError | StaleEpoch>) =>
     Effect.gen(function* () {
       // `runs.start` checks this in its admit guard; a fork creates a run without passing through it.
-      const missing = yield* options.missingStartOperation(input.kind)
-      if (missing !== undefined)
-        return yield* new OperationDenied({
-          operationId: runsStart.id,
-          by: 'granted-kind',
-          reason: `starting run kind ${input.kind} spends ${missing}, which this caller was not granted: grant it with \`mao pair --expose ${missing}\` (or \`--scope ui\`) for a paired device, or add ${missing} to server.expose for a token`,
-          hint: `Grant ${missing} to this caller: \`mao pair --expose ${missing}\` (or \`--scope ui\`) for a paired device, or add it to server.expose for a token.`,
-        })
+      const refusal = yield* options.startRefusal(input.kind)
+      if (refusal !== undefined) {
+        const text = startRefusalText(`starting run kind ${input.kind}`, refusal)
+        return yield* new OperationDenied({ operationId: runsStart.id, by: 'granted-kind', reason: text.reason, hint: text.hint })
+      }
       const kernel = yield* Kernel
       const kinds = yield* kernel.invoke(runsKinds, {})
       if (!kinds.some(entry => entry.kind === input.kind)) {
@@ -1408,27 +1421,35 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       const timers = yield* PubSub.sliding<void>(1)
       const drivers = driversOf(yield* SqlClient.SqlClient)
       /**
-       * The start operation this caller lacks to start `kind`, or `undefined` when it may start it. A caller that reached
-       * this kernel through a server starts a kind only when its grant covers that kind's start operation: `runs.start`
-       * (and `runs.fork`) is not a blank cheque for the kinds that spend the owner's model accounts or machines. A local
-       * caller carries no grant and is unrestricted.
+       * Why this caller may not start `kind`, or `undefined` when it may. A caller that reached this kernel through a
+       * server starts a kind only when its grant covers that kind's declared start operation: `runs.start` (and
+       * `runs.fork`, `runs.resume`, `runs.retry`, `runChild`) is not a blank cheque for the kinds that spend the owner's
+       * model accounts or machines. A kind that declares none is refused (fail closed). A local caller carries no grant and
+       * is unrestricted.
        */
-      const missingStartOperation = (kind: string) =>
+      const startRefusal = (kind: string) =>
         Effect.gen(function* () {
           const grant = yield* CallerGrant
           if (grant === undefined) return undefined
           const kernel = yield* Kernel
           const listed = yield* Effect.result(kernel.invoke(runsKinds, {}))
           // The registry is this plugin's own operation: if it cannot answer, the caller fails on it right after.
-          const startOperation = listed._tag === 'Failure' ? undefined : listed.success.find(entry => entry.kind === kind)?.startOperation
-          return startOperation === undefined || grant.has(startOperation) ? undefined : startOperation
+          if (listed._tag === 'Failure') return undefined
+          const entry = listed.success.find(candidate => candidate.kind === kind)
+          // An unknown kind is the implementation's to report (`UnknownRunKind`), not a grant refusal.
+          if (entry === undefined) return undefined
+          // `null` is the explicit "any exposed caller may start this"; a missing declaration is refused, so a new kind
+          // never becomes public by forgetting to say what it costs.
+          if (entry.startOperation === null) return undefined
+          if (entry.startOperation === undefined) return { _tag: 'Undeclared' } as const
+          return grant.has(entry.startOperation) ? undefined : ({ _tag: 'Missing', startOperation: entry.startOperation } as const)
         })
       /**
        * The same check for a run already named: `runs.resume` and `runs.retry` re-drive an existing run, so they spend
        * whatever its kind spends. `runs.start` is in `@default`, so without this a plain client token or a paired device
        * could resume a parked agent turn the owner started and spend their model accounts through it.
        */
-      const missingStartOfRun = (runId: string) =>
+      const startRefusalOfRun = (runId: string) =>
         Effect.gen(function* () {
           const grant = yield* CallerGrant
           // A local caller carries no grant: no lookup at all, so the fast path pays nothing.
@@ -1437,8 +1458,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           // A journal failure or an unknown run is the implementation's to report, not a denial about the kind.
           if (loaded._tag === 'Failure' || Option.isNone(loaded.success)) return undefined
           const kind = loaded.success.value.kind
-          const startOperation = yield* missingStartOperation(kind)
-          return startOperation === undefined ? undefined : { kind, startOperation }
+          const refusal = yield* startRefusal(kind)
+          return refusal === undefined ? undefined : { kind, refusal }
         })
       const engine = makeEngine({
         journal,
@@ -1451,7 +1472,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         leaseMillis: options.lease ?? 15_000,
         heartbeatMillis: options.heartbeat ?? 5_000,
         records: options.records ?? true,
-        missingStartOperation,
+        startRefusal,
       })
       // The timer fiber lives as long as this generation; it reaches the kernel once it is live.
       const handle = yield* KernelHandle
@@ -1465,19 +1486,14 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         ...(options.storageWarning === false ? [] : [Housekeeping.storageCheckLoop({ warning: options.storageWarning ?? {}, retention: options.retention })]),
       ]
       for (const loop of housekeeping) yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(loop, Kernel, kernel)))
-      /** A denial that names the operation to grant and both ways to grant it: the reason is what a client shows. */
-      const denyStart = (what: string, startOperation: string) =>
-        Verdict.deny(
-          `${what} spends ${startOperation}, which this caller was not granted: grant it with \`mao pair --expose ${startOperation}\` (or \`--scope ui\`) for a paired device, or add ${startOperation} to server.expose for a token`,
-        )
       const kindGranted = (input: typeof runsStart.input.Type) =>
-        Effect.map(missingStartOperation(input.kind), startOperation =>
-          startOperation === undefined ? Verdict.allow : denyStart(`starting run kind ${input.kind}`, startOperation),
+        Effect.map(startRefusal(input.kind), refusal =>
+          refusal === undefined ? Verdict.allow : Verdict.deny(startRefusalText(`starting run kind ${input.kind}`, refusal).reason),
         )
       /** `runs.resume` and `runs.retry` re-drive the run's kind, so they check the same gate as starting it. */
       const runGranted = (verb: 'resuming' | 'retrying', input: { readonly runId: string }) =>
-        Effect.map(missingStartOfRun(input.runId), refusal =>
-          refusal === undefined ? Verdict.allow : denyStart(`${verb} run ${input.runId} of kind ${refusal.kind}`, refusal.startOperation),
+        Effect.map(startRefusalOfRun(input.runId), denial =>
+          denial === undefined ? Verdict.allow : Verdict.deny(startRefusalText(`${verb} run ${input.runId} of kind ${denial.kind}`, denial.refusal).reason),
         )
       return [
         contribute(runsKinds).impl({ name: 'registry', run: () => Effect.succeed([]) }),

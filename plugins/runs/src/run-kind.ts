@@ -9,7 +9,7 @@ interface KindInfoFields {
   description: string
   compensateOn?: ReadonlyArray<'failed' | 'cancelled'>
   timeoutMillis?: number
-  startOperation?: string
+  startOperation?: string | null
 }
 
 /** The `runs.kinds` entry of a kind: only the fields it set, so an absent timeout stays absent. */
@@ -18,7 +18,7 @@ const kindInfo = (definition: {
   readonly description: string
   readonly compensateOn?: ReadonlyArray<'failed' | 'cancelled'>
   readonly timeout?: Duration.Input
-  readonly startOperation?: string
+  readonly startOperation?: string | null
 }): typeof RunKindInfo.Type => {
   const info: KindInfoFields = { kind: definition.kind, description: definition.description }
   if (definition.compensateOn !== undefined) info.compensateOn = [...definition.compensateOn]
@@ -42,12 +42,16 @@ export const runKind = <I, O, E>(definition: {
    */
   readonly compensateOn?: ReadonlyArray<'failed' | 'cancelled'>
   /**
-   * The operation that starts this kind, when starting it spends the owner's resources (model calls, a machine). A
-   * caller whose grant does not include it cannot start the kind through `runs.start`, even when it is granted
-   * `runs.start` itself: granting an operation does not grant what it spends. Leave it out for a kind that only reads
-   * or records; any caller the server exposes `runs.start` to may start those.
+   * The operation a caller must be granted to start this kind. Every kind declares it, because starting one may spend
+   * the owner's resources (model calls, a machine, a workspace): name the operation a user would call to start it
+   * (`agent.turn` uses `agent.run`, provisioning uses `compute.provision`), or `null` for a kind that spends nothing and
+   * any caller the server exposes `runs.start` to may start.
+   *
+   * Leaving it out is undeclared, and a caller that reached this installation through a server is refused (fail closed):
+   * a missing declaration never silently becomes public, so a new kind has to say what it costs. A local caller (the
+   * person at the keyboard) carries no grant and can start anything.
    */
-  readonly startOperation?: string
+  readonly startOperation?: string | null
   /** Default run timeout; `runs.start { timeoutMillis }` overrides it. A run past it is cancelled. */
   readonly timeout?: Duration.Input
   readonly run: (input: I) => Effect.Effect<O, E, RunScope | Kernel>

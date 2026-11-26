@@ -204,7 +204,9 @@ direct path fails. Deferred, not adopted:
 9. **A grant covers what it starts.** A device's exposure is what it may call, not what those calls may spend: `@default`
    holds `runs.start`, so `runs.start` checks the started kind against the caller's grant. A kind that spends the owner's
    resources declares its start operation (`agent.turn` → `agent.run`), and a device not paired with it is refused at
-   admit with the hint to pair it with `--expose agent.run` (or `--scope ui`). `@tools` in a pairing means the tool set of
+   admit with the hint to pair it with `--expose agent.run` (or `--scope ui`). Every kind declares one, `null` for a kind
+   any exposed caller may start: an undeclared kind is refused for a device (fail closed), never silently public. The
+   same gate covers `runs.resume`, `runs.retry`, `runs.fork` and a child run a body starts (`runChild`). `@tools` in a pairing means the tool set of
    the generation the host serves (`plugins/relay/src/plugin.ts` resolves it through `tools.ids` and refreshes it), not a
    silently empty list; a pairing that leaves it out never gets it.
 

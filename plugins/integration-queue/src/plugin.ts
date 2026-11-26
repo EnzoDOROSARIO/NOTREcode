@@ -377,6 +377,9 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           kind: runKindId,
           description:
             'Lands one queued thread integration: rebase onto the current base without moving it, run the project checks on the rebased tree, then land only if the base did not move. A conflict, a failing check or a moved base parks the entry and posts the recovery. Runs only when the queue claimed the entry.',
+          // The operation a user calls to queue one; the queue then starts this run. `runs.start` sits in `@default`, so
+          // without the gate a paired device could rebase, check and land a thread in the owner's repository.
+          startOperation: integrationsEnqueue.id,
           input: EntryRunInput,
           output: EntryRunOutput,
           run: input =>

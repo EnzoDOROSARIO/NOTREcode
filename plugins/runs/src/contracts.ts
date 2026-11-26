@@ -312,11 +312,13 @@ export const RunKindInfo = Schema.Struct({
   /** The kind's default run timeout; `runs.start { timeoutMillis }` overrides it. */
   timeoutMillis: Schema.optionalKey(Schema.Number),
   /**
-   * The operation that starts this kind, when starting it spends the owner's resources (model calls, a machine). A
-   * caller whose grant does not include it cannot start the kind through `runs.start`, even when it is granted
-   * `runs.start` itself. Absent means any caller the server exposes `runs.start` to may start it.
+   * The operation a caller must be granted to start this kind: what starting it spends (model calls, a machine, a
+   * workspace). A caller whose grant does not include it cannot start the kind, resume it, retry it or start it as a
+   * child, even when granted `runs.start` itself. `null` declares the kind safe for any exposed caller. Absent is
+   * undeclared, and a caller that reached this installation through a server is refused: fail closed, so a new kind has
+   * to say what it costs.
    */
-  startOperation: Schema.optionalKey(Schema.String),
+  startOperation: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 
 export const runsKinds = defineOperation({

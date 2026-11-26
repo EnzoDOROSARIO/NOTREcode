@@ -13,8 +13,11 @@ import { bootKernel, platform, scratch } from './fixtures.ts'
 /** A kind that spends the owner's accounts, like `agent.turn`: it declares the operation a caller must be granted. */
 const gatedKind = 'fixture.gated'
 
-/** A kind that only records what it was asked: no start operation, so any exposed caller may start it. */
+/** A kind that neither reads nor writes the owner's resources: it declares `startOperation: null`, any exposed caller may start it. */
 const plainKind = 'fixture.plain'
+
+/** A kind whose plugin forgot to declare a start operation: a restricted caller must not start it (fail closed). */
+const undeclaredKind = 'fixture.undeclared'
 
 /** A gated kind that parks on an event: `runs.resume` re-drives it, so the gate must cover resume too. */
 const holdKind = 'fixture.gated-hold'
@@ -44,7 +47,15 @@ const gatedPlugin = definePlugin({
       }),
       ...runKind({
         kind: plainKind,
-        description: 'Records what it was asked; nothing of the owner’s is spent.',
+        description: 'Records what it was asked; declares null because any exposed caller may start it.',
+        input: Schema.Struct({}),
+        output: Output,
+        startOperation: null,
+        run: () => Effect.succeed({ ok: true }),
+      }),
+      ...runKind({
+        kind: undeclaredKind,
+        description: 'Its plugin declares no start operation, which every kind must do.',
         input: Schema.Struct({}),
         output: Output,
         run: () => Effect.succeed({ ok: true }),
@@ -75,6 +86,7 @@ const gatedPlugin = definePlugin({
         description: 'Starts a gated child run with runChild: the child creation is the spending step.',
         input: Schema.Struct({}),
         output: Output,
+        startOperation: null,
         run: () => runChild(gatedKind, {}, { input: Schema.Struct({}), output: Output }),
       }),
     ]
@@ -153,13 +165,34 @@ describe('runs.start checks a kind against the caller’s grant', () => {
     }),
   )
 
-  it.effect('a kind that declares no start operation stays startable by a restricted caller: it spends nothing', () =>
+  it.effect('a kind declaring `startOperation: null` is explicitly safe: any exposed caller starts it', () =>
     session({
       granted: ['runs.start'],
       use: kernel =>
         Effect.gen(function* () {
           const run = yield* started(kernel, plainKind, 'restricted-plain')
           assert.strictEqual(run.state, 'completed')
+        }),
+    }),
+  )
+
+  it.effect('a kind that declares no start operation is refused for a granted caller (fail closed) and allowed for the owner', () =>
+    session({
+      use: kernel =>
+        Effect.gen(function* () {
+          const refused = yield* Effect.flip(
+            started(kernel, undeclaredKind, 'restricted-undeclared').pipe(Effect.provideService(CallerGrant, new Set(['runs.start']))),
+          )
+          assert.strictEqual(refused._tag, 'OperationDenied')
+          if (refused._tag !== 'OperationDenied') return
+          assert.include(refused.reason, undeclaredKind)
+          assert.include(refused.reason, 'declares no startOperation')
+          assert.include(refused.reason, 'startOperation: null', 'names the explicit safe declaration')
+          assert.include(refused.reason, 'the plugin that registers it must name the operation', 'tells the plugin what to declare')
+          // Nothing was journaled by the refused start.
+          assert.deepStrictEqual(yield* kernel.invoke(runsList, {}), [])
+          // The owner at the keyboard carries no grant: the kind stays startable for them.
+          assert.strictEqual((yield* started(kernel, undeclaredKind, 'owner-undeclared')).state, 'completed')
         }),
     }),
   )

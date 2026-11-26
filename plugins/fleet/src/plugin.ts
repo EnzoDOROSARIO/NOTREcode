@@ -527,6 +527,8 @@ export const fleetPlugin = (options: FleetOptions) =>
           ...runKind({
             kind: testsRunKind,
             description: 'A tests.run whose plan and shards are journaled, so a coordinator restart resumes it without rerunning finished shards.',
+            // The operation a user calls to run tests; a paired device granted only `runs.start` must not pay for workers.
+            startOperation: testsRun.id,
             input: TestsInput,
             output: TestsRunOutput,
             run: durableBody,

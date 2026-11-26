@@ -51,6 +51,8 @@ const approvalRun = (approved: Queue.Queue<string>, rejected: Queue.Queue<string
       ...runKind({
         kind: approvalRunKind,
         description: 'Waits for an approval, then runs the side effect it stood for.',
+        // A test kind: it queues what it was told and spends nothing, so it declares itself safe for any exposed caller.
+        startOperation: null,
         input: Schema.Struct({}),
         output: Schema.Struct({ approved: Schema.Boolean }),
         run: () =>

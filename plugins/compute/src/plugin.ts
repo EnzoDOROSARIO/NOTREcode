@@ -375,6 +375,9 @@ export const computePlugin = (options: ComputeOptions = {}) =>
             description: 'Provisions one compute machine: create it, start its fleet worker with a one-time token, wait until it joined.',
             // A failed provisioning is never retried in place (provision again instead), so its machine is destroyed too.
             compensateOn: ['failed', 'cancelled'],
+            // The operation a user calls to provision; `runs.start` is in `@default`, so the check keeps a paired device
+            // from creating (and paying for) a machine here.
+            startOperation: computeProvision.id,
             input: ProvisionInput,
             output: Schema.Struct({ machineId: Schema.String, workerId: Schema.String }),
             run: provisionBody,

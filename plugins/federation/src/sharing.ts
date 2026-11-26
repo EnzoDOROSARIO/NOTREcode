@@ -467,6 +467,9 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
   const spreadContributions = runKind({
     kind: spreadRunKind,
     description: 'Edits a workspace here, then runs a command on shared workers of other installations in parallel and joins the results.',
+    // The operation a user calls to fan work out; it ships the workspace and runs commands on other installations, so a
+    // caller granted only `runs.start` must not reach it through the kind.
+    startOperation: federationSpread.id,
     input: SpreadInput,
     output: SpreadOutput,
     run: input =>
