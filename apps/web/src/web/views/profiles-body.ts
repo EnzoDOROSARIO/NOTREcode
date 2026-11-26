@@ -86,13 +86,12 @@ const styles = {
   head: css.class({ margin: 0, fontSize: 'md' }),
 }
 
-/** How a person reads `selectedBy` (`--profile`, the environment, the installation's default, the project's suggestion). */
+/** How a person reads `selectedBy` (the runtime's `ProfileSelectedBy`). */
 const selectedByText: Readonly<Record<string, string>> = {
-  flag: 'chosen with --profile',
-  env: 'chosen by MAOCODE_PROFILE',
+  invocation: 'chosen with --profile or MAOCODE_PROFILE',
   installation: 'the installation default',
+  'installation-project': 'the installation default for this project',
   project: 'this project’s choice',
-  suggestion: 'suggested by the repository',
 }
 
 const rowView = (model: Model, row: ProfileRow, h: HtmlBuilder<Message>) => {
@@ -134,10 +133,15 @@ const rowView = (model: Model, row: ProfileRow, h: HtmlBuilder<Message>) => {
 
 const view = defineView<Model, Message>((model, h) => {
   const active = model.list?.active ?? null
+  // A refused read is not "no profile applies": the headline only claims the defaults once the list actually said so.
   const summary =
-    active === null
-      ? 'The defaults (minimal): no profile applies here.'
-      : `${active.name}, ${selectedByText[active.selectedBy] ?? active.selectedBy}${active.source === 'missing' ? ' — that profile is gone; pick another or go back to the defaults' : ''}.`
+    model.list === null
+      ? model.error === ''
+        ? 'Reading profiles…'
+        : 'The active profile could not be read; the profiles are not shown.'
+      : active === null
+        ? 'The defaults (minimal): no profile applies here.'
+        : `${active.name}, ${selectedByText[active.selectedBy] ?? active.selectedBy}${active.source === 'missing' ? ' — that profile is gone; pick another or go back to the defaults' : ''}.`
   return h.section(
     [h.Id('profiles'), h.Class(settingsPanel)],
     [
@@ -154,7 +158,9 @@ const view = defineView<Model, Message>((model, h) => {
             ],
           ),
       model.list === null
-        ? h.p([h.Class(settingsNote), h.AriaBusy(true)], ['Reading profiles…'])
+        ? model.error === ''
+          ? h.p([h.Class(settingsNote), h.AriaBusy(true)], ['Reading profiles…'])
+          : null
         : h.ul(
             [h.Class(styles.list)],
             model.list.profiles.map(row => rowView(model, row, h)),
