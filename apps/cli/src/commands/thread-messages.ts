@@ -4,7 +4,7 @@ import { type Message, messagesList, messagesSend, messagesWatch, threadsGet } f
 import { Duration, Effect, Ref, Stream } from 'effect'
 import { type Caller, withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
-import { messageText } from '../message-text.ts'
+import { messageText, type AuthorNames } from '../message-text.ts'
 import { Output, render, renderElement } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import { readInput } from '../stdin.ts'
@@ -35,7 +35,8 @@ const messages = (target: RemoteTarget, options: MessagesOptions) =>
         page,
         Effect.gen(function* () {
           if (page.messages.length === 0) return yield* out.line('no messages on this page.')
-          for (const message of page.messages) yield* out.line(messageText.line(message))
+          const names = yield* messageText.authorNames(caller, page.messages)
+          for (const message of page.messages) yield* out.line(messageText.line(message, names))
           if (page.next !== null)
             yield* out.status(`more messages: mao threads messages ${options.thread} --cursor ${page.next}${options.order === 'desc' ? ' --order desc' : ''}`)
         }),
@@ -71,12 +72,29 @@ const tail = (options: { readonly thread: string; readonly cursor: number | unde
       // Failing fast on an unknown id beats a silent stream that waits forever.
       yield* caller.invoke(threadsGet, { thread: options.thread })
       const seen = yield* Ref.make(options.cursor)
+      const names = yield* Ref.make<AuthorNames>(new Map())
+      const off = yield* Ref.make(false)
+      // A tail prints as messages arrive, so an author's name is resolved the first time it speaks. Without the plugin
+      // the first attempt answers the empty map, and no later message pays for another call.
+      const named = (message: Message) =>
+        Effect.gen(function* () {
+          const known = yield* Ref.get(names)
+          if (known.has(message.author.id) || (yield* Ref.get(off))) return known
+          const resolved = yield* messageText.authorNames(caller, [message])
+          if (resolved.size === 0) yield* Ref.set(off, true)
+          const merged: AuthorNames = new Map([...known, ...resolved])
+          yield* Ref.set(names, merged)
+          return merged
+        })
       const print = (message: Message) =>
         Effect.gen(function* () {
           const last = yield* Ref.get(seen)
           if (last !== undefined && message.seq <= last) return
           yield* Ref.set(seen, message.seq)
-          yield* renderElement(message, out.line(messageText.timedLine(message)))
+          yield* renderElement(
+            message,
+            Effect.flatMap(named(message), resolved => out.line(messageText.timedLine(message, resolved))),
+          )
         })
       const watched = caller
         .stream(messagesWatch, { thread: options.thread, ...(options.cursor === undefined ? {} : { cursor: options.cursor }) })
@@ -178,7 +196,15 @@ const digest = (target: RemoteTarget, thread: string) =>
       }
       const [run] = yield* caller.invoke(runsList, { threadId: thread, limit: 1 })
       const result = digestThread({ thread: found, messages: collected, run, truncated: page.next !== null })
-      yield* render(result, out.line(digestMarkdown(result)))
+      // The JSON document keeps participant ids (scripts match on them); the Markdown a person reads names them.
+      yield* render(
+        result,
+        Effect.gen(function* () {
+          const names = yield* messageText.authorNames(caller, collected)
+          const named = names.size === 0 ? result : digestThread({ thread: found, messages: collected, run, truncated: page.next !== null, names })
+          yield* out.line(digestMarkdown(named))
+        }),
+      )
     }),
   )
 

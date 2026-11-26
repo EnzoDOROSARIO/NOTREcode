@@ -2,7 +2,7 @@ import type { RunSummary } from '@maocode/runs/contracts'
 import type { Message, Thread } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
 import { formats } from './format.ts'
-import { messageText } from './message-text.ts'
+import { type AuthorNames, messageText } from './message-text.ts'
 
 /**
  * A thread digest: who took part, one line per turn, tool and file counts, the final state and what needs attention.
@@ -122,7 +122,7 @@ const splitTurns = (messages: ReadonlyArray<Message>): ReadonlyArray<ReadonlyArr
   return turns
 }
 
-const summarizeTurn = (messages: ReadonlyArray<Message>, index: number): DigestTurn => {
+const summarizeTurn = (messages: ReadonlyArray<Message>, index: number, names: AuthorNames | undefined): DigestTurn => {
   const [first] = messages
   const opener = first !== undefined && first.author.kind !== 'agent' ? first : undefined
   const calls = toolCallsIn(messages).map(call => call.tool)
@@ -136,7 +136,7 @@ const summarizeTurn = (messages: ReadonlyArray<Message>, index: number): DigestT
     index,
     fromSeq: first?.seq ?? 0,
     toSeq: messages.at(-1)?.seq ?? 0,
-    author: opener === undefined ? null : who(opener),
+    author: opener === undefined ? null : who(opener, names),
     prompt: opener === undefined ? null : excerpt(prompt.length === 0 ? '(no text)' : prompt),
     toolCalls: calls.length,
     toolErrors: errors,
@@ -159,10 +159,13 @@ export interface DigestInput {
   /** The thread's most recently updated run, if any. */
   readonly run: RunSummary | undefined
   readonly truncated: boolean
+  /** Display names by participant id, from `participants.resolve`; omitted prints the ids the digest always printed. */
+  readonly names?: AuthorNames
 }
 
 export const digestThread = (input: DigestInput): ThreadDigest => {
   const { messages, thread } = input
+  const whoOf = (message: Message) => who(message, input.names)
   const calls = toolCallsIn(messages)
   const results = new Map(messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'ToolResult' ? [[part.callId, part] as const] : []))))
   const tools = countBy(calls, call => call.tool)
@@ -178,7 +181,7 @@ export const digestThread = (input: DigestInput): ThreadDigest => {
     .map(([path, used]) => ({ path, tools: [...used].toSorted() }))
     .toSorted((left, right) => left.path.localeCompare(right.path))
   const turnMessages = splitTurns(messages)
-  const turns = turnMessages.map((turn, index) => summarizeTurn(turn, index + 1))
+  const turns = turnMessages.map((turn, index) => summarizeTurn(turn, index + 1, input.names))
   const last = messages.at(-1)
   const run =
     input.run === undefined
@@ -203,7 +206,7 @@ export const digestThread = (input: DigestInput): ThreadDigest => {
   for (const [signature, count] of countBy(lastTurnCalls, call => `${call.tool} ${JSON.stringify(call.input)}`))
     if (count >= 3) attention.push(`the same call repeated ${count}× in the last turn: ${excerpt(signature)}`)
   if (!active && last !== undefined && last.author.kind !== 'agent')
-    attention.push(`seq ${last.seq} from ${who(last)} has no answer yet: mao chat ${thread.id} "<text>" starts a turn`)
+    attention.push(`seq ${last.seq} from ${whoOf(last)} has no answer yet: mao chat ${thread.id} "<text>" starts a turn`)
   return {
     thread: {
       id: thread.id,
@@ -213,7 +216,7 @@ export const digestThread = (input: DigestInput): ThreadDigest => {
       updatedAt: thread.updatedAt,
       archived: thread.archivedAt !== null,
     },
-    participants: countBy(messages, who).map(([participant, count]) => ({ participant, messages: count })),
+    participants: countBy(messages, whoOf).map(([participant, count]) => ({ participant, messages: count })),
     turns,
     tools,
     files,
@@ -221,7 +224,7 @@ export const digestThread = (input: DigestInput): ThreadDigest => {
       messages: messages.length,
       lastSeq: last?.seq ?? null,
       lastAt: last?.at ?? null,
-      lastAuthor: last === undefined ? null : who(last),
+      lastAuthor: last === undefined ? null : whoOf(last),
       run,
       unansweredCalls,
     },

@@ -60,7 +60,8 @@ const show = (target: RemoteTarget, thread: string) =>
           yield* out.line(`${found.id}\t${found.title}`)
           yield* out.line(`created ${formats.isoTime(found.createdAt)} · updated ${formats.isoTime(found.updatedAt)} · project ${found.project ?? '(none)'}`)
           if (page.messages.length === 0) return yield* out.line('no messages yet.')
-          for (const message of page.messages) yield* out.line(messageText.line(message))
+          const names = yield* messageText.authorNames(caller, page.messages)
+          for (const message of page.messages) yield* out.line(messageText.line(message, names))
           if (page.next !== null) yield* out.line(`(${page.messages.length} shown; more messages follow)`)
         }),
       )
