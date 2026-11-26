@@ -14,7 +14,7 @@ It is a thin boundary. Commands parse argv with `effect/cli`, boot a runtime pro
 | `mao` on a terminal                        | The interactive REPL (plan 13 decision 1). `mao "<prompt>"` opens it with a first message.                                   |
 | `mao` without a terminal                   | The generated help, exit 0. A stray word (`mao thraeds`) is `unknown_command` (2) with the nearest match.                    |
 | `mao -p "<prompt>"` / `printf … \| mao -p` | One headless turn; `--output-format text\|json\|stream-json` ([Headless](#headless-mao--p)).                                 |
-| `mao repl`                                 | The REPL even when stdin is a pipe (line mode); `--resume <thread>`, `--agent`, `--model`.                                   |
+| `mao repl`                                 | The REPL even when stdin is a pipe (line mode); `-c`, `-r` with no id (a picker on a terminal), `--agent`, `--model`.        |
 | `mao status`                               | The old bare-`mao` summary: profile, home, participant, project, database, plugins, approvals, trust, inbox counts, `MAO_*`. |
 | `mao <group> <command>`                    | One-shot commands, below. `mao guide commands [group] [--json]` prints them all with what they call.                         |
 
@@ -290,7 +290,7 @@ A tagged error without a message is rendered from its tag and fields (`ThreadNot
 
 `mao -p "<prompt>"`, or the prompt on stdin (`printf … | mao -p`, or `-p -`), runs one turn and exits. Thread: a new one
 titled from the prompt, `-c/--continue` (the most recently updated thread of this project, via `threads.list
-{project, limit: 1}`), or `-r/--resume <threadId>`. Also `--agent`, `--model`, `--workspace` (new thread only),
+{project, limit: 1}`), or `-r/--resume [<threadId>]` (no id continues the most recent thread). Also `--agent`, `--model`, `--workspace` (new thread only),
 `--permission-mode ask|auto-edit|full-auto` (calls `approvals.setMode` for the thread first), `--yes`.
 
 | `--output-format` | stdout                                                                                                                                                                                                                          |
@@ -374,7 +374,13 @@ quit key and only stops on real end of input. Ctrl-C clears a line; on an empty 
 leaves. During a turn, Ctrl-C interrupts the turn and a second one leaves the REPL. On a pipe the REPL reads lines with
 `Terminal.readLine` (line mode, used by the tests). Every entered line is appended to `$MAOCODE_HOME/history` (mode
 600); the last 1000 are loaded at start. Closing the REPL loses nothing: threads and runs are durable, and
-`mao repl --resume <thread>` or `mao -c -p` continues.
+`mao repl -r <thread>` or `mao -c -p` continues.
+
+`mao -r` (or `mao repl -r`) with no id on a terminal opens a picker of this project's ten most recent threads before the
+prompt: each row is the age, the title and the thread's last message, up/down (or a digit) moves, Enter opens the thread
+and prints its history (`src/thread-picker.ts`, a pure reducer over the same keys as the line editor). Off a terminal the
+same flag continues the most recent thread, like `-c`, and one line says so. `--resume <id>` takes the whole id or the
+unique prefix the prompt prints (`threads.get` resolves prefixes with the kernel's `resolveIdPrefix`).
 
 ## Completions, guide, context variables
 

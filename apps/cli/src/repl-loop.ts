@@ -5,10 +5,10 @@ import { inboxList } from '@maocode/inbox/contracts'
 import { modelsList } from '@maocode/models/contracts'
 import { usageReport } from '@maocode/observability/contracts'
 import { runsGet, runsWatch, type RunState } from '@maocode/runs/contracts'
-import { messagesList, threadsCreate, threadsFork, threadsGet, threadsList } from '@maocode/threads/contracts'
+import { messagesList, threadsCreate, threadsFork, threadsGet, threadsList, type Thread } from '@maocode/threads/contracts'
 import { threadsHandoff } from '@maocode/handoff/contracts'
 import { shellRun } from '@maocode/tools-core/contracts'
-import { Cause, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schema, Stdio, Stream, Terminal } from 'effect'
+import { Cause, Clock, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schema, Stdio, Stream, Terminal } from 'effect'
 import { commandTable, replCommands } from './command-table.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { exposedManifest } from './exposed/manifest.ts'
@@ -19,6 +19,7 @@ import { itemLine } from './inbox-lines.ts'
 import { Output } from './output.ts'
 import type { CliRequirements } from './runtime.ts'
 import { titleOf } from './thread-title.ts'
+import { pickerLimit, pickerPreview, threadPicker } from './thread-picker.ts'
 import { type ReplCalls, firstTurnModel, freshInstall, turns, type TurnOutcome } from './turn.ts'
 import { turnRender } from './turn-render.ts'
 import { emptyUsageLine, usageLine } from './usage-lines.ts'
@@ -41,6 +42,8 @@ export interface ReplOptions {
   readonly thread: string | undefined
   /** `mao -c`: open the most recent thread of this project, instead of starting a new one. */
   readonly continueLast: boolean
+  /** `mao -r` with no id: pick from this project's recent threads on a terminal, else continue the most recent one. */
+  readonly resumePick: boolean
   /** `mao "<prompt>"` on a terminal: the first message. */
   readonly initialPrompt: string | undefined
 }
@@ -187,29 +190,88 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
             if (text.length > 0) yield* out.line(`${message.author.kind}: ${text}`)
           }
         })
-      // `--resume <id>` opens that thread; `-c` opens the most recently updated thread of this project. Both print its
-      // last messages, so a resumed session shows where the conversation was.
-      const resumed: Effect.Effect<{ readonly id: string; readonly title: string; readonly project: string | null }, CliFailure> | undefined =
-        options.options.thread === undefined
-          ? options.options.continueLast
-            ? Effect.gen(function* () {
-                const page = yield* calls.invoke(threadsList, { project: options.project, limit: 1 }).pipe(Effect.mapError(cliErrors.renderError))
-                const latest = page.threads[0]
-                if (latest === undefined)
-                  return yield* cliErrors.failure(
-                    `no thread in ${options.project} to continue`,
-                    'Drop -c to start a new thread, or pass --resume <threadId> (`mao threads list`).',
-                    'not_found',
-                  )
-                return latest
-              })
-            : undefined
-          : calls.invoke(threadsGet, { thread: options.options.thread }).pipe(Effect.mapError(cliErrors.renderError))
-      if (resumed !== undefined) {
-        const thread = yield* resumed
-        yield* Ref.update(session, current => ({ ...current, threadId: thread.id, project: thread.project ?? current.project }))
-        yield* opened(thread)
-        yield* showHistory(thread)
+      const raw = yield* stdio.stdinIsTerminal
+      const keys = raw ? yield* keyFeed : undefined
+      /** The most recently updated thread of this project: `-c`, and `--resume` with no id off a terminal. */
+      const mostRecent = Effect.gen(function* () {
+        const page = yield* calls.invoke(threadsList, { project: options.project, limit: 1 }).pipe(Effect.mapError(cliErrors.renderError))
+        const latest = page.threads[0]
+        if (latest === undefined)
+          return yield* cliErrors.failure(
+            `no thread in ${options.project} to continue`,
+            'Drop -c to start a new thread, or pass --resume <threadId> (`mao threads list`).',
+            'not_found',
+          )
+        return latest
+      })
+      /** `--resume` with no id on a terminal: this project's recent threads, each with its last message. */
+      const pickThread = Effect.gen(function* () {
+        if (keys === undefined) return yield* mostRecent
+        const page = yield* calls.invoke(threadsList, { project: options.project, limit: pickerLimit }).pipe(Effect.mapError(cliErrors.renderError))
+        if (page.threads.length === 0)
+          return yield* cliErrors.failure(`no thread in ${options.project} to resume`, 'Start one with a message, or `mao threads new "<title>"`.', 'not_found')
+        const rows = yield* Effect.forEach(
+          page.threads,
+          thread =>
+            calls.invoke(messagesList, { thread: thread.id, order: 'desc', limit: 1 }).pipe(
+              Effect.map(previewed => ({ thread, preview: pickerPreview(previewed.messages[0]) })),
+              Effect.mapError(cliErrors.renderError),
+            ),
+          { concurrency: 'unbounded' },
+        )
+        const now = yield* Clock.currentTimeMillis
+        let state = threadPicker.start(rows)
+        let drawn = 0
+        const draw = (current: typeof state) =>
+          Effect.sync(() => {
+            const lines = threadPicker.lines({ state: current, now, project: options.project })
+            drawn = lines.length
+            return `${lines.join('\n')}\n`
+          })
+        const erase = () => out.diagnostic(`\u001b[${drawn}A\u001b[0J`)
+        yield* out.diagnostic(yield* draw(state))
+        while (true) {
+          const pressed = yield* Queue.take(keys).pipe(Effect.option)
+          if (Option.isNone(pressed)) {
+            yield* erase()
+            return undefined
+          }
+          const step = threadPicker.step(state, pressed.value)
+          switch (step._tag) {
+            case 'Redraw':
+              state = step.state
+              yield* erase()
+              yield* out.diagnostic(yield* draw(state))
+              break
+            case 'Pick':
+              yield* erase()
+              return step.thread
+            case 'Cancel':
+              yield* erase()
+              yield* out.status('[no thread picked: starting a new thread]')
+              return undefined
+            case 'None':
+              break
+          }
+        }
+      })
+      // `--resume <id>` opens that thread (a unique id prefix is enough); `-c` opens the most recently updated thread of
+      // this project; `--resume` with no id picks one here, or continues the most recent one off a terminal. All print
+      // its last messages, so a resumed session shows where the conversation was.
+      const requested = options.options.thread
+      const resumed: Effect.Effect<Thread | undefined, CliFailure, CliRequirements> = Effect.gen(function* () {
+        if (requested !== undefined) return yield* calls.invoke(threadsGet, { thread: requested }).pipe(Effect.mapError(cliErrors.renderError))
+        if (!options.options.resumePick) return options.options.continueLast ? yield* mostRecent : undefined
+        if (keys !== undefined) return yield* pickThread
+        const latest = yield* mostRecent
+        yield* out.status(`[--resume with no thread: no terminal to pick one, continuing the most recent thread ${latest.id}]`)
+        return latest
+      })
+      const openedThread = yield* resumed
+      if (openedThread !== undefined) {
+        yield* Ref.update(session, current => ({ ...current, threadId: openedThread.id, project: openedThread.project ?? current.project }))
+        yield* opened(openedThread)
+        yield* showHistory(openedThread)
       }
 
       const historyFile = path.join(options.home, 'history')
@@ -223,8 +285,6 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           ? Effect.void
           : fs.writeFileString(historyFile, `${line.replaceAll('\n', ' ')}\n`, { flag: 'a', mode: 0o600 }).pipe(Effect.ignore)
 
-      const raw = yield* stdio.stdinIsTerminal
-      const keys = raw ? yield* keyFeed : undefined
       const editor = yield* Ref.make<EditorState>(lineEditor.empty(history))
       const prompt = Effect.map(Ref.get(session), current => (current.threadId === null ? 'mao › ' : `mao ${current.threadId.slice(0, 8)} › `))
 

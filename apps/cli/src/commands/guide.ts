@@ -51,7 +51,9 @@ and the web UI read the same ones.
   mao threads new "<title>"                 create one
   mao threads show [<id>]                   one thread and its newest messages ($MAO_THREAD_ID by default)
   mao -c -p "<prompt>"                      continue the latest thread of this project
-  mao -p --resume <id> "<prompt>"           continue a specific thread`,
+  mao -p --resume <id> "<prompt>"           continue a specific thread
+  mao -r                                    pick one of this project's recent threads (arrow keys or a digit, Enter)
+  mao -r <id>                               continue a given thread; a unique id prefix is enough`,
   runs: `A run is durable work with a journal: an agent turn is a run of kind agent.turn. Runs park when a tool call needs
 approval (waitingApproval) and resume when someone answers, from any process. Closing a terminal never loses a run.
 
@@ -105,7 +107,8 @@ another machine; \`mao tests run <files…>\` shards test files across workers.`
   --output-format stream-json   JSONL: {type:"system",subtype:"init"} → step_start, delta, tool_call, tool_result,
                                 approval, compacted, run, step_finish, turn_finish … → {type:"result"}.
                                 Every line has seq (strictly increasing), at, session_id, threadId, runId.
-  -c / --resume <id>            continue the latest thread here / a given thread
+  -c / --resume [id]            continue the latest thread here / a given thread (a unique prefix is
+                                enough; no id continues the latest, and the REPL picks on a terminal)
   --agent, --model, --workspace, --permission-mode ask|auto-edit|full-auto
   --yes                         approve parked tool calls; without it a non-terminal run stops with a hint
   --json-schema '<schema>'      the final answer must be JSON matching it → structured_output
@@ -113,7 +116,8 @@ another machine; \`mao tests run <files…>\` shards test files across workers.`
   @path in the prompt           attaches that file's content
 Ctrl-C interrupts the turn (agent.interrupt), waits for it to end cancelled, and exits 130.`,
   repl: `Bare \`mao\` on a terminal opens the REPL (\`mao repl\` forces it, e.g. with piped stdin). Type a message to run a
-turn; text streams as it arrives. Slash commands: /new /threads /switch /model /agent /approve /reject /interrupt
+turn; text streams as it arrives. \`mao repl -c\` continues the most recent thread, \`mao repl -r\` picks one (arrow keys or
+a digit, Enter), \`mao repl -r <id>\` opens a given one. Slash commands: /new /threads /switch /model /agent /approve /reject /interrupt
 /compact /status /help /exit, plus every command as /<command> (/runs list, /ops describe threads.list).
 !<cmd> runs a shell command in the project; @path attaches a file. Ctrl-C interrupts a running turn; at the prompt,
 press it twice to leave (or Ctrl-D, /exit). History lives in $MAOCODE_HOME/history. Nothing is lost on exit: threads

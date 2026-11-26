@@ -173,8 +173,9 @@ const answerFromThread = (kernel: KernelShape, threadId: string, since: number) 
 /** The thread this turn posts to: `--resume`, `-c` (latest in the project), or a new one titled from the prompt. */
 const threadFor = (kernel: KernelShape, options: HeadlessOptions, project: string, prompt: string) =>
   Effect.gen(function* () {
-    if (options.resume !== undefined) return yield* kernel.invoke(threadsGet, { thread: options.resume }).pipe(Effect.mapError(cliErrors.renderError))
-    if (options.continueLast) {
+    if (options.resume !== undefined && options.resume.length > 0)
+      return yield* kernel.invoke(threadsGet, { thread: options.resume }).pipe(Effect.mapError(cliErrors.renderError))
+    if (options.continueLast || options.resume === '') {
       const page = yield* kernel.invoke(threadsList, { project, limit: 1 }).pipe(Effect.mapError(cliErrors.renderError))
       const [latest] = page.threads
       if (latest === undefined)
@@ -196,7 +197,7 @@ const threadFor = (kernel: KernelShape, options: HeadlessOptions, project: strin
 export const runHeadless = (options: HeadlessOptions) => {
   if (options.continueLast && options.resume !== undefined)
     return Effect.fail(
-      cliErrors.failure('-c and --resume both pick a thread', 'Use one: -c for the latest thread here, --resume <id> for a specific one.', 'invalid_value'),
+      cliErrors.failure('-c and --resume both pick a thread', 'Use one: -c for the latest thread here, --resume [<id>] for a given thread.', 'invalid_value'),
     )
   if (options.workspace && (options.continueLast || options.resume !== undefined))
     return Effect.fail(cliErrors.failure('--workspace creates a workspace with a new thread', 'Drop -c/--resume, or drop --workspace.', 'invalid_value'))
@@ -209,6 +210,7 @@ export const runHeadless = (options: HeadlessOptions) => {
           const out = yield* Output
           const startedAt = yield* Clock.currentTimeMillis
           const thread = yield* threadFor(kernel, options, project, prompt)
+          if (options.resume === '') yield* out.status(`[--resume with no thread: continuing the most recent thread ${thread.id}]`)
           if (options.permissionMode !== undefined)
             yield* kernel
               .invoke(approvalsSetMode, { level: 'thread', id: thread.id, mode: options.permissionMode })

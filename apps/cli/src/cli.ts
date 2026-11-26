@@ -2308,6 +2308,30 @@ const tui = Command.make(
 ).pipe(described('tui'))
 
 /**
+ * `mao -r` / `mao --resume` with no id asks for the picker. An Effect CLI flag always reads a value, so the argv rewrites
+ * the bare flag to `--resume=`: the empty string is the picker request, and no thread id is ever empty.
+ */
+const normalizeBareResume = (args: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const end = args.indexOf('--')
+  const head = end === -1 ? args : args.slice(0, end)
+  const tail = end === -1 ? [] : args.slice(end)
+  return [
+    ...head.map((arg, index) => {
+      if (arg !== '-r' && arg !== '--resume') return arg
+      const next = head[index + 1]
+      return next === undefined || next.startsWith('-') ? '--resume=' : arg
+    }),
+    ...tail,
+  ]
+}
+
+/** The picker request `normalizeBareResume` leaves in the flag's value. */
+const bareResume = (resume: string | undefined): boolean => resume === ''
+
+/** The thread id a `--resume` value names: none for the picker, the whole value otherwise (a prefix resolves in threads.get). */
+const resumeThreadId = (resume: string | undefined): string | undefined => (resume === undefined || resume === '' ? undefined : resume)
+
+/**
  * `mao repl`, bare `mao` and `mao "<prompt>"`: the shared server's client when one may serve this project
  * (`cli.sharedServer`), the in-process REPL otherwise. `runThinRepl` answers `false` for `off`, no daemon under `attach`,
  * a failure to reach one, `--safe`, `--profile` and an LKG rollback; every other failure is a hint, never a silent second
@@ -2318,9 +2342,16 @@ const replCommand = (options: {
   readonly model: string | undefined
   readonly thread: string | undefined
   readonly continueLast: boolean
+  readonly resumePick: boolean
   readonly initialPrompt: string | undefined
 }) =>
   Effect.gen(function* () {
+    if (options.continueLast && (options.thread !== undefined || options.resumePick))
+      return yield* cliErrors.failure(
+        '-c and --resume both pick a thread',
+        'Use one: -c for the latest thread here, --resume [<id>] for a given thread or a picker.',
+        'invalid_value',
+      )
     const thin = yield* Effect.flatMap(
       Effect.promise(() => import('./shared-server/thin-repl.ts')),
       module => module.runThinRepl(options),
@@ -2334,13 +2365,26 @@ const replCommand = (options: {
 
 const repl = Command.make(
   'repl',
-  { agent: agentFlag, model: modelFlag, resume: Flag.optional(Flag.String('resume')).pipe(Flag.withDescription('Open this thread.')) },
+  {
+    agent: agentFlag,
+    model: modelFlag,
+    continueLast: Flag.Boolean('continue').pipe(
+      Flag.withAlias('c'),
+      Flag.withDefault(false),
+      Flag.withDescription('Continue the most recent thread of this project.'),
+    ),
+    resume: Flag.optional(Flag.String('resume')).pipe(
+      Flag.withAlias('r'),
+      Flag.withDescription('Open this thread id (a unique prefix is enough); without an id, pick from this project’s recent threads.'),
+    ),
+  },
   config =>
     replCommand({
       agent: Option.getOrUndefined(config.agent),
       model: Option.getOrUndefined(config.model),
-      thread: Option.getOrUndefined(config.resume),
-      continueLast: false,
+      thread: resumeThreadId(Option.getOrUndefined(config.resume)),
+      continueLast: config.continueLast,
+      resumePick: bareResume(Option.getOrUndefined(config.resume)),
       initialPrompt: undefined,
     }),
 ).pipe(described('repl'))
@@ -2357,7 +2401,12 @@ const root = {
     Flag.withDefault(false),
     Flag.withDescription('Continue the most recent thread of this project.'),
   ),
-  resume: Flag.optional(Flag.String('resume')).pipe(Flag.withAlias('r'), Flag.withDescription('Continue this thread id.')),
+  resume: Flag.optional(Flag.String('resume')).pipe(
+    Flag.withAlias('r'),
+    Flag.withDescription(
+      'Continue this thread id (a unique prefix is enough); without an id, pick from this project’s recent threads (the most recent one off a terminal).',
+    ),
+  ),
   agent: agentFlag,
   model: modelFlag,
   yes: yesFlag,
@@ -2413,7 +2462,7 @@ const rootHandler = (config: {
     if (config.continueLast && Option.isSome(config.resume))
       return yield* cliErrors.failure(
         '-c and --resume both pick a thread',
-        'Use one: -c for the latest thread here, --resume <id> for a specific one.',
+        'Use one: -c for the latest thread here, --resume [<id>] for a given thread or a picker.',
         'invalid_value',
       )
     if (config.print)
@@ -2446,8 +2495,9 @@ const rootHandler = (config: {
     return yield* replCommand({
       agent: Option.getOrUndefined(config.agent),
       model: Option.getOrUndefined(config.model),
-      thread: Option.getOrUndefined(config.resume),
+      thread: resumeThreadId(Option.getOrUndefined(config.resume)),
       continueLast: config.continueLast,
+      resumePick: bareResume(Option.getOrUndefined(config.resume)),
       initialPrompt: prompt,
     })
   })
@@ -2739,7 +2789,7 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
   const safe = leading.safe
   // `mao help` is the word for the global --help flag, never a prompt: without this, a terminal opened the REPL with
   // "help" as its first message and created a thread titled after it.
-  const args = leading.args.length === 1 && leading.args[0] === 'help' ? ['--help'] : leading.args
+  const args = normalizeBareResume(leading.args.length === 1 && leading.args[0] === 'help' ? ['--help'] : leading.args)
   const command = Effect.gen(function* () {
     yield* refuseMistypedCommand(args)
     const generated = yield* generatedFor.args(args)
