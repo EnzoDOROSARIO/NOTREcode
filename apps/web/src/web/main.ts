@@ -26,6 +26,7 @@ import { Plugins } from './views/plugins.ts'
 import { maxPending } from './views/attachments.ts'
 import { ThreadList } from './views/thread-list.ts'
 import { Usage } from './views/usage.ts'
+import { Accounts } from './views/accounts.ts'
 import { Traces } from './views/traces.ts'
 import { budgetIndicator, Budgets } from './views/budgets.ts'
 import { Backlog, boardLauncher, Message as BacklogMessage } from './views/backlog.ts'
@@ -193,6 +194,7 @@ const Shell = Bundle.compose({
     Bundle.withChild('backlog', Backlog),
     Bundle.withChild('theme', Theme),
     Bundle.withChild('profiles', Profiles),
+    Bundle.withChild('accounts', Accounts),
     // The main area: panels (the thread, usage, traces, plugin kinds) in a layout the user splits, tabs and saves.
     Bundle.withServices<LayoutStore | KernelClient>(),
     Bundle.withChild('panels', placeable(Panels)),
@@ -1118,6 +1120,7 @@ const settingsSections = (model: Model, h: HtmlBuilder<Message>): Html => {
         { value: 'traces', label: 'Traces', panel: children.traces.view(model, h) },
         { value: 'budgets', label: 'Budgets', panel: children.budgets.view(model, h) },
         { value: 'profile', label: 'Profile', panel: children.profiles.view(model, h) },
+        { value: 'accounts', label: 'Accounts', panel: children.accounts.view(model, h) },
         // One tab per plugin section (`settings.sections`), in their declared order.
         ...orderContributions(registry.slotItems(shellSlots.settings)).ordered.map(item => ({
           value: `plugin:${item.id}`,
