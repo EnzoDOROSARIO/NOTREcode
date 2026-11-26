@@ -65,7 +65,7 @@ export interface PortalHttpRequest {
   readonly method: string
   readonly path: string
   readonly headers?: Readonly<Record<string, string>> | undefined
-  readonly body?: Stream.Stream<Uint8Array> | undefined
+  readonly body?: Stream.Stream<Uint8Array, unknown> | undefined
 }
 
 export interface PortalUpgradeRequest {
@@ -75,7 +75,7 @@ export interface PortalUpgradeRequest {
 }
 
 /** The request the owner's handler sees: the wire head, plus the body as a stream of `Body` records. */
-export type PortalRequest = PortalOpenRequest & { readonly body: Stream.Stream<Uint8Array> }
+export type PortalRequest = PortalOpenRequest & { readonly body: Stream.Stream<Uint8Array, unknown> }
 
 /** What the owner's handler answers: a local HTTP response, or an open WebSocket to pump frames through. */
 export type PortalHttpAnswer<E = never> = {
@@ -499,7 +499,7 @@ export const clientMux = <E>(options: ClientMuxOptions<E>): Effect.Effect<Portal
         yield* write({ _tag: 'Reset', stream: streamId, reason: short(reason) }).pipe(Effect.catchCause(() => Effect.void))
       })
 
-    const upload = (streamId: number, stream: ClientStream, body: Stream.Stream<Uint8Array> | undefined) =>
+    const upload = (streamId: number, stream: ClientStream, body: Stream.Stream<Uint8Array, unknown> | undefined) =>
       Effect.gen(function* () {
         if (body !== undefined) {
           yield* Stream.runForEach(body, bytes =>

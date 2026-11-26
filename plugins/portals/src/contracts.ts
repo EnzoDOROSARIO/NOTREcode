@@ -197,4 +197,38 @@ export const portalsConnect = defineOperation({
   error: PortalsError,
 })
 
-export const operations = [portalsOpen, portalsClose, portalsExtend, portalsList, portalsTicket, portalsLink, portalsAudit, portalsConnect] as const
+/** What `mao portals attach` prints once its loopback listener serves the portal, and keeps printing never: the stream lasts as long as the listener. */
+export const PortalAttachEvent = Schema.Struct({
+  /** The distinct origin a browser opens: `http://<id>.portal.localhost:<port>`. */
+  url: Schema.String,
+  /** The same listener on loopback, for curl and for Safari builds that do not resolve `*.localhost`. */
+  address: Schema.String,
+})
+export type PortalAttachEvent = typeof PortalAttachEvent.Type
+
+export const portalsAttach = defineOperation({
+  id: 'portals.attach',
+  kind: 'stream',
+  description:
+    'Serve one portal on this machine over the owner installation’s relay channel, at `http://<id>.portal.localhost:<port>` (and the loopback form it prints), until interrupted. Needs a `mao-portal:` link from the owner (`mao portals link <id>`) and a pairing with the owner installation. Runs only when the user asked.',
+  input: Schema.Struct({
+    /** The `mao-portal:…` link the owner installation printed. */
+    link: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_096)),
+    /** The loopback port to listen on; 0 (a free port) by default. */
+    port: Schema.optionalKey(Port),
+  }),
+  output: PortalAttachEvent,
+  error: PortalsError,
+})
+
+export const operations = [
+  portalsOpen,
+  portalsClose,
+  portalsExtend,
+  portalsList,
+  portalsTicket,
+  portalsLink,
+  portalsAudit,
+  portalsConnect,
+  portalsAttach,
+] as const

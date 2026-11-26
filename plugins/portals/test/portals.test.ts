@@ -79,6 +79,17 @@ const assertRefused = (error: PortalsError | InvokeError, reason: PortalRefusedR
   return error
 }
 
+/**
+ * A refusal the members guard answers first, for a portal operation that names the thread: the plugin's own `forbidden`
+ * when it decides, or the guard's `OperationDenied` for the same right. Both carry the recovery path a person reads.
+ */
+const assertForbidden = (error: PortalsError | InvokeError) => {
+  assert.isTrue(error._tag === 'PortalRefused' || error._tag === 'OperationDenied', `expected a refusal, got ${error._tag}`)
+  const hint = error._tag === 'PortalRefused' ? error.hint : error._tag === 'OperationDenied' ? (error.hint ?? '') : ''
+  assert.isTrue(hint.length > 0, 'every refusal carries a recovery path')
+  if (error._tag === 'PortalRefused') assert.strictEqual(error.reason, 'forbidden')
+}
+
 interface ScenarioOptions {
   readonly portals?: PortalsPluginOptions
   readonly members?: boolean
@@ -176,8 +187,7 @@ describe('portals', () => {
         const port = yield* listenerPort
         const thread = yield* createThread(kernel)
         yield* open(kernel, alice, { thread: thread.id, port })
-        const refused = yield* Effect.flip(open(kernel, bob, { thread: thread.id, port }))
-        assertRefused(refused, 'forbidden')
+        assertForbidden(yield* Effect.flip(open(kernel, bob, { thread: thread.id, port })))
       }),
     { members: true },
   )
@@ -259,8 +269,7 @@ describe('portals', () => {
         yield* grant(kernel, bob, thread.id, ['read'])
         const alicesAgent = yield* open(kernel, agentFor('agent-alice', alice), { thread: thread.id, port })
         assert.strictEqual(alicesAgent.owner, 'agent-alice')
-        const refused = yield* Effect.flip(open(kernel, agentFor('agent-bob', bob), { thread: thread.id, port }))
-        assertRefused(refused, 'forbidden')
+        assertForbidden(yield* Effect.flip(open(kernel, agentFor('agent-bob', bob), { thread: thread.id, port })))
       }),
     { members: true },
   )

@@ -1,20 +1,40 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
-import { contribute, CurrentInvocation, definePlugin, delegationChain, Kernel, type KernelShape, type Participant, Verdict, whenLoaded } from '@maocode/kernel'
+import { KeyIdentities, loadInstallationIdentity } from '@maocode/federation'
+import { type KeyIdentity } from '@maocode/federation/identity'
+import {
+  contribute,
+  CurrentInvocation,
+  definePlugin,
+  delegationChain,
+  Kernel,
+  type KernelShape,
+  KernelHandle,
+  KernelNotReady,
+  type Participant,
+  Verdict,
+  whenLoaded,
+} from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type Right, threadsAccess } from '@maocode/members/contracts'
 import { processesList } from '@maocode/processes/contracts'
+import { PortalChannelRefused, RelayPortals } from '@maocode/relay/config'
+import { relayStatus } from '@maocode/relay/contracts'
 import { migrate } from '@maocode/storage-sqlite'
-import { Clock, Context, Effect, Layer, Schema } from 'effect'
-import { Digest, SecureRandom } from 'effect/crypto'
-import { Base64Url } from 'effect/encoding'
+import { Clock, Context, Effect, Layer, Option, PubSub, Schema, Stream } from 'effect'
+import { Digest, SecureRandom, Signature } from 'effect/crypto'
+import { FetchHttpClient, HttpClient } from 'effect/http'
+import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
+import { attachPortal, PortalLinks } from './attach.ts'
 import {
   type Portal,
   PortalListed,
   PortalNotFound,
+  type PortalsError,
   type PortalRefusedReason,
   PortalRefused,
   PortalStorageFailure,
+  portalsAttach,
   portalsAudit,
   portalsClose,
   portalsConnect,
@@ -25,6 +45,9 @@ import {
   portalsTicket,
   operations,
 } from './contracts.ts'
+import { type PortalForwardRefused, forwardPortal } from './forward.ts'
+import { makePortalGateway, type PortalGatewayShape } from './gateway.ts'
+import { type PortalAnswer, serveMux } from './mux.ts'
 import { PortalsOptions, type PortalsOptions as PortalsOptionsType, settingsOf } from './settings.ts'
 import { makePortalsStore, migrations, type NewPortalEvent } from './store.ts'
 
@@ -39,9 +62,6 @@ import { makePortalsStore, migrations, type NewPortalEvent } from './store.ts'
 
 /** Every right, in the order `threads.access` reports them; used only while the members plugin is off. */
 const allRights: ReadonlyArray<Right> = ['read', 'queue', 'steer', 'approve', 'manage']
-
-const ticketTtlMillis = 60_000
-const maxTickets = 1_000
 
 /** `ptl_` plus 12 lowercase base32 characters (RFC 4648 alphabet), from 8 random bytes. */
 const base32 = (bytes: Uint8Array): string => {
@@ -62,6 +82,20 @@ const base32 = (bytes: Uint8Array): string => {
 }
 
 const refused = (reason: PortalRefusedReason, message: string, hint: string) => new PortalRefused({ reason, message, hint })
+
+const ATTACH_HINT = 'Retry `mao portals attach <link>`; if it keeps failing, open the portal again on the owner installation.'
+
+/** The installation key and the crypto its loader needs, built once per generation for `portals.attach`. */
+const attachCrypto = Layer.merge(SecureRandom.layerWebCrypto, Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))).pipe(
+  Layer.provideMerge(KeyIdentities.layer.pipe(Layer.provide(Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))))),
+)
+
+/** A carrier failure's own words, never a path or a header: what a person can act on. */
+const FailureMessage = Schema.Struct({ message: Schema.String })
+const describeError = (error: unknown): string =>
+  error instanceof Error
+    ? error.message
+    : Option.match(Schema.decodeUnknownOption(FailureMessage)(error), { onNone: () => 'the portal stream failed', onSome: each => each.message })
 
 const storeFailure = (message: string) =>
   new PortalStorageFailure({ message, hint: 'Retry; if it keeps failing, check that the SQLite database file is writable and not locked.' })
@@ -168,6 +202,12 @@ const exposures = exposeTools({
       operation: portalsConnect.id,
       reason: 'the one access check every carrier runs as the viewer; it is never offered as a tool',
     },
+    {
+      _tag: 'Internal',
+      operation: portalsAttach.id,
+      reason:
+        'it serves a listener on this machine for as long as its stream runs, which only the local CLI does; a remote or tool caller would serve the wrong loopback',
+    },
   ],
 })
 
@@ -179,6 +219,17 @@ export interface PortalsPluginOptions extends PortalsOptionsType {
   readonly owner?: Participant | undefined
   /** Test and host injection: a fixed clock. Omitted uses `Clock.currentTimeMillis`. */
   readonly now?: Effect.Effect<number> | undefined
+  /**
+   * The browser gateway `mao serve` runs: one listener per open portal. `false` disables it (a CLI process mints no
+   * gateway ticket); the runtime passes the served host so a phone or a guest can reach the listener.
+   */
+  readonly gateway?: { readonly bindHost?: string | undefined; readonly urlHost?: string | undefined } | false | undefined
+  /** Test and host injection: the HTTP client the forwarder uses. Omitted builds the platform fetch client. */
+  readonly httpClient?: HttpClient.HttpClient | undefined
+  /** Test and host injection: the WebSocket constructor. Omitted builds the platform global one. */
+  readonly socket?: Socket.WebSocketConstructor['Service'] | undefined
+  /** Test and host injection: the installation key `portals.attach` signs a relay channel with. */
+  readonly identity?: KeyIdentity | undefined
 }
 
 export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
@@ -193,23 +244,22 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
       yield* migrate({ plugin: 'portals', migrations })
       const store = makePortalsStore(sql)
       const crypto = yield* Layer.build(Layer.mergeAll(Digest.layerWebCrypto, SecureRandom.layerWebCrypto))
-      const digest = Context.get(crypto, Digest.Digest)
       const random = Context.get(crypto, SecureRandom.SecureRandom)
       const now = options.now ?? Clock.currentTimeMillis
 
-      /** Gateway tickets, hashed and single use (60 s): process memory, bounded, reset with the process. */
-      const tickets = new Map<string, { readonly portal: string; readonly expiresAt: number }>()
+      /**
+       * The HTTP client and WebSocket constructor the forwarder needs. Built once per generation from the platform, so a
+       * kernel without them (a plugin unit test) still loads and only a carrier that forwards pays for them.
+       */
+      const http = options.httpClient ?? Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient)
+      const webSocket = options.socket ?? Context.get(yield* Layer.build(Socket.layerWebSocketConstructorGlobal), Socket.WebSocketConstructor)
+      // Attaching signs a relay channel as this installation; the key is the same one every other plugin signs with.
+      const attachIdentity = options.identity ?? Option.getOrUndefined(yield* loadInstallationIdentity.pipe(Effect.provide(attachCrypto), Effect.option))
+
+      /** A portal closing ends its open channels at once, the relay's `revoked` pattern: no carrier polls a dead portal. */
+      const ended = yield* PubSub.unbounded<string>()
 
       const newPortalId = Effect.map(random.randomBytes(8), bytes => `ptl_${base32(bytes).slice(0, 12)}`)
-      const randomToken = Effect.map(random.randomBytes(32), bytes => Base64Url.encode(bytes))
-      const hashTicket = (token: string) => digest.digestHex(Digest.sha256, new TextEncoder().encode(token))
-
-      const rememberTicket = (hash: string, ticket: { readonly portal: string; readonly expiresAt: number }) => {
-        tickets.set(hash, ticket)
-        if (tickets.size <= maxTickets) return
-        const oldest = tickets.keys().next()
-        if (!oldest.done) tickets.delete(oldest.value)
-      }
 
       const record = (event: Omit<NewPortalEvent, 'streams' | 'bytesIn' | 'bytesOut'>): Effect.Effect<void, PortalStorageFailure> =>
         store.recordEvent({ ...event, streams: 0, bytesIn: 0, bytesOut: 0 })
@@ -392,6 +442,9 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           const closed = yield* store.close({ id: portal.id, at })
           if (closed === null) return yield* notFound(portal.id)
           yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'closed', participant: invocation.participant.id, carrier: null })
+          // Every open channel ends now, and the gateway stops accepting this portal's cookies.
+          yield* PubSub.publish(ended, portal.id)
+          if (gateway !== undefined) yield* gateway.close(portal.id)
           return closed
         }).pipe(Effect.withSpan('portal close'))
 
@@ -441,39 +494,202 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           }
         })
 
+      /**
+       * The gateway only runs in the serving process: minting a ticket from a CLI process would open a listener that dies
+       * with the command. Refused there with the two paths that do work, instead of handing out a dead URL.
+       */
+      const requireServingProcess = () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const loaded = yield* kernel.operations
+          if (!loaded.some(operation => operation.id === 'runtime.info')) return
+          const info = yield* kernel.invokeEncoded('runtime.info', {}).pipe(Effect.orDie)
+          const profile = typeof info === 'object' && info !== null && 'profile' in info ? info.profile : undefined
+          if (profile === 'server') return
+          return yield* refused(
+            'invalid',
+            'the browser gateway only runs in `mao serve`, not in this command’s process',
+            'Start `mao serve` and open the portal from the web UI or an agent there (`mao portals ticket <id> --remote` from the CLI), or serve it on a paired installation with `mao portals attach <link>`.',
+          )
+        })
+
       const ticket = (input: { readonly id: string }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const invocation = yield* CurrentInvocation
           const at = yield* now
+          if (gateway === undefined)
+            return yield* refused(
+              'invalid',
+              'the browser gateway is disabled on this installation',
+              'Open the portal over the relay instead: `mao portals link <id>` prints the link `mao portals attach` uses.',
+            )
+          yield* requireServingProcess()
           const portal = yield* portalById(input.id, at)
           yield* requireRight(kernel, portal.thread, 'read')
           yield* ensureOpen(portal, at, invocation.participant.id)
-          const token = yield* randomToken
-          rememberTicket(yield* hashTicket(token), { portal: portal.id, expiresAt: at + ticketTtlMillis })
-          return { url: `/__mao_portal/enter?t=${token}` }
+          return { url: yield* gateway.ticketUrl({ portal: portal.id, participant: invocation.participant }) }
         }).pipe(Effect.withSpan('portal ticket'))
 
+      /**
+       * The link another installation attaches with. It carries the owner's `relays://…/<did>` peer URL, so the viewer
+       * needs no team record to find it; `relay.status` answers it from config, without a live connection.
+       */
       const link = (input: { readonly id: string }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const at = yield* now
           const portal = yield* portalById(input.id, at)
           yield* requireRight(kernel, portal.thread, 'read')
-          return { link: `mao-portal:${portal.id}` }
+          const loaded = yield* kernel.operations
+          if (!loaded.some(operation => operation.id === relayStatus.id))
+            return yield* refused(
+              'invalid',
+              'another installation cannot reach this one: the relay plugin is not loaded',
+              'Run `mao plugins enable relay` and set `relay.url`, then mint the link again. A browser viewer can use `mao portals ticket` instead.',
+            )
+          const status = yield* kernel.invokeEncoded(relayStatus.id, {}).pipe(Effect.orDie)
+          const peerUrl = typeof status === 'object' && status !== null && 'peerUrl' in status ? status.peerUrl : null
+          if (typeof peerUrl !== 'string' || peerUrl.length === 0)
+            return yield* refused(
+              'invalid',
+              'another installation cannot reach this one: relay.url is not set',
+              'Set `relay.url` in the plugin config (`mao plugins configure relay`) and hold the connection with `mao serve`, then mint the link again.',
+            )
+          return { link: PortalLinks.format({ portal: portal.id, peerUrl }) }
         }).pipe(Effect.withSpan('portal link'))
+
+      /** The one access check, as one explicit viewer: what every carrier, the gateway and the audit use. */
+      const connectAs = (viewer: Participant, id: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const at = yield* now
+          const portal = yield* portalById(id, at)
+          const before = yield* CurrentInvocation
+          yield* requireRight(kernel, portal.thread, 'read').pipe(Effect.provideService(CurrentInvocation, { ...before, participant: viewer }))
+          yield* ensureOpen(portal, at, viewer.id)
+          yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'connected', participant: viewer.id, carrier: null })
+          return { port: portal.port }
+        }).pipe(Effect.withSpan('portal connect'))
 
       const connect = (input: { readonly id: string }) =>
         Effect.gen(function* () {
-          const kernel = yield* Kernel
           const invocation = yield* CurrentInvocation
-          const at = yield* now
-          const portal = yield* portalById(input.id, at)
-          yield* requireRight(kernel, portal.thread, 'read')
-          yield* ensureOpen(portal, at, invocation.participant.id)
-          yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'connected', participant: invocation.participant.id, carrier: null })
-          return { port: portal.port }
-        }).pipe(Effect.withSpan('portal connect'))
+          return yield* connectAs(invocation.participant, input.id)
+        })
+
+      /** The kernel a setup-forked fiber or a registered carrier serves with; `Kernel` itself arrives per call. */
+      const kernelHandle = yield* KernelHandle
+      const withKernel = <A, E>(effect: Effect.Effect<A, E, Kernel>): Effect.Effect<A, E | KernelNotReady> =>
+        Effect.flatMap(kernelHandle.ready, kernel => effect.pipe(Effect.provideService(Kernel, kernel)))
+
+      /** The kernel is not ready only while the first generation builds; a carrier reads it as a refusal, not a crash. */
+      const kernelRefusal = (error: PortalsError | KernelNotReady): PortalChannelRefused => {
+        if (error._tag === 'KernelNotReady')
+          return new PortalChannelRefused({
+            reason: error.message,
+            hint: 'Retry in a moment: `mao portals attach` reconnects once the installation is up.',
+          })
+        const refusal = carrierRefusal(error)
+        return new PortalChannelRefused({ reason: refusal.message, hint: refusal.hint })
+      }
+
+      /** A carrier sees the portal family's own refusals: a missing row is a closed portal, not a storage answer. */
+      const carrierRefusal = (error: PortalsError): PortalRefused =>
+        error._tag === 'PortalRefused'
+          ? error
+          : error._tag === 'PortalNotFound'
+            ? refused('closed', `no portal ${error.id} on this installation`, error.hint)
+            : refused('invalid', error.message, error.hint)
+
+      const gatewayOptions = options.gateway
+      const gateway: PortalGatewayShape | undefined =
+        gatewayOptions === undefined || gatewayOptions === false
+          ? undefined
+          : yield* makePortalGateway({
+              bindHost: gatewayOptions.bindHost ?? '127.0.0.1',
+              urlHost: gatewayOptions.urlHost ?? '127.0.0.1',
+              client: http,
+              socket: webSocket,
+              connect: (viewer, portal) =>
+                withKernel(connectAs(viewer, portal)).pipe(
+                  Effect.map(each => each.port),
+                  Effect.mapError(error => (error._tag === 'KernelNotReady' ? refused('invalid', error.message, error.hint) : carrierRefusal(error))),
+                ),
+              now,
+            })
+
+      /** A portal's open channels end when it closes or its expiry passes; the check re-reads, so `extend` counts. */
+      const watchEnd = (id: string) =>
+        Effect.gen(function* () {
+          const closed = Stream.fromPubSub(ended).pipe(
+            Stream.filter(endedPortal => endedPortal === id),
+            Stream.take(1),
+            Stream.runDrain,
+          )
+          const expiring = Effect.gen(function* () {
+            for (;;) {
+              const at = yield* now
+              const current = yield* store.byId({ id, now: at })
+              if (current === null || current.closedAt !== null || current.expiresAt <= at) return
+              yield* Effect.sleep('5 seconds')
+            }
+          })
+          yield* Effect.raceFirst(closed, expiring)
+        })
+
+      const forwardRefusal = (error: PortalForwardRefused) => refused(error.reason === 'unreachable' ? 'not-listening' : 'invalid', error.message, error.hint)
+
+      /** The local app's refusal, in the portal family's words: what the mux turns into a stream `Reset`. */
+      const relayedAnswer = (answer: PortalAnswer<PortalForwardRefused>): PortalAnswer<PortalRefused> => {
+        if (answer._tag === 'Http')
+          return { _tag: 'Http', status: answer.status, headers: answer.headers, body: answer.body.pipe(Stream.mapError(forwardRefusal)) }
+        return {
+          _tag: 'Ws',
+          headers: answer.headers,
+          send: frame => answer.send(frame).pipe(Effect.mapError(forwardRefusal)),
+          receive: answer.receive.pipe(Effect.mapError(forwardRefusal)),
+        }
+      }
+
+      // The relay carries each viewer's raw portal records; one server registered in this setup serves them all. The one
+      // access check runs per channel as the paired device, so a closed portal, an expired one or a revoked device stops
+      // before the first record, and a channel already open ends when the portal closes.
+      const registry = Option.getOrUndefined(yield* Effect.serviceOption(RelayPortals))
+      if (registry !== undefined)
+        yield* registry.register({
+          admit: ({ portal, participant }) =>
+            withKernel(connectAs({ id: participant, kind: 'human' }, portal)).pipe(Effect.asVoid, Effect.mapError(kernelRefusal)),
+          serve: channel =>
+            withKernel(
+              Effect.scoped(
+                Effect.gen(function* () {
+                  const at = yield* now
+                  const portal = yield* store.byId({ id: channel.portal, now: at })
+                  if (portal === null || portal.closedAt !== null || portal.expiresAt <= at) return
+                  // The relay's record types are its own; the mux only needs one error to report a reason.
+                  const carrier = (error: unknown) => refused('closed', describeError(error), ATTACH_HINT)
+                  const duplex = {
+                    send: (record: Uint8Array) => channel.send(record).pipe(Effect.mapError(carrier)),
+                    receive: channel.receive.pipe(Effect.mapError(carrier)),
+                  }
+                  yield* serveMux({
+                    duplex,
+                    open: request =>
+                      forwardPortal({ client: http, port: portal.port, origin: `http://${channel.portal}.portal.localhost`, viewer: 'human' })(request).pipe(
+                        Effect.map(relayedAnswer),
+                        Effect.mapError(forwardRefusal),
+                        Effect.provideService(Socket.WebSocketConstructor, webSocket),
+                      ),
+                  }).pipe(Effect.raceFirst(watchEnd(channel.portal)))
+                }),
+              ),
+            ).pipe(
+              // A device's channel ending is how a portal session ends, not a failure of this installation.
+              Effect.catch(error => Effect.logDebug('portal channel ended', describeError(error))),
+              Effect.withSpan('portal channel serve'),
+            ),
+        })
 
       return [
         contribute(portalsOpen).impl({ name: 'sqlite-listen', strength: 'default', run: open }),
@@ -484,6 +700,22 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
         contribute(portalsTicket).impl({ name: 'gateway', strength: 'default', run: ticket }),
         contribute(portalsLink).impl({ name: 'installation', strength: 'default', run: link }),
         contribute(portalsConnect).impl({ name: 'sqlite-listen', strength: 'default', run: connect }),
+        contribute(portalsAttach).impl({
+          name: 'relay',
+          strength: 'default',
+          run: input =>
+            attachIdentity === undefined
+              ? Stream.fail(
+                  refused(
+                    'invalid',
+                    'this installation has no key yet, so it cannot attach as a paired installation',
+                    'Run any maocode command once so the installation key is created, then retry `mao portals attach`.',
+                  ),
+                )
+              : attachPortal({ socket: webSocket, identity: attachIdentity })(input).pipe(
+                  Stream.mapError(error => (error._tag === 'PortalRefused' ? error : refused('invalid', describeError(error), ATTACH_HINT))),
+                ),
+        }),
         // Extending past the configured maximum is the one TTL that needs a person: a longer portal is a longer
         // exposure of this machine's dev server, and the approval keeps that decision with its owner.
         contribute(portalsExtend).admit({

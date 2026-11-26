@@ -8,8 +8,8 @@ Off by default: a portal exposes a local server, so the built-in wiring is opt-i
 is opened, forwarded or exposed unless someone asks. Public links (Amp's "Make Public For") are deferred and land as
 `portals.publish` later.
 
-This package is chunk A of the portals plan: the operations, the SQLite store, the settings and the audit. The carriers
-(the relay's `portal` channel, `portals.attach`, the `mao serve` gateway) and the web/TUI surfaces are later chunks; the
+The operations, the SQLite store, the settings, the audit and the two carriers live here: the `mao serve` browser gateway
+and `mao portals attach` over the relay's `portal` channel. The web panel and the TUI slash command are a later chunk; the
 contracts already name what they call (`portals.connect` is the single access check).
 
 ## What a portal is
@@ -93,10 +93,27 @@ portals.ticket   { id }                                                      →
 portals.link     { id }                                                      → { link }
 portals.audit    { thread }                                                  → PortalEvent[] (newest 1000)
 portals.connect  { id }                                                      → { port } (internal)
+portals.attach   { link, port? }                                             → { url, address } (stream; local CLI)
 ```
 
-`portals.ticket` mints a single-use 60 s gateway ticket and returns `/__mao_portal/enter?t=<ticket>`; only its SHA-256
-hash is kept, in process memory. The gateway that consumes it and sets the `HttpOnly; SameSite=Lax` cookie is chunk E.
+## Carriers
+
+1. **Browser gateway (`mao serve`).** `portals.ticket` mints a single-use, 60-second ticket and returns an absolute
+   `/__mao_portal/enter?t=<ticket>` URL on a listener that portal owns (one listener per open portal, a distinct origin
+   from the served UI). The exchange sets `mao_portal_<id>` (`HttpOnly`, `SameSite=Lax`, `Path=/`) and every later request
+   is forwarded to `127.0.0.1:<port>` as the cookie's participant, re-checking `portals.connect` each time the members
+   guard could have changed. Tickets are SHA-256 hashes in process memory: the listener and the mint are one generation,
+   so a table would add a round trip without adding a caller. `portals.ticket` refuses outside the server profile,
+   because a CLI process would mint a URL for a listener that dies with the command.
+2. **Paired installation (`mao portals attach`).** `portals.link` carries the owner's `relays://…/<did>` peer URL (from
+   `relay.status`), so the viewer needs no team record. Attach dials the relay as this installation's key, resumes with
+   `Resume { channel: 'portal', portal }`, and serves `http://<id>.portal.localhost:<port>` (plus the printed
+   `127.0.0.1:<port>` form) by pumping each browser connection as one mux stream. The plugin registers its relay server
+   in its setup: `admit` runs `portals.connect` as the paired device, and an open channel ends when the portal closes or
+   its expiry passes.
+3. **Isolation, both carriers.** `src/forward.ts` rewrites `Host` to `127.0.0.1:<port>`, drops hop-by-hop headers and
+   every `mao_*` cookie and `authorization`, asks upstream for `accept-encoding: identity`, rewrites absolute
+   `Location` back to the portal origin, and adds `X-Forwarded-*` plus `X-Mao-Portal-Viewer` (the kind, never the id).
 
 ## Audit
 
@@ -160,3 +177,12 @@ Each guard was removed once to prove its test can fail (2026-11-26, this workspa
 The behavior is modeled on [Amp Portals](https://ampcode.com/docs/orbs/portals) (authenticated per-port URLs scoped to
 thread access, explicit expiry) and its runner portals, reimplemented on maocode operations, the kernel's own approval
 issuer and the members guard; no central server and no public tunnel.
+
+`pnpm exec vitest run plugins/portals/test/gateway.test.ts` proves the browser gateway end to end against a real HTTP app
+and real `fetch` calls: a guest ticket buys an `HttpOnly` cookie once (a second use is 401), the page reaches the local
+app with the viewer kind and none of maocode's cookies, an expired portal answers 410, and a viewer whose thread grant
+went away answers 403 on its next request.
+
+`pnpm exec vitest run plugins/portals/test/attach.test.ts` proves attach over a real loopback relay and a real paired
+installation: the page of the owner's local app arrives through the portal channel, closing the portal ends the open
+channel and refuses a fresh attach, and revoking the viewer ends it with `revoked` and refuses a new one.
