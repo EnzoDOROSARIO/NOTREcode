@@ -19,3 +19,33 @@ $ node apps/tui/bench/startup.ts 7
   "connectedMs": 1231,
   "coldConnectedMs": 1005
 }
+
+# 2026-11-26, after moving the theme onto @maocode/design tokens (load average ~17, same machine).
+# Baseline measured in a worktree at main@origin 65d861bc, interleaved with the after runs:
+#   bundle, before: firstFrameMs 82 / 134, connectedMs 475 / 948 (two blocks of 7)
+#   bundle, after:  firstFrameMs 100 / 118, connectedMs 450 / 1136
+#   sources, before: firstFrameMs 488, connectedMs 3039
+#   sources, after:  firstFrameMs 433, connectedMs 2144
+# The spread is the machine's load, not the token module (it imports nothing).
+
+$ node apps/tui/bench/startup.ts 7 --bundle
+{
+  "mode": "bundle + compile cache",
+  "runs": 7,
+  "node": "24.11.1",
+  "platform": "darwin-arm64",
+  "firstFrameMs": 100,
+  "connectedMs": 450,
+  "coldConnectedMs": 1190
+}
+
+$ node apps/tui/bench/startup.ts 7
+{
+  "mode": "sources",
+  "runs": 7,
+  "node": "24.11.1",
+  "platform": "darwin-arm64",
+  "firstFrameMs": 433,
+  "connectedMs": 2144,
+  "coldConnectedMs": 2144
+}

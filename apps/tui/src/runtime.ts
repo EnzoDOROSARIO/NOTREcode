@@ -3,7 +3,7 @@ import { Effect, Fiber, Queue, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import type * as Commands from './app/commands.ts'
 import { type Model, type Msg, TuiModel } from './app/model.ts'
-import { darkTheme, monoTheme, type Theme } from './app/theme.ts'
+import { monoTheme, themeFor, type Theme } from './app/theme.ts'
 import { step } from './app/loop.ts'
 import { type Frame, type Hit, view } from './app/view.ts'
 import { makeInputDecoder } from './input/keys.ts'
@@ -38,7 +38,7 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
       const terminal = yield* Terminal.Terminal
       const connection = options.connection
       const mouse = options.mouse ?? true
-      const theme = options.theme ?? (options.color === 'none' ? monoTheme : darkTheme)
+      const theme = options.theme ?? (options.color === 'none' ? monoTheme : themeFor({ scheme: 'dark', depth: options.color }))
       // Bounded: a flood of deltas makes producers wait for the loop (which drains everything per frame) instead of growing memory.
       const inbox = yield* Queue.bounded<Msg>(4096)
       const emit = (msg: Msg) => Effect.asVoid(Queue.offer(inbox, msg))

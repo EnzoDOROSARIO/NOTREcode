@@ -8,7 +8,7 @@ import { Lists, type Row } from './lists.ts'
 import { type Line, markdownLines, type Span } from './markdown.ts'
 import type { Field, Model, Target } from './model.ts'
 import { Slash } from './slash.ts'
-import type { Theme } from './theme.ts'
+import type { Theme, ThemeRole } from './theme.ts'
 import type { Item } from './timeline.ts'
 import { Update } from './update.ts'
 
@@ -291,18 +291,21 @@ const drawComposer = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
   hits.push({ rect, target: { _tag: 'Region', focus: 'composer' } })
   const focused = model.focus === 'composer' && model.overlay._tag === 'None'
   Canvas.box(screen, rect, focused ? theme.focusBorder : theme.border, Text.truncate(composerTitle(model), rect.width - 6))
-  const width = Math.max(1, rect.width - 4)
+  const padding = theme.contentPadding
+  const width = Math.max(1, rect.width - padding * 2)
   const rows = Text.wrap(model.composer.text, width)
   const visible = rect.height - 2
   const caret = caretOf(model.composer, width)
   const start = Math.max(0, Math.min(rows.length - visible, caret.row - visible + 1))
-  rows.slice(start, start + visible).forEach((row, offset) => Canvas.put(screen, rect.x + 2, rect.y + 1 + offset, row, theme.text, rect.x + rect.width - 2))
-  return focused ? { x: rect.x + 2 + caret.column, y: rect.y + 1 + caret.row - start } : null
+  rows
+    .slice(start, start + visible)
+    .forEach((row, offset) => Canvas.put(screen, rect.x + padding, rect.y + 1 + offset, row, theme.text, rect.x + rect.width - padding))
+  return focused ? { x: rect.x + padding + caret.column, y: rect.y + 1 + caret.row - start } : null
 }
 
 interface RunLabel {
   readonly text: string
-  readonly style: keyof Theme
+  readonly style: ThemeRole
 }
 
 const runLabel = (model: Model): RunLabel => {

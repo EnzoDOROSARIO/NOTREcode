@@ -122,11 +122,72 @@ OpenTUI wraps a one-line row by default and truncates with `...` where we end wi
 
 1. **Elm-style loop** ([src/runtime.ts](src/runtime.ts)). Input, resizes, kernel answers and subscription events are `Msg`s in one bounded queue. `Update.apply` (pure) returns the next model and `Command`s; each command is a kernel call forked in the TUI's scope and answers with messages. Subscriptions are declared from the model (`TuiModel.subscriptions`: the thread list, the inbox, the open thread's messages and agent events, the active run) and diffed by key after every batch, like Foldkit's. A batch of messages draws one frame, so a burst of deltas costs one paint.
 2. **View and paint** ([src/app/view.ts](src/app/view.ts), [src/render/paint.ts](src/render/paint.ts)). The view draws the model into a fresh cell grid (grapheme, style); `Paint.frame` compares it with the previous grid and writes only changed runs (short unchanged gaps are rewritten instead of paying a cursor move), re-emitting SGR only where the style changes, inside one DEC 2026 synchronized update. A resize repaints in full.
-3. **Colors** ([src/render/style.ts](src/render/style.ts)). The theme is RGB; each frame is encoded for the terminal's depth: truecolor, the nearest xterm-256 index (cube or gray ramp), the nearest of 16, or none. `--color none` / `NO_COLOR` / `TERM=dumb` switch to the monochrome theme (bold and inverse only), so selection never depends on color. Every selected row also carries a `›` marker.
+3. **Colors and tokens** ([src/render/style.ts](src/render/style.ts), [src/render/design-style.ts](src/render/design-style.ts)). Each frame is encoded for the terminal's depth: truecolor, the nearest xterm-256 index (cube or gray ramp), the nearest of 16, or none. `--color none` / `NO_COLOR` / `TERM=dumb` switch to the monochrome theme (bold and inverse only), so selection never depends on color. Every selected row also carries a `›` marker. The colors themselves are the maocode design tokens, shared with the web ([Design tokens](#design-tokens-decided-2026-11-26)).
 4. **Input** ([src/input/keys.ts](src/input/keys.ts)). `effect/Terminal`'s Node implementation (readline keypress) splits SGR mouse reports into an unnamed key and its characters and brackets pastes with `paste-start`/`paste-end`; the decoder reassembles both, so a paste is one event and a click is one event. A lone Esc arrives as `escape` **with meta set** (Node cannot tell it from the start of an Alt sequence until its 50 ms escape timeout; Esc Esc is the same), so the decoder names both `escape`. Before 2026-11-25 it named them `meta+escape`, which nothing handled: Esc closed no dialog in a real terminal while the tests, sending meta-less Esc, passed. The test harness now sends Esc the way Node does.
 5. **Timeline rows** ([src/app/timeline.ts](src/app/timeline.ts), ported from the web's `timeline.ts`): user messages, prose, one row per tool call with its result folded in, and the running step's streamed text until its durable message (stamped `{ runId, step }`) arrives. Markdown blocks (`parseBlocks`, ported from the web) are drawn as rows: code blocks on a shaded background with their language, never wrapped.
 6. **Fast first frame.** `main.ts` imports neither the runtime nor the contracts: the first frame is drawn, then `app/commands.ts` (kernel contracts, transport client) and, locally, `@maocode/sdk`'s runtime are imported. A lazy `Connection` loads its target on the first call.
 7. **Resize-safe, 80×24.** Layout is computed from the size on every frame (`Layout.of`), shared with mouse hit-testing. The sidebar shows from 80 columns (24 wide, 32 from 120), hides below (ctrl+b shows it); the composer grows to 8 rows; below 40×10 the screen says what it needs.
+
+### Design tokens (`DECIDED` 2026-11-26)
+
+The TUI draws the same design system as the web instead of a palette of its own. The values live in
+[packages/design/src/tokens.ts](../../packages/design/src/tokens.ts): the raw ramps, the spacing scale and every semantic
+color as a `[light, dark]` pair per built-in theme. The web preset and the TUI both read that file, and
+`@maocode/design/tokens` has no imports, so the TUI's startup path does not load YumCSS.
+
+[src/render/design-style.ts](src/render/design-style.ts) resolves a style written in that vocabulary into the renderer's
+`Style`:
+
+1. **Colors** are semantic (`fg`, `fg-muted`, `fg-subtle`, `accent-ink`, `danger`, `warning`, `success`, the `bg-*`
+   surfaces, `border*`, `focus`), for a `light` or `dark` scheme and a built-in `theme` (`default`, `warm`, `contrast`). The
+   TUI paints `dark`: a terminal has no reliable color-scheme query, so it does not follow the OS the way the web does. A raw
+   ramp (`$graphite-400`) and a translucent token (`bg-hover`) do not type: a cell needs an opaque semantic color.
+2. **Emphasis** maps to cell attributes: `fontWeight` (`medium` and `semibold` are bold; a terminal has one step above
+   regular), `fontStyle: 'italic'`, `textDecoration: 'underline'`, `dim`, `inverse`.
+3. **Spacing** accepts the preset's spacing steps and resolves them to cells on the 4 px grid `yumcss/opentui` uses
+   (`spacing.1` = 8 px = 2 cells, `spacing.0.5` = 4 px = 1 cell). The composer's 2-cell inner padding is
+   `theme.contentPadding`, so that number comes from the scale; the rest of the layout stays the TUI's own (`Layout.of` keeps
+   its region math).
+4. **Borders**: `border: false` (or absent) draws none; `border: 'focus'` turns it on with that token as the line color.
+   The theme's `border` and `focusBorder` roles are exactly that resolution, and the views hand them to `Canvas.box`.
+5. **Fallback** happens here, not in the painter: every color is snapped to the depth `detectColorDepth` picked.
+   Truecolor keeps the token; 256 resolves the nearest xterm index (`Colors.from256(Colors.to256(hex))`); 16 resolves the
+   nearest ANSI color; `none` drops the color and keeps the emphasis. Snapping up front is lossless: the SGR bytes at 256
+   and 16 are identical to an unsnapped style's (`test/design-style.test.ts`).
+6. **Unsupported properties are a type error, not a runtime throw.** `DesignStyle` has no `borderRadius`, `fontSize`,
+   `boxShadow`, `display`, `flexDirection` or grid property, so a web-only declaration fails `typecheck` before it reaches a
+   terminal; `yumcss/opentui`, by contrast, throws on the same input at runtime.
+
+#### Recorded color diff
+
+Moving the old hard-coded palette onto the tokens changed values. The renderer's plain-text snapshots are the proof of no
+layout change: all 21 are byte-identical (15 screens including the monochrome one, 4 flows, 2 slash-list frames). The one
+256-color frame snapshot changed; the re-recordable frames in `artifacts/` were left as they are, because their status line
+already carries a runtime-dependent context percentage and a refresh would mix unrelated drift into this change. The table
+below says where each old value went.
+
+| Old roles                          | Before    | Token             | After (dark)         | 256 index     |
+| ---------------------------------- | --------- | ----------------- | -------------------- | ------------- |
+| text, heading                      | `#d4d4d8` | `fg`              | `#ededed`            | 188 → 255     |
+| muted, code label, status bar text | `#a1a1aa` | `fg-muted`        | `#a1a1a6`            | 248 → 248     |
+| faint                              | `#71717a` | `fg-subtle`       | `#95959c`            | 243 → 246     |
+| border                             | `#71717a` | `border-strong`   | `#3a3a3e`            | 243 → 237     |
+| accent, user, agent label, focus   | `#60a5fa` | `accent-ink`      | `#7c9cff`            | 75 → 111      |
+| agent label (was violet)           | `#c4b5fd` | `accent-ink`      | `#7c9cff`            | 183 → 111     |
+| ok                                 | `#4ade80` | `success`         | `#4cc38a`            | 78 → 72       |
+| warn, badge background             | `#fbbf24` | `warning`         | `#f5a524`            | 214 → 214     |
+| error                              | `#f87171` | `danger`          | `#ff6b6b`            | 203 → 203     |
+| card, overlay background           | `#27272a` | `bg-raised`       | `#1c1c1e`            | 235 → 234     |
+| selected row background            | `#3f3f46` | `bg-muted`        | `#232325`            | 238 → 235     |
+| code block background              | `#1f2937` | `bg-code`         | `#0f0f10`            | 235 → 233     |
+| status bar, status key background  | `#18181b` | `bg-sidebar`      | `#0f0f10`            | 234 → 233     |
+| badge text                         | `#18181b` | `fg-inverse`      | `#0f0f10`            | 234 → 233     |
+| inline code (was amber text)       | `#fbbf24` | `fg` + `bg-muted` | `#ededed`, `#232325` | 214 → 255/235 |
+
+Three of these keep their 256 index (`fg-muted`, `warning`, `danger`), so a 256-color terminal shows exactly the old
+bytes for those roles. The others move: `fg` and `accent-ink` brighten to the design system's dark ramp, the violet agent
+label joins the one accent (the design system has no second accent), inline code takes the web's treatment
+(`bg-muted`), and surfaces step down the graphite ramp instead of the old neutral grays.
 
 ### Startup (Apple M4, Node 24.11.1, load average ~17; [artifacts/startup.txt](artifacts/startup.txt))
 
@@ -136,6 +197,8 @@ OpenTUI wraps a one-line row by default and truncates with `...` where we end wi
 | `node apps/tui/bench/startup.ts 7` (sources) | 264 ms      | 1231 ms                 | 1005 ms        |
 
 The bundle is how `mao` ships (rolldown + compile cache); running the sources pays for the `effect` barrel and TypeScript stripping. Medians of 7 runs; the machine was loaded, so treat them as upper bounds.
+
+After moving the theme onto the shared tokens (2026-11-26), the TUI still draws its first frame in the same time: sources 433 ms (was 488 ms) and bundle 100–118 ms (was 82–134 ms), medians of 7 interleaved runs against a baseline worktree at `main@origin`; the spread is the machine's load, and `@maocode/design/tokens` imports nothing. The re-measurement is in [artifacts/startup.txt](artifacts/startup.txt).
 
 ## Palette operations
 
@@ -172,11 +235,12 @@ yield *
 `pnpm exec vitest run apps/tui --project unit --project system`:
 
 1. [test/render.test.ts](test/render.test.ts): grapheme widths (combining, CJK, emoji), wrapping and truncation; `Paint.frame` writes a full repaint the first time, one cursor move and the changed cell for a one-cell change, nothing when nothing changed, a wide grapheme whose second cell changed; every case is replayed through a small VT interpreter (`test/harness.ts` `replay`) and compared with the frame. Colors at each depth, depth detection, the key/mouse/paste decoder.
-2. [test/screens.test.ts](test/screens.test.ts): 13 screens rendered by the renderer at fixed sizes (80×24, 100×30, 120×40, 60×20, 30×8) and compared with `__screens__/*.txt` (written by `vitest -u` from the renderer's output, never by hand), plus the 256-color bytes of one frame.
-3. [test/flows.test.ts](test/flows.test.ts): a real local runtime (SQLite, runs, the agent loop) with a scripted model, driven only by keys: send (a new thread from the first message), approve from the inline card (an `approvalMode: ask` agent calls a mutation), reopen the thread from the sidebar, steer a running turn while a tool blocks (`queued` → `applied`), resize to 60×20. Frames are snapshotted, and the bytes written after the resize, replayed through the VT interpreter, equal the frame.
-4. [test/overlays.test.ts](test/overlays.test.ts): the inbox badge and list from a parked approval, reject from the card, the model picker, SGR mouse (on by default) wheel and clicks (focus, open a thread), `ctrl+c` quitting, mouse modes turned off on exit.
-5. [test/input.test.ts](test/input.test.ts): keys and SGR reports as Node delivers them, through the decoder, `step` and the view (no runtime): Esc on each overlay (palette, picker, inbox, keys, operation form and result, slash list, sidebar search) brings back the screen as it was, Esc in the composer keeps the draft; the slash list (`__screens__/slash-*.txt`), filtering, arrows/tab, enter, argument completion, `/tree` on the open thread, `//`, unknown commands; clicks and the wheel on the timeline, sidebar, palette, slash rows and card buttons; `tui.mouse` / `--no-mouse` / `TERM` precedence; mouse on by default and off after a defect kills the TUI. Each group fails without its fix (checked by reverting the Esc decoding, the slash list and the pointer resolution one at a time: 10, 4 and 4 failures).
-6. [test/remote.system.test.ts](test/remote.system.test.ts): a server-profile runtime on loopback, the TUI over `connect(url, { token })`: calls run as the token's participant, a turn, the palette running `threads.list` over the socket.
+2. [test/design-style.test.ts](test/design-style.test.ts): the token adapter: every terminal-safe semantic color in both schemes and all three themes, emphasis, the spacing scale in cells, borders, the truecolor → 256 → 16 → none fallback (including that pre-snapping writes the same SGR bytes), and the 256/16 palette round-trips. `@ts-expect-error` cases pin the properties the cell grid cannot draw as type errors.
+3. [test/screens.test.ts](test/screens.test.ts): 13 screens rendered by the renderer at fixed sizes (80×24, 100×30, 120×40, 60×20, 30×8) and compared with `__screens__/*.txt` (written by `vitest -u` from the renderer's output, never by hand), plus the 256-color bytes of one frame.
+4. [test/flows.test.ts](test/flows.test.ts): a real local runtime (SQLite, runs, the agent loop) with a scripted model, driven only by keys: send (a new thread from the first message), approve from the inline card (an `approvalMode: ask` agent calls a mutation), reopen the thread from the sidebar, steer a running turn while a tool blocks (`queued` → `applied`), resize to 60×20. Frames are snapshotted, and the bytes written after the resize, replayed through the VT interpreter, equal the frame.
+5. [test/overlays.test.ts](test/overlays.test.ts): the inbox badge and list from a parked approval, reject from the card, the model picker, SGR mouse (on by default) wheel and clicks (focus, open a thread), `ctrl+c` quitting, mouse modes turned off on exit.
+6. [test/input.test.ts](test/input.test.ts): keys and SGR reports as Node delivers them, through the decoder, `step` and the view (no runtime): Esc on each overlay (palette, picker, inbox, keys, operation form and result, slash list, sidebar search) brings back the screen as it was, Esc in the composer keeps the draft; the slash list (`__screens__/slash-*.txt`), filtering, arrows/tab, enter, argument completion, `/tree` on the open thread, `//`, unknown commands; clicks and the wheel on the timeline, sidebar, palette, slash rows and card buttons; `tui.mouse` / `--no-mouse` / `TERM` precedence; mouse on by default and off after a defect kills the TUI. Each group fails without its fix (checked by reverting the Esc decoding, the slash list and the pointer resolution one at a time: 10, 4 and 4 failures).
+7. [test/remote.system.test.ts](test/remote.system.test.ts): a server-profile runtime on loopback, the TUI over `connect(url, { token })`: calls run as the token's participant, a turn, the palette running `threads.list` over the socket.
 
 Tests wait on frames (`makeFrames().until(predicate)`: a `SubscriptionRef` of drawn frames), never on time.
 

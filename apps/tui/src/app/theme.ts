@@ -1,6 +1,7 @@
-import { Colors, type Style } from '../render/style.ts'
+import { type DesignResolveOptions, type DesignStyle, resolveDesignStyle } from '../render/design-style.ts'
+import type { Style } from '../render/style.ts'
 
-/** Named styles the views draw with. Colors are RGB; the renderer maps them to the terminal's depth (or drops them). */
+/** Named styles the views draw with, resolved from the shared maocode design tokens (`@maocode/design/tokens`). */
 export interface Theme {
   readonly text: Style
   readonly muted: Style
@@ -23,46 +24,74 @@ export interface Theme {
   readonly statusKey: Style
   readonly overlay: Style
   readonly badge: Style
+  /** Cells between a panel's border and its content: the preset's spacing step 1 (8 px = 2 cells). */
+  readonly contentPadding: number
 }
 
-const palette = {
-  fg: Colors.rgb('#d4d4d8'),
-  muted: Colors.rgb('#a1a1aa'),
-  faint: Colors.rgb('#71717a'),
-  accent: Colors.rgb('#60a5fa'),
-  violet: Colors.rgb('#c4b5fd'),
-  green: Colors.rgb('#4ade80'),
-  amber: Colors.rgb('#fbbf24'),
-  red: Colors.rgb('#f87171'),
-  surface: Colors.rgb('#27272a'),
-  raised: Colors.rgb('#3f3f46'),
-  code: Colors.rgb('#1f2937'),
-  bar: Colors.rgb('#18181b'),
+export type ThemeRole = Exclude<keyof Theme, 'contentPadding'>
+
+/**
+ * Each look in the design system's vocabulary, read once by `themeFor`. The terminal has one accent, so both speaker
+ * labels share `accent-ink`; the design system has no violet and no third text color beyond `fg-subtle`. Inline code
+ * uses the web's own treatment (`bg-muted`, body text) instead of the terminal-only amber it had before.
+ */
+const colorRoles = {
+  text: { color: 'fg' },
+  muted: { color: 'fg-muted' },
+  faint: { color: 'fg-subtle' },
+  heading: { color: 'fg', fontWeight: 'semibold' },
+  accent: { color: 'accent-ink' },
+  user: { color: 'accent-ink', fontWeight: 'semibold' },
+  agent: { color: 'accent-ink', fontWeight: 'semibold' },
+  selected: { color: 'fg', backgroundColor: 'bg-muted', fontWeight: 'semibold' },
+  focusBorder: { border: 'focus' },
+  border: { border: 'border-strong' },
+  inlineCode: { color: 'fg', backgroundColor: 'bg-muted' },
+  codeBlock: { color: 'fg', backgroundColor: 'bg-code' },
+  codeLabel: { color: 'fg-muted', backgroundColor: 'bg-code', fontStyle: 'italic' },
+  ok: { color: 'success' },
+  warn: { color: 'warning', fontWeight: 'semibold' },
+  error: { color: 'danger', fontWeight: 'semibold' },
+  card: { color: 'fg', backgroundColor: 'bg-raised' },
+  statusBar: { color: 'fg-muted', backgroundColor: 'bg-sidebar' },
+  statusKey: { color: 'fg', backgroundColor: 'bg-sidebar', fontWeight: 'semibold' },
+  overlay: { color: 'fg', backgroundColor: 'bg-raised' },
+  badge: { color: 'fg-inverse', backgroundColor: 'warning', fontWeight: 'semibold' },
+} satisfies Record<ThemeRole, DesignStyle>
+
+/** The color theme at a scheme and terminal depth: the TUI paints `dark`, the web's default server scheme. */
+export const themeFor = (options: DesignResolveOptions): Theme => {
+  const paint = (role: ThemeRole): Style => resolveDesignStyle(colorRoles[role], options).style
+  const border = (role: 'border' | 'focusBorder'): Style => resolveDesignStyle(colorRoles[role], options).border?.color ?? {}
+  const padding = resolveDesignStyle({ padding: 1 }, options).padding.x
+  return {
+    text: paint('text'),
+    muted: paint('muted'),
+    faint: paint('faint'),
+    heading: paint('heading'),
+    accent: paint('accent'),
+    user: paint('user'),
+    agent: paint('agent'),
+    selected: paint('selected'),
+    focusBorder: border('focusBorder'),
+    border: border('border'),
+    inlineCode: paint('inlineCode'),
+    codeBlock: paint('codeBlock'),
+    codeLabel: paint('codeLabel'),
+    ok: paint('ok'),
+    warn: paint('warn'),
+    error: paint('error'),
+    card: paint('card'),
+    statusBar: paint('statusBar'),
+    statusKey: paint('statusKey'),
+    overlay: paint('overlay'),
+    badge: paint('badge'),
+    contentPadding: padding,
+  }
 }
 
-export const darkTheme: Theme = {
-  text: { fg: palette.fg },
-  muted: { fg: palette.muted },
-  faint: { fg: palette.faint },
-  heading: { fg: palette.fg, bold: true },
-  accent: { fg: palette.accent },
-  user: { fg: palette.accent, bold: true },
-  agent: { fg: palette.violet, bold: true },
-  selected: { fg: palette.fg, bg: palette.raised, bold: true },
-  focusBorder: { fg: palette.accent },
-  border: { fg: palette.faint },
-  inlineCode: { fg: palette.amber },
-  codeBlock: { fg: palette.fg, bg: palette.code },
-  codeLabel: { fg: palette.muted, bg: palette.code, italic: true },
-  ok: { fg: palette.green },
-  warn: { fg: palette.amber, bold: true },
-  error: { fg: palette.red, bold: true },
-  card: { fg: palette.fg, bg: palette.surface },
-  statusBar: { fg: palette.muted, bg: palette.bar },
-  statusKey: { fg: palette.fg, bg: palette.bar, bold: true },
-  overlay: { fg: palette.fg, bg: palette.surface },
-  badge: { fg: palette.bar, bg: palette.amber, bold: true },
-}
+/** The default look (graphite and cobalt, dark) at truecolor, for tests and recordings. */
+export const darkTheme = themeFor({ scheme: 'dark', depth: 'truecolor' })
 
 /**
  * The theme without colors (`--color none`, `NO_COLOR`): selection and emphasis use inverse and bold, which every
@@ -90,4 +119,5 @@ export const monoTheme: Theme = {
   statusKey: { inverse: true, bold: true },
   overlay: {},
   badge: { inverse: true, bold: true },
+  contentPadding: 2,
 }
