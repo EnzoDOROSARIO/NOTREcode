@@ -40,6 +40,45 @@ const scriptedTurns = Array.from({ length: 8 }, (_, index) => ({
   usage: { inputTokens: 12, outputTokens: 14 },
 }))
 
+/** The shape `--turns` takes: a bare JSON array, as `MAOCODE_SCRIPTED_MODEL` reads it. */
+const ScriptFile = Schema.fromJsonString(Schema.Array(Schema.Unknown))
+
+/**
+ * Writes the script the sealed model reads. `--turns` names a JSON array of turns to replay instead of the default
+ * replies: a `toolCalls` turn makes the agent draw a real tool row, which fixed text cannot. The named file is copied
+ * byte for byte once it decodes.
+ */
+const prepareScript = Effect.fn('scratch script')(function* (options: { readonly turns: string | undefined; readonly scriptFile: string }) {
+  const fs = yield* FileSystem.FileSystem
+  if (options.turns === undefined) {
+    yield* fs
+      .writeFileString(options.scriptFile, `${JSON.stringify(scriptedTurns, null, 2)}\n`)
+      .pipe(Effect.mapError(platformError('could not write the scripted turns', 'Check the scratch directory, then retry.')))
+    return
+  }
+  const text = yield* fs
+    .readFileString(options.turns)
+    .pipe(
+      Effect.mapError(() =>
+        fail(
+          `--turns ${options.turns} does not exist (or cannot be read)`,
+          'Pass a JSON file of scripted turns, an array like [{"toolCalls":[{"name":"read","params":{"path":"README.md"}}]},{"text":["Done."]}], or drop --turns for the default replies.',
+        ),
+      ),
+    )
+  yield* Schema.decodeUnknownEffect(ScriptFile)(text).pipe(
+    Effect.mapError(error =>
+      fail(
+        `--turns ${options.turns} is not a JSON array of turns: ${error.message}`,
+        'Write a JSON array of {"text": [...]} and/or {"toolCalls": [...]} objects (see `MAOCODE_SCRIPTED_MODEL`), or drop --turns for the default replies.',
+      ),
+    ),
+  )
+  yield* fs
+    .copyFile(options.turns, options.scriptFile)
+    .pipe(Effect.mapError(platformError(`could not copy --turns ${options.turns}`, 'Check both paths and their permissions, then retry.')))
+})
+
 /** The repository layout the scratch instance drives; resolved once from this module's location. */
 const repoLayout = Effect.gen(function* () {
   const path = yield* Path.Path
@@ -110,7 +149,12 @@ const tailOf = (text: string, lines = 15) => text.trim().split('\n').slice(-line
  * Starts the dev entry detached (its own process group, output in `dev.log`) and resolves once it printed `READY`. The
  * wait is on the log file's change events, raced against the process exiting.
  */
-const up = Effect.fn('scratch up')(function* (options: { readonly evidence: string | undefined; readonly readyTimeoutMs: number }) {
+const up = Effect.fn('scratch up')(function* (options: {
+  readonly evidence: string | undefined
+  readonly readyTimeoutMs: number
+  /** A JSON array of turns to replay instead of the default replies, so a tool call can be scripted. */
+  readonly turns: string | undefined
+}) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -131,10 +175,13 @@ const up = Effect.fn('scratch up')(function* (options: { readonly evidence: stri
   }
   const prepare = Effect.gen(function* () {
     for (const directory of [partial.home, partial.project, partial.user, partial.evidence]) yield* fs.makeDirectory(directory, { recursive: true })
-    yield* fs.writeFileString(partial.scriptFile, `${JSON.stringify(scriptedTurns, null, 2)}\n`)
     yield* fs.writeFileString(partial.log, '')
   }).pipe(Effect.mapError(platformError(`could not prepare ${dir}`)))
-  yield* prepare
+  // A bad --turns file fails here, before the dev entry starts; the half-made scratch dir never outlives the attempt.
+  yield* prepare.pipe(
+    Effect.andThen(prepareScript({ turns: options.turns, scriptFile: partial.scriptFile })),
+    Effect.onError(() => fs.remove(dir, { recursive: true }).pipe(Effect.ignore)),
+  )
 
   const ready = yield* Deferred.make<typeof Ready.Type>()
   const scan = fs.readFileString(partial.log).pipe(
@@ -312,6 +359,7 @@ const doctor = Effect.fn('scratch doctor')(function* (dir: string) {
 export class Scratch {
   static readonly layout = repoLayout
   static readonly scriptedTurns = scriptedTurns
+  static readonly prepareScript = prepareScript
   static readonly sealedEnvironment = sealedEnvironment
   static readonly stateFile = stateFile
   static readonly readState = readState

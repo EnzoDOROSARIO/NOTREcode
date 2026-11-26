@@ -38,11 +38,16 @@ $S down --dry-run && $S down             # stops the process group, deletes the 
 1. `--evidence <dir>` on `up`/`smoke` picks where evidence goes (default `verification/results/scratch/<time>/`,
    gitignored). Committed evidence belongs next to the feature (`apps/web/artifacts`, `apps/cli/artifacts`): copy the
    files you keep there.
-2. `shot` waits for the live connection and for `--expect` to be **visible** before shooting; on failure it saves
-   `<name>-<viewport>-failed.png`: look at it first.
-3. On a phone (390×844) the thread list is the `Threads` switcher item, not a sidebar: pass `--phone-tap Threads`.
-4. For page-level actions use `$S mao -- page call page.state --launch <web-url>` (WebMCP, the agent's own path).
-5. `--json` on any command prints the result as one JSON line.
+2. `up --turns <file>` replays your own scripted turns, a JSON array of `{"text": […]}` / `{"toolCalls": […]}` objects
+   (the `MAOCODE_SCRIPTED_MODEL` shape), instead of the default `Scratch reply N` lines: a `toolCalls` turn makes the
+   agent issue a real tool call, so the thread draws a real tool row for the screenshot. A missing or non-array file
+   exits non-zero naming `--turns` before anything starts.
+3. `shot` waits for the live connection and for `--expect` to be **visible** before shooting; on failure it saves
+   `<name>-<viewport>-failed.png`: look at it first. `--click <text>` clicks that exact text first, which is how a
+   screenshot opens a thread's timeline (click its sidebar row) rather than the new-thread page.
+4. On a phone (390×844) the thread list is the `Threads` switcher item, not a sidebar: pass `--phone-tap Threads`.
+5. For page-level actions use `$S mao -- page call page.state --launch <web-url>` (WebMCP, the agent's own path).
+6. `--json` on any command prints the result as one JSON line.
 
 ## 3. Find what is already proven
 

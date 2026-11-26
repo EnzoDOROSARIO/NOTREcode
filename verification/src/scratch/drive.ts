@@ -76,6 +76,8 @@ export const shoot = Effect.fn('scratch shot')(function* (options: {
   readonly name: string
   readonly at: string
   readonly expect: string | undefined
+  /** Text clicked before the shot (a sidebar thread row, so its timeline is shown), on every viewport. */
+  readonly click: string | undefined
   readonly viewports: ReadonlyArray<ViewportName>
   /** Text to tap first on a phone viewport: there the thread list is the `Threads` switcher item, not a sidebar. */
   readonly phoneTap: string | undefined
@@ -108,6 +110,7 @@ export const shoot = Effect.fn('scratch shot')(function* (options: {
           await page.goto(`${options.state.url}${options.at}`)
           await page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 60_000 })
           if (options.phoneTap !== undefined && viewport.touch) await page.getByText(options.phoneTap, { exact: true }).first().click()
+          if (options.click !== undefined) await page.getByText(options.click, { exact: true }).first().click()
           if (options.expect !== undefined) await page.getByText(options.expect).first().waitFor({ state: 'visible', timeout: 30_000 })
           await page.screenshot({ path: file, fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' })
         } catch (error) {

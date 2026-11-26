@@ -11,13 +11,14 @@ const usage = `node verification/src/scratch/main.ts <command> [flags]
 
 One scripted scratch maocode instance: web + kernel on --port 0, its own MAOCODE_HOME, the scripted model (no tokens).
 
-  smoke [--evidence <dir>]                 up → doctor → drive CLI and web → screenshots → down; the skill's own proof
-  up [--evidence <dir>]                    start one; prints its --dir and URL (state in <dir>/state.json, mode 600)
+  smoke [--evidence <dir>] [--turns <file>] up → doctor → drive CLI and web → screenshots → down; the skill's own proof
+  up [--evidence <dir>] [--turns <file>]  start one; prints its --dir and URL (state in <dir>/state.json, mode 600)
   doctor --dir <dir>                       read-only health: process group, page, home, scripted model
   mao --dir <dir> -- <mao args…>           run the real CLI on the scratch home; appended to <evidence>/cli.txt
-  shot --dir <dir> --name <n> [--at /path] [--expect <text>] [--phone-tap <button>]
+  shot --dir <dir> --name <n> [--at /path] [--expect <text>] [--click <text>] [--phone-tap <button>]
                                            [--viewport desktop|phone|both]
                                            full-page screenshots <evidence>/<n>-<viewport>.png;
+                                           --click opens what that text names first (a sidebar thread, so its timeline is shown);
                                            --phone-tap Threads opens the phone's thread list first
   shot --dir <dir> --feature <plugin>/<id> [--update]
                                            walk the feature's \`reach\` (at/expect/phoneTap) at both viewports, name the
@@ -27,7 +28,8 @@ One scripted scratch maocode instance: web + kernel on --port 0, its own MAOCODE
                                            \`mao ops --json\` + \`tools.list {scope: all}\`; --registry reads a saved listing,
                                            --registry-out saves the one it used)
 
---dir defaults to $MAOCODE_VERIFY_DIR. --json prints the result as JSON. Evidence defaults to verification/results/scratch/<time>/.`
+--dir defaults to $MAOCODE_VERIFY_DIR. --json prints the result as JSON. Evidence defaults to verification/results/scratch/<time>/.
+--turns <file> replays that JSON array of turns instead of the default scripted replies, so a {"toolCalls": […]} turn draws a real tool row.`
 
 class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String, hint: Schema.String }) {
   override readonly [Runtime.errorExitCode] = 2
@@ -47,12 +49,14 @@ const valued = new Set([
   '--name',
   '--at',
   '--expect',
+  '--click',
   '--phone-tap',
   '--viewport',
   '--feature',
   '--registry',
   '--registry-out',
   '--ready-timeout-ms',
+  '--turns',
 ])
 const switched = new Set(['--json', '--dry-run', '--check', '--update', '--help'])
 
@@ -183,13 +187,15 @@ const smoke = (parsed: Parsed) => {
       : Effect.fail(new ScratchFailure({ message, hint: recording === undefined ? 'Read the transcript above.' : `Output:\n${recording.output}` }))
   const body = Effect.gen(function* () {
     const path = yield* Path.Path
-    const state = yield* Effect.acquireRelease(Scratch.up({ evidence: parsed.flags.get('--evidence'), readyTimeoutMs: readyTimeoutOf(parsed) }), started =>
-      Scratch.down({ dir: started.dir, dryRun: false }).pipe(
-        Effect.map(report => {
-          run.teardown = `✓ down: process group stopped${report.killed ? ' (SIGKILL after 15 s)' : ' on SIGTERM'}, scratch dir removed, 0 processes name it`
-        }),
-        Effect.catch(error => Effect.sync(() => (run.teardown = `✗ down: ${error.message}`))),
-      ),
+    const state = yield* Effect.acquireRelease(
+      Scratch.up({ evidence: parsed.flags.get('--evidence'), readyTimeoutMs: readyTimeoutOf(parsed), turns: parsed.flags.get('--turns') }),
+      started =>
+        Scratch.down({ dir: started.dir, dryRun: false }).pipe(
+          Effect.map(report => {
+            run.teardown = `✓ down: process group stopped${report.killed ? ' (SIGKILL after 15 s)' : ' on SIGTERM'}, scratch dir removed, 0 processes name it`
+          }),
+          Effect.catch(error => Effect.sync(() => (run.teardown = `✗ down: ${error.message}`))),
+        ),
     )
     run.evidence = state.evidence
     yield* step(scrub(state, `✓ up: web ${state.url}, transport ${state.wsUrl}, home ${state.home} (scripted model)`))
@@ -212,7 +218,7 @@ const smoke = (parsed: Parsed) => {
     yield* require(listed.exitCode === 0 && listed.output.includes(title), '`mao threads list` does not list the new thread', listed)
     yield* step('✓ cli: `mao threads list` lists both threads')
 
-    const files = yield* shoot({ state, name: 'threads', at: '/', expect: title, viewports: ['desktop', 'phone'], phoneTap: 'Threads' })
+    const files = yield* shoot({ state, name: 'threads', at: '/', expect: title, click: undefined, viewports: ['desktop', 'phone'], phoneTap: 'Threads' })
     yield* step(
       `✓ web: the CLI-created thread "${title}" shows in the app at 1280×800 and 390×844 (phone: Threads button) → ${files.map(file => path.basename(file)).join(', ')}`,
     )
@@ -399,7 +405,12 @@ const program = Effect.gen(function* () {
     case 'smoke':
       return yield* smoke(parsed)
     case 'up':
-      return yield* printState(yield* Effect.scoped(Scratch.up({ evidence: parsed.flags.get('--evidence'), readyTimeoutMs: readyTimeoutOf(parsed) })), json)
+      return yield* printState(
+        yield* Effect.scoped(
+          Scratch.up({ evidence: parsed.flags.get('--evidence'), readyTimeoutMs: readyTimeoutOf(parsed), turns: parsed.flags.get('--turns') }),
+        ),
+        json,
+      )
     case 'doctor':
       return yield* runDoctor(yield* dirOf(parsed), json).pipe(Effect.asVoid)
     case 'mao': {
@@ -424,6 +435,7 @@ const program = Effect.gen(function* () {
           name: target.name,
           at: target.at,
           expect: target.expect,
+          click: parsed.flags.get('--click'),
           viewports: viewportsShot,
           phoneTap: target.phoneTap,
         })
@@ -443,6 +455,7 @@ const program = Effect.gen(function* () {
         name,
         at: parsed.flags.get('--at') ?? '/',
         expect: parsed.flags.get('--expect'),
+        click: parsed.flags.get('--click'),
         viewports: yield* viewportsOf(parsed),
         phoneTap: parsed.flags.get('--phone-tap'),
       })
