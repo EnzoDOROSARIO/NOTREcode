@@ -1,0 +1,111 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, Path } from 'effect'
+import { TestLeaks } from '../leaks.ts'
+
+const roots = ['/var/folders/x/T', '/tmp']
+
+const snapshot = [
+  '  501 node /repo/plugins/processes/src/supervisor/daemon.ts --home /var/folders/x/T/maocode-cli-JehgtG/home',
+  '  502 node /repo/apps/cli/src/main.ts threads list',
+  '  503 /bin/sh -c DSH=1 node /repo/cli.mjs serve',
+].join('\n')
+
+describe('test-leak scan', () => {
+  it('reads pid and command from a `ps` snapshot, one process per line', () => {
+    assert.deepStrictEqual(TestLeaks.namedProcesses(snapshot), [
+      { pid: 501, command: 'node /repo/plugins/processes/src/supervisor/daemon.ts --home /var/folders/x/T/maocode-cli-JehgtG/home' },
+      { pid: 502, command: 'node /repo/apps/cli/src/main.ts threads list' },
+      { pid: 503, command: '/bin/sh -c DSH=1 node /repo/cli.mjs serve' },
+    ])
+    assert.deepStrictEqual(TestLeaks.namedProcesses('  PID COMMAND\n\n   \n'), [])
+  })
+
+  it('reads the `--home` value in its three spellings, and no other flag', () => {
+    assert.deepStrictEqual(TestLeaks.homesNamed('node daemon.ts --home /tmp/h1'), ['/tmp/h1'])
+    assert.deepStrictEqual(TestLeaks.homesNamed('node daemon.ts --home=/tmp/h2'), ['/tmp/h2'])
+    assert.deepStrictEqual(TestLeaks.homesNamed('node daemon.ts --home "/tmp/with space/h3"'), ['/tmp/with space/h3'])
+    assert.deepStrictEqual(TestLeaks.homesNamed('node daemon.ts --homepage /tmp/h4'), [])
+  })
+
+  it('keeps the literal start of a temp prefix, so a template still matches a mkdtemp directory', () => {
+    assert.deepStrictEqual(
+      TestLeaks.tempPrefixesNamed("fs.makeTempDirectoryScoped({ prefix: 'maocode-cli-' })\nfs.makeTempDirectory({ prefix: `mao-share-${name}-` })"),
+      ['maocode-cli-', 'mao-share-'],
+    )
+    assert.deepStrictEqual(TestLeaks.tempPrefixesNamed("makeTempDirectory({ prefix: 'verify-periodic-' })"), ['verify-periodic-'])
+  })
+
+  it('recognizes a test home by the mkdtemp directory or the home leaf, never by a prefix inside the path', () => {
+    const prefixes = ['maocode-cli-', 'maocode-verify-']
+    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: '/var/folders/x/T/maocode-cli-JehgtG/home', roots, prefixes }))
+    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: '/tmp/maocode-verify-abc/deep/home', roots, prefixes }))
+    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: '/tmp/random/maocode-verify-abc', roots, prefixes }))
+    // A real installation lives in the home directory, not under the temp root the harnesses use.
+    assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/Users/someone/.maocode', roots, prefixes }))
+    // A temp directory whose name merely contains a prefix is not one the harnesses named with it.
+    assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/tmp/xmaocode-cli-JehgtG/home', roots, prefixes }))
+    // The temporary root itself is not a home.
+    assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/tmp', roots, prefixes }))
+  })
+
+  it('reports a process whose test home is gone, and keeps the ones whose home still exists', () => {
+    const leaked = TestLeaks.leakedOf({
+      output: snapshot,
+      roots,
+      prefixes: ['maocode-cli-'],
+      gone: home => home === '/var/folders/x/T/maocode-cli-JehgtG/home',
+    })
+    assert.deepStrictEqual(
+      leaked.map(named => named.pid),
+      [501],
+    )
+    assert.deepStrictEqual(
+      TestLeaks.leakedOf({
+        output: snapshot,
+        roots,
+        prefixes: ['maocode-cli-'],
+        gone: () => false,
+      }),
+      [],
+      'a home that still exists belongs to a test that is still running',
+    )
+  })
+
+  it('skips a pid that was already running, because another run left it behind', () => {
+    assert.deepStrictEqual(
+      TestLeaks.leakedOf({
+        output: snapshot,
+        roots,
+        prefixes: ['maocode-cli-'],
+        gone: () => true,
+        known: new Set([501]),
+      }),
+      [],
+    )
+  })
+
+  it('names every pid, the reason and a recovery that stops exactly those pids', () => {
+    const report = TestLeaks.leakReport([{ pid: 501, command: 'node daemon.ts --home /tmp/maocode-cli-x/home', home: '/tmp/maocode-cli-x/home' }])
+    assert.include(report, '501')
+    assert.include(report, 'kill <pid>')
+    assert.include(report, 'never a pattern or a wildcard')
+    assert.include(report, 'only reports')
+  })
+
+  it.layer(NodeServices.layer)(it => {
+    it.effect(
+      'reads the prefixes the harnesses really use from their sources',
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const repoRoot = path.resolve(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))), '../../..')
+          const prefixes = yield* TestLeaks.prefixes(repoRoot)
+          assert.include(prefixes, 'maocode-cli-', 'the CLI test harness temp home')
+          assert.include(prefixes, 'maocode-verify-', 'the verification scratch temp home')
+          assert.isBelow(prefixes.length, 400, 'one prefix per makeTempDirectory call site, not one per line')
+        }),
+      20_000,
+    )
+  })
+})

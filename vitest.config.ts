@@ -3,6 +3,12 @@ import { defineConfig } from 'vitest/config'
 /** Tests that start real processes, browsers or workerd. Everything else runs in-process. */
 const system = ['poc/interop/test/*.test.ts']
 
+/**
+ * Every unit and system run ends by checking what it left running (tooling/test-leaks/global.ts): a child still naming a
+ * test temporary home this run deleted fails the run, naming its pid and the recovery. It reports, never kills.
+ */
+const leakTeardown = './tooling/test-leaks/global.ts'
+
 const shared = {
   // Tests must be fast and wait on signals, not time. A test that needs longer sets its own timeout and says why.
   testTimeout: 2_000,
@@ -23,6 +29,7 @@ export default defineConfig({
         test: {
           ...shared,
           name: 'unit',
+          globalSetup: [leakTeardown],
           include: [
             'packages/*/test/**/*.test.ts',
             'plugins/*/test/**/*.test.ts',
@@ -42,6 +49,7 @@ export default defineConfig({
         test: {
           ...shared,
           name: 'system',
+          globalSetup: [leakTeardown],
           include: [
             ...system,
             'packages/*/test/**/*.system.test.ts',

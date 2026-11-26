@@ -7,7 +7,8 @@
   "workspaces": {
     ".": {
       // `node bench/<experiment>/<script>.ts`; the experiment bundles each file under entries/ by path.
-      "entry": ["bench/*/*.ts", "bench/*/entries/*.{ts,mjs}"],
+      // `vitest.config.ts` names the global teardown by path, so it is an entry, not dead code.
+      "entry": ["bench/*/*.ts", "bench/*/entries/*.{ts,mjs}", "tooling/test-leaks/global.ts"],
       "project": ["bench/**/*.{ts,mjs}", "tooling/**/*.{ts,mjs}", "*.ts"],
       // tooling/lint-ratchet spawns node_modules/.bin/oxlint by path.
       "ignoreDependencies": ["oxlint"],
