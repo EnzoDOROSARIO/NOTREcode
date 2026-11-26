@@ -1,4 +1,3 @@
-import { Option } from 'effect'
 
 /**
  * `mao pair --scope`: named exposure presets for a device, so the owner grants a capability set instead of remembering
@@ -100,36 +99,23 @@ const durationUnits = new Map<string, number>([
 ])
 
 /**
- * `--expires` as seconds: `90` (seconds), `30m`, `2h`, `7d`, or a combination like `1d12h`. `undefined` for a device
- * that never expires; a malformed value returns `'invalid'` so the caller can refuse it with a hint.
+ * `--expires` as the `deviceTtlSeconds` `devices.pair` takes: `90` (seconds), `30m`, `2h`, `7d`, or a combination like
+ * `1d12h`; absent (or `never`/`off`) is a device that never expires. A malformed value carries its own hint; the bounds
+ * are the operation's Schema, not restated here.
  */
-const parseExpires = (expires: string | undefined): number | undefined | 'invalid' => {
-  if (expires === undefined) return undefined
+const deviceTtl = (expires: string | undefined): { readonly seconds: number | undefined } | { readonly problem: string } => {
+  if (expires === undefined) return { seconds: undefined }
   const text = expires.trim().toLowerCase()
-  if (text === 'never' || text === 'off') return undefined
-  if (/^\d+$/.test(text)) return Number(text)
+  if (text === 'never' || text === 'off') return { seconds: undefined }
+  if (/^\d+$/.test(text)) return { seconds: Number(text) }
   const parts = text.match(/\d+[smhd]/g)
-  if (parts === null || parts.join('') !== text) return 'invalid'
-  return parts.reduce((total, part) => total + Number(part.slice(0, -1)) * (durationUnits.get(part.at(-1) ?? 's') ?? 1), 0)
-}
-
-/** The bounds `devicesPair.deviceTtlSeconds` enforces, restated so the CLI refuses before the kernel decodes. */
-const ttlBounds = { minimum: 60, maximum: 31_536_000 } as const
-
-/** Why a `--expires` value was refused, or `None` when it is acceptable. */
-const ttlProblem = (seconds: number | undefined | 'invalid'): Option.Option<string> => {
-  if (seconds === 'invalid') return Option.some('--expires takes seconds or a duration like 30m, 2h or 7d')
-  if (seconds === undefined) return Option.none()
-  if (seconds < ttlBounds.minimum) return Option.some(`--expires must be at least ${ttlBounds.minimum}s (one minute)`)
-  if (seconds > ttlBounds.maximum) return Option.some('--expires must be at most 365d')
-  return Option.none()
+  if (parts === null || parts.join('') !== text) return { problem: '--expires takes seconds or a duration like 30m, 2h or 7d' }
+  return { seconds: parts.reduce((total, part) => total + Number(part.slice(0, -1)) * (durationUnits.get(part.at(-1) ?? 's') ?? 1), 0) }
 }
 
 /** The `mao pair` grant vocabulary: scope presets to exposure entries, and a device lifetime to seconds. */
 export class PairOptions {
   static readonly presets = presets
-  static readonly ttlBounds = ttlBounds
   static readonly exposeOf = exposeOfScope
-  static readonly parseExpires = parseExpires
-  static readonly ttlProblem = ttlProblem
+  static readonly deviceTtl = deviceTtl
 }

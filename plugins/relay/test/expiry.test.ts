@@ -151,20 +151,20 @@ describe('`mao pair` scope presets and lifetime parsing', () => {
 
   it.effect('durations parse to seconds and refuse what devices.pair would reject', () =>
     Effect.sync(() => {
-      assert.strictEqual(PairOptions.parseExpires('3600'), 3_600)
-      assert.strictEqual(PairOptions.parseExpires('90'), 90)
-      assert.strictEqual(PairOptions.parseExpires('30m'), 1_800)
-      assert.strictEqual(PairOptions.parseExpires('2h'), 7_200)
-      assert.strictEqual(PairOptions.parseExpires('7d'), 604_800)
-      assert.strictEqual(PairOptions.parseExpires('1d12h'), 129_600)
-      assert.strictEqual(PairOptions.parseExpires(undefined), undefined)
-      assert.strictEqual(PairOptions.parseExpires('2 hours'), 'invalid')
-      assert.strictEqual(PairOptions.parseExpires('-5m'), 'invalid')
-      assert.deepStrictEqual(PairOptions.ttlProblem(30).pipe(Option.getOrUndefined), '--expires must be at least 60s (one minute)')
-      assert.deepStrictEqual(PairOptions.ttlProblem(31_536_001).pipe(Option.getOrUndefined), '--expires must be at most 365d')
-      assert.deepStrictEqual(PairOptions.ttlProblem('invalid').pipe(Option.getOrUndefined), '--expires takes seconds or a duration like 30m, 2h or 7d')
-      assert.isTrue(Option.isNone(PairOptions.ttlProblem(undefined)))
-      assert.isTrue(Option.isNone(PairOptions.ttlProblem(7_200)))
+      const seconds = (value: string | undefined) => {
+        const ttl = PairOptions.deviceTtl(value)
+        return 'problem' in ttl ? ttl.problem : ttl.seconds
+      }
+      assert.strictEqual(seconds('3600'), 3_600)
+      assert.strictEqual(seconds('90'), 90)
+      assert.strictEqual(seconds('30m'), 1_800)
+      assert.strictEqual(seconds('2h'), 7_200)
+      assert.strictEqual(seconds('7d'), 604_800)
+      assert.strictEqual(seconds('1d12h'), 129_600)
+      assert.strictEqual(seconds(undefined), undefined)
+      assert.strictEqual(seconds('never'), undefined)
+      assert.include(String(seconds('2 hours')), '--expires takes seconds or a duration like 30m, 2h or 7d')
+      assert.include(String(seconds('-5m')), '--expires takes seconds or a duration like 30m, 2h or 7d')
     }),
   )
 })

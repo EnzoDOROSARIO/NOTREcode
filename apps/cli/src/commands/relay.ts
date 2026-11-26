@@ -1,7 +1,7 @@
 import { type Device, devicesConfirm, devicesList, devicesPair, devicesRevoke, devicesSelf, relayStatus } from '@maocode/relay/contracts'
 import { PairOptions } from '@maocode/relay/pair-options'
 import type { RuntimeShape } from '@maocode/runtime'
-import { Effect, Option } from 'effect'
+import { Effect } from 'effect'
 import { confirm } from '../confirm.ts'
 import { cliErrors } from '../errors.ts'
 import { Output, render } from '../output.ts'
@@ -56,12 +56,11 @@ const pair = (options: {
           '--scope and --expose name the same grant',
           'Pass one of them: --scope ui for a preset, or --expose @default,tools.list for operation ids.',
         )
-      const deviceTtl = PairOptions.parseExpires(options.expires)
-      const ttlProblem = PairOptions.ttlProblem(deviceTtl)
-      if (Option.isSome(ttlProblem))
-        return yield* cliErrors.failure(ttlProblem.value, 'Pass --expires 2h (or 30m, 7d, 3600); leave it out for a device that never expires.')
+      const deviceTtl = PairOptions.deviceTtl(options.expires)
+      if ('problem' in deviceTtl)
+        return yield* cliErrors.failure(deviceTtl.problem, 'Pass --expires 2h (or 30m, 7d, 3600); leave it out for a device that never expires.')
       const expose = options.scope === undefined ? (options.expose ?? ['@default']) : PairOptions.exposeOf(options.scope)
-      const deviceLifetime = deviceTtl === undefined || deviceTtl === 'invalid' ? {} : { deviceTtlSeconds: deviceTtl }
+      const deviceLifetime = deviceTtl.seconds === undefined ? {} : { deviceTtlSeconds: deviceTtl.seconds }
       const approval = options.approve ? { approve: true } : {}
       const confirmation = options.confirm ? { confirm: true } : {}
       const pairing = yield* kernel

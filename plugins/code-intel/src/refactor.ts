@@ -195,8 +195,7 @@ export class Refactor {
         // A file the same edit creates or moves has no text yet: the plan handles it, nothing to open.
         const text = yield* WorkspacePaths.readSmallText({ fs: deps.fs, absolute: located.absolute, limitBytes: textLimitBytes })
         if (text === undefined) continue
-        const languageId =
-          deps.path.extname(located.absolute).toLowerCase() === deps.path.extname(target.absolute).toLowerCase() ? target.languageId : target.languageId
+        const languageId = target.languageId
         yield* target.client.sync({ uri, languageId, text }).pipe(
           Effect.catch(() =>
             Effect.sync(() => {
