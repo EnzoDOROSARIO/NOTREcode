@@ -50,6 +50,13 @@ describe('web bundle budget', () => {
           [],
           'code loaded on first open is in the first load',
         )
+        // The thread header draws the wake button before any wake exists, so its contract (`wake.me`, `triggers.list`,
+        // `triggers.disable`) loads with the menu's first call: eager, it was 1 707 B gz of the entry (65 235 → 63 528).
+        assert.deepStrictEqual(
+          initialModules.filter(id => id.endsWith('/plugins/triggers/src/contracts.ts')),
+          [],
+          'the wake contract loads with the first call, not with the page',
+        )
         const sizes = `entry ${measured.entryGzipBytes} B gz, initial ${measured.initialGzipBytes} B gz (run \`node apps/web/src/bundle-size.ts\` for the largest modules)`
         assert.isAtMost(measured.entryGzipBytes, webBudgets.entryGzipBytes, `entry chunk over its budget: ${sizes}`)
         assert.isAtMost(measured.initialGzipBytes, webBudgets.initialGzipBytes, `initial chunks over their budget: ${sizes}`)

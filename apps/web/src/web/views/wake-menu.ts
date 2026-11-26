@@ -1,4 +1,3 @@
-import { triggersDisable, triggersList, WakeSource, wakeMe } from '@maocode/triggers/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { Command, type Update } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
@@ -26,7 +25,9 @@ const Model = Schema.Struct({
 })
 type Model = typeof Model.Type
 
-const Choice = Schema.Struct({ on: WakeSource, target: Schema.String, event: Schema.optionalKey(Schema.String) })
+/** The three sources this menu offers; the contract's wider `WakeSource` accepts them. */
+const WakeOn = Schema.Literals(['timer', 'run', 'pr'])
+const Choice = Schema.Struct({ on: WakeOn, target: Schema.String, event: Schema.optionalKey(Schema.String) })
 type Choice = typeof Choice.Type
 
 const Message = defineMessageUnion({
@@ -42,8 +43,12 @@ const Message = defineMessageUnion({
 })
 type Message = typeof Message.Type
 
+/** The wake contract loads with the first call, not with the page (plans/17 WB7): the header draws its button before any wake exists. */
+const wakeContract = Effect.promise(() => import('@maocode/triggers/contracts'))
+
 const listWakes = (threadId: string) =>
-  KernelClient.use(client => client.invoke(triggersList, { threadId, enabled: true })).pipe(
+  wakeContract.pipe(
+    Effect.flatMap(({ triggersList }) => KernelClient.use(client => client.invoke(triggersList, { threadId, enabled: true }))),
     Effect.map(triggers => Message.Listed({ wakes: triggers.map(trigger => ({ id: trigger.id, summary: trigger.summary })) })),
     Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
   )
@@ -58,7 +63,8 @@ const Create = Command.define('CreateWake', {
   args: { threadId: Schema.String, choice: Choice },
   messages: [Message.Listed, Message.Failed],
   execute: ({ threadId, choice }: { readonly threadId: string; readonly choice: Choice }) =>
-    KernelClient.use(client => client.invoke(wakeMe, { threadId, ...choice })).pipe(
+    wakeContract.pipe(
+      Effect.flatMap(({ wakeMe }) => KernelClient.use(client => client.invoke(wakeMe, { threadId, ...choice }))),
       Effect.andThen(listWakes(threadId)),
       Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
     ),
@@ -68,7 +74,8 @@ const Cancel = Command.define('CancelWake', {
   args: { threadId: Schema.String, id: Schema.String },
   messages: [Message.Listed, Message.Failed],
   execute: ({ threadId, id }: { readonly threadId: string; readonly id: string }) =>
-    KernelClient.use(client => client.invoke(triggersDisable, { id })).pipe(
+    wakeContract.pipe(
+      Effect.flatMap(({ triggersDisable }) => KernelClient.use(client => client.invoke(triggersDisable, { id }))),
       Effect.andThen(listWakes(threadId)),
       Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
     ),

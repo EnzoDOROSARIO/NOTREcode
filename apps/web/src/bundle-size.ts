@@ -38,6 +38,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * gz shared), the review and composer page actions joined it, and the onboarding checklist's update and view went lazy
  * (`views/onboarding-body.ts`, 2.7 kB gz, fetched with the first status read). Before 65 978 entry / 318 422 initial;
  * after 64 101 / 316 545.
+ *
+ * Entry 65 235 → 63 528 on 2026-11-26 (`node apps/web/src/bundle-size.ts`, same Mac): wave 5 landed feature by feature (presence,
+ * agent presets, the feature map, share links, purge, `tools.ids`) and the entry crossed 65 000 without one regressing commit
+ * to bisect (64 209 at the shell-actions commit, 64 604 at `mao acp`, 64 907 at the inbox categories, 65 193 when batch 8
+ * landed, 65 235 on main). The cut is not a revert: the wake menu's contract (`views/wake-menu.ts`:
+ * `@maocode/triggers/contracts`, 11 309 B rendered) now loads with the menu's first call, the WB7 pattern; the header still
+ * draws its button before any wake exists. Initial 317 791 → 316 084. The budgets stay: the next view that needs more goes
+ * lazy, like this one.
  */
 export const webBudgets = { entryGzipBytes: 65_000, initialGzipBytes: 320_000 } as const
 
