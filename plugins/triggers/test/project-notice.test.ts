@@ -26,8 +26,7 @@ describe('the untrusted-project trigger notice', () => {
         })
         const project = Effect.succeed({ directory: dirs.dir, trusted: false })
         const calls = yield* Ref.make<ReadonlyArray<Recorded>>([])
-        const open = (name: string) =>
-          boot({ db: path.join(dirs.dir, name), calls, triggers: { project } }).pipe(Effect.provide(Logger.layer([logger])))
+        const open = (name: string) => boot({ db: path.join(dirs.dir, name), calls, triggers: { project } }).pipe(Effect.provide(Logger.layer([logger])))
 
         yield* open('one.sqlite')
         const first = yield* Queue.take(seen).pipe(Effect.timeoutOption('5 seconds'))

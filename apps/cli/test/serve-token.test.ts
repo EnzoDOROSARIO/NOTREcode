@@ -1,0 +1,98 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { webRedeem } from '@maocode/web-app/contracts'
+import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
+import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
+import { recordOutput, runMainIn, scratch, startCli } from './harness.ts'
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
+
+const post = (options: { readonly url: string; readonly body: string; readonly headers?: Readonly<Record<string, string>> | undefined }) =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient
+    const request = HttpClientRequest.post(options.url).pipe(HttpClientRequest.bodyText(options.body, 'application/json'))
+    const sent = Object.entries(options.headers ?? {}).reduce((each, [name, value]) => HttpClientRequest.setHeader(each, name, value), request)
+    const response = yield* client.execute(sent)
+    return { status: response.status, body: yield* response.text }
+  }).pipe(Effect.orDie)
+
+/** Reads stdout lines until one starts with `prefix`: a server prints its address, its ws URL and then the web UI link. */
+const untilLine = (stream: { readonly nextLine: Effect.Effect<string> }, prefix: string) =>
+  Effect.gen(function* () {
+    for (;;) {
+      const line = yield* stream.nextLine
+      if (line.startsWith(prefix)) return line
+    }
+  }).pipe(Effect.timeout('20 seconds'))
+
+describe('mao serve with an empty server.tokens', () => {
+  live(
+    'refuses a public bind at once, naming the one-line fixes and writing nothing',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const result = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['serve', '--host', '0.0.0.0'] })
+        assert.strictEqual(result.exitCode, 1)
+        assert.include(result.stderr, 'neither loopback nor a tailnet address')
+        assert.include(result.stderr, 'mao serve --host 127.0.0.1')
+        assert.include(result.stderr, 'mao setup')
+        assert.isFalse(yield* fs.exists(path.join(dirs.home, 'secrets')), 'no token was minted')
+        yield* recordOutput({ name: 'serve-public-refusal', command: 'mao serve --host 0.0.0.0', text: result.output, replace: [] })
+      }),
+    15_000,
+  )
+
+  live(
+    'mints the owner token on loopback, prints a login link, and the redeemed session calls threads.list',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ server: { host: '127.0.0.1', port: 0, expose: ['@default', '@ui'] } }))
+        const cli = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve'], terminal: true })
+        const lines: Array<string> = []
+        const line = yield* untilLine(cli, 'web UI: ')
+        lines.push(line)
+        const link = line.slice('web UI: '.length).split('  (one use')[0] ?? ''
+        assert.match(link, /^http:\/\/127\.0\.0\.1:\d+\/#login=/u)
+        const at = link.indexOf('#login=')
+        const code = link.slice(at + '#login='.length)
+        const origin = new URL(link).origin
+
+        const exchanged = yield* post({
+          url: `${origin}/web/login`,
+          body: JSON.stringify({ code }),
+          headers: { origin, 'content-type': 'application/json' },
+        })
+        assert.strictEqual(exchanged.status, 200, exchanged.body)
+        const session = Schema.decodeUnknownSync(Schema.fromJsonString(webRedeem.output))(exchanged.body)
+        const listed = yield* post({ url: `${origin}/invoke/threads.list`, body: '{}', headers: { authorization: `Bearer ${session.token}` } })
+        assert.strictEqual(listed.status, 200, listed.body)
+        assert.include(listed.body, '"threads"')
+
+        // The minted value is in the home (0600), never in the output.
+        const secret = yield* fs.readFileString(path.join(dirs.home, 'secrets', 'SERVER_OWNER'))
+        assert.match(secret, /^[0-9a-f]{64}$/u)
+        assert.notInclude((yield* cli.stderr) + lines.join('\n'), secret)
+        const config = yield* fs.readFileString(path.join(dirs.home, 'config.json'))
+        assert.include(config, '"token": "secret:SERVER_OWNER"')
+        assert.notInclude(config, secret)
+        const stderr = yield* cli.stderr
+        yield* cli.stop
+        const minted = stderr.split('\n').find(line => line.includes('server: minted'))
+        assert.isDefined(minted, stderr)
+        yield* recordOutput({
+          name: 'serve-owner-token',
+          command: 'mao serve (loopback, empty server.tokens)',
+          text: `${minted ?? ''}\nweb UI: <link printed on the terminal>\n`,
+          replace: [[dirs.home, '<home>']],
+        })
+      }).pipe(Effect.provide(FetchHttpClient.layer)),
+    // One in-process server profile: runtime boot, plugin load, a bind and a login round trip.
+    60_000,
+  )
+})

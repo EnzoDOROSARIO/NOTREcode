@@ -527,11 +527,18 @@ const budgets = (generated: Generated) =>
 
 const serve = Command.make(
   'serve',
-  { port: Flag.optional(Flag.Int('port')).pipe(Flag.withDescription('Port to bind instead of server.port from config.')) },
+  {
+    port: Flag.optional(Flag.Int('port')).pipe(Flag.withDescription('Port to bind instead of server.port from config.')),
+    host: Flag.optional(Flag.String('host')).pipe(
+      Flag.withDescription(
+        'Address to bind instead of server.host. Loopback or a tailnet address with no server.tokens mints the owner token; anything else refuses.',
+      ),
+    ),
+  },
   config =>
     run(
       () => import('./commands/serve.ts'),
-      module => module.runServe({ port: Option.getOrUndefined(config.port) }),
+      module => module.runServe({ port: Option.getOrUndefined(config.port), host: Option.getOrUndefined(config.host) }),
     ),
 ).pipe(described('serve'))
 
@@ -2397,6 +2404,7 @@ const typedCommandWords = (args: ReadonlyArray<string>): ReadonlyArray<string> |
 
 /** Every hand-written command path and group, so an unknown word can be compared to them before any runtime boots. */
 const handWrittenPaths: ReadonlyArray<ReadonlyArray<string>> = [
+  ['op'], // `ops` alias (`Command.withAlias`)
   ...visibleCommands.map(entry => entry.path.split(' ')),
   ...Object.keys(commandGroups).map(path => path.split(' ')),
 ].filter(path => (path[0] ?? '').length > 0)

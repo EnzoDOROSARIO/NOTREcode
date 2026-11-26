@@ -40,7 +40,8 @@ describe.concurrent('completions', () => {
         const top = yield* complete(dirs, [''])
         for (const name of ['threads', 'ops', 'runs', 'guide', 'completions', 'status']) assert.include(top, name)
         assert.notInclude(top, '__complete')
-        assert.deepStrictEqual(yield* complete(dirs, ['threads', 'sh']), ['show'])
+        // `threads.share` (members) is a generated command beside the hand-written `show`.
+        assert.deepStrictEqual(yield* complete(dirs, ['threads', 'sh']), ['show', 'share'])
         assert.include(yield* complete(dirs, ['ops', 'describe', 'threads.c']), 'threads.create')
         assert.deepStrictEqual(yield* complete(dirs, ['-p', '--output-format', '']), ['text', 'json', 'stream-json'])
         assert.include(yield* complete(dirs, ['threads', 'list', '--l']), '--limit')

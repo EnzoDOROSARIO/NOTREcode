@@ -118,6 +118,18 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
     command: 'mao chat new "What does this project do?"',
     optional: true,
   },
+  {
+    // The step that makes `mao serve` work from instinct: the same minting the CLI does on loopback, with the web UI.
+    id: 'serve-web',
+    title: 'Serve this installation and the web UI',
+    hint: 'Mint the owner server token (stored in MAOCODE_HOME/secrets, mode 0600, never printed) and serve on 127.0.0.1; `mao serve` then prints a one-use web login link.',
+    check: chosen('server.tokens'),
+    action: { operation: 'server.ownerToken', input: {}, label: 'Mint the owner token' },
+    command: 'mao serve',
+    optional: true,
+    // Minting a credential is the owner's decision: unattended setup leaves it, like adopting a login.
+    unattended: 'leave',
+  },
 ]
 
 /** The harness's own first-run steps, reported under the plugin id `harness`: `lead` before the plugins' steps, `tail` after. */

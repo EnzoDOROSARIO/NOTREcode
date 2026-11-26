@@ -448,8 +448,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         Layer.succeed(RuntimeConfig, config),
         ...(connections === undefined ? [] : [Layer.succeed(ServerConnections, connections)]),
         Layer.succeed(TrustStore, trust),
-        // Read per resolve, so a changed `secrets` mapping applies to the next lookup.
-        layerEnvSecrets({ mapping: Effect.map(currentConfig, each => each.secrets) }),
+        // Read per resolve, so a changed `secrets` mapping applies to the next lookup. The owner token `mao serve` mints on
+        // loopback lives in `<home>/secrets` (0600), so a login link keeps working after a restart without an export.
+        layerEnvSecrets({ mapping: Effect.map(currentConfig, each => each.secrets), homeSecrets: `${paths.home}/secrets` }),
         // Persisted, so `decisions.recent` (and `mao decisions`) also lists what another process recorded.
         sqlDecisionRing(),
         sqlUsageStore,

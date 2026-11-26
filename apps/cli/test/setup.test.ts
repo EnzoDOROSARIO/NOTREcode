@@ -14,6 +14,7 @@ interface Step {
   readonly status: string
   readonly optional: boolean
   readonly action: {
+    readonly operation: string
     readonly prompts: ReadonlyArray<{ readonly key: string; readonly default: string | null; readonly choices: ReadonlyArray<string> }>
   } | null
 }
@@ -55,6 +56,7 @@ describe('mao setup: a real first run', () => {
         const fresh = JSON.parse((yield* mao('--json', 'setup')).stdout)
         assert.deepInclude(statusOf(fresh.steps), {
           'harness/trust': 'done',
+          'harness/serve-web': 'todo',
           'ai-accounts/adopt-logins': 'todo',
           'sessions/session-sources': 'todo',
           'sessions/import-recent': 'todo',
@@ -76,6 +78,8 @@ describe('mao setup: a real first run', () => {
         const modelSource = fresh.steps.find((step: Step) => step.id === 'model-source')
         assert.strictEqual(modelSource?.optional, false, 'nothing answers without a model: never optional')
         const model = fresh.steps.find((step: Step) => step.id === 'default-model')
+        const serveWeb = fresh.steps.find((step: Step) => step.id === 'serve-web')
+        assert.strictEqual(serveWeb?.action?.operation, 'server.ownerToken', 'the serve step mints the same owner token as `mao serve`')
         assert.deepStrictEqual(model.action.prompts[0].choices, ['offline/default'], 'no account: the offline fallback is the only choice')
         assert.isFalse(fresh.complete)
 
@@ -89,6 +93,7 @@ describe('mao setup: a real first run', () => {
           'harness/default-model': 'done',
           'harness/approvals': 'done',
           'harness/first-thread': 'done',
+          'harness/serve-web': 'left',
           'sessions/session-sources': 'left',
           'sessions/import-recent': 'left',
           'config/profile': 'done',
@@ -103,6 +108,7 @@ describe('mao setup: a real first run', () => {
         assert.strictEqual(messages['harness/model-source'], 'harness/model-source: left for you (mao accounts adopt)')
         assert.strictEqual(messages['harness/default-model'], 'Use this model: offline/default')
         assert.match(messages['harness/first-thread'], /^Create thread: "First thread" \(\S+\)$/u)
+        assert.include(messages['harness/serve-web'] ?? '', 'left for you', 'minting a credential is the owner’s decision')
         const text = yield* mao('setup', '--yes')
         const almostDone = 'setup almost done: connect a model (mao accounts adopt, or mao setup on a terminal); the offline demo answers until then'
         assert.include(text.stdout, almostDone, 'the last line names the one thing left')

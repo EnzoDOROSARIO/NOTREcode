@@ -81,8 +81,10 @@ thread; \`mao workspaces list\` shows them; \`mao workspaces integrate <thread>\
   config: `Configuration lives in $MAOCODE_HOME/config.json (installation, default ~/.maocode) and
 <project>/.maocode/config.json (project; it may tighten, never widen trust). Secrets are secret:ALIAS references,
 resolved from MAOCODE_SECRET_<ALIAS> at boot and never printed.`,
-  serve: `\`mao serve [--port]\` binds the transport (WebSocket + HTTP) with the runtime's server profile; it needs
-server.tokens. Plugin files are watched and hot-reloaded there. Fleet and federation commands talk to it.`,
+  serve: `\`mao serve [--host] [--port]\` binds the transport (WebSocket + HTTP) with the runtime's server profile. With
+no server.tokens, a loopback or tailnet bind mints the owner token itself (secret:SERVER_OWNER in MAOCODE_HOME/secrets,
+mode 0600, never printed); a public bind refuses and names the fix. Plugin files are watched and hot-reloaded there.
+Fleet and federation commands talk to it.`,
   fleet: `fleet.enabled turns \`mao serve\` into a coordinator. \`mao fleet enroll\` prints a \`mao worker join\` line for
 another machine; \`mao tests run <files…>\` shards test files across workers.`,
   federation: `federation.enabled lets installations share single threads with signed capabilities:

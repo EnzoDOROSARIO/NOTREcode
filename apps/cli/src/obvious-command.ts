@@ -78,6 +78,8 @@ export const mistypedCommand = (options: {
 }): MistypedCommand | undefined => {
   for (const [index, word] of options.words.entries()) {
     if (/[\s"']/u.test(word)) return undefined
+    // A two-letter word can be a generated alias (`ps` for processes) the table does not know; do not guess.
+    if (word.length < 3) continue
     const prefix = options.words.slice(0, index)
     const children = childrenOf(options.paths, prefix)
     if (children.includes(word)) continue

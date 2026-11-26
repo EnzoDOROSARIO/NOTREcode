@@ -1,0 +1,3 @@
+$ mao seerve
+error: unknown command "seerve". Did you mean mao serve?
+hint: To send it as a prompt anyway: mao -- seerve (or quote it: mao "seerve"). Run mao --help for every command.

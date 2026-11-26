@@ -451,7 +451,8 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'serve',
-    summary: 'Serve the transport (WebSocket + HTTP) and print its URL. Needs server.tokens in config.',
+    summary:
+      'Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix.',
     target: local('runtime server profile (long-running)'),
     json: '{url, wsUrl} once bound',
     repl: false,

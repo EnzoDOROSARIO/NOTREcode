@@ -1,0 +1,3 @@
+$ mao serve --host 0.0.0.0
+error: server.tokens is empty and 0.0.0.0 is neither loopback nor a tailnet address, so nobody could connect
+hint: Run `mao serve --host 127.0.0.1` to mint an owner token and serve this machine only, or `mao setup` for the guided setup.

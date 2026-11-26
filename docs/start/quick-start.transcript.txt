@@ -40,6 +40,10 @@ $ mao setup
     Add an account for a model provider; its API key stays an environment variable (MAOCODE_SECRET_<ALIAS>), referenced as secret:<ALIAS>.
     mao plugins configure models '{"accounts":[{"id":"anthropic","provider":"anthropic","apiKey":"secret:ANTHROPIC_KEY"}]}'
     operation: plugins.configure {"id":"models","config":{"accounts":[{"id":"{{provider}}","provider":"{{provider}}","apiKey":"secret:{{secret}}"}]}}
+◻ harness/serve-web	Serve this installation and the web UI (optional)
+    Mint the owner server token (stored in MAOCODE_HOME/secrets, mode 0600, never printed) and serve on 127.0.0.1; `mao serve` then prints a one-use web login link.
+    mao serve
+    operation: server.ownerToken {}
 setup almost done: connect a model (mao accounts adopt, or mao setup on a terminal); the offline demo answers until then
 $ mao -p "What does this project do?"
 [run queued]
@@ -176,13 +180,13 @@ home    <home>
 who     local (human)
 project <project>
 sqlite  <home>/data/maocode.sqlite
-plugins off · builtins threads, runs, inbox, mcp, usage, decisions, health, triggers, delegation, goals, handoff, reviews, agent-mail, skills, web-tools, artifacts, backup, doctor, secrets, drafts, members, presence, participants, server-clients, docklayout, webmcp, web, web-app, compositions, agent-plan, self-improve, agent-presets, leftovers, plugin-manager
+plugins off · builtins threads, runs, inbox, mcp, usage, decisions, health, triggers, delegation, goals, handoff, reviews, agent-mail, skills, web-tools, artifacts, backup, doctor, secrets, drafts, members, presence, participants, server-clients, docklayout, webmcp, web, web-app, compositions, agent-plan, self-improve, agent-presets, leftovers, activity, plugin-manager
 approvals ask
 trust   trusted (nothing-to-load)
 inbox   1 unread · 0 need you · mao inbox
 $ mao serve --help
 DESCRIPTION
-  Serve the transport (WebSocket + HTTP) and print its URL. Needs server.tokens in config.
+  Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix.
 
 --json: {url, wsUrl} once bound
 
@@ -191,6 +195,7 @@ USAGE
 
 FLAGS
   --port integer    Port to bind instead of server.port from config.
+  --host string     Address to bind instead of server.host. Loopback or a tailnet address with no server.tokens mints the owner token; anything else refuses.
 
 GLOBAL FLAGS
   --help, -h       Show help information

@@ -103,7 +103,7 @@ export {
   TrustStore,
   type TrustStoreShape,
 } from './trust.ts'
-export { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from './secrets.ts'
+export { HomeSecrets, layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from './secrets.ts'
 export { BackupFailed, BackupManifest, installationBackup, installationRestore, installationRestorePreview, RestorePlan } from './backup-contracts.ts'
 export { ArchiveInvalid } from './backup-archive-error.ts'
 export { Runtime, runtimeLayer, type ProfileOptions, type RuntimeShape } from './profiles.ts'
@@ -124,4 +124,6 @@ export const server = (options: ProfileOptions = {}) => runtimeLayer('server', o
  */
 export const worker = (options: ProfileOptions = {}) => runtimeLayer('worker', options)
 export { TriggersRuntime } from './triggers-builtin.ts'
+export { OwnerTokens, type OwnerToken } from './owner-token.ts'
+export { OwnerTokenFailure, serverOwnerToken } from './owner-token-operation.ts'
 export { DoctorFinding, DoctorReport, installationDoctor } from './doctor-contracts.ts'

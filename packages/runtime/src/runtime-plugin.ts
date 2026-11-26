@@ -1,11 +1,13 @@
 import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, ResolutionError } from '@maocode/kernel'
 import { contractManifest, ContractManifestSchema } from '@maocode/language-host/manifest'
-import { Effect, Ref, Schema } from 'effect'
+import { Effect, FileSystem, Path, Ref, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
-import { ApprovalMode, ConfiguredParticipant, PluginLoad, PluginSourceConfig } from './config.ts'
+import { ApprovalMode, ConfiguredParticipant, PluginLoad, PluginSourceConfig, RuntimeConfig } from './config.ts'
 import { configResolve } from './config-resolve.ts'
 import { LiveConfig, PendingRestart } from './live-config.ts'
 import { TrustError, TrustInfo, trustGrant, trustRevoke, TrustStore, trustStatus } from './trust.ts'
+import { OwnerTokens } from './owner-token.ts'
+import { OwnerTokenFailure, serverOwnerToken } from './owner-token-operation.ts'
 
 export const Profile = Schema.Literals(['local', 'server', 'worker'])
 export type Profile = typeof Profile.Type
@@ -110,10 +112,13 @@ export const runtimePlugin = (info: Ref.Ref<RuntimeInfo>, project: string | null
   definePlugin({
     id: 'runtime',
     version: '0.1.0',
-    operations: [runtimeInfo, operationsExplain, operationsList, operationsContracts, trustStatus, trustGrant, trustRevoke, configResolve],
+    operations: [runtimeInfo, operationsExplain, operationsList, operationsContracts, trustStatus, trustGrant, trustRevoke, configResolve, serverOwnerToken],
     setup: Effect.gen(function* () {
       const trust = yield* TrustStore
       const live = yield* LiveConfig
+      const runtimeConfig = yield* RuntimeConfig
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
       const projectOf = (requested: string | undefined): Effect.Effect<string, TrustError> =>
         requested !== undefined
           ? Effect.succeed(requested)
@@ -200,6 +205,21 @@ export const runtimePlugin = (info: Ref.Ref<RuntimeInfo>, project: string | null
           run: input => Effect.flatMap(projectOf(input.project), next => trust.grant({ project: next, confirm: input.confirm })),
         }),
         contribute(trustRevoke).impl({ name: 'store', run: input => Effect.flatMap(projectOf(input.project), next => trust.revoke({ project: next })) }),
+        contribute(serverOwnerToken).impl({
+          name: 'runtime',
+          run: () =>
+            OwnerTokens.ensure({ home: runtimeConfig.home, participant: runtimeConfig.participant }).pipe(
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.provideService(Path.Path, path),
+              Effect.mapError(
+                error =>
+                  new OwnerTokenFailure({
+                    reason: `the owner token could not be written: ${error instanceof Error ? error.message : String(error)}`,
+                    hint: 'Check that MAOCODE_HOME is readable and writable, then run `mao serve` again or `mao setup`.',
+                  }),
+              ),
+            ),
+        }),
       ]
     }),
   })

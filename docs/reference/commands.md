@@ -795,7 +795,7 @@
 
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
-| `mao serve` | Serve the transport (WebSocket + HTTP) and print its URL. Needs server.tokens in config. | runtime server profile (long-running) | {url, wsUrl} once bound |
+| `mao serve` | Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix. | runtime server profile (long-running) | {url, wsUrl} once bound |
 
 ## server
 

@@ -297,6 +297,8 @@ export const adminOperations: ReadonlyArray<string> = [
   'server.clients',
   'server.activity',
   'server.history',
+  // It writes an installation credential and its config entry: an owner decision, @admin like minting a browser login.
+  'server.ownerToken',
   // Creating an organization turns membership on for everyone; removing one deletes its memberships.
   'orgs.create',
   'orgs.remove',

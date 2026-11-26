@@ -1,19 +1,29 @@
 import type { KernelShape } from '@maocode/kernel'
-import { Runtime, type RuntimeShape, uiExposure } from '@maocode/runtime'
+import { ConfigStores, OwnerTokens, Runtime, type RuntimeShape, runtimePaths, uiExposure } from '@maocode/runtime'
 import { webLogin } from '@maocode/web-app/contracts'
-import { Effect, Option, Schema, Stdio } from 'effect'
-import { cliErrors } from '../errors.ts'
+import { Effect, Option, Path, Schema, Stdio } from 'effect'
+import { cliErrors, type CliFailure } from '../errors.ts'
 import { exposedManifest } from '../exposed/manifest.ts'
 import { Output, type OutputShape } from '../output.ts'
-import { withCliRuntime } from '../runtime.ts'
+import { withCliRuntime, type CliRequirements } from '../runtime.ts'
 import { whenStopped } from '../stop.ts'
 
 export interface ServeOptions {
   readonly port: number | undefined
+  /** `--host`: bind this address instead of `server.host`. */
+  readonly host: string | undefined
 }
 
 /** What `web.login` answers: the one-use link, its terminal QR code, and what the person must fix before it works. */
 type LoginLink = Schema.Schema.Type<typeof webLogin.output>
+
+const ServerDocument = Schema.Struct({
+  host: Schema.optionalKey(Schema.String),
+  port: Schema.optionalKey(Schema.Int),
+  tokens: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+})
+
+const InstallationHints = Schema.Struct({ server: Schema.optionalKey(ServerDocument), participant: Schema.optionalKey(Schema.Unknown) })
 
 /** The `@ui` exposure the served page needs; this is the plugin's own wording, said here when no link is minted. */
 const uiExposureHint = 'the served page needs "@ui" in server.expose: mao config set server.expose \'["@default","@ui"]\''
@@ -56,6 +66,35 @@ const announce = (options: { readonly kernel: KernelShape; readonly runtime: Run
   })
 
 /**
+ * Before any runtime boots: `mao serve` on loopback or the tailnet with no `server.tokens` mints the owner token itself
+ * (stored as a secret in the home, never printed), so the command works from instinct. A public bind with no tokens still
+ * refuses, and names the one-line fix instead of asking anyone to hand-edit JSON. Returns the address to bind.
+ */
+export const prepareServe = (options: ServeOptions): Effect.Effect<{ readonly host: string }, CliFailure, CliRequirements> =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const paths = yield* runtimePaths({ project: null })
+    const store = yield* ConfigStores.file({ home: paths.home })
+    const document = Option.getOrElse(yield* store.read({ scope: 'installation' }), () => ({}))
+    const hints: Schema.Schema.Type<typeof InstallationHints> = Option.getOrElse(Schema.decodeUnknownOption(InstallationHints)(document), () => ({}))
+    const host = options.host ?? hints.server?.host ?? '127.0.0.1'
+    if ((hints.server?.tokens ?? []).length > 0) return { host }
+    if (!OwnerTokens.isConnectableHost(host))
+      return yield* cliErrors.failure(
+        `server.tokens is empty and ${host} is neither loopback nor a tailnet address, so nobody could connect`,
+        'Run `mao serve --host 127.0.0.1` to mint an owner token and serve this machine only, or `mao setup` for the guided setup.',
+        'config_invalid',
+      )
+    const out = yield* Output
+    const ensured = yield* OwnerTokens.ensure({ home: paths.home, participant: OwnerTokens.participantOf(document) })
+    if (ensured.minted)
+      yield* out.status(
+        `server: minted ${ensured.token} for ${ensured.participant.id} (stored in ${path.join(paths.home, 'secrets')}, mode 0600; never printed)`,
+      )
+    return { host }
+  }).pipe(Effect.mapError(cliErrors.renderError))
+
+/**
  * Prints the address and stays up, hot-reloading plugin files as `plugins.load` says (default `watch`). Always the runtime's server profile: `server.host` / `server.port` from config, or
  * `--port` through the profile's `server` override, so the exposure list and token resolution have one owner.
  *
@@ -63,23 +102,31 @@ const announce = (options: { readonly kernel: KernelShape; readonly runtime: Run
  * not have to mint a second one. `mao web login` mints another at any time.
  */
 export const runServe = (options: ServeOptions) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        // Each hot reload rewrites the generated-command manifest, so the next `mao --help` shows what changed.
-        yield* Effect.forkChild(exposedManifest.follow(kernel))
-        const out = yield* Output
-        const runtime = yield* Runtime
-        const running = Option.getOrNull(runtime.server)
-        if (running === null)
-          return yield* cliErrors.failure(
-            'the server profile did not bind an address',
-            'Set server.port in ~/.maocode/config.json, or pass --port to bind another port.',
-          )
-        yield* out.line(running.url)
-        yield* out.line(running.wsUrl)
-        yield* announce({ kernel, runtime, url: running.url, out })
-        return yield* Effect.scoped(whenStopped)
-      }),
-    { mode: 'server', pluginLoad: 'config', ...(options.port === undefined ? {} : { server: { port: options.port } }) },
-  )
+  Effect.gen(function* () {
+    // The token/config check runs before the runtime boots: a public bind with no tokens refuses at once.
+    const prepared = yield* prepareServe(options)
+    return yield* withCliRuntime(
+      ({ kernel }) =>
+        Effect.gen(function* () {
+          // Each hot reload rewrites the generated-command manifest, so the next `mao --help` shows what changed.
+          yield* Effect.forkChild(exposedManifest.follow(kernel))
+          const out = yield* Output
+          const runtime = yield* Runtime
+          const running = Option.getOrNull(runtime.server)
+          if (running === null)
+            return yield* cliErrors.failure(
+              'the server profile did not bind an address',
+              'Set server.port in ~/.maocode/config.json, or pass --port to bind another port.',
+            )
+          yield* out.line(running.url)
+          yield* out.line(running.wsUrl)
+          yield* announce({ kernel, runtime, url: running.url, out })
+          return yield* Effect.scoped(whenStopped)
+        }),
+      {
+        mode: 'server',
+        pluginLoad: 'config',
+        server: { host: prepared.host, ...(options.port === undefined ? {} : { port: options.port }) },
+      },
+    )
+  })

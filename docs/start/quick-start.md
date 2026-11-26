@@ -72,13 +72,13 @@ from any terminal. With no model account the offline demo answers instead of fai
 ## 4. Open the web UI
 
 `mao serve` serves the page itself: it prints its address, then a one-use login link (a QR code too, on a terminal).
-`mao web login` mints another link whenever one expires. From a checkout the page is one build away, into `apps/web/dist`;
-a release binary carries it already.
+With no `server.tokens` it mints the owner token on loopback or a tailnet address (stored in `MAOCODE_HOME/secrets`, mode
+`0600`, never printed); a public bind refuses with the one-line fix instead of asking you to edit JSON. `mao web login`
+mints another link whenever one expires. From a checkout the page is one build away, into `apps/web/dist`; a release
+binary carries it already.
 
 <!-- doc-skip: runs a long-lived server -->
 ```sh
-export MAOCODE_SECRET_CLI_TOKEN="$(openssl rand -hex 32)"
-mao config set server.tokens '[{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]'
 mao config set server.expose '["@default","@ui"]'
 node apps/web/src/build.ts   # a checkout only: builds the served page into apps/web/dist
 mao serve

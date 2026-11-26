@@ -408,8 +408,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             noticedUntrusted.add(project.directory)
             return true
           })
-          if (first)
-            yield* Effect.logWarning(`project triggers in ${project.directory}/.maocode are not loaded: the project is not trusted (mao trust grant)`)
+          if (first) yield* Effect.logWarning(`project triggers in ${project.directory}/.maocode are not loaded: the project is not trusted (mao trust grant)`)
           return
         }
         const directory = path.join(project.directory, '.maocode', 'triggers')

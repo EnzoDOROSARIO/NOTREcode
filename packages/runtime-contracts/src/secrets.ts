@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { Config, ConfigProvider, Context, Effect, Layer, type Redacted, Schema } from 'effect'
+import { Config, ConfigProvider, Context, Effect, FileSystem, Layer, Option, Path, Redacted, Schema } from 'effect'
 
 // audit-justified error-hint: `message` names the variable to export and the config key to change
 export class SecretNotFound extends Schema.TaggedError<SecretNotFound>()('SecretNotFound', {
@@ -24,6 +24,55 @@ export const secretVariable = (ref: string, mapping: Readonly<Record<string, str
   return mapping[alias] ?? `MAOCODE_SECRET_${alias.toUpperCase()}`
 }
 
+/** An alias that can name a file in the home's secrets directory: letters, digits and underscores only. */
+const fileAlias = /^[A-Za-z0-9_]+$/u
+
+const aliasOf = (ref: string) => (ref.startsWith(prefix) ? ref.slice(prefix.length) : ref)
+
+/** A programmer error: an alias that cannot name a file in the home's secrets directory. */
+class InvalidSecretAlias extends Schema.TaggedError<InvalidSecretAlias>()('InvalidSecretAlias', {
+  alias: Schema.String,
+}) {}
+
+/** The home's `secrets` directory helpers: one 0600 file per alias, and the `secret:ALIAS` reference kept in config. */
+export class HomeSecrets {
+  /** The file one alias is stored in under a secrets directory typed by `mao serve`. */
+  static readonly file = (options: { readonly directory: string; readonly alias: string }) => `${options.directory.replace(/[\\/]+$/u, '')}/${options.alias}`
+
+  /**
+   * Writes one secret to `<directory>/<ALIAS>`, owner-readable only. The value never appears in configuration: a config
+   * document keeps the `secret:ALIAS` reference. The server owner token a loopback `mao serve` mints lives here, so a
+   * browser login works after a restart without an exported variable.
+   */
+  static readonly write = (options: { readonly directory: string; readonly alias: string; readonly value: string }) =>
+    Effect.gen(function* () {
+      if (!fileAlias.test(options.alias)) return yield* Effect.die(new InvalidSecretAlias({ alias: options.alias }))
+
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      yield* fs.makeDirectory(options.directory, { recursive: true, mode: 0o700 })
+      // `writeFileString` applies `mode` only when it creates the file; a repaired file is narrowed explicitly.
+      const file = path.join(options.directory, options.alias)
+      yield* fs.writeFileString(file, options.value, { mode: 0o600 })
+      yield* fs.chmod(file, 0o600)
+    }).pipe(Effect.withSpan('secret write', { attributes: { alias: options.alias } }))
+}
+
+/** The file one alias is stored in; kept for the resolver's message. */
+const homeSecretFile = HomeSecrets.file
+
+/** Reads one alias from the home's secrets directory; `None` when the directory, file system or file is absent. */
+const readHomeSecret = (directory: string, alias: string) =>
+  Effect.gen(function* () {
+    if (!fileAlias.test(alias)) return Option.none<string>()
+    const fs = yield* Effect.serviceOption(FileSystem.FileSystem)
+    if (Option.isNone(fs)) return Option.none<string>()
+    const path = yield* Effect.serviceOption(Path.Path)
+    const file = Option.isSome(path) ? path.value.join(directory, alias) : homeSecretFile({ directory, alias })
+    const text = yield* Effect.option(fs.value.readFileString(file))
+    return Option.map(text, value => value.replace(/\r?\n$/u, ''))
+  }).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+
 /**
  * Secrets from the environment, read through Effect's `ConfigProvider` (process env by default; tests provide their
  * own). The provider is captured once, so `resolve` needs nothing from its caller.
@@ -32,6 +81,8 @@ export const layerEnvSecrets = (
   options: {
     /** `secrets` from the installation config; an effect is read per resolve, so the runtime can change it live. */
     readonly mapping?: Readonly<Record<string, string>> | Effect.Effect<Readonly<Record<string, string>>>
+    /** `<home>/secrets`: an alias the environment does not set resolves from its own 0600 file there. */
+    readonly homeSecrets?: string
   } = {},
 ) =>
   Layer.effect(
@@ -43,13 +94,28 @@ export const layerEnvSecrets = (
           return Config.Redacted(variable)
             .parse(provider)
             .pipe(
-              Effect.mapError(
-                () =>
-                  new SecretNotFound({
-                    ref,
-                    variable,
-                    message: `${ref} is not set: export ${variable} in the server's environment, or map the alias to another variable under "secrets" in the installation config.json`,
-                  }),
+              Effect.catchTag('ConfigError', () =>
+                options.homeSecrets === undefined
+                  ? Effect.fail(
+                      new SecretNotFound({
+                        ref,
+                        variable,
+                        message: `${ref} is not set: export ${variable} in the server's environment, or map the alias to another variable under "secrets" in the installation config.json`,
+                      }),
+                    )
+                  : Effect.flatMap(readHomeSecret(options.homeSecrets, aliasOf(ref)), fromFile =>
+                      Option.match(fromFile, {
+                        onNone: () =>
+                          Effect.fail(
+                            new SecretNotFound({
+                              ref,
+                              variable,
+                              message: `${ref} is not set: export ${variable} in the server's environment, or write the value to ${homeSecretFile({ directory: options.homeSecrets ?? '', alias: aliasOf(ref) })} (mode 0600)`,
+                            }),
+                          ),
+                        onSome: value => Effect.succeed(Redacted.make(value)),
+                      }),
+                    ),
               ),
               Effect.withSpan('secret resolve', { attributes: { ref } }),
             )

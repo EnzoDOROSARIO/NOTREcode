@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, type Scope } from 'effect'
 import { mistypedCommand } from '../src/obvious-command.ts'
-import { runMainIn, scratch } from './harness.ts'
+import { recordOutput, runMainIn, scratch } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -18,6 +18,8 @@ describe('a mistyped command', () => {
 
   it('is not a known command, a quoted prompt, or an operation id after a verb', () => {
     assert.isUndefined(mistypedCommand({ words: ['threads', 'list'], paths }))
+    // A two-letter word may be a generated alias (`ps`) the hand-written table cannot know.
+    assert.isUndefined(mistypedCommand({ words: ['ps'], paths: [['ops']] }))
     // A quoted sentence is one positional with spaces: a prompt, never a command.
     assert.isUndefined(mistypedCommand({ words: ['fix the test'], paths }))
     // `threads.list` is a positional after `ops run`: nothing is a command word below that path.
@@ -48,6 +50,7 @@ describe('mao refuses an obvious command typo before booting', () => {
         assert.include(result.stderr, 'mao -- seerve')
         // Booted no runtime: no manifest cache, SQLite, plugin directory or thread was written.
         assert.deepStrictEqual(yield* fs.readDirectory(dirs.home), before)
+        yield* recordOutput({ name: 'unknown-command', command: 'mao seerve', text: result.output, replace: [] })
       }),
     10_000,
   )

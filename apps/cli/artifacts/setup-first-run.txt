@@ -43,4 +43,8 @@ $ mao setup
     Add an account for a model provider; its API key stays an environment variable (MAOCODE_SECRET_<ALIAS>), referenced as secret:<ALIAS>.
     mao plugins configure models '{"accounts":[{"id":"anthropic","provider":"anthropic","apiKey":"secret:ANTHROPIC_KEY"}]}'
     operation: plugins.configure {"id":"models","config":{"accounts":[{"id":"{{provider}}","provider":"{{provider}}","apiKey":"secret:{{secret}}"}]}}
+◻ harness/serve-web	Serve this installation and the web UI (optional)
+    Mint the owner server token (stored in MAOCODE_HOME/secrets, mode 0600, never printed) and serve on 127.0.0.1; `mao serve` then prints a one-use web login link.
+    mao serve
+    operation: server.ownerToken {}
 setup incomplete: run `mao setup` on a terminal for the guided version, or `mao setup --yes`

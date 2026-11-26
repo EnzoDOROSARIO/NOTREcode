@@ -3,12 +3,13 @@ $ mao --json setup --yes
   · harness/model-source: left for you (mao accounts adopt)
   ✓ Use this model: offline/default
   ✓ Set approvals: ask
-  ✓ Create thread: "First thread" (a5d71f3d-1e87-4d9d-a49c-691edc0a87d9)
+  ✓ Create thread: "First thread" (d76a0a1f-46e0-45fb-b144-928132cbffcc)
   · sessions/session-sources: left for you (mao sessions enable claude && mao sessions index)
   · sessions/import-recent: left for you (mao sessions index && mao sessions import <id>)
   ✓ Use profile: minimal
   · config/own-profile: left for you (mao profiles create <name> --from-current && mao profiles use <name>)
   · harness/model-account: left for you (mao plugins configure models '{"accounts":[{"id":"anthropic","provider":"anthropic","apiKey":"secret:ANTHROPIC_KEY"}]}')
+  · harness/serve-web: left for you (mao serve)
 {
   "outcomes": [
     {
@@ -34,7 +35,7 @@ $ mao --json setup --yes
     {
       "step": "harness/first-thread",
       "outcome": "done",
-      "message": "Create thread: \"First thread\" (a5d71f3d-1e87-4d9d-a49c-691edc0a87d9)"
+      "message": "Create thread: \"First thread\" (d76a0a1f-46e0-45fb-b144-928132cbffcc)"
     },
     {
       "step": "sessions/session-sources",
@@ -60,6 +61,11 @@ $ mao --json setup --yes
       "step": "harness/model-account",
       "outcome": "left",
       "message": "harness/model-account: left for you (mao plugins configure models '{\"accounts\":[{\"id\":\"anthropic\",\"provider\":\"anthropic\",\"apiKey\":\"secret:ANTHROPIC_KEY\"}]}')"
+    },
+    {
+      "step": "harness/serve-web",
+      "outcome": "left",
+      "message": "harness/serve-web: left for you (mao serve)"
     }
   ],
   "report": {
@@ -298,6 +304,22 @@ $ mao --json setup --yes
               "choices": []
             }
           ]
+        }
+      },
+      {
+        "plugin": "harness",
+        "id": "serve-web",
+        "title": "Serve this installation and the web UI",
+        "status": "todo",
+        "optional": true,
+        "unattended": "leave",
+        "hint": "Mint the owner server token (stored in MAOCODE_HOME/secrets, mode 0600, never printed) and serve on 127.0.0.1; `mao serve` then prints a one-use web login link.",
+        "command": "mao serve",
+        "action": {
+          "operation": "server.ownerToken",
+          "input": {},
+          "label": "Mint the owner token",
+          "prompts": []
         }
       }
     ]
