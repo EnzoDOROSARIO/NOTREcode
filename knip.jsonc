@@ -43,8 +43,8 @@
       "entry": ["bench/*.ts"],
     },
     "apps/web": {
-      // The service worker install.ts registers by URL.
-      "entry": ["public/sw.js"],
+      // The service worker install.ts registers by URL; a browser probe in test/fixtures is imported by URL from a page.
+      "entry": ["public/sw.js", "test/fixtures/*.ts"],
     },
     "deploy": {
       // `alchemy deploy alchemy.<target>.ts`; build-worker.ts bundles src/worker.ts (which imports the relay object) by path.
