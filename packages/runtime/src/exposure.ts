@@ -256,6 +256,8 @@ export const adminOperations: ReadonlyArray<string> = [
   'plugins.allowNetwork',
   'trust.grant',
   'config.set',
+  // Settings › Profile's "Use": choosing the installation's active profile writes a config value, like `config.set`.
+  'profiles.use',
   // Writing settings, importing a whole configuration, and the writes that touch a repository or a running process.
   'config.unset',
   'config.import',
@@ -271,17 +273,33 @@ export const adminOperations: ReadonlyArray<string> = [
   'checkpoints.rewind',
   'processes.start',
   'processes.stop',
+  // Restarting a processes built-in process is the same decision as starting or stopping it.
+  'processes.restart',
   // Process output can contain secrets (env dumps, tokens a command printed), and the permission panel says what every
   // plugin may do; both are @admin, not a default client read. Following the log reads the same output.
   'processes.logs',
   'processes.follow',
   'plugins.permissions',
+  // Running the project's declared checks executes its commands in the thread's workspace: the same decision as
+  // starting a process, above. The Results card's "Run again" is the owner's action.
+  'checks.run',
   // A stored trace holds the spans of a run: tool inputs, paths and payloads. Rule 11 keeps traces and run inspection
   // on @admin, and the Traces page asks as the owner.
   'traces.list',
   'traces.get',
   // A note is memory this installation keeps; importing a document creates a thread.
   'memory.note',
+  // Settings › Memory, Skills and Instructions read and change local content: the notes this installation keeps, the
+  // skill folders another harness keeps on this machine, the instruction files that apply to a directory (paths in all
+  // three), and `memory.forget`/`skills.remove` delete. Rule 11 keeps those reads on @admin; the panels run as the owner.
+  // `skills.list`/`skills.get` stay a @default read: they name the skills the installed pack ships.
+  'memory.list',
+  'memory.search',
+  'memory.forget',
+  'skills.importable',
+  'skills.import',
+  'skills.remove',
+  'instructions.resolve',
   'threads.import',
   // An MCP server is code this installation loads (like a pack install); removing a trigger ends work it would start.
   'mcp.servers.add',
@@ -387,12 +405,18 @@ export const uiOperations: ReadonlyArray<string> = [
   'accounts.list',
   'accounts.status',
   'accounts.quota',
+  // Settings › Profile: the profiles in effect here and one profile's detail (the theme and layout the page applies).
+  // Switching is `profiles.use`, an installation write that stays @admin.
+  'profiles.list',
+  'profiles.get',
   'agents.list',
   'models.list',
   // What this installation is: a full client names it, a `@default`-only token does not.
   'installation.info',
   'tools.list',
   'tools.search',
+  // What one channel lists as tools now (the WebMCP page registers its panel actions from it): a read of the same list.
+  'tools.surface',
   'threads.search',
   // The thread header's branch tree, the branch compare view and its handoff action.
   'threads.tree',
@@ -433,6 +457,25 @@ export const uiOperations: ReadonlyArray<string> = [
   'ui.module',
   // WebMCP: whether this page's origin registers tools (plugins/webmcp).
   'webmcp.page',
+  // The thread header: the plan chip reads the thread's plan (`todos.get`; writing one stays an agent tool), the preset
+  // picker lists, resolves and sets a thread's preset, and the turn footer reads each turn's summary and tool timings.
+  'todos.get',
+  'agentPresets.list',
+  'agentPresets.resolve',
+  'agentPresets.set',
+  'turns.summary',
+  'turns.timing',
+  // The timeline cards: a project check's receipt, and the agent's question plus the person's answer.
+  'checks.get',
+  'questions.get',
+  'questions.answer',
+  // Settings › Notifications: this browser's own push subscription (no endpoint or key ever leaves the server).
+  'push.publicKey',
+  'push.list',
+  'push.subscribe',
+  'push.unsubscribe',
+  // A live view follows the settings this process writes (the theme and the Settings page follow their own writes).
+  'config.changes',
 ]
 
 export const uiExposure = '@ui'

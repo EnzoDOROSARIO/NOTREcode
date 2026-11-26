@@ -1,4 +1,6 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path } from 'effect'
 import { adminOperations, clientOperations, exposureOf, guestExposure, toolsExposure, uiOperations } from '../src/index.ts'
 
 /**
@@ -72,6 +74,33 @@ describe('exposure groups the web UI depends on', () => {
     }
   })
 
+  it('serves the reads the Profile tab and the thread header open, never to a @default token', () => {
+    const plain = exposureOf(['@default'])
+    const ui = exposureOf(['@default', '@ui'])
+    for (const operation of ['profiles.list', 'profiles.get', 'agentPresets.list', 'agentPresets.resolve', 'todos.get']) {
+      assert.notInclude(plain, operation, `${operation} is a page read, not a @default client read`)
+      assert.include(ui, operation, `the owner's page reads ${operation}`)
+    }
+  })
+
+  it("keeps the web's installation writes on @admin, so a page token cannot change the installation", () => {
+    const ui = exposureOf(['@default', '@ui'])
+    for (const operation of ['profiles.use', 'checks.run', 'processes.restart']) {
+      assert.notInclude(ui, operation, `${operation} writes the installation, a repository or a process: not a @ui write`)
+      assert.include(exposureOf(['@default', '@ui', '@admin']), operation, `the owner's page reaches ${operation}`)
+    }
+  })
+
+  it('serves the sign-in requests the Access requests panel lists to @admin only, never to a client token', () => {
+    const owner = exposureOf(['@default', '@ui', '@admin'])
+    const ui = exposureOf(['@default', '@ui'])
+    for (const operation of ['web.accessRequests', 'web.approveAccess', 'web.denyAccess']) {
+      assert.notInclude(exposureOf(['@default']), operation, `${operation} names who wants in: not a @default read`)
+      assert.notInclude(ui, operation, `${operation} is an owner decision, not a @ui one`)
+      assert.include(owner, operation, `the Access requests panel invokes ${operation}`)
+    }
+  })
+
   it('names each operation in one group only, so a read is never widened by an overlap', () => {
     const groups = { '@default': clientOperations, '@ui': uiOperations, '@admin': adminOperations }
     for (const [name, operations] of Object.entries(groups)) {
@@ -84,5 +113,157 @@ describe('exposure groups the web UI depends on', () => {
         assert.isUndefined(other, `${operation} is in both ${String(other)} and ${name}`)
         seen.set(operation, name)
       }
+  })
+})
+
+/** The source files the page runs: the shell under `apps/web/src` plus every plugin's `ui/` module. */
+const webSource = (file: string) => file.startsWith('apps/web/src/') || /^plugins\/[^/]+\/ui\//u.test(file)
+
+/** A contract definition: the exported name a page imports, and the operation id that name stands for. */
+const definitionFile = (file: string) => /^(?:packages|plugins|apps)\/[^/]+\/src\//u.test(file)
+
+const sourceFile = /\.(?:[cm]?[jt]s|tsx)$/u
+
+/** `client.invoke(contract, …)`, `client.invokeById('id', …)` and `client.stream(contract, …)`: the first argument. */
+const callSite = /\.(?:invoke|stream|invokeById)\(\s*([\s\S]*?)(?=,|\))/gu
+
+/** A one-line description of an argument, for a failure that names the file and line. */
+const lineOf = (text: string, index: number): number => text.slice(0, index).split('\n').length
+
+/** Local names introduced by `import { contract as local } from '…'`, so an aliased contract resolves. */
+const importAliases = (text: string): ReadonlyMap<string, string> => {
+  const aliases = new Map<string, string>()
+  for (const statement of text.matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+['"][^'"]+['"]/gu))
+    for (const part of (statement[1] ?? '').split(',')) {
+      const [original, alias] = part.trim().split(/\s+as\s+/u)
+      if (original !== undefined && alias !== undefined && original !== '') aliases.set(alias.trim(), original.trim())
+    }
+  return aliases
+}
+
+/**
+ * Calls whose operation id is only known at runtime, with the reason they are not a page control: each one names an id
+ * another read supplied, and the transport still checks it as for any client.
+ */
+const runtimeDispatch = (file: string, argument: string) =>
+  // The WebMCP bridge: a tool call the page published (`tools.surface`, itself asserted below) names the operation.
+  (file === 'apps/web/src/web/page-agent.ts' && argument === 'call.operation') ||
+  // The onboarding step's command runs the id `onboarding.status` named; `RunOnboardingAction` moved from
+  // onboarding-body.ts to onboarding-component.ts when the Effect UI view landed.
+  (file === 'apps/web/src/web/views/onboarding-component.ts' && argument === 'operation') ||
+  // The palette's tool forms: `tools.list` names the operation each form runs, by id and JSON in/out.
+  (file === 'apps/web/src/web/views/palette-tools-body.ts' && argument === 'operation')
+
+const workspaceSources = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
+  const files = (yield* fs.glob('**/*', {
+    root,
+    exclude: ['**/node_modules', '**/dist', '**/artifacts', 'poc/*/.venv', '.tmp'],
+  })).filter(file => sourceFile.test(file))
+  const read = (file: string) => fs.readFileString(path.join(root, file))
+  return { files, read }
+})
+
+/**
+ * Every operation id the page invokes, collected from its sources: the shell under `apps/web/src` and every plugin's
+ * `ui/` module (islands included). The argument is a contract imported from a plugin's `contracts.ts`, or an id string
+ * when the page carries no contract (`invokeById`, plugin UI modules). Contract identifiers resolve through the
+ * `defineOperation` export that owns them; an ambiguous or unresolved one fails instead of being skipped.
+ */
+const operationsThePageInvokes = Effect.gen(function* () {
+  const sources = yield* workspaceSources
+  const definitionTexts = yield* Effect.forEach(sources.files.filter(definitionFile), file => Effect.map(sources.read(file), text => ({ file, text })), {
+    concurrency: 32,
+  })
+  const contractOf = new Map<string, string>()
+  for (const { file, text } of definitionTexts) {
+    for (const match of text.matchAll(/export const (\w+)\s*=\s*defineOperation\(\{/gu)) {
+      const name = match[1]
+      const found = /id:\s*'([^']+)'/u.exec(text.slice(match.index, match.index + 400))
+      const operation = found?.[1]
+      if (name === undefined || operation === undefined) continue
+      const previous = contractOf.get(name)
+      assert.isTrue(
+        previous === undefined || previous === operation,
+        `${name} is defined as both ${String(previous)} and ${operation} (${file}); the collector cannot resolve it`,
+      )
+      contractOf.set(name, operation)
+    }
+  }
+  assert.isAbove(contractOf.size, 100, 'the source scan reached the contract definitions')
+
+  const webFiles = sources.files.filter(webSource)
+  assert.isAbove(webFiles.length, 30, 'the source scan reached the page and its plugin UI modules')
+  const invoked = new Map<string, string>()
+  for (const file of webFiles) {
+    const text = yield* sources.read(file)
+    const aliases = importAliases(text)
+    for (const match of text.matchAll(callSite)) {
+      const argument = match[1]?.trim() ?? ''
+      // `new Blob(…).stream()` is a web stream, not an operation call.
+      if (argument === '') continue
+      const where = `${file}:${lineOf(text, match.index)}`
+      // A template literal is a stream key (`agent:${threadId}`), not an operation id.
+      if (argument.startsWith('`')) continue
+      if (runtimeDispatch(file, argument)) continue
+      const literal = /^'([^']+)'$/u.exec(argument)
+      if (literal !== null && literal[1] !== undefined) {
+        invoked.set(literal[1], where)
+        continue
+      }
+      const named = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u.exec(argument)
+      const names = named === null ? (argument.match(/[A-Za-z_$][\w$]*/gu) ?? []) : [argument.split('.').at(-1) ?? '']
+      const resolved = names.flatMap(name => {
+        const original = aliases.get(name) ?? name
+        const id = contractOf.get(original)
+        return id === undefined ? [] : [id]
+      })
+      assert.isNotEmpty(resolved, `the collector could not resolve the operation ${argument} called at ${where}`)
+      for (const id of resolved) invoked.set(id, where)
+    }
+  }
+  assert.isAbove(invoked.size, 60, "the call-site scan reached the page's operations")
+  return invoked
+})
+
+/**
+ * The page ships to the owner's browser, and `mao serve` hands that session `@default` + `@ui` + `@admin` (the minted
+ * owner credential, plans/ui-parity.md W0). Every operation the page invokes must be served there: an operation missing
+ * from the hand-written groups is refused to the owner's own page, which renders "Plan unavailable" or a red "!"
+ * instead of hiding the control. A page control that must stay refused is listed in `refusedByDesign` with its reason.
+ */
+const refusedByDesign: ReadonlyArray<{ readonly operation: string; readonly reason: string }> = []
+
+describe('the operations the page invokes', () => {
+  it.layer(NodeServices.layer)(it => {
+    it.effect(
+      "are all served to the owner's browser session",
+      () =>
+        Effect.gen(function* () {
+          const invoked = yield* operationsThePageInvokes
+          for (const operation of ['web.accessRequests', 'web.approveAccess', 'web.denyAccess'])
+            assert.isTrue(invoked.has(operation), `the Access requests panel invokes ${operation}; the scan missed the island`)
+          const owner = exposureOf(['@default', '@ui', '@admin'])
+          const refused = new Map(refusedByDesign.map(entry => [entry.operation, entry.reason]))
+          const missing = [...invoked]
+            .filter(([operation]) => !owner.includes(operation) && !refused.has(operation))
+            .map(([operation, where]) => `${operation} (${where})`)
+          assert.deepStrictEqual(
+            missing,
+            [],
+            "the page invokes operations the owner's session is not served; add each to @ui (a read) or @admin (a write), or list it in refusedByDesign",
+          )
+          assert.deepStrictEqual(
+            [...refused.keys()].filter(operation => owner.includes(operation)),
+            [],
+            'a refusedByDesign entry is actually served: drop the entry or move the control out of the page',
+          )
+        }),
+      // Justified: the scan reads the contract definitions and every page source (~700 files) from disk; measured ~2 s
+      // on an idle machine, and the suite shares one module graph with spawn-heavy files.
+      15_000,
+    )
   })
 })
