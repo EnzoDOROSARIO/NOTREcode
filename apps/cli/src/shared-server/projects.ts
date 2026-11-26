@@ -1,0 +1,342 @@
+import { Kernel, type KernelShape } from '@maocode/kernel'
+import { type MountedApp, Runtime, type RuntimeShape } from '@maocode/runtime'
+import { runsDriving, runsList } from '@maocode/runs/contracts'
+import { layerStaticTokens, makeTransportApp } from '@maocode/transport'
+import { Clock, Context, Duration, Effect, Exit, Layer, Option, Ref, Schema, Scope, Semaphore, Stdio, Stream, type SubscriptionRef, Terminal } from 'effect'
+import type { ScriptedStep } from '@maocode/models'
+import { type PlatformServices, cliRuntimeLayer } from '../profile.ts'
+import { SharedServerEnvironment, type SessionRegistryShape } from './sessions.ts'
+import { type ProjectRuntimeInfo, type SharedServerHost, SharedServerRefused, sharedServerExposure, sharedServerPlugin } from './server-plugin.ts'
+
+/** Why the daemon will not boot a project: over its cap, or the runtime failed to boot (with the reason to show). */
+export class ProjectRefused extends Schema.TaggedError<ProjectRefused>()('ProjectRefused', {
+  reason: Schema.Literals(['over-cap', 'boot-failed', 'not-hosted', 'invalid-project']),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** One booted project: its own kernel, generations, plugin host, trust and SQLite connection, and the app that serves them. */
+interface Entry {
+  readonly project: string
+  readonly scope: Scope.Closeable
+  readonly kernel: KernelShape
+  readonly runtime: RuntimeShape
+  readonly app: MountedApp
+}
+
+/** A project a caller may now use: `release` when the connection that acquired it ends. */
+export interface ProjectRuntimeHandle {
+  readonly project: string
+  readonly kernel: KernelShape
+  readonly runtime: RuntimeShape
+  readonly app: MountedApp
+}
+
+interface Usage {
+  readonly connections: number
+  readonly lastUsedAt: number
+}
+
+/** What booting a project runtime needs: the platform services the runtime layer builds with. */
+export type ProjectRuntimeServices = PlatformServices | Stdio.Stdio | Terminal.Terminal
+
+export interface ProjectRuntimesShape {
+  /** Boots the project on first use, one boot under concurrent asks; the caller must `release` when its connection ends. */
+  readonly acquire: (project: string) => Effect.Effect<ProjectRuntimeHandle, ProjectRefused, ProjectRuntimeServices>
+  readonly release: (handle: ProjectRuntimeHandle) => Effect.Effect<void>
+  readonly list: Effect.Effect<ReadonlyArray<ProjectRuntimeInfo>>
+  readonly loaded: Effect.Effect<ReadonlyArray<string>>
+  /** Closes one project runtime; the next attach boots it again. */
+  readonly unload: (project: string) => Effect.Effect<void, ProjectRefused, ProjectRuntimeServices>
+  /** Closes and boots it again from disk, after the project went idle (or at once with `now`: it interrupts its runs). */
+  readonly reload: (project: string, options: { readonly now: boolean }) => Effect.Effect<void, ProjectRefused, ProjectRuntimeServices>
+  /** Closes every project that is idle and drives no run; called by the daemon's maintenance tick. */
+  readonly unloadIdle: Effect.Effect<void, never, ProjectRuntimeServices>
+}
+
+export class ProjectRuntimes extends Context.Service<ProjectRuntimes, ProjectRuntimesShape>()('maocode/shared-server/ProjectRuntimes') {}
+
+export interface ProjectRuntimesOptions {
+  readonly pid: number
+  readonly build: string
+  /** The slot token every project runtime accepts; it speaks for the installation's participant, scoped to that project. */
+  readonly token: string
+  readonly maxProjects: number
+  readonly projectIdleMs: number
+  readonly graceMs: number
+  readonly draining: SubscriptionRef.SubscriptionRef<boolean>
+  readonly sessions: SessionRegistryShape
+  /** `MAOCODE_SCRIPTED_MODEL` read once at daemon start: a scripted turn parks the way a real one does. */
+  readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined
+  /** Stops the daemon taking new sessions (writes the slot's `draining` file): `server.drain`. */
+  readonly drain: Effect.Effect<void>
+}
+
+const idlePollInterval = '200 millis'
+
+/**
+ * The daemon's project registry: one runtime per project in this process, booted lazily on first attach, unloaded when
+ * idle. Two connections that ask for the same project at once share one boot (`Semaphore` per project, looked up or
+ * created atomically); a project is never unloaded while it drives a run, waits on an approval or holds a session
+ * (plans/03-harness.md "Shared kernel for terminal sessions", opencode `:1177`).
+ */
+export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Effect<ProjectRuntimesShape, never, Scope.Scope | ProjectRuntimeServices> =>
+  Effect.gen(function* () {
+    const entries = yield* Ref.make<ReadonlyMap<string, Entry>>(new Map())
+    const usage = yield* Ref.make<ReadonlyMap<string, Usage>>(new Map())
+    const bootLocks = yield* Ref.make<ReadonlyMap<string, Semaphore.Semaphore>>(new Map())
+    const daemonScope = yield* Effect.scope
+    /** The daemon's own services, so the plugin (built without requirements) can reload and unload through them. */
+    const daemonServices = yield* Effect.context<ProjectRuntimeServices>()
+    const inDaemon = <A, E>(effect: Effect.Effect<A, E, ProjectRuntimeServices>) => Effect.provideContext(effect, daemonServices)
+
+    const lockFor = (project: string) =>
+      Effect.gen(function* () {
+        const candidate = yield* Semaphore.make(1)
+        const locks = yield* Ref.modify(bootLocks, current => {
+          const existing = current.get(project)
+          if (existing !== undefined) return [existing, current] as const
+          const next = new Map(current).set(project, candidate)
+          return [candidate, next] as const
+        })
+        return locks
+      })
+
+    const touch = (project: string) =>
+      Effect.gen(function* () {
+        const at = yield* Clock.currentTimeMillis
+        yield* Ref.update(usage, current => new Map(current).set(project, { connections: (current.get(project)?.connections ?? 0) + 1, lastUsedAt: at }))
+      })
+
+    const forget = (project: string) =>
+      Effect.gen(function* () {
+        yield* Ref.update(entries, current => {
+          const next = new Map(current)
+          next.delete(project)
+          return next
+        })
+        yield* Ref.update(usage, current => {
+          const next = new Map(current)
+          next.delete(project)
+          return next
+        })
+      })
+
+    const closeEntry = (entry: Entry) =>
+      Effect.gen(function* () {
+        yield* forget(entry.project)
+        yield* Scope.close(entry.scope, Exit.void)
+        yield* Effect.logInfo(`shared server: unloaded ${entry.project}`)
+      })
+
+    /**
+     * Whether the project runs work the daemon must not cut: a live run lease (`runs.driving`), or a run waiting for an
+     * approval (it parked, so it holds no lease). Reads that fail count as busy: an unreadable journal is no proof that
+     * nothing runs.
+     */
+    const busyWith = (project: string) =>
+      Effect.gen(function* () {
+        const entry = (yield* Ref.get(entries)).get(project)
+        if (entry === undefined) return undefined
+        const driving = yield* Effect.result(entry.kernel.invoke(runsDriving, {}))
+        if (driving._tag === 'Failure') return 'its driving runs cannot be read' as const
+        if (driving.success.runIds.length > 0) return `it drives run ${driving.success.runIds[0]}` as const
+        // Not project-filtered until runs record their project (chunk H): another project's approval wait keeps this one
+        // loaded, which is the safe direction: an approval nobody answers must not lose its turn.
+        const waiting = yield* Effect.result(entry.kernel.invoke(runsList, { states: ['waitingApproval'], limit: 1 }))
+        if (waiting._tag === 'Failure') return 'its waiting approvals cannot be read' as const
+        return waiting.success.length === 0 ? undefined : ('a run waits for an approval' as const)
+      })
+
+    const isIdle = (project: string) =>
+      Effect.gen(function* () {
+        const used = (yield* Ref.get(usage)).get(project)
+        if (used === undefined || used.connections > 0) return false
+        if (options.sessions.count(project) > 0) return false
+        return (yield* busyWith(project)) === undefined
+      })
+
+    const waitIdle = (project: string) =>
+      Stream.tick(idlePollInterval).pipe(
+        Stream.mapEffect(() => isIdle(project)),
+        Stream.takeUntil(idle => idle),
+        Stream.runDrain,
+      )
+
+    const boot = (project: string): Effect.Effect<Entry, ProjectRefused, PlatformServices | Stdio.Stdio | Terminal.Terminal> =>
+      Effect.gen(function* () {
+        const plugin = sharedServerPlugin({ project, sessions: options.sessions, host })
+        const scope = yield* Scope.fork(daemonScope)
+        const runtimeLayer = yield* cliRuntimeLayer({
+          project,
+          pluginLoad: 'config',
+          mode: 'local',
+          plugins: [plugin],
+          scriptedTurns: options.scriptedTurns,
+        })
+        const layer = runtimeLayer.pipe(
+          Layer.provideMerge(
+            Layer.succeed(SharedServerEnvironment, {
+              envFor: options.sessions.envFor,
+              projectEnv: options.sessions.projectEnv,
+            }),
+          ),
+        )
+        const context = yield* Layer.buildWithScope(layer, scope).pipe(Effect.onError(() => Scope.close(scope, Exit.void)))
+        const kernel = Context.get(context, Kernel)
+        const runtime = Context.get(context, Runtime)
+        // Serve only once boot recovery finished: a client that attaches first would read pre-recovery runs as stranded.
+        yield* runtime.recovery.pipe(
+          Effect.catchCause(cause =>
+            Effect.logWarning(`shared server: boot recovery of ${project} failed; runs it left stay stranded until the next boot`, cause),
+          ),
+        )
+        const tokens = new Map([[options.token, { participant: runtime.config.participant, scope: { project } as const }]])
+        const app = yield* makeTransportApp({ expose: sharedServerExposure, health: false }).pipe(
+          Effect.provideService(Kernel, kernel),
+          Effect.provide(layerStaticTokens(tokens)),
+        )
+        // One line per boot: a concurrent first attach must produce exactly one (single-flight), and it is what a
+        // terminal's `server.log` explains when a project takes long to come up.
+        const generation = yield* kernel.generation
+        yield* Effect.logInfo(`shared server: booted ${project} (generation ${generation.id})`)
+        return { project, scope, kernel, runtime, app } satisfies Entry
+      }).pipe(
+        Effect.catchCause(cause =>
+          Effect.fail(
+            new ProjectRefused({
+              reason: 'boot-failed',
+              message: `the shared server could not boot ${project}: ${String(cause)}`,
+              hint: `Run \`mao\` in ${project} to see the configuration error, or set cli.sharedServer off to run in-process.`,
+            }),
+          ),
+        ),
+      )
+
+    const acquire = (project: string) =>
+      Effect.gen(function* () {
+        const existing = (yield* Ref.get(entries)).get(project)
+        if (existing !== undefined) {
+          yield* touch(project)
+          return existing satisfies ProjectRuntimeHandle
+        }
+        const lock = yield* lockFor(project)
+        return yield* lock.withPermits(1)(
+          Effect.gen(function* () {
+            const again = (yield* Ref.get(entries)).get(project)
+            if (again !== undefined) {
+              yield* touch(project)
+              return again satisfies ProjectRuntimeHandle
+            }
+            const loaded = yield* Ref.get(entries)
+            if (loaded.size >= options.maxProjects)
+              return yield* new ProjectRefused({
+                reason: 'over-cap',
+                message: `the shared server already hosts ${loaded.size} projects, its limit`,
+                hint: `Unload one with \`mao server unload <path>\`, or raise cli.sharedServerMaxProjects.`,
+              })
+            const entry = yield* boot(project)
+            yield* Ref.update(entries, current => new Map(current).set(project, entry))
+            yield* touch(project)
+            return entry satisfies ProjectRuntimeHandle
+          }),
+        )
+      })
+
+    const release = (handle: ProjectRuntimeHandle) =>
+      Effect.gen(function* () {
+        const at = yield* Clock.currentTimeMillis
+        yield* Ref.update(usage, current =>
+          Option.match(Option.fromUndefinedOr(current.get(handle.project)), {
+            onNone: () => current,
+            onSome: used => new Map(current).set(handle.project, { connections: Math.max(0, used.connections - 1), lastUsedAt: at }),
+          }),
+        )
+      })
+
+    const describe = (entry: Entry) =>
+      Effect.gen(function* () {
+        const used = (yield* Ref.get(usage)).get(entry.project)
+        const info = yield* entry.runtime.info
+        const generation = yield* entry.kernel.generation
+        const driving = yield* Effect.result(entry.kernel.invoke(runsDriving, {}))
+        return {
+          project: entry.project,
+          connections: used?.connections ?? 0,
+          sessions: options.sessions.count(entry.project),
+          driving: driving._tag === 'Success' ? driving.success.runIds : [],
+          generation: generation.id,
+          pendingRestart: info.pendingRestart.map(pending => pending.key),
+          lastUsedAt: used?.lastUsedAt ?? 0,
+        } satisfies ProjectRuntimeInfo
+      })
+
+    const list = Effect.flatMap(Ref.get(entries), current => Effect.forEach([...current.values()], describe, { concurrency: 'unbounded' }))
+    const loaded = Effect.map(Ref.get(entries), current => [...current.keys()])
+
+    const unload = (project: string) =>
+      Effect.gen(function* () {
+        const entry = (yield* Ref.get(entries)).get(project)
+        if (entry === undefined)
+          return yield* new ProjectRefused({
+            reason: 'not-hosted',
+            message: `the shared server does not host ${project}`,
+            hint: 'Attach to it first, from that directory.',
+          })
+        yield* closeEntry(entry)
+      })
+
+    const reload = (project: string, options2: { readonly now: boolean }) =>
+      Effect.gen(function* () {
+        const entry = (yield* Ref.get(entries)).get(project)
+        if (entry === undefined)
+          return yield* new ProjectRefused({
+            reason: 'not-hosted',
+            message: `the shared server does not host ${project}`,
+            hint: 'Attach to it first, from that directory.',
+          })
+        if (!options2.now) yield* waitIdle(project)
+        yield* closeEntry(entry)
+        // Boot it again now, so the next attach is instant and a configuration error shows up here, not there.
+        const rebuilt = yield* boot(project)
+        const at = yield* Clock.currentTimeMillis
+        yield* Ref.update(entries, current => new Map(current).set(project, rebuilt))
+        yield* Ref.update(usage, current => new Map(current).set(project, { connections: 0, lastUsedAt: at }))
+      })
+
+    const unloadIdle: Effect.Effect<void> = Effect.gen(function* () {
+      const at = yield* Clock.currentTimeMillis
+      const loadedNow = yield* Ref.get(entries)
+      const usedNow = yield* Ref.get(usage)
+      yield* Effect.forEach(
+        [...loadedNow.values()],
+        entry =>
+          Effect.gen(function* () {
+            const used = usedNow.get(entry.project)
+            if (used === undefined || used.connections > 0) return
+            if (options.sessions.count(entry.project) > 0) return
+            if (at - used.lastUsedAt < options.projectIdleMs) return
+            const busy = yield* busyWith(entry.project)
+            if (busy !== undefined) return yield* Effect.logDebug(`shared server: keeping ${entry.project} loaded: ${busy}`)
+            yield* closeEntry(entry)
+          }),
+        { discard: true },
+      )
+    })
+
+    const host: SharedServerHost = {
+      pid: options.pid,
+      build: options.build,
+      draining: options.draining,
+      projects: list,
+      drain: options.drain,
+      grace: Duration.millis(options.graceMs),
+      reload: input =>
+        inDaemon(reload(input.project, { now: input.now })).pipe(
+          Effect.mapError(error => new SharedServerRefused({ message: error.message, hint: error.hint })),
+        ),
+      unload: project => inDaemon(unload(project)).pipe(Effect.mapError(error => new SharedServerRefused({ message: error.message, hint: error.hint }))),
+    }
+
+    return { acquire, release, list, loaded, unload, reload, unloadIdle } satisfies ProjectRuntimesShape
+  })

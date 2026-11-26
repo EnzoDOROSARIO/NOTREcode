@@ -531,6 +531,20 @@ const serve = Command.make(
     ),
 ).pipe(described('serve'))
 
+/**
+ * The shared terminal server's hidden entry point: one daemon per home, build and secret set, spawned on demand by the
+ * first terminal (`apps/cli/src/shared-server/daemon.ts`). Its status/stop/reload commands are user-facing and land with
+ * the attach chunk; `mao server run` itself is not something a person types.
+ */
+const serverRun = Command.make('run', {}, () =>
+  run(
+    () => import('./shared-server/daemon.ts'),
+    module => module.runServer(),
+  ),
+).pipe(described('server run'))
+
+const server = Command.make('server').pipe(described('server'), Command.withSubcommands([serverRun]))
+
 const pluginIdArgument = Argument.String('id').pipe(Argument.withDescription('Plugin id (`mao plugins list`).'))
 const projectScopeFlag = Flag.Boolean('project').pipe(
   Flag.withDefault(false),
@@ -2176,6 +2190,7 @@ const builders = [
   ['guide', (generated: Generated) => generatedCommands.attach(generated, guide)],
   ['completions', (generated: Generated) => generatedCommands.attach(generated, completions)],
   ['serve', (generated: Generated) => generatedCommands.attach(generated, serve)],
+  ['server', () => server],
   ['plugins', (generated: Generated) => plugins(generated)],
   ['packs', (generated: Generated) => packs(generated)],
   ['skills', (generated: Generated) => skills(generated)],

@@ -1,0 +1,259 @@
+import { NodeServices } from '@effect/platform-node'
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { assert, describe, it } from '@effect/vitest'
+import { configGet } from '@maocode/config/contracts'
+import { runtimeInfo, trustGrant } from '@maocode/runtime'
+import { connect } from '@maocode/transport/client'
+import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Ref, Schedule, Schema, Scope, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { serverInfo, serverSession } from '../src/shared-server/server-plugin.ts'
+import { ServerFile } from '../src/shared-server/slot.ts'
+import { scratch } from './harness.ts'
+
+const platform = Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor)
+
+const decodeServerFile = Schema.decodeUnknownOption(Schema.fromJsonString(ServerFile))
+
+/** The knobs the daemon reads at start: a short project idle window, and whatever idle window a test needs. */
+const knobs = (idleMs: number) => ({
+  MAOCODE_SHARED_SERVER_IDLE_MS: `${idleMs}`,
+  MAOCODE_SHARED_SERVER_PROJECT_IDLE_MS: '800',
+  MAOCODE_SHARED_SERVER_GRACE_MS: '200',
+})
+
+const spawnDaemon = (options: { readonly home: string; readonly env?: Readonly<Record<string, string>> }) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const path = yield* Path.Path
+    const node = globalThis.process?.execPath ?? 'node'
+    return yield* spawner.spawn(
+      ChildProcess.make(node, [path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'server', 'run'], {
+        // The real spawner applies an environment allowlist; this test inherits its own so the daemon sees the knobs.
+        env: { MAOCODE_HOME: options.home, ...knobs, ...options.env },
+        extendEnv: true,
+        killSignal: 'SIGKILL',
+      }),
+    )
+  })
+
+/** The slot this home holds a decodable `server.json` in. */
+const readServer = (home: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const servers = path.join(home, 'servers')
+    const names = yield* fs.readDirectory(servers).pipe(Effect.orElseSucceed(() => []))
+    const decoded = yield* Effect.forEach(
+      names.filter(name => name !== 'key'),
+      name =>
+        fs.readFileString(path.join(servers, name, 'server.json')).pipe(
+          Effect.map(text => decodeServerFile(text)),
+          Effect.orElseSucceed(() => Option.none()),
+        ),
+      { concurrency: 'unbounded' },
+    )
+    const file = decoded.flatMap(Option.toArray)[0]
+    return file === undefined ? undefined : { file, directory: path.join(servers, `${file.build}-${file.envKey}`) }
+  })
+
+/** Repeats a read until it answers, then fails the test with `message` if it never does. */
+const eventually = <A, E, R>(read: Effect.Effect<A | undefined, E, R>, message: string): Effect.Effect<A, E | Error, R> =>
+  Effect.gen(function* () {
+    const found = yield* read.pipe(
+      Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: (value): value is A => value !== undefined }),
+      Effect.timeoutOption('10 seconds'),
+    )
+    if (Option.isNone(found) || found.value === undefined) return yield* Effect.fail(new Error(message))
+    return found.value
+  })
+
+const exitWithin = (child: ChildProcessSpawner.ChildProcessHandle, duration: `${number} seconds`) =>
+  Effect.gen(function* () {
+    const exit = yield* child.exitCode.pipe(Effect.timeoutOption(duration))
+    return Option.getOrUndefined(Option.map(exit, code => Number(code)))
+  })
+
+const wsFor = (options: { readonly file: ServerFile; readonly project: string }) =>
+  `${options.file.url.replace(/^http/, 'ws')}?project=${encodeURIComponent(options.project)}`
+
+describe('mao server run: one daemon, one runtime per project', () => {
+  it.live(
+    'boots a project per attach (once under concurrent asks), isolates trust and config, unloads an idle project, refuses no-project requests, and exits when its last terminal leaves',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const pa = path.join(dirs.root, 'pa')
+        const pb = path.join(dirs.root, 'pb')
+        yield* fs.makeDirectory(pa, { recursive: true })
+        yield* fs.makeDirectory(pb, { recursive: true })
+        // Both project configs exist before the daemon boots them: a `.maocode` directory created later is not watched.
+        yield* fs.makeDirectory(path.join(pa, '.maocode'), { recursive: true })
+        yield* fs.writeFileString(path.join(pa, '.maocode', 'config.json'), JSON.stringify({ approvals: { mode: 'auto-edit' } }))
+        // pb has a project config to load, so it is genuinely untrusted (a project with nothing to load reports trusted).
+        yield* fs.makeDirectory(path.join(pb, '.maocode'), { recursive: true })
+        yield* fs.writeFileString(path.join(pb, '.maocode', 'config.json'), JSON.stringify({ approvals: { mode: 'ask' } }))
+        const paReal = yield* fs.realPath(pa)
+        const pbReal = yield* fs.realPath(pb)
+        // A grant survives an edit of the trusted project's config, so the live-apply path is what this test observes
+        // (the default reasks after every edit, which would flip the project back to untrusted instead).
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ trust: { reaskOnChange: false } }))
+        // A long daemon idle window: this test checks per-project unloading, not the daemon's own exit.
+        const daemon = yield* spawnDaemon({ home: dirs.home, env: knobs(60_000) })
+        yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
+        // The daemon's diagnostics: one `booted` line per runtime boot is the observable single-flight proof.
+        const log = yield* Ref.make<ReadonlyArray<string>>([])
+        yield* daemon.stderr.pipe(
+          Stream.decodeText,
+          Stream.splitLines,
+          Stream.runForEach(line => Ref.update(log, lines => [...lines, line])),
+          Effect.forkScoped,
+        )
+        const boots = () => Ref.get(log).pipe(Effect.map(lines => lines.filter(line => line.includes('booted')).length))
+        const someBoots = (atLeast: number) =>
+          eventually(boots().pipe(Effect.map(count => (count >= atLeast ? count : undefined))), `the daemon logged ${atLeast} project boot(s)`)
+
+        const slot = yield* eventually(readServer(dirs.home), 'server.json did not appear')
+        const info = yield* fs.stat(path.join(slot.directory, 'server.json'))
+        assert.strictEqual(info.mode & 0o777, 0o600, 'server.json is 0600')
+        const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
+        assert.strictEqual(token.length, 64, 'the token is 32 bytes hex')
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const pbScope = yield* Scope.make()
+            const [paClient, pbClient] = yield* Effect.all(
+              [
+                connect(wsFor({ file: slot.file, project: paReal }), { token }),
+                Scope.provide(pbScope)(connect(wsFor({ file: slot.file, project: pbReal }), { token })),
+              ],
+              { concurrency: 2 },
+            )
+            assert.strictEqual((yield* paClient.invoke(runtimeInfo, {})).project, paReal, 'each connection gets its own project runtime')
+            assert.strictEqual((yield* pbClient.invoke(runtimeInfo, {})).project, pbReal)
+            const hosted = yield* paClient.invoke(serverInfo, {})
+            assert.deepStrictEqual(hosted.projects.map(project => project.project).sort(), [paReal, pbReal].sort(), 'both projects are hosted in one process')
+            assert.strictEqual(hosted.pid, Number(daemon.pid), 'server.info reports the daemon pid')
+            assert.strictEqual(yield* someBoots(2), 2, 'two projects, two boots in one daemon')
+
+            // Two more terminals attach to pa at once: they share its boot instead of starting another runtime.
+            yield* Effect.scoped(
+              Effect.all([connect(wsFor({ file: slot.file, project: paReal }), { token }), connect(wsFor({ file: slot.file, project: paReal }), { token })], {
+                concurrency: 2,
+              }),
+            )
+            // One round trip first, so a boot line the daemon logged during the attaches has been read before asserting.
+            assert.strictEqual((yield* paClient.invoke(serverInfo, {})).projects.length, 2)
+            assert.strictEqual(yield* boots(), 2, 'concurrent asks for one project boot it once')
+
+            // Isolation: a trust grant and the project's config apply to pa's runtime only.
+            const grant = yield* paClient.invoke(trustGrant, { project: paReal, confirm: true })
+            assert.strictEqual(grant.status, 'trusted')
+            assert.strictEqual((yield* paClient.invoke(runtimeInfo, {})).trust?.status, 'trusted')
+            assert.strictEqual((yield* pbClient.invoke(runtimeInfo, {})).trust?.status, 'untrusted', 'pb stays untrusted')
+            // The project layer is what carries the grant: untrusted, its value is read but inactive; granted, it applies to
+            // that runtime only. `approvals` itself keeps the stricter installation value (a project cannot loosen it).
+            const projectLayer = (settings: typeof configGet.output.Type) => settings.settings[0]?.layers.find(layer => layer.source === 'project')
+            assert.strictEqual(projectLayer(yield* pbClient.invoke(configGet, { key: 'approvals.mode' }))?.active, false, 'pb project config stays inert')
+            yield* fs.writeFileString(path.join(pa, '.maocode', 'config.json'), JSON.stringify({ approvals: { mode: 'full-auto' } }))
+            yield* eventually(
+              paClient.invoke(configGet, { key: 'approvals.mode' }).pipe(
+                Effect.map(settings => {
+                  const layer = projectLayer(settings)
+                  return layer?.active === true && layer.value === 'full-auto' ? settings : undefined
+                }),
+                Effect.orElseSucceed(() => undefined),
+              ),
+              'the project config edit never applied to pa',
+            )
+            assert.strictEqual(projectLayer(yield* pbClient.invoke(configGet, { key: 'approvals.mode' }))?.active, false, 'pb keeps its own config')
+
+            // A terminal's session keeps its project loaded: the daemon only unloads a project with no sessions.
+            const attached = yield* Deferred.make<void>()
+            const session = yield* paClient
+              .stream(serverSession, { cwd: paReal, project: paReal, env: { PATH: '/usr/bin' }, client: { pid: 1, build: 'test' } })
+              .pipe(
+                Stream.tap(event => (event._tag === 'Attached' ? Deferred.succeed(attached, undefined) : Effect.void)),
+                Stream.runDrain,
+                Effect.forkScoped,
+              )
+            yield* Deferred.await(attached)
+            const withSession = yield* paClient.invoke(serverInfo, {})
+            assert.strictEqual(withSession.sessions, 1, 'one session is attached')
+            assert.strictEqual(withSession.projects.find(project => project.project === paReal)?.sessions, 1)
+
+            // Closing pb's last connection unloads pb within an idle window; pa keeps running for its session.
+            yield* Scope.close(pbScope, Exit.void)
+            const unloaded = yield* paClient
+              .invoke(serverInfo, {})
+              .pipe(
+                Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: current => !current.projects.some(project => project.project === pbReal) }),
+                Effect.timeoutOption('3 seconds'),
+              )
+            assert.isTrue(Option.isSome(unloaded), 'pb was unloaded within 3 s of its last connection closing')
+            assert.isTrue(
+              Option.getOrThrow(unloaded).projects.some(project => project.project === paReal),
+              'pa stays loaded while its session is attached',
+            )
+            assert.strictEqual((yield* paClient.invoke(serverInfo, {})).sessions, 1, 'its session survived the unload of the other project')
+            yield* Fiber.interrupt(session)
+          }),
+        )
+
+        // A request that names no project is the one thing the router refuses outright.
+        const response = yield* Effect.promise(() => fetch(`${slot.file.url}/invoke/server.info`, { method: 'POST', body: '{}' }))
+        assert.strictEqual(response.status, 400)
+
+        // A second daemon in the same slot loses the lock and exits 0 without disturbing the first.
+        const second = yield* spawnDaemon({ home: dirs.home })
+        yield* Effect.addFinalizer(() => second.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
+        assert.strictEqual(yield* exitWithin(second, '20 seconds'), 0, 'the second daemon exits 0')
+
+        // Its idle window is long, so the daemon that hosted both projects is still up for the next terminal.
+        assert.isTrue(yield* daemon.isRunning)
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // Spawns the CLI twice from sources (~1.5 s boot each), waits two idle windows and one exit.
+    45_000,
+  )
+
+  it.live(
+    'exits once its last terminal leaves, and removes its slot files',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const pa = path.join(dirs.root, 'pa')
+        yield* fs.makeDirectory(pa, { recursive: true })
+        const daemon = yield* spawnDaemon({ home: dirs.home, env: knobs(4_000) })
+        yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
+        const slot = yield* eventually(readServer(dirs.home), 'server.json did not appear')
+        const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
+        const paReal = yield* fs.realPath(pa)
+        // A terminal attaches, works, then closes: the daemon exits on its idle window.
+        yield* Effect.scoped(connect(wsFor({ file: slot.file, project: paReal }), { token }).pipe(Effect.flatMap(client => client.invoke(runtimeInfo, {}))))
+        assert.strictEqual(yield* exitWithin(daemon, '15 seconds'), 0, 'the daemon exits once idle')
+        assert.isFalse(yield* fs.exists(path.join(slot.directory, 'server.json')), 'the daemon removed its slot files')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // Spawns the CLI from sources, boots one project and waits one idle window plus the exit.
+    45_000,
+  )
+
+  it.live(
+    'exits when its installation home is gone',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        // A long daemon idle window: this test checks per-project unloading, not the daemon's own exit.
+        const daemon = yield* spawnDaemon({ home: dirs.home, env: knobs(60_000) })
+        yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
+        yield* eventually(readServer(dirs.home), 'server.json did not appear')
+        yield* fs.remove(dirs.home, { recursive: true })
+        assert.strictEqual(yield* exitWithin(daemon, '10 seconds'), 0, 'the daemon exits once its home is gone')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // Spawns the CLI from sources and gives it one idle tick to notice the home is gone.
+    45_000,
+  )
+})

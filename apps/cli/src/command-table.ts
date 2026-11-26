@@ -59,6 +59,7 @@ export const commandGroups: Readonly<Record<string, string>> = {
   agents: 'Agents: the configured presets with their model, approval mode and tools.',
   models: 'Language models the installed providers offer.',
   runs: 'Durable runs: list, inspect, watch, approve, reject, cancel, pause, resume, retry.',
+  server: 'The shared terminal server: one daemon per home, build and secret set, hosting one runtime per project. It starts on demand.',
   triggers: 'Triggers: what wakes an agent or starts work (timers, runs, threads, processes, tests, events, webhooks, polls, scripts, PRs) and why each fired.',
   review: 'Review gates: agent work held for your decision (diff, commands, summary); accept, request changes with line comments, or reject.',
   envelopes: 'Approval envelopes: approve a scope once for a thread or run; asking calls inside it run, the rest still ask.',
@@ -401,6 +402,14 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('budgets.resume'),
     json: '{resumed: string[], released: string[]}',
     remote: { via: 'remote' },
+  },
+  {
+    path: 'server run',
+    summary: 'The shared terminal server daemon: one per home, build and secret set, started on demand by the first terminal.',
+    target: local('shared server daemon (long-running): one runtime per project, started on first attach'),
+    json: 'nothing on success: it runs until it is idle, its home is gone, or another daemon owns its slot',
+    hidden: true,
+    repl: false,
   },
   {
     path: 'serve',
