@@ -1144,7 +1144,7 @@ const settingsSections = (model: Model, h: HtmlBuilder<Message>): Html => {
           .map(entry => ({
             value: `island:${entry.id}`,
             label: entry.label,
-            panel: h.div([h.Class(settingsPanel)], [children.islandHost.view(model, h, { id: entry.id, params: {} })]),
+            panel: h.div([h.Class(settingsPanel)], [children.islandHost.viewIn(`island:${entry.id}`)(model, h, { id: entry.id, params: {} })]),
           })),
         // One tab per plugin section (`settings.sections`), in their declared order.
         ...orderContributions(registry.slotItems(shellSlots.settings)).ordered.map(item => ({
