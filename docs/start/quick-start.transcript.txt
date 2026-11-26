@@ -147,6 +147,7 @@ $ mao plugins list
 ● backup             builtin   0.1.0           Back up the installation (database, config, plugins, lockfile, trust, optionally artifacts) to one archive, and restore it.
 ● doctor             builtin   0.1.0           Check the installation and say how to fix each problem: home, database, config, plugins, trust, last known good build, AI accounts, background failures, database size.
 ● secrets            builtin   0.1.0           List the secret references the configuration and plugins use and whether each is set; values never leave the server.
+● secret-stores      builtin   0.1.0           Store a pasted key on this machine and resolve secret:ALIAS from it after the environment: the plain 0600 file on every platform, the OS keyring and other vaults as their plugins load.
 ○ pr-steward         builtin   -               Watches GitHub PRs for a thread: wakes its agent on review feedback or failing CI, keeps the branch updated, never merges on its own.
 ○ pools              builtin   -               Compute and model capacity pools: members offer capacity, leases bound its use, signed receipts feed a given/taken ledger with a reciprocity guard.
 ○ discovery          builtin   -               Public discovery: opt-in, installation-signed, expiring and revocable entries for agents, skills, packs and compute offers; other installations search them over federation.
@@ -157,7 +158,6 @@ $ mao plugins list
 ● server-clients     builtin   0.1.0           Who is connected to this installation’s server, what each client is running now and the session history.
 ● docklayout         builtin   0.1.0           Dockable panel layouts per device and named presets, and the UI contributions (panel kinds, slot items) plugins declare.
 ● webmcp             builtin   0.1.0           WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page tools` drives an open page from outside the browser.
-✕ web                builtin   -               Web UI preferences shared by every browser of the installation (theme).
 …
 $ mao threads list
 <id>	<time>	What does this project do?
@@ -180,7 +180,7 @@ home    <home>
 who     local (human)
 project <project>
 sqlite  <home>/data/maocode.sqlite
-plugins off · builtins threads, runs, inbox, mcp, usage, decisions, health, triggers, delegation, goals, handoff, reviews, agent-mail, skills, web-tools, artifacts, backup, doctor, secrets, drafts, members, presence, participants, server-clients, docklayout, webmcp, web, web-app, compositions, agent-plan, self-improve, agent-presets, leftovers, activity, plugin-manager
+plugins off · builtins threads, runs, inbox, mcp, usage, decisions, health, triggers, delegation, goals, handoff, reviews, agent-mail, skills, web-tools, artifacts, backup, doctor, secrets, secret-stores, drafts, members, presence, participants, server-clients, docklayout, webmcp, web, web-app, compositions, agent-plan, self-improve, agent-presets, leftovers, activity, plugin-manager
 approvals ask
 trust   trusted (nothing-to-load)
 inbox   1 unread · 0 need you · mao inbox

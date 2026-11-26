@@ -3,7 +3,7 @@ $ mao --json setup --yes
   · harness/model-source: left for you (mao accounts adopt)
   ✓ Use this model: offline/default
   ✓ Set approvals: ask
-  ✓ Create thread: "First thread" (d76a0a1f-46e0-45fb-b144-928132cbffcc)
+  ✓ Create thread: "First thread" (09cdf68c-9231-49bd-85eb-1ff53b5aed1a)
   · sessions/session-sources: left for you (mao sessions enable claude && mao sessions index)
   · sessions/import-recent: left for you (mao sessions index && mao sessions import <id>)
   ✓ Use profile: minimal
@@ -35,7 +35,7 @@ $ mao --json setup --yes
     {
       "step": "harness/first-thread",
       "outcome": "done",
-      "message": "Create thread: \"First thread\" (d76a0a1f-46e0-45fb-b144-928132cbffcc)"
+      "message": "Create thread: \"First thread\" (09cdf68c-9231-49bd-85eb-1ff53b5aed1a)"
     },
     {
       "step": "sessions/session-sources",
@@ -113,6 +113,11 @@ $ mao --json setup --yes
         "unattended": "leave",
         "hint": "Adopt a Claude Code or Codex login (mao accounts adopt) or add an API key; until then the offline demo answers.",
         "command": "mao accounts adopt",
+        "observed": {
+          "operation": "models.recommend",
+          "path": "usable",
+          "value": false
+        },
         "action": {
           "operation": "accounts.adopt",
           "input": {},
@@ -173,6 +178,11 @@ $ mao --json setup --yes
         "unattended": "leave",
         "hint": "Enable a source to index that tool's local session files (read only, never sent anywhere), then index them.",
         "command": "mao sessions enable claude && mao sessions index",
+        "observed": {
+          "operation": "sessions.sources",
+          "path": "enabledExternal",
+          "value": 0
+        },
         "action": {
           "operation": "sessions.enable",
           "input": {
@@ -204,6 +214,11 @@ $ mao --json setup --yes
         "unattended": "leave",
         "hint": "Index the enabled sources and import the three most recent sessions as maocode threads, to pick up where you left off.",
         "command": "mao sessions index && mao sessions import <id>",
+        "observed": {
+          "operation": "sessions.sources",
+          "path": "importedExternal",
+          "value": 0
+        },
         "action": {
           "operation": "sessions.importRecent",
           "input": {
@@ -233,6 +248,11 @@ $ mao --json setup --yes
         "unattended": "leave",
         "hint": "Save what you set up as a profile with your name, in the project so collaborators can add theirs next to it.",
         "command": "mao profiles create <name> --from-current && mao profiles use <name>",
+        "observed": {
+          "operation": "profiles.list",
+          "path": "active.source",
+          "value": "builtin"
+        },
         "action": {
           "operation": "profiles.create",
           "input": {
@@ -270,6 +290,11 @@ $ mao --json setup --yes
         "unattended": "leave",
         "hint": "Add an account for a model provider; its API key stays an environment variable (MAOCODE_SECRET_<ALIAS>), referenced as secret:<ALIAS>.",
         "command": "mao plugins configure models '{\"accounts\":[{\"id\":\"anthropic\",\"provider\":\"anthropic\",\"apiKey\":\"secret:ANTHROPIC_KEY\"}]}'",
+        "observed": {
+          "operation": "plugins.info",
+          "path": "config.accounts",
+          "value": null
+        },
         "action": {
           "operation": "plugins.configure",
           "input": {
@@ -315,6 +340,11 @@ $ mao --json setup --yes
         "unattended": "leave",
         "hint": "Mint the owner server token (stored in MAOCODE_HOME/secrets, mode 0600, never printed) and serve on 127.0.0.1; `mao serve` then prints a one-use web login link.",
         "command": "mao serve",
+        "observed": {
+          "operation": "config.get",
+          "path": "settings.0.modified",
+          "value": false
+        },
         "action": {
           "operation": "server.ownerToken",
           "input": {},
