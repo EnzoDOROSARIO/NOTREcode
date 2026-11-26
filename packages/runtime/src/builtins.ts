@@ -10,6 +10,7 @@ import { invalidConfig, type MaocodeConfig, participantKinds, RuntimeConfig, Sec
 import { resolveSetting } from './config-resolve.ts'
 import type { ConfigStore } from './config-store.ts'
 import type { LiveConfig } from './live-config.ts'
+import type { WebAppMount } from './web-mount.ts'
 import type { FederationMount } from './federation-mount.ts'
 import { McpConfig } from './mcp-endpoint.ts'
 import type { PluginManifest } from './manifest.ts'
@@ -47,6 +48,7 @@ import { compositionsBuiltin } from './compositions-builtin.ts'
 import { externalHooksBuiltin } from './external-hooks-builtin.ts'
 import { layoutBuiltin } from './layout-builtin.ts'
 import { webBuiltin } from './web-builtin.ts'
+import { webAppBuiltin } from './web-app-builtin.ts'
 import { draftsBuiltin } from './drafts-builtin.ts'
 import { webmcpBuiltin } from './webmcp-builtin.ts'
 import { dshCompatBuiltin } from './dsh-compat-builtin.ts'
@@ -72,6 +74,7 @@ export type RuntimeServices =
   | ConfigStore
   | LiveConfig
   | ServerConnections
+  | WebAppMount
 
 /** What a built-in says about itself beyond its id, description and config: requirements, capabilities, onboarding. */
 export type BuiltinManifest = Omit<PluginManifest, 'id' | 'entry' | 'config'>
@@ -487,6 +490,9 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   // After the layout: the web UI's WebMCP tools (the page half loads only in a browser that has WebMCP).
   webmcpBuiltin(),
   webBuiltin(),
+  // Not the theme's `web`: the served UI is its own built-in, so an installation can serve the page (`web-app`) without
+  // changing the UI's theme, and `plugins.builtin.web-app.config` holds the link and server settings.
+  webAppBuiltin(),
   // Last: block uses and hooks attach to operations every other built-in defines.
   compositionsBuiltin(),
   externalHooksBuiltin(),

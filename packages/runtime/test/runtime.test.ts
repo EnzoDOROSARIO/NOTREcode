@@ -106,6 +106,7 @@ describe('local profile', () => {
               'docklayout',
               'webmcp',
               'web',
+              'web-app',
               'compositions',
               'agent-plan',
               'self-improve',

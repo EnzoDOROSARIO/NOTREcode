@@ -10,7 +10,7 @@ import { resolveWebAppOptions, WebAppOptions, type WebAppOptions as WebAppSettin
 import { WebSessions } from './resolver.ts'
 import { makeWebStore, migrations } from './store.ts'
 
-/** `plugins.builtin.web.config` plus the seams the host (chunk B) and a test inject. */
+/** `plugins.builtin.web-app.config` plus the seams the host (chunk B) and a test inject. */
 export interface WebAppPluginOptions extends WebAppSettings {
   /** Test and host injection: a fixed or virtual clock. Omitted uses `Clock.currentTimeMillis`. */
   readonly now?: Effect.Effect<number> | undefined
@@ -65,16 +65,16 @@ const namedInsecureOrigin = (url: URL, allow: ReadonlyArray<string>): boolean =>
 const plainHttpRefusal = (url: URL) =>
   failure(
     `${url.origin} is plain HTTP outside loopback and the tailnet, so the login code and then the session token would travel in the clear`,
-    'Serve https, or name this origin in plugins.builtin.web.config.allowInsecureOrigins (a LAN address, on a network you trust).',
+    'Serve https, or name this origin in plugins.builtin.web-app.config.allowInsecureOrigins (a LAN address, on a network you trust).',
   )
 
 const insecureWarning = (url: URL) =>
-  `plain HTTP over ${url.host}: the session token travels in the clear and the page shows a warning bar. Serve https (set plugins.builtin.web.config.publicUrl) when you can.`
+  `plain HTTP over ${url.host}: the session token travels in the clear and the page shows a warning bar. Serve https (set plugins.builtin.web-app.config.publicUrl) when you can.`
 
 const wildcardRefusal = () =>
   failure(
     'the server bound a wildcard address (0.0.0.0 or ::), which is not an origin a browser can open',
-    "Pass --origin http://<this machine's address>:<port>, or set plugins.builtin.web.config.publicUrl.",
+    "Pass --origin http://<this machine's address>:<port>, or set plugins.builtin.web-app.config.publicUrl.",
   )
 
 /** The URL a browser will use, normalized to its origin, with the warning its scheme earned. */

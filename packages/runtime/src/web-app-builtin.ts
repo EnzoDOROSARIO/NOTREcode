@@ -1,0 +1,67 @@
+import type { KernelShape } from '@maocode/kernel'
+import { definePlugin } from '@maocode/kernel'
+import { WebAppOptions } from '@maocode/web-app/settings'
+import { Effect, FileSystem, Option, Path, Ref } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { RuntimeConfig } from './config.ts'
+import { WebAppMount } from './web-mount.ts'
+
+/**
+ * The web UI this installation serves (VISION §5.14): `mao serve` answers `/` with its own build, and a browser signs in
+ * with a single-use link instead of holding a `server.tokens` value. On by default and free until a request reaches `/`:
+ * the built-in registers the page and a session resolver into `WebAppMount`, and the server profile reads both per
+ * request. The route never widens `server.expose` (the page needs `@ui` named there), and a browser session acts as the
+ * participant who minted its link, so it can never call more than the server serves.
+ *
+ * Its own built-in id, `web-app`, because `web` already belongs to the UI's shared preferences (the theme).
+ */
+export const webAppBuiltin = (): BuiltinPlugin =>
+  builtin({
+    id: 'web-app',
+    description: 'The web UI this installation serves: `mao serve` answers / with its own build, and single-use login links sign a browser in.',
+    enabledByDefault: true,
+    config: WebAppOptions,
+    manifest: { name: 'Web app', requires: { plugins: ['threads'] }, capabilities: { operations: ['web.*'], permissions: ['net'] } },
+    load: async config => {
+      const web = await import('@maocode/web-app')
+      const assetsSource = await import('@maocode/web-app/assets-source')
+      // The page and the resolver are not contributions: they go to the server profile through the mount, so one
+      // generation owns the page, the sessions and the operations that mint them.
+      return [
+        definePlugin({
+          id: 'web-app',
+          version: '0.1.0',
+          operations: web.operations,
+          setup: Effect.gen(function* () {
+            const mount = yield* WebAppMount
+            const runtimeConfig = yield* RuntimeConfig
+            const fs = yield* FileSystem.FileSystem
+            const path = yield* Path.Path
+            const sql = yield* SqlClient.SqlClient
+            const plugin = web.webAppPlugin({
+              ...config,
+              // Read per call: the server binds (and re-binds) after every plugin setup, and `server.expose` decides the warning.
+              address: Ref.get(mount.address),
+              server: Effect.succeed({ host: runtimeConfig.server.host, port: runtimeConfig.server.port }),
+              // The raw list: the plugin looks for the `@ui` marker itself (expanding it would hide the name behind its operations).
+              exposure: Effect.succeed(runtimeConfig.server.expose),
+            })
+            const contributed = yield* plugin.setup
+            const assets = assetsSource.loadWebAssets.pipe(
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.provideService(Path.Path, path),
+              // A malformed embedded map is a build defect (the route's own answer for an absent build is the 503 page).
+              Effect.orDie,
+            )
+            yield* Ref.set(
+              mount.app,
+              Option.some((kernel: KernelShape) => web.webAppRoute({ kernel, assets })),
+            )
+            yield* Ref.set(mount.credentials, Option.some(yield* web.WebSessions.fromSql({ sql })))
+            return contributed
+          }),
+        }),
+      ]
+    },
+  })

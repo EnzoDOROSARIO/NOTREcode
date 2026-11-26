@@ -10,7 +10,7 @@ export const WebServer = Schema.Struct({
 export type WebServer = typeof WebServer.Type
 
 /**
- * `plugins.builtin.web.config`: the settings the served web UI reads. Every field has a default, so `{}` works: a
+ * `plugins.builtin.web-app.config`: the settings the served web UI reads. Every field has a default, so `{}` works: a
  * server that never serves the UI (`@ui` left out of `server.expose`) pays nothing beyond decoding this.
  */
 export const WebAppOptions = Schema.Struct({

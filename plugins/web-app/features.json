@@ -7,7 +7,7 @@
       "summary": "Mint a single-use link for the web UI, trade it for a revocable browser session that acts as the person who minted it, and end the session on its next call.",
       "surfaces": ["web"],
       "operations": [],
-      "settings": ["plugins.builtin.web.config.publicUrl", "plugins.builtin.web.config.loginTtlSeconds", "plugins.builtin.web.config.sessionDays"],
+      "settings": ["plugins.builtin.web-app.config.publicUrl", "plugins.builtin.web-app.config.loginTtlSeconds", "plugins.builtin.web-app.config.sessionDays"],
       "proof": [
         {
           "kind": "unit",
@@ -42,7 +42,7 @@
       "summary": "GET / answers the build the server itself carries (or the checkout's apps/web/dist), with a strict CSP and an immutable release cache; an unbuilt checkout says how to build it. A login is exchanged for a session on the same origin only.",
       "surfaces": ["web"],
       "operations": [],
-      "settings": ["plugins.builtin.web.config.publicUrl"],
+      "settings": ["plugins.builtin.web-app.config.publicUrl"],
       "proof": [
         {
           "kind": "unit",

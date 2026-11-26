@@ -12,7 +12,7 @@ ever holding a `server.tokens` value.
   exposure. The served page needs `@ui` in `server.expose`; `web.login` says the command when it is missing.
 - `web.sessions` lists sessions (never a token), `web.revoke { id, confirm: true }` ends one. The runtime re-reads the
   row on every call of the connection the session opened, so a revoke refuses its very next call.
-- `web.servers` / `web.open <name>`: the servers this installation signs into (`plugins.builtin.web.config.servers`), and
+- `web.servers` / `web.open <name>`: the servers this installation signs into (`plugins.builtin.web-app.config.servers`), and
   a fresh link minted by asking that server (`mao web open cachyos`). A stored token stays server-side.
 
 `web.redeem` is never exposed: only the `/web/login` route calls it, as a service, and it is rate limited to 20 failed
@@ -20,7 +20,7 @@ redeems a minute per address.
 
 ## Configuration
 
-`plugins.builtin.web.config`:
+`plugins.builtin.web-app.config`:
 
 | Field                  | Default | Meaning                                                                                                  |
 | ---------------------- | ------- | -------------------------------------------------------------------------------------------------------- |

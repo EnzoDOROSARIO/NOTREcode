@@ -33,6 +33,7 @@ import {
 } from './config.ts'
 import { ConfigStore, type ConfigStoreShape, ConfigStores, type JsonObject } from './config-store.ts'
 import { FederationMount, makeFederationMount } from './federation-mount.ts'
+import { makeWebAppMount, WebAppMount } from './web-mount.ts'
 import { type ConfigApplied, LiveConfig, LiveConfigRules, type LiveConfigShape, type LiveState, type PendingRestart } from './live-config.ts'
 import { withLocalParticipant } from './participant.ts'
 import { type ActivePlugins, PluginApplyFailed, PluginControl, type PluginControlShape } from './plugin-control.ts'
@@ -314,6 +315,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const builtins = yield* resolveBuiltins({ builtins: catalog, config })
       const hostedRef = yield* Ref.make(yield* loadHostedExtras({ profile, config }))
       const federationMount = yield* makeFederationMount
+      const webAppMount = yield* makeWebAppMount
       yield* fs.makeDirectory(config.dataDir, { recursive: true })
       // A restore into this home's open database staged it; it replaces the old file before SQLite opens.
       yield* applyStagedRestore(config.sqlite)
@@ -438,6 +440,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         sqlDecisionRing(),
         sqlUsageStore,
         Layer.succeed(FederationMount, federationMount),
+        // Empty until the `web-app` built-in registers its page and session resolver; the server profile reads both.
+        Layer.succeed(WebAppMount, webAppMount),
         // Paired installations reach the same peer app through the relay (`relay.pair`); empty until federation registers it.
         Layer.succeed(RelayPeerApp, {
           app: kernel =>
@@ -608,6 +612,10 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               pendingRestart,
             }))
             const previousMount = yield* Ref.getAndSet(federationMount, Option.none())
+            // The page and the session resolver belong to a generation: cleared here, so a built-in switched off stops serving
+            // instead of leaving the last generation's route mounted, and re-registered by the next generation's setup.
+            const previousWebApp = yield* Ref.getAndSet(webAppMount.app, Option.none())
+            const previousWebCredentials = yield* Ref.getAndSet(webAppMount.credentials, Option.none())
             const settle = <A, E>(swap: Effect.Effect<A, E>) =>
               swap.pipe(
                 Effect.onError(() =>
@@ -617,6 +625,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                     Ref.set(live, previous),
                     Ref.set(info, previousInfo),
                     Ref.set(federationMount, previousMount),
+                    Ref.set(webAppMount.app, previousWebApp),
+                    Ref.set(webAppMount.credentials, previousWebCredentials),
                   ]),
                 ),
               )
@@ -656,6 +666,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                       extraExpose: hosted.expose,
                       mounts: [...(yield* federationRoutes), ...webhookRoutes(next), artifactsRoute({ kernel: shape }), shareLinksRoute({ kernel: shape })],
                       mcpPath: mcpEndpoint(next),
+                      web: webAppMount,
                     })
                     .pipe(
                       Effect.mapError(
@@ -712,6 +723,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             extraExpose: hosted.expose,
             mounts: [...(yield* federationRoutes), ...webhookRoutes(config), artifactsRoute({ kernel: shape }), shareLinksRoute({ kernel: shape })],
             mcpPath: mcpEndpoint(config),
+            web: webAppMount,
           })
           yield* Ref.set(serverRef, Option.some(control))
           // A served installation keeps its triggers firing for as long as it serves (`plugins.builtin.triggers.config.supervise`).

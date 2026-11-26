@@ -48,6 +48,7 @@ describe.concurrent('W1 wiring', () => {
           'docklayout',
           'webmcp',
           'web',
+          'web-app',
           'compositions',
           'agent-plan',
           'self-improve',

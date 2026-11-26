@@ -1,0 +1,219 @@
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
+import { type Invocation, Kernel, withInvocation } from '@maocode/kernel'
+import { threadsCreate, threadsList } from '@maocode/threads/contracts'
+import { connect } from '@maocode/transport/client'
+import { webLogin, webRedeem, webRevoke, webSessions } from '@maocode/web-app/contracts'
+import { Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
+import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Runtime, server } from '../src/index.ts'
+import { environment, platform, scratch } from './harness.ts'
+
+const token = 'alice-token-4d2a'
+const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-web-serve' }
+const aliceConfig = { server: { port: 0, tokens: [{ token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } }] } }
+
+const serverLayer = (home: string) =>
+  server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: home, MAOCODE_SECRET_ALICE: token })))
+
+const get = (url: string) =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient
+    const response = yield* client.execute(HttpClientRequest.get(url))
+    return { status: response.status, headers: response.headers, body: yield* response.text }
+  }).pipe(Effect.orDie)
+
+const post = (options: { readonly url: string; readonly body: string; readonly headers?: Readonly<Record<string, string>> | undefined }) =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient
+    const request = HttpClientRequest.post(options.url).pipe(HttpClientRequest.bodyText(options.body, 'application/json'))
+    const sent = Object.entries(options.headers ?? {}).reduce((each, [name, value]) => HttpClientRequest.setHeader(each, name, value), request)
+    const response = yield* client.execute(sent)
+    return { status: response.status, body: yield* response.text }
+  }).pipe(Effect.orDie)
+
+const postInvoke = (url: string, operation: string, bearer: string) =>
+  post({ url: `${url}/invoke/${operation}`, body: '{}', headers: { authorization: `Bearer ${bearer}` } }).pipe(Effect.map(answer => answer.status))
+
+const codeOf = (link: string): string => {
+  const marker = '#login='
+  const at = link.indexOf(marker)
+  assert.notStrictEqual(at, -1, 'the login link carries its one-time code in the fragment')
+  return link.slice(at + marker.length)
+}
+
+/** The one-time code a browser would send back, minted by the served installation itself. */
+const mintLogin = (options: { readonly origin?: string | undefined }) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const running = Option.getOrThrow((yield* Runtime).server)
+    const minted = yield* kernel.invoke(webLogin, options.origin === undefined ? {} : { origin: options.origin }).pipe(withInvocation(alice))
+    return { running, minted, code: codeOf(minted.link) }
+  })
+
+/**
+ * `GET /` answers the built page, so this file needs the UI's build. `apps/web/dist` is gitignored, so it is built here
+ * when it is missing (3–5 s, Vite) instead of depending on a developer's copy; a built binary embeds the same files.
+ */
+beforeAll(
+  () =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const root = yield* path.fromFileUrl(new URL('../../../', import.meta.url))
+          const index = path.join(root, 'apps/web/dist/index.html')
+          if (yield* fs.exists(index)) return
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+          const child = yield* spawner.spawn(ChildProcess.make('node', ['apps/web/src/build.ts'], { cwd: root, extendEnv: true }))
+          const [stderr, exitCode] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode], { concurrency: 'unbounded' })
+          assert.strictEqual(exitCode, 0, `node apps/web/src/build.ts built the served UI: ${stderr}`)
+        }).pipe(Effect.provide(Layer.mergeAll(platform, FetchHttpClient.layer))),
+      ),
+    ),
+  180_000,
+)
+
+/**
+ * Each test boots a real loopback server in a fresh home and drives it over HTTP and WebSocket: 0.2–0.9 s measured once
+ * the shared boot is warm (server.system.test.ts pays that once), 1.2–2.5 s under load. 10 s is that budget with room.
+ */
+const timeout = 10_000
+
+describe('the served web UI on the server profile', () => {
+  it.layer(Layer.mergeAll(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer, platform), { excludeTestServices: true })(it => {
+    it.effect(
+      'GET / answers the built page, while /health and /invoke keep their own answers',
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          yield* dirs.writeJson(dirs.installationFile, aliceConfig)
+          yield* Effect.gen(function* () {
+            const running = Option.getOrThrow((yield* Runtime).server)
+            const page = yield* get(`${running.url}/`)
+            assert.strictEqual(page.status, 200)
+            assert.include(page.body, '<meta name="maocode-served" content="1">', 'the page carries the served marker')
+            assert.strictEqual(page.headers['cache-control'], 'no-store')
+            assert.include(page.headers['content-security-policy'] ?? '', "frame-ancestors 'none'")
+            assert.strictEqual(page.headers['referrer-policy'], 'no-referrer')
+
+            assert.strictEqual((yield* get(`${running.url}/health`)).body, JSON.stringify({ status: 'ok' }), 'liveness stays unauthenticated')
+            assert.strictEqual((yield* get(`${running.url}/invoke/runtime.info`)).status, 404, '/invoke is the transport’s, never the page')
+            assert.strictEqual((yield* post({ url: `${running.url}/web/login`, body: '{}' })).status, 403, 'a cross-site login is refused')
+          }).pipe(Effect.provide(serverLayer(dirs.home)))
+        }).pipe(Effect.scoped),
+      timeout,
+    )
+
+    it.effect(
+      'a login link redeems once into a session token that calls threads.list as the participant who minted it',
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          yield* dirs.writeJson(dirs.installationFile, aliceConfig)
+          yield* Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const { running, minted, code } = yield* mintLogin({})
+            assert.isTrue(minted.link.startsWith(`${running.url}/#login=`), 'the link names the address the server bound')
+            assert.isAbove(minted.expiresAt, Date.now())
+
+            const exchanged = yield* post({
+              url: `${running.url}/web/login`,
+              body: JSON.stringify({ code }),
+              headers: { origin: running.url, 'content-type': 'application/json' },
+            })
+            assert.strictEqual(exchanged.status, 200)
+            const redeemed = Schema.decodeUnknownSync(Schema.fromJsonString(webRedeem.output))(exchanged.body)
+            assert.deepStrictEqual(redeemed.participant, { id: 'alice', kind: 'human' }, 'the session speaks for the link’s minter')
+
+            const replay = yield* post({
+              url: `${running.url}/web/login`,
+              body: JSON.stringify({ code }),
+              headers: { origin: running.url, 'content-type': 'application/json' },
+            })
+            assert.strictEqual(replay.status, 401, 'the code is single use')
+
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'served mode' }).pipe(withInvocation(alice))
+            assert.strictEqual(yield* postInvoke(running.url, 'threads.list', redeemed.token), 200, 'the session is a server credential on every transport')
+
+            const list = yield* Effect.scoped(
+              Effect.gen(function* () {
+                const client = yield* connect(running.wsUrl, { token: redeemed.token })
+                assert.deepStrictEqual(client.participant, { id: 'alice', kind: 'human' })
+                const page = yield* client.invoke(threadsList, {})
+                const sessions = yield* kernel.invoke(webSessions, {}).pipe(withInvocation(alice))
+                const session = sessions.sessions[0]
+                assert.isDefined(session)
+                assert.strictEqual(session.participant.id, 'alice')
+                assert.strictEqual(session.revokedAt, null)
+                yield* kernel.invoke(webRevoke, { id: session.id, confirm: true }).pipe(withInvocation(alice))
+                const refused = yield* Effect.flip(client.invoke(threadsList, {}))
+                assert.strictEqual(refused._tag, 'OperationDenied', 'a revoked session is refused on its next call')
+                return page
+              }),
+            )
+            assert.include(
+              list.threads.map(each => each.id),
+              thread.id,
+            )
+          }).pipe(Effect.provide(serverLayer(dirs.home)))
+        }).pipe(Effect.scoped),
+      timeout,
+    )
+
+    it.effect(
+      'with the built-in off, / is the transport 404 again and a session token is unknown',
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          yield* dirs.writeJson(dirs.installationFile, aliceConfig)
+          const minted = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const { running, code } = yield* mintLogin({})
+              const exchanged = yield* post({
+                url: `${running.url}/web/login`,
+                body: JSON.stringify({ code }),
+                headers: { origin: running.url, 'content-type': 'application/json' },
+              })
+              assert.strictEqual(exchanged.status, 200)
+              return { url: running.url, session: Schema.decodeUnknownSync(Schema.fromJsonString(webRedeem.output))(exchanged.body).token }
+            }).pipe(Effect.provide(serverLayer(dirs.home))),
+          )
+          yield* dirs.writeJson(dirs.installationFile, { ...aliceConfig, plugins: { builtin: { 'web-app': { enabled: false } } } })
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const running = Option.getOrThrow((yield* Runtime).server)
+              assert.strictEqual((yield* get(`${running.url}/`)).status, 404, 'no route is mounted when the built-in is off')
+              assert.strictEqual(yield* postInvoke(running.url, 'threads.list', minted.session), 401, 'no resolver is wired either')
+              assert.strictEqual(yield* postInvoke(running.url, 'threads.list', token), 200, 'the configured tokens still work')
+            }).pipe(Effect.provide(serverLayer(dirs.home))),
+          )
+        }).pipe(Effect.scoped),
+      timeout,
+    )
+
+    it.effect(
+      'a @default + @ui token is refused web.login, so a paired device cannot mint itself a browser session',
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          yield* dirs.writeJson(dirs.installationFile, {
+            server: {
+              port: 0,
+              expose: ['@default', '@ui'],
+              tokens: [{ token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } }],
+            },
+          })
+          yield* Effect.gen(function* () {
+            const running = Option.getOrThrow((yield* Runtime).server)
+            assert.strictEqual(yield* postInvoke(running.url, 'threads.list', token), 200, 'the ui exposure serves the page’s reads')
+            assert.strictEqual(yield* postInvoke(running.url, 'web.login', token), 403, 'minting a login link is @admin')
+            assert.strictEqual(yield* postInvoke(running.url, 'web.redeem', token), 403, 'web.redeem is exposed to nobody')
+          }).pipe(Effect.provide(serverLayer(dirs.home)))
+        }).pipe(Effect.scoped),
+      timeout,
+    )
+  })
+})

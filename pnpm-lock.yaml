@@ -569,6 +569,9 @@ importers:
       '@maocode/watchtower':
         specifier: workspace:*
         version: link:../../plugins/watchtower
+      '@maocode/web-app':
+        specifier: workspace:*
+        version: link:../../plugins/web-app
       '@maocode/webmcp':
         specifier: workspace:*
         version: link:../../plugins/webmcp
@@ -1296,6 +1299,9 @@ importers:
       '@maocode/triggers':
         specifier: workspace:*
         version: link:../../plugins/triggers
+      '@maocode/web-app':
+        specifier: workspace:*
+        version: link:../../plugins/web-app
       '@maocode/web-tools':
         specifier: workspace:*
         version: link:../../plugins/web-tools

@@ -68,6 +68,7 @@
     "@maocode/threads": "workspace:*",
     "@maocode/transport": "workspace:*",
     "@maocode/triggers": "workspace:*",
+    "@maocode/web-app": "workspace:*",
     "@maocode/web-tools": "workspace:*",
     "@maocode/webmcp": "workspace:*",
     "effect": "catalog:"

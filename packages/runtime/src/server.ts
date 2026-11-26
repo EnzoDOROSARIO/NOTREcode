@@ -8,12 +8,13 @@ import {
   type RunningServer,
   Unauthenticated,
 } from '@maocode/transport'
-import { Effect, Exit, Layer, Path, Redacted, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Effect, Exit, Layer, Option, Path, Redacted, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, type HttpServerResponse } from 'effect/http'
 import { invalidConfig, type MaocodeConfig } from './config.ts'
 import { adminOperations, exposureOf, toolsExposure } from './exposure.ts'
 import { withLocalParticipant } from './participant.ts'
 import { Secrets } from './secrets.ts'
+import type { WebAppMountShape } from './web-mount.ts'
 
 /** A peer-facing HTTP app (federation) mounted beside the transport on the same server. */
 export type MountedApp = Effect.Effect<HttpServerResponse.HttpServerResponse, unknown, HttpServerRequest.HttpServerRequest | Scope.Scope>
@@ -32,6 +33,11 @@ export interface ServerSettings {
   readonly extraExpose?: ReadonlyArray<string>
   /** Mount the MCP endpoint (`plugins.builtin.mcp.config.http`) at this path, authenticated by the same `server.tokens`. */
   readonly mcpPath?: `/${string}` | undefined
+  /**
+   * The web UI the `web-app` built-in registered: its page at `/` and `POST /web/login`, and the browser sessions the
+   * transport accepts after `server.tokens` misses. Absent: the transport answers every path, as before.
+   */
+  readonly web?: WebAppMountShape | undefined
 }
 
 export interface StartServerOptions extends ServerSettings {
@@ -90,7 +96,28 @@ interface Live {
    */
   granted: ReadonlySet<string>
   routes: ReadonlyArray<MountedRoute>
+  web: WebAppMountShape | undefined
 }
+
+/** A host no browser can open as an origin (`0.0.0.0` accepts every interface, but names none). */
+const wildcardHosts = new Set(['', '0.0.0.0', '::', '[::]'])
+
+const unknownToken = () => Effect.fail(new Unauthenticated({ reason: 'unknown token; check the token the client connects with' }))
+
+/**
+ * What the served page answers: its own files and routes (`GET`/`HEAD`), and the one login exchange (`POST /web/login`).
+ * Never the transport's own paths or a WebSocket upgrade, which belong to the frame protocol.
+ */
+const servesWebApp = (request: HttpServerRequest.HttpServerRequest, path: string): boolean => {
+  if (request.method === 'POST') return path === '/web/login'
+  if (request.method !== 'GET' && request.method !== 'HEAD') return false
+  if (request.headers.upgrade?.toLowerCase() === 'websocket') return false
+  return path !== '/health' && !path.startsWith('/invoke/')
+}
+
+/** `http://host:port` → `host:port`; `None` for a wildcard bind, which `web.login` refuses to print as an origin. */
+const browserAddress = (config: MaocodeConfig, bound: RunningServer): Option.Option<string> =>
+  wildcardHosts.has(config.server.host) ? Option.none() : Option.some(bound.url.replace(/^https?:\/\//u, ''))
 
 const ToolIds = Schema.Struct({ operations: Schema.Array(Schema.String) })
 
@@ -110,13 +137,25 @@ const grantOf = (options: { readonly expose: ReadonlySet<string>; readonly tools
 export const startServer = Effect.fn('runtime server start')(function* (options: StartServerOptions) {
   const runtimeScope = yield* Scope.Scope
   const services = yield* Effect.context<Path.Path | Secrets>()
-  const live: Live = { tokens: new Map(), expose: new Set(), tools: false, exposedTools: new Set(), granted: new Set(), routes: [] }
+  const live: Live = { tokens: new Map(), expose: new Set(), tools: false, exposedTools: new Set(), granted: new Set(), routes: [], web: undefined }
   const authenticate = Layer.succeed(Authenticate, {
     authenticate: (token: string) => {
       const found = live.tokens.get(token)
-      return found
-        ? Effect.succeed({ ...found, granted: live.granted })
-        : Effect.fail(new Unauthenticated({ reason: 'unknown token; check the token the client connects with' }))
+      if (found !== undefined) return Effect.succeed({ ...found, granted: live.granted })
+      const credentials = live.web?.credentials
+      if (credentials === undefined) return unknownToken()
+      return Effect.flatMap(Ref.get(credentials), current =>
+        Option.match(current, {
+          onNone: unknownToken,
+          onSome: resolve =>
+            Effect.flatMap(resolve(token), session =>
+              Option.match(session, {
+                onNone: unknownToken,
+                onSome: authenticated => Effect.succeed({ ...authenticated, granted: live.granted }),
+              }),
+            ),
+        }),
+      )
     },
   })
   const served = (id: string) => live.expose.has(id) || (live.tools && live.exposedTools.has(id) && !admin.has(id))
@@ -131,7 +170,12 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     const request = yield* HttpServerRequest.HttpServerRequest
     const path = request.url.split('?')[0] ?? ''
     const mounted = live.routes.find(route => path.startsWith(route.prefix))
-    return yield* mounted === undefined ? transportApp : mounted.app
+    if (mounted !== undefined) return yield* mounted.app
+    if (live.web !== undefined && servesWebApp(request, path)) {
+      const page = yield* Ref.get(live.web.app)
+      if (Option.isSome(page)) return yield* page.value(options.kernel)
+    }
+    return yield* transportApp
   })
   /** The MCP app for one path, built once per path: its tokens are the live table, like the transport's. */
   const mcpApps = new Map<string, MountedApp>()
@@ -145,7 +189,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       return { prefix: path, app: built } satisfies MountedRoute
     })
 
-  const bind = (config: MaocodeConfig) =>
+  const bind = (config: MaocodeConfig, web: WebAppMountShape | undefined) =>
     Effect.gen(function* () {
       const scope = yield* Scope.make()
       const bound = yield* Effect.gen(function* () {
@@ -158,6 +202,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
         Scope.provide(scope),
         Effect.onError(() => Scope.close(scope, Exit.void)),
       )
+      if (web !== undefined) yield* Ref.set(web.address, browserAddress(config, bound))
       return { scope, address: bound, host: config.server.host, port: config.server.port }
     })
 
@@ -173,6 +218,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
         tools,
         granted: grantOf({ expose, tools, exposedTools: live.exposedTools }),
         routes: [...(settings.mounts ?? []), ...mcp],
+        web: settings.web,
       }
     })
 
@@ -197,7 +243,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     Stream.runForEach(options.kernel.generations, () => (live.tools ? refreshTools : Effect.void)),
     runtimeScope,
   )
-  const current = yield* Ref.make(yield* bind(options.config))
+  const current = yield* Ref.make(yield* bind(options.config, first.web))
   yield* Effect.addFinalizer(() => Effect.flatMap(Ref.get(current), each => Scope.close(each.scope, Exit.void)))
   const lock = yield* Semaphore.make(1)
 
@@ -210,7 +256,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
           const running = yield* Ref.get(current)
           const rebound = running.host !== settings.config.server.host || running.port !== settings.config.server.port
           // Make before break: the new address listens before the old one stops accepting.
-          const fresh = rebound ? yield* bind(settings.config) : running
+          const fresh = rebound ? yield* bind(settings.config, next.web) : running
           Object.assign(live, next)
           if (rebound) {
             yield* Ref.set(current, fresh)
