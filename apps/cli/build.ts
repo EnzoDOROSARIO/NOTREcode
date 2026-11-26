@@ -1,6 +1,8 @@
-// Builds the distributable CLI: one minified rolldown bundle for Node, then (when bun is on PATH) the Bun bytecode binary,
-// the default install artifact (`dist/mao-bun-bytecode`, installed as `mao`). `--plain-binary` also builds `dist/mao-bun`.
+// Builds the distributable CLI: the web UI (`apps/web/src/build.ts`) embedded in the bundle, then one minified rolldown
+// bundle for Node, then (when bun is on PATH) the Bun bytecode binary, the default install artifact
+// (`dist/mao-bun-bytecode`, installed as `mao`). `--plain-binary` also builds `dist/mao-bun`.
 // `--targets <a,b>` builds the GitHub Release set instead: `dist/mao-<os>-<arch>` per target plus `dist/SHA256SUMS`.
+// `--no-web` skips the UI: the bundle then serves `apps/web/dist` from disk, or answers 503 when a checkout has none.
 import { NodeRuntime, NodeServices } from '@effect/platform-node'
 import { Console, Clock, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -8,6 +10,7 @@ import { SecureRandom } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
 import { bundleExternals } from './build-externals.ts'
+import { prepareWebAssets, webAssetsPlugin } from './web-assets.ts'
 
 /** The release targets, named `<os>-<arch>` like the assets, `SHA256SUMS` and the one-liner in `apps/cli/README.md`. */
 const releaseTargets = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'] as const
@@ -48,6 +51,7 @@ const buildCli = Effect.fn('cli build')(function* () {
   const dist = outDirFlag === -1 ? path.join(root, 'dist') : path.resolve(argv[outDirFlag + 1] ?? 'dist')
   const binaries = !argv.includes('--no-binaries')
   const plainBinary = argv.includes('--plain-binary')
+  const web = !argv.includes('--no-web')
   const targetsFlag = argv.indexOf('--targets')
   const targets = yield* parseTargets(targetsFlag === -1 ? undefined : argv[targetsFlag + 1])
   if (targets !== undefined && !binaries)
@@ -56,6 +60,8 @@ const buildCli = Effect.fn('cli build')(function* () {
       hint: 'Drop --no-binaries for a release build, or drop --targets for the Node bundle alone.',
     })
   const entry = path.join(root, 'src/main.ts')
+  // `root` is `apps/cli`: the UI's script and dist are two levels up.
+  const repo = path.join(root, '..', '..')
 
   // The shared server names its slot by build: `<builtAtMs base36>-<8 hex>`, injected here so a terminal and the server
   // it spawned compare numbers instead of guessing (plans/03 §2.2). Bun compiles this bundle, so the id is already in it.
@@ -65,6 +71,13 @@ const buildCli = Effect.fn('cli build')(function* () {
   yield* fs.remove(dist, { recursive: true, force: true })
   yield* fs.makeDirectory(dist, { recursive: true })
 
+  // The UI ships inside every artifact, so a binary answers `GET /` with no checkout beside it. Building it here, not in a
+  // CI step, keeps `node apps/cli/build.ts` the one command that produces an installable `mao`.
+  const webAssets = web
+    ? yield* prepareWebAssets({ root: repo }).pipe(Effect.mapError(error => new BuildFailed({ message: error.message, hint: error.hint })))
+    : undefined
+  if (webAssets !== undefined) yield* Console.log(`web assets\t${webAssets.files} files\t${(webAssets.gzipBytes / 1024).toFixed(0)} KiB gz`)
+
   // Dynamic imports stay lazy only when they are real chunks; the entry is one file and each command keeps its own.
   yield* Effect.promise(() =>
     build({
@@ -73,6 +86,8 @@ const buildCli = Effect.fn('cli build')(function* () {
       transform: { define: { 'globalThis.MAO_BUILD_ID': JSON.stringify(buildId) } },
       // `bun:sqlite` has no ESM specifier for a Node bundle, and the iroh addon cannot be bundled at all.
       external: [...bundleExternals],
+      // The only module the UI's map replaces; `--no-web` leaves the placeholder `null`, so the bundle reads the disk.
+      plugins: webAssets === undefined ? [] : [webAssetsPlugin(webAssets)],
       logLevel: 'warn',
       output: { dir: dist, entryFileNames: 'mao.mjs', format: 'esm', minify: true, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
     }),

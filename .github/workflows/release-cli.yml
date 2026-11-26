@@ -1,6 +1,8 @@
 # Builds the macOS and Linux `mao` binaries and attaches them to a GitHub Release on a `cli-v*` tag.
 # The build itself is `apps/cli/build.ts --targets …` (one rolldown bundle, then one `bun build --compile` per target):
-# Bun cross-compiles, so this single Linux job produces every asset and each one is verified locally first.
+# Bun cross-compiles, so this single Linux job produces every asset and each one is verified locally first. The same script
+# builds the web UI (`apps/web/src/build.ts`, on the job's own Node) and inlines it in that bundle, so every binary answers
+# `GET /` with no checkout beside it; `--no-web` is only for a local bundle build and the job never passes it.
 # Signing is `SHA256SUMS` plus GitHub build attestations for v1; minisign is an open item in `apps/cli/README.md`.
 name: release-cli
 
@@ -65,6 +67,16 @@ jobs:
 
       - name: Build the four release binaries and SHA256SUMS
         run: node apps/cli/build.ts --targets darwin-arm64,darwin-x64,linux-x64,linux-arm64
+
+      # The UI ships inside the bundle every target compiles, so one check covers all four assets: without the map the
+      # binary would answer 503 on `GET /` and a released `mao serve` would have no page to hand a browser.
+      - name: Verify the bundle carries the web UI
+        working-directory: apps/cli/dist
+        run: |
+          if ! grep -l '"/index.html"' chunks/*.mjs >/dev/null; then
+            echo "::error::the bundle does not embed the web UI: the runtime must import @maocode/web-app so its asset module is in the graph"
+            exit 1
+          fi
 
       - name: Verify SHA256SUMS against the built assets
         working-directory: apps/cli/dist
