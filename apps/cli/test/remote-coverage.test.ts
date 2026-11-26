@@ -117,8 +117,10 @@ describe('remote coverage', () => {
           assert.include(help.output, '--remote', `mao ${path} lists --remote`)
         }
       }),
-    // Each --help boots the core runtime once; the list grows with every batch that adds `--remote` to a command.
-    120_000,
+    // 71 hand-written commands, each booting the core runtime once: measured 10.8 s for the whole loop (151 ms per
+    // command) on 2026-11-26 while this file's siblings ran on the same box at load 14. The budget is 2 s per command,
+    // so a loaded machine reports a command that stopped accepting `--remote` instead of a timeout.
+    240_000,
   )
 
   it('a @default token reads what the later batches need and reaches none of those writes', () => {
