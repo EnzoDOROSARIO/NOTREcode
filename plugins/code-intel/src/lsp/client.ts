@@ -40,6 +40,13 @@ export interface LspClient {
     CodeIntelFailure
   >
   readonly symbols: (input: { readonly query: string; readonly timeoutMs: number }) => Effect.Effect<ReadonlyArray<RawSymbol>, CodeIntelFailure>
+  /** Opens or changes a document with its current disk text, without touching diagnostics; returns the version sent. */
+  readonly sync: (input: { readonly uri: string; readonly languageId: string; readonly text: string }) => Effect.Effect<number, CodeIntelFailure>
+  readonly versionOf: (uri: string) => number | undefined
+  /** The server's diagnostics for a document as raw JSON: quickfixes need `data` and `code`, which the decorated form drops. */
+  readonly rawDiagnostics: (uri: string) => ReadonlyArray<JsonType>
+  readonly features: { readonly rename: boolean; readonly codeActions: boolean; readonly resolveCodeActions: boolean }
+  readonly filesChanged: (changes: ReadonlyArray<{ readonly uri: string; readonly type: 1 | 2 | 3 }>) => Effect.Effect<void, CodeIntelFailure>
 }
 
 export interface LspClientOptions {
@@ -55,13 +62,34 @@ export interface LspClientOptions {
 
 const failure = (message: string, hint: string, server: string) => new CodeIntelFailure({ message, server, hint })
 
+/** Answers a server-initiated request. `workspace/applyEdit` is refused: edits come back to the caller, not to the server. */
+const serverRequestResult = (method: string): Json => {
+  if (method === 'workspace/configuration') return []
+  if (method === 'workspace/applyEdit')
+    return { applied: false, failureReason: 'maocode applies language-server edits only through code.rename and code.applyAction' }
+  return null
+}
+
 type Json = typeof Schema.Json.Type
+/** The decoded JSON value the raw accessors hand back, before any domain decoding. */
+type JsonType = typeof Schema.Json.Type
 
 const decodeRpc = Schema.decodeUnknownOption(RpcMessage)
 const decodePublish = Schema.decodeUnknownOption(PublishDiagnosticsParams)
 const decodeSymbols = Schema.decodeUnknownOption(WorkspaceSymbolResult)
 const decodePull = Schema.decodeUnknownOption(DocumentDiagnosticReport)
-const decodeInitialized = Schema.decodeUnknownOption(Schema.Struct({ capabilities: Schema.Struct({ diagnosticProvider: Schema.optionalKey(Schema.Json) }) }))
+const decodeInitialized = Schema.decodeUnknownOption(
+  Schema.Struct({
+    capabilities: Schema.Struct({
+      diagnosticProvider: Schema.optionalKey(Schema.Json),
+      renameProvider: Schema.optionalKey(Schema.Json),
+      codeActionProvider: Schema.optionalKey(Schema.Json),
+    }),
+  }),
+)
+const decodeRawPublish = Schema.decodeUnknownOption(Schema.Struct({ uri: Schema.String, diagnostics: Schema.Array(Schema.Json) }))
+const decodeRawPull = Schema.decodeUnknownOption(Schema.Struct({ items: Schema.Array(Schema.Json) }))
+const decodeResolveProvider = Schema.decodeUnknownOption(Schema.Struct({ resolveProvider: Schema.optionalKey(Schema.Boolean) }))
 
 const toPublishedDiagnostic = (diagnostic: LspDiagnostic): PublishedDiagnostic => ({
   line: diagnostic.range.start.line + 1,
@@ -115,11 +143,13 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
     const pending = new Map<number, Deferred.Deferred<unknown, CodeIntelFailure>>()
     const waiters = new Map<string, Set<Waiter>>()
     const latest = new Map<string, ReadonlyArray<PublishedDiagnostic>>()
+    const raw = new Map<string, ReadonlyArray<JsonType>>()
     const open = new Map<string, { readonly version: number; readonly text: string }>()
     const stderrTail = yield* Ref.make('')
     let nextId = 1
     let dead = false
     let pullDiagnostics = false
+    const features = { rename: false, codeActions: false, resolveCodeActions: false }
     const decoder = new TextDecoder()
 
     const failAll = (message: string) =>
@@ -158,6 +188,8 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
           const notification: PublishDiagnosticsParams = decoded.value
           const diagnostics = notification.diagnostics.map(toPublishedDiagnostic)
           latest.set(notification.uri, diagnostics)
+          const rawPublish = decodeRawPublish(params)
+          if (Option.isSome(rawPublish)) raw.set(rawPublish.value.uri, rawPublish.value.diagnostics)
           const waiting = waiters.get(notification.uri)
           if (waiting === undefined) return
           const resolved: Array<Waiter> = []
@@ -169,7 +201,7 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
           yield* Effect.forEach(resolved, waiter => Deferred.succeed(waiter.deferred, diagnostics), { discard: true })
         })
       const answerServerRequest = (id: string | number, method: string): Effect.Effect<void> =>
-        send({ jsonrpc: '2.0', id, result: method === 'workspace/configuration' ? [] : null }).pipe(
+        send({ jsonrpc: '2.0', id, result: serverRequestResult(method) }).pipe(
           Effect.catchCause(cause => Effect.logDebug('could not answer a language server request', { cause: String(cause) })),
         )
       return Effect.gen(function* () {
@@ -284,6 +316,8 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
           const decoded = decodePull(outcome.result)
           if (Option.isNone(decoded))
             return { diagnostics: [], answered: false, reason: 'the server returned a diagnostic report this client does not understand' }
+          const rawPull = decodeRawPull(outcome.result)
+          if (Option.isSome(rawPull)) raw.set(input.uri, rawPull.value.items)
           const items = decoded.value.items.map(toPublishedDiagnostic)
           latest.set(input.uri, items)
           return { diagnostics: items, answered: true, reason: undefined }
@@ -316,6 +350,36 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
         })
       })
 
+    const sync: LspClient['sync'] = input =>
+      Effect.gen(function* () {
+        const previous = open.get(input.uri)
+        if (previous !== undefined && previous.text === input.text) return previous.version
+        const version = previous === undefined ? 1 : previous.version + 1
+        open.set(input.uri, { version, text: input.text })
+        if (previous === undefined) {
+          yield* notify({
+            method: 'textDocument/didOpen',
+            params: { textDocument: { uri: input.uri, languageId: input.languageId, version, text: input.text } },
+          })
+        } else {
+          yield* notify({
+            method: 'textDocument/didChange',
+            params: { textDocument: { uri: input.uri, version }, contentChanges: [{ text: input.text }] },
+          })
+        }
+        return version
+      })
+
+    const versionOf: LspClient['versionOf'] = uri => open.get(uri)?.version
+
+    const rawDiagnostics: LspClient['rawDiagnostics'] = uri => raw.get(uri) ?? []
+
+    const filesChanged: LspClient['filesChanged'] = changes =>
+      Effect.gen(function* () {
+        yield* notify({ method: 'workspace/didChangeWatchedFiles', params: { changes } })
+        for (const change of changes) if (change.type === 3) open.delete(change.uri)
+      })
+
     yield* request({
       method: 'initialize',
       params: LspProtocol.initializeParams({
@@ -337,11 +401,17 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
       Effect.tap(result =>
         Effect.sync(() => {
           const decoded = decodeInitialized(result)
-          pullDiagnostics = Option.isSome(decoded) && decoded.value.capabilities.diagnosticProvider !== undefined
+          if (Option.isNone(decoded)) return
+          const capabilities = decoded.value.capabilities
+          pullDiagnostics = capabilities.diagnosticProvider !== undefined
+          features.rename = capabilities.renameProvider !== undefined && capabilities.renameProvider !== false
+          features.codeActions = capabilities.codeActionProvider !== undefined && capabilities.codeActionProvider !== false
+          const provider = decodeResolveProvider(capabilities.codeActionProvider ?? null)
+          features.resolveCodeActions = Option.isSome(provider) && provider.value.resolveProvider === true
         }),
       ),
     )
     yield* notify({ method: 'initialized', params: {} })
 
-    return { language: options.language, request, notify, diagnostics, symbols }
+    return { language: options.language, request, notify, diagnostics, symbols, sync, versionOf, rawDiagnostics, features, filesChanged }
   }).pipe(Effect.withSpan('language-server start', { attributes: { language: options.language } }))

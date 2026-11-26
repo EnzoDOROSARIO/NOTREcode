@@ -127,12 +127,40 @@ const initializeParams = (input: { readonly processId: number; readonly rootUri:
   rootUri: input.rootUri,
   workspaceFolders: [{ uri: input.rootUri, name: 'workspace' }],
   capabilities: {
+    general: { positionEncodings: ['utf-16'] },
     textDocument: {
       synchronization: { dynamicRegistration: false, didSave: false, willSave: false },
       publishDiagnostics: { relatedInformation: false, versionSupport: true },
       diagnostic: { dynamicRegistration: false, relatedDocumentSupport: true },
+      rename: { dynamicRegistration: false, prepareSupport: false },
+      codeAction: {
+        dynamicRegistration: false,
+        isPreferredSupport: true,
+        disabledSupport: true,
+        dataSupport: true,
+        resolveSupport: { properties: ['edit'] },
+        codeActionLiteralSupport: {
+          codeActionKind: {
+            valueSet: [
+              '',
+              'quickfix',
+              'refactor',
+              'refactor.extract',
+              'refactor.inline',
+              'refactor.rewrite',
+              'source',
+              'source.organizeImports',
+              'source.fixAll',
+            ],
+          },
+        },
+      },
     },
-    workspace: { symbol: { dynamicRegistration: false } },
+    workspace: {
+      symbol: { dynamicRegistration: false },
+      workspaceEdit: { documentChanges: true, resourceOperations: ['create', 'rename', 'delete'], failureHandling: 'abort' },
+      applyEdit: false,
+    },
   },
   initializationOptions: input.initializationOptions,
 })
