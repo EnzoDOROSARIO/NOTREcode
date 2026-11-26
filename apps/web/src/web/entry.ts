@@ -1,19 +1,32 @@
 import 'yumcss:css'
 import './base.css'
 import { BrowserSocket } from '@effect/platform-browser'
-import { Layer, Option } from 'effect'
+import { Deferred, Effect, Layer, Option } from 'effect'
 import { Runtime } from 'foldkit'
 import { Style } from 'foldkit-mixins'
 import { AppStyle } from 'foldkit-mixins/app'
 import { Theme } from 'foldkit-mixins/theme'
 import { Module } from 'foldkit-surface'
-import { kernelClientLayer } from './kernel-client.ts'
+import { kernelClientLayer, pageClient } from './kernel-client.ts'
 import { threadsApplication, uiModule } from './main.ts'
 import { layoutStoreLayer } from './layout.ts'
 import { registerServiceWorker } from './install.ts'
 import { PageTheme } from './theme.ts'
+import { viewer } from './viewer.ts'
 
 const meta = (name: string): string => document.querySelector(`meta[name="${name}"]`)?.getAttribute('content') ?? ''
+
+/** The server serves its own build: no Vite meta tags, one login link, and the page connects to its own origin. */
+const served = meta('maocode-served') === '1'
+
+const loginCodeOf = (hash: string): string => (hash.startsWith('#login=') ? hash.slice('#login='.length) : '')
+
+/**
+ * A login link's fragment is a one-use credential. Read it, take it out of the URL, and only then do anything that can
+ * await: nothing this page logs, keeps in history or hands to a `Referer` may carry the code.
+ */
+const fragmentCode = loginCodeOf(globalThis.location.hash)
+if (fragmentCode !== '') globalThis.history.replaceState(null, '', `${globalThis.location.pathname}${globalThis.location.search}`)
 
 const findings = Module.validate(uiModule)
 if (findings.length > 0)
@@ -34,11 +47,12 @@ const container = document.getElementById('app')
 if (container === null) throw new Error('the page has no #app element; restore index.html.')
 
 /**
- * Three ways in: a pairing link in the fragment opens the pairing page; `?relay=1`, or a page served without the dev
- * meta tags, connects through the relay with the credentials this browser paired with; otherwise the dev transport.
- * The pairing page and the relay client (its X25519/AES-GCM handshake) load only on the first two paths.
+ * Four ways in: the server's own build (the login link in the fragment, or a kept session, connects to this origin); a
+ * pairing link in the fragment opens the pairing page; `?relay=1`, or a page served without the dev meta tags, connects
+ * through the relay with the credentials this browser paired with; otherwise the dev transport. The pairing page and
+ * the relay client (its X25519/AES-GCM handshake) load only on their paths.
  */
-const viaRelay = new URLSearchParams(globalThis.location.search).has('relay') || meta('maocode-ws') === ''
+const viaRelay = new URLSearchParams(globalThis.location.search).has('relay') || (!served && meta('maocode-ws') === '')
 
 const relayConnection = async () => {
   const [{ Pairing }, { RelaySocket }] = await Promise.all([import('./pair.ts'), import('@maocode/relay/client')])
@@ -63,7 +77,69 @@ const devConnection = () => {
   return kernelClientLayer({ url, token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie)
 }
 
+/** The one connection the app's Bundles share, once the transport authenticated the page's identity. */
+const adoptViewer = () => {
+  Effect.runFork(Effect.flatMap(Deferred.await(pageClient), client => Effect.sync(() => void (viewer.participant = Option.some(client.participant.id)))))
+}
+
+const showLogin = async (props: { readonly mode: 'signin' | 'expired' | 'exposure'; readonly error?: string; readonly hint?: string }) => {
+  const { mountLogin } = await import('./login/login-page.ts')
+  mountLogin(props)
+}
+
+/** The app's connection is the page's own origin, over the WebSocket scheme. */
+const wsOrigin = globalThis.location.origin.replace(/^http/, 'ws')
+
+/** The served page: trade a link's code for a session, keep it, then connect to the same origin on that session. */
+const servedConnection = async () => {
+  const { LoginSession } = await import('./login/session.ts')
+  let session = LoginSession.stored()
+  if (fragmentCode !== '') {
+    const outcome = await Effect.runPromise(
+      LoginSession.signIn(fragmentCode).pipe(
+        Effect.match({
+          onSuccess: session => ({ _tag: 'signed-in' as const, session }),
+          onFailure: failure => ({ _tag: 'refused' as const, failure }),
+        }),
+      ),
+    )
+    if (outcome._tag === 'refused') return showLogin({ mode: 'signin', error: outcome.failure.message, hint: outcome.failure.hint })
+    session = Option.some(outcome.session)
+  }
+  if (Option.isNone(session)) return showLogin({ mode: 'signin' })
+  viewer.participant = Option.some(session.value.participant.id)
+  const problem = await Effect.runPromise(LoginSession.probe(session.value.token))
+  if (problem === 'expired') {
+    LoginSession.clear()
+    return showLogin({ mode: 'expired', error: 'the server no longer accepts this session', hint: 'Run `mao web login` for a fresh link.' })
+  }
+  if (problem === 'exposure') return showLogin({ mode: 'exposure' })
+  if (problem === 'unreachable')
+    return showLogin({
+      mode: 'signin',
+      error: 'could not reach this server',
+      hint: 'Check that the `mao serve` process is still running, then reload the page.',
+    })
+  if (problem === 'broken')
+    return showLogin({
+      mode: 'signin',
+      error: 'this page and the server do not agree on what they can call',
+      hint: 'Reload the page; if it persists, update maocode so the served page and the server come from one build.',
+    })
+  return Runtime.run(
+    Runtime.makeApplication({
+      ...threadsApplication,
+      container,
+      resources: Layer.provideMerge(
+        layoutStoreLayer,
+        kernelClientLayer({ url: wsOrigin, token: session.value.token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie),
+      ),
+    }),
+  )
+}
+
 const start = async () => {
+  if (served) return servedConnection()
   if (new URLSearchParams(globalThis.location.search).has('gallery')) {
     const { galleryApplication } = await import('./gallery.ts')
     return Runtime.run(Runtime.makeApplication({ ...galleryApplication, container }))
@@ -75,6 +151,7 @@ const start = async () => {
   }
   const relay = viaRelay ? await relayConnection() : Option.none()
   const resources = Option.getOrElse(relay, devConnection)
+  adoptViewer()
   return Runtime.run(Runtime.makeApplication({ ...threadsApplication, container, resources: Layer.provideMerge(layoutStoreLayer, resources) }))
 }
 

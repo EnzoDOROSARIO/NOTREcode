@@ -1,6 +1,6 @@
 import { agentEvents } from '@maocode/agent-loop/contracts'
 import { InboxEvent, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
-import { threadsArchive, Thread, ThreadSearchHit, threadsList, threadsSearch } from '@maocode/threads/contracts'
+import { threadsArchive, Thread, ThreadSearchHit, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
 import { Clock, Duration, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { Command, Mount, Subscription, type Update } from 'foldkit'
 import type { Html, HtmlBuilder } from 'foldkit/html'
@@ -15,7 +15,8 @@ import { Format } from '../format.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { ButtonStyles, pressable } from '../ui/button.ts'
-import { listRefreshesOn, unreadCountFor } from './thread-list-helpers.ts'
+import { viewer } from '../viewer.ts'
+import { ThreadRow } from './thread-list-helpers.ts'
 
 /** One page of the sidebar: small enough to page, large enough that most lists never ask for a second. */
 const pageSize = 30
@@ -199,6 +200,20 @@ const update = (model: Model, message: Message) =>
 
 const subscriptions = () =>
   Subscription.make<Model, Message, KernelClient>()(entry => ({
+    // The server's own feed: a thread created anywhere (another client, `threads new --remote-url`, a phone) is
+    // `Upserted` as it is made, without waiting for a turn to start. Its snapshot is the page already loaded.
+    threads: entry(
+      {},
+      {
+        modelToDependencies: () => ({}),
+        dependenciesToStream: () =>
+          Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(threadsWatch, {})))).pipe(
+            Stream.filter(event => event._tag !== 'Snapshot'),
+            Stream.map(() => Message.Refresh()),
+            Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
+          ),
+      },
+    ),
     // A finished turn bumps its thread's updatedAt, so the first page is read again and a new thread shows up.
     turns: entry(
       {},
@@ -206,7 +221,7 @@ const subscriptions = () =>
         modelToDependencies: () => ({}),
         dependenciesToStream: () =>
           Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, {})))).pipe(
-            Stream.filter(event => event._tag !== 'Lagged' && listRefreshesOn(event)),
+            Stream.filter(event => event._tag !== 'Lagged' && ThreadRow.refreshesOn(event)),
             Stream.map(() => Message.Refresh()),
             Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
           ),
@@ -329,6 +344,7 @@ const styles = {
   title: css.class({ flex: 1, minWidth: 0 }),
   snippet: css.class({ display: 'block', width: '100%', color: 'fg-subtle', fontSize: 'xs' }),
   age: css.class(ageBase),
+  creator: css.class({ flex: 'none', maxWidth: '7rem', color: 'fg-subtle', fontSize: 'xs' }),
   hitTitleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, width: '100%', minWidth: 0 }),
   archive: css.class({
     position: 'absolute',
@@ -355,7 +371,7 @@ const styles = {
 }
 
 const unreadBadge = (model: Model, threadId: string, openIds: ReadonlyArray<string>, h: HtmlBuilder<Message>): ReadonlyArray<Html> => {
-  const count = unreadCountFor(model.unread, threadId, openIds)
+  const count = ThreadRow.unreadCount(model.unread, threadId, openIds)
   return count === 0
     ? []
     : [h.span([h.Class(styles.unread), h.DataAttribute('part', 'unread'), h.AriaLabel(`${count} unread`)], [count > 99 ? '99+' : String(count)])]
@@ -393,6 +409,10 @@ const row = (model: Model, thread: Thread, inputs: Inputs, h: HtmlBuilder<Messag
         ],
         [
           h.span([h.Class(classes(styles.title, truncate))], [thread.title]),
+          ...Option.match(ThreadRow.creator(thread, viewer.participant), {
+            onNone: () => [],
+            onSome: id => [h.span([h.Class(classes(styles.creator, truncate)), h.DataAttribute('creator', id), h.Title(`started by ${id}`)], [id])],
+          }),
           ...unreadBadge(model, thread.id, inputs.openIds, h),
           h.span([h.Class(styles.age)], [Format.relativeTime({ now: model.now, at: thread.updatedAt })]),
         ],

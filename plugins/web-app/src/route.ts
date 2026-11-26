@@ -18,8 +18,10 @@ export interface WebAppRouteOptions {
 
 /** The page may only run its own bundle and talk to its own origin; a fragment-delivered code never reaches a `Referer`. */
 const pageSecurityHeaders = {
+  // `data:` scripts are the plugin UI modules (`docklayout/sources.ts` imports each plugin's own code as a data: module),
+  // which a served page has no build step to serve from a path. `default-src` still refuses every other scheme.
   'content-security-policy':
-    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'self'; script-src 'self' data:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
   'referrer-policy': 'no-referrer',
   'x-content-type-options': 'nosniff',
 } as const

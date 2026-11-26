@@ -30,6 +30,11 @@
           "test": "the twenty-first failed redeem from one address within a minute is rate limited, and another address is not"
         },
         {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/served-desktop-01-login.png",
+          "phone": "apps/web/artifacts/served-phone-01-login.png"
+        },
+        {
           "kind": "unit",
           "file": "plugins/web-app/test/sessions.test.ts",
           "test": "plain http is accepted for loopback and tailnet origins only, unless allowInsecureOrigins names it"
@@ -39,7 +44,7 @@
     {
       "id": "served-ui",
       "title": "The server serves its own web UI",
-      "summary": "GET / answers the build the server itself carries (or the checkout's apps/web/dist), with a strict CSP and an immutable release cache; an unbuilt checkout says how to build it. A login is exchanged for a session on the same origin only.",
+      "summary": "GET / answers the build the server itself carries (or the checkout's apps/web/dist), with a strict CSP and an immutable release cache; an unbuilt checkout says how to build it. A login link signs a browser in, and the thread list follows threads.watch: a thread created by another participant (a remote `mao threads new --remote-url`) appears without a reload, named by who started it.",
       "surfaces": ["web"],
       "operations": [],
       "settings": ["plugins.builtin.web-app.config.publicUrl"],
@@ -58,6 +63,26 @@
           "kind": "unit",
           "file": "plugins/web-app/test/route.test.ts",
           "test": "a checkout with no dist answers 503 with the build command"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/served-ui.system.test.ts",
+          "test": "a browser signs in from a login link and a remote `threads new` appears live, labelled, at 1280 and 390 px"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/thread-list-helpers.test.ts",
+          "test": "names who started a thread when that is not the viewer, and nothing for the viewer itself"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/served-desktop-01-login.png",
+          "phone": "apps/web/artifacts/served-phone-01-login.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/served-desktop-02-list.png",
+          "phone": "apps/web/artifacts/served-phone-02-list.png"
         }
       ]
     }
