@@ -1109,19 +1109,16 @@ export const makeView = <R>(registry: Registry<R>) => {
                               ],
                               [iconOf(panel, h), h.span([h.Class(styles.tabTitle)], [title])],
                             ),
-                            // The last panel stays: closing it would leave a phone with nothing to switch back to.
-                            panels.length < 2
-                              ? null
-                              : h.button(
-                                  [
-                                    h.Type('button'),
-                                    h.Class(styles.iconButton),
-                                    h.DataAttribute('wb-switch-close', panel.id),
-                                    h.AriaLabel(`Close ${title}`),
-                                    h.OnClick(Message.ClosedTab({ panel: panel.id })),
-                                  ],
-                                  [glyph('close', h)],
-                                ),
+                            h.button(
+                              [
+                                h.Type('button'),
+                                h.Class(styles.iconButton),
+                                h.DataAttribute('wb-switch-close', panel.id),
+                                h.AriaLabel(`Close ${title}`),
+                                h.OnClick(Message.ClosedTab({ panel: panel.id })),
+                              ],
+                              [glyph('close', h)],
+                            ),
                           ],
                         )
                       }),
@@ -1129,7 +1126,7 @@ export const makeView = <R>(registry: Registry<R>) => {
                   ],
                 ),
             current === undefined
-              ? h.p([h.Class(styles.empty)], ['No panels open.'])
+              ? h.div([h.Class(styles.empty), h.DataAttribute('wb-empty', '')], [inputs.emptyMain?.() ?? 'No panels open.'])
               : h.div(
                   [h.Role('tabpanel'), h.Class(styles.phoneBody), h.DataAttribute('wb-body', current.id), h.AriaLabel(titleOf(current, inputs))],
                   [keyedBody(model, current, inputs, h)],

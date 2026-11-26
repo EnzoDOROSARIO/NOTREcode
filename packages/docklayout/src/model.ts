@@ -34,6 +34,8 @@ export const Model = Schema.Struct({
   presetName: Schema.String,
   /** The split-tree group focused last: a panel opened while a dock has focus lands there, not in the dock. */
   mainGroup: Schema.NullOr(Schema.String),
+  /** Panels shown most recently first (not saved): on a phone, closing the shown panel goes back to the one before it. */
+  recent: Schema.Array(Schema.String),
 })
 export type Model = typeof Model.Type
 

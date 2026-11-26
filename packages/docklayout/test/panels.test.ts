@@ -225,6 +225,38 @@ describe('layout update', () => {
     expect(current().layout.floating[0]?.rect).toEqual({ x: 0.30000000000000004, y: 0.6, width: 0.4, height: 0.4 })
   })
 
+  /** Opens three Notes tabs in one group and shows A, then C: closing C goes back where the user was. */
+  const closeBack = async (phone: boolean) => {
+    const { send, current } = await setup()
+    send(Message.ChangedViewport({ phone }))
+    send(Message.OpenedPanel({ kind: 'notes', params: { topic: 'a' } }))
+    send(Message.OpenedPanel({ kind: 'notes', params: { topic: 'b' } }))
+    send(Message.OpenedPanel({ kind: 'notes', params: { topic: 'c' } }))
+    const [a, b, c] = Object.keys(current().layout.panels)
+    expect(current().layout.groups.g1?.panels).toEqual([a, b, c])
+    send(Message.ActivatedTab({ panel: a ?? '', focus: false }))
+    send(Message.ActivatedTab({ panel: c ?? '', focus: false }))
+    send(Message.ClosedTab({ panel: c ?? '' }))
+    return { shown: Layouts.activePanel(current().layout)?.id, a, b, current, send }
+  }
+
+  it('goes back to the panel shown before on a phone, and to the group neighbour on a desktop', async () => {
+    const onPhone = await closeBack(true)
+    expect(onPhone.shown, 'a phone goes back to the panel shown before C').toBe(onPhone.a)
+    const onDesktop = await closeBack(false)
+    expect(onDesktop.shown, 'a desktop close picks the closed tab\'s neighbour').toBe(onDesktop.b)
+  })
+
+  it('closes every panel of a phone, down to an empty layout', async () => {
+    const { send, current } = await setup()
+    send(Message.ChangedViewport({ phone: true }))
+    send(Message.OpenedPanel({ kind: 'notes', params: {} }))
+    send(Message.OpenedPanel({ kind: 'notes', params: {} }))
+    for (const panel of Object.keys(current().layout.panels)) send(Message.ClosedTab({ panel }))
+    expect(current().layout.root).toBeNull()
+    expect(Object.keys(current().layout.panels)).toEqual([])
+  })
+
   it('keeps slot item state per slot key, apart from panel states', async () => {
     const { send, current, registry } = await setup()
     const key = slotItemKey({ slot: 'statusbar.items', id: 'panels' })

@@ -124,6 +124,7 @@ export const makeUpdate = <R>(options: {
             revision: model.revision + 1,
             states: keepStates(model.states, layout),
             mainGroup: layout.active !== null && Layouts.mainGroups(layout).includes(layout.active) ? layout.active : model.mainGroup,
+            recent: remember(model.recent, Layouts.activePanel(model.layout)?.id, Layouts.activePanel(layout)?.id, layout),
           },
           commands,
         }
@@ -349,7 +350,13 @@ export const makeUpdate = <R>(options: {
       ActivatedTab: ({ panel, focus }) =>
         commit({ ...model, menu: null }, Layouts.activatePanel(model.layout, { panel }), focus ? [FocusSelector({ selector: tabSelector(panel) })] : []),
       ClosedTab: ({ panel }) => {
-        const layout = Layouts.closePanel(model.layout, { panel })
+        const closed = Layouts.closePanel(model.layout, { panel })
+        // On a phone, closing the shown panel goes back to the one shown before it, not to its group neighbour.
+        const back =
+          model.phone && Layouts.activePanel(model.layout)?.id === panel
+            ? model.recent.find(id => id !== panel && closed.panels[id] !== undefined)
+            : undefined
+        const layout = back === undefined ? closed : Layouts.activatePanel(closed, { panel: back })
         return commit({ ...model, menu: null }, layout, focusActiveTab(layout))
       },
       ClickedRail: ({ panel }) => {
@@ -464,6 +471,13 @@ export const makeUpdate = <R>(options: {
       FocusedElement: () => ({ model }),
     })
 }
+
+/** The shown panel goes first, after the one shown before it, so a first switch already has a way back; closed ones drop. */
+const remember = (recent: ReadonlyArray<string>, before: string | undefined, after: string | undefined, layout: Layout) =>
+  [after, before, ...recent]
+    .filter((id): id is string => id !== undefined && layout.panels[id] !== undefined)
+    .filter((id, index, all) => all.indexOf(id) === index)
+    .slice(0, 16)
 
 const branchAt = (root: SplitNode | null, path: ReadonlyArray<number>) => {
   const node = path.reduce<SplitNode | null>((current, index) => (current?._tag === 'Branch' ? (current.children[index]?.node ?? null) : null), root)

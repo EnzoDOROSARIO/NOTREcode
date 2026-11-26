@@ -61,5 +61,48 @@ describe('phone tabs', () => {
       // Justified: one dev process and Chromium.
       60_000,
     )
+
+    it.effect(
+      'goes back to the panel shown before on a phone, and closes every tab down to the empty main area',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]))
+          const page = yield* open(desktop)
+          yield* ready(page)
+          yield* Effect.promise(async () => {
+            await page.setViewportSize(phone)
+            await page.locator('[data-wb-root][data-phone]').waitFor()
+          })
+          // Traces is shown, then closed: the panel shown before it comes back (the main area's New thread).
+          yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Traces' }).click())
+          yield* Effect.promise(() => page.locator('[data-wb-switch][aria-selected="true"]', { hasText: 'Traces' }).waitFor())
+          yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Traces' }).locator('xpath=..').locator('[data-wb-switch-close]').click())
+          yield* Effect.promise(() => page.locator('[data-wb-switch][aria-selected="true"]', { hasText: 'New thread' }).waitFor())
+          yield* paths.shoot(page, 'phone-tabs-05-back.png')
+          // Every tab closes, the last one included; the main area then offers a new thread. Closed last first, so the
+          // thread tab (whose single-panel switcher the shell hides on purpose) is not the one left alone.
+          for (let attempt = 0; attempt < 6; attempt += 1) {
+            const closing = yield* Effect.promise(() => page.locator('[data-wb-switch-close]').count())
+            if (closing === 0) break
+            yield* Effect.promise(async () => {
+              await page.locator('[data-wb-switch-close]').last().click()
+              await page.waitForFunction(count => document.querySelectorAll('[data-wb-switch-close]').length < count, closing, { timeout: 10_000 })
+            })
+          }
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-wb-switch]').count()), 0, 'every switcher item closed')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-wb-body]').count()), 0, 'the layout is empty')
+          const target = page.locator('#main-new-thread')
+          yield* Effect.promise(() => target.waitFor())
+          const size = yield* box(page, '#main-new-thread')
+          assert.isAtLeast(Math.round(size.height), 36, '#main-new-thread is a large enough target')
+          yield* paths.shoot(page, 'phone-tabs-04-all-closed.png')
+          yield* Effect.promise(() => target.click())
+          yield* Effect.promise(() => page.locator('#message-draft').waitFor())
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+          yield* Effect.promise(() => page.close())
+        }),
+      // Justified: one dev process and Chromium (the dev server alone boots in ~40 s on this machine).
+      120_000,
+    )
   })
 })
