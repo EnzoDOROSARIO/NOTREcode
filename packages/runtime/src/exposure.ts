@@ -232,6 +232,10 @@ export const adminOperations: ReadonlyArray<string> = [
   // First-run actions that change what runs: adopting CLI logins, network for isolated plugins, trusting the project,
   // settings (approvals, the default model) and reading other tools' session archives.
   'accounts.adopt',
+  // Settings › Accounts' writes: adding one creates a profile directory on this machine, and signing in prints the
+  // provider's command. An interactive login stays local (`accounts.login` refuses it to a transport caller).
+  'accounts.add',
+  'accounts.login',
   'plugins.allowNetwork',
   'trust.grant',
   'config.set',
@@ -325,6 +329,11 @@ export const uiOperations: ReadonlyArray<string> = [
   'agent.context',
   'agent.mode',
   'agent.plan.approve',
+  // Settings › Accounts reads the stored accounts and asks a CLI for its sign-in state. Adding one, signing one in and
+  // adopting a detected login touch the user's subscriptions and profile directories: those stay with `@admin`.
+  'accounts.list',
+  'accounts.status',
+  'accounts.quota',
   'agents.list',
   'models.list',
   // What this installation is: a full client names it, a `@default`-only token does not.

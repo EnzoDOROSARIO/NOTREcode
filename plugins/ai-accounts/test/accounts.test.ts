@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits } from '@maocode/agent-runtimes'
-import { contribute, defineOperation, definePlugin, type KernelShape } from '@maocode/kernel'
+import { CallerGrant, contribute, defineOperation, definePlugin, type KernelShape } from '@maocode/kernel'
 import { Effect, FileSystem, Path, Schema, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
@@ -115,6 +115,52 @@ describe('enable, disable, remove', () => {
       assert.isFalse(yield* fs.exists(owned.profileDir ?? ''))
       assert.deepStrictEqual(yield* kernel.invoke(accountsList, {}), [])
       assert.strictEqual((yield* Effect.flip(kernel.invoke(accountsRemove, { account: 'owned', confirm: true })))._tag, 'AccountNotFound')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('accounts.login', () => {
+  it.effect('a private profile directory that went missing is created again, mode 0700, before the instructions', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const { kernel } = yield* accountsKernel()
+      const account = yield* kernel.invoke(accountsAdd, { kind: 'codex' })
+      const directory = account.profileDir ?? ''
+      yield* fs.remove(directory, { recursive: true })
+      assert.isFalse(yield* fs.exists(directory), 'the test removed the profile directory')
+      const instructions = yield* kernel.invoke(accountsLogin, { account: account.id })
+      assert.isTrue(yield* fs.exists(directory))
+      assert.strictEqual((yield* fs.stat(directory)).mode & 0o777, 0o700)
+      assert.match(instructions.shell, /^CODEX_HOME=/)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('an adopted CLI profile that disappeared is refused, naming the remove-then-adopt path', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const external = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-codex-home-' })
+      const { kernel } = yield* accountsKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'codex-ext', kind: 'codex', profileDir: external })
+      yield* fs.remove(external, { recursive: true })
+      const refused = yield* Effect.flip(kernel.invoke(accountsLogin, { account: 'codex-ext' }))
+      assert.strictEqual(refused._tag, 'InvalidAccount')
+      if (refused._tag !== 'InvalidAccount') return
+      assert.match(refused.hint, /accounts\.remove codex-ext, then accounts\.adopt or accounts\.add/)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+  it.effect('an interactive login is refused to a transport caller, while the instructions still answer', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex' })
+      const grant = new Set(['accounts.login'])
+      const refused = yield* Effect.flip(
+        kernel.invoke(accountsLogin, { account: 'codex-1', mode: 'interactive' }).pipe(Effect.provideService(CallerGrant, grant)),
+      )
+      assert.strictEqual(refused._tag, 'InvalidAccount')
+      if (refused._tag !== 'InvalidAccount') return
+      assert.match(refused.hint, /mode: 'instructions'/)
+      const instructions = yield* kernel.invoke(accountsLogin, { account: 'codex-1' }).pipe(Effect.provideService(CallerGrant, grant))
+      assert.match(instructions.shell, /^CODEX_HOME=/)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

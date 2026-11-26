@@ -1,0 +1,34 @@
+import { assert, describe, it } from '@effect/vitest'
+import { adminOperations, exposureOf, guestOperations, uiOperations } from '../src/index.ts'
+
+/**
+ * Settings › Accounts reads the stored accounts and asks a CLI for its sign-in state; adding one creates a profile
+ * directory on this machine, and signing one in prints the provider's command. The reads are what a full UI client
+ * holds; the writes touch the owner's subscriptions and credentials, so they stay with an owner token (@admin).
+ */
+const reads = ['accounts.list', 'accounts.status', 'accounts.quota'] as const
+const writes = ['accounts.add', 'accounts.login'] as const
+
+describe('accounts exposure', () => {
+  it('serves the account reads to a UI client, and the writes only to the installation owner', () => {
+    assert.includeMembers([...uiOperations], [...reads])
+    assert.includeMembers([...adminOperations], [...writes])
+    for (const operation of writes) assert.notInclude([...uiOperations], operation)
+    for (const operation of reads) assert.notInclude([...adminOperations], operation)
+    // Adopting a detected login is a first-run action: it spends an existing subscription like the writes above.
+    assert.includeMembers([...adminOperations], ['accounts.adopt'])
+  })
+
+  it('is in neither @default nor @guest, so a plain client token and a guest never reach the owner’s accounts', () => {
+    const defaults = exposureOf(['@default'])
+    const ui = exposureOf(['@ui'])
+    const guests = new Set(guestOperations)
+    for (const operation of [...reads, ...writes]) {
+      assert.notInclude(defaults, operation)
+      assert.isFalse(guests.has(operation), `${operation} would hand a guest the owner's accounts`)
+    }
+    // A server exposing only @ui serves the reads and refuses the writes at admit.
+    for (const operation of reads) assert.include(ui, operation)
+    for (const operation of writes) assert.notInclude(ui, operation)
+  })
+})

@@ -1,4 +1,4 @@
-import { Kernel } from '@maocode/kernel'
+import { CallerGrant, Kernel } from '@maocode/kernel'
 import { Secrets } from '@maocode/models'
 import { Clock, Deferred, Effect, FileSystem, Option, Path, type Duration, Schema, type Scope, Semaphore } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -158,6 +158,39 @@ export const makeAccounts = (deps: AccountsDeps) => {
       yield* deps.fs.makeDirectory(directory, { recursive: true, mode: 0o700 })
       // makeDirectory leaves an existing directory's mode alone and honors the umask: set it explicitly.
       yield* deps.fs.chmod(directory, 0o700)
+    })
+
+  /** A profile under this root is maocode's to recreate; one outside it was adopted from a CLI and belongs to the user. */
+  const underProfilesRoot = (directory: string) => {
+    const root = deps.path.resolve(deps.settings.profilesRoot)
+    return deps.path.resolve(directory).startsWith(`${root}${deps.path.sep}`)
+  }
+
+  /**
+   * `accounts.login` can run long after the account was added, and a profile directory can disappear in between: the
+   * printed command would then create the CLI's default profile instead of signing in to this account. Recreate the
+   * private profile; an adopted external one is the user's, so report the way back rather than re-create it.
+   */
+  const ensureProfileDirectory = (stored: StoredAccount) =>
+    Effect.gen(function* () {
+      const account = stored.account
+      const directory = account.profileDir
+      if (directory === null || account.host !== localHost) return
+      if (yield* deps.fs.exists(directory).pipe(Effect.orElseSucceed(() => false))) return
+      if (!underProfilesRoot(directory))
+        return yield* new InvalidAccount({
+          message: `the CLI profile ${directory} is gone`,
+          hint: `the CLI profile ${directory} is gone: accounts.remove ${account.id}, then accounts.adopt or accounts.add`,
+        })
+      yield* makePrivateDirectory(directory).pipe(
+        Effect.mapError(
+          () =>
+            new InvalidAccount({
+              message: `could not create the private profile directory ${directory}`,
+              hint: 'Check that the profiles root is writable, or set the plugin option profilesRoot.',
+            }),
+        ),
+      )
     })
 
   const add = Effect.fn('accounts add')(function* (input: AccountsAddInput) {
@@ -543,6 +576,15 @@ export const makeAccounts = (deps: AccountsDeps) => {
       }
       return result
     }
+    if (input.mode === 'interactive') {
+      const grant = yield* CallerGrant
+      if (grant !== undefined)
+        return yield* new InvalidAccount({
+          message: 'interactive login runs only in the terminal of the process that serves the account',
+          hint: "This call came over the transport: use mode: 'instructions' and run its shell line where the CLI lives.",
+        })
+    }
+    yield* ensureProfileDirectory(stored)
     const { binary, prefix } = binaryOf(driver)
     const environment = environmentOf(account)
     const command = [binary, ...prefix, ...driver.login]
