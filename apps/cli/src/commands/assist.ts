@@ -15,7 +15,7 @@ import { RelayOptions } from '@maocode/relay/config'
 import { devicesPair, relayServe } from '@maocode/relay/contracts'
 import { loadInstallation, runtimePaths } from '@maocode/runtime'
 import { connect } from '@maocode/transport/client'
-import { Clock, Deferred, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
+import { Cause, Clock, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Runtime, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { cliErrors } from '../errors.ts'
@@ -268,6 +268,14 @@ const assistList = () =>
   })
 
 /**
+ * A stdio MCP client stops its server by closing stdin. The transport then interrupts the server's fiber and annotates
+ * that interruption with exit code 0 (`Runtime.InterruptExitCode`): the normal end of the server, not a Ctrl-C, which
+ * stays an interruption (130).
+ */
+const closedStdin = (cause: Cause.Cause<unknown>) =>
+  Cause.hasInterruptsOnly(cause) && cause.reasons.every(reason => Context.getOrUndefined(Cause.reasonAnnotations(reason), Runtime.InterruptExitCode) === 0)
+
+/**
  * `mao assist mcp <session>`: the host's granted operations as an MCP server on stdin/stdout. The session file is the
  * only source of tool names and of the device credential, so a name the host did not grant is not listed, and the host's
  * refusal of one call is an MCP error result, never a silent success.
@@ -282,12 +290,18 @@ const assistMcp = (options: { readonly session: string }) =>
         'Run `mao assist list`; a session removes its credentials when it ends, so start a new one with `mao assist` if the list is empty.',
       )
     const session = record.value
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        const client = yield* connect(RelaySocket.url(session.credentials), { token: session.credentials.token })
-        yield* Layer.launch(assistMcpLayer({ record: session, client }))
-      }),
-    ).pipe(Effect.provide(RelaySocket.layer(session.credentials)), Effect.provide(Socket.layerWebSocketConstructorGlobal))
+    // The transport interrupts the fiber that built it (the one reading stdin), so the server gets its own fiber: its EOF
+    // interruption ends that fiber, never the command.
+    const served = yield* Effect.forkChild(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const client = yield* connect(RelaySocket.url(session.credentials), { token: session.credentials.token })
+          yield* Layer.launch(assistMcpLayer({ record: session, client }))
+        }),
+      ).pipe(Effect.provide(RelaySocket.layer(session.credentials)), Effect.provide(Socket.layerWebSocketConstructorGlobal)),
+    )
+    const exit = yield* Fiber.await(served)
+    if (Exit.isFailure(exit) && !closedStdin(exit.cause)) return yield* Effect.failCause(exit.cause)
   })
 
 /** `mao assist`, `mao assist list` and `mao assist mcp`: one helper's side of a help session, three commands. */

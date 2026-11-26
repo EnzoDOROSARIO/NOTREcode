@@ -275,7 +275,9 @@ describe('mao assist: the helper’s session for a machine with nothing installe
             return { exitCode: Number(exitCode), stdout }
           }),
         )
-        // Closing stdin ends the server (its transport sees EOF); what it answered is the evidence, not its exit code.
+        // Closing stdin ends the server (its transport sees EOF): a normal end, so the process exits 0, never like a Ctrl-C.
+        assert.strictEqual(served.exitCode, 0, `mao assist mcp exited ${served.exitCode} on a closed stdin`)
+        assert.isTrue(yield* fs.exists(path.join(opened.helper.home, 'assist', `${sessionId}.json`)), 'the session file outlives one server run')
         const responses = served.stdout
           .split('\n')
           .filter(entry => entry.trim() !== '')
@@ -351,6 +353,11 @@ describe('mao assist: the helper’s session for a machine with nothing installe
 
         yield* opened.helped.send('q')
         yield* opened.assisting.send('q')
+        yield* awaitStatus(opened.assisting, 'credentials are removed')
+        assert.isFalse(
+          yield* fs.exists(path.join(opened.helper.home, 'assist', `${sessionId}.json`)),
+          'ending the session still removes the file a closed server kept',
+        )
       }).pipe(
         Effect.scoped,
         Effect.provide(
