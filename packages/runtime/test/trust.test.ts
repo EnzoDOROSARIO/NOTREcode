@@ -262,7 +262,7 @@ describe('project trust', () => {
           const kernel = yield* Kernel
           const status = yield* kernel.invoke(trustStatus, {})
           assert.deepInclude(status, { status: 'trusted', source: 'nothing-to-load' })
-          assert.deepStrictEqual(status.loads, { config: null, files: [], plugins: [], directories: [], hooks: [] })
+          assert.deepStrictEqual(status.loads, { config: null, files: [], large: [], plugins: [], directories: [], hooks: [] })
           assert.notInclude(
             (yield* kernel.invoke(runtimeInfo, {})).plugins.sources.map(source => source.name),
             'project',

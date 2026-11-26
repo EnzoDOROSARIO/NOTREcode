@@ -23,8 +23,9 @@
       "entry": ["bench/*.ts", "test/demo/serve.ts", "test/demo/entry.ts", "test/bundle-entry.ts", "test/print-bundle-size.ts"],
     },
     "packages/runtime": {
-      // `ui/*.js` are page modules the runtime registers by path (`{ _tag: 'Module', path }`) and serves through ui.module.
-      "entry": ["bench/*.ts", "ui/*.js"],
+      // `ui/*.js` are page modules the runtime registers by path (`{ _tag: 'Module', path }`) and serves through ui.module;
+      // `test/fixtures/*.ts` are processes tests spawn (the heap-capped trust boot).
+      "entry": ["bench/*.ts", "ui/*.js", "test/fixtures/*.ts"],
     },
     "plugins/*": {
       // bench/*.ts and scripts/*.ts run with node; smoke.ts and test/smoke.ts are opt-in real-CLI checks the

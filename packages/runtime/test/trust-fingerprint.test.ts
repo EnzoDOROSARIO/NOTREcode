@@ -1,0 +1,164 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
+import { makeProjectTrust, TrustError, TrustLevel } from '../src/index.ts'
+import { environment } from './harness.ts'
+
+/** The trust walk is the only thing under test: no runtime, no plugin host, no SQLite. */
+const report = (options: { readonly home: string; readonly project: string }) =>
+  Effect.gen(function* () {
+    const trust = yield* makeProjectTrust({ home: options.home, policy: { default: 'ask', reaskOnChange: true } })
+    return yield* trust.status(options.project)
+  }).pipe(Effect.provide(Digest.layerWebCrypto))
+
+const scratch = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-trust-fingerprint-' })
+  const home = path.join(root, 'home')
+  const project = path.join(root, 'project')
+  const maocode = path.join(project, '.maocode')
+  yield* fs.makeDirectory(path.join(maocode, 'plugins'), { recursive: true })
+  return { root, home, project, maocode }
+})
+
+/** The fixture boots the trust store alone under the heap cap: a `.maocode/` a cloned repo controls. */
+const fixture = new URL('./fixtures/trust-heap-boot.ts', import.meta.url).pathname
+
+const TrustBoot = Schema.Struct({
+  fingerprint: Schema.String,
+  status: TrustLevel,
+  files: Schema.Array(Schema.String),
+  large: Schema.Array(Schema.String),
+})
+const decodeBoot = Schema.decodeUnknownEffect(Schema.fromJsonString(TrustBoot))
+
+const runBoot = (options: { readonly home: string; readonly project: string }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const path = yield* Path.Path
+      const handle = yield* spawner.spawn(
+        ChildProcess.make(process.execPath, ['--max-old-space-size=256', fixture, options.home, options.project], {
+          cwd: path.join(import.meta.dirname, '..'),
+          extendEnv: true,
+          stdout: 'pipe',
+          stderr: 'pipe',
+        }),
+      )
+      const [stdout, stderr, code] = yield* Effect.all(
+        [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
+        { concurrency: 3 },
+      )
+      return { stdout, stderr, code: Number(code) }
+    }),
+  )
+
+describe('project trust fingerprint', () => {
+  it.effect('hashes raw bytes, fingerprints a large file by its size, mtime and edges, and a symlink by its target path', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const dirs = yield* scratch
+      yield* fs.writeFileString(path.join(dirs.maocode, 'config.json'), '{}')
+      // A binary file that does not decode: [0xff, 0xfe] and [0xfd, 0xfe] both decode to the same replacement characters,
+      // so a fingerprint taken over decoded text cannot tell them apart.
+      yield* fs.writeFile(path.join(dirs.maocode, 'binary.dat'), Uint8Array.from([0xff, 0xfe]))
+      const large = path.join(dirs.maocode, 'large.bin')
+      yield* fs.writeFileString(large, 'x')
+      yield* fs.truncate(large, 8 * 1024 * 1024)
+      yield* fs.symlink('/usr/bin', path.join(dirs.maocode, 'bin'))
+      yield* fs.symlink('/etc/hosts', path.join(dirs.maocode, 'hosts'))
+
+      const first = yield* report(dirs)
+      assert.deepStrictEqual(first.loads.large, ['large.bin'], 'a file above the cap is listed as large')
+      assert.include(first.loads.files, 'large.bin')
+      assert.include(first.loads.files, 'bin')
+      assert.include(first.loads.files, 'hosts')
+      assert.isFalse(
+        first.loads.files.some(file => file.startsWith('bin/') || file.startsWith('usr/')),
+        'a symlinked directory is listed by path, never walked',
+      )
+
+      yield* fs.writeFile(path.join(dirs.maocode, 'binary.dat'), Uint8Array.from([0xfd, 0xfe]))
+      const second = yield* report(dirs)
+      assert.notStrictEqual(second.fingerprint, first.fingerprint, 'two different byte strings that decode alike hash differently')
+
+      yield* fs.remove(path.join(dirs.maocode, 'bin'))
+      yield* fs.symlink('/usr/local/bin', path.join(dirs.maocode, 'bin'))
+      const third = yield* report(dirs)
+      assert.notStrictEqual(third.fingerprint, second.fingerprint, 'a retargeted symlink changes the fingerprint')
+    }).pipe(Effect.provide(environment({}))),
+  )
+
+  it.effect(
+    'refuses a .maocode/ holding more files than the walk accepts, with a count and a recovery hint',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const extra = Array.from({ length: 513 }, (_, index) => `bulk-${index}.txt`)
+        yield* Effect.forEach(extra, name => fs.writeFileString(path.join(dirs.maocode, name), ''), { concurrency: 8 })
+
+        const error = yield* Effect.flip(report(dirs))
+        assert.instanceOf(error, TrustError)
+        assert.include(error.reason, '513', 'the refusal names the count it saw')
+        assert.include(error.reason, '512', 'and the cap it accepts')
+        assert.include(error.hint, '.maocode/', 'the hint says where to clean up')
+      }).pipe(Effect.provide(environment({}))),
+    15_000,
+  )
+
+  it.effect(
+    'refuses plugin directories whose files take the fingerprint past the same count cap',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const outside = path.join(dirs.project, 'outside')
+        yield* fs.makeDirectory(outside, { recursive: true })
+        yield* fs.writeFileString(path.join(dirs.maocode, 'config.json'), JSON.stringify({ plugins: { directories: ['outside'] } }))
+        const extra = Array.from({ length: 513 }, (_, index) => `bulk-${index}.plugin.ts`)
+        yield* Effect.forEach(extra, name => fs.writeFileString(path.join(outside, name), ''), { concurrency: 8 })
+
+        const error = yield* Effect.flip(report(dirs))
+        assert.instanceOf(error, TrustError)
+        assert.include(error.reason, '514', 'the refusal counts the config file and the declared plugin files')
+        assert.include(error.reason, '512')
+        assert.include(error.hint, '.maocode/', 'the hint says where to clean up')
+      }).pipe(Effect.provide(environment({}))),
+    15_000,
+  )
+
+  // Measured: a cold boot of the trust module graph takes 2.7 s on this machine, so the 2 s budget is not the claim here.
+  it.live(
+    'a project with a 300 MB sparse file and a symlink to /usr/bin boots the trust walk under a 256 MB heap cap',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        yield* fs.writeFileString(path.join(dirs.maocode, 'config.json'), '{}')
+        const big = path.join(dirs.maocode, 'big.bin')
+        yield* fs.writeFileString(big, 'x')
+        yield* fs.truncate(big, 300 * 1024 * 1024)
+        yield* fs.symlink('/usr/bin', path.join(dirs.maocode, 'usr'))
+
+        const boot = yield* runBoot(dirs)
+        assert.strictEqual(boot.code, 0, `the capped boot exited ${boot.code}: ${boot.stderr}`)
+        const result = yield* decodeBoot(boot.stdout).pipe(Effect.mapError(() => new Error(`the capped boot printed no report: ${boot.stderr}`)))
+        assert.include(result.files, 'big.bin')
+        assert.deepStrictEqual(result.large, ['big.bin'])
+        assert.include(result.files, 'usr')
+        assert.isFalse(
+          result.files.some(file => file.startsWith('usr/')),
+          'the symlink to /usr/bin is fingerprinted by path, never walked',
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+})

@@ -31,6 +31,8 @@ export type TrustLoadDirectory = typeof TrustLoadDirectory.Type
 export const TrustLoads = Schema.Struct({
   config: Schema.NullOr(TrustConfigFile),
   files: Schema.Array(Schema.String),
+  /** `.maocode/` files above the per-file cap: fingerprinted by size, mtime and their first and last 64 KiB. */
+  large: Schema.Array(Schema.String),
   plugins: Schema.Array(Schema.String),
   directories: Schema.Array(TrustLoadDirectory),
   /** Claude Code / Codex files in the project that declare hooks (`.claude/settings*.json`, `.codex/hooks.json`). */
@@ -164,6 +166,21 @@ const hookFiles = ['.claude/settings.json', '.claude/settings.local.json', '.cod
 
 const isPluginDirectoryEntry = (name: string) => name.endsWith('.plugin.ts') && !name.startsWith('.')
 
+/**
+ * Fingerprinting bounds. A project's `.maocode/` is a cloned repository's to write, so trust may not read it all: a
+ * project in `$HOME` read the installation home and a 300 MB binary exhausted the heap (2026-11-26).
+ */
+const maxFingerprintFiles = 512
+const maxHashedFileBytes = 4 * 1024 * 1024
+const fingerprintEdgeBytes = 64 * 1024
+const fingerprintConcurrency = 4
+
+/** One thing the fingerprint covers: a regular file, a file over the cap, or a symbolic link's target path. */
+type FingerprintEntry =
+  | { readonly _tag: 'File'; readonly key: string; readonly absolute: string }
+  | { readonly _tag: 'Large'; readonly key: string; readonly absolute: string; readonly size: bigint; readonly mtimeMillis: number }
+  | { readonly _tag: 'Link'; readonly key: string; readonly target: string }
+
 /** Reads the grant store; an unreadable or corrupt file trusts nobody and says how to fix it. */
 const emptyStore: Readonly<Record<string, typeof StoredGrant.Type>> = {}
 
@@ -208,8 +225,79 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
   const trustAll = yield* Config.option(Config.String('MAOCODE_TRUST_ALL')).pipe(
     Effect.map(Option.exists(value => value === '1' || value.toLowerCase() === 'true')),
   )
-  const encoder = new TextEncoder()
-  const hash = (text: string) => digest.digestHex(Digest.sha256, encoder.encode(text))
+  const decoder = new TextDecoder()
+  const hash = (text: string) => digest.digestHex(Digest.sha256, new TextEncoder().encode(text))
+  const hashBytes = (bytes: Uint8Array) => digest.digestHex(Digest.sha256, bytes)
+
+  /** One entry, by lstat: a symbolic link is never followed, so its target path is the only thing fingerprinted. */
+  const classify = (options: { readonly directory: string; readonly name: string; readonly key: string }) =>
+    Effect.gen(function* () {
+      const absolute = path.join(options.directory, options.name)
+      const info = yield* fs.lstat(absolute)
+      if (info.type === 'SymbolicLink') return Option.some({ _tag: 'Link', key: options.key, target: yield* fs.readLink(absolute) } satisfies FingerprintEntry)
+      if (info.type !== 'File') return Option.none<FingerprintEntry>()
+      if (info.size <= BigInt(maxHashedFileBytes)) return Option.some({ _tag: 'File', key: options.key, absolute } satisfies FingerprintEntry)
+      const mtimeMillis = Option.match(info.mtime, { onNone: () => 0, onSome: date => date.getTime() })
+      return Option.some({ _tag: 'Large', key: options.key, absolute, size: info.size, mtimeMillis } satisfies FingerprintEntry)
+    })
+
+  /** Walks `.maocode/` without following a link, refusing past the file cap instead of growing without bound. */
+  const walkRoot = (options: { readonly root: string }) =>
+    Effect.gen(function* () {
+      const entries: Array<FingerprintEntry> = []
+      let seen = 0
+      const visit = (directory: string, prefix: string): Effect.Effect<void, PlatformError.PlatformError | TrustError> =>
+        Effect.gen(function* () {
+          yield* Effect.forEach(
+            yield* fs.readDirectory(directory),
+            name =>
+              Effect.gen(function* () {
+                const key = prefix === '' ? name : `${prefix}/${name}`
+                const absolute = path.join(directory, name)
+                const info = yield* fs.lstat(absolute)
+                if (info.type === 'Directory') return yield* visit(absolute, key)
+                seen += 1
+                if (seen > maxFingerprintFiles)
+                  return yield* new TrustError({
+                    reason: `${options.root} holds ${seen} files, above the ${maxFingerprintFiles}-file limit the trust fingerprint reads`,
+                    hint: `Remove generated files and caches from the project's .maocode/, or move them outside it, then trust the project again.`,
+                  })
+                const entry = yield* classify({ directory, name, key })
+                if (Option.isSome(entry)) entries.push(entry.value)
+              }),
+            // Sequential: the file-count cap has to stop at one exact count, and directory order stays reproducible.
+            { concurrency: 1 },
+          )
+        })
+      yield* visit(options.root, '')
+      return entries.toSorted((left, right) => left.key.localeCompare(right.key))
+    })
+
+  const readRange = (file: FileSystem.File, position: bigint, length: number) =>
+    Effect.gen(function* () {
+      const buffer = new Uint8Array(length)
+      const read = yield* file.read(buffer, { position })
+      return buffer.subarray(0, read)
+    })
+
+  const fingerprintOf = (entry: FingerprintEntry) =>
+    Effect.gen(function* () {
+      if (entry._tag === 'Link') return `link:${entry.key}:${entry.target}`
+      if (entry._tag === 'File') return `file:${entry.key}:${yield* hashBytes(yield* fs.readFile(entry.absolute))}`
+      // Above the cap the file is never read whole: any realistic edit changes the size, the mtime or one of the edges.
+      const edges = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const file = yield* fs.open(entry.absolute, { flag: 'r', noFollow: true })
+          const head = yield* readRange(file, 0n, fingerprintEdgeBytes)
+          const tail = yield* readRange(file, entry.size - BigInt(fingerprintEdgeBytes), fingerprintEdgeBytes)
+          const combined = new Uint8Array(head.length + tail.length)
+          combined.set(head)
+          combined.set(tail, head.length)
+          return combined
+        }),
+      )
+      return `large:${entry.key}:${entry.size}:${entry.mtimeMillis}:${yield* hashBytes(edges)}`
+    })
 
   const canonical = (project: string) =>
     Effect.gen(function* () {
@@ -242,7 +330,9 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, path),
       ))
-      const configText = ownMaocode && (yield* fs.exists(configPath)) ? Option.some(yield* fs.readFileString(configPath)) : Option.none<string>()
+      const configInfo = ownMaocode ? yield* Effect.option(fs.lstat(configPath)) : Option.none()
+      const configText =
+        ownMaocode && Option.exists(configInfo, info => info.type === 'File') ? Option.some(yield* fs.readFileString(configPath)) : Option.none<string>()
       const parsed = Option.isSome(configText) ? yield* Effect.option(Schema.decodeUnknownEffect(JsonObject)(configText.value)) : Option.none()
       const hints = Option.isSome(parsed)
         ? yield* Effect.option(Schema.decodeUnknownEffect(ProjectHints)(parsed.value))
@@ -265,78 +355,63 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const unique = candidates.filter((entry, index) => candidates.findIndex(other => other.directory === entry.directory) === index)
       const directories = yield* Effect.forEach(unique, entry => Effect.map(fs.exists(entry.directory), exists => ({ ...entry, exists })))
 
-      const walk = ownMaocode && (yield* fs.exists(maocode)) ? yield* fs.readDirectory(maocode, { recursive: true }) : []
-      const walked = yield* Effect.forEach(
-        walk,
-        entry =>
-          Effect.map(Effect.option(fs.stat(path.join(maocode, entry))), info => ({
-            relative: entry,
-            absolute: path.join(maocode, entry),
-            file: Option.exists(info, value => value.type === 'File'),
-          })),
-        { concurrency: 'unbounded' },
-      )
-      const files = walked.filter(entry => entry.file).sort((left, right) => left.relative.localeCompare(right.relative))
-      const fileHashes = yield* Effect.forEach(files, file => Effect.map(fs.readFileString(file.absolute), text => ({ relative: file.relative, hash: text })), {
-        concurrency: 'unbounded',
-      })
-      const hashedFiles = yield* Effect.forEach(fileHashes, entry => Effect.map(hash(entry.hash), value => ({ relative: entry.relative, hash: value })), {
-        concurrency: 'unbounded',
-      })
+      const walked = ownMaocode && (yield* fs.exists(maocode)) ? yield* walkRoot({ root: maocode }) : []
+      const walkedFiles = walked.flatMap(entry => (entry._tag === 'Link' ? [] : [entry]))
 
       const outside = directories.filter(entry => {
         const relative = path.relative(maocode, entry.directory)
         return entry.exists && !(relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative)))
       })
-      const listed = yield* Effect.forEach(
+      const external = yield* Effect.forEach(
         outside,
         entry =>
-          Effect.flatMap(fs.readDirectory(entry.directory), names =>
-            Effect.forEach(
-              names.filter(isPluginDirectoryEntry),
-              name =>
-                Effect.map(fs.readFileString(path.join(entry.directory, name)), text => ({
-                  key: `plugin:${entry.directory}:${name}`,
-                  absolute: path.join(entry.directory, name),
-                  text,
-                })),
-              { concurrency: 'unbounded' },
-            ),
-          ),
-        { concurrency: 'unbounded' },
+          Effect.gen(function* () {
+            const info = yield* fs.lstat(entry.directory)
+            if (info.type === 'SymbolicLink') return { parts: [`linkdir:${entry.directory}:${yield* fs.readLink(entry.directory)}`], entries: [] }
+            if (info.type !== 'Directory') return { parts: [], entries: [] }
+            const names = (yield* fs.readDirectory(entry.directory)).filter(isPluginDirectoryEntry)
+            const entries = yield* Effect.forEach(names, name => classify({ directory: entry.directory, name, key: `plugin:${entry.directory}:${name}` }), {
+              concurrency: fingerprintConcurrency,
+            })
+            return { parts: [], entries: entries.flatMap(entry => (Option.isSome(entry) ? [entry.value] : [])) }
+          }),
+        { concurrency: fingerprintConcurrency },
       )
+      const externalEntries = external.flatMap(entry => entry.entries).toSorted((left, right) => left.key.localeCompare(right.key))
+      const totalFiles = walked.length + externalEntries.length
+      if (totalFiles > maxFingerprintFiles)
+        return yield* new TrustError({
+          reason: `${maocode} and the plugin directories its config declares hold ${totalFiles} files, above the ${maxFingerprintFiles}-file limit the trust fingerprint reads`,
+          hint: `Remove generated files and caches from the project's .maocode/ and from those plugin directories, or move them outside the project, then trust it again.`,
+        })
+      const externalParts = yield* Effect.forEach(externalEntries, fingerprintOf, { concurrency: fingerprintConcurrency })
+      const walkedParts = yield* Effect.forEach(walked, fingerprintOf, { concurrency: fingerprintConcurrency })
+
       const hookTexts = yield* Effect.forEach(
         hookFiles,
         relative =>
           Effect.gen(function* () {
             const absolute = path.join(project, relative)
-            if (!(yield* fs.exists(absolute))) return []
-            const text = yield* fs.readFileString(absolute)
-            const declared = yield* Effect.option(Schema.decodeUnknownEffect(Schema.fromJsonString(HooksDeclared))(text))
-            return Option.exists(declared, value => Object.keys(value.hooks).length > 0) ? [{ relative, absolute, text }] : []
+            const info = yield* Effect.option(fs.lstat(absolute))
+            if (!Option.exists(info, value => value.type === 'File')) return []
+            const bytes = yield* fs.readFile(absolute)
+            const declared = yield* Effect.option(Schema.decodeUnknownEffect(Schema.fromJsonString(HooksDeclared))(decoder.decode(bytes)))
+            return Option.exists(declared, value => Object.keys(value.hooks).length > 0) ? [{ relative, absolute, bytes }] : []
           }),
-        { concurrency: 'unbounded' },
+        { concurrency: fingerprintConcurrency },
       )
       const hookSources = hookTexts.flat()
-      const hookHashes = yield* Effect.forEach(hookSources, entry => Effect.map(hash(entry.text), value => `hooks:${entry.relative}:${value}`))
-      const external = listed.flat()
-      const externalHashed = yield* Effect.forEach(external, entry => Effect.map(hash(entry.text), value => ({ key: entry.key, hash: value })), {
-        concurrency: 'unbounded',
-      })
+      const hookParts = yield* Effect.forEach(hookSources, entry => Effect.map(hashBytes(entry.bytes), value => `hooks:${entry.relative}:${value}`))
 
-      const parts = [
-        'maocode-trust-v1',
-        ...hashedFiles.map(entry => `file:${entry.relative}:${entry.hash}`),
-        ...externalHashed.map(entry => `${entry.key}:${entry.hash}`),
-        ...hookHashes,
-      ]
+      const parts = ['maocode-trust-v2', ...walkedParts, ...external.flatMap(entry => entry.parts), ...externalParts, ...hookParts]
       const loads: TrustLoads = {
         config,
-        files: files.map(file => file.relative),
+        files: walked.map(entry => entry.key),
+        large: walked.flatMap(entry => (entry._tag === 'Large' ? [entry.key] : [])),
         plugins: [
           ...new Set([
-            ...files.filter(file => isPluginDirectoryEntry(path.basename(file.relative))).map(file => file.absolute),
-            ...external.map(entry => entry.absolute),
+            ...walkedFiles.filter(entry => isPluginDirectoryEntry(path.basename(entry.key))).map(entry => entry.absolute),
+            ...externalEntries.flatMap(entry => (entry._tag === 'Link' ? [] : [entry.absolute])),
           ]),
         ].sort(),
         directories,

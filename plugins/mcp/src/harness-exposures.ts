@@ -348,6 +348,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         'fingerprint {fingerprint}',
         '[[config  {loads.config.path} ({loads.config.keys|join|default:no keys})]]',
         { each: 'loads.files', lines: ['file    .maocode/{.}'] },
+        { each: 'loads.large', lines: ['large   .maocode/{.} (fingerprinted by size, mtime and its first and last 64 KiB)'] },
         { each: 'loads.plugins', lines: ['plugin  {.}'] },
         { each: 'loads.hooks', lines: ['hooks   {.} (each still needs mao hooks approve)'] },
         { each: 'loads.directories', lines: ['plugins {directory}{exists|no: (missing)}'] },

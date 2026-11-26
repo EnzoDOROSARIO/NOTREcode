@@ -800,7 +800,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             fingerprint: previous?.fingerprint ?? '',
             trustedFingerprint: null,
             reaskOnChange: previous?.reaskOnChange ?? true,
-            loads: { config: null, files: [], plugins: [], directories: [], hooks: [] },
+            loads: { config: null, files: [], large: [], plugins: [], directories: [], hooks: [] },
             hint: `${trustFile} is unreadable (${reason}), so this project is not trusted. Fix or remove ${trustFile}, then grant trust again.`,
           })
           yield* Effect.forkScoped(

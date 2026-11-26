@@ -10,6 +10,7 @@ anything happens, and the same operation is a CLI command, an agent tool, an MCP
 replace, guard, decorate or observe it without callers changing.
 
 <!-- doc-run -->
+
 ```sh
 mao ops list
 ```
@@ -20,6 +21,7 @@ A bundle of contributions: operations, guards, settings, commands, panels. The a
 itself are plugins on the same public API as third-party code, and a built-in is one you can switch off.
 
 <!-- doc-run -->
+
 ```sh
 mao plugins list
 ```
@@ -30,6 +32,7 @@ A durable conversation in a project: messages from people, agents and tools, in 
 read and write the same threads, so a turn started in one channel continues in another.
 
 <!-- doc-run -->
+
 ```sh
 mao threads list
 ```
@@ -40,6 +43,7 @@ Durable work with a journal: an agent turn is a run of kind `agent.turn`. It par
 resumes when someone answers, from any process, so closing the terminal loses nothing.
 
 <!-- doc-run -->
+
 ```sh
 mao runs list
 ```
@@ -51,6 +55,7 @@ model id. An **account** is who pays: an official CLI login (Claude Code, Codex,
 as `secret:ALIAS` and resolved server-side.
 
 <!-- doc-run -->
+
 ```sh
 mao accounts list
 ```
@@ -61,6 +66,7 @@ With the workspace built-in, a thread can own a Jujutsu workspace beside the pro
 checkouts and their file and shell tools resolve inside it. `mao workspaces integrate` lands the work on its base.
 
 <!-- doc-run -->
+
 ```sh
 mao workspaces list
 ```
@@ -72,6 +78,7 @@ turns on every first-party plugin that makes sense for one person; your own (`al
 `defaults → installation → profile → project → thread`, and `extends` builds one profile on another.
 
 <!-- doc-run -->
+
 ```sh
 mao profiles list
 ```
@@ -80,8 +87,12 @@ mao profiles list
 
 A project's `.maocode/` config, plugins and hooks load only once you trust it, so cloning a repository cannot run its
 code. Trust is per project; `trust.reaskOnChange` asks again when that project's config, hooks or plugin files change.
+Trust fingerprints files by their raw bytes, caps a file at 4 MiB (larger ones by size, mtime and their edges), never
+follows a symbolic link, and refuses a `.maocode/` above 512 files. A project holding a binary file or a large file asks
+for trust once after this update; granting it settles the new fingerprint.
 
 <!-- doc-run -->
+
 ```sh
 mao trust
 ```
@@ -93,6 +104,7 @@ plugin history and logs. Every command, the web UI and `mao serve` on that home 
 own identity.
 
 <!-- doc-run -->
+
 ```sh
 mao status
 ```
@@ -104,6 +116,7 @@ when one is configured. Peers are other installations you share a thread, an age
 revocable capabilities.
 
 <!-- doc-run -->
+
 ```sh
 mao serve --help
 ```
