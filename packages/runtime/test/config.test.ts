@@ -170,7 +170,7 @@ describe('config merge', () => {
       const invalid = expectInvalid(failure(yield* boot))
       assert.include(invalid.message, 'plugins.builtin.budgets.config is invalid')
       assert.include(invalid.message, 'scope')
-      assert.include(invalid.hint, 'plugins.builtin.budgets.enabled to false')
+      assert.include(invalid.hint, 'mao plugins configure budgets')
     }).pipe(Effect.provide(platform)),
   )
 

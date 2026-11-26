@@ -82,7 +82,7 @@ const AccountsView = Schema.Array(
 const FailedCallMessage = Schema.Struct({ error: Schema.Struct({ message: Schema.NonEmptyString }) })
 
 const accountsHint =
-  'Run `mao accounts list`; if that fails too, fix the ai-accounts store (dataDir in config.json) or disable the plugin with `mao plugins disable ai-accounts`.'
+  'Run `mao accounts list`; if that fails too, fix the ai-accounts store (`mao config get dataDir` shows the directory) or disable the plugin with `mao plugins disable ai-accounts`.'
 
 /**
  * AI accounts store `secret:ALIAS` outside the configuration: appended when ai-accounts is loaded, nothing without it.

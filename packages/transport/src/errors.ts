@@ -6,7 +6,7 @@ const hint = (text: string) => Schema.String.pipe(Schema.withConstructorDefault(
 /** The token was refused, or the first frame was not a `Hello`. Reconnecting with the same token cannot help. */
 export class Unauthenticated extends Schema.TaggedError<Unauthenticated>()('Unauthenticated', {
   reason: Schema.String,
-  hint: hint("Use a token listed in server.tokens of the server's config.json, and send it in the first Hello frame (or as Authorization: Bearer)."),
+  hint: hint('Use a token listed in server.tokens (`mao config get server.tokens`), and send it in the first Hello frame (or as Authorization: Bearer).'),
 }) {}
 
 /** The connection dropped or could not be opened. A request in flight may or may not have run on the server. */

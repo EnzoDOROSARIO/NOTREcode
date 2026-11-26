@@ -96,7 +96,7 @@ describe.concurrent('mao web', () => {
         const providers = yield* run(['web', 'providers'])
         assert.isTrue(providers.success, providers.output)
         assert.match(providers.stdout, /^searxng\s+SearXNG\s+yes/mu)
-        assert.match(providers.stdout, /^brave\s+Brave Search\s+no\s+\{"id":"brave","apiKey":"secret:BRAVE"\}/mu)
+        assert.match(providers.stdout, /^brave\s+Brave Search\s+no\s+apiKey secret:BRAVE/mu)
         yield* recordOutput({ name: 'web-providers', command: 'mao web providers', text: providers.output, replace: [[base, 'http://127.0.0.1:<port>']] })
 
         const guarded = yield* withConfig({})

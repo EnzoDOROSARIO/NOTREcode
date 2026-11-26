@@ -174,7 +174,7 @@ export const doctorPlugin = definePlugin({
         return fail(
           'plugins',
           `the plugins could not be listed: ${listed.detail}`,
-          'Run `mao plugins list`; if that fails too, check the plugin manager store under dataDir in config.json, then run `mao doctor` again.',
+          'Run `mao plugins list`; if that fails too, check the plugin manager store under the data directory (`mao config get dataDir`), then run `mao doctor` again.',
         )
       const unmet = listed.unmet
       if (unmet.length > 0) {
@@ -239,7 +239,7 @@ export const doctorPlugin = definePlugin({
         return fail(
           'accounts',
           `the accounts could not be listed: ${listed.detail}`,
-          'Run `mao accounts list`; if that fails too, fix the ai-accounts store (dataDir in config.json) or disable the plugin with `mao plugins disable ai-accounts`.',
+          'Run `mao accounts list`; if that fails too, fix the ai-accounts store (`mao config get dataDir` shows the directory) or disable the plugin with `mao plugins disable ai-accounts`.',
         )
       const signedOut = listed.accounts.filter(view => view.account.enabled && view.auth?.state === 'unauthenticated')
       // A profile declares the accounts a person expects; ai-accounts reconciles them on first use, so one still missing
@@ -308,7 +308,7 @@ export const doctorPlugin = definePlugin({
         return fail(
           'model',
           `models.recommend could not be read: ${picked.detail}`,
-          'Run `mao models list`; if that fails too, fix the models plugin config in config.json, then run `mao doctor` again.',
+          'Run `mao models list`; if that fails too, fix the models plugin config with `mao plugins configure models`, then run `mao doctor` again.',
         )
       const usable = picked.value.usable ?? !picked.value.fallback
       if (!usable) return warn('model', 'nothing answers but the offline demo', 'mao setup (adopt a login) or mao accounts adopt')

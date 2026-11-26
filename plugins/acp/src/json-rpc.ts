@@ -33,6 +33,7 @@ const methodNotFoundCode = -32601
 const internalErrorCode = -32603
 
 /** A JSON-RPC error; every failure of this module carries one so the caller can send it back verbatim. */
+// audit-justified error-hint: the peer's client renders `message` and `data`, which the JSON-RPC envelope sends back verbatim
 export class AcpRpcError extends Schema.TaggedError<AcpRpcError>()('AcpRpcError', {
   code: Schema.Int,
   message: Schema.String,

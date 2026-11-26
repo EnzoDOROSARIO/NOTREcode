@@ -30,7 +30,7 @@ const show = () =>
             yield* out.line(`participant ${info.participant.id} (${info.participant.kind})`)
             yield* out.line(
               installation === null
-                ? 'federation  off · set "federation": { "enabled": true } in ~/.maocode/config.json to get a did:key'
+                ? 'federation  off · `mao config set federation.enabled true` to get a did:key'
                 : `federation  ${installation.did} · ${installation.url}`,
             )
             yield* out.line(`project     ${info.project ?? '(none)'}`)

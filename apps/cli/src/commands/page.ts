@@ -126,7 +126,7 @@ const requireWebmcp = (kernel: KernelShape) =>
     if (Option.isNone(yield* Effect.option(kernel.operation(pageToolsOp.id))))
       return yield* cliErrors.failure(
         'the page channel is not available: the webmcp built-in is off',
-        'Enable it (`mao plugins enable webmcp`, or plugins.builtin.webmcp.enabled true in config.json), then retry.',
+        'Enable it with `mao plugins enable webmcp`, then retry.',
       )
   })
 

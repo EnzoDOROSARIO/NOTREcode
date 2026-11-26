@@ -134,19 +134,30 @@ const NoConfig = Schema.Struct({})
 
 const RunsConfig = Schema.Struct({
   /** How often `runs.watch` re-reads the journal for events another process wrote. Default 1000. */
-  pollIntervalMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3_600_000 }))),
+  pollIntervalMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3_600_000 }))).annotate({
+    description: 'How often `runs.watch` re-reads the journal for events another process wrote. Default 1000.',
+  }),
   /** How often the timer fiber looks for durable timers another process parked. Default 30000. */
-  timerPollIntervalMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3_600_000 }))),
+  timerPollIntervalMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3_600_000 }))).annotate({
+    description: 'How often the timer fiber looks for durable timers another process parked. Default 30000.',
+  }),
   /** How long a driving process owns a run without a heartbeat; recovery elsewhere waits this long after a crash. Default 15000. */
-  leaseMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 3_600_000 }))),
+  leaseMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 3_600_000 }))).annotate({
+    description: 'How long a driving process owns a run without a heartbeat; recovery elsewhere waits this long after a crash. Default 15000.',
+  }),
   /** How often a driving process extends its lease. Keep it well under `leaseMillis`. Default 5000. */
-  heartbeatMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3_600_000 }))),
+  heartbeatMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3_600_000 }))).annotate({
+    description: 'How often a driving process extends its lease. Keep it well under `leaseMillis`. Default 5000.',
+  }),
   /**
    * Run records (`runs.record`, `runs.diffRecords`, the inputs `runs.replay` checks): the plugin set and each step's
    * inputs. Default true: measured +0.5 ms per step (337 → 836 µs, `node plugins/runs/bench/records.ts 200`, Apple M4,
    * load ≈ 68), against seconds per model call. False stores nothing and skips the hashing.
    */
-  records: Schema.optionalKey(Schema.Boolean),
+  records: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      "Run records (`runs.record`, `runs.diffRecords`, the inputs `runs.replay` checks): the plugin set and each step's inputs. Default true: measured +0.5 ms per step (337 → 836 µs, `node plugins/runs/bench/records.ts 200`, Apple M4, load ≈ 68), against seconds per model call. False stores nothing and skips the hashing.",
+  }),
   /**
    * Daily `runs.prune` of settled runs older than `olderThanDays` (default 30), keeping the `keepLatest` newest
    * (default 0). Unset by default: no run is deleted unless asked, and no fiber runs.
@@ -156,7 +167,10 @@ const RunsConfig = Schema.Struct({
       olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
       keepLatest: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
     }),
-  ),
+  ).annotate({
+    description:
+      'Daily `runs.prune` of settled runs older than `olderThanDays` (default 30), keeping the `keepLatest` newest (default 0). Unset by default: no run is deleted unless asked, and no fiber runs.',
+  }),
   /**
    * Warn in the inbox (health, once per `warnEveryDays`, default 7) when the journal holds more than `maxRuns` runs
    * (default 10 000) or `maxHeldMegabytes` of recorded prompts (default 512), measured every `checkEveryHours`
@@ -170,7 +184,10 @@ const RunsConfig = Schema.Struct({
       checkEveryHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 * 30 }))),
       warnEveryDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))),
     }),
-  ),
+  ).annotate({
+    description:
+      'Warn in the inbox (health, once per `warnEveryDays`, default 7) when the journal holds more than `maxRuns` runs (default 10 000) or `maxHeldMegabytes` of recorded prompts (default 512), measured every `checkEveryHours` (default 24). On by default; `enabled: false` turns it off.',
+  }),
 })
 
 const storageWarningOf = (warning: NonNullable<(typeof RunsConfig.Type)['storageWarning']>) =>
@@ -195,13 +212,21 @@ const runsOptionsOf = (config: typeof RunsConfig.Type) => ({
 
 const BudgetsConfig = Schema.Struct({
   /** Budgets as config; `mao budgets set` stores more, and a stored budget shadows a config one with the same id. */
-  budgets: Schema.optionalKey(Schema.Array(Budget)),
+  budgets: Schema.optionalKey(Schema.Array(Budget)).annotate({
+    description: 'Budgets as config; `mao budgets set` stores more, and a stored budget shadows a config one with the same id.',
+  }),
   /** Operations the guard checks before they run. Default: models.invoke, agent.run, code.run, triggers.admit. */
-  operations: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  operations: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
+    description: 'Operations the guard checks before they run. Default: models.invoke, agent.run, code.run, triggers.admit.',
+  }),
   /** Output tokens a model call is estimated at when its request sets none. Default 4096. */
-  maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 }))),
+  maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 }))).annotate({
+    description: 'Output tokens a model call is estimated at when its request sets none. Default 4096.',
+  }),
   /** How long cached spend totals, definitions and prices are trusted before they are read again. Default 5000. */
-  cacheMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 }))),
+  cacheMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 }))).annotate({
+    description: 'How long cached spend totals, definitions and prices are trusted before they are read again. Default 5000.',
+  }),
   /**
    * Who gets an alert for an installation- or project-scoped budget: `caller` (the person behind the call), `owner`
    * (this installation's participant) or `both`. A budget scoped to one participant, agent, trigger, thread or run
@@ -218,16 +243,18 @@ const DecisionsConfig = Schema.Struct({
   allowed: Schema.optionalKey(
     Schema.Struct({
       /** Share of calls whose admissions are kept, 0 to 1 (decided per call). Default 1. */
-      sampleRate: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+      sampleRate: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))).annotate({
+        description: 'Share of calls whose admissions are kept, 0 to 1 (decided per call). Default 1.',
+      }),
     }),
-  ),
+  ).annotate({ description: 'Also record `Allow` verdicts next to denials. Off by default: every guarded call would write a row.' }),
 })
 
 const InboxConfig = Schema.Struct({
   /** Participants `@name` mentions resolve to before they post in a thread. */
   directory: Schema.optionalKey(
     Schema.Array(Schema.Struct({ id: Schema.NonEmptyString, kind: Schema.Literals(participantKinds), name: Schema.optionalKey(Schema.String) })),
-  ),
+  ).annotate({ description: 'Participants `@name` mentions resolve to before they post in a thread.' }),
   /** OS notifications for inbox rows. Off by default: a popup interrupts the user and spawns a process. */
   desktopNotifications: Schema.optionalKey(
     Schema.Struct({
@@ -235,15 +262,20 @@ const InboxConfig = Schema.Struct({
       command: Schema.optionalKey(Schema.NonEmptyString),
       kinds: Schema.optionalKey(Schema.Array(Schema.Literals(['needsApproval', 'failed', 'finished', 'mentioned', 'notification']))),
     }),
-  ),
+  ).annotate({ description: 'OS notifications for inbox rows. Off by default: a popup interrupts the user and spawns a process.' }),
   /** Record the notifications programs send with terminal escapes (OSC 9/99/777). On by default; the escapes are stripped from output either way. */
-  terminalNotifications: Schema.optionalKey(Schema.Boolean),
+  terminalNotifications: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Record the notifications programs send with terminal escapes (OSC 9/99/777). On by default; the escapes are stripped from output either way.',
+  }),
   /**
    * Notification categories, in match order: which rows reach the desktop, web push and the in-app badge, and which OS
    * sound plays (`null` = silent). A configured entry with a default id replaces that default; the remaining defaults
    * follow. Absent = the six defaults (see `notifications.categories`).
    */
-  categories: Schema.optionalKey(Schema.Array(NotificationCategory)),
+  categories: Schema.optionalKey(Schema.Array(NotificationCategory)).annotate({
+    description:
+      'Notification categories, in match order: which rows reach the desktop, web push and the in-app badge, and which OS sound plays (`null` = silent). A configured entry with a default id replaces that default; the remaining defaults follow. Absent = the six defaults (see `notifications.categories`).',
+  }),
   /**
    * Web Push (VISION §6.5): browser and installed-PWA subscriptions for a participant's inbox. Off by default, because it
    * needs a key pair and nothing can be sent until `vapidKey` resolves. `push.publicKey`, `push.subscribe`, `push.list`,
@@ -252,15 +284,24 @@ const InboxConfig = Schema.Struct({
   webPush: Schema.optionalKey(
     Schema.Struct({
       /** `secret:ALIAS` holding the private VAPID JWK JSON `{ kty: 'EC', crv: 'P-256', d, x, y }`. */
-      vapidKey: SecretRef,
+      vapidKey: SecretRef.annotate({ description: "`secret:ALIAS` holding the private VAPID JWK JSON `{ kty: 'EC', crv: 'P-256', d, x, y }`." }),
       /** `mailto:` or `https:` URL the push service can contact about this sender (VAPID requires one). */
-      subject: Schema.String.check(Schema.isPattern(/^(mailto:|https:\/\/)/)),
+      subject: Schema.String.check(Schema.isPattern(/^(mailto:|https:\/\/)/)).annotate({
+        description: '`mailto:` or `https:` URL the push service can contact about this sender (VAPID requires one).',
+      }),
       /** Origins allowed on top of the browser push services: a local test server or a self-hosted push service. */
-      allowedEndpoints: Schema.optionalKey(Schema.Array(Schema.String)),
+      allowedEndpoints: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+        description: 'Origins allowed on top of the browser push services: a local test server or a self-hosted push service.',
+      }),
       /** How long a push service keeps an undelivered message, in seconds. Default 86400 (one day). */
-      ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 86_400 }))),
+      ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 86_400 }))).annotate({
+        description: 'How long a push service keeps an undelivered message, in seconds. Default 86400 (one day).',
+      }),
     }),
-  ),
+  ).annotate({
+    description:
+      "Web Push (VISION §6.5): browser and installed-PWA subscriptions for a participant's inbox. Off by default, because it needs a key pair and nothing can be sent until `vapidKey` resolves. `push.publicKey`, `push.subscribe`, `push.list`, `push.unsubscribe` and `push.test` exist only while it is configured.",
+  }),
 })
 
 /** Auto-archive: on unless turned off, because archiving is reversible and deletes nothing. */
@@ -586,7 +627,7 @@ export const resolveBuiltins = (options: { readonly builtins: ReadonlyArray<Buil
           invalidConfig({
             file: null,
             problem: `plugins.builtin.${entry.id}.config is invalid: ${error.message}`,
-            hint: `Fix it in config.json, or set plugins.builtin.${entry.id}.enabled to false.`,
+            hint: `Fix it with \`mao plugins configure ${entry.id}\`, or turn the entry off with \`mao plugins disable ${entry.id}\`.`,
           }),
         ),
       ),

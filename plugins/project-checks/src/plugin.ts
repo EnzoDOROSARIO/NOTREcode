@@ -189,7 +189,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
       const noChecks = () =>
         new NoChecksDeclared({
           message: 'this project declares no checks',
-          hint: 'Declare them, e.g. `mao config set project-checks.checks \'[{"id":"test","command":"pnpm","args":["test"]}]\'` (a trusted project can declare its own in .maocode/config.json).',
+          hint: 'Declare them, e.g. `mao config set project-checks.checks \'[{"id":"test","command":"pnpm","args":["test"]}]\'` (a trusted project declares its own with `mao config set project-checks.checks … --scope project`).',
         })
 
       const run = (input: { readonly threadId?: string | undefined; readonly checks?: ReadonlyArray<string> | undefined }, trigger: CheckRun['trigger']) =>

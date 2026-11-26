@@ -40,7 +40,7 @@ export const orderProviders =
   }
 
 const setupHint = (providers: ReadonlyArray<SearchProvider>) =>
-  `Add one to ${configKey} in config.json: ${providers.map(provider => provider.setup).join('; or ')}. \`mao web providers\` lists them.`
+  `No web search provider is configured. \`mao web providers\` lists what each needs (${providers.map(provider => `${provider.id}: ${provider.setup}`).join('; ')}); add one under web-tools.search with \`mao config edit\`.`
 
 /** `web.search`: tries the configured providers in order, falling back on failure; `provider` pins one. */
 export const makeSearch = (options: { readonly defaultLimit: number }) => (input: SearchInput) =>

@@ -254,9 +254,10 @@ describe('web.search', () => {
       const missing = failureOf(yield* Effect.exit(kernel.invoke(webSearch, { query: 'rust ownership' })))
       assert(missing._tag === 'WebSearchUnavailable')
       assert.strictEqual(missing.message, 'no web search provider is configured')
-      assert.include(missing.hint, 'plugins.builtin.web-tools.config.search.providers')
       assert.include(missing.hint, 'secret:BRAVE')
       assert.include(missing.hint, 'mao web providers')
+      assert.include(missing.hint, 'web-tools.search')
+      assert.notInclude(missing.hint, 'config.json')
       const listed = yield* kernel.invoke(webProviders, {})
       assert.deepStrictEqual(
         listed.map(each => [each.id, each.configured]),

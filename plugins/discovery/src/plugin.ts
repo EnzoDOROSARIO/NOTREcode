@@ -39,7 +39,7 @@ const publishOff = (kind: DiscoveredKind) =>
   new DiscoveryRefused({
     reason: 'publishOff',
     message: `nothing is published for ${kind}s on this installation`,
-    hint: `Nothing is published by default. Allow this kind with \`mao config set discovery.publish '["${kind}"]'\` (or discovery.publish in config.json), then publish again.`,
+    hint: `Nothing is published by default. Allow this kind with \`mao config set discovery.publish '["${kind}"]'\`, then publish again.`,
   })
 
 const wordsOf = (query: string | undefined) =>

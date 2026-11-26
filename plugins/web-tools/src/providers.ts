@@ -22,11 +22,11 @@ interface Builtin {
 }
 
 export const builtinProviders: ReadonlyArray<Builtin> = [
-  { id: 'brave', name: 'Brave Search', setup: '{"id":"brave","apiKey":"secret:BRAVE"} and export MAOCODE_SECRET_BRAVE' },
-  { id: 'tavily', name: 'Tavily', setup: '{"id":"tavily","apiKey":"secret:TAVILY"} and export MAOCODE_SECRET_TAVILY' },
-  { id: 'exa', name: 'Exa', setup: '{"id":"exa","apiKey":"secret:EXA"} and export MAOCODE_SECRET_EXA' },
-  { id: 'searxng', name: 'SearXNG', setup: '{"id":"searxng","url":"https://your-searxng.example"} (JSON format enabled)' },
-  { id: 'duckduckgo', name: 'DuckDuckGo (HTML)', setup: '{"id":"duckduckgo"} (no key; scrapes the HTML page)' },
+  { id: 'brave', name: 'Brave Search', setup: 'apiKey secret:BRAVE, with MAOCODE_SECRET_BRAVE exported' },
+  { id: 'tavily', name: 'Tavily', setup: 'apiKey secret:TAVILY, with MAOCODE_SECRET_TAVILY exported' },
+  { id: 'exa', name: 'Exa', setup: 'apiKey secret:EXA, with MAOCODE_SECRET_EXA exported' },
+  { id: 'searxng', name: 'SearXNG', setup: 'url of your instance, with its JSON format enabled' },
+  { id: 'duckduckgo', name: 'DuckDuckGo (HTML)', setup: 'no key; it scrapes the HTML page' },
 ]
 
 const timeout = Duration.seconds(20)
@@ -179,7 +179,9 @@ const keyOf = (provider: string, ref: string, resolveSecret: ResolveSecret | und
         ),
       )
     : resolveSecret(ref).pipe(
-        Effect.mapError(error => failed(provider, error.message, `Export the variable for ${ref}, or map it under "secrets" in config.json.`)),
+        Effect.mapError(error =>
+          failed(provider, error.message, `Export the variable for ${ref} in the server's environment, or map it with \`mao config edit\` under secrets.`),
+        ),
       )
 
 const searchWith = (config: ProviderConfig, input: ProviderSearchInput, resolveSecret: ResolveSecret | undefined) =>

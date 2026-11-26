@@ -38,6 +38,7 @@ const fileAlias = /^[A-Za-z0-9_]+$/u
 const aliasOf = (ref: string) => (ref.startsWith(prefix) ? ref.slice(prefix.length) : ref)
 
 /** A programmer error: an alias that cannot name a file in the home's secrets directory. */
+// audit-justified error-hint: a programmer error whose message names the alias rule it broke; no user command fixes it
 class InvalidSecretAlias extends Schema.TaggedError<InvalidSecretAlias>()('InvalidSecretAlias', {
   alias: Schema.String,
 }) {}
@@ -114,7 +115,7 @@ export const layerEnvSecrets = (
                 variable,
                 message:
                   homeSecrets === undefined
-                    ? `${ref} is not set: export ${variable} in the server's environment, or map the alias to another variable under "secrets" in the installation config.json`
+                    ? `${ref} is not set: export ${variable} in the server's environment, or map the alias with \`mao config edit\` under secrets`
                     : `${ref} is not set: export ${variable} in the server's environment, or write the value to ${homeSecretFile({ directory: homeSecrets, alias })} (mode 0600)`,
                 hint: `Run \`mao secrets set ${alias}\`, or export ${variable} in the server's environment.`,
               })

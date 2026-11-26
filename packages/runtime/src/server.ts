@@ -66,7 +66,7 @@ const tokenTable = (config: MaocodeConfig) =>
       return yield* invalidConfig({
         file: configFile,
         problem: 'server.tokens is empty, so nobody could connect',
-        hint: 'Add { "token": "secret:CLI_TOKEN", "participant": { "id": "me", "kind": "human" } } under server.tokens and export MAOCODE_SECRET_CLI_TOKEN.',
+        hint: 'Add a token under server.tokens with `mao config edit` and export the secret it references, or run `mao serve` on a loopback bind: it mints secret:SERVER_OWNER itself.',
       })
     const secrets = yield* Secrets
     const resolved = yield* Effect.forEach(config.server.tokens, token => Effect.map(secrets.resolve(token.token), value => ({ token, value })), {

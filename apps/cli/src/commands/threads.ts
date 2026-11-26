@@ -76,7 +76,7 @@ const remoteList = (target: RemoteTarget) =>
     if (!enabled)
       return yield* cliErrors.failure(
         'federation is not enabled in this installation',
-        'Set "federation": { "enabled": true, "publicUrl": "http://<reachable host>:<port>" } in ~/.maocode/config.json, then run `mao accept` on the invitation another installation shared.',
+        'Run `mao config set federation.enabled true` and `mao config set federation.publicUrl http://<reachable host>:<port>`, then run `mao accept` on the invitation another installation shared.',
       )
     yield* withCaller(target, core, caller =>
       Effect.gen(function* () {

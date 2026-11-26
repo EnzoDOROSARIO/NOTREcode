@@ -15,7 +15,7 @@ const requireCompute = (runtime: RuntimeShape) =>
     : Effect.fail(
         cliErrors.failure(
           'compute is not enabled in this installation',
-          'Set "fleet": { "enabled": true, "compute": { "enabled": true } } in ~/.maocode/config.json (adapters: compute.local/ssh/docker), then restart `mao serve` and retry.',
+          'Run `mao config set fleet.enabled true`, turn on the on-demand workers with `mao config edit` (fleet.compute.enabled; adapters: compute.local/ssh/docker), then restart `mao serve` and retry.',
         ),
       )
 

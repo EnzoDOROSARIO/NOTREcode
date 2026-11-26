@@ -74,7 +74,7 @@ export const serverTarget = (options: {
       return yield* Effect.fail(
         cliErrors.failure(
           'this installation has no server token, so a local command cannot reach its server',
-          'Add server.tokens to ~/.maocode/config.json with { "token": "secret:ALIAS", "participant": { "id": "me", "kind": "human" } } and export MAOCODE_SECRET_ALIAS.',
+          'Add a token with `mao config edit` (server.tokens) and export the secret it references, or run `mao serve` on a loopback bind: it mints secret:SERVER_OWNER itself.',
         ),
       )
     const url = options.url ?? `http://${localHost(config.server.host)}:${config.server.port}`

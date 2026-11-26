@@ -13,7 +13,7 @@ const requireFleet = (runtime: RuntimeShape) =>
     : Effect.fail(
         cliErrors.failure(
           'fleet is not enabled in this installation',
-          'Set "fleet": { "enabled": true } in ~/.maocode/config.json, then start the coordinator with `mao serve` and retry.',
+          'Run `mao config set fleet.enabled true`, then start the coordinator with `mao serve` and retry.',
         ),
       )
 

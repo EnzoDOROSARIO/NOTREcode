@@ -1,0 +1,27 @@
+[
+  {
+    "path": "plugins/compute-microvm/src/scripts.ts",
+    "match": "{\"maocode\":{\"machineId\"",
+    "reason": "the cloud-init document the provisioner writes on the machine, data rather than a hint"
+  },
+  {
+    "path": "plugins/external-hooks/src/plugin.ts",
+    "match": "\"hooks\": { \"<Event>\"",
+    "reason": "names the shape of the hooks file the importer rejected, so the message says what was wrong"
+  },
+  {
+    "path": "plugins/mcp/src/server.ts",
+    "match": "pass {\"operation\": \"<tool id>\", \"input\": {}}",
+    "reason": "a tools.call payload an MCP agent sends, not configuration"
+  },
+  {
+    "path": "apps/cli/src/commands/guide.ts",
+    "match": "stderr gets {\"schemaVersion\":1",
+    "reason": "the documented shape of the --json failure envelope"
+  },
+  {
+    "path": "apps/cli/src/commands/headless.ts",
+    "match": "{\"type\":\"object\",\"properties\":",
+    "reason": "an example JSON Schema for the structured-output flag, not configuration"
+  }
+]

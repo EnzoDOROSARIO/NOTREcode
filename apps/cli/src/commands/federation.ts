@@ -29,7 +29,7 @@ const operationIdOf: Record<FederatedOperationName, string> = {
 
 const federationOff = cliErrors.failure(
   'federation is not enabled in this installation',
-  'Set "federation": { "enabled": true, "publicUrl": "http://<reachable host>:<port>" } in ~/.maocode/config.json, then start a server with `mao serve`.',
+  'Run `mao config set federation.enabled true` and `mao config set federation.publicUrl http://<reachable host>:<port>`, then start a server with `mao serve`.',
 )
 
 const requireFederation = (caller: Caller) =>

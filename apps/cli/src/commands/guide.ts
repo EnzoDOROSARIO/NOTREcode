@@ -61,7 +61,7 @@ approval (waitingApproval) and resume when someone answers, from any process. Cl
   agents: `An agent is a configured system prompt, model, tool allowlist and approval mode
 (plugins.builtin.agent-loop.config.agents). The default agent always exists. Pick one with --agent (headless,
 chat) or /agent in the REPL. \`mao agents list\` and \`mao agents show <id>\` show them with the tools each may call.`,
-  models: `Models come from provider accounts in config.json (plugins.builtin.models.config.accounts; every apiKey is a
+  models: `Models come from provider accounts you add with \`mao setup\` or \`mao accounts add\` (plugins.builtin.models.config.accounts; every apiKey is a
 secret:ALIAS reference resolved from the environment). Pick one with --model provider/model or /model in the REPL.
 \`mao models list [--provider <id>]\` shows what is available. MAOCODE_SCRIPTED_MODEL=<file.json> replays a scripted model
 (tests and demos, no API key).`,

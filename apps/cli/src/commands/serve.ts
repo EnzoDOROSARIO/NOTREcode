@@ -123,7 +123,7 @@ export const runServe = (options: ServeOptions) =>
           if (running === null)
             return yield* cliErrors.failure(
               'the server profile did not bind an address',
-              'Set server.port in ~/.maocode/config.json, or pass --port to bind another port.',
+              'Set server.port with `mao config set server.port <n>`, or pass --port to bind another port.',
             )
           yield* out.line(running.url)
           yield* out.line(running.wsUrl)
