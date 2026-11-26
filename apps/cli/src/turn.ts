@@ -4,7 +4,7 @@ import { type OperationDef, type StreamKind, type UnaryKind, type WireError } fr
 import type { ClientError } from '@maocode/transport/client'
 import { type PendingApproval, type RunEvent, type RunState, type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { type AttachmentInput, type MessagePart, messagesSend } from '@maocode/threads/contracts'
-import { Deferred, Effect, Fiber, Ref, Schema, Semaphore, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Option, Ref, Schema, Semaphore, Stream } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 
 /**
@@ -210,6 +210,13 @@ const answer = (calls: ReplCalls, options: { readonly runId: string; readonly an
         .invoke(runsReject, { runId: options.runId, reason: options.reason ?? 'rejected by the operator from the CLI' })
         .pipe(Effect.mapError(cliErrors.renderError))
 
+/** The journal entry that ended the wait is a park on an approval: the run waits for a person to decide a tool call. */
+const isParkedOnApproval = (resting: Option.Option<RunEvent>): boolean =>
+  Option.match(resting, {
+    onNone: () => false,
+    onSome: entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval',
+  })
+
 /** Waits until a run rests (terminal, parked or paused), following its journal from the start. */
 const untilResting = (calls: ReplCalls, runId: string) =>
   calls.stream(runsWatch, { runId }).pipe(
@@ -247,6 +254,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     const currentRun = yield* Ref.make<string | null>(null)
     const steps = yield* Ref.make(0)
     const turnFinished = yield* Deferred.make<void>()
+    const approvalSeen = yield* Deferred.make<void>()
     const subscribed = yield* Deferred.make<void>()
     const emit = (event: TurnEvent) => Effect.flatMap(Ref.get(currentRun), runId => options.emit({ runId, event }))
 
@@ -260,6 +268,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
           if (mapped.type === 'step_finish') yield* Ref.update(steps, count => count + 1)
           yield* options.emit({ runId: event.runId, event: mapped })
           if (mapped.type === 'turn_finish') yield* Deferred.succeed(turnFinished, undefined)
+          if (mapped.type === 'approval') yield* Deferred.succeed(approvalSeen, undefined)
         }),
       ),
       Effect.catchCause(() => Effect.void),
@@ -268,10 +277,10 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     yield* Deferred.await(subscribed)
 
     const start = options.start
-    const runId =
+    const opened =
       start._tag === 'answer'
-        ? start.runId
-        : yield* Effect.gen(function* () {
+        ? Effect.succeed({ runId: start.runId, launched: false })
+        : Effect.gen(function* () {
             const attachments = start.attachments ?? []
             if (start.parts.length > 0 || attachments.length > 0)
               yield* calls
@@ -285,8 +294,9 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
                 ...(options.model === undefined ? {} : { model: options.model }),
               })
               .pipe(Effect.mapError(cliErrors.renderError))
-            return started.runId
+            return { runId: started.runId, launched: started.started }
           })
+    const { runId, launched } = yield* opened
     yield* Ref.set(currentRun, runId)
     if (options.onRun !== undefined) yield* options.onRun(runId)
 
@@ -299,18 +309,26 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     // Detached from this fiber's interruption: on Ctrl-C the driver keeps going until `agent.interrupt` ends the run.
     const driver = yield* Effect.gen(function* () {
       if (start._tag === 'answer') yield* answer(calls, { runId, answer: start.answer, reason: start.reason })
-      else yield* untilResting(calls, runId)
+      else {
+        const resting = yield* untilResting(calls, runId)
+        // A run this turn started publishes `ApprovalNeeded` before it parks, so that line is already on its way when the
+        // journal reports the park: wait for it (bounded) instead of letting the interrupt below drop it, which would
+        // strand the caller's `result` line as the only account of the approval.
+        if (launched && isParkedOnApproval(resting)) yield* Deferred.await(approvalSeen).pipe(Effect.timeoutOption('5 seconds'))
+      }
       const run = yield* settle(calls, runId, options.decide)
       // The native loop publishes TurnFinished before its run settles, so waiting for it flushes queued deltas. An
       // external runtime publishes no agent.events: its terminal run state is the completion signal. Bounded either way.
       if (run.state === 'completed' && run.kind === turnRunKind) yield* Deferred.await(turnFinished).pipe(Effect.timeoutOption('5 seconds'))
       return { run, steps: yield* Ref.get(steps) }
     }).pipe(Effect.forkDetach({ startImmediately: true }))
-    const outcome = yield* Fiber.join(driver).pipe(Effect.onInterrupt(() => interruptRun(calls, runId, driver)))
-
-    yield* Fiber.interrupt(following)
-    yield* Fiber.interrupt(events)
-    return outcome
+    // The two followers outlive the driver, so drain both on every exit (success, failure, interruption) before returning:
+    // a failing `decide` used to fail straight out of the `join`, skipping these interrupts, and the still-subscribed
+    // event fiber wrote its pending `approval` line after the caller had printed its `result` line.
+    return yield* Fiber.join(driver).pipe(
+      Effect.onInterrupt(() => interruptRun(calls, runId, driver)),
+      Effect.ensuring(Effect.all([Fiber.interrupt(following), Fiber.interrupt(events)], { concurrency: 'unbounded', discard: true })),
+    )
   })
 
 /** Numbers events as they are emitted, so `seq` is strictly increasing across the two concurrent sources (agent events, run journal). */

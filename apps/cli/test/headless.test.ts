@@ -97,6 +97,8 @@ const Result = Schema.Struct({
 
 const decodeResult = Schema.decodeUnknownSync(Schema.fromJsonString(Result))
 
+const decodeLine = Schema.decodeUnknownSync(Schema.fromJsonString(Line))
+
 describe.concurrent('mao -p', () => {
   live(
     'stream-json from a stdin prompt: system, then deltas, tool_call, tool_result, and a completed result; seq strictly increasing',
@@ -220,6 +222,20 @@ describe.concurrent('mao -p', () => {
         assert.include(result.failure?.hint ?? '', '--yes')
         assert.include(result.failure?.hint ?? '', 'mao runs approve')
         assert.strictEqual(yield* dirs.read('notes.txt'), 'hello world\n')
+        // The parked approval's event line is an event like any other: it is flushed before the result, never after it.
+        const lines = result.stdout
+          .trim()
+          .split('\n')
+          .map(line => decodeLine(line))
+        const types = lines.map(line => line.type)
+        assert.strictEqual(types.at(-1), 'result', `the result line is last, after every event: ${types.join(', ')}`)
+        assert.isTrue(types.includes('approval'), `the parked approval is still reported before it: ${types.join(', ')}`)
+        const seqs = lines.map(line => line.seq)
+        assert.deepStrictEqual(
+          seqs,
+          seqs.toSorted((left, right) => left - right),
+          'seq is strictly increasing in output order',
+        )
         const last = decodeResult(result.stdout.trim().split('\n').at(-1) ?? '')
         assert.isTrue(last.is_error)
         const runs = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'list'] })
