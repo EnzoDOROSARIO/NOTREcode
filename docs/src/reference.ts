@@ -59,10 +59,9 @@ const operationsPage = (registry: Registry): string => {
   const commands = commandsByOperation(registry.commands)
   const operations = [...registry.operations].sort((left, right) => byString(left.id, right.id))
   const groups = [...new Set(operations.map(operation => operation.id.split('.')[0] ?? ''))]
-  const destructive = registry.all.tools.filter(tool => tool.destructive).length
   const lines = [
     header('Operations', '`mao ops --json`, `tools.list` and `tools.exposed`'),
-    `${operations.length} operations; ${exposed.size} exposed on every channel (agent tool, MCP tool, \`mao\` command, web palette), ${destructive} destructive. Each one's full input and output JSON Schema: \`mao ops describe <id>\` (or the linked file in the built site).`,
+    "Each one's full input and output JSON Schema: `mao ops describe <id>` (or the linked file in the built site).",
     '',
     groups.map(group => `[${group}](#${group.toLowerCase()})`).join(' · '),
   ]
@@ -110,7 +109,7 @@ const commandsPage = (registry: Registry): string => {
     command.target.operations === undefined ? cell(command.target.action ?? command.target.kind) : command.target.operations.map(code).join(' ')
   const lines = [
     header('Commands', '`mao guide commands --json` (the command table plus the generated commands)'),
-    `${commands.length} commands, ${commands.filter(command => command.generated === true).length} generated from exposed operations. \`mao <command> --help\` shows the flags; \`--json\` prints what the last column says.`,
+    '`mao <command> --help` shows the flags; `--json` prints what the last column says.',
   ]
   for (const group of groups) {
     lines.push('', `## ${group === '' ? 'mao' : group}`, '', '| Command | What | Calls | `--json` |', '| ------- | ---- | ----- | -------- |')
@@ -137,7 +136,7 @@ const configPage = (registry: Registry): string => {
   const plugins = [...registry.config.plugins].sort((left, right) => byString(left.id, right.id))
   const lines = [
     header('Configuration', '`mao config schema --json` (the settings registry)'),
-    `${plugins.reduce((total, plugin) => total + plugin.settings.length, 0)} settings in ${plugins.length} plugins. Set one with \`mao config set <key> <value> [--scope project | --scope thread --thread <id>]\`; \`mao config\` shows what differs from the defaults. **live** applies at once, **restart** at the next start.`,
+    'Set one with `mao config set <key> <value> [--scope project | --scope thread --thread <id>]`; `mao config` shows what differs from the defaults. **live** applies at once, **restart** at the next start.',
   ]
   for (const plugin of plugins) {
     lines.push('', `## ${plugin.id}`, '', cell(plugin.description))

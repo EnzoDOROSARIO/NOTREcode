@@ -1,6 +1,8 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import type { Schema } from 'effect'
-import type { Registry } from '../src/collect.ts'
+import { Effect, FileSystem, Path, Stream, type Schema } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import type { Registry, Setting } from '../src/collect.ts'
 import { ReferencePages } from '../src/reference.ts'
 import { Site } from '../src/site.ts'
 import { type PathKind, type SitePage, Starlight } from '../src/starlight.ts'
@@ -98,7 +100,9 @@ const withExposed: Registry = { ...registry, exposed: { tools: registry.all.tool
 describe('reference pages', () => {
   it('operations: classification, destructive flag, CLI path, render kind, input flags and schema links come from the registry', () => {
     const page = ReferencePages.operations(withExposed)
-    assert.include(page, '4 operations; 2 exposed on every channel')
+    // No aggregate count: a line every stack rewrote is a conflict every stack had to resolve by hand.
+    assert.notInclude(page, '4 operations;')
+    assert.include(page, "Each one's full input and output JSON Schema: `mao ops describe <id>`")
     assert.include(page, 'mutation · exposed · **destructive** · `mao notes rm`')
     assert.include(page, 'query · exposed · `mao notes list` · render: Table')
     assert.include(page, 'mutation · internal: a boot step')
@@ -112,13 +116,16 @@ describe('reference pages', () => {
 
   it('commands: generated commands are marked and what each one calls is listed', () => {
     const page = ReferencePages.commands(registry)
-    assert.include(page, '3 commands, 1 generated from exposed operations')
+    assert.notInclude(page, '3 commands,')
+    assert.include(page, '`mao <command> --help` shows the flags')
     assert.include(page, '| `mao notes list` (generated) | Lists notes. | `notes.list` | Note[] |')
     assert.include(page, '| `mao guide` | Read the guide. | print a chapter |')
   })
 
   it('config: type, default, scopes, apply mode and environment variable per setting', () => {
     const page = ReferencePages.config(registry)
+    assert.notInclude(page, 'settings in')
+    assert.include(page, '`mao config set <key> <value> [--scope project | --scope thread --thread <id>]`')
     assert.include(page, '| `notes.max` | integer | `100` | installation, project | live |  | Keep at most this many. |')
     assert.include(page, '| `notes.mode` | "a" \\| "b" |  | installation | restart | `NOTES_MODE` | How. |')
   })
@@ -138,6 +145,132 @@ describe('reference pages', () => {
       ],
     )
   })
+})
+
+describe('two stacks', () => {
+  // A three-way merge over three pages: `git merge-file -p` prints the merged file and exits 1 on a real conflict.
+  const mergeFile = (options: { readonly base: string; readonly current: string; readonly other: string }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-merge-' })
+        const base = path.join(directory, 'base.md')
+        const current = path.join(directory, 'current.md')
+        const other = path.join(directory, 'other.md')
+        yield* fs.writeFileString(base, options.base)
+        yield* fs.writeFileString(current, options.current)
+        yield* fs.writeFileString(other, options.other)
+        const handle = yield* spawner.spawn(
+          ChildProcess.make('git', ['merge-file', '-p', '--diff3', current, base, other], { cwd: directory, stdin: 'ignore' }),
+        )
+        const [merged, code] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), handle.exitCode], { concurrency: 2 })
+        return { code, merged }
+      }),
+    )
+
+  const tool = (operation: string, kind: 'query' | 'mutation', description: string): Registry['all']['tools'][number] => ({
+    operation,
+    kind,
+    description,
+    readOnly: kind === 'query',
+    destructive: false,
+    inputSchema: { type: 'object' },
+    outputSchema: { type: 'object' },
+  })
+  const setting = (plugin: string, key: string, fallback: number): Setting => ({
+    key: `${plugin}.${key}`,
+    path: ['plugins', 'builtin', plugin, 'config', key],
+    description: `${key} of ${plugin}.`,
+    scopes: ['installation'],
+    apply: 'live',
+    secret: false,
+    hasDefault: true,
+    default: fallback,
+    env: null,
+    jsonSchema: { type: 'integer' },
+  })
+
+  /** Two namespaces, so a stack's row lands far from the other stack's: the rows never overlapped, only the count did. */
+  const base: Registry = {
+    operations: [
+      { id: 'notes.list', kind: 'query', description: 'Lists notes.' },
+      { id: 'notes.remove', kind: 'mutation', description: 'Removes a note. Runs only when the user asked.' },
+      { id: 'widgets.list', kind: 'query', description: 'Lists widgets.' },
+    ],
+    exposures: [],
+    all: { tools: [], resources: [] },
+    exposed: { tools: [], resources: [] },
+    commands: [
+      { path: 'notes list', summary: 'Lists notes.', target: { kind: 'operations', operations: ['notes.list'] }, json: 'Note[]', generated: true },
+      { path: 'notes rm', summary: 'Removes a note.', target: { kind: 'operations', operations: ['notes.remove'] }, json: 'the output' },
+      { path: 'widgets list', summary: 'Lists widgets.', target: { kind: 'operations', operations: ['widgets.list'] }, json: 'Widget[]', generated: true },
+    ],
+    config: {
+      plugins: [
+        { id: 'notes', description: 'Notes.', settings: [setting('notes', 'max', 100)] },
+        { id: 'widgets', description: 'Widgets.', settings: [setting('widgets', 'limit', 10)] },
+      ],
+    },
+  }
+
+  /** Stack A adds one exposed operation (and its command) in `notes`, plus a `notes` setting. */
+  const left: Registry = {
+    ...base,
+    operations: [...base.operations, { id: 'notes.watch', kind: 'query', description: 'Follows notes.' }],
+    exposures: [{ _tag: 'Tool', operation: 'notes.watch' }],
+    all: { ...base.all, tools: [tool('notes.watch', 'query', 'Follows notes.')] },
+    exposed: { ...base.exposed, tools: [tool('notes.watch', 'query', 'Follows notes.')] },
+    commands: [
+      ...base.commands,
+      { path: 'notes watch', summary: 'Follows notes.', target: { kind: 'operations', operations: ['notes.watch'] }, json: 'Note', generated: true },
+    ],
+    config: {
+      plugins: base.config.plugins.map(plugin => (plugin.id === 'notes' ? { ...plugin, settings: [...plugin.settings, setting('notes', 'mode', 0)] } : plugin)),
+    },
+  }
+
+  /** Stack B adds one unexposed operation in `widgets` and a new plugin: both counts move differently from A's. */
+  const right: Registry = {
+    ...base,
+    operations: [...base.operations, { id: 'widgets.create', kind: 'mutation', description: 'Creates a widget. Runs only when the user asked.' }],
+    config: { plugins: [...base.config.plugins, { id: 'zebra', description: 'Zebra.', settings: [setting('zebra', 'enabled', 0)] }] },
+  }
+
+  it.live('each adding one operation, command and setting do not conflict on the reference pages', () =>
+    Effect.gen(function* () {
+      const pages = (registry: Registry) => new Map(ReferencePages.all(registry))
+      const merged = (file: string) =>
+        Effect.gen(function* () {
+          const result = yield* mergeFile({
+            base: pages(base).get(file) ?? '',
+            current: pages(left).get(file) ?? '',
+            other: pages(right).get(file) ?? '',
+          })
+          return { file, ...result }
+        })
+
+      // The harness sees a conflict when two sides change the same line: a green merge below means something.
+      const probe = yield* mergeFile({ base: 'title\na\nb\n', current: 'title\nA\nb\n', other: 'title\nB\nb\n' })
+      assert.strictEqual(probe.code, 1)
+      assert.include(probe.merged, '<<<<<<<')
+
+      for (const { file, code, merged: text } of yield* Effect.forEach([...pages(base).keys()], merged)) {
+        assert.strictEqual(code, 0, `${file} conflicted:\n${text}`)
+        assert.notInclude(text, '<<<<<<<', file)
+        // The line every two stacks rewrote is gone: a page no longer opens with an aggregate count.
+        assert.isFalse(/^\d+ (?:operations;|commands,|settings in)/mu.test(pages(base).get(file) ?? ''), `${file} still opens with a count`)
+      }
+
+      const operations = yield* merged('operations.md')
+      assert.include(operations.merged, 'notes.watch')
+      assert.include(operations.merged, 'widgets.create')
+      const config = yield* merged('config.md')
+      assert.include(config.merged, 'notes.mode')
+      assert.include(config.merged, 'zebra.enabled')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })
 
 describe('site', () => {
