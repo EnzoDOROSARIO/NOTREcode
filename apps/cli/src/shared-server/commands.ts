@@ -1,5 +1,5 @@
 import { Host } from '@maocode/host'
-import { Clock, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Clock, Config, Effect, FileSystem, Option, Path, Schedule, Schema } from 'effect'
 import { confirm } from '../confirm.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output, render } from '../output.ts'
@@ -7,7 +7,8 @@ import { projectPath } from '../project.ts'
 import type { CliRequirements } from '../runtime.ts'
 import { type DaemonTarget, type SharedServerAttached, sharedServer, sharedServerSlots } from './attach.ts'
 import type { ServerInfo } from './server-plugin.ts'
-import type { ServerFile, SlotPaths } from './slot.ts'
+import { envKey } from './environment.ts'
+import { homeKey, type ServerFile, type SlotPaths } from './slot.ts'
 
 /**
  * `mao server status|stop|restart|reload|unload`: the commands a person uses on the shared terminal server it never
@@ -86,6 +87,9 @@ const hostedDaemons = (home: string) =>
     return daemons.filter((daemon): daemon is HostedDaemon => daemon !== undefined)
   })
 
+/** The clock a person reads on a project's load line (`14:32`). */
+const clockOf = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+
 const uptime = (millis: number) => {
   const seconds = Math.round(millis / 1000)
   if (seconds < 60) return `${seconds}s`
@@ -155,8 +159,11 @@ const status = (): Effect.Effect<void, never, CliRequirements> =>
           for (const project of server.projects) {
             const restart = project.pendingRestart.length === 0 ? '' : ` · restart: ${project.pendingRestart.join(', ')}`
             yield* out.line(
-              `  ${project.project} · sessions ${project.sessions} · connections ${project.connections} · driving ${project.driving.length} · generation ${project.generation}${restart}`,
+              `  ${project.project} · sessions ${project.sessions} · connections ${project.connections} · driving ${project.driving.length} · generation ${project.generation} · loaded ${clockOf(project.loadedAt)}${restart}`,
             )
+            // A project keeps the config and scripted-model files it read at boot: name the command that applies an edit.
+            if (project.changedConfig.length > 0)
+              yield* out.line(`    config changed since it loaded (${project.changedConfig.join(', ')}): \`mao server reload ${project.project}\``)
           }
           if (server.projects.length === 0) yield* out.line('  no project is loaded; the next attach boots one')
         }
@@ -257,21 +264,6 @@ const stop = (options: StopOptions): Effect.Effect<void, CliFailure, CliRequirem
     )
   })
 
-/** Drains every daemon of this home and waits for it to exit: `restart` replaces one, so a start must find the slot free. */
-const drainAndWait = (home: string) =>
-  Effect.gen(function* () {
-    const entries = yield* targetsOf(home)
-    yield* Effect.forEach(
-      entries,
-      entry =>
-        Effect.gen(function* () {
-          yield* sharedServerSlots.daemonCall({ target: { url: entry.server.url, token: entry.token }, operation: 'server.drain', input: {} })
-          yield* waitGone(entry.server.pid, 20_000)
-        }),
-      { concurrency: 1, discard: true },
-    )
-  })
-
 const noStart = () =>
   cliErrors.failure(
     'the shared server did not start',
@@ -279,23 +271,68 @@ const noStart = () =>
     'server_unreachable',
   )
 
-const started = (attached: SharedServerAttached) =>
+const started = (options: { readonly pid: number; readonly build: string; readonly url: string }) =>
   Effect.gen(function* () {
     const out = yield* Output
-    yield* out.line(`started pid ${attached.server.pid} (${attached.server.build}) at ${attached.server.url}`)
+    yield* out.line(`started pid ${options.pid} (${options.build}) at ${options.url}`)
     yield* out.line('`mao server stop` drains it; `mao server status` lists the projects it hosts.')
+  })
+
+/**
+ * Stops every daemon of this shell's slot, by the pid its `server.json` names. A graceful drain first (it removes its own
+ * slot files); a daemon that is busy with a loaded project does not exit on drain, so restart replaces it: SIGTERM, then
+ * SIGKILL after the grace. Only this slot's pids are signalled, never another secret set's daemon or another process.
+ */
+const stopSlot = (options: { readonly home: string; readonly environmentKey: string }) =>
+  Effect.gen(function* () {
+    const host = yield* Host
+    const slots = yield* sharedServerSlots.allSlots(options.home)
+    const mine = slots.filter(slot => slot.server.envKey === options.environmentKey)
+    yield* Effect.forEach(
+      mine,
+      slot =>
+        Effect.gen(function* () {
+          const pid = slot.server.pid
+          const token = yield* tokenOf(slot.paths.token)
+          if (Option.isSome(token))
+            yield* sharedServerSlots.daemonCall({ target: { url: slot.server.url, token: token.value }, operation: 'server.drain', input: {} })
+          if (yield* waitGone(pid, 5_000)) return yield* removeOwnSlot({ ...slot, token: '' }, pid)
+          yield* host.signalGroup({ pid, signal: 'SIGTERM' }).pipe(Effect.ignore)
+          if (yield* waitGone(pid, 5_000)) return yield* removeOwnSlot({ ...slot, token: '' }, pid)
+          yield* host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+          yield* waitGone(pid, 2_000)
+          yield* removeOwnSlot({ ...slot, token: '' }, pid)
+        }),
+      { concurrency: 1, discard: true },
+    )
+  })
+
+/** After a restart: the new daemon answers `server.info`, so the printed pid is the one that serves, not the one that died. */
+const answerInfo = (attached: SharedServerAttached) =>
+  Effect.gen(function* () {
+    const found = yield* sharedServerSlots
+      .daemonInfo({ url: attached.server.url, token: attached.token })
+      .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: Option.isSome }), Effect.timeoutOption('15 seconds'))
+    if (Option.isNone(found) || Option.isNone(found.value)) return yield* noStart()
+    return found.value.value
   })
 
 const restart = (): Effect.Effect<void, CliFailure, CliRequirements> =>
   Effect.gen(function* () {
     const { home, env } = yield* installation
     if (home === undefined) return yield* noStart()
-    yield* drainAndWait(home)
+    const withHome = { ...env, MAOCODE_HOME: home }
+    const environmentKey = yield* homeKey(home).pipe(
+      Effect.flatMap(key => envKey({ key, env: withHome })),
+      Effect.mapError(cliErrors.renderError),
+    )
+    yield* stopSlot({ home, environmentKey })
     const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
     // The daemon must run in the home this command resolved, even when it came from a config file rather than the shell.
-    const attached = yield* sharedServer({ project, mode: 'auto', env: { ...env, MAOCODE_HOME: home } })
+    const attached = yield* sharedServer({ project, mode: 'auto', env: withHome })
     if (Option.isNone(attached)) return yield* noStart()
-    yield* started(attached.value)
+    const info = yield* answerInfo(attached.value)
+    yield* started({ pid: info.pid, build: info.build, url: attached.value.server.url })
   })
 
 /** The project a reload or unload names: the path the person gave, else the one this shell acts on. */

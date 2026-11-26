@@ -15,6 +15,10 @@ export const ProjectRuntimeInfo = Schema.Struct({
   generation: Schema.Int,
   /** Settings saved since this runtime booted that it keeps at their old value until it reloads. */
   pendingRestart: Schema.Array(Schema.String),
+  /** When this project's runtime booted: what `mao server reload <project>` replaces. */
+  loadedAt: Schema.Number,
+  /** Files it read at boot that changed since (config, a scripted-model script): `mao server reload <project>` applies them. */
+  changedConfig: Schema.Array(Schema.String),
   lastUsedAt: Schema.Number,
 })
 export type ProjectRuntimeInfo = typeof ProjectRuntimeInfo.Type

@@ -416,7 +416,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary:
       'The shared server of this home: pid, build, uptime, whether it drains, and every project it hosts with its sessions, connections, driving runs, generation and pending restart.',
     target: local('reads the slot files and asks the shared server for server.info at its own address'),
-    json: '{home, servers: [{pid, build, url, startedAt, uptimeMs, draining, reachable, log, projects: [{project, connections, sessions, driving, generation, pendingRestart, lastUsedAt}]}]}',
+    json: '{home, servers: [{pid, build, url, startedAt, uptimeMs, draining, reachable, log, projects: [{project, connections, sessions, driving, generation, pendingRestart, loadedAt, changedConfig, lastUsedAt}]}]}',
     repl: false,
   },
   {

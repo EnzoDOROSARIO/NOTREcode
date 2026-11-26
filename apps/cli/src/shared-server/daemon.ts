@@ -8,7 +8,6 @@ import { Clock, Duration, Effect, FileSystem, Option, Path, Ref, Schema, Stream,
 import { HttpServer } from 'effect/http'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import type { CliRequirements } from '../runtime.ts'
-import { loadScriptedTurns } from '../scripted.ts'
 import { buildKey, builtAtOf } from './build-id.ts'
 import { envKey } from './environment.ts'
 import { makeProjectRuntimes } from './projects.ts'
@@ -156,11 +155,6 @@ export const runDaemon = (options: RunDaemonOptions): Effect.Effect<number, unkn
           ),
         )
     })
-    const scriptedTurns = yield* loadScriptedTurns.pipe(
-      Effect.catchTag('CliFailure', error =>
-        Effect.andThen(Effect.logWarning(`shared server: ${error.message} (${error.hint}); model turns run without a script`), Effect.succeed(undefined)),
-      ),
-    )
     const runtimes = yield* makeProjectRuntimes({
       pid: host.pid,
       build: options.build,
@@ -170,7 +164,9 @@ export const runDaemon = (options: RunDaemonOptions): Effect.Effect<number, unkn
       graceMs: options.settings.graceMs,
       draining,
       sessions,
-      scriptedTurns,
+      home: options.home,
+      // Read per project boot, so `mao server reload <project>` applies an edited script instead of the daemon's snapshot.
+      scriptedModelFile: options.env['MAOCODE_SCRIPTED_MODEL'],
       drain,
     })
     const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', websocket: { clientTracking: false } })

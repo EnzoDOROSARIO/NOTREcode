@@ -6,7 +6,8 @@ import { runtimeInfo } from '@maocode/runtime'
 import { connect } from '@maocode/transport/client'
 import { Duration, Effect, FileSystem, Layer, Option, Path, Schedule } from 'effect'
 import { runCliIn, scratch } from './harness.ts'
-import { sharedServerSlots } from '../src/shared-server/attach.ts'
+import { bufferedOutput } from '../src/output.ts'
+import { sharedServer, sharedServerSlots } from '../src/shared-server/attach.ts'
 
 const platform = Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor)
 
@@ -46,9 +47,30 @@ const status = (dirs: { readonly home: string; readonly project: string }) =>
         readonly pid: number
         readonly build: string
         readonly draining: boolean
-        readonly projects: ReadonlyArray<{ readonly project: string }>
+        readonly projects: ReadonlyArray<{
+          readonly project: string
+          readonly loadedAt: number
+          readonly changedConfig: ReadonlyArray<string>
+        }>
       }>
     }
+  })
+
+/** The daemon a test starts directly: long idle windows so it never exits under the test. */
+const longIdle = { MAOCODE_SHARED_SERVER_IDLE_MS: '60000', MAOCODE_SHARED_SERVER_PROJECT_IDLE_MS: '60000' } as const
+
+const terminalEnv = (home: string, extra: Readonly<Record<string, string>> = {}) => ({
+  HOME: home,
+  MAOCODE_HOME: home,
+  PATH: globalThis.process?.env?.PATH ?? '/usr/bin:/bin',
+  ...extra,
+})
+
+/** Kills the daemons a test started, never another process: by the pid its slot file names. */
+const killDaemons = (pids: ReadonlyArray<number>) =>
+  Effect.gen(function* () {
+    const host = yield* Host
+    yield* Effect.forEach(pids, pid => host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore), { discard: true })
   })
 
 /** One connection per project: the daemon boots a project on first attach and keeps it for its idle window. */
@@ -193,6 +215,103 @@ describe('mao server', () => {
         yield* dead(secondPid)
       }).pipe(Effect.scoped, Effect.provide(platform)),
     // Spawns the CLI from sources four times and two daemons, and waits for both to exit.
+    60_000,
+  )
+
+  it.live(
+    'restart replaces the daemon even when a project is loaded, waits for server.info, and names only the new pid',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const pa = path.join(dirs.root, 'pa')
+        yield* fs.makeDirectory(pa, { recursive: true })
+        const paReal = yield* fs.realPath(pa)
+        const pids: Array<number> = []
+        yield* Effect.addFinalizer(() => killDaemons(pids))
+
+        const restarted = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'restart'] })
+        assert.isTrue(restarted.success, `mao server restart: ${restarted.stderr}`)
+        const [first] = yield* eventually(
+          sharedServerSlots.allSlots(dirs.home).pipe(Effect.map(slots => (slots.length === 0 ? undefined : slots))),
+          'restart started a daemon',
+        )
+        pids.push(first!.server.pid)
+        const token = (yield* fs.readFileString(first!.paths.token)).trim()
+        // A loaded project keeps the daemon busy past its idle window: a restart must replace it, not wait for it forever.
+        yield* touchProject({ url: first!.server.url, token, project: paReal })
+
+        // The printed pid must be the daemon that answers server.info after the restart.
+        const replaced = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'restart'] })
+        assert.isTrue(replaced.success, replaced.failure === undefined ? replaced.stderr : `${replaced.failure.message}\nhint: ${replaced.failure.hint}`)
+        const second = yield* eventually(
+          sharedServerSlots.allSlots(dirs.home).pipe(Effect.map(slots => slots.find(slot => slot.server.startedAt > first!.server.startedAt))),
+          'restart wrote the new daemon slot',
+        )
+        pids.push(second.server.pid)
+        assert.notStrictEqual(second.server.pid, first!.server.pid, 'restart replaces the daemon instead of reporting the old one')
+        assert.include(replaced.stdout, `started pid ${second.server.pid}`, 'the printed pid is the new daemon')
+        assert.isFalse(yield* alive(first!.server.pid), 'the old daemon is gone')
+        assert.isTrue(yield* alive(second.server.pid), 'the new daemon runs')
+        const answered = yield* eventually(
+          sharedServerSlots
+            .daemonInfo({ url: second.server.url, token: (yield* fs.readFileString(second.paths.token)).trim() })
+            .pipe(Effect.map(Option.getOrUndefined)),
+          'the new daemon answers server.info',
+        )
+        assert.strictEqual(answered.pid, second.server.pid, 'server.info names the new daemon')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // Spawns the CLI from sources three times and the daemon twice; the loaded project would hold the old one for 20 s before the fix.
+    60_000,
+  )
+
+  it.live(
+    "status shows each project's load time and names the reload when a config file changed since",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const pa = path.join(dirs.root, 'pa')
+        yield* fs.makeDirectory(pa, { recursive: true })
+        const paReal = yield* fs.realPath(pa)
+        const script = path.join(dirs.root, 'turns.json')
+        yield* fs.writeFileString(script, JSON.stringify([{ text: ['first'] }]))
+        const buffered = yield* bufferedOutput
+        const attached = Option.getOrThrow(
+          yield* sharedServer({
+            project: paReal,
+            mode: 'auto',
+            env: terminalEnv(dirs.home, { MAOCODE_SCRIPTED_MODEL: script }),
+            daemonEnv: longIdle,
+          }).pipe(Effect.provide(buffered.layer)),
+        )
+        yield* Effect.addFinalizer(() => killDaemons([attached.server.pid]))
+        const token = (yield* fs.readFileString(attached.slot.token)).trim()
+        yield* touchProject({ url: attached.server.url, token, project: paReal })
+
+        const before = yield* status(dirs)
+        const loaded = before.servers[0]?.projects.find(project => project.project === paReal)
+        assert.isDefined(loaded, 'the project is hosted')
+        assert.isAbove(loaded!.loadedAt, 0, 'status reports when the project runtime loaded')
+        assert.deepStrictEqual(loaded!.changedConfig, [], 'nothing changed yet')
+
+        // The daemon keeps the scripted model it read at boot: editing the file must be reported, with the command that reloads.
+        yield* fs.writeFileString(script, JSON.stringify([{ text: ['second'] }]))
+        const changed = yield* status(dirs)
+        const stale = changed.servers[0]?.projects.find(project => project.project === paReal)
+        assert.deepStrictEqual(stale?.changedConfig, [script], 'the changed scripted-model file is reported')
+        const human = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'status'] })
+        assert.isTrue(human.success, human.stderr)
+        assert.include(human.stdout, `mao server reload ${paReal}`, 'the human form names the command that reloads the project')
+
+        const reloaded = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'reload', paReal] })
+        assert.isTrue(reloaded.success, reloaded.failure === undefined ? reloaded.stderr : `${reloaded.failure.message}\nhint: ${reloaded.failure.hint}`)
+        const after = yield* status(dirs)
+        assert.deepStrictEqual(after.servers[0]?.projects.find(project => project.project === paReal)?.changedConfig, [], 'a reload clears the stale report')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // Spawns the CLI from sources three times (status ×2, reload) beside one daemon booted directly; the project boots twice.
     60_000,
   )
 })

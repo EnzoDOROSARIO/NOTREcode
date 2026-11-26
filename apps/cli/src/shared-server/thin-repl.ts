@@ -4,6 +4,7 @@ import { Cause, Config, Deferred, Effect, Exit, FileSystem, Option, Path, Predic
 import { Socket } from 'effect/socket'
 import { commandTable } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
+import { attachFailureLine } from './failure.ts'
 import { callGenerated } from '../exposed/call.ts'
 import { exposedManifest } from '../exposed/manifest.ts'
 import { exposedPlan, type GeneratedCommand } from '../exposed/plan.ts'
@@ -213,8 +214,9 @@ export const runThinRepl = (options: ReplOptions): Effect.Effect<boolean, CliFai
 
     const initial = yield* Effect.exit(provided(openInner(resolved.value, attached)))
     if (initial._tag === 'Failure') {
-      yield* out.status(`warning: shared server unavailable (${Cause.pretty(initial.cause)}); running in-process.`)
-      yield* out.status(`hint: read ${attached.slot.log}, or set cli.sharedServer off.`)
+      const failure = attachFailureLine(initial.cause)
+      yield* out.status(`warning: shared server unavailable (${failure.message}); running in-process.`)
+      yield* out.status(`hint: ${failure.hint}`)
       return false
     }
     const state = yield* Ref.make<Hub>({

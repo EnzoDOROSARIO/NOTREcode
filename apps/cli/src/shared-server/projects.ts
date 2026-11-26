@@ -2,9 +2,27 @@ import { Kernel, type KernelShape, type Plugin, definePlugin } from '@maocode/ke
 import { type MountedApp, Runtime, type RuntimeShape } from '@maocode/runtime'
 import { runsDriving, runsList } from '@maocode/runs/contracts'
 import { layerStaticTokens, makeTransportApp } from '@maocode/transport'
-import { Clock, Context, Duration, Effect, Exit, Layer, Option, Ref, Schema, Scope, Semaphore, Stdio, Stream, type SubscriptionRef, Terminal } from 'effect'
-import type { ScriptedStep } from '@maocode/models'
+import {
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Ref,
+  Schema,
+  Scope,
+  Semaphore,
+  Stdio,
+  Stream,
+  type SubscriptionRef,
+  Terminal,
+} from 'effect'
 import { type PlatformServices, cliRuntimeLayer } from '../profile.ts'
+import { loadScriptedTurns } from '../scripted.ts'
 import { environmentPlugin } from './environment-plugin.ts'
 import { SharedServerEnvironment, type SessionRegistryShape } from './sessions.ts'
 import { type ProjectRuntimeInfo, type SharedServerHost, SharedServerRefused, sharedServerExposure, sharedServerPlugin } from './server-plugin.ts'
@@ -16,6 +34,12 @@ export class ProjectRefused extends Schema.TaggedError<ProjectRefused>()('Projec
   hint: Schema.String,
 }) {}
 
+/** A file a project runtime read at boot, with the stat that says it changed since. */
+interface ConfigStamp {
+  readonly file: string
+  readonly stamp: string
+}
+
 /** One booted project: its own kernel, generations, plugin host, trust and SQLite connection, and the app that serves them. */
 interface Entry {
   readonly project: string
@@ -23,7 +47,37 @@ interface Entry {
   readonly kernel: KernelShape
   readonly runtime: RuntimeShape
   readonly app: MountedApp
+  /** When the runtime booted, so `mao server status` shows it and a config changed since is attributable. */
+  readonly loadedAt: number
+  /** The config files it read at boot (home config, project config, `MAOCODE_SCRIPTED_MODEL`), stamped. */
+  readonly config: ReadonlyArray<ConfigStamp>
 }
+
+/** `path:mtime:size`, or `path:-` when absent: the same stamp `exposedManifest` uses, so both agree what "changed" means. */
+const stampOf = (file: string): Effect.Effect<string, never, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const info = yield* fs.stat(file).pipe(Effect.option)
+    if (Option.isNone(info)) return `${file}:-`
+    const at = Option.getOrElse(
+      Option.map(info.value.mtime, date => date.getTime()),
+      () => 0,
+    )
+    return `${file}:${at}:${String(info.value.size)}`
+  }).pipe(Effect.catchCause(() => Effect.succeed(`${file}:-`)))
+
+/** The files one project runtime reads at boot and would pick up on a reload, stamped. */
+const configStamps = (options: { readonly home: string; readonly project: string; readonly scriptedModelFile: string | undefined }) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const files = [
+      path.join(options.home, 'config.json'),
+      path.join(options.project, '.maocode', 'config.json'),
+      ...(options.scriptedModelFile === undefined ? [] : [options.scriptedModelFile]),
+    ]
+    const stamps = yield* Effect.forEach(files, file => Effect.map(stampOf(file), stamp => ({ file, stamp })), { concurrency: 4 })
+    return stamps.filter((entry, index) => files.indexOf(entry.file) === index)
+  })
 
 /** A project a caller may now use: `release` when the connection that acquired it ends. */
 interface ProjectRuntimeHandle {
@@ -65,8 +119,10 @@ export interface ProjectRuntimesOptions {
   readonly graceMs: number
   readonly draining: SubscriptionRef.SubscriptionRef<boolean>
   readonly sessions: SessionRegistryShape
-  /** `MAOCODE_SCRIPTED_MODEL` read once at daemon start: a scripted turn parks the way a real one does. */
-  readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined
+  /** The installation home, so each project's config file can be watched for changes since it loaded. */
+  readonly home: string
+  /** `MAOCODE_SCRIPTED_MODEL` from the daemon's environment: read again on every project boot, so a reload applies an edit. */
+  readonly scriptedModelFile: string | undefined
   /** Stops the daemon taking new sessions (writes the slot's `draining` file): `server.drain`. */
   readonly drain: Effect.Effect<void>
 }
@@ -194,13 +250,22 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
           }),
         })
         const scope = yield* Scope.fork(daemonScope)
+        // Read per boot, not at daemon start: `mao server reload <project>` is the one action that applies an edited script.
+        const scriptedTurns = yield* loadScriptedTurns.pipe(
+          Effect.catchTag('CliFailure', error =>
+            Effect.andThen(
+              Effect.logWarning(`shared server: ${error.message} (${error.hint}); booting ${project} without a script`),
+              Effect.succeed(undefined),
+            ),
+          ),
+        )
         const runtimeLayer = yield* cliRuntimeLayer({
           project,
           pluginLoad: 'config',
           mode: 'local',
           // The project's own kernel answers `shell.environment` per thread: the daemon serves many terminals at once.
           plugins: [plugin, boundEnvironment],
-          scriptedTurns: options.scriptedTurns,
+          scriptedTurns,
         })
         const layer = runtimeLayer.pipe(
           Layer.provideMerge(
@@ -228,7 +293,15 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
         // terminal's `server.log` explains when a project takes long to come up.
         const generation = yield* kernel.generation
         yield* Effect.logInfo(`shared server: booted ${project} (generation ${generation.id})`)
-        return { project, scope, kernel, runtime, app } satisfies Entry
+        return {
+          project,
+          scope,
+          kernel,
+          runtime,
+          app,
+          loadedAt: yield* Clock.currentTimeMillis,
+          config: yield* configStamps({ home: options.home, project, scriptedModelFile: options.scriptedModelFile }),
+        } satisfies Entry
       }).pipe(
         Effect.catchCause(cause =>
           Effect.fail(
@@ -288,6 +361,9 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
         const info = yield* entry.runtime.info
         const generation = yield* entry.kernel.generation
         const driving = yield* Effect.result(entry.kernel.invoke(runsDriving, {}))
+        // Only stats: what changed since the boot is a hint, and a failed stat counts as "may have changed" for its file.
+        const current = yield* configStamps({ home: options.home, project: entry.project, scriptedModelFile: options.scriptedModelFile })
+        const changed = entry.config.filter(before => !current.some(now => now.file === before.file && now.stamp === before.stamp)).map(before => before.file)
         return {
           project: entry.project,
           connections: used?.connections ?? 0,
@@ -295,11 +371,14 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
           driving: driving._tag === 'Success' ? driving.success.runIds : [],
           generation: generation.id,
           pendingRestart: info.pendingRestart.map(pending => pending.key),
+          loadedAt: entry.loadedAt,
+          changedConfig: changed,
           lastUsedAt: used?.lastUsedAt ?? 0,
         } satisfies ProjectRuntimeInfo
       })
 
-    const list = Effect.flatMap(Ref.get(entries), current => Effect.forEach([...current.values()], describe, { concurrency: 'unbounded' }))
+    // The daemon's own services: `describe` stats the config files, so its caller never has to supply FileSystem/Path.
+    const list = Effect.flatMap(Ref.get(entries), current => inDaemon(Effect.forEach([...current.values()], describe, { concurrency: 'unbounded' })))
     const loaded = Effect.map(Ref.get(entries), current => [...current.keys()])
 
     const unload = (project: string) =>
