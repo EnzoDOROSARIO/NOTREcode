@@ -189,8 +189,14 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         draining: false,
       }
       sessions.set(session.id, session)
-      publish({ _tag: 'WorkerJoined', workerId: session.id })
-      return Effect.as(connection.send({ _tag: 'Welcome', heartbeatMs: options.heartbeatMs }), session)
+      // Welcome before WorkerJoined: a caller that syncs on the join event must never send a frame before the handshake.
+      return Effect.as(
+        Effect.andThen(
+          connection.send({ _tag: 'Welcome', heartbeatMs: options.heartbeatMs }),
+          Effect.sync(() => publish({ _tag: 'WorkerJoined', workerId: session.id })),
+        ),
+        session,
+      )
     })
 
   const stop = Effect.succeed(undefined)

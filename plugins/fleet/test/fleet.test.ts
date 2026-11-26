@@ -221,6 +221,29 @@ describe.concurrent('fleet', () => {
   )
 
   it.live(
+    'a run with no workspace ships no snapshot: a cwd holding a database and .env never reaches the worker',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const cwd = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-cwd-' })
+          yield* fs.writeFileString(path.join(cwd, 'maocode.sqlite'), 'installation identity seeds')
+          yield* fs.writeFileString(path.join(cwd, '.env'), 'REMOTE_TOKEN=secret')
+          yield* fs.writeFileString(path.join(cwd, 'notes.md'), 'project notes')
+          const cluster = yield* startCluster({ workers: 1, workspaceRoot: cwd })
+
+          const run = yield* cluster.kernel.invoke(fleetRun, { command: 'ls -A; cat maocode.sqlite .env notes.md 2>/dev/null; echo done' })
+          assert.strictEqual(run.placement.chosen, 'remote')
+          assert.strictEqual(run.result.ranOn, 'worker-1')
+          // The worker got an empty workspace: no database, no .env, and no project file either.
+          assert.strictEqual(run.result.stdout, 'done\n')
+        }),
+      ),
+    deadline,
+  )
+
+  it.live(
     'fleet.run runs here when asked, refuses an unknown worker and a cwd escape, and times out',
     () =>
       live(

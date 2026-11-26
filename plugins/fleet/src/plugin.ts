@@ -36,7 +36,7 @@ import { type Coordinator, hasLabels, type LeaseExpired, makeCoordinator, stream
 import { PlacementPlanner } from './planner.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { runSharded, type ShardStep } from './run-sharded.ts'
-import { type Snapshot, SnapshotFailed, takeSnapshot } from './snapshot.ts'
+import { emptySnapshot, type Snapshot, SnapshotFailed, takeSnapshot } from './snapshot.ts'
 
 type PlatformServices = FileSystem.FileSystem | Path.Path | Digest.Digest | ChildProcessSpawner.ChildProcessSpawner
 
@@ -192,6 +192,9 @@ export const fleetPlugin = (options: FleetOptions) =>
             return snapshot
           }),
         )
+      /** A command ships a snapshot only when it names a workspace: the coordinator's cwd may hold the installation. */
+      const commandSnapshot = (input: { readonly workspace?: string | undefined }) =>
+        input.workspace === undefined ? Effect.succeed(emptySnapshot) : snapshotOf(input.workspace)
       const eligibleWorkers = Effect.gen(function* () {
         const live = yield* coordinator.liveWorkers
         return live.filter(worker => worker.capabilities.tools.includes(requiredTool) && worker.capabilities.slots > 0)
@@ -399,8 +402,7 @@ export const fleetPlugin = (options: FleetOptions) =>
         }
         if (placement.workerId === undefined) return yield* new FleetFailure({ message: 'chosen a worker without an id', hint: 'Retry the call.' })
         const workerId = placement.workerId
-        const root = yield* rootOf(input)
-        const snapshot = yield* snapshotOf(root)
+        const snapshot = yield* commandSnapshot(input)
         yield* coordinator.syncSnapshot(workerId, snapshot).pipe(Effect.mapError(workerFailure))
         const result = yield* coordinator
           .runCommand({ workerId, snapshotId: snapshot.id, command: input.command, cwd, timeoutMs })
@@ -429,8 +431,7 @@ export const fleetPlugin = (options: FleetOptions) =>
             // Before the sync: an old worker would drop `Prepare`/`RunStream` silently and the stream would hang.
             const unsupported = streamsUnsupported(input.workerId, worker.capabilities)
             if (unsupported !== undefined) return yield* workerFailure(unsupported)
-            const root = yield* rootOf(input)
-            const snapshot = yield* snapshotOf(root)
+            const snapshot = yield* commandSnapshot(input)
             yield* coordinator.syncSnapshot(input.workerId, snapshot).pipe(Effect.mapError(workerFailure))
             return coordinator
               .runStream({

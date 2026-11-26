@@ -29,6 +29,19 @@ const failure = (path: string, message: string) =>
     hint: 'Check that the workspace root exists and is readable, then retry; a file that changes mid-snapshot is refused rather than sent stale.',
   })
 
+/**
+ * A run that names no workspace ships nothing rather than the coordinator's cwd, which may hold the installation's data.
+ * The worker still materializes an empty run directory (a valid snapshot), so a command can run there with no project.
+ */
+export const emptySnapshot: Snapshot = {
+  id: 'empty',
+  root: '',
+  manifest: [],
+  bytes: 0,
+  hashMs: 0,
+  readBlob: contentHash => Effect.fail(failure(contentHash, 'an empty snapshot has no blobs to read')),
+}
+
 /** Walks `root` without descending into ignored directories; paths are `/`-separated and relative to `root`. */
 const listFiles = Effect.fn('snapshot list-files')(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
