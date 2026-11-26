@@ -1,4 +1,4 @@
-import type { Column, ColumnCategory, Item, Link, LinkRelation, LinkType, Priority } from './contracts.ts'
+import type { Column, ColumnCategory, Item, Link, LinkRelation, LinkType, Priority, ReadinessReason } from './contracts.ts'
 
 const priorityRank: Readonly<Record<Priority, number>> = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 }
 
@@ -14,20 +14,106 @@ const makeBoard = (columns: ReadonlyArray<Column>) => {
     return category === 'done' || category === 'dropped'
   }
 
-  /** Open, unclaimed, and every `depends-on` item done (GC1 "a bead with an open blocker is invisible"). */
-  const isReady = (item: Item, all: ReadonlyMap<string, Item>, now: number) => {
-    if (isClosed(item) || categoryOf(item.status) === 'review' || categoryOf(item.status) === 'doing') return false
-    if (item.claim !== null && item.claim.until > now) return false
-    return item.links.every(link => {
-      if (link.type !== 'item' || link.relation !== 'depends-on') return true
-      const blocker = all.get(link.target)
-      return blocker === undefined || categoryOf(blocker.status) === 'done'
-    })
+  /**
+   * Every dependency edge, read in one pass: `depends-on` links on the item itself, `blocks` links other items hold on
+   * it, and each parent → child edge (a parent with an open child is not ready).
+   */
+  const index = (items: ReadonlyArray<Item>): BoardIndex => {
+    const byId = new Map(items.map(item => [item.id, item]))
+    const blockers = new Map<string, Set<string>>()
+    const children = new Map<string, Array<string>>()
+    const add = (dependent: string, blocker: string) => blockers.set(dependent, (blockers.get(dependent) ?? new Set()).add(blocker))
+    for (const item of items) {
+      if (item.parent !== null) children.set(item.parent, [...(children.get(item.parent) ?? []), item.id])
+      for (const link of item.links) {
+        if (link.type !== 'item') continue
+        if (link.relation === 'depends-on') add(item.id, link.target)
+        if (link.relation === 'blocks') add(link.target, item.id)
+      }
+    }
+    return { byId, blockers, children }
   }
 
-  return { columns, categoryOf, columnFor, isClosed, isReady }
+  /** Why an item is not ready, in a stable order: closed or in progress first, then claims, blockers and open children. */
+  const readiness = (item: Item, at: BoardIndex, now: number): ReadonlyArray<ReadinessReason> => {
+    const category = categoryOf(item.status)
+    if (isClosed(item)) return [{ _tag: 'Closed', status: item.status }]
+    if (category === 'doing' || category === 'review') return [{ _tag: 'InProgress', status: item.status }]
+    const reasons: Array<ReadinessReason> = []
+    if (item.claim !== null && item.claim.until > now) reasons.push({ _tag: 'Claimed', holder: item.claim.holder, until: item.claim.until })
+    for (const blocker of [...(at.blockers.get(item.id) ?? [])].toSorted()) {
+      const found = at.byId.get(blocker)
+      if (found !== undefined && categoryOf(found.status) !== 'done') reasons.push({ _tag: 'BlockedBy', item: found.id, status: found.status })
+    }
+    const open = (at.children.get(item.id) ?? []).filter(id => {
+      const child = at.byId.get(id)
+      return child !== undefined && !isClosed(child)
+    })
+    if (open.length > 0) reasons.push({ _tag: 'OpenChildren', items: open })
+    return reasons
+  }
+
+  /** Open, unclaimed, every blocker done and every child closed (GC1 "a bead with an open blocker is invisible"). */
+  const isReady = (item: Item, at: BoardIndex, now: number) => readiness(item, at, now).length === 0
+
+  return { columns, categoryOf, columnFor, isClosed, index, readiness, isReady }
 }
 export type BoardShape = ReturnType<typeof makeBoard>
+
+/** What `makeBoard().index` builds: the items by id, each item's blockers, and each item's children. */
+type BoardIndex = {
+  readonly byId: ReadonlyMap<string, Item>
+  readonly blockers: ReadonlyMap<string, ReadonlySet<string>>
+  readonly children: ReadonlyMap<string, ReadonlyArray<string>>
+}
+
+/**
+ * A dependency loop: the items on the path from the repeated id, ending on it again (`['aaaa', 'bbbb', 'aaaa']`). A
+ * depends-on, blocks or parent edge may make one; storing it would leave every item on it waiting forever.
+ */
+const dependencyCycle = (items: ReadonlyArray<Item>): ReadonlyArray<string> | undefined => {
+  const edges = new Map<string, Array<string>>()
+  const add = (from: string, to: string) => edges.set(from, [...(edges.get(from) ?? []), to])
+  for (const item of items) {
+    if (item.parent !== null) add(item.parent, item.id)
+    for (const link of item.links) {
+      if (link.type !== 'item') continue
+      if (link.relation === 'depends-on') add(item.id, link.target)
+      if (link.relation === 'blocks') add(link.target, item.id)
+    }
+  }
+  const neighbors = (id: string) => (edges.get(id) ?? []).toSorted()
+  const white = 0
+  const grey = 1
+  const black = 2
+  const color = new Map<string, number>()
+  const ids = [...new Set([...items.map(item => item.id), ...edges.keys()])].toSorted()
+  for (const root of ids) {
+    if (color.get(root) !== undefined) continue
+    const path: Array<string> = [root]
+    const stack: Array<{ id: string; cursor: number }> = [{ id: root, cursor: 0 }]
+    color.set(root, grey)
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1]
+      if (frame === undefined) break
+      const next = neighbors(frame.id)[frame.cursor]
+      if (next === undefined) {
+        color.set(frame.id, black)
+        stack.pop()
+        path.pop()
+        continue
+      }
+      frame.cursor += 1
+      const seen = color.get(next) ?? white
+      if (seen === grey) return [...path.slice(path.indexOf(next)), next]
+      if (seen === black) continue
+      color.set(next, grey)
+      path.push(next)
+      stack.push({ id: next, cursor: 0 })
+    }
+  }
+  return undefined
+}
 
 const hasLink = (item: Item, type: LinkType, target: string) => item.links.some(link => link.type === type && link.target === target)
 
@@ -53,6 +139,7 @@ const workflowPrompt = (text: string): string => {
 export class BoardRules {
   static readonly byPriority = byPriority
   static readonly make = makeBoard
+  static readonly cycle = dependencyCycle
   static readonly hasLink = hasLink
   static readonly withLink = withLink
   static readonly withoutLink = withoutLink

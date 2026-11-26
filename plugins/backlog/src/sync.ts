@@ -32,11 +32,20 @@ export const syncSource = (backlog: Backlog, source: TrackerSource) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const actor: Principal = { id: `tracker:${source.id}`, kind: 'service' }
-    const report: { imported: Array<string>; updated: Array<string>; pushed: Array<{ id: string; change: string }>; flagged: Array<ReconcileFlag> } = {
+    const report: {
+      imported: Array<string>
+      updated: Array<string>
+      pushed: Array<{ id: string; change: string }>
+      flagged: Array<ReconcileFlag>
+      started: Array<{ id: string; runId: string }>
+      deferred: Array<ReconcileFlag>
+    } = {
       imported: [],
       updated: [],
       pushed: [],
       flagged: [],
+      started: [],
+      deferred: [],
     }
     const board = backlog.board
     const pushing = source.push !== false
@@ -150,7 +159,7 @@ export const syncSource = (backlog: Backlog, source: TrackerSource) =>
       Effect.gen(function* () {
         const error = Cause.pretty(cause).split('\n')[0] ?? 'sync failed'
         yield* backlog.store.recordSync(source.id, yield* Clock.currentTimeMillis, error).pipe(Effect.ignore)
-        return { source: source.id, imported: [], updated: [], pushed: [], flagged: [], error } satisfies SyncReport
+        return { source: source.id, imported: [], updated: [], pushed: [], flagged: [], started: [], deferred: [], error } satisfies SyncReport
       }),
     ),
     Effect.withSpan('backlog sync', { attributes: { source: source.id, kind: source.kind } }),

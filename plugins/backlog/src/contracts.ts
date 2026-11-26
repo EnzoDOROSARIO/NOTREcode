@@ -167,6 +167,28 @@ export type ItemDetail = typeof ItemDetail.Type
 export const Board = Schema.Struct({ columns: Schema.Array(Column), items: Schema.Array(Item) })
 export type Board = typeof Board.Type
 
+/** Why an item is not ready; an empty list means ready. */
+export const ReadinessReason = Schema.Union([
+  Schema.TaggedStruct('Closed', { status: ColumnId }),
+  Schema.TaggedStruct('InProgress', { status: ColumnId }),
+  Schema.TaggedStruct('Claimed', { holder: Principal, until: Count }),
+  Schema.TaggedStruct('BlockedBy', { item: ItemId, status: ColumnId }),
+  Schema.TaggedStruct('OpenChildren', { items: Schema.Array(ItemId) }),
+])
+export type ReadinessReason = typeof ReadinessReason.Type
+
+export const Readiness = Schema.Struct({
+  id: ItemId,
+  title: Title,
+  status: ColumnId,
+  priority: Priority,
+  ready: Schema.Boolean,
+  reasons: Schema.Array(ReadinessReason),
+  dependsOn: Schema.Array(ItemId),
+  children: Schema.Array(ItemId),
+})
+export type Readiness = typeof Readiness.Type
+
 // ── Errors ────────────────────────────────────────────────────────────────────────────────────────────────
 
 export class ItemNotFound extends Schema.TaggedError<ItemNotFound>()('ItemNotFound', { id: Schema.String, hint: Schema.String }) {}
@@ -212,7 +234,7 @@ export const backlogList = defineOperation({
   id: 'backlog.list',
   kind: 'query',
   description:
-    'The board: configured columns and the items, highest priority then most recently updated first. Filters: `status` (column ids), `tag`, `assignee` (participant id), `attention` (true: only items asking for a person), `ready` (true: open items whose `depends-on` items are all done and nobody claims), `search` (title and body, case-insensitive). Read-only.',
+    'The board: configured columns and the items, highest priority then most recently updated first. Filters: `status` (column ids), `tag`, `assignee` (participant id), `attention` (true: only items asking for a person), `ready` (true: open items nobody claims, whose blockers — `depends-on` links, and `blocks` links other items hold on them — are all done, and whose children are all closed; backlog.ready says why an item is not), `search` (title and body, case-insensitive). Read-only.',
   input: Schema.Struct({
     status: Schema.optionalKey(Schema.Array(ColumnId)),
     tag: Schema.optionalKey(Tag),
@@ -233,6 +255,38 @@ export const backlogGet = defineOperation({
   input: Schema.Struct({ id: Schema.String }),
   output: ItemDetail,
   error: ReadError,
+})
+
+export const backlogReady = defineOperation({
+  id: 'backlog.ready',
+  kind: 'query',
+  description:
+    'Readiness: for one item (`id`) or every open item, whether an agent can start it now and, if not, why (closed, in progress, claimed, blocked by an open item, open children). Ready items first, by priority. Read-only.',
+  input: Schema.Struct({ id: Schema.optionalKey(Schema.String), limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))) }),
+  output: Schema.Array(Readiness),
+  error: ReadError,
+})
+
+export const backlogSplit = defineOperation({
+  id: 'backlog.split',
+  kind: 'mutation',
+  description: `Decompose an item into child items (parent link set). ${userAsked} Children default to the parent's priority and tags and land in the todo column; \`sequential: true\` makes each child depend on the previous one. When every child is closed and one is done, the parent moves to review (config \`parentWhenChildrenDone\`). A parent with open children is not ready.`,
+  input: Schema.Struct({
+    id: Schema.String,
+    children: Schema.Array(
+      Schema.Struct({
+        title: Title,
+        body: Schema.optionalKey(Body),
+        priority: Schema.optionalKey(Priority),
+        tags: Schema.optionalKey(Tags),
+        budgetMicros: Schema.optionalKey(Count),
+      }),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
+    sequential: Schema.optionalKey(Schema.Boolean),
+    expectedRevision: Schema.optionalKey(Count),
+  }),
+  output: Schema.Struct({ parent: Item, children: Schema.Array(Item) }),
+  error: WriteError,
 })
 
 export const backlogCreate = defineOperation({
@@ -371,7 +425,7 @@ export type StartResult = typeof StartResult.Type
 export const backlogStart = defineOperation({
   id: 'backlog.start',
   kind: 'mutation',
-  description: `Start work on an item: claim it for the agent, create a thread (and a JJ workspace when \`project\` is given and workspace-jj is loaded), post the item as the prompt (the project's WORKFLOW.md body is the template when present), run the agent, and move the item to the doing column. ${userAsked} Spends model tokens. The run ends in a review gate; accepting the review moves the item to done.`,
+  description: `Start work on an item: claim it for the agent, create a thread (and a JJ workspace when \`project\` is given and workspace-jj is loaded), post the item as the prompt (the project's WORKFLOW.md body is the template when present), run the agent, and move the item to the doing column. ${userAsked} Spends model tokens. The run ends in a review gate; accepting the review moves the item to done. Refused while the item is blocked or has open children (backlog.ready says why) unless \`ignoreReadiness: true\`.`,
   input: Schema.Struct({
     id: Schema.String,
     agent: Schema.optionalKey(Schema.NonEmptyString),
@@ -384,6 +438,9 @@ export const backlogStart = defineOperation({
     /** Added under the item text. */
     instructions: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20_000))),
     wait: Schema.optionalKey(Schema.Boolean),
+    ignoreReadiness: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Start even when the item has open blockers or open children. Default false: such a start is refused with the blockers.',
+    }),
   }),
   output: StartResult,
   error: Schema.Union([ClaimConflict, TrackerFailure, ...WriteError.members]),
@@ -399,6 +456,10 @@ export const SyncReport = Schema.Struct({
   pushed: Schema.Array(Schema.Struct({ id: ItemId, change: Schema.String })),
   /** Disagreements left for a person: closed or reopened on the tracker, deleted there, or edited on both sides. */
   flagged: Schema.Array(ReconcileFlag),
+  /** Runs auto-started for issues this source picked up. */
+  started: Schema.Array(Schema.Struct({ id: ItemId, runId: Schema.String })),
+  /** Auto-start candidates not started, with why. */
+  deferred: Schema.Array(ReconcileFlag),
   error: Schema.NullOr(Schema.String),
 })
 export type SyncReport = typeof SyncReport.Type
@@ -448,6 +509,18 @@ export const TrackerSource = Schema.Struct({
   importNew: Schema.optionalKey(Schema.Boolean),
   /** Push status (close/reopen) and comments back. Default true. */
   push: Schema.optionalKey(Schema.Boolean),
+  /** Start an isolated run for a ready issue that carries `label`, or whose comment by one of `authors` contains `mention`. Off unless set: it spends tokens on outside input. */
+  autoStart: Schema.optionalKey(
+    Schema.Struct({
+      project: Schema.NonEmptyString,
+      label: Schema.optionalKey(Schema.NonEmptyString),
+      mention: Schema.optionalKey(Schema.Struct({ text: Schema.NonEmptyString, authors: Schema.NonEmptyArray(Schema.NonEmptyString) })),
+      agent: Schema.optionalKey(Schema.NonEmptyString),
+      model: Schema.optionalKey(Schema.NonEmptyString),
+      maxActive: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 }))),
+      budgetMicros: Schema.optionalKey(Count),
+    }),
+  ),
 })
 export type TrackerSource = typeof TrackerSource.Type
 
@@ -535,6 +608,8 @@ export const backlogWatch = defineOperation({
 export const operations = [
   backlogList,
   backlogGet,
+  backlogReady,
+  backlogSplit,
   backlogCreate,
   backlogUpdate,
   backlogMove,

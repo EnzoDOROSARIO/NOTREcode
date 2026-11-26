@@ -42,6 +42,8 @@ export const BacklogSettings = Schema.Struct({
   sources: Schema.optionalKey(Schema.Array(TrackerSource)),
   /** Reconcile (runs, claims and trackers) every N minutes. Off by default: polling a tracker spends API quota. */
   pollMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1440 }))),
+  /** What happens to a parent once every child is closed and one is done: `review` (default, a person moves it to done), `done`, or `off`. */
+  parentWhenChildrenDone: Schema.optionalKey(Schema.Literals(['review', 'done', 'off'])),
 })
 export type BacklogSettings = typeof BacklogSettings.Type
 

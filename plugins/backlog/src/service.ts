@@ -28,6 +28,8 @@ import {
   type backlogCreate,
   type backlogDone,
   type backlogList,
+  type backlogReady,
+  type backlogSplit,
   type backlogStart,
   type backlogUpdate,
 } from './contracts.ts'
@@ -130,17 +132,19 @@ export const makeBacklog = (options: BacklogOptions) =>
         yield* store.addActivity(activity)
       })
 
+    type CommitActivity = {
+      readonly actor: Principal
+      readonly kind: ActivityKind
+      readonly text: string
+      readonly onBehalfOf?: Principal
+      readonly reason?: string
+    }
+
     /** Writes the next state of an item: +1 revision, fresh `updatedAt`, activity, live change. */
-    const commit = (
-      next: Item,
-      activity: {
-        readonly actor: Principal
-        readonly kind: ActivityKind
-        readonly text: string
-        readonly onBehalfOf?: Principal
-        readonly reason?: string
-      } | null,
-      options: { readonly synced?: boolean } = {},
+    const commit: (next: Item, activity: CommitActivity | null, options?: { readonly synced?: boolean }) => Effect.Effect<Item, BacklogFailure> = (
+      next,
+      activity,
+      options = {},
     ) =>
       Effect.gen(function* () {
         const at = yield* Clock.currentTimeMillis
@@ -148,9 +152,13 @@ export const makeBacklog = (options: BacklogOptions) =>
         // A sync stamps `syncedAt` with the write's own time, so `updatedAt > syncedAt` later means a local change.
         const external = options.synced === true && next.external !== null ? { ...next.external, syncedAt: updatedAt } : next.external
         const written: Item = { ...next, external, revision: next.revision + 1, updatedAt }
+        // A child closing may finish its parent: the roll-up runs after the write, through `move`, so a grandparent
+        // rolls up in turn.
+        const before = yield* store.find(next.id)
         yield* store.put(written)
         if (activity !== null) yield* record(written.id, activity)
         yield* PubSub.publish(changes, { _tag: 'Changed', id: written.id, revision: written.revision, removed: false })
+        if (written.parent !== null && board.isClosed(written) && !(Option.isSome(before) && board.isClosed(before.value))) yield* rollup(written)
         return written
       })
 
@@ -203,24 +211,74 @@ export const makeBacklog = (options: BacklogOptions) =>
       return commit({ ...item, ...patch, status }, { actor, kind: 'moved', text: `${text} → ${status}` })
     }
 
+    /**
+     * A parent notices its children finishing: once every child is closed and one is done, the parent moves according to
+     * `parentWhenChildrenDone` (`review` by default: a person decides, an agent never closes a parent on its own).
+     */
+    const rollup = (child: Item): Effect.Effect<void, BacklogFailure> =>
+      Effect.gen(function* () {
+        const mode = settings.parentWhenChildrenDone ?? 'review'
+        if (mode === 'off' || child.parent === null) return
+        const found = yield* store.find(child.parent)
+        if (Option.isNone(found)) return
+        const parent = found.value
+        if (board.isClosed(parent)) return
+        const siblings = (yield* store.all()).filter(item => item.parent === parent.id)
+        if (siblings.some(item => !board.isClosed(item))) return
+        if (!siblings.some(item => board.categoryOf(item.status) === 'done')) return
+        const list = siblings.map(item => `b:${item.id}`).join(', ')
+        if (mode === 'done') {
+          yield* move(parent, 'done', backlogService, `all children done (${list})`, { claim: null, attention: 'none', attentionNote: null })
+          return
+        }
+        if (board.categoryOf(parent.status) === 'review') return
+        yield* move(parent, 'review', backlogService, `all children done (${list})`, {
+          attention: 'review',
+          attentionNote: `all children are done (${list}): move b:${parent.id} to done, or reopen a child`,
+        })
+      })
+
     // ── Operations ──
 
     const list = (input: typeof backlogList.input.Type) =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
         const all = yield* store.all()
-        const byId = new Map(all.map(item => [item.id, item]))
+        const at = board.index(all)
         const search = input.search?.toLowerCase()
         const items = all
           .filter(item => input.status === undefined || input.status.includes(item.status))
           .filter(item => input.tag === undefined || item.tags.includes(input.tag))
           .filter(item => input.assignee === undefined || item.assignee?.id === input.assignee)
           .filter(item => input.attention !== true || item.attention !== 'none')
-          .filter(item => input.ready !== true || board.isReady(item, byId, now))
+          .filter(item => input.ready !== true || board.isReady(item, at, now))
           .filter(item => search === undefined || `${item.title}\n${item.body}`.toLowerCase().includes(search))
           .toSorted(byPriority)
           .slice(0, input.limit ?? 1000)
         return { columns: board.columns, items }
+      })
+
+    /** Readiness with its reasons, for one item or every open one; ready items first, then highest priority. */
+    const ready = (input: typeof backlogReady.input.Type) =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis
+        const all = yield* store.all()
+        const at = board.index(all)
+        const items = input.id === undefined ? all.filter(item => !board.isClosed(item)) : [yield* load(input.id)]
+        const entries = items.map(item => ({ item, reasons: board.readiness(item, at, now) }))
+        return entries
+          .toSorted((left, right) => Number(right.reasons.length === 0) - Number(left.reasons.length === 0) || byPriority(left.item, right.item))
+          .slice(0, input.limit ?? 1000)
+          .map(({ item, reasons }) => ({
+            id: item.id,
+            title: item.title,
+            status: item.status,
+            priority: item.priority,
+            ready: reasons.length === 0,
+            reasons,
+            dependsOn: [...(at.blockers.get(item.id) ?? [])].toSorted(),
+            children: at.children.get(item.id) ?? [],
+          }))
       })
 
     const get = (raw: string) =>
@@ -239,36 +297,107 @@ export const makeBacklog = (options: BacklogOptions) =>
         return { item, comments, activity, receipts, spent, children } satisfies ItemDetail
       })
 
+    /** Creates one item under the caller (already inside `serialized`); `create` and `split` both land here. */
+    const createItem = (
+      input: {
+        readonly title: string
+        readonly body?: string
+        readonly status?: string
+        readonly priority?: Item['priority']
+        readonly tags?: ReadonlyArray<string>
+        readonly assignee?: Principal
+        readonly parent?: string
+        readonly budgetMicros?: number
+      },
+      actor: Principal,
+      at: number,
+    ) =>
+      Effect.gen(function* () {
+        const status = input.status ?? board.columns[0]?.id ?? 'inbox'
+        yield* checkColumn(status)
+        const id = yield* nextId
+        const parent = yield* checkParent(id, input.parent)
+        const base: Item = {
+          id,
+          title: input.title,
+          body: input.body ?? '',
+          status,
+          priority: input.priority ?? 'none',
+          tags: input.tags === undefined ? [] : [...input.tags],
+          assignee: input.assignee ?? null,
+          parent: parent ?? null,
+          attention: 'none',
+          attentionNote: null,
+          links: [],
+          claim: null,
+          external: null,
+          budgetMicros: input.budgetMicros ?? null,
+          revision: 0,
+          createdBy: actor,
+          createdAt: at,
+          updatedAt: at,
+        }
+        return yield* commit(yield* refLinks(base, base.body, at), { actor, kind: 'created', text: `created in ${status}` })
+      })
+
     const create = (input: typeof backlogCreate.input.Type) =>
       serialized(
         Effect.gen(function* () {
           const actor = yield* caller
           const at = yield* Clock.currentTimeMillis
-          const status = input.status ?? board.columns[0]?.id ?? 'inbox'
-          yield* checkColumn(status)
-          const id = yield* nextId
-          const parent = yield* checkParent(id, input.parent)
-          const base: Item = {
-            id,
-            title: input.title,
-            body: input.body ?? '',
-            status,
-            priority: input.priority ?? 'none',
-            tags: input.tags ?? [],
-            assignee: input.assignee ?? null,
-            parent: parent ?? null,
-            attention: 'none',
-            attentionNote: null,
-            links: [],
-            claim: null,
-            external: null,
-            budgetMicros: input.budgetMicros ?? null,
-            revision: 0,
-            createdBy: actor,
-            createdAt: at,
-            updatedAt: at,
+          return yield* createItem(input, actor, at)
+        }),
+      )
+
+    /** Decomposes an item into children (parent link set), optionally each waiting on the previous one. */
+    const split = (input: typeof backlogSplit.input.Type) =>
+      serialized(
+        Effect.gen(function* () {
+          const actor = yield* caller
+          const at = yield* Clock.currentTimeMillis
+          const parent = yield* load(input.id)
+          yield* checkRevision(parent, input.expectedRevision)
+          if (board.isClosed(parent))
+            return yield* new TransitionRefused({
+              id: parent.id,
+              message: `b:${parent.id} is ${parent.status}`,
+              hint: 'reopen it with backlog.move before splitting it into children',
+            })
+          const children: Array<Item> = []
+          // NOTE: sequential by construction: each child's link points at the child created before it.
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- children are minted one by one, ids depend on the previous
+          for (const child of input.children) {
+            const spec: {
+              title: string
+              status: string
+              priority: Item['priority']
+              tags: ReadonlyArray<string>
+              parent: string
+              body?: string
+              budgetMicros?: number
+            } = {
+              title: child.title,
+              status: board.columnFor('todo'),
+              priority: child.priority ?? parent.priority,
+              tags: child.tags ?? parent.tags,
+              parent: parent.id,
+            }
+            if (child.body !== undefined) spec.body = child.body
+            if (child.budgetMicros !== undefined) spec.budgetMicros = child.budgetMicros
+            const created = yield* createItem(spec, actor, at)
+            const previous = children[children.length - 1]
+            children.push(
+              input.sequential === true && previous !== undefined
+                ? yield* commit(withLink(created, { type: 'item', target: previous.id, relation: 'depends-on', at }), null)
+                : created,
+            )
           }
-          return yield* commit(yield* refLinks(base, base.body, at), { actor, kind: 'created', text: `created in ${status}` })
+          const ids = children.map(child => `b:${child.id}`).join(', ')
+          const written = yield* commit(parent, { actor, kind: 'updated', text: `split into ${ids}` })
+          return {
+            parent: written,
+            children: yield* Effect.forEach(children, child => load(child.id)),
+          }
         }),
       )
 
@@ -280,6 +409,18 @@ export const makeBacklog = (options: BacklogOptions) =>
           const item = yield* load(input.id)
           yield* checkRevision(item, input.expectedRevision)
           const parent = yield* checkParent(item.id, input.parent)
+          const added = (input.addLinks ?? []).map(link => ({ ...link, relation: link.relation ?? ('related' as const) }))
+          // An item link must name an existing item (a `b:` prefix is the same target) and never itself.
+          for (const link of added) {
+            if (link.type !== 'item') continue
+            const target = ItemRefs.parse(link.target)
+            if (target === item.id) return yield* new ItemInvalid({ message: 'an item cannot depend on itself', hint: 'pick another item, or remove the link' })
+            if (target === undefined || Option.isNone(yield* store.find(target)))
+              return yield* new ItemInvalid({
+                message: `no item ${link.target}`,
+                hint: 'link an existing item (backlog.list shows ids)',
+              })
+          }
           let next: Item = {
             ...item,
             ...(input.title === undefined ? {} : { title: input.title }),
@@ -293,8 +434,19 @@ export const makeBacklog = (options: BacklogOptions) =>
             ...(input.budgetMicros === undefined ? {} : { budgetMicros: input.budgetMicros }),
           }
           for (const link of input.removeLinks ?? []) next = withoutLink(next, link.type, link.target)
-          for (const link of input.addLinks ?? []) next = withLink(next, { type: link.type, target: link.target, relation: link.relation ?? 'related', at })
+          for (const link of added) next = withLink(next, { type: link.type, target: ItemRefs.parse(link.target) ?? link.target, relation: link.relation, at })
           if (input.body !== undefined) next = yield* refLinks(next, input.body, at)
+          // A dependency edge that closes a loop would leave every item on it waiting forever: refuse the write.
+          const touchesDependencies = added.some(link => link.type === 'item' && (link.relation === 'depends-on' || link.relation === 'blocks'))
+          if (touchesDependencies || parent !== undefined) {
+            const all = yield* store.all()
+            const loop = BoardRules.cycle(all.map(each => (each.id === next.id ? next : each)))
+            if (loop !== undefined)
+              return yield* new ItemInvalid({
+                message: `that would make a dependency cycle: ${loop.map(id => 'b:' + id).join(' → ')}`,
+                hint: 'remove one of those links (backlog.update removeLinks) or pick another parent',
+              })
+          }
           const fields = Object.keys(input).filter(key => key !== 'id' && key !== 'expectedRevision')
           return yield* commit(next, { actor, kind: 'updated', text: `updated ${fields.join(', ')}` })
         }),
@@ -568,6 +720,23 @@ export const makeBacklog = (options: BacklogOptions) =>
             const item = yield* load(input.id)
             if (board.isClosed(item))
               return yield* new TransitionRefused({ id: item.id, message: `b:${item.id} is ${item.status}`, hint: 'move it back to todo before starting it' })
+            if (input.ignoreReadiness !== true) {
+              const blocking = board
+                .readiness(item, board.index(yield* store.all()), now)
+                .filter(reason => reason._tag === 'BlockedBy' || reason._tag === 'OpenChildren')
+              if (blocking.length > 0) {
+                const ids = blocking
+                  .flatMap(reason =>
+                    reason._tag === 'BlockedBy' ? [`b:${reason.item}`] : reason._tag === 'OpenChildren' ? reason.items.map(id => `b:${id}`) : [],
+                  )
+                  .join(', ')
+                return yield* new TransitionRefused({
+                  id: item.id,
+                  message: `b:${item.id} is not ready`,
+                  hint: `finish ${ids} first (backlog.ready b:${item.id}), start a ready child, or pass ignoreReadiness: true`,
+                })
+              }
+            }
             return yield* commit(yield* claimFor(item, holder, undefined, now), { actor, kind: 'claimed', text: `claimed by ${holder.id} to start work` })
           }),
         )
@@ -913,6 +1082,8 @@ export const makeBacklog = (options: BacklogOptions) =>
       nextId,
       list,
       get,
+      ready,
+      split,
       create,
       update,
       moveTo,
