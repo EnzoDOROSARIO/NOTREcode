@@ -162,6 +162,17 @@ describe('share links', () => {
     { passphraseIterations: 1_000, owner: { id: 'bob', kind: 'human' } },
   )
 
+  scenario('revoking an unknown id says not-found, with its own recovery hint', kernel =>
+    Effect.gen(function* () {
+      const refused = yield* Effect.flip(kernel.invoke(shareLinksRevoke, { id: 'no-such-link', confirm: true }).pipe(withInvocation(alice)))
+      if (refused._tag !== 'ShareLinksFailure') throw new Error(`expected ShareLinksFailure, got ${refused._tag}`)
+      assert.strictEqual(refused.reason, 'not-found', 'a missing link is not a storage failure')
+      assert.include(refused.message, 'no share link no-such-link')
+      assert.include(refused.hint, 'shareLinks.list')
+      assert.notInclude(refused.hint, 'SQLite')
+    }),
+  )
+
   scenario('an expired link is a 404', kernel =>
     Effect.gen(function* () {
       const link = yield* createLink(kernel, { thread: (yield* createThread(kernel)).id, expiresInHours: 1 })

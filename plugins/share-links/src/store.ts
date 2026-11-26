@@ -155,9 +155,10 @@ export const makeShareLinksStore = (sql: SqlClient.SqlClient) => {
 
   const revoke = (input: { readonly id: string; readonly at: number }) =>
     Effect.gen(function* () {
+      // Map at the storage calls, never over the whole body: the not-found below is a domain answer, not a SQL failure.
       const rows = yield* sql`UPDATE share_links SET revoked_at = COALESCE(revoked_at, ${input.at}), snapshot = NULL WHERE id = ${input.id}
-        RETURNING ${columns}`
-      const decoded = yield* decodeRows(rows)
+        RETURNING ${columns}`.pipe(Effect.mapError(storageFailure))
+      const decoded = yield* decodeRows(rows).pipe(Effect.mapError(storageFailure))
       const row = decoded[0]
       if (row === undefined)
         return yield* new ShareLinksFailure({
@@ -166,7 +167,7 @@ export const makeShareLinksStore = (sql: SqlClient.SqlClient) => {
           hint: 'List the links with shareLinks.list (includeInactive: true) and revoke one of those ids.',
         })
       return yield* publicLink(row)
-    }).pipe(Effect.mapError(storageFailure))
+    })
 
   const countView = (input: { readonly id: string; readonly at: number }) =>
     sql`UPDATE share_links SET views = views + 1, last_viewed_at = ${input.at} WHERE id = ${input.id}`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
