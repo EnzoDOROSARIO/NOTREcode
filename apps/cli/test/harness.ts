@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import {
   Cause,
+  Clock,
   Config,
   ConfigProvider,
   Effect,
@@ -21,6 +22,7 @@ import { runCli, runMain } from '../src/cli.ts'
 import { cliErrors, type CliFailure } from '../src/errors.ts'
 import { bufferedOutput, Output, type OutputShape } from '../src/output.ts'
 import { ProfileBuiltins } from '../src/runtime.ts'
+import { recordingClock } from './clock.ts'
 import { scrub } from './scrub.ts'
 
 export interface Scratch {
@@ -135,6 +137,7 @@ const environment = (options: CliRunOptions) =>
     scriptedTerminal(options.lines ?? [], options.keepOpen ?? false, options.input),
     options.builtins === undefined ? Layer.empty : Layer.succeed(ProfileBuiltins, options.builtins),
     // A recording is compared line for line: its wall clock is the recording's, not how long the machine took.
+    (options.env?.MAOCODE_SCREENSHOTS ?? globalThis.process?.env.MAOCODE_SCREENSHOTS) === '1' ? Layer.succeed(Clock.Clock, recordingClock()) : Layer.empty,
   )
 
 /** Drives the real CLI in-process: the same `runMain` the binary uses, with a temp home and a buffered output. */

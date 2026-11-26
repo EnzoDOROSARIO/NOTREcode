@@ -259,6 +259,20 @@ describe('attention inbox', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.effect('rows written in the same millisecond keep insertion order, never their random ids', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel(plugins())
+      // No `TestClock.adjust`: every row carries the same `created_at`, so only the tiebreak orders them. A random id
+      // would sort eight inserts into insertion order one time in 40320, and differently on every run.
+      const titles = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight']
+      for (const title of titles) yield* notify(kernel, { participant: aliceRef, title, body: title })
+      assert.deepStrictEqual(
+        (yield* listInbox(kernel, {})).items.map(item => item.title),
+        [...titles].reverse(),
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
   it.live('inbox.watch resumes from its cursor: the snapshot replaces state, then deltas never repeat', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel(plugins())

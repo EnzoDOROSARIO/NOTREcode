@@ -18,6 +18,18 @@ const bookkeeping = (name: string) => name.endsWith(':until') || name.startsWith
 
 type Draft = Omit<TimelineEntry, 'offset' | 'duration' | 'durationMillis'>
 
+/**
+ * A draft and the journal row it came from. Events written in the same millisecond (a recording's frozen clock) keep the
+ * journal's order; `order` is that row's sequence, and a wait, a signal or a child follows the event rows it belongs to.
+ */
+interface Placed {
+  readonly draft: Draft
+  readonly order: number
+}
+
+/** Rows that are not journal events (a wait, a signal, a child run) sort after an event written at the same instant. */
+const afterEvents = Number.MAX_SAFE_INTEGER
+
 /** An approval wait ends in the state the run moved to: back to running means it was answered. */
 const approvalStatus = (next: RunSummary['state'] | undefined) => {
   if (next === undefined) return 'waiting'
@@ -43,28 +55,31 @@ export const buildTimeline = (input: {
   readonly children: ReadonlyArray<RunSummary>
   readonly now: number
 }): RunTimeline => {
-  const drafts: Array<Draft> = []
-  const lifecycle = input.events.flatMap(row => (row.body._tag === 'Lifecycle' ? [{ at: row.at, body: row.body }] : []))
+  const drafts: Array<Placed> = []
+  const lifecycle = input.events.flatMap(row => (row.body._tag === 'Lifecycle' ? [{ at: row.at, seq: row.seq, body: row.body }] : []))
   lifecycle.forEach((entry, index) => {
     const next = lifecycle[index + 1]
     const approval = entry.body.state === 'waitingApproval' ? entry.body.pendingApproval : null
     drafts.push({
-      kind: approval === null ? 'state' : 'approval',
-      name: approval === null ? entry.body.state : approval.key,
-      status: approval === null ? entry.body.state : approvalStatus(next?.body.state),
-      startedAt: entry.at,
-      endedAt: next?.at ?? null,
-      attempts: 1,
-      detail: approval?.reason ?? entry.body.reason,
-      childRunId: null,
+      draft: {
+        kind: approval === null ? 'state' : 'approval',
+        name: approval === null ? entry.body.state : approval.key,
+        status: approval === null ? entry.body.state : approvalStatus(next?.body.state),
+        startedAt: entry.at,
+        endedAt: next?.at ?? null,
+        attempts: 1,
+        detail: approval?.reason ?? entry.body.reason,
+        childRunId: null,
+      },
+      order: entry.seq,
     })
   })
 
-  const activities = new Map<string, Array<{ readonly at: number; readonly status: string; readonly error: string | null }>>()
+  const activities = new Map<string, Array<{ readonly at: number; readonly status: string; readonly error: string | null; readonly seq: number }>>()
   for (const row of input.events) {
     if (row.body._tag !== 'Activity' || bookkeeping(row.body.name)) continue
     const steps = activities.get(row.body.name) ?? []
-    steps.push({ at: row.at, status: row.body.status, error: row.body.error })
+    steps.push({ at: row.at, status: row.body.status, error: row.body.error, seq: row.seq })
     activities.set(row.body.name, steps)
   }
   for (const [name, steps] of activities) {
@@ -73,75 +88,91 @@ export const buildTimeline = (input: {
     if (first === undefined || last === undefined) continue
     const running = last.status === 'started'
     drafts.push({
-      kind: name.startsWith('compensate:') ? 'compensation' : 'activity',
-      name,
-      status: running ? 'running' : last.status,
-      startedAt: first.at,
-      endedAt: running ? null : last.at,
-      attempts: Math.max(1, steps.filter(step => step.status === 'started').length),
-      detail: last.error,
-      childRunId: null,
+      draft: {
+        kind: name.startsWith('compensate:') ? 'compensation' : 'activity',
+        name,
+        status: running ? 'running' : last.status,
+        startedAt: first.at,
+        endedAt: running ? null : last.at,
+        attempts: Math.max(1, steps.filter(step => step.status === 'started').length),
+        detail: last.error,
+        childRunId: null,
+      },
+      order: first.seq,
     })
   }
 
-  const saga = input.events.flatMap(row => (row.body._tag === 'Compensation' ? [{ at: row.at, body: row.body }] : []))
+  const saga = input.events.flatMap(row => (row.body._tag === 'Compensation' ? [{ at: row.at, seq: row.seq, body: row.body }] : []))
   const sagaFirst = saga[0]
   const sagaLast = saga.at(-1)
   if (sagaFirst !== undefined && sagaLast !== undefined) {
     const over = sagaLast.body.state === 'done' || sagaLast.body.state === 'failed'
     drafts.push({
-      kind: 'compensation',
-      name: 'saga',
-      status: sagaLast.body.state,
-      startedAt: sagaFirst.at,
-      endedAt: over ? sagaLast.at : null,
-      attempts: saga.filter(entry => entry.body.state === 'running').length,
-      detail: sagaLast.body.error ?? `${sagaLast.body.steps} step${sagaLast.body.steps === 1 ? '' : 's'}`,
-      childRunId: null,
+      draft: {
+        kind: 'compensation',
+        name: 'saga',
+        status: sagaLast.body.state,
+        startedAt: sagaFirst.at,
+        endedAt: over ? sagaLast.at : null,
+        attempts: saga.filter(entry => entry.body.state === 'running').length,
+        detail: sagaLast.body.error ?? `${sagaLast.body.steps} step${sagaLast.body.steps === 1 ? '' : 's'}`,
+        childRunId: null,
+      },
+      order: sagaFirst.seq,
     })
   }
 
   for (const wait of input.waits)
     drafts.push({
-      kind: 'wait',
-      name: wait.key,
-      status: wait.settled_at === null ? 'open' : 'settled',
-      startedAt: wait.created_at,
-      endedAt: wait.settled_at,
-      attempts: 1,
-      detail: describeWait(wait),
-      childRunId: wait.kind === 'child' ? (wait.event ?? '').replace(/^run\.child:/, '') : null,
+      draft: {
+        kind: 'wait',
+        name: wait.key,
+        status: wait.settled_at === null ? 'open' : 'settled',
+        startedAt: wait.created_at,
+        endedAt: wait.settled_at,
+        attempts: 1,
+        detail: describeWait(wait),
+        childRunId: wait.kind === 'child' ? (wait.event ?? '').replace(/^run\.child:/, '') : null,
+      },
+      order: afterEvents,
     })
 
   for (const signal of input.signals)
     drafts.push({
-      kind: 'signal',
-      name: signal.kind,
-      status: signal.consumed_at === null ? 'pending' : 'applied',
-      startedAt: signal.received_at,
-      endedAt: signal.consumed_at,
-      attempts: 1,
-      detail: `by ${signal.payload.by}${signal.payload.key === null ? '' : ` on ${signal.payload.key}`}${signal.payload.reason === undefined ? '' : `: ${signal.payload.reason}`}`,
-      childRunId: null,
+      draft: {
+        kind: 'signal',
+        name: signal.kind,
+        status: signal.consumed_at === null ? 'pending' : 'applied',
+        startedAt: signal.received_at,
+        endedAt: signal.consumed_at,
+        attempts: 1,
+        detail: `by ${signal.payload.by}${signal.payload.key === null ? '' : ` on ${signal.payload.key}`}${signal.payload.reason === undefined ? '' : `: ${signal.payload.reason}`}`,
+        childRunId: null,
+      },
+      order: afterEvents,
     })
 
   for (const child of input.children)
     drafts.push({
-      kind: 'child',
-      name: child.kind,
-      status: child.state,
-      startedAt: child.createdAt,
-      endedAt: settled(child.state) ? child.updatedAt : null,
-      attempts: 1,
-      detail: child.reason,
-      childRunId: child.runId,
+      draft: {
+        kind: 'child',
+        name: child.kind,
+        status: child.state,
+        startedAt: child.createdAt,
+        endedAt: settled(child.state) ? child.updatedAt : null,
+        attempts: 1,
+        detail: child.reason,
+        childRunId: child.runId,
+      },
+      order: afterEvents,
     })
 
   const base = input.run.createdAt
   const entries = drafts
-    .map((draft, index) => ({ draft, index }))
-    .sort((a, b) => a.draft.startedAt - b.draft.startedAt || a.index - b.index)
-    .map(({ draft }): TimelineEntry => {
+    .map((placed, index) => ({ placed, index }))
+    .sort((left, right) => left.placed.draft.startedAt - right.placed.draft.startedAt || left.placed.order - right.placed.order || left.index - right.index)
+    .map(({ placed }): TimelineEntry => {
+      const draft = placed.draft
       const durationMillis = draft.endedAt === null ? null : draft.endedAt - draft.startedAt
       return {
         ...draft,

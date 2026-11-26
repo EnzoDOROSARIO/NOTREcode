@@ -87,7 +87,8 @@ describe('mao runs timeline / children and mao pr-steward', () => {
         text = text.replace(/[+]\d+(\.\d)?m?s\b/g, '+<t>').replace(/\b\d+(\.\d)?m?s\b/g, '<d>')
         yield* recordOutput({ name: 'runs-inspector-session', command: 'mao runs timeline / runs children / pr-steward (one session)', text, replace: [] })
       }),
-    // Several one-shot CLI boots, two scripted agent turns.
-    20_000,
+    // Several one-shot CLI boots, two scripted agent turns and a fake `gh` per poll: 21.3 s measured on a machine with
+    // other agents building, over the 20 s this test used to allow.
+    30_000,
   )
 })

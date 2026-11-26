@@ -181,7 +181,9 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
       ...(filter.thread === undefined ? [] : [sql`thread = ${filter.thread}`]),
     ])
 
-  const order = sql.literal('ORDER BY needs_you DESC, created_at DESC, id DESC')
+  // Insertion order, not the id: two items written in the same millisecond (a fixed clock in a recording) would
+  // otherwise be ordered by their random id, so the same session listed differently every run.
+  const order = sql.literal('ORDER BY needs_you DESC, created_at DESC, rowid DESC')
 
   const selectItems = (filter: ListFilter) =>
     Effect.flatMap(
