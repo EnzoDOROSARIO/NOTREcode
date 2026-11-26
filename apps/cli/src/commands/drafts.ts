@@ -1,8 +1,8 @@
 import { type DraftEvent, draftsGet, draftsWatch } from '@maocode/drafts/contracts'
 import { Effect, Stream } from 'effect'
-import { cliErrors } from '../errors.ts'
+import { withCaller } from '../caller.ts'
 import { Output, renderElement } from '../output.ts'
-import { withCliRuntime } from '../runtime.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
 
 const core = { capabilities: [] } as const
 
@@ -19,21 +19,16 @@ const describeEvent = (event: DraftEvent): string => {
 }
 
 /** Follows a shared draft: a snapshot, then one line per co-editing edit, resuming from `--after`. */
-const watch = (options: { readonly draftId: string; readonly after: number | undefined }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        // Failing fast on an unknown id beats a silent stream that waits forever for edits that cannot arrive.
-        yield* kernel.invoke(draftsGet, { draftId: options.draftId }).pipe(Effect.mapError(cliErrors.renderError))
-        const input: { readonly draftId: string; readonly after?: number } =
-          options.after === undefined ? { draftId: options.draftId } : { draftId: options.draftId, after: options.after }
-        yield* kernel.stream(draftsWatch, input).pipe(
-          Stream.runForEach(event => renderElement(event, out.line(describeEvent(event)))),
-          Effect.mapError(cliErrors.renderError),
-        )
-      }),
-    core,
+const watch = (options: { readonly draftId: string; readonly after: number | undefined; readonly target: RemoteTarget }) =>
+  withCaller(options.target, core, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      // Failing fast on an unknown id beats a silent stream that waits forever for edits that cannot arrive.
+      yield* caller.invoke(draftsGet, { draftId: options.draftId })
+      const input: { readonly draftId: string; readonly after?: number } =
+        options.after === undefined ? { draftId: options.draftId } : { draftId: options.draftId, after: options.after }
+      yield* caller.stream(draftsWatch, input).pipe(Stream.runForEach(event => renderElement(event, out.line(describeEvent(event)))))
+    }),
   )
 
 /** The draft commands, grouped so the module has one export. */

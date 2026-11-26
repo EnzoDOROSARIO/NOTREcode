@@ -1,0 +1,3 @@
+$ mao processes logs no-such-process
+
+[exit 4] ProcessNotFound (name no-such-process)

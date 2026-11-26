@@ -1,7 +1,9 @@
-import { type AnyOperation, type OperationDef, type UnaryKind, WireError } from '@maocode/kernel'
+import { type AnyOperation, type OperationDef, type StreamKind, type UnaryKind, WireError } from '@maocode/kernel'
 import { Runtime, Secrets } from '@maocode/runtime'
-import { Effect, Option, Redacted, Schema } from 'effect'
+import type { Connection } from '@maocode/sdk/client'
+import { Effect, Option, Redacted, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
+import { Socket } from 'effect/socket'
 import { cliErrors, type CliFailure } from './errors.ts'
 
 /** Where a local CLI command reaches the installation's running `mao serve`, and the token it authenticates with. */
@@ -107,7 +109,34 @@ export class ServerCalls {
   /** `wire` with the failure rendered the way a command prints it. */
   static readonly rendered = <I, O, E>(target: ServerTarget, operation: OperationDef<I, O, E, UnaryKind>, input: I): Effect.Effect<O, CliFailure> =>
     exchange(target, operation, input).pipe(Effect.mapError(renderedFailure))
+
+  /** One stream over the server's WebSocket transport, its elements decoded with the operation's Schema. */
+  static readonly stream = <I, O, E>(target: ServerTarget, operation: OperationDef<I, O, E, StreamKind>, input: I): Stream.Stream<O, CliFailure> =>
+    overSocket(target, connection => connection.stream(operation, input))
+
+  /** A stream by operation id with a JSON input, answering encoded elements (`ops watch`), like `invokeServer` for a call. */
+  static readonly streamEncoded = (target: ServerTarget, operationId: string, input: Schema.Json): Stream.Stream<unknown, CliFailure> =>
+    overSocket(target, connection => connection.streamEncoded(operationId, input))
 }
+
+/** `http(s)://` is the address `mao serve` prints; its WebSocket listens on the same one as `ws(s)://`. */
+const webSocketUrl = (url: string) => url.replace(/^http(s?):\/\//u, 'ws$1://')
+
+/**
+ * Opens the server's WebSocket transport (the one `mao tui --url` drives) for one stream. The socket lives exactly as long
+ * as the stream: it closes when the stream ends, fails or is interrupted (Ctrl-C), and closing it cancels the stream on
+ * the server. The SDK client is imported here, so a local command never loads it.
+ */
+const overSocket = <A>(target: ServerTarget, open: (connection: Connection) => Stream.Stream<A, unknown>): Stream.Stream<A, CliFailure> =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const sdk = yield* Effect.promise(() => import('@maocode/sdk/client'))
+      const connection = yield* sdk
+        .remoteConnection(webSocketUrl(target.url), { token: target.token })
+        .pipe(Effect.mapError(error => (error._tag === 'Disconnected' ? unreachable(target)(error) : cliErrors.renderError(error))))
+      return open(connection)
+    }).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal)),
+  ).pipe(Stream.mapError(cliErrors.renderError))
 
 /** The failure a command prints: a wire error rendered the way the command's own wording would, or the CLI failure as is. */
 const renderedFailure = (error: WireError | CliFailure): CliFailure => (Schema.is(WireError)(error) ? cliErrors.renderCommandError(error) : error)

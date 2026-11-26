@@ -7,7 +7,6 @@ import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
 import { contractsPlugin } from '../registry.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
-import { withCliRuntime } from '../runtime.ts'
 import { readInput } from '../stdin.ts'
 
 const operationKinds = ['query', 'mutation', 'stream', 'subscription'] as const
@@ -143,15 +142,14 @@ const run = (options: OpsCallOptions & { readonly target: RemoteTarget }) =>
   )
 
 /** `mao ops watch`: every encoded element of a streaming operation, one compact JSON document per line. */
-const watch = (options: OpsCallOptions) =>
-  withCliRuntime(({ kernel }) =>
+const watch = (options: OpsCallOptions & { readonly target: RemoteTarget }) =>
+  withCaller(options.target, {}, caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const input = yield* parseInput(options)
-      yield* kernel.streamEncoded(options.operation, input).pipe(
-        Stream.runForEach(element => Effect.flatMap(formats.compactJson(element), text => out.line(text))),
-        Effect.mapError(cliErrors.renderWireError),
-      )
+      yield* caller
+        .streamEncoded(options.operation, input)
+        .pipe(Stream.runForEach(element => Effect.flatMap(formats.compactJson(element), text => out.line(text))))
     }),
   )
 

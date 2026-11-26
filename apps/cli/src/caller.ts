@@ -1,5 +1,5 @@
-import { type KernelShape, type OperationDef, type UnaryKind, WireError } from '@maocode/kernel'
-import { Effect, Option, Schema } from 'effect'
+import { type KernelShape, type OperationDef, type StreamKind, type UnaryKind, WireError } from '@maocode/kernel'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { ServerCalls, invokeServer, serverTarget } from './remote.ts'
 import type { RemoteTarget } from './remote-flags.ts'
@@ -20,6 +20,13 @@ export interface Caller {
    * decodes the input. A failure keeps the operation id the caller named, the way `ops run` prints it.
    */
   readonly invokeEncoded: (operationId: string, input: Schema.Json) => Effect.Effect<Schema.Json, CliFailure>
+  /**
+   * A stream or subscription. Remotely it rides the server's WebSocket transport, opened with the stream and closed when
+   * it ends or the command is interrupted (Ctrl-C), which cancels it on the server.
+   */
+  readonly stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: I) => Stream.Stream<O, CliFailure>
+  /** A stream by operation id with a JSON input, answering encoded elements (`ops watch`). */
+  readonly streamEncoded: (operationId: string, input: Schema.Json) => Stream.Stream<unknown, CliFailure>
 }
 
 const isWireError = Schema.is(WireError)
@@ -41,12 +48,15 @@ export const callerOf = (kernel: KernelShape): Caller => ({
       Effect.flatMap(output => Schema.decodeUnknownEffect(Schema.Json)(output)),
       Effect.mapError(cliErrors.renderError),
     ),
+  stream: (operation, input) => kernel.stream(operation, input).pipe(Stream.mapError(cliErrors.renderError)),
+  streamEncoded: (operationId, input) => kernel.streamEncoded(operationId, input).pipe(Stream.mapError(cliErrors.renderError)),
 })
 
 /**
  * Runs `use` with a caller for `target`, so a hand-written command makes one code path work in both places. Local
  * boots the profile the command asks for (its capabilities included). Remote boots only the core profile, because all it
- * needs is `server.host:server.port` and the token, then sends one `POST /invoke/<id>` per call: the work runs there.
+ * needs is `server.host:server.port` and the token, then sends one `POST /invoke/<id>` per call (and opens the WebSocket
+ * transport per stream): the work runs there.
  * `E` is an operation's own error a command reacts to (`invokeTyped`); the runtime renders it either way.
  */
 export const withCaller = <A, E = never>(
@@ -66,6 +76,8 @@ export const withCaller = <A, E = never>(
                   Effect.flatMap(output => Schema.decodeUnknownEffect(Schema.Json)(output)),
                   Effect.mapError(cliErrors.renderError),
                 ),
+              stream: (operation, input) => ServerCalls.stream(server, operation, input),
+              streamEncoded: (operationId, input) => ServerCalls.streamEncoded(server, operationId, input),
             }),
           ),
         { pluginLoad: 'off' },

@@ -82,11 +82,11 @@ const opsRun = Command.make('run', { ...operationInput, ...remoteFlags }, config
   ),
 ).pipe(described('ops run'))
 
-/** `ops watch` follows a stream in this process: B6b gives it `--remote` once the transport has a stream route. */
-const opsWatch = Command.make('watch', operationInput, config =>
+/** `ops watch` takes the two remote flags too: the stream then rides the server's WebSocket transport. */
+const opsWatch = Command.make('watch', { ...operationInput, ...remoteFlags }, config =>
   run(
     () => import('./commands/ops.ts'),
-    module => module.ops.watch({ operation: config.operation, input: inputOf(config) }),
+    module => module.ops.watch({ operation: config.operation, input: inputOf(config), target: targetOf(config) }),
   ),
 ).pipe(described('ops watch'))
 
@@ -231,11 +231,18 @@ const threads = (generated: Generated) =>
             Flag.withDefault(1000),
             Flag.withDescription('How often to read messages other processes posted, in milliseconds (default 1000).'),
           ),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/thread-messages.ts'),
-            module => module.threadMessages.tail({ thread: config.thread, cursor: Option.getOrUndefined(config.cursor), pollMs: config.pollMs }),
+            module =>
+              module.threadMessages.tail({
+                thread: config.thread,
+                cursor: Option.getOrUndefined(config.cursor),
+                pollMs: config.pollMs,
+                target: targetOf(config),
+              }),
           ),
       ).pipe(described('threads tail')),
       Command.make(
@@ -321,11 +328,12 @@ const runs = (generated: Generated) =>
         {
           runId: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Run id; omitted follows every run.')),
           after: Flag.optional(Flag.Int('after')).pipe(Flag.withDescription('Resume after this cursor (the last `cursor` you saw).')),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/runs.ts'),
-            module => module.runs.watch({ runId: Option.getOrUndefined(config.runId), after: Option.getOrUndefined(config.after) }),
+            module => module.runs.watch({ runId: Option.getOrUndefined(config.runId), after: Option.getOrUndefined(config.after), target: targetOf(config) }),
           ),
       ).pipe(described('runs watch')),
     ]),
@@ -340,11 +348,12 @@ const drafts = (generated: Generated) =>
         {
           draftId: Argument.String('id').pipe(Argument.withDescription('Draft id.')),
           after: Flag.optional(Flag.Int('after')).pipe(Flag.withDescription('Resume after this seq (the last `seq` you saw).')),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/drafts.ts'),
-            module => module.drafts.watch({ draftId: config.draftId, after: Option.getOrUndefined(config.after) }),
+            module => module.drafts.watch({ draftId: config.draftId, after: Option.getOrUndefined(config.after), target: targetOf(config) }),
           ),
       ).pipe(described('drafts watch')),
     ]),
@@ -922,11 +931,12 @@ const processes = (generated: Generated) =>
             Flag.withDescription('Keep printing new output until the process stops.'),
           ),
           tail: Flag.optional(Flag.Int('tail')).pipe(Flag.withDescription('Lines from the end (default 200).')),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/processes.ts'),
-            module => module.processes.logs({ name: config.name, follow: config.follow, tail: Option.getOrUndefined(config.tail) }),
+            module => module.processes.logs({ name: config.name, follow: config.follow, tail: Option.getOrUndefined(config.tail), target: targetOf(config) }),
           ),
       ).pipe(described('processes logs')),
     ]),

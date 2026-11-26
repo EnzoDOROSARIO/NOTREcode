@@ -7,7 +7,6 @@ import { cliErrors } from '../errors.ts'
 import { messageText } from '../message-text.ts'
 import { Output, render, renderElement } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
-import { withCliRuntime } from '../runtime.ts'
 import { readInput } from '../stdin.ts'
 import { digestMarkdown, digestThread } from '../thread-digest.ts'
 
@@ -65,43 +64,40 @@ const send = (target: RemoteTarget, options: { readonly thread: string; readonly
  * the same database without reaching this process's subscription, so a `messages.list` poll every `pollMs` covers it.
  * Both feed one ordered sink that prints a seq once.
  */
-const tail = (options: { readonly thread: string; readonly cursor: number | undefined; readonly pollMs: number }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        // Failing fast on an unknown id beats a silent stream that waits forever.
-        yield* kernel.invoke(threadsGet, { thread: options.thread }).pipe(Effect.mapError(cliErrors.renderError))
-        const seen = yield* Ref.make(options.cursor)
-        const print = (message: Message) =>
-          Effect.gen(function* () {
-            const last = yield* Ref.get(seen)
-            if (last !== undefined && message.seq <= last) return
-            yield* Ref.set(seen, message.seq)
-            yield* renderElement(message, out.line(messageText.timedLine(message)))
-          })
-        const watched = kernel
-          .stream(messagesWatch, { thread: options.thread, ...(options.cursor === undefined ? {} : { cursor: options.cursor }) })
-          .pipe(Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])))
-        const polled = Stream.tick(Duration.millis(options.pollMs)).pipe(
-          Stream.mapEffect(() =>
-            Effect.flatMap(Ref.get(seen), cursor =>
-              kernel.invoke(messagesList, { thread: options.thread, limit: 500, ...(cursor === undefined ? {} : { cursor }) }),
-            ),
+const tail = (options: { readonly thread: string; readonly cursor: number | undefined; readonly pollMs: number; readonly target: RemoteTarget }) =>
+  withCaller(options.target, core, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      // Failing fast on an unknown id beats a silent stream that waits forever.
+      yield* caller.invoke(threadsGet, { thread: options.thread })
+      const seen = yield* Ref.make(options.cursor)
+      const print = (message: Message) =>
+        Effect.gen(function* () {
+          const last = yield* Ref.get(seen)
+          if (last !== undefined && message.seq <= last) return
+          yield* Ref.set(seen, message.seq)
+          yield* renderElement(message, out.line(messageText.timedLine(message)))
+        })
+      const watched = caller
+        .stream(messagesWatch, { thread: options.thread, ...(options.cursor === undefined ? {} : { cursor: options.cursor }) })
+        .pipe(Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])))
+      const polled = Stream.tick(Duration.millis(options.pollMs)).pipe(
+        Stream.mapEffect(() =>
+          Effect.flatMap(Ref.get(seen), cursor =>
+            caller.invoke(messagesList, { thread: options.thread, limit: 500, ...(cursor === undefined ? {} : { cursor }) }),
           ),
-          Stream.flatMap(page => Stream.fromIterable(page.messages)),
-        )
-        yield* Stream.merge(watched, polled).pipe(
-          Stream.runForEach(print),
-          Effect.mapError(cliErrors.renderError),
-          Effect.onInterrupt(() =>
-            Effect.flatMap(Ref.get(seen), last =>
-              out.status(last === undefined ? 'stopped before any message.' : `stopped; resume with: mao threads tail ${options.thread} --cursor ${last}`),
-            ),
+        ),
+        Stream.flatMap(page => Stream.fromIterable(page.messages)),
+      )
+      yield* Stream.merge(watched, polled).pipe(
+        Stream.runForEach(print),
+        Effect.onInterrupt(() =>
+          Effect.flatMap(Ref.get(seen), last =>
+            out.status(last === undefined ? 'stopped before any message.' : `stopped; resume with: mao threads tail ${options.thread} --cursor ${last}`),
           ),
-        )
-      }),
-    core,
+        ),
+      )
+    }),
   )
 
 const activeStates = ['queued', 'running', 'waitingApproval', 'paused'] as const

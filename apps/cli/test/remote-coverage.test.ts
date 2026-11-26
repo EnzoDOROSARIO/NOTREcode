@@ -64,28 +64,15 @@ const overUrl = commandTable.filter(entry => entry.remote !== undefined && 'via'
 /** Every hand-written command that takes `--remote` / `--remote-url` like a generated one, so its help must list both. */
 const overRemote = commandTable.filter(entry => entry.remote !== undefined && 'via' in entry.remote && entry.remote.via === 'remote').map(entry => entry.path)
 
-/**
- * Every hand-written command that calls operations but cannot leave this process. Pinned so a new command cannot be
- * added without deciding how it reaches a remote installation: fixing a gap means removing its line here, and adding a
- * command without a `remote` field fails this test.
- */
-const gaps = ['drafts watch', 'ops watch', 'processes logs', 'runs watch', 'threads tail'] as const
-
 describe('remote coverage', () => {
   it('every hand-written command that calls operations either reaches a server or says why it stays local', () => {
-    const computed = commandTable
-      .filter(entry => entry.target.kind !== 'local' && entry.remote === undefined)
-      .map(entry => entry.path)
-      .sort()
-    // A new command without a `remote` field lands here: decide how it reaches a remote installation (or mark it
-    // localOnly with the reason), then move its path in or out of `gaps`.
-    assert.deepStrictEqual(computed, [...gaps])
-    // The two lists never overlap: a gap that gains a field must leave the pinned list.
+    // None is left: a new command without a `remote` field fails here until it reaches a remote installation
+    // (`via: 'remote'` with `withCaller`, `via: 'url'`) or is marked `localOnly` with the reason.
     assert.deepStrictEqual(
       commandTable
-        .filter(entry => entry.remote !== undefined)
+        .filter(entry => entry.target.kind !== 'local' && entry.remote === undefined)
         .map(entry => entry.path)
-        .filter(path => gaps.includes(path as never)),
+        .sort(),
       [],
     )
   })

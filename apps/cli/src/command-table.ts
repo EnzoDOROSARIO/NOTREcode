@@ -177,6 +177,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: "JSONL: the operation's encoded elements",
     complete: 'operation',
     repl: false,
+    remote: { via: 'remote' },
   },
   {
     path: 'ops explain',
@@ -221,6 +222,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: 'JSONL: Message (its seq is the --cursor to resume from)',
     complete: 'thread',
     repl: false,
+    remote: { via: 'remote' },
   },
   {
     path: 'threads steer',
@@ -293,6 +295,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: 'JSONL: RunEvent {cursor, runId, at, event}',
     complete: 'run',
     repl: false,
+    remote: { via: 'remote' },
   },
   {
     // A subscription, so it is not a generated command (a tool is a unary call); it prints the same DraftEvent stream.
@@ -302,6 +305,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: 'JSONL: DraftEvent {_tag, draft, seq, text, state|update}',
     complete: { list: 'drafts.list', rows: 'drafts' },
     repl: false,
+    remote: { via: 'remote' },
   },
   {
     path: 'wake',
@@ -593,6 +597,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: "A process's last output lines; -f follows it until the process stops.",
     target: ops('processes.logs', 'processes.follow'),
     json: '{process, text, cursor, truncated}; -f: JSONL ProcessLogEvent',
+    remote: { via: 'remote' },
   },
   {
     path: 'inbox',

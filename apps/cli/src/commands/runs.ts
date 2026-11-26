@@ -1,9 +1,9 @@
 import { type RunEventBody, runsGet, runsWatch } from '@maocode/runs/contracts'
 import { Effect, Stream } from 'effect'
-import { cliErrors } from '../errors.ts'
+import { withCaller } from '../caller.ts'
 import { formats } from '../format.ts'
 import { Output, renderElement } from '../output.ts'
-import { withCliRuntime } from '../runtime.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
 
 const core = { capabilities: [] } as const
 
@@ -19,24 +19,19 @@ const describeEvent = (event: RunEventBody) => {
 }
 
 /** Follows a run's journal (or every run's, without an id): one line per lifecycle or activity event, JSONL with --json. */
-const watch = (options: { readonly runId: string | undefined; readonly after: number | undefined }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        // Failing fast on an unknown id beats a silent stream that waits forever for events that cannot arrive.
-        if (options.runId !== undefined) yield* kernel.invoke(runsGet, { runId: options.runId }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* kernel
-          .stream(runsWatch, {
-            ...(options.runId === undefined ? {} : { runId: options.runId }),
-            ...(options.after === undefined ? {} : { after: options.after }),
-          })
-          .pipe(
-            Stream.runForEach(entry => renderElement(entry, out.line(`${formats.isoTime(entry.at)}\t${entry.runId}\t${describeEvent(entry.event)}`))),
-            Effect.mapError(cliErrors.renderError),
-          )
-      }),
-    core,
+const watch = (options: { readonly runId: string | undefined; readonly after: number | undefined; readonly target: RemoteTarget }) =>
+  withCaller(options.target, core, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      // Failing fast on an unknown id beats a silent stream that waits forever for events that cannot arrive.
+      if (options.runId !== undefined) yield* caller.invoke(runsGet, { runId: options.runId })
+      yield* caller
+        .stream(runsWatch, {
+          ...(options.runId === undefined ? {} : { runId: options.runId }),
+          ...(options.after === undefined ? {} : { after: options.after }),
+        })
+        .pipe(Stream.runForEach(entry => renderElement(entry, out.line(`${formats.isoTime(entry.at)}\t${entry.runId}\t${describeEvent(entry.event)}`))))
+    }),
   )
 
 /** The run commands, grouped so the module has one export. */

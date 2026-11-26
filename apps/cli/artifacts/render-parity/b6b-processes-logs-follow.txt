@@ -1,0 +1,5 @@
+$ mao processes logs parity -f
+--- parity started <time> ---
+one
+two
+

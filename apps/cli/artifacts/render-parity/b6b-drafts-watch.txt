@@ -1,0 +1,3 @@
+$ mao drafts watch <id>
+0	snapshot	Plan	11 characters
+[interrupted]
