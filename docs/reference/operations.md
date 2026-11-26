@@ -4503,7 +4503,7 @@ Schemas: [input](schemas/processes.shutdown.input.json) · [output](schemas/proc
 
 ### `processes.start`
 
-mutation · exposed · `mao processes start`
+mutation · exposed · `mao processes start` · render: Text
 
 Starts a long-running command (dev server, watcher) under this installation's detached supervisor, so it survives harness restarts and plugin hot reloads. Idempotent by `name`: while a process with that name runs, the running one is returned instead of a duplicate. Its output goes to a log that `processes.logs` reads. Mutates running processes: runs only when the user asked for this change.
 
@@ -6203,7 +6203,7 @@ Schemas: [input](schemas/tools.ids.input.json) · [output](schemas/tools.ids.out
 
 ### `tools.list`
 
-query · exposed · `mao mcp serve` · `mao ops exposed`
+query · exposed · `mao tools` · `mao mcp serve` · render: Text
 
 Exposed operations as tools with the JSON Schema of their input and output, and exposed resources. Agents and the MCP server derive their tool lists from it.
 
@@ -6805,7 +6805,7 @@ Schemas: [input](schemas/workspaces.get.input.json) · [output](schemas/workspac
 
 ### `workspaces.integrate`
 
-mutation · exposed · `mao workspaces integrate`
+mutation · exposed · `mao workspaces integrate` · render: Text
 
 Rebases the workspace's revisions onto its base, then advances that base when it is a local bookmark (or branch) and the rebase is conflict-free. A multi-repo project integrates every member repository in one call: a submodule lands through its superproject. Reports conflicts instead of advancing. Never pushes, fetches or deletes anything. Mutates the project repository: runs only when the user asked for this change.
 
@@ -6857,7 +6857,7 @@ Schemas: [input](schemas/workspaces.recipe.input.json) · [output](schemas/works
 
 ### `workspaces.remove`
 
-mutation · exposed · **destructive** · `mao workspaces remove`
+mutation · exposed · **destructive** · `mao workspaces remove` · render: Text
 
 Forgets a thread workspace in JJ and deletes its directory, then drops the record. Requires `confirm: true`; refuses to delete a workspace that still holds unintegrated changes unless `force: true`. Mutates the project repository: runs only when the user asked for this change.
 

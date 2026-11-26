@@ -1,0 +1,4 @@
+$ mao workspaces remove <id>
+removed thread-<id>	<root>/project-threads/thread-<id>
+`mao workspaces create <id>` makes a fresh one.
+

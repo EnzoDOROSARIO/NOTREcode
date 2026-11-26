@@ -1,0 +1,4 @@
+$ mao threads new 'parity thread'
+<id>
+parity thread
+

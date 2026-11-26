@@ -1,0 +1,3 @@
+$ mao threads messages <id>
+1	human:local	hello parity
+

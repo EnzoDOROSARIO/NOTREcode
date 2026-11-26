@@ -1,0 +1,4 @@
+$ mao checkpoints rewind <id>
+files restored in <root>/project-threads/thread-<id>: 0 put back, 1 removed
+conversation forked at seq 1: continue in thread <id> (<id> keeps its history)
+

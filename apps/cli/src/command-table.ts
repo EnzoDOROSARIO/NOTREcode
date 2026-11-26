@@ -192,12 +192,15 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     remote: { localOnly: 'lists the commands this CLI generates from its own cached manifest' },
   },
   {
+    // Not generated: a message line joins its parts with a marker per part kind (`[tool fs_read]`), which no `render`
+    // template expresses; the handler takes `--remote` instead.
     path: 'threads messages',
     summary: "One page of a thread's messages, oldest first (--order desc: newest first); --cursor is the previous page's `next`.",
     target: ops('messages.list'),
     replaces: ['messages.list'],
     json: '{messages: Message[], next: number|null}',
     complete: 'thread',
+    remote: { via: 'remote' },
   },
   {
     path: 'threads send',
@@ -236,7 +239,14 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: 'ThreadDigest {thread, participants[], turns[], tools[], files[], state{messages, lastSeq, lastAt, lastAuthor, run, unansweredCalls}, attention[], truncated}',
     complete: 'thread',
   },
-  { path: 'threads new', summary: 'Create a thread and print its id.', target: ops('threads.create'), json: 'Thread', replaces: ['threads.create'] },
+  {
+    path: 'threads new',
+    summary: 'Create a thread and print its id.',
+    target: ops('threads.create'),
+    json: 'Thread',
+    replaces: ['threads.create'],
+    remote: { via: 'remote' },
+  },
   {
     path: 'threads show',
     summary: 'Show one thread and its newest messages (default: $MAO_THREAD_ID).',
@@ -251,6 +261,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Remote threads and their current hosts, from the capabilities this installation holds.',
     target: ops('capabilities.list'),
     json: 'HeldCapability[]',
+    remote: { via: 'remote' },
   },
   {
     path: 'chat',
@@ -502,25 +513,12 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     remote: { localOnly: "writes this machine's home" },
   },
   {
-    path: 'workspaces integrate',
-    summary: 'Rebase the workspace onto its base and advance the base bookmark when clean (default: $MAO_THREAD_ID).',
-    target: ops('workspaces.integrate'),
-    json: 'IntegrateResult',
-    complete: 'thread',
-  },
-  {
     path: 'workspaces create',
     summary: "Create the thread's JJ workspace beside the project, branched from --base (default: main).",
     target: ops('workspaces.create'),
     json: 'Workspace {thread, project, name, path, base, createdAt}',
     complete: 'thread',
-  },
-  {
-    path: 'workspaces remove',
-    summary: 'Forget the workspace and delete its directory; asks unless --yes, refuses unintegrated work unless --force.',
-    target: ops('workspaces.remove'),
-    json: '{thread, name, path}',
-    complete: 'thread',
+    remote: { via: 'remote' },
   },
   {
     path: 'workspaces recipe',
@@ -528,6 +526,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('workspaces.recipe'),
     json: 'WorkspaceRecipeView {thread, project, workspace, slot, source, setup, copy, ports, environment, files, applied}',
     complete: 'thread',
+    remote: { via: 'remote' },
   },
   {
     path: 'trust',
@@ -540,6 +539,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Restore the files and fork the conversation at a checkpoint (--files / --conversation for one half); asks unless --yes.',
     target: ops('checkpoints.rewind'),
     json: 'RewindResult {checkpointId, files, conversation}',
+    remote: { via: 'remote' },
   },
   {
     path: 'review list',
@@ -562,12 +562,6 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: 'Envelope {id, threadId, runId, scope, approvedBy, expiresAt, uses}',
   },
   { path: 'envelopes list', summary: 'Active envelopes (--all for ended ones, --thread to narrow).', target: ops('envelopes.list'), json: 'Envelope[]' },
-  {
-    path: 'processes start',
-    summary: 'Start a named long-running command under the supervisor; idempotent by name.',
-    target: ops('processes.start'),
-    json: 'Process',
-  },
   {
     path: 'processes logs',
     summary: "A process's last output lines; -f follows it until the process stops.",
@@ -601,13 +595,6 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('page.call'),
     json: '{devtools, page: {id, title, url}, tool, text, structuredContent?}',
     remote: { localOnly: 'drives a local browser over CDP' },
-  },
-  {
-    path: 'tools',
-    summary: 'Exposed tools and resources: what plugins mark, the same list agents and MCP clients get (--include adds ids or prefix.*).',
-    target: ops('tools.list'),
-    replaces: ['tools.list'],
-    json: '{tools: ToolDescriptor[], resources: ResourceDescriptor[]}',
   },
   {
     path: 'tool',

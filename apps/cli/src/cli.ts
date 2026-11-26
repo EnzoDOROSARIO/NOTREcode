@@ -4,6 +4,7 @@ import { commandEntry, describeCommand, visibleCommands } from './command-table.
 import { type Generated, generatedCommands } from './exposed/commands.ts'
 import { generatedFor } from './exposed/load.ts'
 import { cliErrors, type CliFailure, type ErrorCode, errorCodes } from './errors.ts'
+import { remoteFlags, targetOf } from './remote-flags.ts'
 import type { CliRequirements } from './runtime.ts'
 import { Output } from './output.ts'
 import { CliSettings, leadingOptions, type SettingsEnvironment, settingsFromArgs } from './settings.ts'
@@ -137,10 +138,10 @@ const threads = (generated: Generated) =>
   Command.make('threads').pipe(
     described('threads'),
     generatedCommands.withGenerated(generated, 'threads', [
-      Command.make('new', { title: Argument.String('title').pipe(Argument.withDescription('Thread title.')) }, config =>
+      Command.make('new', { title: Argument.String('title').pipe(Argument.withDescription('Thread title.')), ...remoteFlags }, config =>
         run(
           () => import('./commands/threads.ts'),
-          module => module.threads.create(config.title),
+          module => module.threads.create(targetOf(config), config.title),
         ),
       ).pipe(described('threads new')),
       Command.make('show', { thread: threadArgument }, config =>
@@ -158,10 +159,10 @@ const threads = (generated: Generated) =>
       Command.make('remote').pipe(
         described('threads remote'),
         generatedCommands.withGenerated(generated, 'threads remote', [
-          Command.make('list', {}, () =>
+          Command.make('list', { ...remoteFlags }, config =>
             run(
               () => import('./commands/threads.ts'),
-              module => module.threads.remoteList(),
+              module => module.threads.remoteList(targetOf(config)),
             ),
           ).pipe(described('threads remote list')),
         ]),
@@ -173,12 +174,13 @@ const threads = (generated: Generated) =>
           limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Messages per page (1–500, default 50).')),
           cursor: Flag.optional(Flag.Int('cursor')).pipe(Flag.withDescription('The `next` of the previous page (a message seq).')),
           order: Flag.optional(Flag.Literals('order', messageOrders)).pipe(Flag.withDescription('asc (oldest first, default) | desc (newest first).')),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/thread-messages.ts'),
             module =>
-              module.threadMessages.messages({
+              module.threadMessages.messages(targetOf(config), {
                 thread: config.thread,
                 limit: Option.getOrUndefined(config.limit),
                 cursor: Option.getOrUndefined(config.cursor),
@@ -742,23 +744,18 @@ const workspaces = (generated: Generated) =>
   Command.make('workspaces').pipe(
     described('workspaces'),
     generatedCommands.withGenerated(generated, 'workspaces', [
-      Command.make('integrate', { thread: threadArgument }, config =>
-        run(
-          () => import('./commands/workspaces.ts'),
-          module => module.workspaces.integrate(config.thread),
-        ),
-      ).pipe(described('workspaces integrate')),
       Command.make(
         'recipe',
         {
           thread: Argument.optional(Argument.String('thread')).pipe(
             Argument.withDescription('Thread id (default: $MAO_THREAD_ID; none previews a new workspace of this project).'),
           ),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/workspaces.ts'),
-            module => module.workspaces.recipe(Option.getOrUndefined(config.thread)),
+            module => module.workspaces.recipe(targetOf(config), Option.getOrUndefined(config.thread)),
           ),
       ).pipe(described('workspaces recipe')),
       Command.make(
@@ -766,26 +763,14 @@ const workspaces = (generated: Generated) =>
         {
           thread: threadArgument,
           base: Flag.optional(Flag.String('base')).pipe(Flag.withDescription('Revision to branch from (default: the configured base, main).')),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/workspaces.ts'),
-            module => module.workspaces.create({ thread: config.thread, base: Option.getOrUndefined(config.base) }),
+            module => module.workspaces.create(targetOf(config), { thread: config.thread, base: Option.getOrUndefined(config.base) }),
           ),
       ).pipe(described('workspaces create')),
-      Command.make(
-        'remove',
-        {
-          thread: threadArgument,
-          yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Remove without asking; required without a terminal.')),
-          force: Flag.Boolean('force').pipe(Flag.withDefault(false), Flag.withDescription('Also discard revisions not integrated into the base.')),
-        },
-        config =>
-          run(
-            () => import('./commands/workspaces.ts'),
-            module => module.workspaces.remove({ thread: config.thread, yes: config.yes, force: config.force }),
-          ),
-      ).pipe(described('workspaces remove')),
     ]),
   )
 
@@ -815,11 +800,18 @@ const checkpoints = (generated: Generated) =>
             Flag.withDescription('Fork the thread at the checkpoint only (default: files and conversation).'),
           ),
           yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Rewind without asking; required without a terminal.')),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/checkpoints.ts'),
-            module => module.checkpoints.rewind({ checkpointId: config.checkpoint, files: config.files, conversation: config.conversation, yes: config.yes }),
+            module =>
+              module.checkpoints.rewind(targetOf(config), {
+                checkpointId: config.checkpoint,
+                files: config.files,
+                conversation: config.conversation,
+                yes: config.yes,
+              }),
           ),
       ).pipe(described('checkpoints rewind')),
     ]),
@@ -831,19 +823,6 @@ const processes = (generated: Generated) =>
   Command.make('processes').pipe(
     described('processes'),
     generatedCommands.withGenerated(generated, 'processes', [
-      Command.make(
-        'start',
-        {
-          name: processName,
-          command: Argument.variadic(Argument.String('command')).pipe(Argument.withDescription('The command line, run with /bin/sh -c (quote it).')),
-          cwd: Flag.optional(Flag.String('cwd')).pipe(Flag.withDescription('Working directory (default: the project).')),
-        },
-        config =>
-          run(
-            () => import('./commands/processes.ts'),
-            module => module.processes.start({ name: config.name, command: config.command.join(' '), cwd: Option.getOrUndefined(config.cwd) }),
-          ),
-      ).pipe(described('processes start')),
       Command.make(
         'logs',
         {
@@ -1186,13 +1165,6 @@ const acp = Command.make(
       module => module.acp.serve({ agent: Option.getOrUndefined(config.agent), model: Option.getOrUndefined(config.model) }),
     ),
 ).pipe(described('acp'))
-
-const tools = Command.make('tools', { include: repeated('include', 'Also list this operation id or prefix.* (repeatable).') }, config =>
-  run(
-    () => import('./commands/tools.ts'),
-    module => module.tools.list({ include: config.include }),
-  ),
-).pipe(described('tools'))
 
 const devtoolsFlag = Flag.optional(Flag.String('devtools')).pipe(
   Flag.withDescription('Chrome DevTools endpoint (http://127.0.0.1:9222, a bare port, or a ws:// page URL); default webmcp.devtools.'),
@@ -2009,7 +1981,6 @@ const makeCli = (generated: Generated) => {
     mcp(generated),
     generatedCommands.attach(generated, acp),
     page(generated),
-    generatedCommands.attach(generated, tools),
     generatedCommands.attach(generated, tool),
     memory(generated),
     fleet(generated),

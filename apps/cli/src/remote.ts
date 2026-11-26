@@ -63,7 +63,9 @@ export const invokeServer = <O>(
     const body = yield* response.json.pipe(Effect.mapError(unreachable(target)))
     if (response.status !== 200) {
       const wire = decodeWireError(body)
-      if (Option.isSome(wire)) return yield* Effect.fail(cliErrors.renderWireError(wire.value))
+      // A command prints what failed, not the operation id it called (`ThreadNotFound (thread nope)`): the local call
+      // paths render it the same way, so one command reads the same whether it ran here or on the server.
+      if (Option.isSome(wire)) return yield* Effect.fail(cliErrors.renderCommandError(wire.value))
       return yield* Effect.fail(
         cliErrors.failure(
           `${operation.id} failed with HTTP ${response.status}: ${JSON.stringify(body).slice(0, 300)}`,

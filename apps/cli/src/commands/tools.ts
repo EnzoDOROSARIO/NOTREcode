@@ -2,28 +2,9 @@ import { toolsList } from '@maocode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
-import { Output, render } from '../output.ts'
+import { Output } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { readInput } from '../stdin.ts'
-
-/** `mao tools`: what plugins expose as tools, the same list agents and MCP clients see (`tools.list`). */
-const list = (options: { readonly include: ReadonlyArray<string> }) =>
-  withCliRuntime(({ kernel }) =>
-    Effect.gen(function* () {
-      const out = yield* Output
-      const catalog = yield* kernel
-        .invoke(toolsList, options.include.length === 0 ? {} : { include: options.include })
-        .pipe(Effect.mapError(cliErrors.renderError))
-      yield* render(
-        catalog,
-        Effect.gen(function* () {
-          for (const tool of catalog.tools) yield* out.line(`${tool.operation}\t${tool.readOnly ? 'read' : 'write'}\t${tool.description}`)
-          for (const resource of catalog.resources) yield* out.line(`${resource.uri}\tresource\t${resource.description}`)
-          if (catalog.tools.length === 0) yield* out.line('no tools are exposed; plugins mark them with exposeTools, or pass --include <id|prefix.*>.')
-        }),
-      )
-    }),
-  )
 
 const JsonValue = Schema.fromJsonString(Schema.Json)
 
@@ -77,4 +58,4 @@ const call = (options: { readonly tool: string; readonly args: ReadonlyArray<str
     }),
   )
 
-export const tools = { list, call }
+export const tools = { call }

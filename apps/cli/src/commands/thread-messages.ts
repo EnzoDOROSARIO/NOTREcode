@@ -3,9 +3,11 @@ import type { KernelShape } from '@maocode/kernel'
 import { runsList } from '@maocode/runs/contracts'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsGet } from '@maocode/threads/contracts'
 import { Duration, Effect, Ref, Stream } from 'effect'
+import { withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
 import { messageText } from '../message-text.ts'
 import { Output, render, renderElement } from '../output.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { readInput } from '../stdin.ts'
 import { digestMarkdown, digestThread } from '../thread-digest.ts'
@@ -21,30 +23,26 @@ export interface MessagesOptions {
 }
 
 /** One page of a thread's messages; `next` is the `--cursor` of the following page. */
-const messages = (options: MessagesOptions) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const page = yield* kernel
-          .invoke(messagesList, {
-            thread: options.thread,
-            ...(options.limit === undefined ? {} : { limit: options.limit }),
-            ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
-            ...(options.order === undefined ? {} : { order: options.order }),
-          })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          page,
-          Effect.gen(function* () {
-            if (page.messages.length === 0) return yield* out.line('no messages on this page.')
-            for (const message of page.messages) yield* out.line(messageText.line(message))
-            if (page.next !== null)
-              yield* out.status(`more messages: mao threads messages ${options.thread} --cursor ${page.next}${options.order === 'desc' ? ' --order desc' : ''}`)
-          }),
-        )
-      }),
-    core,
+const messages = (target: RemoteTarget, options: MessagesOptions) =>
+  withCaller(target, core, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const page = yield* caller.invoke(messagesList, {
+        thread: options.thread,
+        ...(options.limit === undefined ? {} : { limit: options.limit }),
+        ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
+        ...(options.order === undefined ? {} : { order: options.order }),
+      })
+      yield* render(
+        page,
+        Effect.gen(function* () {
+          if (page.messages.length === 0) return yield* out.line('no messages on this page.')
+          for (const message of page.messages) yield* out.line(messageText.line(message))
+          if (page.next !== null)
+            yield* out.status(`more messages: mao threads messages ${options.thread} --cursor ${page.next}${options.order === 'desc' ? ' --order desc' : ''}`)
+        }),
+      )
+    }),
   )
 
 /** Posts a message as the configured participant without starting a turn (`mao chat` posts and runs one). */

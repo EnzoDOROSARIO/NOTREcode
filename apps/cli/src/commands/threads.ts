@@ -1,10 +1,14 @@
 import { capabilitiesList } from '@maocode/federation/contracts'
+import { loadInstallation, runtimePaths } from '@maocode/runtime'
 import { messagesList, ThreadExport, threadsCreate, threadsGet, threadsImport } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Schema } from 'effect'
+import { withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
 import { messageText } from '../message-text.ts'
 import { Output, render } from '../output.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
+import { projectPath } from '../project.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { readInput } from '../stdin.ts'
 
@@ -17,22 +21,33 @@ export interface ThreadsListOptions {
 /** Thread commands need no capability: the core profile, plus plugin files when the installation has any. */
 const core = { capabilities: [] } as const
 
-const create = (title: string) =>
-  withCliRuntime(
-    ({ kernel, project }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const thread = yield* kernel.invoke(threadsCreate, { title, project }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          thread,
-          Effect.gen(function* () {
-            yield* out.line(thread.id)
-            yield* out.line(thread.title)
-          }),
-        )
-      }),
-    core,
+const create = (target: RemoteTarget, title: string) =>
+  withCaller(target, core, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      // The project path travels with the call: a thread is scoped to the project its workspace and tools resolve
+      // against, so a remote caller sends the path it knows (it must exist on the machine that records the thread).
+      const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
+      const thread = yield* caller.invoke(threadsCreate, { title, project })
+      yield* render(
+        thread,
+        Effect.gen(function* () {
+          yield* out.line(thread.id)
+          yield* out.line(thread.title)
+        }),
+      )
+    }),
   )
+
+/**
+ * `federation.enabled` decides whether this installation holds remote threads at all: read from the installation file
+ * without booting a runtime, the way `cli.defaultInterface` is read, so the refusal costs no profile.
+ */
+const federationEnabled = Effect.gen(function* () {
+  const paths = yield* runtimePaths({ project: null }).pipe(Effect.mapError(cliErrors.renderError))
+  const installation = yield* loadInstallation({ home: paths.home }).pipe(Effect.mapError(cliErrors.renderError))
+  return installation.value.federation?.enabled === true
+})
 
 const show = (thread: string) =>
   withCliRuntime(
@@ -56,17 +71,18 @@ const show = (thread: string) =>
   )
 
 /** Capabilities other installations granted a participant whose key lives here, with the current host. */
-const remoteList = () =>
-  withCliRuntime(
-    ({ kernel, runtime }) =>
+const remoteList = (target: RemoteTarget) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    const enabled = yield* federationEnabled
+    if (!enabled)
+      return yield* cliErrors.failure(
+        'federation is not enabled in this installation',
+        'Set "federation": { "enabled": true, "publicUrl": "http://<reachable host>:<port>" } in ~/.maocode/config.json, then run `mao accept` on the invitation another installation shared.',
+      )
+    yield* withCaller(target, core, caller =>
       Effect.gen(function* () {
-        const out = yield* Output
-        if (!runtime.config.federation.enabled)
-          return yield* cliErrors.failure(
-            'federation is not enabled in this installation',
-            'Set "federation": { "enabled": true, "publicUrl": "http://<reachable host>:<port>" } in ~/.maocode/config.json, then run `mao accept` on the invitation another installation shared.',
-          )
-        const held = yield* kernel.invoke(capabilitiesList, {}).pipe(Effect.mapError(cliErrors.renderError))
+        const held = yield* caller.invoke(capabilitiesList, {})
         yield* render(
           held,
           held.length === 0
@@ -81,8 +97,8 @@ const remoteList = () =>
               ),
         )
       }),
-    core,
-  )
+    )
+  }).pipe(Effect.asVoid)
 
 /** Reads an export document from a file or stdin (`-`) and lets the contract decode it; the import is always a new thread. */
 const importThread = (source: string) =>

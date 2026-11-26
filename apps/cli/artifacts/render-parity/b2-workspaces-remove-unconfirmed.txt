@@ -1,0 +1,3 @@
+$ mao workspaces remove <id>
+
+[exit 1] mao workspaces remove is destructive and needs a confirmation

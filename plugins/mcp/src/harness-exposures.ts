@@ -35,6 +35,21 @@ const diffMessage = {
 }
 
 export const harnessExposures: ReadonlyArray<Exposure> = [
+  // `mao tools` itself: the default entry in `catalog.ts` marks it, this one gives it its command spelling and text. No
+  // `capabilities`: the hand-written command booted every capability, so every exposed operation is listed.
+  {
+    _tag: 'Tool',
+    operation: 'tools.list',
+    cli: { path: ['tools'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'tools', lines: ['{operation}\t{readOnly|yes:read}{readOnly|no:write}\t{description}'] },
+        { each: 'resources', lines: ['{uri}\tresource\t{description}'] },
+        { when: '{tools|count|map:0=1,*=}', lines: ['no tools are exposed; plugins mark them with exposeTools, or pass --include <id|prefix.*>.'] },
+      ],
+    },
+  },
   // Threads, runs, inbox and the runtime: what a person does from any client.
   {
     _tag: 'Tool',
@@ -680,8 +695,62 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: ['tools', 'workspace'], flags: { message: { name: 'message', aliases: ['m'] } }, positional: [threadArgument('thread')] },
     render: { _tag: 'Text', lines: ['{changeId}\t{description}'] },
   },
-  { _tag: 'Tool', operation: 'workspaces.integrate' },
-  { _tag: 'Tool', operation: 'workspaces.remove', destructive: true },
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.integrate',
+    cli: { capabilities: ['tools', 'workspace'], positional: [threadArgument('thread')] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          when: '{baseAdvanced|yes:1}',
+          lines: [
+            'integrated {revisions|count} revision(s) of thread {thread}[[ across {repos|count|unless:0} repositories]]: {base} → {revisions|first|pick:changeId|head:12}',
+          ],
+        },
+        {
+          when: '{upToDate|yes:1}',
+          lines: [{ when: '{baseAdvanced|no:1}', lines: ['thread {thread}: nothing to integrate into {base}[[ across {repos|count|unless:0} repositories]]'] }],
+        },
+        {
+          when: '{baseAdvanced|no:1}',
+          lines: [
+            {
+              when: '{upToDate|no:1}',
+              lines: [
+                'rebased {revisions|count} revision(s) of thread {thread} onto {base}[[ across {repos|count|unless:0} repositories]]; {base} was not moved',
+              ],
+            },
+          ],
+        },
+        {
+          each: 'repos',
+          lines: [
+            { when: '{baseAdvanced|yes:1}', lines: ['{name}\t{vcs}\tintegrated'] },
+            { when: '{upToDate|yes:1}', lines: [{ when: '{baseAdvanced|no:1}', lines: ['{name}\t{vcs}\tup to date'] }] },
+            { when: '{upToDate|no:1}', lines: [{ when: '{baseAdvanced|no:1}', lines: ['{name}\t{vcs}\tnot moved'] }] },
+          ],
+        },
+        // The caller's own working copy stays where it was: say how to build on the result.
+        { when: '{baseAdvanced|yes:1}', lines: [{ status: '`jj new {base}` starts on it; `mao workspaces remove {thread}` drops the workspace.' }] },
+        { status: '{note}' },
+        {
+          when: '{conflicts|count|unless:0}',
+          lines: [{ status: '{conflicts|count} conflicted revision(s); resolve them in the workspace, then run this again.' }],
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.remove',
+    destructive: true,
+    cli: { capabilities: ['tools', 'workspace'], positional: [threadArgument('thread')] },
+    render: {
+      _tag: 'Text',
+      lines: ['removed {name}\t{path}', { status: '`mao workspaces create {thread}` makes a fresh one.' }],
+    },
+  },
   { _tag: 'Tool', operation: 'workspaces.recipe' },
   { _tag: 'Tool', operation: 'checkpoints.create' },
   {
@@ -725,7 +794,15 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'processes.logs' },
-  { _tag: 'Tool', operation: 'processes.start' },
+  {
+    _tag: 'Tool',
+    operation: 'processes.start',
+    cli: { capabilities: ['tools', 'processes'], positional: ['name', 'command'] },
+    render: {
+      _tag: 'Text',
+      lines: [processLine, { status: 'logs: mao processes logs {name} -f' }],
+    },
+  },
   {
     _tag: 'Tool',
     operation: 'processes.stop',
