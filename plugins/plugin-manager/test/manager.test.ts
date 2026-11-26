@@ -375,6 +375,7 @@ describe('plugin manager', () => {
                 ['harness', 'first-thread', 'todo', 'run'],
                 ['harness', 'network-sandbox', 'done', 'leave'],
                 ['harness', 'model-account', 'todo', 'leave'],
+                ['harness', 'serve-web', 'unavailable', 'leave'],
               ],
             )
             assert.isTrue(before.complete, 'only optional steps are left, and unavailable ones cannot block')
