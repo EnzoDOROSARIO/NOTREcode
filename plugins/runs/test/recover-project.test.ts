@@ -88,25 +88,29 @@ describe('runs.recover scoped to one project', () => {
     () =>
       Effect.gen(function* () {
         const { db, file } = yield* scratch
+        // A thread records an absolute project path that must exist on the machine recording it: use real directories.
+        const fs = yield* FileSystem.FileSystem
+        const pa = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-recover-pa-' })
+        const pb = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-recover-pb-' })
         const held = yield* holdAt('B')
         const first = yield* runtime({ db, plugins: [held.plugin] })
-        const thread = yield* first.invoke(threadsCreate, { title: 'legacy', project: '/pa' })
+        const thread = yield* first.invoke(threadsCreate, { title: 'legacy', project: pa })
         // No project scope: this run records no project, the way every run did before the column existed.
         yield* strand({ kernel: first, file, threadId: thread.id, reached: held.reached })
 
         const next = yield* runtime({ db, plugins: [idle] })
-        // /pb cannot claim it: the thread says /pa, so the run stays parked and the report names the project that owns it.
-        const wrong = yield* recover(next, '/pb')
+        // Another project cannot claim it: the thread says `pa`, so the run stays parked and the report names it.
+        const wrong = yield* recover(next, pb)
         assert.deepStrictEqual(wrong.resumed, [])
         assert.deepStrictEqual(
           wrong.parked.map(entry => [entry.runId, entry.project]),
-          [['run-1', '/pa']],
+          [['run-1', pa]],
         )
-        assert.match(wrong.parked[0]?.hint ?? '', /\/pa/)
+        assert.include(wrong.parked[0]?.hint ?? '', pa)
         assert.strictEqual((yield* next.invoke(runsGet, { runId: 'run-1' })).state, 'running')
 
-        // /pa adopts it through the thread and resumes it.
-        const own = yield* recover(next, '/pa')
+        // `pa` adopts it through the thread and resumes it.
+        const own = yield* recover(next, pa)
         assert.deepStrictEqual(
           own.resumed.map(run => run.state),
           ['completed'],
