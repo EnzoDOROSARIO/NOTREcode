@@ -14,6 +14,7 @@ import { messagesList, threadsCreate } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { workspacesRevision } from '@maocode/workspace-jj/contracts'
 import { Effect, FileSystem, Option, Path, Ref, Schema, type Scope } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { CheckRun, type CheckDefinition } from '../src/contracts.ts'
 import { checksDone, checksGet, checksList, checksRun, checksRuns, operations, projectChecksPlugin, ProjectChecksOptions } from '../src/index.ts'
 import { ChecksModel } from '../src/model.ts'
@@ -148,7 +149,7 @@ const withChecks = <A, E, const P extends ReadonlyArray<Plugin<any>> = readonly 
     readonly kernel: KernelShape
     readonly root: string
     readonly revision: Ref.Ref<string>
-  }) => Effect.Effect<A, E, Scope.Scope | FileSystem.FileSystem>,
+  }) => Effect.Effect<A, E, Scope.Scope | FileSystem.FileSystem | SqlClient.SqlClient>,
   ...extra: P
 ) =>
   Effect.gen(function* () {
@@ -476,6 +477,53 @@ describe('checks operations', () => {
         turnFixture(turns),
       )
     }),
+  )
+
+  it.live(
+    'a receipt id works by any unique prefix of at least 8 characters, and a short or shared one is refused with its candidates',
+    () =>
+      withChecks(
+        { checks: [sh('test', 'echo ok')] },
+        ({ kernel }) =>
+          Effect.gen(function* () {
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'prefix receipts' })
+            const receipt = yield* kernel.invoke(checksRun, { threadId: thread.id })
+            // Two random uuids practically never share eight characters, so the shared prefix is seeded from a real receipt.
+            const sql = yield* SqlClient.SqlClient
+            const firstId = 'aaaaaaaa-1111-4111-8111-111111111111'
+            const secondId = 'aaaaaaaa-2222-4222-8222-222222222222'
+            const json = (id: string) => JSON.stringify({ ...receipt, id })
+            yield* sql`INSERT INTO project_check_runs (id, thread_id, started_at, run) VALUES (${firstId}, ${thread.id}, ${receipt.startedAt}, ${json(firstId)})`
+            yield* sql`INSERT INTO project_check_runs (id, thread_id, started_at, run) VALUES (${secondId}, ${thread.id}, ${receipt.startedAt}, ${json(secondId)})`
+
+            const short = yield* Effect.flip(kernel.invoke(checksGet, { runId: 'aaaa' }))
+            assert.strictEqual(short._tag, 'CheckRunIdInvalid')
+            if (short._tag === 'CheckRunIdInvalid') {
+              assert.strictEqual(short.reason, 'too-short')
+              assert.deepStrictEqual([...short.matches], [])
+              assert.include(short.hint, 'at least the first 8 characters')
+            }
+
+            const ambiguous = yield* Effect.flip(kernel.invoke(checksGet, { runId: 'aaaaaaaa' }))
+            assert.strictEqual(ambiguous._tag, 'CheckRunIdInvalid')
+            if (ambiguous._tag === 'CheckRunIdInvalid') {
+              assert.strictEqual(ambiguous.reason, 'ambiguous')
+              assert.deepStrictEqual([...ambiguous.matches].sort(), [firstId, secondId].sort(), 'the refusal names every candidate')
+              assert.include(ambiguous.hint, firstId)
+              assert.include(ambiguous.hint, secondId)
+            }
+
+            const prefixed = yield* kernel.invoke(checksGet, { runId: 'aaaaaaaa-2' })
+            assert.strictEqual(prefixed.id, secondId)
+            assert.strictEqual((yield* kernel.invoke(checksGet, { runId: receipt.id })).id, receipt.id, 'the full id still works')
+
+            const missing = yield* Effect.flip(kernel.invoke(checksGet, { runId: 'deadbeef' }))
+            assert.strictEqual(missing._tag, 'CheckRunNotFound')
+          }),
+        threadsPlugin,
+      ),
+    // Spawns /bin/sh once; the other two receipts are seeded rows.
+    10_000,
   )
 })
 

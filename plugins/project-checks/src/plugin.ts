@@ -1,7 +1,18 @@
 import { agentStopCheck } from '@maocode/agent-loop/seams'
 import { contributeUi } from '@maocode/docklayout/contracts'
 import { serveUiFolder } from '@maocode/docklayout/serve-ui'
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded, withInvocation } from '@maocode/kernel'
+import {
+  contribute,
+  contributeEach,
+  CurrentInvocation,
+  definePlugin,
+  Kernel,
+  minIdPrefix,
+  resolveIdPrefix,
+  Verdict,
+  whenLoaded,
+  withInvocation,
+} from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { messagesList } from '@maocode/threads/contracts'
@@ -12,6 +23,7 @@ import {
   type AfterTurn,
   type CheckDefinition,
   type CheckRun,
+  CheckRunIdInvalid,
   CheckRunNotFound,
   checksDone,
   checksGet,
@@ -239,10 +251,39 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
           return Option.none<string>()
         }).pipe(Effect.orElseSucceed(() => Option.none<string>()))
 
+      /** The receipt a copied id names: the full id, or any unique prefix of at least `minIdPrefix` characters. */
+      const runIdOf = (raw: string) =>
+        Effect.gen(function* () {
+          const resolution = yield* resolveIdPrefix({ raw, candidates: store.matching })
+          if (resolution._tag === 'TooShort')
+            return yield* new CheckRunIdInvalid({
+              id: resolution.prefix,
+              reason: 'too-short',
+              matches: [],
+              message: `check receipt id ${resolution.prefix} is too short to name one receipt`,
+              hint: `Pass at least the first ${minIdPrefix} characters \`mao checks runs\` prints, or the full id.`,
+            })
+          if (resolution._tag === 'Ambiguous')
+            return yield* new CheckRunIdInvalid({
+              id: resolution.prefix,
+              reason: 'ambiguous',
+              matches: resolution.candidates,
+              message: `check receipt id ${resolution.prefix} matches ${resolution.candidates.length} receipts`,
+              hint: `Pass a longer prefix or the full id: ${resolution.candidates.join(', ')}.`,
+            })
+          if (resolution._tag === 'None')
+            return yield* new CheckRunNotFound({
+              message: `no check receipt ${resolution.prefix}`,
+              hint: 'List receipts with `mao checks runs --thread <id>`; a pruned receipt is gone (historyLimit).',
+            })
+          return resolution.id
+        })
+
       const get = (input: typeof checksGet.input.Type) =>
         Effect.gen(function* () {
           const threadId = yield* threadOf(input)
-          const id = input.runId ?? (input.callId === undefined ? undefined : Option.getOrUndefined(yield* byCall(threadId, input.callId)))
+          const byRunId = input.runId === undefined ? undefined : yield* runIdOf(input.runId)
+          const id = byRunId ?? (input.callId === undefined ? undefined : Option.getOrUndefined(yield* byCall(threadId, input.callId)))
           const found = id === undefined ? Option.none<CheckRun>() : yield* store.get(id)
           if (Option.isSome(found)) return found.value
           return yield* new CheckRunNotFound({

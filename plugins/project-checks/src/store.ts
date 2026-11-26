@@ -58,5 +58,14 @@ export const makeRunStore = (sql: SqlClient.SqlClient, historyLimit: number) => 
       Effect.mapError(storageFailure),
     )
 
-  return { save, list, get }
+  /** The receipt ids starting with `prefix`, newest first: what a command resolves a copied prefix against. */
+  const matching = (prefix: string) =>
+    sql<{ readonly run: string }>`SELECT run FROM project_check_runs WHERE id >= ${prefix} AND id < ${`${prefix}\uffff`}
+      ORDER BY started_at DESC, rowid DESC LIMIT 10`.pipe(
+      Effect.flatMap(decodeAll),
+      Effect.map(runs => runs.map(run => run.id)),
+      Effect.mapError(storageFailure),
+    )
+
+  return { save, list, get, matching }
 }

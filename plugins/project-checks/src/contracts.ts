@@ -169,6 +169,20 @@ export class NoChecksDeclared extends Schema.TaggedError<NoChecksDeclared>()('No
 
 export class CheckRunNotFound extends Schema.TaggedError<CheckRunNotFound>()('CheckRunNotFound', { message: Schema.String, hint: Schema.String }) {}
 
+/**
+ * The receipt id cannot name one receipt: shorter than the prefix `mao checks runs` prints, or a prefix several
+ * receipts share. Every command that takes a receipt id accepts the first 8+ characters of it.
+ */
+export class CheckRunIdInvalid extends Schema.TaggedError<CheckRunIdInvalid>()('CheckRunIdInvalid', {
+  /** What the caller passed, trimmed. */
+  id: Schema.String,
+  reason: Schema.Literals(['too-short', 'ambiguous']),
+  /** The receipts the prefix matches, newest first; empty when the prefix is too short to look one up. */
+  matches: Schema.Array(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 export class ChecksStorageFailure extends Schema.TaggedError<ChecksStorageFailure>()('ChecksStorageFailure', { message: Schema.String, hint: Schema.String }) {}
 
 export class CheckWorkspaceUnavailable extends Schema.TaggedError<CheckWorkspaceUnavailable>()('CheckWorkspaceUnavailable', {
@@ -176,7 +190,7 @@ export class CheckWorkspaceUnavailable extends Schema.TaggedError<CheckWorkspace
   hint: Schema.String,
 }) {}
 
-const ChecksError = Schema.Union([NoChecksDeclared, CheckRunNotFound, ChecksStorageFailure, CheckWorkspaceUnavailable])
+const ChecksError = Schema.Union([NoChecksDeclared, CheckRunNotFound, CheckRunIdInvalid, ChecksStorageFailure, CheckWorkspaceUnavailable])
 
 const ThreadId = Schema.optionalKey(
   Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({
@@ -230,7 +244,13 @@ export const checksGet = defineOperation({
   kind: 'query',
   description:
     'One check receipt in full, by `runId`, or the receipt a `checks.run` tool call of a thread produced (`threadId` + `callId`, as the timeline card asks). Read-only.',
-  input: Schema.Struct({ runId: Schema.optionalKey(Schema.String), threadId: ThreadId, callId: Schema.optionalKey(Schema.String) }),
+  input: Schema.Struct({
+    runId: Schema.optionalKey(
+      Schema.String.annotate({ description: 'The full receipt id, or any unique prefix of at least 8 characters that `mao checks runs` prints.' }),
+    ),
+    threadId: ThreadId,
+    callId: Schema.optionalKey(Schema.String),
+  }),
   output: CheckRun,
   error: ChecksError,
 })
