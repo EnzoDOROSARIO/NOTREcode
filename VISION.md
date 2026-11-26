@@ -62,7 +62,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 15. ✓ Every empty view offers one next action.
 16. ○ "What's new" lists plugin changes since the user's last visit, in user terms.
 17. ✓ Settings open in a dialog that can expand to the whole window or open as a tab, then be docked, split or moved like any other panel.
-18. ◐ Each setting has a control for its type (switch, choice, number with its bounds, text, secret reference, list, key–value list, a group of fields, an on/off switch for a value that may be off), and the value is checked before it is sent. JSON remains only for shapes none of these draws (a list of objects, a union of objects). The plugin manager's config form still uses its own generated fields.
+18. ✓ Each setting has a control for its type (switch, choice, number with its bounds, text, secret reference, list, key–value list, a group of fields, a list of groups, a choice between kinds, an on/off switch for a value that may be off), the value is checked before it is sent, and Settings and the plugin manager share the same controls. A setting marked deprecated says so with its removal date.
 
 ## 3. Agent harness
 
