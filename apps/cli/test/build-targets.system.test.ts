@@ -1,6 +1,6 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Option, Path, PlatformError, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -10,6 +10,17 @@ const root = new URL('../../../', import.meta.url)
 const hostTarget = `${globalThis.process.platform === 'linux' ? 'linux' : globalThis.process.platform}-${globalThis.process.arch === 'x64' ? 'x64' : globalThis.process.arch}`
 const releaseTargets = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64']
 const hostIsReleaseTarget = releaseTargets.includes(hostTarget)
+
+/** Every emitted file, joined: the iroh import lands in whichever chunk the bundler gives it. */
+const readBundle = (fs: FileSystem.FileSystem, path: Path.Path, directory: string): Effect.Effect<string, PlatformError.PlatformError> =>
+  Effect.gen(function* () {
+    const names = yield* fs.readDirectory(directory)
+    const parts = yield* Effect.forEach(names, name => {
+      const file = path.join(directory, name)
+      return Effect.flatMap(fs.stat(file), info => (info.type === 'Directory' ? readBundle(fs, path, file) : fs.readFileString(file)))
+    })
+    return parts.join('\n')
+  })
 
 const run = (command: string, args: ReadonlyArray<string>, options: { readonly cwd: string; readonly env?: Record<string, string> }) =>
   Effect.scoped(
@@ -103,5 +114,32 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
         assert.include(conflicting.stdout + conflicting.stderr, 'cannot be combined with --no-binaries')
       }).pipe(Effect.provide(NodeServices.layer)),
     60_000,
+  )
+})
+
+describe('apps/cli/build.ts: the iroh native addon stays out of the bundle', () => {
+  it.live(
+    'builds the Node bundle instead of following the installed `.node` prebuild',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const project = yield* path.fromFileUrl(root)
+        const dist = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-iroh-external-' }), 'dist')
+
+        // pnpm installs the host's iroh prebuild (`@number0/iroh-linux-x64-gnu` on the release runner), so a bundler
+        // that resolves `require('@number0/iroh-…')` hits its `.node` file and stops with UNLOADABLE_DEPENDENCY.
+        const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--no-binaries'], { cwd: project })
+        assert.strictEqual(built.exitCode, 0, built.stderr)
+        assert.notInclude(built.stderr, 'UNLOADABLE_DEPENDENCY')
+
+        // The specifier survives as a runtime import (carrier-iroh reports IrohUnavailable when it cannot load), and no
+        // chunk carries the addon's loader or a platform prebuild path.
+        const bundle = yield* readBundle(fs, path, dist)
+        assert.include(bundle, '@number0/iroh', 'the dynamic import must stay a runtime specifier')
+        assert.notInclude(bundle, '@number0/iroh-')
+        assert.notMatch(bundle, /iroh\.[a-z0-9-]+\.node/u)
+      }).pipe(Effect.provide(NodeServices.layer)),
+    120_000,
   )
 })

@@ -1,8 +1,9 @@
 /**
- * The iroh binding, behind one module so a bundler can swap it per target: `bun build --compile` replaces this file with
- * a `require` of the platform package the binary embeds (`@number0/iroh-darwin-arm64` here), as `poc/iroh-carrier`
- * proves. A target with no prebuild (Intel Macs) answers `undefined`, which the carrier reports as `IrohUnavailable` so
- * the path ladder falls back instead of a failed plugin generation.
+ * The iroh binding, behind one module so a release build can ship it, or not, without touching the carrier: the CLI bundle
+ * keeps `@number0/iroh` external (`apps/cli/build-externals.ts`) because rolldown cannot bundle the platform `.node`
+ * prebuild and Bun cannot embed it. A target with no prebuild next to the binary (Intel Macs, and every release asset
+ * today) answers `undefined`, which the carrier reports as `IrohUnavailable` so the path ladder falls back instead of a
+ * failed plugin generation.
  */
 export type Iroh = typeof import('@number0/iroh')
 

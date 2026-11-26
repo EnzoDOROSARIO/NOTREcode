@@ -6,6 +6,7 @@ import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
+import { bundleExternals } from './build-externals.ts'
 
 /** The release targets, named `<os>-<arch>` like the assets, `SHA256SUMS` and the one-liner in `apps/cli/README.md`. */
 const releaseTargets = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'] as const
@@ -61,8 +62,8 @@ const buildCli = Effect.fn('cli build')(function* () {
     build({
       input: entry,
       platform: 'node',
-      // Bun's embedded SQLite has no ESM specifier for a Node bundle; only the Bun-compiled binary ever imports it.
-      external: ['bun:sqlite'],
+      // `bun:sqlite` has no ESM specifier for a Node bundle, and the iroh addon cannot be bundled at all.
+      external: [...bundleExternals],
       logLevel: 'warn',
       output: { dir: dist, entryFileNames: 'mao.mjs', format: 'esm', minify: true, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
     }),
