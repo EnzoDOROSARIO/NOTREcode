@@ -1789,7 +1789,7 @@ Schemas: [input](schemas/delegation.report.input.json) · [output](schemas/deleg
 
 ### `devices.confirm`
 
-mutation · exposed · `mao devices confirm`
+mutation · exposed · `mao devices confirm` · `mao get-help`
 
 Confirm the match code the phone and this installation both showed when it paired, so the device it belongs to starts reaching this installation. Runs only when the user asked, after comparing the two screens: a device paired with `confirm: true` is refused until then. The code is derived from the session handshake and never stored, so the installation re-reads it from the device's next attempt; `mao devices list` prints it. `code` is Crockford base32, 8 characters (`XXXX-XXXX`); its dash, spaces and case do not matter.
 
@@ -1814,7 +1814,7 @@ Schemas: [input](schemas/devices.list.input.json) · [output](schemas/devices.li
 
 ### `devices.pair`
 
-mutation · exposed · `mao devices pair` · `mao pair`
+mutation · exposed · `mao devices pair` · `mao get-help`
 
 Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default ["@default"]; "@admin" only when listed here) and lasts `deviceTtlSeconds` (default: forever). `approve: true` grants the device the approval capability: without it a device can start runs but a person on this installation must answer the approvals they park. `confirm: true` holds the device until the owner compares the 8-character match code both screens show and runs `devices.confirm`. Needs relay.url and relay.appUrl. With `peer: true` the link is for another installation (`relay.pair` there): it reaches this installation's federation app over the relay and gets no operations through the transport unless `expose` lists some; relay.appUrl is not needed.
 
@@ -1831,7 +1831,7 @@ Schemas: [input](schemas/devices.pair.input.json) · [output](schemas/devices.pa
 
 ### `devices.revoke`
 
-mutation · exposed · **destructive** · `mao devices revoke`
+mutation · exposed · **destructive** · `mao devices revoke` · `mao get-help`
 
 Revoke one paired device: its token and key are refused from the next handshake or call, and its open relay sessions close. Runs only when the user asked; `confirm: true` is required. Pair again to restore access.
 
@@ -4850,7 +4850,7 @@ Schemas: [input](schemas/relay.pair.input.json) · [output](schemas/relay.pair.o
 
 ### `relay.serve`
 
-stream · internal: stream the server profile holds for the relay connection; relay.status is the exposed read
+stream · internal: stream the server profile holds for the relay connection; relay.status is the exposed read · `mao get-help`
 
 Hold the outbound relay connection and serve paired devices through it until interrupted. Internal: the server profile runs it.
 
