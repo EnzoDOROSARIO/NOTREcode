@@ -14,6 +14,7 @@ export type Shape =
   | { readonly kind: 'record'; readonly value: Shape }
   | { readonly kind: 'object'; readonly fields: ReadonlyArray<ObjectField> }
   | { readonly kind: 'nullable'; readonly inner: Shape }
+  | { readonly kind: 'union'; readonly tag: string | undefined; readonly variants: ReadonlyArray<Variant> }
   | { readonly kind: 'json' }
 
 export interface ObjectField {
@@ -21,6 +22,18 @@ export interface ObjectField {
   readonly shape: Shape
   readonly required: boolean
   readonly description: string
+}
+
+/** One kind a union may take, named by its tag literal (`brave`) or, without a tag, by its kind (`Text`). */
+interface Variant {
+  readonly label: string
+  readonly shape: Shape
+}
+
+/** What is wrong with a value, and the leaf path it is wrong at. */
+interface Issue {
+  readonly path: ReadonlyArray<string>
+  readonly message: string
 }
 
 const JsonObject = Schema.Record(Schema.String, Schema.Json)
@@ -39,8 +52,6 @@ const nonFinite = (branch: JsonObject) => {
 /** `Schema.Int` carries the safe-integer range as bounds: that is no bound a person picked. */
 const picked = (bound: number | undefined) => (bound === undefined || Math.abs(bound) >= Number.MAX_SAFE_INTEGER ? undefined : bound)
 
-const primitive = (shape: Shape) => shape.kind === 'boolean' || shape.kind === 'enum' || shape.kind === 'number' || shape.kind === 'string'
-
 const numberShape = (schema: JsonObject, integer: boolean): Shape => {
   const exclusiveMinimum = asNumber(schema['exclusiveMinimum'])
   const exclusiveMaximum = asNumber(schema['exclusiveMaximum'])
@@ -50,15 +61,76 @@ const numberShape = (schema: JsonObject, integer: boolean): Shape => {
   return { kind: 'number', integer, ...(minimum === undefined ? {} : { minimum }), ...(maximum === undefined ? {} : { maximum }) }
 }
 
+const kindWord = (shape: Shape): string => {
+  switch (shape.kind) {
+    case 'boolean':
+      return 'Switch'
+    case 'enum':
+      return 'Choice'
+    case 'number':
+      return 'Number'
+    case 'string':
+      return 'Text'
+    case 'list':
+      return 'List'
+    case 'record':
+      return 'Entries'
+    case 'object':
+      return 'Fields'
+    case 'union':
+      return 'Choice'
+    case 'nullable':
+      return 'Optional'
+    case 'json':
+      return 'JSON'
+  }
+}
+
+/** The value of field `name` when it is one literal: the tag that picks a union's branch. */
+const singleLiteral = (shape: Shape, name: string): Schema.Json | undefined => {
+  if (shape.kind !== 'object') return undefined
+  const field = shape.fields.find(entry => entry.name === name)
+  if (field === undefined || field.shape.kind !== 'enum' || field.shape.options.length !== 1) return undefined
+  return field.shape.options[0]
+}
+
+/** The first field every branch has as one literal, with distinct values: that literal names the branch. */
+const tagOf = (shapes: ReadonlyArray<Shape>): string | undefined => {
+  const first = shapes[0]
+  if (first === undefined || first.kind !== 'object') return undefined
+  for (const name of first.fields.map(field => field.name)) {
+    const literals = shapes.map(shape => singleLiteral(shape, name))
+    if (literals.some(literal => literal === undefined)) continue
+    const labels = literals.map(literal => (literal === undefined ? '' : display(literal)))
+    if (new Set(labels).size === labels.length) return name
+  }
+  return undefined
+}
+
+const variantsOf = (shapes: ReadonlyArray<Shape>): { readonly tag: string | undefined; readonly variants: ReadonlyArray<Variant> } => {
+  const tag = tagOf(shapes)
+  return {
+    tag,
+    variants: shapes.map(shape => {
+      const literal = tag === undefined ? undefined : singleLiteral(shape, tag)
+      return { label: literal === undefined ? kindWord(shape) : display(literal), shape }
+    }),
+  }
+}
+
 const unionShape = (branches: ReadonlyArray<JsonObject>, secret: boolean): Shape => {
   const kept = branches.filter(branch => !nonFinite(branch))
   const withoutNull = kept.filter(branch => branch['type'] !== 'null')
+  if (withoutNull.length === 0) return { kind: 'json' }
+  const shapes = withoutNull.map(branch => shapeOf(branch, { secret }))
   const inner: Shape =
-    withoutNull.length === 1 && withoutNull[0] !== undefined
-      ? shapeOf(withoutNull[0], { secret })
-      : withoutNull.length > 0 && withoutNull.every(branch => Array.isArray(branch['enum']) || 'const' in branch)
+    withoutNull.length === 1 && shapes[0] !== undefined
+      ? shapes[0]
+      : withoutNull.every(branch => Array.isArray(branch['enum']) || 'const' in branch)
         ? { kind: 'enum', options: withoutNull.flatMap(branch => ('const' in branch ? [branch['const'] ?? null] : asArray(branch['enum']))) }
-        : { kind: 'json' }
+        : shapes.some(shape => shape.kind === 'json')
+          ? { kind: 'json' }
+          : { kind: 'union', ...variantsOf(shapes) }
   return withoutNull.length < kept.length && inner.kind !== 'json' ? { kind: 'nullable', inner } : inner
 }
 
@@ -87,7 +159,7 @@ const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { 
   if (type === 'string') return { kind: 'string', secret: options.secret }
   if (type === 'array') {
     const item = shapeOf(object['items'] ?? {}, options)
-    return primitive(item) ? { kind: 'list', item } : { kind: 'json' }
+    return item.kind === 'json' ? { kind: 'json' } : { kind: 'list', item }
   }
   const properties = asObject(object['properties'])
   if (properties !== undefined && Object.keys(properties).length > 0) {
@@ -103,14 +175,57 @@ const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { 
   const additional = asObject(object['additionalProperties'])
   if (type === 'object' && additional !== undefined) {
     const value = shapeOf(additional, options)
-    return primitive(value) ? { kind: 'record', value } : { kind: 'json' }
+    return value.kind === 'json' ? { kind: 'json' } : { kind: 'record', value }
   }
   return { kind: 'json' }
 }
 
-/** Whether the field needs the row's full width (a group, a list, a record or JSON) instead of the control column. */
+/** Whether the field needs the row's full width (a group, a list, a record, a union or JSON) instead of the control column. */
 const isWide = (shape: Shape): boolean =>
-  shape.kind === 'object' || shape.kind === 'list' || shape.kind === 'record' || shape.kind === 'json' || (shape.kind === 'nullable' && isWide(shape.inner))
+  shape.kind === 'object' ||
+  shape.kind === 'list' ||
+  shape.kind === 'record' ||
+  shape.kind === 'json' ||
+  shape.kind === 'union' ||
+  (shape.kind === 'nullable' && isWide(shape.inner))
+
+/** Whether a value is the kind of value a shape takes, without looking inside its fields. */
+const fits = (shape: Shape, value: Schema.Json): boolean => {
+  switch (shape.kind) {
+    case 'boolean':
+      return typeof value === 'boolean'
+    case 'number':
+      return typeof value === 'number'
+    case 'string':
+      return typeof value === 'string'
+    case 'enum':
+      return shape.options.some(option => display(option) === display(value))
+    case 'list':
+      return Array.isArray(value)
+    case 'record':
+    case 'object':
+      return !Array.isArray(value) && asObject(value) !== undefined
+    case 'nullable':
+      return value === null || fits(shape.inner, value)
+    case 'union':
+      return shape.variants.some(variant => fits(variant.shape, value))
+    case 'json':
+      return true
+  }
+}
+
+/** Which of a union's kinds a value is: its tag literal, else the first kind that fits; `-1` when none does. */
+const variantIndex = (shape: Shape, value: Schema.Json): number => {
+  if (shape.kind !== 'union') return -1
+  const tag = shape.tag
+  const chosen = tag === undefined ? undefined : display(getIn(value, [tag]))
+  return shape.variants.findIndex(variant => {
+    const literal = tag === undefined ? undefined : singleLiteral(variant.shape, tag)
+    if (literal !== undefined) return display(literal) === chosen
+    if (tag !== undefined) return false
+    return fits(variant.shape, value)
+  })
+}
 
 /** The value a field starts from when it is switched on or added. */
 const defaultFor = (shape: Shape): Schema.Json => {
@@ -129,27 +244,35 @@ const defaultFor = (shape: Shape): Schema.Json => {
       return {}
     case 'object':
       return Object.fromEntries(shape.fields.filter(field => field.required).map(field => [field.name, defaultFor(field.shape)]))
+    case 'union': {
+      const first = shape.variants[0]
+      return first === undefined ? null : defaultFor(first.shape)
+    }
     case 'nullable':
     case 'json':
       return null
   }
 }
 
-/** The shape at a path inside a field (object fields by name, list and record entries by key). */
-const shapeAt = (shape: Shape, path: ReadonlyArray<string>): Shape | undefined => {
+/** The shape at a path inside a field (object fields by name, list and record entries by key); a union consumes no segment. */
+const shapeAt = (shape: Shape, path: ReadonlyArray<string>, value: Schema.Json = null): Shape | undefined => {
   const [head, ...rest] = path
   if (head === undefined) return shape
   switch (shape.kind) {
     case 'nullable':
-      return shapeAt(shape.inner, path)
+      return shapeAt(shape.inner, path, value)
+    case 'union': {
+      const variant = shape.variants[Math.max(variantIndex(shape, value), 0)]
+      return variant === undefined ? undefined : shapeAt(variant.shape, path, value)
+    }
     case 'object': {
       const field = shape.fields.find(entry => entry.name === head)
-      return field === undefined ? undefined : shapeAt(field.shape, rest)
+      return field === undefined ? undefined : shapeAt(field.shape, rest, getIn(value, [head]))
     }
     case 'list':
-      return shapeAt(shape.item, rest)
+      return shapeAt(shape.item, rest, getIn(value, [head]))
     case 'record':
-      return shapeAt(shape.value, rest)
+      return shapeAt(shape.value, rest, getIn(value, [head]))
     default:
       return undefined
   }
@@ -208,47 +331,98 @@ const bounds = (shape: Extract<Shape, { readonly kind: 'number' }>) =>
         : ''
 
 /**
- * What is wrong with a value before it is sent, with what to enter instead; the runtime's own refusal (with its hint)
+ * What is wrong with a value before it is sent, and the leaf path it is wrong at; the runtime's own refusal (with its hint)
  * still shows for what only it knows (a missing secret, a project-only key).
  */
-const problemOf = (shape: Shape, value: Schema.Json, path: ReadonlyArray<string> = []): string | undefined => {
+const issueOf = (shape: Shape, value: Schema.Json, path: ReadonlyArray<string> = []): Issue | undefined => {
   switch (shape.kind) {
     case 'number': {
-      if (typeof value !== 'number') return `${label(path)} is not a number. Enter a ${shape.integer ? 'whole ' : ''}number ${bounds(shape)}, or Reset.`
+      if (typeof value !== 'number')
+        return { path, message: `${label(path)} is not a number. Enter a ${shape.integer ? 'whole ' : ''}number ${bounds(shape)}, or Reset.` }
       const outside = (shape.minimum !== undefined && value < shape.minimum) || (shape.maximum !== undefined && value > shape.maximum)
       if (outside || (shape.integer && !Number.isInteger(value)))
-        return `${label(path)} must be a ${shape.integer ? 'whole ' : ''}number ${bounds(shape)}. Enter one in that range, or Reset.`
+        return { path, message: `${label(path)} must be a ${shape.integer ? 'whole ' : ''}number ${bounds(shape)}. Enter one in that range, or Reset.` }
       return undefined
     }
     case 'string':
       return shape.secret && typeof value === 'string' && value !== '' && !value.startsWith('secret:')
-        ? `${label(path)} holds credentials as a reference: enter secret:ALIAS and set MAOCODE_SECRET_ALIAS in the environment.`
+        ? { path, message: `${label(path)} holds credentials as a reference: enter secret:ALIAS and set MAOCODE_SECRET_ALIAS in the environment.` }
         : undefined
     case 'nullable':
-      return value === null ? undefined : problemOf(shape.inner, value, path)
+      return value === null ? undefined : issueOf(shape.inner, value, path)
     case 'object':
       for (const field of shape.fields) {
         const entry = asObject(value)?.[field.name]
         if (entry === undefined) {
-          if (field.required) return `${label([...path, field.name])} is required. Fill it in, or Reset.`
+          if (field.required) return { path: [...path, field.name], message: `${label([...path, field.name])} is required. Fill it in, or Reset.` }
           continue
         }
-        const problem = problemOf(field.shape, entry, [...path, field.name])
-        if (problem !== undefined) return problem
+        const issue = issueOf(field.shape, entry, [...path, field.name])
+        if (issue !== undefined) return issue
       }
       return undefined
     case 'list':
-      return asArray(value).reduce<string | undefined>((found, entry, index) => found ?? problemOf(shape.item, entry, [...path, String(index)]), undefined)
+      return asArray(value).reduce<Issue | undefined>((found, entry, index) => found ?? issueOf(shape.item, entry, [...path, String(index)]), undefined)
     case 'record':
-      return Object.entries(asObject(value) ?? {}).reduce<string | undefined>(
+      return Object.entries(asObject(value) ?? {}).reduce<Issue | undefined>(
         (found, [key, entry]) =>
-          found ?? (key.trim() === '' ? `${label(path)} has an entry without a name. Name it, or remove it.` : problemOf(shape.value, entry, [...path, key])),
+          found ??
+          (key.trim() === ''
+            ? { path, message: `${label(path)} has an entry without a name. Name it, or remove it.` }
+            : issueOf(shape.value, entry, [...path, key])),
         undefined,
       )
+    case 'union': {
+      const variant = shape.variants[variantIndex(shape, value)]
+      return variant === undefined ? { path, message: `${label(path)} matches none of its kinds. Pick one, or Reset.` } : issueOf(variant.shape, value, path)
+    }
     default:
       return undefined
   }
 }
+
+const problemOf = (shape: Shape, value: Schema.Json): string | undefined => issueOf(shape, value)?.message
+
+/**
+ * The value at `path` inside `root` replaced by `value`, with a `$on` last segment read as the switch of a value that may
+ * be off (`null`): on is its default, off is `null`.
+ */
+const applyAt = (options: {
+  readonly shape: Shape
+  readonly root: Schema.Json
+  readonly path: ReadonlyArray<string>
+  readonly value: Schema.Json
+  readonly rootDefault?: Schema.Json
+}): Schema.Json => {
+  const { shape, root, path, value } = options
+  const rootDefault = options.rootDefault ?? null
+  const toggled = path.at(-1) === '$on'
+  const target = toggled ? path.slice(0, -1) : path
+  if (!toggled) return setIn(root, target, value)
+  if (value !== true) return setIn(root, target, null)
+  const inner = shapeAt(shape, target, root)
+  if (target.length === 0 && rootDefault !== null) return rootDefault
+  return defaultFor(inner?.kind === 'nullable' ? inner.inner : (inner ?? shape))
+}
+
+/** The value at `path` taken out of `root` (an optional field left to its default). */
+const omitIn = (value: Schema.Json, path: ReadonlyArray<string>): Schema.Json => {
+  const [head, ...rest] = path
+  if (head === undefined) return null
+  if (Array.isArray(value)) {
+    const index = Number(head)
+    return rest.length === 0
+      ? value.filter((_entry, position) => position !== index)
+      : value.map((entry, position) => (position === index ? omitIn(entry, rest) : entry))
+  }
+  const object = asObject(value) ?? {}
+  if (rest.length === 0) return Object.fromEntries(Object.entries(object).filter(([key]) => key !== head))
+  return { ...object, [head]: omitIn(object[head] ?? null, rest) }
+}
+
+/** Why text a field cannot hold is refused, under the field. */
+const invalidText = (shape: Shape, path: ReadonlyArray<string>): string =>
+  `${label(path)} is not valid ${shape.kind === 'json' ? 'JSON' : `for a ${shape.kind}`}. Fix it, or Reset.`
 
 /** Entries of a record value in insertion order; the form edits them as rows. */
 const recordEntries = (value: Schema.Json): ReadonlyArray<readonly [string, Schema.Json]> => Object.entries(asObject(value) ?? {})
@@ -268,9 +442,14 @@ export class SettingShape {
   static readonly at = shapeAt
   static readonly setIn = setIn
   static readonly getIn = getIn
+  static readonly omitIn = omitIn
   static readonly parseText = parseText
   static readonly display = display
+  static readonly variantIndex = variantIndex
+  static readonly issueOf = issueOf
   static readonly problemOf = problemOf
+  static readonly applyAt = applyAt
+  static readonly invalidText = invalidText
   static readonly recordEntries = recordEntries
   static readonly listEntries = asArray
   static readonly renameKey = renameKey
