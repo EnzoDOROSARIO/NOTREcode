@@ -1036,6 +1036,58 @@ const secrets = (generated: Generated) =>
     ),
   ).pipe(described('secrets'), generatedCommands.withGenerated(generated, 'secrets', secretVerbs))
 
+/**
+ * `mao servers`: the CLI-side pairing the VPS trial had to build by hand (a scratch home and a copied token file). A
+ * one-time code minted on the server (`mao web login`, or the link `mao serve` prints) becomes a token stored through the
+ * secret store, recorded in the same `web-app.servers` setting `web.servers` and `web.open` read.
+ */
+const servers = Command.make('servers').pipe(
+  described('servers'),
+  Command.withSubcommands([
+    Command.make(
+      'add',
+      {
+        name: Argument.String('name').pipe(Argument.withDescription('The name `--server <name>` uses (1-80 letters, digits, dots, dashes, underscores).')),
+        url: Argument.String('url').pipe(Argument.withDescription('The address `mao serve` printed, or its whole `#login=` link.')),
+        code: Flag.optional(Flag.String('code')).pipe(Flag.withDescription('The one-time code from `mao web login`; omit it when <url> is the link itself.')),
+        replace: Flag.Boolean('replace').pipe(
+          Flag.withDefault(false),
+          Flag.withDescription('Pair a name that is already configured again, replacing its token.'),
+        ),
+      },
+      config =>
+        run(
+          () => import('./commands/servers.ts'),
+          module =>
+            module.servers.add({
+              name: config.name,
+              url: config.url,
+              code: Option.getOrUndefined(config.code),
+              replace: config.replace,
+            }),
+        ),
+    ).pipe(described('servers add')),
+    Command.make('list', {}, () =>
+      run(
+        () => import('./commands/servers.ts'),
+        module => module.servers.list(),
+      ),
+    ).pipe(described('servers list')),
+    Command.make(
+      'remove',
+      {
+        name: Argument.String('name').pipe(Argument.withDescription('The server name `mao servers list` prints.')),
+        yes: yesFlag,
+      },
+      config =>
+        run(
+          () => import('./commands/servers.ts'),
+          module => module.servers.remove({ name: config.name, yes: config.yes }),
+        ),
+    ).pipe(described('servers remove')),
+  ]),
+)
+
 const checkpointArgument = Argument.String('checkpoint').pipe(Argument.withDescription('Checkpoint id from `mao checkpoints list`.'))
 
 const checkpoints = (generated: Generated) =>
@@ -2402,6 +2454,7 @@ const builders = [
   ['workspaces', (generated: Generated) => workspaces(generated)],
   ['trust', (generated: Generated) => trust(generated)],
   ['secrets', (generated: Generated) => secrets(generated)],
+  ['servers', () => servers],
   ['checkpoints', (generated: Generated) => checkpoints(generated)],
   ['portals', (generated: Generated) => portals(generated)],
   ['processes', (generated: Generated) => processes(generated)],

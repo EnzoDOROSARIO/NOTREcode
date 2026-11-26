@@ -117,6 +117,7 @@ describe('remote coverage', () => {
           assert.isTrue(help.success, `${path} --help: ${help.output}`)
           assert.include(help.output, '--remote-url', `mao ${path} lists --remote-url`)
           assert.include(help.output, '--remote', `mao ${path} lists --remote`)
+          assert.include(help.output, '--server', `mao ${path} lists the paired-server alias --server`)
         }
       }),
     // 71 hand-written commands, each booting the core runtime once: measured 10.8 s for the whole loop (151 ms per

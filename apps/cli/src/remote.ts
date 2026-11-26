@@ -7,6 +7,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
 import { cliErrors, type CliFailure } from './errors.ts'
+import { serversOf } from './servers-config.ts'
 import { version } from './version.ts'
 
 /** Where a local CLI command reaches the installation's running `mao serve`, and the token it authenticates with. */
@@ -60,25 +61,53 @@ const clientIdentity = Effect.gen(function* () {
 })
 
 /**
- * The installation's own server: `--url` when given (a `mao serve --port 0` address), else `server.host:server.port`
- * from config. The token is the first `server.tokens` entry's secret, resolved on this machine; it never leaves it.
+ * One server the CLI reaches: `--remote-url` when given (a `mao serve --port 0` address), a server `mao servers add`
+ * paired (`--server`), else `server.host:server.port` from config. The token is the addressed server's: the first
+ * `server.tokens` entry for the installation's own address, the paired entry's secret for a named server, resolved on this
+ * machine; it never leaves it.
  */
 export const serverTarget = (options: {
   readonly url?: string | undefined
+  readonly server?: string | undefined
 }): Effect.Effect<ServerTarget, CliFailure, Runtime | Secrets | ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
     const runtime = yield* Runtime
     const config = runtime.config
+    if (options.server !== undefined && options.url !== undefined)
+      return yield* Effect.fail(
+        cliErrors.failure(
+          '--server and --remote-url name two different servers',
+          'Pass one: `--server <name>` for a server `mao servers add` paired, or `--remote-url <url>` for an address you know.',
+          'invalid_value',
+        ),
+      )
+    const secrets = yield* Secrets
+    if (options.server !== undefined) {
+      const paired = (yield* serversOf(config)).find(entry => entry.name === options.server)
+      if (paired === undefined) {
+        const names = (yield* serversOf(config)).map(entry => entry.name)
+        return yield* Effect.fail(
+          cliErrors.failure(
+            `no server is named ${options.server}`,
+            names.length === 0
+              ? 'Pair one first: run `mao web login` on the server, then `mao servers add <name> <url> --code <code>` here.'
+              : `Pair it with \`mao servers add ${options.server} <url> --code <code>\`, or use one of: ${names.join(', ')}.`,
+            'not_found',
+          ),
+        )
+      }
+      const token = yield* secrets.resolve(paired.token)
+      return { url: paired.url.replace(/\/$/, ''), token: Redacted.value(token), client: yield* clientIdentity }
+    }
     const first = config.server.tokens[0]
     if (first === undefined)
       return yield* Effect.fail(
         cliErrors.failure(
           'this installation has no server token, so a local command cannot reach its server',
-          'Add a token with `mao config edit` (server.tokens) and export the secret it references, or run `mao serve` on a loopback bind: it mints secret:SERVER_OWNER itself.',
+          'Add a token with `mao config edit` (server.tokens) and export the secret it references, or run `mao serve` on a loopback bind: it mints secret:SERVER_OWNER itself. A remote server can be paired with `mao servers add` instead.',
         ),
       )
     const url = options.url ?? `http://${localHost(config.server.host)}:${config.server.port}`
-    const secrets = yield* Secrets
     const token = yield* secrets.resolve(first.token)
     return { url: url.replace(/\/$/, ''), token: Redacted.value(token), client: yield* clientIdentity }
   }).pipe(Effect.mapError(error => (cliErrors.isCliFailure(error) ? error : cliErrors.renderError(error))))
@@ -173,10 +202,10 @@ export class ServerCalls {
   /** A stream by operation id with a JSON input, answering encoded elements (`ops watch`), like `invokeServer` for a call. */
   static readonly streamEncoded = (target: ServerTarget, operationId: string, input: Schema.Json): Stream.Stream<unknown, CliFailure> =>
     overSocket(target, connection => connection.streamEncoded(operationId, input))
-}
 
-/** `http(s)://` is the address `mao serve` prints; its WebSocket listens on the same one as `ws(s)://`. */
-const webSocketUrl = (url: string) => url.replace(/^http(s?):\/\//u, 'ws$1://')
+  /** `http(s)://` is the address `mao serve` prints; its WebSocket listens on the same one as `ws(s)://`. */
+  static readonly webSocketUrl = (url: string) => url.replace(/^http(s?):\/\//u, 'ws$1://')
+}
 
 /**
  * Opens the server's WebSocket transport (the one `mao tui --url` drives) for one stream. The socket lives exactly as long
@@ -188,7 +217,7 @@ const overSocket = <A>(target: ServerTarget, open: (connection: Connection) => S
     Effect.gen(function* () {
       const sdk = yield* Effect.promise(() => import('@maocode/sdk/client'))
       const connection = yield* sdk
-        .remoteConnection(webSocketUrl(target.url), { token: target.token, client: target.client })
+        .remoteConnection(ServerCalls.webSocketUrl(target.url), { token: target.token, client: target.client })
         .pipe(Effect.mapError(error => (error._tag === 'Disconnected' ? unreachable(target)(error) : cliErrors.renderError(error))))
       return open(connection)
     }).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal)),

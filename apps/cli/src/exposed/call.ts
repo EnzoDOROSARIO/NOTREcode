@@ -158,8 +158,8 @@ const watchHint = (output: unknown) =>
  */
 export type CallTarget = RemoteTarget | { readonly _tag: 'Remote'; readonly url: string; readonly token: string }
 
-/** A `Remote` target either way: the token-less one reads the installation's server, the other already names one. */
-type RemoteCallTarget = { readonly _tag: 'Remote'; readonly url: string | undefined; readonly token?: string | undefined }
+/** A `Remote` target either way: the token-less one reads the installation's server or a paired one, the other already names one. */
+type RemoteCallTarget = { readonly _tag: 'Remote'; readonly url: string | undefined; readonly server?: string | undefined; readonly token?: string | undefined }
 
 /** The server an explicit target names, built without a runtime: a thin client has none to resolve the installation's. */
 const explicitServer = (target: { readonly url: string; readonly token: string }): ServerTarget => ({
@@ -185,7 +185,7 @@ const onServer = <A>(
             () =>
               Effect.flatMap(
                 Effect.promise(() => import('../remote.ts')),
-                remote => Effect.flatMap(remote.serverTarget({ url: target.url }), use),
+                remote => Effect.flatMap(remote.serverTarget({ url: target.url, server: target.server }), use),
               ),
             { pluginLoad: 'off' },
           ),

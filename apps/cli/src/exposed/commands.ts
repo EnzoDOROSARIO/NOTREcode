@@ -58,6 +58,7 @@ interface LeafValues {
   readonly yes: boolean
   readonly remote: boolean
   readonly remoteUrl: Option.Option<string>
+  readonly server: Option.Option<string>
 }
 
 const argumentValue = (value: Option.Option<string> | ReadonlyArray<string> | undefined): string | ReadonlyArray<string> | undefined => {
@@ -148,7 +149,9 @@ const placedAt = (all: ReadonlyArray<Placement>, path: ReadonlyArray<string>, ta
     const group =
       list === undefined
         ? Command.make(name)
-        : Command.make(name, {}, () => handle(list)({ fields: {}, arguments: {}, input: Option.none(), yes: false, remote: false, remoteUrl: Option.none() }))
+        : Command.make(name, {}, () =>
+            handle(list)({ fields: {}, arguments: {}, input: Option.none(), yes: false, remote: false, remoteUrl: Option.none(), server: Option.none() }),
+          )
     const made = group.pipe(Command.withDescription(groupDescription(here)), Command.withSubcommands(deeper))
     // A group only aliases lead to (`mao ps`-style shorthands under a new word) stays out of help too.
     return below.every(each => each.alias) ? Command.unlisted(made) : made

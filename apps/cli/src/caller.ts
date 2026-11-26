@@ -67,7 +67,7 @@ export const withCaller = <A, E = never>(
   target._tag === 'Remote'
     ? withCoreRuntime(
         () =>
-          Effect.flatMap(serverTarget({ url: target.url }), server =>
+          Effect.flatMap(serverTarget({ url: target.url, server: target.server }), server =>
             use({
               invoke: (operation, input) => ServerCalls.rendered(server, operation, input),
               invokeTyped: (operation, input) => ServerCalls.wire(server, operation, input).pipe(Effect.mapError(error => typedFailure(operation, error))),

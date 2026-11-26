@@ -79,6 +79,7 @@ export const commandGroups: Readonly<Record<string, string>> = {
   config: 'Settings: what differs from the defaults and where each value comes from; set, unset, search, export, import, edit.',
   secrets:
     'Stored keys: put a pasted credential on this machine behind a backend (OS keyring, plain 0600 file, a vault), delete one, and see every store with the one command that makes it usable.',
+  servers: 'Servers this CLI can reach: pair a remote `mao serve` with a one-time code so `--server <name>` sends its calls there with that server’s token.',
   checkpoints: 'Rewind points taken at every agent turn start: list them, see what changed, rewind files and conversation.',
   portals: 'A thread’s local dev server, opened to the people who may read the thread: list, open, close, extend, link, ticket, attach.',
   processes: 'Long-running processes (dev servers, watchers) under a supervisor that survives restarts.',
@@ -630,6 +631,25 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('secrets.list'),
     json: 'SecretsReport {secrets[] {alias, variable, state, store, uses[]}, problems[]}',
     remote: { localOnly: "lists this machine's configuration and stores; `mao secrets set --remote` stores a key on a server" },
+  },
+  {
+    path: 'servers add',
+    summary:
+      'Pair a remote `mao serve`: redeem the one-time code from its `mao web login` for a token stored through the secret store, recorded in web-app.servers.',
+    target: local('redeem a server pairing code and store its token as a secret'),
+    json: '{name, url, reference} (never the token)',
+  },
+  {
+    path: 'servers list',
+    summary: 'The servers `--server <name>` can reach, with their addresses; never their tokens.',
+    target: local('list the paired servers in web-app.servers'),
+    json: '{servers: [{name, url}]}',
+  },
+  {
+    path: 'servers remove',
+    summary: 'Forget a paired server and delete the secret its token lived in; asks first, or takes --yes.',
+    target: local('forget a paired server and delete its stored token'),
+    json: '{name, removed: true}',
   },
   {
     path: 'secrets set',
