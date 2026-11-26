@@ -106,8 +106,10 @@ is destructive, both for the caller that asked.
 
 ## Configuration
 
-`plugins.builtin.drafts` (`config.json`). The built-in is **off by default**; `enabled: true` (or `mao plugins enable
-drafts`) turns it on, and nothing else is required.
+`plugins.builtin.drafts` (`config.json`). The built-in is **on by default** (invite-collab lead decision, 2026-11-26):
+a thread's composer binds to its shared draft once two people watch it, so co-editing needs no command. Its tables
+migrate at setup and it opens no draft until a thread is co-edited; `enabled: false` (or `mao plugins disable drafts`)
+turns it off, and nothing else is required.
 
 | Field                | Default | Meaning                                                                                                    |
 | -------------------- | ------- | ---------------------------------------------------------------------------------------------------------- |

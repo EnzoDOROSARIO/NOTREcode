@@ -101,6 +101,8 @@ describe('local profile', () => {
               'backup',
               'doctor',
               'secrets',
+              'drafts',
+              'members',
               'presence',
               'participants',
               'server-clients',
@@ -270,8 +272,10 @@ export default definePlugin({ id: 'hello', version: '1.0.0', operations: [hello]
           assert.strictEqual(plan.operationId, 'fixture.step')
           assert.strictEqual(plan.impl.winner, 'fixture-shout/upper')
           assert.isTrue(plan.steps.some(step => step.phase === 'admit' && step.plugin === 'deny-shout'))
-          const encoded = yield* kernel.invokeEncoded('operations.explain', { operation: 'threads.list' })
-          assert.deepInclude(encoded, { operationId: 'threads.list', direct: true })
+          // `threads.list` is guarded by the members built-in (on by default), so it has a contribution; explain
+          // one operation nothing extends to keep asserting the direct path.
+          const encoded = yield* kernel.invokeEncoded('operations.explain', { operation: 'runtime.info' })
+          assert.deepInclude(encoded, { operationId: 'runtime.info', direct: true })
           const unknown = yield* Effect.flip(kernel.invokeEncoded('operations.explain', { operation: 'nope.nothing' }))
           assert.strictEqual(unknown._tag, 'ResolutionError')
           assert.include(clientOperations, 'operations.explain')

@@ -283,7 +283,7 @@ Shared drafts: several people and agents co-edit one document with a CRDT, with 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `drafts.composer` | "auto" \| "off" |  | installation, project | live |  | drafts composer. |
-| `drafts.enabled` | boolean | `false` | installation, project | live |  | Load the drafts plugin. Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed per draft. |
+| `drafts.enabled` | boolean | `true` | installation, project | live |  | Load the drafts plugin. Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed per draft. |
 | `drafts.maxCachedDocuments` | integer |  | installation, project | live |  | drafts maxCachedDocuments. |
 | `drafts.maxCharacters` | integer |  | installation, project | live |  | drafts maxCharacters. |
 | `drafts.maxDrafts` | integer |  | installation, project | live |  | drafts maxDrafts. |
@@ -409,7 +409,7 @@ Multiplayer permissions: organizations, projects, members (people, tokens, devic
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `members.cacheMillis` | integer |  | installation, project | live |  | members cacheMillis. |
 | `members.defaultVisibility` | "shared" \| "private" |  | installation, project | live |  | members defaultVisibility. |
-| `members.enabled` | boolean | `false` | installation, project | live |  | Load the members plugin. Multiplayer permissions: organizations, projects, members (people, tokens, devices, peers), roles, invitations, private and shared threads. |
+| `members.enabled` | boolean | `true` | installation, project | live |  | Load the members plugin. Multiplayer permissions: organizations, projects, members (people, tokens, devices, peers), roles, invitations, private and shared threads. |
 | `members.invitationTtlMs` | integer |  | installation, project | live |  | members invitationTtlMs. |
 | `members.owners` | string[] |  | installation, project | live |  | members owners. |
 

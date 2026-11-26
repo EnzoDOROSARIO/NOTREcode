@@ -464,9 +464,10 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   poolsBuiltin(),
   // Off by default: an installation opts in per kind and names the peers it searches (nothing is published by default).
   discoveryBuiltin(),
-  // Off by default: co-editing shared drafts migrates its own tables, so it loads once the installation asks for it.
+  // On by default: the thread composer binds to a shared draft once two people watch a thread (invite-collab C7).
   draftsBuiltin(),
-  // After threads and runs: admit guards and stream wrappers on their operations, applied only when this entry is on.
+  // After threads and runs: admit guards and stream wrappers on their operations. On by default, inert until the first
+  // organization exists; also what keeps a guest (`guest:<inviteId>:<n>`) to its one granted thread.
   membersBuiltin(),
   // On by default: setup does no I/O and starts no fiber; the leases table appears with the first heartbeat (plugins/presence/README.md).
   builtin({

@@ -48,6 +48,8 @@ describe('built-in plugins', () => {
             'backup',
             'doctor',
             'secrets',
+            'drafts',
+            'members',
             'presence',
             'participants',
             'server-clients',

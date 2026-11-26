@@ -6,15 +6,16 @@ import { RuntimeConfig } from './config.ts'
 
 /**
  * Organizations, members, roles, invitations and per-thread sharing (`orgs.*`, `members.*`, `threads.share`,
- * `threads.unshare`, `threads.access`). Off by default: a single-user installation needs none of it, and an enabled one
- * stays open until the first `orgs.create`. The configured participant (and the kernel's `local` default) own the
- * installation; server token participants are offered as member candidates.
+ * `threads.unshare`, `threads.access`). On by default (invite-collab lead decision, 2026-11-26): setup does no I/O and
+ * starts no fiber, and an installation stays open until the first `orgs.create`, so a single user pays nothing. The
+ * configured participant (and the kernel's `local` default) own the installation; server token participants are offered
+ * as member candidates.
  */
 export const membersBuiltin = (): BuiltinPlugin =>
   builtin({
     id: 'members',
     description: 'Multiplayer permissions: organizations, projects, members (people, tokens, devices, peers), roles, invitations, private and shared threads.',
-    enabledByDefault: false,
+    enabledByDefault: true,
     config: MembersOptions,
     manifest: {
       name: 'Members',
