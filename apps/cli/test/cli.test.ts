@@ -3,7 +3,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { runCliIn, scratch } from './harness.ts'
 
-/** In-process CLI run on the real Node platform; a scoped test for its temp directories, no error left untyped. */
+/**
+ * In-process CLI run on the real Node platform; a scoped test for its temp directories, no error left untyped.
+ *
+ * Each `runCliIn` boots the full CLI profile in-process, so a test's cost follows how many times it runs and what it
+ * loads. Measured alone with `vitest -t` at load 38: 0.3 s for one `ops` run up to 8.3 s for `--help`, which builds the
+ * exposed table; the old flat 10 s left under 2x on the slowest and timed out once every worker booted at once. Each
+ * timeout below is at least 3x its measured time (20 s covers a single boot under full-suite load).
+ */
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
@@ -45,7 +52,7 @@ describe.concurrent('ops', () => {
           ),
         )
       }),
-    10_000,
+    20_000,
   )
 
   live(
@@ -62,7 +69,7 @@ describe.concurrent('ops', () => {
         assert.isTrue(result.success, 'ops boots a bare kernel and never loads the scripted provider')
         assert.include(result.output, '"id": "agent.run"')
       }),
-    10_000,
+    20_000,
   )
 
   live(
@@ -76,7 +83,7 @@ describe.concurrent('ops', () => {
         assert.isTrue(lines.length > 20)
         assert.isTrue(lines.every(line => line.split('\t').length === 3))
       }),
-    10_000,
+    20_000,
   )
 })
 
@@ -91,7 +98,7 @@ describe.concurrent('op run', () => {
         assert.include(result.failure?.message ?? '', 'not JSON')
         assert.include(result.failure?.hint ?? '', 'JSON argument')
       }),
-    10_000,
+    20_000,
   )
 
   live(
@@ -106,7 +113,7 @@ describe.concurrent('op run', () => {
         assert.include(result.failure?.hint ?? '', 'mao threads new --help')
         assert.include(result.failure?.hint ?? '', 'mao ops describe threads.create')
       }),
-    10_000,
+    20_000,
   )
 
   live(
@@ -120,7 +127,7 @@ describe.concurrent('op run', () => {
         const created = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Created))(result.output.trim())
         assert.deepStrictEqual(created.createdBy, { id: 'me', kind: 'human' }, 'provenance is the configured identity, not the default local human')
       }),
-    10_000,
+    20_000,
   )
 
   live(
@@ -132,7 +139,7 @@ describe.concurrent('op run', () => {
         assert.isTrue(result.success)
         assert.include(result.output, '"title": "from op run"')
       }),
-    10_000,
+    25_000,
   )
 })
 
@@ -160,7 +167,7 @@ describe.concurrent('threads', () => {
         // A thread created by the command records the project root `MAOCODE_PROJECT` resolved, not null.
         assert.include(shown.output, `project ${dirs.project}`)
       }),
-    10_000,
+    30_000,
   )
 
   live(
@@ -172,7 +179,7 @@ describe.concurrent('threads', () => {
         assert.isFalse(result.success)
         assert.include(result.failure?.hint ?? '', 'mao threads list --all')
       }),
-    10_000,
+    20_000,
   )
 })
 
@@ -193,7 +200,7 @@ describe.concurrent('memory', () => {
         assert.isTrue(found.success)
         assert.include(found.output, 'SQLite migrations are owned per plugin')
       }),
-    10_000,
+    20_000,
   )
 })
 
@@ -235,7 +242,7 @@ export default definePlugin({ id: 'audit-runs', version: '1.0.0', setup: Effect.
         assert.isTrue(encoded.success, encoded.output)
         assert.include(encoded.output, '"title": "from the plugin"')
       }),
-    10_000,
+    20_000,
   )
 })
 
@@ -268,7 +275,7 @@ describe.concurrent('fleet and federation commands', () => {
         assert.isFalse(federation.success)
         assert.include(federation.failure?.hint ?? '', 'federation')
       }),
-    10_000,
+    20_000,
   )
 
   live(
@@ -304,7 +311,7 @@ describe.concurrent('fleet and federation commands', () => {
         assert.include(remote.output, 'mao://')
         assert.include(remote.output, 'http://127.0.0.1:7340')
       }),
-    15_000,
+    40_000,
   )
 })
 
@@ -318,6 +325,6 @@ describe('help', () => {
         assert.isTrue(result.success, result.output)
         assert.include(result.stdout, 'or offline/default to try without an account')
       }),
-    20_000,
+    30_000,
   )
 })
