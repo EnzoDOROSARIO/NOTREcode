@@ -22,6 +22,7 @@ export class TurnActive extends Schema.TaggedError<TurnActive>()('TurnActive', {
 export const agentPlanApprove = defineOperation({
   id: 'agent.plan.approve',
   kind: 'mutation',
+  approval: true,
   description:
     "Approves the agent's latest plan on a thread: switches the thread back to `build` mode, posts the plan as the user's instruction and (unless `run: false`) starts a turn that implements it. Runs only when the user asked.",
   input: Schema.Struct({

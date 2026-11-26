@@ -105,10 +105,11 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
       const exposureOf = (device: Device) => deviceExposure({ entries: device.expose, expand, tools })
       const withCrypto = Effect.provide(relayCryptoLayer)
       /**
-       * Every call from a paired device re-reads its row. That enforces the pairing's lifetime per call instead of only at
-       * the next session check, and it keeps run approvals an owner-granted capability: the device started the run whose
-       * action is parked, so approving it would decide its own request. A rejection stays allowed: refusing a call grants
-       * nothing.
+       * Every call from a paired device re-reads its row. That enforces the pairing's lifetime per call instead of only
+       * at the next session check, and it keeps an approval an owner-granted capability: deciding a parked gate (a run
+       * approval, a review, a hook, a composition, a plan, a capability) would answer the device's own request. The
+       * operations that decide one declare `approval: true`, so the guard names the family, not one id. A rejection
+       * stays allowed: refusing a call grants nothing.
        */
       const devicePolicy = contributeEach({
         select: () => true,
@@ -133,7 +134,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 return Verdict.deny(
                   `this device is waiting for its owner to confirm match code ${device.sas ?? '(not shown)'}: on the installation run \`mao devices confirm ${device.id} --code ${device.sas ?? 'XXXX-XXXX'}\``,
                 )
-              if (operation.id !== 'runs.approve' || device.approve) return Verdict.allow
+              if (operation.approval !== true || device.approve) return Verdict.allow
               return Verdict.deny(
                 'this device may not approve runs: only the owner grants that, with mao pair --approve; until then a person on the installation approves it (mao runs approve <run>)',
               )

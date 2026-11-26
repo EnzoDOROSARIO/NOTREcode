@@ -56,6 +56,7 @@ export const hooksList = defineOperation({
 export const hooksApprove = defineOperation({
   id: 'hooks.approve',
   kind: 'mutation',
+  approval: true,
   description:
     'Approves hook handlers by id so their commands run (a hook runs a shell command on every matching call). Approval is pinned to the handler’s content: an edited command needs approving again. Only a person may approve; requires confirm: true. Runs only when the user asked.',
   input: Schema.Struct({ ids: Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1)), confirm: Schema.Literal(true) }),

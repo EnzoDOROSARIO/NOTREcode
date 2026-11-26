@@ -220,6 +220,7 @@ const approvalKey = Schema.optionalKey(Schema.String).annotate({ description: 'T
 export const runsApprove = defineOperation({
   id: 'runs.approve',
   kind: 'mutation',
+  approval: true,
   description:
     'Approves the approval a run waits for and resumes it. Recorded once per wait, so a repeated delivery returns `recorded: false`. The approver is the calling participant. Runs only when the user asked.',
   input: Schema.Struct({ runId: Schema.String, approval: approvalKey }),

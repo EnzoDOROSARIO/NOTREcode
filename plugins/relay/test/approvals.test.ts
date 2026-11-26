@@ -1,8 +1,10 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { definePlugin, makeKernel } from '@maocode/kernel'
+import { reviewsAccept, reviewsPlugin } from '@maocode/reviews'
 import { awaitApproval, runKind, runsApprove, runsGet, runsPlugin, runsReject, runsStart } from '@maocode/runs'
 import { node } from '@maocode/storage-sqlite/node'
+import { threadsPlugin } from '@maocode/threads'
 import { connect, type TransportClient } from '@maocode/transport/client'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Queue, Schema, type Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
@@ -23,7 +25,7 @@ import { relayPlugin } from '../src/plugin.ts'
 const expandExposure = (entries: ReadonlyArray<string>) =>
   entries.flatMap(entry =>
     entry === '@default'
-      ? ['runs.start', 'runs.approve', 'runs.reject', 'runs.get', 'devices.self']
+      ? ['runs.start', 'runs.approve', 'runs.reject', 'runs.get', 'reviews.accept', 'devices.self']
       : entry === '@admin'
         ? ['devices.pair', 'devices.list', 'devices.revoke']
         : [entry],
@@ -64,7 +66,7 @@ const approvalRun = (approved: Queue.Queue<string>, rejected: Queue.Queue<string
     ]),
   })
 
-const environment = Layer.mergeAll(database, Socket.layerWebSocketConstructorGlobal, relayCryptoLayer)
+const environment = Layer.mergeAll(database, NodeServices.layer, Socket.layerWebSocketConstructorGlobal, relayCryptoLayer)
 
 const provided = <A, E, R extends Layer.Success<typeof environment> | Scope.Scope>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.scoped, Effect.provide(environment))
@@ -75,8 +77,10 @@ const installation = Effect.gen(function* () {
   const rejected = yield* Queue.unbounded<string>()
   const relay = yield* serveRelay()
   const kernel = yield* makeKernel([
+    threadsPlugin,
     approvalRun(approved, rejected),
     runsPlugin(),
+    reviewsPlugin(),
     relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/', expandExposure, revocationCheckSeconds: 1 }),
   ])
   const connected = yield* Deferred.make<void>()
@@ -132,6 +136,22 @@ describe('a paired device answering its own parked approval', () => {
           assert.isTrue(rejectedRun.recorded)
           assert.strictEqual(yield* Queue.take(rejected), client.participant.id)
           assert.isTrue(Option.isNone(yield* Queue.poll(approved)))
+        }),
+      ),
+    10_000,
+  )
+
+  it.live(
+    'a device without the approval capability cannot accept a review either',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { pair } = yield* installation
+          const credentials = yield* pairDevice({ link: yield* pair(['@default'], false), name: 'phone' })
+          const client = yield* clientOf(credentials)
+          const refused = yield* Effect.flip(client.invoke(reviewsAccept, { reviewId: 'review-self' }))
+          assert.strictEqual(refused._tag, 'OperationDenied', 'accepting a review decides a parked gate, like approving a run')
+          assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', 'mao pair --approve')
         }),
       ),
     10_000,

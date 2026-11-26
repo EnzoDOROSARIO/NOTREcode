@@ -10,6 +10,12 @@ export interface OperationDef<I, O, E, K extends Kind> {
   /** Bump when the contract or its default behavior changes; part of the plan identity durable runs pin. */
   readonly version?: string
   readonly description?: string
+  /**
+   * Decides a parked gate: approving a run, accepting a review, an external hook, a composition, a plan or a capability.
+   * A paired device needs the owner's approval grant (`devices.pair { approve: true }`) to call one, because deciding
+   * would answer its own request. Declared here so a security check names the family, never one operation id.
+   */
+  readonly approval?: boolean
   readonly input: Schema.Codec<I, unknown>
   readonly output: Schema.Codec<O, unknown>
   readonly error?: Schema.Codec<E, unknown>

@@ -198,6 +198,7 @@ export const reviewsGet = defineOperation({
 export const reviewsAccept = defineOperation({
   id: 'reviews.accept',
   kind: 'mutation',
+  approval: true,
   description: `Accepts the reviewed work: the held run completes. With \`integrate: true\` (or the plugin's \`integrateOnAccept\`) the thread workspace is integrated onto its base (workspaces.integrate). ${humansOnly}`,
   input: Schema.Struct({
     reviewId: ReviewId,

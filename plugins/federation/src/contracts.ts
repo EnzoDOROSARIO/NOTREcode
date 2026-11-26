@@ -156,6 +156,7 @@ export const capabilitiesRevoke = defineOperation({
 export const capabilitiesAccept = defineOperation({
   id: 'capabilities.accept',
   kind: 'mutation',
+  approval: true,
   description:
     'Verify and store an invitation received from a resource owner, so a participant whose key lives here can use it. Runs only when the user asked.',
   input: Invitation,

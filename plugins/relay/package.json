@@ -25,6 +25,7 @@
     "uqr": "0.1.3"
   },
   "devDependencies": {
+    "@maocode/reviews": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/threads": "workspace:*",
     "jsqr": "1.4.0"

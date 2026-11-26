@@ -3195,6 +3195,9 @@ importers:
         specifier: 0.1.3
         version: 0.1.3
     devDependencies:
+      '@maocode/reviews':
+        specifier: workspace:*
+        version: link:../reviews
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
