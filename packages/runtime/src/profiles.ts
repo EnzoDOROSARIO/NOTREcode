@@ -7,7 +7,7 @@ import { RelayPeerApp } from '@maocode/relay/config'
 import { type RecoveryReport, runsRecover } from '@maocode/runs/contracts'
 import type { PluginHost, PluginHostOptions, PluginSource } from '@maocode/plugin-host'
 import type { RunningServer } from '@maocode/transport'
-import { Clock, Config, Context, Effect, Fiber, FileSystem, Layer, Option, Path, PubSub, Redacted, Ref, Semaphore, Schema, Stream } from 'effect'
+import { Cause, Clock, Config, Context, Effect, Fiber, FileSystem, Layer, Option, Path, PubSub, Redacted, Ref, Semaphore, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
@@ -746,6 +746,61 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             // Subscribed before boot returns: a write right after boot (a SQLite store never yields) is not missed.
             { startImmediately: true },
           )
+        // `trust.json` is per home, not per runtime: another process (`mao trust` in a shell, another runtime) may
+        // grant or revoke while this one keeps running. `trust.*` reactions only fire in the process that called them,
+        // so watch the file and send a changed verdict through the same `applyTrust` path.
+        const trustProject = paths.project
+        if (watchConfig && trustProject !== null && canonicalProject !== null) {
+          const path = yield* Path.Path
+          const trustFile = path.join(paths.home, 'trust.json')
+          const unreadableReport = (previous: TrustReport | null, reason: string): TrustReport => ({
+            project: canonicalProject,
+            status: 'untrusted',
+            source: 'none',
+            fingerprint: previous?.fingerprint ?? '',
+            trustedFingerprint: null,
+            reaskOnChange: previous?.reaskOnChange ?? true,
+            loads: { config: null, files: [], plugins: [], directories: [], hooks: [] },
+            hint: `${trustFile} is unreadable (${reason}), so this project is not trusted. Fix or remove ${trustFile}, then grant trust again.`,
+          })
+          yield* Effect.forkScoped(
+            fs.watch(paths.home).pipe(
+              Stream.filter(event => path.basename(event.path) === 'trust.json'),
+              Stream.debounce('50 millis'),
+              Stream.catchTag('PlatformError', error =>
+                Stream.drain(
+                  Stream.fromEffect(
+                    Effect.logWarning(
+                      `stopped watching ${trustFile} for trust changes from other processes (${error.message}); a change applies at the next restart`,
+                    ),
+                  ),
+                ),
+              ),
+              Stream.runForEach(() =>
+                Effect.gen(function* () {
+                  const previous = Option.getOrNull(yield* Ref.get(trustReport))
+                  const report = yield* trust.status(trustProject).pipe(
+                    Effect.catchCause(cause => {
+                      const reason = Option.match(Cause.findErrorOption(cause), { onNone: () => Cause.pretty(cause), onSome: error => error.reason })
+                      return Effect.logWarning(
+                        `could not read ${trustFile} (${reason}); this project is not trusted until the store is fixed. Fix or remove ${trustFile}, then grant trust again.`,
+                      ).pipe(Effect.as(unreadableReport(previous, reason)))
+                    }),
+                  )
+                  if (report.status === previous?.status) return
+                  yield* applyTrust({ report, previous: previous?.status ?? null }, { reapply: true })
+                }).pipe(
+                  Effect.catchCause(cause =>
+                    Effect.logWarning(
+                      `a trust change from another process was not applied (${Cause.pretty(cause)}). Grant or revoke again, or restart the runtime.`,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            { startImmediately: true },
+          )
+        }
         const serving = yield* Ref.get(serverRef)
         const address = Option.isSome(serving) ? Effect.map(serving.value.address, Option.some) : Effect.succeedNone
         const bootAddress = yield* address
