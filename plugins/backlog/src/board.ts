@@ -5,6 +5,23 @@ const priorityRank: Readonly<Record<Priority, number>> = { urgent: 0, high: 1, m
 /** Highest priority first, then most recently updated. */
 const byPriority = (left: Item, right: Item) => priorityRank[left.priority] - priorityRank[right.priority] || right.updatedAt - left.updatedAt
 
+/** One "waits on" edge: a parent waits on its child, an item on what it depends on and on what blocks it. */
+type WaitEdge = { readonly waiter: string; readonly awaited: string; readonly via: 'child' | 'link' }
+
+/** Every dependency edge, read in one pass: parent → child, `depends-on` links on the item, `blocks` links on others. */
+const waitEdges = (items: ReadonlyArray<Item>): ReadonlyArray<WaitEdge> => {
+  const edges: Array<WaitEdge> = []
+  for (const item of items) {
+    if (item.parent !== null) edges.push({ waiter: item.parent, awaited: item.id, via: 'child' })
+    for (const link of item.links) {
+      if (link.type !== 'item') continue
+      if (link.relation === 'depends-on') edges.push({ waiter: item.id, awaited: link.target, via: 'link' })
+      if (link.relation === 'blocks') edges.push({ waiter: link.target, awaited: item.id, via: 'link' })
+    }
+  }
+  return edges
+}
+
 const makeBoard = (columns: ReadonlyArray<Column>) => {
   const categoryOf = (status: string): ColumnCategory | undefined => columns.find(column => column.id === status)?.category
   /** The first column of a category; the settings Schema guarantees todo, doing, review and done exist. */
@@ -14,22 +31,17 @@ const makeBoard = (columns: ReadonlyArray<Column>) => {
     return category === 'done' || category === 'dropped'
   }
 
-  /**
-   * Every dependency edge, read in one pass: `depends-on` links on the item itself, `blocks` links other items hold on
-   * it, and each parent → child edge (a parent with an open child is not ready).
-   */
+  /** The items by id, each item's blockers, and each item's children (a parent with an open child is not ready). */
   const index = (items: ReadonlyArray<Item>): BoardIndex => {
     const byId = new Map(items.map(item => [item.id, item]))
     const blockers = new Map<string, Set<string>>()
     const children = new Map<string, Array<string>>()
-    const add = (dependent: string, blocker: string) => blockers.set(dependent, (blockers.get(dependent) ?? new Set()).add(blocker))
-    for (const item of items) {
-      if (item.parent !== null) children.set(item.parent, [...(children.get(item.parent) ?? []), item.id])
-      for (const link of item.links) {
-        if (link.type !== 'item') continue
-        if (link.relation === 'depends-on') add(item.id, link.target)
-        if (link.relation === 'blocks') add(link.target, item.id)
+    for (const edge of waitEdges(items)) {
+      if (edge.via === 'child') {
+        children.set(edge.waiter, [...(children.get(edge.waiter) ?? []), edge.awaited])
+        continue
       }
+      blockers.set(edge.waiter, (blockers.get(edge.waiter) ?? new Set()).add(edge.awaited))
     }
     return { byId, blockers, children }
   }
@@ -73,15 +85,7 @@ type BoardIndex = {
  */
 const dependencyCycle = (items: ReadonlyArray<Item>): ReadonlyArray<string> | undefined => {
   const edges = new Map<string, Array<string>>()
-  const add = (from: string, to: string) => edges.set(from, [...(edges.get(from) ?? []), to])
-  for (const item of items) {
-    if (item.parent !== null) add(item.parent, item.id)
-    for (const link of item.links) {
-      if (link.type !== 'item') continue
-      if (link.relation === 'depends-on') add(item.id, link.target)
-      if (link.relation === 'blocks') add(link.target, item.id)
-    }
-  }
+  for (const edge of waitEdges(items)) edges.set(edge.waiter, [...(edges.get(edge.waiter) ?? []), edge.awaited])
   const neighbors = (id: string) => (edges.get(id) ?? []).toSorted()
   const white = 0
   const grey = 1
