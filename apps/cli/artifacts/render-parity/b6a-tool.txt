@@ -1,0 +1,22 @@
+$ mao tool threads.list
+{
+  "threads": [
+    {
+      "id": "<id>",
+      "title": "parity thread",
+      "project": "<root>/project",
+      "createdBy": {
+        "id": "local",
+        "kind": "human",
+        "installation": null
+      },
+      "createdAt": <ms>,
+      "updatedAt": <ms>,
+      "archivedAt": null,
+      "forkedFrom": null,
+      "importedFrom": null
+    }
+  ],
+  "next": null
+}
+

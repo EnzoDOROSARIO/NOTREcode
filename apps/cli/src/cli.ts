@@ -74,13 +74,21 @@ const inputOf = (config: { readonly input: Option.Option<string>; readonly input
     () => '{}',
   )
 
-const opsCall = (name: 'run' | 'watch') =>
-  Command.make(name, operationInput, config =>
-    run(
-      () => import('./commands/ops.ts'),
-      module => module.ops[name]({ operation: config.operation, input: inputOf(config) }),
-    ),
-  ).pipe(described(`ops ${name}`))
+/** `ops run` takes the two remote flags too: the operation it names exists on the server as well. */
+const opsRun = Command.make('run', { ...operationInput, ...remoteFlags }, config =>
+  run(
+    () => import('./commands/ops.ts'),
+    module => module.ops.run({ operation: config.operation, input: inputOf(config), target: targetOf(config) }),
+  ),
+).pipe(described('ops run'))
+
+/** `ops watch` follows a stream in this process: B6b gives it `--remote` once the transport has a stream route. */
+const opsWatch = Command.make('watch', operationInput, config =>
+  run(
+    () => import('./commands/ops.ts'),
+    module => module.ops.watch({ operation: config.operation, input: inputOf(config) }),
+  ),
+).pipe(described('ops watch'))
 
 /** `ops explain` also takes the two remote flags: the plan it shows can be the running server's. */
 const opsExplain = Command.make('explain', { ...operationInput, ...remoteFlags }, config =>
@@ -113,8 +121,8 @@ const ops = Command.make('ops', { kind: kindFlag }, config =>
         module => module.ops.describe(config.operation),
       ),
     ).pipe(described('ops describe')),
-    opsCall('run'),
-    opsCall('watch'),
+    opsRun,
+    opsWatch,
     opsExplain,
     Command.make(
       'exposed',
@@ -152,17 +160,20 @@ const threads = (generated: Generated) =>
           module => module.threads.create(targetOf(config), config.title),
         ),
       ).pipe(described('threads new')),
-      Command.make('show', { thread: threadArgument }, config =>
+      Command.make('show', { thread: threadArgument, ...remoteFlags }, config =>
         run(
           () => import('./commands/threads.ts'),
-          module => module.threads.show(config.thread),
+          module => module.threads.show(targetOf(config), config.thread),
         ),
       ).pipe(described('threads show')),
-      Command.make('import', { source: Argument.String('file').pipe(Argument.withDescription('An export document, or - for stdin.')) }, config =>
-        run(
-          () => import('./commands/threads.ts'),
-          module => module.threads.import(config.source),
-        ),
+      Command.make(
+        'import',
+        { source: Argument.String('file').pipe(Argument.withDescription('An export document, or - for stdin.')), ...remoteFlags },
+        config =>
+          run(
+            () => import('./commands/threads.ts'),
+            module => module.threads.import(targetOf(config), config.source),
+          ),
       ).pipe(described('threads import')),
       Command.make('remote').pipe(
         described('threads remote'),
@@ -196,11 +207,18 @@ const threads = (generated: Generated) =>
               }),
           ),
       ).pipe(described('threads messages')),
-      Command.make('send', { thread: Argument.String('thread').pipe(Argument.withDescription('Thread id.')), text: messageTextArgument }, config =>
-        run(
-          () => import('./commands/thread-messages.ts'),
-          module => module.threadMessages.send({ thread: config.thread, text: config.text }),
-        ),
+      Command.make(
+        'send',
+        {
+          thread: Argument.String('thread').pipe(Argument.withDescription('Thread id.')),
+          text: messageTextArgument,
+          ...remoteFlags,
+        },
+        config =>
+          run(
+            () => import('./commands/thread-messages.ts'),
+            module => module.threadMessages.send(targetOf(config), { thread: config.thread, text: config.text }),
+          ),
       ).pipe(described('threads send')),
       Command.make(
         'tail',
@@ -229,26 +247,31 @@ const threads = (generated: Generated) =>
             Flag.withDefault(false),
             Flag.withDescription('Interrupt the model call (and an interruptible tool) in flight and start the next step with the message.'),
           ),
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/thread-messages.ts'),
-            module => module.threadMessages.steer({ thread: config.thread, text: config.text, now: config.now }),
+            module => module.threadMessages.steer(targetOf(config), { thread: config.thread, text: config.text, now: config.now }),
           ),
       ).pipe(described('threads steer')),
       Command.make(
         'interrupt',
-        { thread: threadArgument, reason: Flag.optional(Flag.String('reason')).pipe(Flag.withDescription('Why, recorded on the cancelled run.')) },
+        {
+          thread: threadArgument,
+          reason: Flag.optional(Flag.String('reason')).pipe(Flag.withDescription('Why, recorded on the cancelled run.')),
+          ...remoteFlags,
+        },
         config =>
           run(
             () => import('./commands/thread-messages.ts'),
-            module => module.threadMessages.interrupt({ thread: config.thread, reason: Option.getOrUndefined(config.reason) }),
+            module => module.threadMessages.interrupt(targetOf(config), { thread: config.thread, reason: Option.getOrUndefined(config.reason) }),
           ),
       ).pipe(described('threads interrupt')),
-      Command.make('digest', { thread: threadArgument }, config =>
+      Command.make('digest', { thread: threadArgument, ...remoteFlags }, config =>
         run(
           () => import('./commands/thread-messages.ts'),
-          module => module.threadMessages.digest(config.thread),
+          module => module.threadMessages.digest(targetOf(config), config.thread),
         ),
       ).pipe(described('threads digest')),
     ]),
@@ -1263,11 +1286,12 @@ const tool = Command.make(
     args: Argument.variadic(Argument.String('args')).pipe(
       Argument.withDescription('key=value (string) and key:=<json> pairs from the tool schema, or one JSON object, or - for stdin.'),
     ),
+    ...remoteFlags,
   },
   config =>
     run(
       () => import('./commands/tools.ts'),
-      module => module.tools.call({ tool: config.tool, args: config.args }),
+      module => module.tools.call({ tool: config.tool, args: config.args, target: targetOf(config) }),
     ),
 ).pipe(described('tool'))
 
@@ -1770,10 +1794,10 @@ const configCommand = (generated: Generated) =>
     ]),
   )
 
-const status = Command.make('status', {}, () =>
+const status = Command.make('status', { ...remoteFlags }, config =>
   run(
     () => import('./commands/status.ts'),
-    module => module.runStatus(),
+    module => module.runStatus(targetOf(config)),
   ),
 ).pipe(described('status'))
 

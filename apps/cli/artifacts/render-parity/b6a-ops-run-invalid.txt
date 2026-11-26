@@ -1,0 +1,4 @@
+$ mao ops run threads.get {"nope":1}
+
+[exit 2] invalid input for threads.get: Missing key
+  at ["thread"]

@@ -1,0 +1,3 @@
+$ mao threads interrupt <id>
+
+[exit 4] thread <id> has no running turn to interrupt

@@ -1,9 +1,8 @@
 import { agentInterrupt, agentSteer, turnRunKind } from '@maocode/agent-loop/contracts'
-import type { KernelShape } from '@maocode/kernel'
 import { runsList } from '@maocode/runs/contracts'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsGet } from '@maocode/threads/contracts'
 import { Duration, Effect, Ref, Stream } from 'effect'
-import { withCaller } from '../caller.ts'
+import { type Caller, withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
 import { messageText } from '../message-text.ts'
 import { Output, render, renderElement } from '../output.ts'
@@ -46,21 +45,17 @@ const messages = (target: RemoteTarget, options: MessagesOptions) =>
   )
 
 /** Posts a message as the configured participant without starting a turn (`mao chat` posts and runs one). */
-const send = (options: { readonly thread: string; readonly text: string }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const text = (yield* readInput(options.text)).trim()
-        if (text.length === 0)
-          return yield* cliErrors.failure('the message is empty', 'Pass the text as an argument, or - to read it from stdin.', 'invalid_value')
-        const message = yield* kernel
-          .invoke(messagesSend, { thread: options.thread, parts: [{ _tag: 'Text', text }] })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(message, out.line(`${message.seq}\t${message.id}`))
-        yield* out.status(`posted; no turn started. \`mao chat ${options.thread} "<text>"\` runs one, \`mao threads steer\` reaches a running one.`)
-      }),
-    core,
+const send = (target: RemoteTarget, options: { readonly thread: string; readonly text: string }) =>
+  withCaller(target, core, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const text = (yield* readInput(options.text)).trim()
+      if (text.length === 0)
+        return yield* cliErrors.failure('the message is empty', 'Pass the text as an argument, or - to read it from stdin.', 'invalid_value')
+      const message = yield* caller.invoke(messagesSend, { thread: options.thread, parts: [{ _tag: 'Text', text }] })
+      yield* render(message, out.line(`${message.seq}\t${message.id}`))
+      yield* out.status(`posted; no turn started. \`mao chat ${options.thread} "<text>"\` runs one, \`mao threads steer\` reaches a running one.`)
+    }),
   )
 
 /**
@@ -112,12 +107,12 @@ const tail = (options: { readonly thread: string; readonly cursor: number | unde
 const activeStates = ['queued', 'running', 'waitingApproval', 'paused'] as const
 
 /** The thread's turn that is still going (running, parked or paused), newest first. */
-const activeTurn = (kernel: KernelShape, thread: string) =>
+const activeTurn = (caller: Caller, thread: string) =>
   Effect.gen(function* () {
-    yield* kernel.invoke(threadsGet, { thread })
-    const [run] = yield* kernel.invoke(runsList, { threadId: thread, kind: turnRunKind, states: [...activeStates], limit: 1 })
+    yield* caller.invoke(threadsGet, { thread })
+    const [run] = yield* caller.invoke(runsList, { threadId: thread, kind: turnRunKind, states: [...activeStates], limit: 1 })
     return run
-  }).pipe(Effect.mapError(cliErrors.renderError))
+  })
 
 const noActiveTurn = (thread: string, verb: string) =>
   cliErrors.failure(
@@ -130,17 +125,17 @@ const noActiveTurn = (thread: string, verb: string) =>
  * Posts a message the thread's running turn reads at its next model call (`agent.steer`). Without a running turn it
  * refuses instead of starting one, because a one-shot process would leave a new turn stranded when it exits.
  */
-const steer = (options: { readonly thread: string; readonly text: string; readonly now?: boolean }) =>
-  withCliRuntime(({ kernel }) =>
+const steer = (target: RemoteTarget, options: { readonly thread: string; readonly text: string; readonly now?: boolean }) =>
+  withCaller(target, {}, caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const text = (yield* readInput(options.text)).trim()
       if (text.length === 0)
         return yield* cliErrors.failure('the message is empty', 'Pass the text as an argument, or - to read it from stdin.', 'invalid_value')
-      const run = yield* activeTurn(kernel, options.thread)
+      const run = yield* activeTurn(caller, options.thread)
       if (run === undefined) return yield* noActiveTurn(options.thread, 'steer')
       const mode = options.now === true ? ('now' as const) : ('next-step' as const)
-      const steered = yield* kernel.invoke(agentSteer, { runId: run.runId, text, mode }).pipe(Effect.mapError(cliErrors.renderError))
+      const steered = yield* caller.invoke(agentSteer, { runId: run.runId, text, mode })
       yield* render(
         steered,
         out.line(
@@ -157,15 +152,13 @@ const steer = (options: { readonly thread: string; readonly text: string; readon
   )
 
 /** Stops the thread's running turn (`agent.interrupt`): a parked or paused one at once, a running one at its next step. */
-const interrupt = (options: { readonly thread: string; readonly reason: string | undefined }) =>
-  withCliRuntime(({ kernel }) =>
+const interrupt = (target: RemoteTarget, options: { readonly thread: string; readonly reason: string | undefined }) =>
+  withCaller(target, {}, caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      const run = yield* activeTurn(kernel, options.thread)
+      const run = yield* activeTurn(caller, options.thread)
       if (run === undefined) return yield* noActiveTurn(options.thread, 'interrupt')
-      const stopped = yield* kernel
-        .invoke(agentInterrupt, { runId: run.runId, reason: options.reason ?? 'interrupted from the CLI (mao threads interrupt)' })
-        .pipe(Effect.mapError(cliErrors.renderError))
+      const stopped = yield* caller.invoke(agentInterrupt, { runId: run.runId, reason: options.reason ?? 'interrupted from the CLI (mao threads interrupt)' })
       yield* render(stopped, out.line(`interrupted run ${stopped.runId}: ${stopped.state}`))
     }),
   )
@@ -174,26 +167,23 @@ const interrupt = (options: { readonly thread: string; readonly reason: string |
 const digestPages = 20
 
 /** Reads the whole thread (bounded) and its newest run, then derives the digest without a model call. */
-const digest = (thread: string) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const found = yield* kernel.invoke(threadsGet, { thread }).pipe(Effect.mapError(cliErrors.renderError))
-        const readPage = (cursor: number | undefined) =>
-          kernel.invoke(messagesList, { thread, limit: 500, ...(cursor === undefined ? {} : { cursor }) }).pipe(Effect.mapError(cliErrors.renderError))
-        let page = yield* readPage(undefined)
-        const collected: Array<Message> = [...page.messages]
-        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each page's cursor comes from the previous page
-        for (let read = 1; page.next !== null && read < digestPages; read++) {
-          page = yield* readPage(page.next)
-          collected.push(...page.messages)
-        }
-        const [run] = yield* kernel.invoke(runsList, { threadId: thread, limit: 1 }).pipe(Effect.mapError(cliErrors.renderError))
-        const result = digestThread({ thread: found, messages: collected, run, truncated: page.next !== null })
-        yield* render(result, out.line(digestMarkdown(result)))
-      }),
-    core,
+const digest = (target: RemoteTarget, thread: string) =>
+  withCaller(target, core, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const found = yield* caller.invoke(threadsGet, { thread })
+      const readPage = (cursor: number | undefined) => caller.invoke(messagesList, { thread, limit: 500, ...(cursor === undefined ? {} : { cursor }) })
+      let page = yield* readPage(undefined)
+      const collected: Array<Message> = [...page.messages]
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each page's cursor comes from the previous page
+      for (let read = 1; page.next !== null && read < digestPages; read++) {
+        page = yield* readPage(page.next)
+        collected.push(...page.messages)
+      }
+      const [run] = yield* caller.invoke(runsList, { threadId: thread, limit: 1 })
+      const result = digestThread({ thread: found, messages: collected, run, truncated: page.next !== null })
+      yield* render(result, out.line(digestMarkdown(result)))
+    }),
   )
 
 /** The thread message commands, grouped so the module has one export. */

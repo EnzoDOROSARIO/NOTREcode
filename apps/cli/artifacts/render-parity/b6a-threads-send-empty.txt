@@ -1,0 +1,3 @@
+$ mao threads send <id> -
+
+[exit 2] the message is empty

@@ -141,6 +141,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('runtime.info', 'inbox.counts'),
     replaces: ['runtime.info'],
     json: 'RuntimeInfo & {inbox: InboxCounts|null}: {profile, home, project, participant, sqlite, plugins, approvals, trust, bootMillis, server, inbox}',
+    remote: { via: 'remote' },
   },
   {
     path: 'ops',
@@ -167,6 +168,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: { kind: 'any-operation' },
     json: "the operation's encoded output",
     complete: 'operation',
+    remote: { via: 'remote' },
   },
   {
     path: 'ops watch',
@@ -210,6 +212,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     replaces: ['messages.send'],
     json: 'Message',
     complete: 'thread',
+    remote: { via: 'remote' },
   },
   {
     path: 'threads tail',
@@ -225,6 +228,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('threads.get', 'runs.list', 'agent.steer'),
     json: "{runId, messageSeq, messageId, mode: 'next-step'|'now', delivered: 'next-step'|'new-run'}",
     complete: 'thread',
+    remote: { via: 'remote' },
   },
   {
     path: 'threads interrupt',
@@ -232,6 +236,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('threads.get', 'runs.list', 'agent.interrupt'),
     json: '{runId, state}',
     complete: 'thread',
+    remote: { via: 'remote' },
   },
   {
     path: 'threads digest',
@@ -239,6 +244,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('threads.get', 'messages.list', 'runs.list'),
     json: 'ThreadDigest {thread, participants[], turns[], tools[], files[], state{messages, lastSeq, lastAt, lastAuthor, run, unansweredCalls}, attention[], truncated}',
     complete: 'thread',
+    remote: { via: 'remote' },
   },
   {
     path: 'threads new',
@@ -255,8 +261,15 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     replaces: ['threads.get'],
     json: '{thread: Thread, messages: Message[], next: number|null}',
     complete: 'thread',
+    remote: { via: 'remote' },
   },
-  { path: 'threads import', summary: 'Import an export document (file or - for stdin) as a new thread.', target: ops('threads.import'), json: 'Thread' },
+  {
+    path: 'threads import',
+    summary: 'Import an export document (file or - for stdin) as a new thread.',
+    target: ops('threads.import'),
+    json: 'Thread',
+    remote: { via: 'remote' },
+  },
   {
     path: 'threads remote list',
     summary: 'Remote threads and their current hosts, from the capabilities this installation holds.',
@@ -602,6 +615,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: { kind: 'any-operation' },
     json: "the tool operation's encoded output",
     complete: 'operation',
+    remote: { via: 'remote' },
   },
   {
     path: 'mcp serve',

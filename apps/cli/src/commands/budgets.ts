@@ -59,6 +59,7 @@ const definitionLine = (budget: Budget, source: string) =>
 /** This process's kernel behind a `Caller`, so a budgets command reads the same whichever side `--remote` picked. */
 const localCaller = (kernel: KernelShape): Caller => ({
   invoke: (operation, input) => kernel.invoke(operation, input).pipe(Effect.mapError(cliErrors.renderError)),
+  invokeEncoded: (operation, input) => kernel.invokeEncoded(operation, input).pipe(Effect.mapError(cliErrors.renderWireError)),
 })
 
 /**

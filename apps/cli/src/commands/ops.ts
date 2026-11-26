@@ -112,30 +112,33 @@ export interface OpsCallOptions {
 }
 
 /** The kernel decodes with the operation's input schema and encodes with its output schema; the CLI only parses JSON. */
+const JsonPayload = Schema.fromJsonString(Schema.Json)
+
 const parseInput = (options: OpsCallOptions) =>
   Effect.gen(function* () {
     const text = yield* readInput(options.input)
-    return yield* formats
-      .parseJsonPayload(text.trim().length === 0 ? '{}' : text)
-      .pipe(
-        Effect.mapError(error =>
-          cliErrors.failure(
-            `the input for ${options.operation} is not JSON: ${error.message}`,
-            'Pass one JSON argument, e.g. \'{"title":"hello"}\', or `-` to read it from stdin.',
-            'invalid_value',
-          ),
+    return yield* Schema.decodeUnknownEffect(JsonPayload)(text.trim().length === 0 ? '{}' : text).pipe(
+      Effect.mapError(error =>
+        cliErrors.failure(
+          `the input for ${options.operation} is not JSON: ${error.message}`,
+          'Pass one JSON argument, e.g. \'{"title":"hello"}\', or `-` to read it from stdin.',
+          'invalid_value',
         ),
-      )
+      ),
+    )
   })
 
-/** `mao ops run`: one encoded call, printed as JSON (the output is already the operation's encoded result). */
-const run = (options: OpsCallOptions) =>
-  withCliRuntime(({ kernel }) =>
+/**
+ * `mao ops run`: one encoded call, printed as JSON (the output is already the operation's encoded result). The operation
+ * is named at runtime, so it goes by id: on `--remote` the server decodes the same JSON with the same schema and answers
+ * the same document.
+ */
+const run = (options: OpsCallOptions & { readonly target: RemoteTarget }) =>
+  withCaller(options.target, {}, caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const input = yield* parseInput(options)
-      const output = yield* kernel.invokeEncoded(options.operation, input).pipe(Effect.mapError(cliErrors.renderWireError))
-      yield* out.line(yield* formats.prettyJson(output))
+      yield* out.line(yield* formats.prettyJson(yield* caller.invokeEncoded(options.operation, input)))
     }),
   )
 

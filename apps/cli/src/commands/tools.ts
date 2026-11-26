@@ -1,9 +1,10 @@
 import { toolsList } from '@maocode/mcp/contracts'
 import { Effect, Schema } from 'effect'
+import { withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output } from '../output.ts'
-import { withCliRuntime } from '../runtime.ts'
+import type { RemoteTarget } from '../remote-flags.ts'
 import { readInput } from '../stdin.ts'
 
 const JsonValue = Schema.fromJsonString(Schema.Json)
@@ -17,7 +18,7 @@ const inputOf = (args: ReadonlyArray<string>) =>
     const [first] = args
     if (first === undefined) return {}
     if (args.length === 1 && (first === '-' || first.trimStart().startsWith('{')))
-      return yield* Effect.flatMap(readInput(first), text => formats.parseJsonPayload(text)).pipe(
+      return yield* Effect.flatMap(readInput(first), text => Schema.decodeUnknownEffect(JsonValue)(text)).pipe(
         Effect.mapError(error => cliErrors.failure(`the input is not JSON: ${error.message}`, 'Pass one JSON object, or key=value pairs.', 'invalid_value')),
       )
     const entries = yield* Effect.forEach(args, arg => {
@@ -40,21 +41,23 @@ const inputOf = (args: ReadonlyArray<string>) =>
     return Object.fromEntries(entries)
   })
 
-/** `mao tool <id> …`: calls an exposed tool; the kernel validates the input against the tool's schema. */
-const call = (options: { readonly tool: string; readonly args: ReadonlyArray<string> }) =>
-  withCliRuntime(({ kernel }) =>
+/**
+ * `mao tool <id> …`: calls an exposed tool; the kernel validates the input against the tool's schema. With `--remote` the
+ * catalog and the call are both the server's, so a tool it does not expose is refused here exactly as it is there.
+ */
+const call = (options: { readonly tool: string; readonly args: ReadonlyArray<string>; readonly target: RemoteTarget }) =>
+  withCaller(options.target, {}, caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      const catalog = yield* kernel.invoke(toolsList, { operations: [options.tool] }).pipe(Effect.mapError(cliErrors.renderError))
+      const catalog = yield* caller.invoke(toolsList, { operations: [options.tool] })
       if (catalog.tools.length === 0)
         return yield* cliErrors.failure(
           `${options.tool} is not an exposed tool`,
           '`mao tools` lists the exposed tools; `mao ops run <id>` calls any operation.',
           'not_found',
         )
-      const input = yield* inputOf(options.args)
-      const output = yield* kernel.invokeEncoded(options.tool, input).pipe(Effect.mapError(cliErrors.renderWireError))
-      yield* out.line(yield* formats.prettyJson(output))
+      const input: typeof Schema.Json.Type = yield* inputOf(options.args)
+      yield* out.line(yield* formats.prettyJson(yield* caller.invokeEncoded(options.tool, input)))
     }),
   )
 
