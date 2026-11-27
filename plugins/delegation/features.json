@@ -1,0 +1,56 @@
+{
+  "plugin": "delegation",
+  "features": [
+    {
+      "id": "fan-out",
+      "title": "Fan work out to subagents, wake once with every result",
+      "summary": "agent.delegate turns each task into a child thread with its own agent turn, started in the background with one trigger created before any child runs; the coordinator's turn ends instead of waiting. When every child reports (or each one, with `wake: each`), delegation.report posts one results message and runs the coordinator again, so a fast child can never race the wake. The web timeline draws each child under its coordinator and the CLI shows the delegation chain.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["agent.delegate", "agent.children", "delegation.report"],
+      "settings": ["delegation.maxChildren", "delegation.maxDepth"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/delegation.test.ts",
+          "test": "the coordinator delegates, ends its turn, and is woken once both scripted subagents finished, seeing both results"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/delegation.test.ts",
+          "test": "an agent delegating to its own agent (the default one, typically) starts the child: the task is posted by the delegation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/delegation.test.ts",
+          "test": "the wake trigger exists before any child starts: a child that finishes before agent.delegate returns still wakes the coordinator"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/delegation.test.ts",
+          "test": "agent → subagent → tool call keeps the human at the root of the chain"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/delegation-chain.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-timeline-delegation-chain.png",
+          "phone": "apps/web/artifacts/phone-timeline-delegation-chain.png"
+        }
+      ]
+    },
+    {
+      "id": "bounds",
+      "title": "Delegation depth and fan-out are bounded",
+      "summary": "A coordinator may start at most `maxChildren` unreported children at once, and delegation may nest at most `maxDepth` levels; past either bound the call is refused with a hint rather than starting an unbounded tree. agent.children lists each child's run state, whether it reported, its latest answer, depth and trigger.",
+      "surfaces": ["agent"],
+      "operations": ["agent.delegate", "agent.children"],
+      "settings": ["delegation.maxChildren", "delegation.maxDepth"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/delegation.test.ts",
+          "test": "delegation depth and fan-out are bounded"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "plugin": "agent-plan",
+  "features": [
+    {
+      "id": "plan",
+      "title": "See the agent's plan and where it is",
+      "summary": "The agent records its whole plan for the thread with todos.write (at most 50 pending, in-progress or completed steps) and reads it back with todos.get: the label, the current step, each step's status and how long it took. The plan is rows, not folded session state, so it survives a restart and a reopened thread still shows it. Run `mao todos get --thread <id>` or `mao todos write --thread <id> --todos '<json>'`.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["todos.write", "todos.get"],
+      "settings": ["agent-plan.stepTiming", "agent-plan.historyLimit"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-plan/test/agent-plan.test.ts",
+          "test": "records the calling thread’s plan with timing from the clock, keeps threads apart and survives a restart"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-plan/test/agent-plan.test.ts",
+          "test": "refuses an empty step or a plan over the step limit at the boundary"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-plan/test/agent-plan.test.ts",
+          "test": "times each step from the writes that started and finished it and points at the active step"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-plan/test/agent-plan.test.ts",
+          "test": "keeps every input JSON-Schema encodable, so agents and MCP get the operations as tools"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/todos-write.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/todos-get.txt" }
+      ]
+    },
+    {
+      "id": "pinned-step",
+      "title": "The current step pinned in the thread header",
+      "summary": "A thread header chip shows \"Step 2 of 3 · Fix the rounding bug · 12s\" and opens every step with its done, active or pending glyph and its time; a plan rewritten across turns keeps its timing, while a restarted or unrelated plan starts fresh. The chip reloads when reopened and stays out of the way when the thread has no plan or the plan is done.",
+      "surfaces": ["agent"],
+      "operations": ["todos.get"],
+      "settings": ["agent-plan.pinnedStep", "agent-plan.stepTiming"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-plan/test/agent-plan.test.ts",
+          "test": "is contributed to thread.header.actions, loads the thread’s plan when it starts and reloads when opened"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-plan/test/agent-plan.test.ts",
+          "test": "follows a plan back across rewrites until an unrelated or restarted one"
+        }
+      ]
+    }
+  ]
+}

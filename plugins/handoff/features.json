@@ -1,0 +1,84 @@
+{
+  "plugin": "handoff",
+  "features": [
+    {
+      "id": "continue",
+      "title": "Continue the same thread under another agent or runtime",
+      "summary": "threads.handoff with `mode: continue` keeps the thread and its whole history while a new agent or model takes it over; later agent.run calls without an agent follow that owner, and handing back to `default` reverses it. A continue handoff is refused while a run is active or on an archived thread, with a hint naming the next step. Run `mao threads handoff <thread> --to codex` or `/handoff <agent> continue` in the REPL.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["threads.handoff"],
+      "settings": ["handoff.maxBriefBytes"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/handoff/test/handoff.test.ts",
+          "test": "continue: the same thread goes to the new agent and model, later agent.run calls without an agent follow it, and handing back reverses it"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/threads-tree-handoff.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-branches-03-handoff.png",
+          "phone": "apps/web/artifacts/phone-branches-03-handoff.png"
+        }
+      ]
+    },
+    {
+      "id": "summarize",
+      "title": "Start a fresh thread from a budgeted brief",
+      "summary": "A summarize handoff creates a new thread linked to the source and posts a deterministic brief: who is handing off to whom, the original request, the files touched, tool activity, then the newest messages that fit the byte budget, with the count it left out. handoff.brief shows exactly what would be posted without posting it or calling a model, and handoff.list shows the thread's handoffs and its current owner. `modelSummary` adds a model-written section when enabled.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["threads.handoff", "handoff.brief", "handoff.list"],
+      "settings": ["handoff.maxBriefBytes", "handoff.modelSummary"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/handoff/test/handoff.test.ts",
+          "test": "summarize: a new linked thread starts with the brief, the target agent answers it, the source is untouched"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/handoff/test/brief.test.ts",
+          "test": "keeps the request, files and tool activity, then the newest messages that fit, and says what it left out"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/handoff/test/brief.test.ts",
+          "test": "quotes everything when it fits and handles an empty thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/handoff/test/handoff.test.ts",
+          "test": "prints the thread ids handoff list points at in full, so the next thread command takes them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/handoff/test/handoff.test.ts",
+          "test": "modelSummary adds a model-written section; refusals name the way out"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/repl-tree-handoff.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-branches-03-handoff.png",
+          "phone": "apps/web/artifacts/phone-branches-03-handoff.png"
+        }
+      ]
+    },
+    {
+      "id": "external-runtimes",
+      "title": "Hand a thread between native and external runtimes",
+      "summary": "Because an external runtime reads a thread's messages as its prompt, a handoff works the same from a native agent to Claude Code or Codex and back: continue carries the whole history, summarize gives the new runtime the brief as its first prompt, and later turns follow it.",
+      "surfaces": ["agent"],
+      "operations": ["threads.handoff", "handoff.brief"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/handoff/test/external.system.test.ts",
+          "test": "native → Claude Code (summarize: the brief is its prompt) → Codex (continue: the history is its prompt, later turns follow it)"
+        }
+      ]
+    }
+  ]
+}
