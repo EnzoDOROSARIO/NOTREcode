@@ -24,5 +24,8 @@
     "effect": "catalog:",
     "rolldown": "catalog:",
     "wrangler": "catalog:"
+  },
+  "devDependencies": {
+    "@maocode/prompt-stash": "workspace:*"
   }
 }

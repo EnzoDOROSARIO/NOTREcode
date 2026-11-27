@@ -43,29 +43,34 @@ const sizes = Effect.fn('worker sizes')(function* (file: string) {
   return { path: file, bytes: bytes.length, gzipBytes: yield* gzipLength(bytes) }
 })
 
-/**
- * Bundles the worker for workerd the way a deploy should: one ESM file, `cloudflare:` and `node:` left to the runtime.
- * `file` writes the bundle elsewhere (a test that must not race `dist/worker.js`); only the default path keeps a manifest.
- */
+/** Bundles one ESM file for workerd and reports its retained modules and external imports. */
+export const bundleWorker = Effect.fn('worker bundle')(function* (options: { readonly minify: boolean; readonly entry: string; readonly file: string }) {
+  const output = yield* Effect.promise(() =>
+    build({
+      input: options.entry,
+      platform: 'neutral',
+      resolve: { conditionNames: ['workerd', 'worker', 'browser', 'import', 'default'] },
+      external: [/^cloudflare:/, /^node:/],
+      treeshake: { moduleSideEffects: keepSideEffects },
+      output: { file: options.file, format: 'esm', minify: options.minify, codeSplitting: false },
+      logLevel: 'warn',
+    }),
+  )
+  const chunks = output.output.filter(chunk => chunk.type === 'chunk')
+  return {
+    moduleIds: chunks.flatMap(chunk => chunk.moduleIds),
+    imports: chunks.flatMap(chunk => [...chunk.imports, ...chunk.dynamicImports]),
+  }
+})
+
 const buildWorker = Effect.fn('worker build')(function* (options: { readonly minify: boolean; readonly file?: string | undefined }) {
   const fs = yield* FileSystem.FileSystem
   const defaults = yield* paths
   const file = options.file ?? defaults.bundle
   const started = performance.now()
-  const output = yield* Effect.promise(() =>
-    build({
-      input: defaults.entry,
-      platform: 'neutral',
-      resolve: { conditionNames: ['workerd', 'worker', 'browser', 'import', 'default'] },
-      external: [/^cloudflare:/, /^node:/],
-      treeshake: { moduleSideEffects: keepSideEffects },
-      output: { file, format: 'esm', minify: options.minify, codeSplitting: false },
-      logLevel: 'warn',
-    }),
-  )
+  const bundleGraph = yield* bundleWorker({ entry: defaults.entry, file, minify: options.minify })
   const milliseconds = Math.round(performance.now() - started)
-  const moduleIds = output.output.flatMap(chunk => (chunk.type === 'chunk' ? chunk.moduleIds : []))
-  const inputs = (yield* Effect.forEach(moduleIds, fingerprint, { concurrency: 'unbounded' })).filter(input => input !== undefined)
+  const inputs = (yield* Effect.forEach(bundleGraph.moduleIds, fingerprint, { concurrency: 'unbounded' })).filter(input => input !== undefined)
   const bundle = yield* fingerprint(file)
   if (bundle === undefined) return yield* Effect.die(new Error(`rolldown reported success but wrote no ${file}`))
   if (file === defaults.bundle) yield* fs.writeFileString(defaults.manifest, encodeManifest({ minify: options.minify, bundle, inputs }))

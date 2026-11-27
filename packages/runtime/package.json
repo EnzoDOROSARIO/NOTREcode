@@ -9,6 +9,7 @@
     "./backup-contracts": "./src/backup-contracts.ts",
     "./config-resolve": "./src/config-resolve.ts",
     "./doctor-contracts": "./src/doctor-contracts.ts",
+    "./hosted": "./src/hosted.ts",
     "./schemas": "./src/schemas.ts"
   },
   "dependencies": {

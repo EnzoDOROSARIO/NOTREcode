@@ -917,6 +917,10 @@ importers:
       wrangler:
         specifier: 'catalog:'
         version: 4.167.0(@cloudflare/workers-types@5.20261123.1)(@types/node@24.19.2)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+    devDependencies:
+      '@maocode/prompt-stash':
+        specifier: workspace:*
+        version: link:../plugins/prompt-stash
 
   docs:
     dependencies:

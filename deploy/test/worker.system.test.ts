@@ -1,14 +1,18 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
-import { Thread } from '@maocode/threads/contracts'
+import { assert, describe, expectTypeOf, it } from '@effect/vitest'
+import { OperationDenied } from '@maocode/kernel'
+import { promptsList, promptsSave } from '@maocode/prompt-stash/contracts'
+import { type MessagePart, messagesList, messagesSend, Thread } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { unstable_startWorker } from 'wrangler'
-import { ensureWorker } from '../src/build-worker.ts'
+import { bundleWorker, ensureWorker } from '../src/build-worker.ts'
 import { ProbeResult } from '../src/kernel-probe.ts'
+import type { makeWorkerApp } from '../src/worker-app.ts'
 
 const decodeThread = Schema.decodeUnknownEffect(Thread)
 const decodeThreads = (json: unknown) => Effect.map(Schema.decodeUnknownEffect(Schema.Struct({ threads: Schema.Array(Thread) }))(json), page => page.threads)
 const decodeProbe = Schema.decodeUnknownEffect(Schema.Array(ProbeResult))
+const decodeDenial = Schema.decodeUnknownEffect(OperationDenied)
 
 /** The token `wrangler.jsonc` binds, so the local workerd run authenticates like a deployed secret binding would. */
 const token = 'local-test-token'
@@ -76,8 +80,10 @@ describe('Cloudflare profile: Worker + Durable Object SQLite in workerd', () => 
               assert.strictEqual(invalid.status, 400)
               assert.deepInclude(invalid.json, { _tag: 'InvalidInput', operationId: 'threads.create' })
 
-              const hidden = yield* call(worker, '/invoke/messages.send', { thread: 'x', parts: [] }, { authorization: `Bearer ${token}` })
-              assert.strictEqual(hidden.status, 403, 'only the allow-listed operations are exposed')
+              for (const id of ['messages.send', 'messages.list', 'prompts.save', 'prompts.list']) {
+                const hidden = yield* call(worker, `/invoke/${id}`, {}, { authorization: `Bearer ${token}` })
+                assert.strictEqual(hidden.status, 403, `production does not expose ${id}`)
+              }
 
               const other = yield* call(
                 worker,
@@ -114,6 +120,109 @@ describe('Cloudflare profile: Worker + Durable Object SQLite in workerd', () => 
       // the Durable Object and its migrations, the kernel probe (timers and a subscription restart), and a rebuild when
       // the bundle is stale.
       10_000,
+    )
+
+    it.effect(
+      'composes the hosted plugins in workerd, with explicit exposure and SQLite persistence',
+      () =>
+        Effect.gen(function* () {
+          // HttpRouter requires a second context argument if the composition has unsatisfied services.
+          expectTypeOf<[Request]>().toExtend<Parameters<ReturnType<typeof makeWorkerApp>['handler']>>()
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-hosted-workerd-' })
+          const entry = yield* path.fromFileUrl(new URL('./fixtures/hosted-worker.ts', import.meta.url))
+          const file = path.join(directory, 'worker.js')
+          const bundle = yield* bundleWorker({ entry, file, minify: true })
+          const config = path.join(directory, 'wrangler.json')
+          yield* fs.writeFileString(
+            config,
+            JSON.stringify({
+              name: 'maocode-hosted-test',
+              main: 'worker.js',
+              compatibility_date: '2026-11-01',
+              no_bundle: true,
+              durable_objects: { bindings: [{ name: 'THREADS', class_name: 'HostedObject' }] },
+              migrations: [{ tag: 'v1', new_sqlite_classes: ['HostedObject'] }],
+              vars: { MAOCODE_TOKEN: token, MAOCODE_PARTICIPANT: 'local-test' },
+            }),
+          )
+          const persist = path.join(directory, 'state')
+          const owner = { authorization: `Bearer ${token}` }
+          const parts: ReadonlyArray<MessagePart> = [{ _tag: 'Text', text: 'Stored in the Durable Object' }]
+
+          const saved = yield* withWorkerd({ config, persist }, worker =>
+            Effect.gen(function* () {
+              const threadResponse = yield* call(worker, '/invoke/threads.create', { title: 'Hosted thread', project: '/portable-project' }, owner)
+              assert.strictEqual(threadResponse.status, 200)
+              const thread = yield* decodeThread(threadResponse.json)
+              assert.strictEqual(thread.project, '/portable-project')
+              const post = { thread: thread.id, parts }
+              const refused = yield* call(worker, '/invoke/messages.send', post)
+              assert.strictEqual(refused.status, 401)
+              const messageResponse = yield* call(worker, '/invoke/messages.send', post, owner)
+              assert.strictEqual(messageResponse.status, 200)
+              const message = yield* Schema.decodeUnknownEffect(messagesSend.output)(messageResponse.json)
+              assert.deepInclude(message, { author: { id: 'local-test', kind: 'service', installation: null }, parts, seq: 1 })
+
+              const save = { title: 'Hosted prompt', text: 'Summarize the thread', expectedRevision: null }
+              assert.strictEqual((yield* call(worker, '/invoke/prompts.save', save)).status, 401)
+              const promptResponse = yield* call(worker, '/invoke/prompts.save', save, owner)
+              assert.strictEqual(promptResponse.status, 200)
+              const library = yield* Schema.decodeUnknownEffect(promptsSave.output)(promptResponse.json)
+              assert.strictEqual(library.kind, 'applied')
+              assert.lengthOf(library.prompts, 1)
+              assert.deepInclude(library.prompts[0], { title: save.title, text: save.text })
+
+              for (const id of ['processes.start', 'processes.list', 'processes.logs']) {
+                const host = yield* call(worker, `/invoke/${id}`, {}, owner)
+                assert.strictEqual(host.status, 403)
+                const denial = yield* decodeDenial(host.json)
+                assert.strictEqual(denial.operationId, id)
+                assert.include(denial.hint, 'call it in-process')
+              }
+              const isolated = { authorization: owner.authorization, installation: 'another-installation' }
+              const otherThread = yield* call(worker, '/invoke/threads.get', { thread: thread.id }, isolated)
+              assert.notStrictEqual(otherThread.status, 200)
+              const otherPrompts = yield* call(worker, '/invoke/prompts.list', {}, isolated)
+              assert.strictEqual(otherPrompts.status, 200)
+              assert.isEmpty((yield* Schema.decodeUnknownEffect(promptsList.output)(otherPrompts.json)).prompts)
+              const updated = yield* call(worker, '/invoke/threads.get', { thread: thread.id }, owner)
+              assert.strictEqual(updated.status, 200)
+              return { thread: yield* decodeThread(updated.json), message, library }
+            }),
+          )
+
+          yield* withWorkerd({ config, persist }, worker =>
+            Effect.gen(function* () {
+              const thread = yield* call(worker, '/invoke/threads.get', { thread: saved.thread.id }, owner)
+              assert.strictEqual(thread.status, 200)
+              assert.deepStrictEqual(yield* decodeThread(thread.json), saved.thread)
+              const messages = yield* call(worker, '/invoke/messages.list', { thread: saved.thread.id }, owner)
+              assert.strictEqual(messages.status, 200)
+              assert.deepStrictEqual(yield* Schema.decodeUnknownEffect(messagesList.output)(messages.json), { messages: [saved.message], next: null })
+              const prompts = yield* call(worker, '/invoke/prompts.list', {}, owner)
+              assert.strictEqual(prompts.status, 200)
+              const library = yield* Schema.decodeUnknownEffect(promptsList.output)(prompts.json)
+              assert.deepStrictEqual(library.prompts, saved.library.prompts)
+              assert.isAtLeast(library.revision, saved.library.revision)
+            }),
+          )
+
+          const hostModules = bundle.moduleIds.filter(id =>
+            /[/\\](?:@effect[/\\](?:platform-node[^/\\]*|sql-sqlite-(?:bun|node))|plugin-host|language-host|processes)[/\\]|[/\\]effect[/\\]dist[/\\]process[/\\]|[/\\](?:node-server\.ts|threads[/\\]src[/\\]plugin\.ts|runtime[/\\]src[/\\](?:profiles|builtins)\.ts)$/.test(
+              id,
+            ),
+          )
+          assert.isTrue(
+            bundle.moduleIds.some(id => /[/\\]@effect[/\\]sql-sqlite-do[/\\]/.test(id)),
+            'the bundle uses the DO SQLite driver',
+          )
+          assert.deepStrictEqual(hostModules, [], 'the emitted Worker import graph contains no host adapters')
+          assert.deepStrictEqual(bundle.imports, [], 'the bundle has no external imports, including Node built-ins')
+        }),
+      // Two local workerd boots plus a fresh bundle, with a new SQLite database for each installation.
+      15_000,
     )
   })
 })

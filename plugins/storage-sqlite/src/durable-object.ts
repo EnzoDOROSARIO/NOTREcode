@@ -1,5 +1,5 @@
 import type { DurableObjectStorage } from '@cloudflare/workers-types'
-import { SqliteClient } from '@effect/sql-sqlite-do'
+import * as SqliteClient from '@effect/sql-sqlite-do/SqliteClient'
 
 /**
  * SQLite in a Cloudflare Durable Object. Passing the whole storage (not only `storage.sql`) lets the client run
