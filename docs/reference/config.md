@@ -45,6 +45,7 @@ The native agent loop (agent.run and the agent.turn run kind).
 | `agent-loop.promptCache` | object |  | installation, project | live |  | Prompt caching: the frozen per-thread prefix and the provider breakpoints (`models.invoke { cache }`). |
 | `agent-loop.questions` | object |  | installation, project | live |  | Questions agents ask the user and wait for (`questions.ask`). On by default; `{ enabled: false }` removes them. |
 | `agent-loop.steering` | object |  | installation, project | live |  | How `agent.steer { mode: 'now' }` treats a tool call in flight: which operations a `now` steer may cancel. |
+| `agent-loop.toolConcurrency` | integer |  | installation, project | live |  | Maximum concurrent read-only tools in a model step. Default 8; set to 1 to run every tool sequentially. |
 | `agent-loop.turnSummary` | object |  | installation, project | live |  | The line under each turn and the time of each tool call (`turns.summary`, `turns.timing`); a summary model is off until set. |
 
 ## agent-mail

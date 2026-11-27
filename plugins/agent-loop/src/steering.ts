@@ -12,8 +12,8 @@ interface ThreadSteering {
   readonly pending: Array<PendingSteer>
   /** The last step a turn on this thread started, so a `queued` event names where the turn was. */
   step: number
-  /** The cut of what is in flight (a model call or an interruptible tool) and the prompt it was built from. */
-  cut: { readonly through: number; readonly deferred: Deferred.Deferred<void> } | undefined
+  /** In-flight work and the prompt each fiber was built from. */
+  readonly cuts: Map<Deferred.Deferred<void>, number>
 }
 
 /**
@@ -26,7 +26,7 @@ export const makeSteering = (publish: (event: AgentEvent) => Effect.Effect<void>
   const of = (threadId: string) => {
     const existing = threads.get(threadId)
     if (existing !== undefined) return existing
-    const created: ThreadSteering = { pending: [], step: 0, cut: undefined }
+    const created: ThreadSteering = { pending: [], step: 0, cuts: new Map() }
     threads.set(threadId, created)
     return created
   }
@@ -58,7 +58,10 @@ export const makeSteering = (publish: (event: AgentEvent) => Effect.Effect<void>
         steering.pending.push(steer)
         yield* publish(event({ runId: input.runId, threadId: input.threadId, step: steering.step, steer, state: 'queued' }))
         // Only what was built before the message existed: a prompt that already holds it needs no restart.
-        if (input.mode === 'now' && steering.cut !== undefined && steering.cut.through < input.seq) yield* Deferred.succeed(steering.cut.deferred, undefined)
+        if (input.mode === 'now') {
+          const cuts = [...steering.cuts].filter(([, through]) => through < input.seq)
+          yield* Effect.forEach(cuts, ([cut]) => Deferred.succeed(cut, undefined), { discard: true })
+        }
       }),
 
     /**
@@ -70,15 +73,14 @@ export const makeSteering = (publish: (event: AgentEvent) => Effect.Effect<void>
         const steering = of(input.threadId)
         steering.step = input.step
         const deferred = yield* Deferred.make<void>()
-        steering.cut = { through: input.through, deferred }
+        steering.cuts.set(deferred, input.through)
         if (nowAfter(steering, input.through)) yield* Deferred.succeed(deferred, undefined)
         return deferred
       }),
 
-    disarm: (threadId: string) =>
+    disarm: (input: { readonly threadId: string; readonly cut: Deferred.Deferred<void> }) =>
       Effect.sync(() => {
-        const steering = threads.get(threadId)
-        if (steering !== undefined) steering.cut = undefined
+        threads.get(input.threadId)?.cuts.delete(input.cut)
       }),
 
     /** True when a `now` steer arrived after the prompt this step was built from: the step's remaining tools are skipped. */
@@ -108,7 +110,7 @@ export const makeSteering = (publish: (event: AgentEvent) => Effect.Effect<void>
         const done = steering.pending.filter(steer => steer.delivered)
         steering.pending.splice(0, steering.pending.length, ...steering.pending.filter(steer => !steer.delivered))
         for (const steer of done) yield* publish(event({ ...input, steer, state: 'applied' }))
-        if (steering.pending.length === 0 && steering.cut === undefined) threads.delete(input.threadId)
+        if (steering.pending.length === 0 && steering.cuts.size === 0) threads.delete(input.threadId)
       }),
   }
 }

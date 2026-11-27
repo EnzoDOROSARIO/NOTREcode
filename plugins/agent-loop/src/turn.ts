@@ -1,6 +1,7 @@
 import {
   type AnyOperation,
   type ApprovalIssuerShape,
+  CurrentPin,
   type Invocation,
   Kernel,
   ParticipantSchema,
@@ -27,6 +28,7 @@ import { makeStepRecorder, replayModelStep } from './step-record.ts'
 import type { ResolvedAgent, Settings } from './settings.ts'
 import { ThreadSettings } from './thread-settings.ts'
 import type { Steering } from './steering.ts'
+import { scheduleTools, type ToolSlot } from './tool-scheduler.ts'
 
 export const TurnInput = Schema.Struct({
   threadId: Schema.String,
@@ -318,7 +320,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           onReasoning: delta => deps.publish({ _tag: 'ReasoningDelta', ...base, step, delta }),
           abort,
           cut,
-        }).pipe(Effect.ensuring(deps.steering.disarm(input.threadId)))
+        }).pipe(Effect.ensuring(deps.steering.disarm({ threadId: input.threadId, cut })))
         if (!answer.interrupted && !answer.steered) yield* deps.steering.applied({ ...base, step })
         // A cut step keeps its partial text; its tool calls were never complete, so none of them runs.
         const toolCalls: Array<ToolCallRecord> =
@@ -365,11 +367,11 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         if (operation === undefined || !deps.settings.steering.interruptible(operation)) return yield* runTool(call, as, agent, mode)
         const cut = yield* deps.steering.arm({ threadId: input.threadId, step: at.step, through: at.through })
         return yield* Effect.raceFirst(runTool(call, as, agent, mode), Effect.as(Deferred.await(cut), steeredAway(true))).pipe(
-          Effect.ensuring(deps.steering.disarm(input.threadId)),
+          Effect.ensuring(deps.steering.disarm({ threadId: input.threadId, cut })),
         )
       })
 
-    const toolStep = (step: number, index: number, call: ToolCallRecord, through: number) =>
+    const toolStep = (step: number, index: number, call: ToolCallRecord, through: number, slot: ToolSlot) =>
       Effect.gen(function* () {
         const name = `step:${step}:tool:${index}`
         const operation = call.operationId === null ? undefined : yield* kernel.operation(call.operationId)
@@ -378,15 +380,18 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const first = yield* activity(
           name,
           Effect.gen(function* () {
+            yield* slot.started
             const tried: ToolOutcome = asksFirst
               ? { _tag: 'NeedsApproval', reason: `agent ${agent.id} asks before every change` }
               : yield* steerableTool(call, operation, { step, through })
+            yield* slot.ready(tried._tag === 'NeedsApproval')
             const outcome: ToolOutcome = tried._tag === 'NeedsApproval' ? ((yield* viaEnvelope(call, as)) ?? tried) : tried
             if (outcome._tag === 'NeedsApproval') yield* deps.publish({ _tag: 'ApprovalNeeded', ...base, step, callId: call.callId, reason: outcome.reason })
             return outcome
           }),
           { output: ToolOutcome },
         )
+        yield* slot.ready(first._tag === 'NeedsApproval')
         if (first._tag === 'Done') return first
         if (operation === undefined)
           return {
@@ -535,13 +540,30 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         return { steps: step, stopReason: 'stop', seenThrough } satisfies TurnOutput
       }
       const results: Array<MessagePart> = []
-      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- tool calls run in the order the model gave them, each journaled
-      for (const [index, call] of answer.toolCalls.entries()) {
-        const outcome = yield* toolStep(step, index, call, answer.promptThrough)
-        if (outcome._tag !== 'Done') continue
-        results.push({ _tag: 'ToolResult', callId: call.callId, output: outcome.output, isError: outcome.isError })
-        yield* StepRecords.outsideReplay(deps.publish({ _tag: 'ToolFinished', ...base, step, callId: call.callId, isError: outcome.isError }))
-      }
+      yield* scheduleTools({
+        calls: answer.toolCalls,
+        concurrency: deps.settings.toolConcurrency,
+        isRead: call =>
+          Effect.gen(function* () {
+            if (call.operationId === null) return false
+            const pin = yield* CurrentPin
+            const generation = yield* kernel.generation
+            // The registry describes the current generation, but the tool itself executes on the run's pin.
+            if (pin === undefined || pin.identity !== generation.identity) return false
+            const read = yield* kernel.operation(call.operationId).pipe(
+              Effect.map(operation => operation.kind === 'query' && operation.approval !== true),
+              Effect.catchTag('ResolutionError', () => Effect.succeed(false)),
+            )
+            return read && (yield* kernel.generation).id === generation.id
+          }),
+        run: (call, index, slot) =>
+          Effect.gen(function* () {
+            const outcome = yield* toolStep(step, index, call, answer.promptThrough, slot)
+            if (outcome._tag !== 'Done') return
+            results.push({ _tag: 'ToolResult', callId: call.callId, output: outcome.output, isError: outcome.isError })
+            yield* StepRecords.outsideReplay(deps.publish({ _tag: 'ToolFinished', ...base, step, callId: call.callId, isError: outcome.isError }))
+          }),
+      })
       const meta: StepMeta = { runId, step, promptThrough: answer.promptThrough }
       yield* activity(
         `step:${step}:results`,

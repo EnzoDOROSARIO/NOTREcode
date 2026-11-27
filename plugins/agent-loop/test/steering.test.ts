@@ -115,7 +115,7 @@ describe.concurrent('steering', () => {
         {
           home: dirs.home,
           workspace: dirs.workspace,
-          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          agentLoop: { toolConcurrency: 1, agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
           plugins: [fixtureTools({ reached, release })],
           turns: [
             {

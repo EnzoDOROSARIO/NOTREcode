@@ -142,6 +142,9 @@ export const AgentLoopSettings = Schema.Struct({
   promptCache: Schema.optionalKey(PromptCacheSettings).annotate({
     description: 'Prompt caching: the frozen per-thread prefix and the provider breakpoints (`models.invoke { cache }`).',
   }),
+  toolConcurrency: Schema.optionalKey(PositiveCount).annotate({
+    description: 'Maximum concurrent read-only tools in a model step. Default 8; set to 1 to run every tool sequentially.',
+  }),
   /** How many times per turn a stop check (`agent.stopCheck`, e.g. a Stop hook) may keep a turn going. Default 3; 0 turns it off. */
   maxStopContinues: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description: 'How many times per turn a stop check (`agent.stopCheck`, e.g. a Stop hook) may keep a turn going. Default 3; 0 turns it off.',

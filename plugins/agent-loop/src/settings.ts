@@ -224,6 +224,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     editFormatFor,
     droppedTools,
     promptCache,
+    toolConcurrency: settings.toolConcurrency ?? 8,
     maxStopContinues,
   }
 }
