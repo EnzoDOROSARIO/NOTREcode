@@ -1,0 +1,38 @@
+import { Schema } from 'effect'
+
+const web = 'apps/web/src/bundle-size.ts'
+const sdk = 'packages/sdk/test/browser-bundle-size.test.ts'
+const dock = 'packages/docklayout/test/bundle-size.ts'
+export const budgetFiles = [web, sdk, dock, 'tooling/knip/caps.json', 'tooling/lint-ratchet/caps.json', 'verification/features/caps.json']
+
+const caps = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)))))
+
+type Budgets = Readonly<Record<string, number>>
+
+const readBudgets = (file: string, source: string) => {
+  if (file.endsWith('.json')) return caps(source)
+  const text = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/gu, '')
+  const match =
+    file === web
+      ? /^\s*export const webBudgets\s*=\s*\{\s*entryGzipBytes:\s*([\d_]+),\s*initialGzipBytes:\s*([\d_]+),?\s*\}\s+as const\s*$/mu.exec(text)
+      : file === dock
+        ? /^\s*export const layoutBudgets\s*=\s*\{\s*eagerGzipBytes:\s*([\d_]+),\s*bodyGzipBytes:\s*([\d_]+),?\s*\}\s+as const\s*$/mu.exec(text)
+        : /^\s*const budgetGzipBytes\s*=\s*([\d_]+)\s*$/mu.exec(text)
+  const first = Number(match?.[1]?.replaceAll('_', ''))
+  const second = Number(match?.[2]?.replaceAll('_', ''))
+  if (!Number.isSafeInteger(first) || (file !== sdk && !Number.isSafeInteger(second))) {
+    throw new Error(`Cannot read budget literals in ${file}; update the ratchet alongside any declaration format change.`)
+  }
+  if (file === web) return { entryGzipBytes: first, initialGzipBytes: second }
+  if (file === dock) return { eagerGzipBytes: first, bodyGzipBytes: second }
+  return { budgetGzipBytes: first }
+}
+
+export const increasesOf = (input: { readonly file: string; readonly before: string; readonly after: string }): ReadonlyArray<string> => {
+  const before: Budgets = readBudgets(input.file, input.before)
+  const after: Budgets = readBudgets(input.file, input.after)
+  return Object.entries(after).flatMap(([key, value]) => {
+    const previous = Object.hasOwn(before, key) ? (before[key] ?? 0) : 0
+    return value > previous ? [`${input.file}: ${key} ${previous} → ${value}`] : []
+  })
+}

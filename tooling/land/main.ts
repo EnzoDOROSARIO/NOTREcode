@@ -185,6 +185,7 @@ const land = (options: Options, context: Context) =>
         files: options.testFiles,
         changedFiles,
         acceptFlaky: options.acceptFlaky,
+        budgetRange: { base: yield* Land.mainAtOrigin(context), tip: yield* Land.commitIdOf(context, prepared.tip.changeId) },
         regen: regen !== undefined,
       }),
       value => value.outcomes.map(outcome => `${outcome.name}:${outcome.ok ? 'ok' : 'fail'}`).join(' '),

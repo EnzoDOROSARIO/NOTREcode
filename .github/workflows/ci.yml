@@ -110,6 +110,8 @@ jobs:
     steps:
       - name: Check out the commit
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Set up pnpm from packageManager
         uses: pnpm/action-setup@v4
@@ -122,6 +124,12 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Reject unjustified budget and cap increases
+        env:
+          BUDGET_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BUDGET_TIP: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node tooling/caps-ratchet/main.ts "$BUDGET_BASE" "$BUDGET_TIP"
 
       - name: Typecheck
         if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'

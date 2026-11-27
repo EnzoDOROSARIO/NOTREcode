@@ -37,7 +37,13 @@ const alwaysRun = ['packages/transport/test/no-node-imports.test.ts', 'docs/test
  * `regen` replaces `docs` plus `sdk` once `node --run regen` exists (chunk A); until then the same coverage runs as two
  * separate checks, as the landing checklist has it.
  */
-const gateList = (input: { readonly regen: boolean }): ReadonlyArray<Gate> => [
+const gateList = (input: Pick<GatesInput, 'regen' | 'budgetRange'>): ReadonlyArray<Gate> => [
+  {
+    name: 'budget-ratchet',
+    command: ['node', `${import.meta.dirname}/../caps-ratchet/main.ts`, input.budgetRange.base, input.budgetRange.tip],
+    timeout: '120 seconds',
+    hint: 'Lower the budgets or explain each justified increase in a Budget-Raise: <reason> trailer.',
+  },
   { name: 'typecheck', command: ['node', '--run', 'typecheck'], timeout: '600 seconds', hint: 'Fix the type errors it printed.' },
   { name: 'lint', command: ['node', '--run', 'lint'], timeout: '900 seconds', hint: 'Fix the findings; never raise a cap in tooling/lint-ratchet/caps.json.' },
   { name: 'fmt', command: ['node', '--run', 'fmt:check'], timeout: '300 seconds', hint: 'Run `node --run fmt`.' },
@@ -340,6 +346,7 @@ const runTests = (input: TestsInput) =>
   })
 
 interface GatesInput extends TestsInput {
+  readonly budgetRange: { readonly base: string; readonly tip: string }
   readonly regen: boolean
 }
 
@@ -351,7 +358,7 @@ interface GatesOutcome {
 /** Every gate, then the tests: static gates run three at a time, their output printed in a fixed order. */
 const runAll = (input: GatesInput) =>
   Effect.gen(function* () {
-    const gates = gateList({ regen: input.regen })
+    const gates = gateList(input)
     const outcomes = yield* Effect.forEach(
       gates,
       gate => Effect.map(runGate({ gate, cwd: input.cwd, env: input.env }), outcome => ({ gate, outcome })).pipe(Effect.map(({ outcome }) => outcome)),
