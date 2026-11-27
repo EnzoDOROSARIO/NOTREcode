@@ -38,7 +38,7 @@ describe('@maocode/sdk/bundled', () => {
           const work = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-sdk-bundle-' })
 
           const built = yield* run([path.join(root, 'build.ts'), '--out-dir', path.join(work, 'dist')], { cwd: root })
-          assert.strictEqual(built.exitCode, 0, built.stderr)
+          assert.strictEqual(built.exitCode, 0, [built.stderr, built.stdout].filter(Boolean).join('\n'))
 
           // Self-contained: Effect and the workspace are inside the bundle (the run below is from a temp directory with no
           // node_modules above it, so any other package import would fail to resolve there).
@@ -47,6 +47,9 @@ describe('@maocode/sdk/bundled', () => {
             fs.readFileString(path.join(work, 'dist', name)),
           )
           const imported = sources.flatMap(text => [...text.matchAll(/(?:from|import)"([^"]+)"/gu)].map(match => match[1] ?? ''))
+          const bundle = sources.join('\n')
+          assert.match(bundle, /import\s*\(\s*["'`]@number0\/iroh["'`]\s*\)/u, 'the optional native binding stays a runtime import')
+          assert.notMatch(bundle, /iroh\.[a-z0-9-]+\.node/u)
           assert.deepStrictEqual(
             imported.filter(specifier => /^(?:effect|@effect\/|@maocode\/)/u.test(specifier)),
             [],

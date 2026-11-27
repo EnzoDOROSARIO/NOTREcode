@@ -10,7 +10,7 @@ import * as Digest from 'effect/crypto/Digest'
 import { SecureRandom } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
-import { bundleExternals } from './build-externals.ts'
+import { bundleExternals } from '../../tooling/build-externals.ts'
 import { readUiFolders, uiAssetsPlugin } from './ui-assets.ts'
 import { prepareWebAssets, webAssetsPlugin } from './web-assets.ts'
 

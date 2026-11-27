@@ -42,7 +42,7 @@ const bundle = (entry: string): Effect.Effect<Bundled> =>
         input: entry,
         platform: 'node',
         logLevel: 'silent',
-        // The same externals the shipped CLI build leaves out (`apps/cli/build-externals.ts`): native addons, not code.
+        // The same externals the shipped CLI build leaves out (`tooling/build-externals.ts`): native addons, not code.
         external: [/^bun:sqlite$/u, /^@number0\/iroh(?:-[a-z0-9-]+)?$/u],
       }),
     ),

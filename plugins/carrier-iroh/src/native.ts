@@ -1,6 +1,6 @@
 /**
- * The iroh binding, behind one module so a release build can ship it, or not, without touching the carrier: the CLI bundle
- * keeps `@number0/iroh` external (`apps/cli/build-externals.ts`) because rolldown cannot bundle the platform `.node`
+ * The iroh binding, behind one module so a release build can ship it, or not, without touching the carrier: the shared
+ * bundle externals (`tooling/build-externals.ts`) keep `@number0/iroh` external because Rolldown cannot bundle the platform `.node`
  * prebuild and Bun cannot embed it. A target with no prebuild next to the binary (Intel Macs, and every release asset
  * today) answers `undefined`, which the carrier reports as `IrohUnavailable` so the path ladder falls back instead of a
  * failed plugin generation.

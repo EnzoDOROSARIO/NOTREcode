@@ -6,6 +6,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Stdio } from 'effect'
 import { build } from 'rolldown'
+import { bundleExternals } from '../../tooling/build-externals.ts'
 
 const buildSdk = Effect.fn('sdk build')(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -21,8 +22,7 @@ const buildSdk = Effect.fn('sdk build')(function* () {
     build({
       input: { index: path.join(root, 'src/bundled.ts') },
       platform: 'node',
-      // Bun's embedded SQLite has no specifier under Node; only a Bun process ever imports it.
-      external: ['bun:sqlite'],
+      external: [...bundleExternals],
       logLevel: 'warn',
       output: { dir: dist, entryFileNames: '[name].mjs', format: 'esm', minify: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
     }),
