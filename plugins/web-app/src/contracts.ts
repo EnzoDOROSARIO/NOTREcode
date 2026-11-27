@@ -149,9 +149,13 @@ export const webAccessRequests = defineOperation({
   id: 'web.accessRequests',
   kind: 'query',
   description:
-    'The pending sign-in requests: who asks, from which client and address, the four-word match code and when they expire. Never the browser’s request id. Read-only; the owner compares the match code before approving.',
+    'The pending sign-in requests: who asks, from which client and address, the four-word match code and when they expire, plus the last request that expired unanswered. Never the browser’s request id. Read-only; the owner compares the match code before approving.',
   input: Schema.Struct({}),
-  output: Schema.Struct({ requests: Schema.Array(AccessRequest) }),
+  output: Schema.Struct({
+    requests: Schema.Array(AccessRequest),
+    /** The newest request that expired with no decision in the last hour: an owner who answers late learns it expired. */
+    lastExpired: Schema.NullOr(AccessRequest),
+  }),
   error: WebFailure,
 })
 

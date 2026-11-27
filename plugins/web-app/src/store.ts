@@ -388,6 +388,21 @@ export const makeWebStore = (sql: SqlClient.SqlClient) => {
     )
 
   /**
+   * The newest request that expired with no decision, still inside the prune window: an empty list names it, so an owner
+   * who answers late learns the request existed and expired rather than reading "nobody is waiting".
+   */
+  const lastExpiredAccessRequest = (at: number) =>
+    sql`SELECT id, request_hash, name, user_agent, address, host, match_code, status, participant, session_days, created_at, expires_at, decided_at, claimed_at
+      FROM web_access_requests WHERE status = 'pending' AND expires_at <= ${at} ORDER BY expires_at DESC, rowid DESC LIMIT 1`.pipe(
+      Effect.flatMap(getAccessRequests),
+      Effect.map(rows => {
+        const row = rows[0]
+        return row === undefined ? null : accessRequestOf(row)
+      }),
+      Effect.mapError(storageFailure),
+    )
+
+  /**
    * The request an owner names: its id (`ADRCB-XHKK0`, any case) or the four-word match code the waiting page shows. A
    * code picks the one pending, unexpired request carrying it, else its newest request so the refusal says why (expired,
    * approved, used). Two pending requests with one code (one chance in 16.7 million) are refused as ambiguous.
@@ -512,6 +527,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient) => {
     insertAccessRequest,
     pruneAccessRequests,
     pendingAccessRequests,
+    lastExpiredAccessRequest,
     resolveAccessId,
     accessRequestByHash,
     approveAccessRequest,

@@ -363,6 +363,11 @@ const refusal = (body: string) => Schema.decodeUnknownSync(Schema.fromJsonString
 const approved = (body: string) => Schema.decodeUnknownSync(Schema.fromJsonString(ApprovedStatus))(body)
 const tagOnly = (body: string) => Schema.decodeUnknownSync(Schema.fromJsonString(TagOnlyStatus))(body)._tag
 const pendingList = (body: string) => Schema.decodeUnknownSync(Schema.fromJsonString(RequestList))(body)
+const ExpiredList = Schema.Struct({
+  requests: Schema.Array(Schema.Struct({ id: Schema.String })),
+  lastExpired: Schema.NullOr(Schema.Struct({ matchCode: Schema.String })),
+})
+const expiredList = (body: string) => Schema.decodeUnknownSync(Schema.fromJsonString(ExpiredList))(body)
 
 const accessLayer = (home: string, variables: Readonly<Record<string, string>>) =>
   server({ project: null, pluginLoad: 'off' }).pipe(
@@ -465,7 +470,9 @@ describe('sign-in requests approved by the owner', () => {
             const byCode = yield* postInvokeBody(running.url, 'web.approveAccess', ownerToken, { id: request.matchCode })
             assert.strictEqual(byCode.status, 422, byCode.body)
             assert.include(byCode.body, 'expired', 'the match code of an expired request says it expired, not that it is unknown')
-            assert.deepStrictEqual(pendingList((yield* postInvokeBody(running.url, 'web.accessRequests', ownerToken, {})).body).requests, [])
+            const after = expiredList((yield* postInvokeBody(running.url, 'web.accessRequests', ownerToken, {})).body)
+            assert.deepStrictEqual(after.requests, [])
+            assert.strictEqual(after.lastExpired?.matchCode, request.matchCode, 'an empty list names the request that just expired')
           }).pipe(Effect.provide(accessLayer(dirs.home, {})))
         }).pipe(Effect.scoped),
       timeout,

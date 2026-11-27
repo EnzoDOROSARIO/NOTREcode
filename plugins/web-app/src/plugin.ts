@@ -285,6 +285,12 @@ const exposures = exposeTools({
           { label: 'expires', value: '{expiresAt|time}' },
         ],
         empty: 'nobody is waiting to sign in.',
+        after: [
+          {
+            status:
+              '[[{lastExpired.matchCode} from {lastExpired.name|default:a visitor} expired unanswered at {lastExpired.expiresAt|time}: ask again from the page, then run `mao web requests approve <match code>` before it expires.]]',
+          },
+        ],
       },
     },
     {
@@ -684,10 +690,10 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
         }).pipe(Effect.withSpan('web access deny'))
 
       const listAccessRequests = () =>
-        Effect.flatMap(now, at => store.pendingAccessRequests(at)).pipe(
-          Effect.map(requests => ({ requests })),
-          Effect.withSpan('web access list'),
-        )
+        Effect.gen(function* () {
+          const at = yield* now
+          return { requests: yield* store.pendingAccessRequests(at), lastExpired: yield* store.lastExpiredAccessRequest(at) }
+        }).pipe(Effect.withSpan('web access list'))
 
       return [
         contribute(webLogin).impl({ name: 'web', strength: 'default', run: mintLink }),
