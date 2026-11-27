@@ -1,5 +1,14 @@
-import { Deferred, Effect, Fiber, Path, type Scope, Stream } from 'effect'
+import { Deferred, Duration, Effect, Exit, Fiber, Option, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+
+/**
+ * A command the suite runs finishes in seconds (a build takes the longest, under a minute): ten minutes bounds a hang
+ * without failing a slow runner, and the killed command's own output names the cause.
+ */
+const defaultCommandTimeout = '10 minutes'
+
+/** A server or worker prints its ready line in seconds; two minutes bounds a cold boot on a loaded runner. */
+const readyTimeout = '2 minutes'
 
 /** The repository root, from this file's location (acceptance/test/support). */
 export const repoRoot = Effect.gen(function* () {
@@ -16,7 +25,18 @@ export interface Ran {
 export interface RunOptions {
   readonly cwd: string
   readonly env?: Readonly<Record<string, string>>
+  /** How long the command may take before it is killed and reported. Any command the suite runs is expected to finish. */
+  readonly timeout?: Duration.Input
 }
+
+/**
+ * A command that outlived its bound is killed and reported with what it printed, so a hang fails in this time instead of
+ * at the test's own timeout with no output to read.
+ */
+const hung = (what: string, timeout: Duration.Input, output: { readonly stdout: string; readonly stderr: string }) =>
+  new Error(
+    `${what} did not finish within ${Duration.format(Duration.fromInputUnsafe(timeout))} and was killed\nstdout:\n${output.stdout}\nstderr:\n${output.stderr}`,
+  )
 
 /** Runs a command to completion and collects both streams; the environment extends this process's (PATH, jj, node). */
 export const run = (command: string, args: ReadonlyArray<string>, options: RunOptions) =>
@@ -25,11 +45,26 @@ export const run = (command: string, args: ReadonlyArray<string>, options: RunOp
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const child = yield* spawner.spawn(ChildProcess.make(command, [...args], { cwd: options.cwd, env: { ...options.env }, extendEnv: true }))
-        const [stdout, stderr, exitCode] = yield* Effect.all(
+        const timeout = options.timeout ?? defaultCommandTimeout
+        // Raced as a fiber rather than wrapped: interrupting the collection alone leaves the child running and its pipes
+        // open, so the scope's cleanup would wait for the very process the timeout is meant to end.
+        const collected = yield* Effect.all(
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
-        )
-        return { stdout, stderr, exitCode: Number(exitCode) } satisfies Ran
+        ).pipe(Effect.forkChild({ startImmediately: true }))
+        // `timeoutOption` interrupts the await (not the child) and answers `None`, which decides the branch below.
+        const outcome = yield* Fiber.await(collected).pipe(Effect.timeoutOption(timeout))
+        if (Option.isSome(outcome)) {
+          const [stdout, stderr, exitCode] = yield* Exit.match(outcome.value, { onFailure: cause => Effect.failCause(cause), onSuccess: Effect.succeed })
+          return { stdout, stderr, exitCode: Number(exitCode) } satisfies Ran
+        }
+        // The child is killed first so its pipes close, and what it printed so far is reported instead of lost.
+        yield* Effect.sync(() => globalThis.process.kill(Number(child.pid), 'SIGKILL')).pipe(Effect.ignore)
+        const partial = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr))], {
+          concurrency: 'unbounded',
+        }).pipe(Effect.timeoutOption('2 seconds'), Effect.map(Option.getOrElse(() => ['', ''] as const)))
+        yield* Fiber.interrupt(collected).pipe(Effect.ignore)
+        return yield* Effect.die(hung(`${command} ${args.join(' ')}`, timeout, { stdout: partial[0], stderr: partial[1] }))
       }),
     )
   })
@@ -105,11 +140,18 @@ export const spawnLongRunning = (
           if (already !== undefined) return already
           const found = yield* Deferred.make<string>()
           waiters.push({ pattern, occurrence, found })
-          // Exiting before the line appears is a failure with the transcript, not a hang until the test timeout.
+          // Exiting before the line appears is a failure with the transcript, not a hang until the test timeout, and a
+          // process that stays up but never prints it fails on the same bound with what it did print.
           const exit = Effect.flatMap(Fiber.join(exited), code =>
             Effect.die(new Error(`${command} exited ${code} before printing ${pattern}\nstdout:\n${out.join('\n')}\nstderr:\n${err.join('\n')}`)),
           )
-          return yield* Effect.raceFirst(Deferred.await(found), exit)
+          return yield* Effect.raceFirst(Deferred.await(found), exit).pipe(
+            Effect.timeoutOrElse({
+              duration: readyTimeout,
+              orElse: () =>
+                Effect.die(new Error(`${command} printed no ${pattern} within ${readyTimeout}\nstdout:\n${out.join('\n')}\nstderr:\n${err.join('\n')}`)),
+            }),
+          )
         }),
       // Sends the signal and returns: the handle's own kill waits for the process's pipes to close, which an orphaned
       // grandchild (a shell the killed process started) can hold open.

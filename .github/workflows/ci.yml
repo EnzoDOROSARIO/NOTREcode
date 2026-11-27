@@ -14,6 +14,9 @@ on:
 
 permissions:
   contents: read
+  # A job that fails cancels its still-running siblings (`gh run cancel` names the run, not a job): the free minutes are
+  # spent once, and one run answers the whole question instead of four jobs each burning their budget on a known-red tree.
+  actions: write
 
 # A newer push supersedes an in-flight run on the same ref, including main. Keep full-run triggers separate so a
 # routine push cannot cancel the nightly or a maintainer's explicit dispatch.
@@ -102,11 +105,28 @@ jobs:
             echo "secret-service=$secret_service"
           } >> "$GITHUB_OUTPUT"
 
+  # One red job is the whole answer for this run: cancel the siblings still running instead of letting each spend its
+  # own minutes on the same tree. It runs after the job's own steps, so a failure still uploads its report first.
+  cancel-siblings:
+    name: cancel the other jobs
+    needs: [checks, unit, secret-service, system, acceptance]
+    if: failure()
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 2
+    steps:
+      - name: Cancel this run's remaining jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+        run: gh run cancel "$RUN" --repo "$GITHUB_REPOSITORY" || true
+
   checks:
     name: checks
     needs: changes
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    # Measured on the Sengi runner: 167 s green (run 45993495457). A 30 % margin over the slowest observed pass, so a
+    # regression that hangs fails the job in this time instead of holding a runner for the old 20 minutes.
+    timeout-minutes: 6
     steps:
       - name: Check out the commit
         uses: actions/checkout@v5
@@ -158,7 +178,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    # Measured: 446 s on the Sengi runner (run 45993495457, red) against 1031 s at `--maxWorkers=2` on a 10-core M4 with
+    # the suite green. 12 min is that 1031 s plus the 30 % margin; a 2-core runner that overruns it fails fast instead of
+    # holding the job for the old 20.
+    timeout-minutes: 12
     steps:
       - name: Check out the commit and its history
         uses: actions/checkout@v5
@@ -199,7 +222,7 @@ jobs:
       # longer still says why. The timeout stays 20 minutes: `test:unit -- --maxWorkers=2` on a 10-core M-series laptop
       # measured 461 s against 112 s at 6 (2026-11-27), so a 2-core runner needs a few times that.
       - name: Run the unit suite
-        timeout-minutes: 20
+        timeout-minutes: 11
         shell: bash
         env:
           UNIT_BASE: ${{ needs.changes.outputs.unit-base }}
@@ -210,7 +233,7 @@ jobs:
           if [[ -n "$UNIT_BASE" ]]; then
             args+=(--changed="$UNIT_BASE" --passWithNoTests)
           fi
-          node --run test:unit -- "${args[@]}" --maxWorkers=2 --reporter=default --reporter=junit --outputFile.junit=test-reports/unit.xml 2>&1 | tee test-reports/unit.log
+          node --run test:unit -- "${args[@]}" --maxWorkers=2 --bail=1 --reporter=default --reporter=junit --outputFile.junit=test-reports/unit.xml 2>&1 | tee test-reports/unit.log
 
       - name: Upload the unit report on failure
         if: failure()
@@ -225,7 +248,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.secret-service == 'true')
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 10
+    # Measured: 107 s on the Sengi runner (run 45984452145). 4 min covers apt, the keyring daemon and one test file.
+    timeout-minutes: 4
     steps:
       - name: Check out the commit
         uses: actions/checkout@v5
@@ -263,7 +287,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.system == 'true')
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 45
+    # Measured: 26.5 min on the Sengi runner with 81 files red (run 45984452145); 35 min keeps the 30 % margin over the
+    # longest real run and ends a hang before the old 45.
+    timeout-minutes: 35
     steps:
       - name: Check out the commit
         uses: actions/checkout@v5
@@ -321,11 +347,12 @@ jobs:
           echo "JJ_USER=maocode CI" >> "$GITHUB_ENV"
           echo "JJ_EMAIL=ci@maocode.invalid" >> "$GITHUB_ENV"
 
+      # `--bail=1`: a red suite reports its first failing file in minutes instead of paying for the other 190.
       - name: Run the system suite
         run: |
           set -o pipefail
           mkdir -p test-reports
-          node --run test:system -- --reporter=default --reporter=junit --outputFile.junit=test-reports/system.xml 2>&1 | tee test-reports/system.log
+          node --run test:system -- --bail=1 --reporter=default --reporter=junit --outputFile.junit=test-reports/system.xml 2>&1 | tee test-reports/system.log
 
       - name: Upload the system report on failure
         if: failure()
@@ -340,7 +367,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.acceptance == 'true')
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 45
+    # Measured with the bundle built once per run: 152-190 s of test files on an M4 laptop, against the 45 min this job
+    # used when every file built its own copy. 6 min is that plus the 30 % margin.
+    timeout-minutes: 6
     steps:
       - name: Check out the commit
         uses: actions/checkout@v5
@@ -392,7 +421,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p test-reports
-          node --run test:acceptance -- --maxWorkers=1 --reporter=default --reporter=junit --outputFile.junit=test-reports/acceptance.xml 2>&1 | tee test-reports/acceptance.log
+          node --run test:acceptance -- --maxWorkers=1 --bail=1 --reporter=default --reporter=junit --outputFile.junit=test-reports/acceptance.xml 2>&1 | tee test-reports/acceptance.log
 
       - name: Upload the acceptance report on failure
         if: failure()

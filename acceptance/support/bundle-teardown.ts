@@ -6,7 +6,7 @@ import { Config, Effect, FileSystem, Option, Path } from 'effect'
  * `vitest.config.ts` and `test/support/installation.ts`), so this run never removes another run's bundle.
  */
 export const teardown = async () => {
-  const stamp = Option.getOrUndefined(await Effect.runPromise(Config.option(Config.string('MAOCODE_ACCEPTANCE_RUN'))))
+  const stamp = Option.getOrUndefined(await Effect.runPromise(Config.option(Config.String('MAOCODE_ACCEPTANCE_RUN'))))
   if (stamp === undefined) return
   await Effect.runPromise(
     Effect.gen(function* () {
