@@ -1,0 +1,152 @@
+{
+  "plugin": "artifacts",
+  "features": [
+    {
+      "id": "store",
+      "title": "Files and images stored once by their content",
+      "summary": "artifacts.put stores bytes from a path, a URL, base64 or text under the SHA-256 of their content: the same bytes twice are one artifact and one file. artifacts.get returns metadata and a short-lived signed read handle, artifacts.open redeems it, artifacts.list pages newest first with the total bytes, and artifacts.remove needs `confirm: true`. Run `mao artifacts list` or `mao artifacts get <id>`.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["artifacts.put", "artifacts.get", "artifacts.list", "artifacts.open", "artifacts.remove"],
+      "settings": ["artifacts.store", "artifacts.maxBytes", "artifacts.maxTotalBytes", "artifacts.handleTtlSeconds"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/artifacts.test.ts",
+          "test": "stores by content digest: the same bytes twice are one artifact and one file"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/artifacts.test.ts",
+          "test": "an artifact id works by any unique prefix of at least 8 characters, and a short or shared one is refused with its candidates"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/artifacts.test.ts",
+          "test": "a read handle opens its artifact only, and a tampered token is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/artifacts.test.ts",
+          "test": "a handle expires after handleTtlSeconds"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/artifacts.test.ts",
+          "test": "removal needs confirm and deletes the bytes"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/artifacts-list.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-attachments-02-timeline.png",
+          "phone": "apps/web/artifacts/phone-attachments-02-timeline.png"
+        }
+      ]
+    },
+    {
+      "id": "attachments",
+      "title": "Attach a screenshot and the vision model sees it",
+      "summary": "messages.send turns each attachment into a pinned artifact tagged with its thread and writes an `AttachmentRef` part; a rejected file fails the send with the store's hint and nothing is posted. In a model call an `artifact:` image becomes a file part for a vision model, a text file is inlined up to the bound, and anything else becomes a one-line description with what to do. The web composer takes paste, drop and the attach button; `mao chat --attach` and `@image.png` do the same.",
+      "surfaces": ["web", "agent"],
+      "operations": ["artifacts.put"],
+      "settings": ["artifacts.maxInlineTextChars", "artifacts.maxImagesPerRequest"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/artifacts.test.ts",
+          "test": "messages.send stores attachments as pinned artifacts and writes AttachmentRef parts"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/model-attachments.test.ts",
+          "test": "an artifact image reaches a vision model as a file part; models.list marks vision"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/model-attachments.test.ts",
+          "test": "an attached artifact image is sent as an image_url data URL in the chat completions request"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/model-attachments.test.ts",
+          "test": "only the most recent images are sent; older ones are described"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-attachments-02-timeline.png",
+          "phone": "apps/web/artifacts/phone-attachments-02-timeline.png"
+        }
+      ]
+    },
+    {
+      "id": "sources-and-guards",
+      "title": "A path or URL source reads only what the caller may",
+      "summary": "A path source is read relative to the project for the installation's own participant; an agent reads inside its workspace only, and a remote caller is refused unless `allowRemotePaths` lets it read inside that workspace. A URL source fetches public addresses only, follows each redirect through the guard and stops at the byte and time bounds, and media types are sniffed so a renamed file never reaches a model as an image.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["artifacts.put"],
+      "settings": [
+        "artifacts.allowPrivateUrls",
+        "artifacts.allowHosts",
+        "artifacts.maxRedirects",
+        "artifacts.allowRemotePaths",
+        "artifacts.fetchTimeoutSeconds"
+      ],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/source-guards.test.ts",
+          "test": "remote callers (MCP, a relay device) may not read paths; the local participant may"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/source-guards.test.ts",
+          "test": "an agent reads inside its workspace only: no `..`, foreign absolute paths or symbolic links out"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/source-guards.test.ts",
+          "test": "a host name that resolves to a private address is refused before any request"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/artifacts.test.ts",
+          "test": "reads a path relative to the project and fetches a URL, refusing private hosts unless allowed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/artifacts.test.ts",
+          "test": "sniffs the bytes: a known signature wins, a declared image without one is not trusted"
+        }
+      ]
+    },
+    {
+      "id": "retention",
+      "title": "Disk use stays bounded and old artifacts are pruned",
+      "summary": "Message attachments are pinned and kept; an unpinned artifact expires after `retentionDays` or its own TTL, and artifacts.prune (also run at plugin start) deletes what expired and nothing a run record still holds. A put past `maxTotalBytes` fails with a hint to prune, and runs.storage counts the artifacts each run holds, once each.",
+      "surfaces": ["server"],
+      "operations": ["artifacts.prune", "artifacts.remove"],
+      "settings": ["artifacts.retentionDays"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/artifacts.test.ts",
+          "test": "prune deletes unpinned artifacts past their expiry and keeps pinned ones"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/artifacts.test.ts",
+          "test": "the store total is bounded: a put past maxTotalBytes fails until room is freed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/artifacts.test.ts",
+          "test": "runs.storage counts the artifacts run records hold, once each, and none of the others"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/leftovers.test.ts",
+          "test": "lists and deletes only unpinned artifacts past their expiry, and refuses an id that is not a current leftover"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "plugin": "agent-presets",
+  "features": [
+    {
+      "id": "presets-as-data",
+      "title": "Pick a named role for a thread, or set the installation default",
+      "summary": "A preset is data: a role prompt, a model, a tool policy, stricter approvals and a step cap. agentPresets.list and agentPresets.show report every preset with the layers it shadows, agentPresets.create/update/remove edit the home or project files, and agentPresets.set chooses one per thread or for the installation. Resolution is home, then a trusted project, then config, then the two built-ins `reviewer` and `planner`; `none` opts a thread out and `inherit` follows the default again.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": [
+        "agentPresets.create",
+        "agentPresets.list",
+        "agentPresets.remove",
+        "agentPresets.resolve",
+        "agentPresets.set",
+        "agentPresets.show",
+        "agentPresets.update"
+      ],
+      "settings": ["agent-presets.preset", "agent-presets.presets", "agent-presets.picker"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-presets/test/agent-presets.test.ts",
+          "test": "create, show, update by shadowing, remove and the installation default"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-presets/test/agent-presets.test.ts",
+          "test": "resolution order is home, then a trusted project, then config, then built-in"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-presets/test/agent-presets.test.ts",
+          "test": "a thread set to none opts out of the installation default; none on a thread without a choice changes nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-presets/test/agent-presets.test.ts",
+          "test": "set on a thread changes the next turn, not the running one"
+        },
+        { "kind": "cli", "recording": "plugins/agent-presets/artifacts/presets-cli.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/presets-desktop-01-picker.png",
+          "phone": "apps/web/artifacts/presets-phone-01-picker.png"
+        }
+      ]
+    },
+    {
+      "id": "role-policy",
+      "title": "A role narrows the agent and never loosens it",
+      "summary": "A preset's tool policy filters both the agent's always-loaded tools and its deferred catalog, so a denied tool is neither offered nor callable by name and tools_search never finds it; it never adds a tool. Approvals can only get stricter, and an agent cannot switch its own thread to a looser preset without a person. The role prompt is appended to the system prompt and cached like the rest, and a new turn takes the preset's model unless the caller named one.",
+      "surfaces": ["agent"],
+      "operations": ["agentPresets.resolve"],
+      "settings": ["agent-presets.preset"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-presets/test/agent-presets.test.ts",
+          "test": "a thread's preset appends its instructions to the system prompt, and a thread without one is unchanged"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-presets/test/agent-presets.test.ts",
+          "test": "a tool policy hides denied tools and keeps allowed ones, against the real registry"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-presets/test/agent-presets.test.ts",
+          "test": "a preset can only make approvals stricter, and an agent cannot switch to a looser preset without a person"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-presets/test/agent-presets.test.ts",
+          "test": "allows narrowing and flags every loosening"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-presets/test/agent-presets.test.ts",
+          "test": "a new turn takes the new preset's model; a model the caller named stays"
+        }
+      ]
+    }
+  ]
+}

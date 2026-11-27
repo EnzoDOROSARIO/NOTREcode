@@ -1,0 +1,155 @@
+{
+  "plugin": "drafts",
+  "features": [
+    {
+      "id": "shared-drafts",
+      "title": "One draft several people and agents edit at once",
+      "summary": "drafts.create makes a draft from a prompt, plan or note and links it to a thread or message by reference; drafts.get returns its whole text and CRDT state, and drafts.update applies one editor's CRDT delta. Two editors that never saw each other's writes merge instead of one overwriting the other, and an edit past the character bound is refused. Run `mao drafts list`, `mao drafts get <id>` or open a draft in the web composer.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["drafts.create", "drafts.get", "drafts.list", "drafts.update", "drafts.remove"],
+      "settings": ["drafts.maxCharacters", "drafts.maxDrafts", "drafts.maxUpdateBytes"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/drafts.test.ts",
+          "test": "creates a draft with a derived title, its references and its CRDT state"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/co-editing.test.ts",
+          "test": "two clients editing at the same time converge to the same text"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/co-editing.test.ts",
+          "test": "an offline client merges its edits on reconnect"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/drafts.test.ts",
+          "test": "removes a draft, after which it is not found"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/drafts-session.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/drafts/desktop-light-02-converged.png",
+          "phone": "apps/web/artifacts/drafts/phone-light-03-editor.png"
+        }
+      ]
+    },
+    {
+      "id": "live-feed",
+      "title": "Follow a draft live and resume where you stopped",
+      "summary": "drafts.watch sends the whole state, then one update per edit in log order; a watcher reconnects with its last seq and gets what it missed, and one whose cursor fell into the folded range gets a fresh snapshot instead of a gap. drafts.snapshot compacts the log on demand, and drafts.cursor shows each other watcher's caret. Two processes on one database see each other's edits.",
+      "surfaces": ["web", "agent"],
+      "operations": ["drafts.watch", "drafts.cursor", "drafts.snapshot"],
+      "settings": ["drafts.maxLogUpdates", "drafts.maxCachedDocuments"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/co-editing.test.ts",
+          "test": "watch sends a snapshot then the deltas, and a reconnecting watcher resumes from its cursor"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/bounded-log.test.ts",
+          "test": "a watcher whose cursor fell into the folded range gets a fresh snapshot instead of a gap"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/co-editing.test.ts",
+          "test": "two processes on one database see each other’s edits through the events-bus"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/cursors.test.ts",
+          "test": "two participants see each other's cursor, and a session is never echoed to itself"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/drafts/desktop-dark-02-converged.png",
+          "phone": "apps/web/artifacts/drafts/phone-dark-03-editor.png"
+        }
+      ]
+    },
+    {
+      "id": "thread-composer",
+      "title": "The thread composer becomes the shared draft",
+      "summary": "drafts.open returns a thread's shared composer draft, creating it once however many editors ask at the same time, so a person and an agent prepare one prompt together. With `drafts.composer: auto` the composer binds to that draft once two people watch the thread; `off` keeps every composer local to each person.",
+      "surfaces": ["web", "agent"],
+      "operations": ["drafts.open"],
+      "settings": ["drafts.composer"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/composer.test.ts",
+          "test": "opens one draft per thread, creating it on the first call and returning it on every later one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/composer.test.ts",
+          "test": "two concurrent opens on one database create one draft, whatever order SQLite serialises them in"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/composer.test.ts",
+          "test": "refuses to open the composer when the configuration switches it off"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/drafts/desktop-light-01-picker.png",
+          "phone": "apps/web/artifacts/drafts/phone-light-03-editor.png"
+        }
+      ]
+    },
+    {
+      "id": "owned-drafts",
+      "title": "Owned drafts stay out of the shared list",
+      "summary": "A draft created with an `owner` belongs to another operation: it is left out of drafts.list and the draft count, keeps the project scope it was created in, and several owned drafts of one thread exist side by side so a page tree is not one draft per thread.",
+      "surfaces": ["agent"],
+      "operations": ["drafts.create", "drafts.get", "drafts.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/owner.test.ts",
+          "test": "leaves an owned draft out of the list and out of the draft count"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/owner.test.ts",
+          "test": "keeps the project scope of an owned draft through a read by id"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/owner.test.ts",
+          "test": "holds several owned drafts of one thread, so a page tree is not one draft per thread"
+        }
+      ]
+    },
+    {
+      "id": "bounded-log",
+      "title": "The edit log stays bounded, a restart still reads the draft",
+      "summary": "Once the unseen updates pass the log bound, the merged state replaces the snapshot and the folded rows are deleted in the same transaction, so a long-lived draft never grows its storage. A fresh process rebuilds the draft from the snapshot and the log alone, and a drafts kernel evaluates no Yjs until an operation needs a document.",
+      "surfaces": ["server"],
+      "operations": ["drafts.snapshot", "drafts.update"],
+      "settings": ["drafts.maxLogUpdates", "drafts.maxCachedDocuments"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/bounded-log.test.ts",
+          "test": "folds the log into a snapshot so it never grows past its bound, without losing an edit"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/bounded-log.test.ts",
+          "test": "a fresh process reads a compacted draft from the store alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/lazy.test.ts",
+          "test": "a drafts kernel evaluates no Yjs until an operation needs a document"
+        }
+      ]
+    }
+  ]
+}
