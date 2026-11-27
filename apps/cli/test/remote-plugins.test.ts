@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
+import { Clock, Effect, FileSystem, Path, Schema, type Scope } from 'effect'
+import { fixedClock } from './clock.ts'
 import { capabilities, cliBuiltins } from '../src/profile.ts'
 import { mao, parityRecorder, remoteParity } from './parity.ts'
 import { runCliIn, scratch, type Scratch } from './harness.ts'
@@ -144,7 +145,9 @@ describe('the plugin-manager batch prints what the hand-written commands printed
         yield* check('plugins-remove', ['plugins', 'remove', 'greeter', '--yes'])
         yield* check('plugins-remove-missing', ['plugins', 'remove', 'greeter', '--yes'])
 
-        const packInstalled = yield* setState(dirs, ['packs', 'install', 'coding-default', '--yes'])
+        const packInstalled = yield* setState(dirs, ['packs', 'install', 'coding-default', '--yes']).pipe(
+          Effect.provideService(Clock.Clock, fixedClock(Date.UTC(2026, 10, 26, 12))),
+        )
         assert.isTrue(packInstalled.success, packInstalled.output)
         yield* packs.check('packs-list-installed', ['packs', 'list'])
         yield* packs.check('packs-remove', ['packs', 'remove', 'coding-default', '--yes'])

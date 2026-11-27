@@ -167,6 +167,7 @@ describe('server profile over loopback', () => {
           yield* dirs.writeJson(dirs.installationFile, aliceConfig)
           const missing = yield* boot({})
           assert.instanceOf(missing, SecretNotFound)
+          assert.strictEqual(missing.variable, 'MAOCODE_SECRET_ALICE')
           assert.include(missing.message, 'secret:ALICE is not stored in any backend')
           assert.include(missing.hint, 'mao secrets set ALICE')
           assert.include(missing.hint, 'export MAOCODE_SECRET_ALICE')

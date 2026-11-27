@@ -13,7 +13,7 @@ import {
   triggersUpdate,
   type TriggerSpec,
 } from '@maocode/triggers/contracts'
-import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import type * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import { ClaudeCode } from './claude-code.ts'
@@ -1129,7 +1129,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         source: resolved.source,
         selector: resolved.selector,
         scope: recordScope,
-        installedAt: Date.now(),
+        installedAt: yield* Clock.currentTimeMillis,
         document: resolved.document,
         items: [...planned.carried, ...applied],
       }
