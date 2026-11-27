@@ -58,6 +58,9 @@ const DraftPanelRequest = Schema.Struct({ draftId: Schema.String, title: Schema.
  */
 const ShellBase = Bundle.compose({
   status: Schema.String,
+  webmcpRequested: Schema.Boolean,
+  webmcpPairing: Schema.NullOr(Schema.Struct({ id: Schema.String, origin: Schema.String, participant: Schema.String })),
+  webmcpError: Schema.String,
   /** The thread drawer on a phone; the sidebar is always shown on a wide screen. */
   sidebarOpen: Schema.Boolean,
   settingsTab: Schema.String,
@@ -95,6 +98,9 @@ const ShellBase = Bundle.compose({
   .pipe(
     Bundle.withMessages({
       ReceivedStatus: { status: Schema.String },
+      WebMcpPairRequested: {},
+      WebMcpPaired: { id: Schema.String, origin: Schema.String, participant: Schema.String },
+      WebMcpPairEnded: { error: Schema.String },
       ToggledSidebar: {},
       ClosedSidebar: {},
       OpenedNotificationInbox: {},
@@ -229,10 +235,6 @@ type Message = typeof Shell.Message.Type
 /** For the WebMCP bridge (`page-agent.ts`, `page-actions.ts`), which reads the Model and sends the shell's Messages. */
 export type { Model as ShellModel, Message as ShellMessage }
 export type ShellMessages = typeof Shell.Message
-
-/** WebMCP's feature check: native `document.modelContext`, or this browser opted into the MCP-B polyfill. */
-const webmcpAvailable = () =>
-  'modelContext' in document || 'modelContext' in navigator || globalThis.localStorage?.getItem('maocode.webmcp.polyfill') === 'mcp-b'
 
 export const App = Surface.application({ Model: Shell.Model, Message: Shell.Message })
 
@@ -780,7 +782,7 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
   pageAgent: entry(
     { on: Schema.Boolean, model: Shell.Model },
     {
-      modelToDependencies: model => ({ on: model.enabledPlugins.includes('webmcp') && webmcpAvailable(), model }),
+      modelToDependencies: model => ({ on: model.enabledPlugins.includes('webmcp') && model.status === 'connected' && model.webmcpRequested, model }),
       keepAliveEquivalence: (left, right) => left.on === right.on,
       dependenciesToStream: ({ on }, latest) =>
         on
@@ -870,8 +872,9 @@ const styles = {
     minWidth: 0,
     minHeight: 0,
     height: '100dvh',
-    // The layout (and the boundary Foldkit may wrap it in) fills the main area.
+    // The layout (and the boundary Foldkit may wrap it in) fills the main area; the pairing strip takes its own row.
     '& > *': { flex: 1, width: '100%', minWidth: 0, minHeight: 0 },
+    '& > [data-webmcp-pairing]': { flex: '0 0 auto' },
   }),
   statusRow: css.class({
     display: 'flex',
@@ -917,6 +920,23 @@ const styles = {
   // section on a phone. Capped to the dialog's own height, so the section panel scrolls inside instead of growing the
   // dialog past the viewport (a Settings body is thousands of pixels tall). A phone's sheet breaks out of the dialog
   // panel's padding to fill the screen, as the phone design asks.
+  // The WebMCP pairing: a strip above the layout, never an overlay, so it cannot cover the controls it protects.
+  webmcpPairing: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 0.5,
+    paddingInline: 1.5,
+    paddingBlock: 0.5,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    backgroundColor: 'bg-raised',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    phone: { '& :is(button, a, [role="button"])': { minWidth: '44px', minHeight: '44px' } },
+  }),
+  webmcpPairingId: css.class({ fontFamily: 'mono', overflowWrap: 'anywhere' }),
   settingsSheet: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -1003,6 +1023,9 @@ const appControls = (model: Model, h: HtmlBuilder<Message>, compact: boolean): R
           },
           h,
         )
+      : null,
+    shell.enabledPlugins.includes('webmcp') && !model.webmcpRequested
+      ? Button.view({ label: 'Pair WebMCP', style: button, onClick: Shell.Message.WebMcpPairRequested() }, h)
       : null,
     themeButton(model, h, { id: 'theme-switch', compact }),
     Button.view(
@@ -1383,6 +1406,25 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
         h.main(
           [h.Id('thread-view'), h.Class(styles.main), h.DataAttribute('empty', empty ? 'true' : 'false')],
           [
+            model.webmcpRequested || model.webmcpError !== ''
+              ? h.div(
+                  [h.Class(styles.webmcpPairing), h.AriaLive('polite'), h.DataAttribute('webmcp-pairing', '')],
+                  [
+                    model.webmcpPairing === null
+                      ? h.span([], [model.webmcpError || 'Pairing this tab…'])
+                      : h.span([], [`WebMCP paired for ${model.webmcpPairing.participant} · ${model.webmcpPairing.origin} · expires after 5 minutes · `]),
+                    model.webmcpPairing === null ? null : h.code([h.Id('webmcp-pairing-id'), h.Class(styles.webmcpPairingId)], [model.webmcpPairing.id]),
+                    Button.view(
+                      {
+                        label: model.webmcpRequested ? 'Revoke WebMCP' : 'Dismiss',
+                        style: ButtonStyles.secondary,
+                        onClick: Shell.Message.WebMcpPairEnded({ error: '' }),
+                      },
+                      h,
+                    ),
+                  ],
+                )
+              : null,
             children.panels.view(model, h, {
               panelView: panel => panelView(model, h, panel),
               panelTitle: panel => panelTitle(model, panel),
@@ -1465,6 +1507,9 @@ export const threadsApplication = placements.runtime({
   Model: Shell.Model,
   initial: {
     status: 'connecting',
+    webmcpRequested: false,
+    webmcpPairing: null,
+    webmcpError: '',
     sidebarOpen: false,
     settingsTab: 'general',
     agentChoices: {},
@@ -1484,7 +1529,12 @@ export const threadsApplication = placements.runtime({
   },
   update: placements.update((model, message) =>
     Match.valueTags(message, {
-      ReceivedStatus: ({ status }) => ({ model: { ...model, status } }),
+      ReceivedStatus: ({ status }) => ({ model: { ...model, status, ...(status === 'connected' ? {} : { webmcpRequested: false, webmcpPairing: null }) } }),
+      WebMcpPairRequested: () => ({ model: { ...model, webmcpRequested: true, webmcpError: '' } }),
+      WebMcpPaired: pairing => ({
+        model: model.webmcpRequested ? { ...model, webmcpPairing: { id: pairing.id, origin: pairing.origin, participant: pairing.participant } } : model,
+      }),
+      WebMcpPairEnded: ({ error }) => ({ model: { ...model, webmcpRequested: false, webmcpPairing: null, webmcpError: error } }),
       ToggledSidebar: () => ({
         model: { ...model, sidebarOpen: !model.sidebarOpen },
         // The phone drawer has no New thread button: its first control takes the focus there.

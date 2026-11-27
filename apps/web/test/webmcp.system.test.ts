@@ -1,16 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { pageTools, type ToolAnswer } from '@maocode/webmcp/driver'
+import { pageCallOp } from '@maocode/webmcp/contracts'
+import { pageCaller, pairedTools } from './paired-page.ts'
 import { Effect, Schema } from 'effect'
-import { openSession, platform, seeAttached, type Viewport, webmcpBrowser } from './dev-session.ts'
+import { click, openSession, platform, seeAttached, type Viewport, webmcpBrowser } from './dev-session.ts'
 
-/**
- * WebMCP in the real app (plugins/webmcp): Chromium with its native `document.modelContext`, the dev server, and an
- * agent's view of the page through `getTools` / `executeTool` only. Page actions drive the layout and the chrome, the
- * exposed operations run through the page's own connection with a `webmcp:` correlation id, an operation the server
- * does not expose is not a tool, and a destructive page action without its confirmation is refused. Without the
- * bridge (`plugins disable webmcp`, or the shell hook removed) the page registers nothing and `ready` never settles.
- * `MAOCODE_SCREENSHOTS=1` writes `artifacts/webmcp-{desktop,phone}-0N-*.png`.
- */
 const variants: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
   { name: 'phone', width: 390, height: 844, touch: true },
@@ -27,7 +20,7 @@ const State = Schema.Struct({
   }),
   kinds: Schema.Array(Schema.Struct({ id: Schema.String })),
 })
-const stateOf = (answer: ToolAnswer) => Schema.decodeUnknownSync(State)(answer.structuredContent)
+const stateOf = (answer: { readonly structuredContent: unknown }) => Schema.decodeUnknownSync(State)(answer.structuredContent)
 const SentMessage = Schema.Struct({ id: Schema.String, correlationId: Schema.String })
 const CreatedThread = Schema.Struct({ id: Schema.String })
 const Shown = Schema.Struct({ thread: Schema.Struct({ panel: Schema.String, threadId: Schema.String }) })
@@ -38,18 +31,25 @@ describe('webmcp: agents drive the real web UI through its tools', () => {
       'registers page actions and exposed operations, and runs them through the shell update and the kernel',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { browserArgs: webmcpBrowser })
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), {
+            browserArgs: webmcpBrowser,
+            env: { MAOCODE_WEB_SECOND_PARTICIPANT: 'other-person', MAOCODE_WEB_SECOND_TOKEN: crypto.randomUUID() },
+          })
           for (const viewport of variants) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `webmcp-${viewport.name}-${name}.png`)
-            const tools = pageTools(page)
-            const call = (tool: string, input: typeof Schema.Json.Type = {}) => Effect.promise(() => tools.call(tool, input))
-            yield* Effect.promise(() => tools.ready(['page.state', 'page.layout.open', 'page.layout.command', 'threads.create', 'messages.send']))
-
-            const names = yield* Effect.promise(() => tools.names())
-            // Past the tool budget (plans/26) the operations are a core plus tools.search / tools.call; page actions are all there.
-            for (const expected of ['page.thread.open', 'page.settings.open', 'page.palette.open', 'page.layout.close', 'page.composer.send', 'tools.call'])
+            const { call, list, pairing, request } = yield* pairedTools(page, viewport)
+            const names = (yield* list).map(tool => tool.name)
+            for (const expected of ['page.thread.open', 'page.settings.open', 'page.palette.open', 'page.layout.close', 'tools.call'])
               assert.include(names, expected, `${expected} is a tool`)
+            assert.notInclude(names, 'page.composer.send')
+            assert.isFalse((yield* request(pageCallOp.id, { pairing: crypto.randomUUID(), tool: 'page.state' })).ok, 'never substitutes a different target')
+            if (viewport.width >= 768) {
+              const other = yield* open(viewport, { as: 'other-person' })
+              const foreign = yield* pageCaller(other)
+              assert.isFalse((yield* foreign(pageCallOp.id, { pairing, tool: 'page.state' })).ok, 'a different participant cannot drive the owner tab')
+              yield* Effect.promise(() => other.close())
+            }
             assert.notInclude(names, 'demo.write', 'an operation the server does not expose is not a tool')
 
             const initial = stateOf(yield* call('page.state'))
@@ -100,7 +100,7 @@ describe('webmcp: agents drive the real web UI through its tools', () => {
             const sent = Schema.decodeUnknownSync(SentMessage)(
               (yield* call('messages.send', { thread: thread.id, parts: [{ _tag: 'Text', text: 'written by an agent' }] })).structuredContent,
             )
-            assert.match(sent.correlationId, /^webmcp:messages\.send:\d+$/u, 'the call carries the webmcp correlation id')
+            assert.match(sent.correlationId, /^webmcp:messages\.send:[a-f0-9-]+$/u, 'the call carries the webmcp correlation id')
             const refused = yield* call('messages.send', { thread: thread.id, parts: [] })
             assert.isTrue(refused.isError, 'the server still validates the input')
 
@@ -110,6 +110,9 @@ describe('webmcp: agents drive the real web UI through its tools', () => {
             yield* call('page.layout.activate', { panel: shown.thread.panel })
             yield* Effect.promise(() => page.locator('#messages', { hasText: 'written by an agent' }).first().waitFor({ timeout: 0 }))
             yield* shoot('03-thread-by-agent')
+            yield* click(page, 'button', 'Revoke WebMCP')
+            yield* Effect.promise(() => page.locator('#webmcp-pairing-id').waitFor({ state: 'detached' }))
+            assert.isTrue((yield* call('page.state')).isError, 'revocation invalidates a tool found before the click')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
