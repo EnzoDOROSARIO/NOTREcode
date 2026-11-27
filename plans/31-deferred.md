@@ -202,6 +202,21 @@ Chunks and asks that are waiting on something, from `wave5-queue.md` (2026-11-26
 | CachyOS trial blocked on ssh                               | OPEN   | `ssh` refused (publickey): the Mac key is not in the remote user's `authorized_keys`                              | wave5-queue.md | 2026-11-26 |
 | Wave 6 holds: models-catalog, shortcuts-sheet              | OPEN   | models-catalog until the agent-loop route work settles, shortcuts-sheet until the other session's `main.ts` lands | wave5-queue.md | 2026-11-26 |
 
+## Follow-ups from 2026-11-27
+
+| Item                                                       | Status   | Why                                                                                                                                                   | Source                                         | Date       |
+| ---------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ---------- |
+| CachyOS reboot proof for `mao serve install`               | DEFERRED | Starting and using the user unit on Linux is proven; reboot the host and check that it starts at boot without a login.                                | [Verification debt](17-verification-debt.md)   | 2026-11-27 |
+| Viewer-role browser sessions                               | DEFERRED | A viewer needs an explicit read-only exposure group; do not reuse the guest or owner group.                                                           | [Invite collaboration](work/invite-collab.md)  | 2026-11-27 |
+| Copilot Sol as a subagent route                            | DEFERRED | The route failed once; Copilot Sol works in threads, so use those until the subagent route is verified.                                               | 2026-11-27 thread                              | 2026-11-27 |
+| Lazy-load the resume picker                                | DEFERRED | The picker works; keep lazification as a separate startup-performance follow-up.                                                                      | [Lazy boot](work/lazy-boot.md)                 | 2026-11-27 |
+| Render-parity ID numbering                                 | DEFERRED | Keep stable case numbering as a separate baseline follow-up.                                                                                          | [Deterministic tooling](work/deterministic.md) | 2026-11-27 |
+| Adding `/jobs` to the web activity kinds                   | DEFERRED | The kinds on main are run, decision, trace, health, trigger, plugin and session, so `/jobs` would need a new kind and its owner.                      | [Activity](../plugins/activity/README.md)      | 2026-11-27 |
+| Production and accessibility lint                          | DEFERRED | Keep the unused-code gate and the lint ratchet; add rules that only matter in production or for accessibility as a follow-up.                         | [Unused code gate](27-unused-code-gate.md)     | 2026-11-27 |
+| `team.commitTrailers` off switch and `MAOCODE_NO_TRAILERS` | DEFERRED | Commits made in an agent's own shell carry no trailer; the opt-out is covered by the switch and the environment flag in [VISION §6.18](../VISION.md). | 2026-11-27 thread                              | 2026-11-27 |
+| Remote-cmds remote-B7 generation race                      | DEFERRED | A remote admin batch could read an older generation and act on it; defer until the remote admin batch has a recorded failing case.                    | 2026-11-27 thread                              | 2026-11-27 |
+| Nixfiles launcher for the global `mao`                     | DEFERRED | Wire the packaged CLI into the user's nixfiles `devClis` so every host runs the same build.                                                           | [CLI](../apps/cli/README.md)                   | 2026-11-27 |
+
 ## Already recorded in a topic plan
 
 | Topic                          | Where the rows are                                                                   | Rows |

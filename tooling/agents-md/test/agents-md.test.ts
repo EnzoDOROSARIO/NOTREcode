@@ -104,7 +104,7 @@ describe('AGENTS.md checks', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.effect('every relative link in AGENTS.md, PRINCIPLES.md, plans/*.md and .agents/skills/**/*.md resolves, anchors included', () =>
+  it.effect('every relative link in AGENTS.md, PRINCIPLES.md, live plans and .agents/skills/**/*.md resolves, anchors included', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -113,9 +113,18 @@ describe('AGENTS.md checks', () => {
       for (const entry of yield* fs.readDirectory(path.join(root, '.agents/skills'), { recursive: true })) {
         if (entry.endsWith('.md')) files.push(path.join('.agents/skills', entry))
       }
+      const index = 'work/README.md'
+      const snapshots: Array<string> = []
       for (const entry of yield* fs.readDirectory(path.join(root, 'plans'), { recursive: true })) {
-        if (entry.endsWith('.md')) files.push(path.join('plans', entry))
+        if (!entry.endsWith('.md')) continue
+        // Archived working plans preserve the original prose, including machine-local references.
+        if (/^work\/[a-z][\w-]*\.md$/.test(entry)) snapshots.push(path.basename(entry))
+        else files.push(path.join('plans', entry))
       }
+      const indexed = AgentsMd.links(yield* fs.readFileString(path.join(root, 'plans', index)))
+        .map(link => link.path)
+        .filter(file => /^[a-z][\w-]*\.md$/.test(file))
+      assert.deepStrictEqual(indexed.toSorted(), snapshots.toSorted(), 'Index every archived working plan exactly once.')
       // A walk that found nothing (a renamed directory, a broken filter) must fail rather than pass vacuously.
       assert.isAtLeast(files.length, 60, 'the check must walk AGENTS.md, PRINCIPLES.md, every skill and every plan')
       const check = yield* checkLinks({ root, files: [...new Set(files)].toSorted() })

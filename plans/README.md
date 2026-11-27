@@ -51,6 +51,8 @@ An assistant recommendation is not a decision until the user accepts it. Do not 
 31. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
 32. [31-deferred.md](31-deferred.md) — the index of every deferred, candidate and open item from the plans that had no versioned home (portals, spaces, team space, invites, secrets, runtimes, onboarding, obvious, lazy boot, ui parity, remote visibility, profiles, delta, and the assists, ACP, notifications, sharing, browser UI, features and queue holds).
 
+33. [Working plans](work/README.md) — versioned snapshots from 2026-11-26 and 2026-11-27, with landed chunks and open work.
+
 ## Sources
 
 1. `T:<line>` references point to `full.md`, the full export of the design conversation, kept in version control history at commit `ffcaa5b0` (`jj file show -r ffcaa5b0 full.md`). The same commit holds the earlier `VISION.md` and `SOURCE.md`.

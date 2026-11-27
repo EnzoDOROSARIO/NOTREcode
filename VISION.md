@@ -66,7 +66,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 19. ✓ Setup asks for a usable model before anything else and never ends "complete" while no model can answer; a step whose action did not take effect prints the value its check saw instead of the static hint.
 20. ✓ `mao doctor` names a configuration the next boot would reject, and the agent a turn would actually pick, so a home that cannot run never reads all-green.
 21. ✓ A five-minute quick start and a concepts page in the docs, checked as a scripted run so the commands and the output a new user sees stay true.
-22. ✗ A fresh installation answers the first message with the offline demo and one line on how to set up, never an error (deferred; it still reports a missing model).
+22. ✓ A fresh installation with no configured model answers its first turn with the offline demo and says how to connect a real model. missing: none for the offline first turn.
 
 ## 3. Agent harness
 
@@ -163,10 +163,14 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 13. ✓ Each notification category chooses where it reaches you (desktop, web push, in-app) and which sound it plays; a category can stay silent.
 14. ✓ Every author shows a human name, a kind badge, a colour and an optional avatar, so a thread says "Ada Lovelace" instead of an id tail; you set your own name and colour, rename another participant only in your own view, and an avatar comes back only to a client whose view still references it.
 15. ✓ Who is connected to this installation's server and what each client is doing: the participant, the transport it proved itself with, its address and host, the calls in flight and the thread each touches, one row per past session, and one inbox item the first time a machine you never saw connects.
-16. ◐ An invited guest reaches only the threads they were invited to, may start a turn and never approve: the guest scope and the per-thread decision behind it are enforced at the door. missing: no invite can be minted or redeemed from a link yet, so nothing hands that credential out.
-17. ◐ A team is a signed roster of installations working on the same repository: one installation creates it, a single-use code joins it over federation, admins are promoted and demoted, and the repository is named by its remote rather than its local path. The team built-in loads it, `team.*` are admin operations. missing: no feed, comments or steering of a teammate's thread yet.
-18. ◐ A landed commit carries a trailer naming the thread it came from (`Maocode-Thread: mao://…`), applied once when a workspace is snapshotted or integrated, switchable with `team.commitTrailers` per installation, project or thread or `MAOCODE_NO_TRAILERS=1`; `mao thread-of <commit>` and `mao open <link>` resolve it. missing: a commit made in an agent's own shell carries none, and opening a teammate's thread needs the team feed.
+16. ✓ An owner mints, lists and revokes expiring browser invites. An invited guest reaches only the named thread, may start a turn and never approve. missing: relay browser invitations and a separate read-only viewer role.
+17. ✓ A team is a signed roster of installations working on the same repository. Members join by single-use code and can see, comment on and steer teammates' threads as granted. missing: outside-team viewers and commit trailers on commits made in an agent's own shell.
+18. ◐ A landed commit carries a trailer naming the thread it came from (`Maocode-Thread: mao://…`), applied once when a workspace is snapshotted or integrated, switchable with `team.commitTrailers` per installation, project or thread or `MAOCODE_NO_TRAILERS=1`; `mao thread-of <commit>` and `mao open <link>` resolve it. missing: a commit made in an agent's own shell carries no trailer.
 19. ✗ Mirroring a maocode thread into a Delta thread through its CLI (rejected: the team does not use Delta).
+20. ◐ Ask for access from the sign-in page. The owner compares a match code and explicitly approves before the requester gets in. Relay pairing already uses the code. missing: the sign-in-page request and approval flow is landing, not on main.
+21. ◐ Collaborators type in the same thread composer and see one another's named carets without losing local edits. missing: a real phone keyboard proof and federated co-editing.
+22. ✓ The Invite sheet creates, lists and revokes scoped thread links; the Team panel shows the roster, join code, feed and comments and lets people open teammates' threads. missing: viewer-role sessions and outside-team viewers.
+23. ◐ Notifications use a neutral contract: producers ask to notify, and the notification center is one adapter alongside delivery channels. The inbox and category routing exist. missing: the neutral producer contract, migration of existing writers and the unified center.
 
 ## 7. Durability, runs and automation
 
@@ -241,7 +245,16 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 27. ◐ One line under each finished turn summarizes it (commands run and which failed, files edited), and each tool call shows when it started and how long it took. Built and tested; not yet checked in a real browser.
 28. ✓ `mao serve` serves the whole web UI itself: the page and its transport on one port, a one-time login link printed at startup and scannable as a QR code, revocable sessions, a link minted for another machine, and a fresh home that needs no configuration edit.
 29. ✓ Every command guides instead of dead-ending: a bare command prints its help and exits 2, a mistyped command, subcommand or global flag suggests the right one, a failed call names its cause and its next step (in the text an MCP agent reads too), and a hint names the `mao config set` command rather than JSON to hand-edit.
-30. ◐ The web UI turns capabilities that only the palette reached into views that load when opened: Workspaces and Checkpoints are real panels from the palette. missing: accounts, setup, agents, budgets, processes and activity still have no view of their own, and the terminal UI gains no screen.
+30. ◐ The web UI loads views when opened: Workspaces, Checkpoints, Accounts, Processes, Health, Backup, Activity, Members, Team, Portals, Skills, Memory and Instructions have their own views, and first-run setup has a card. missing: remaining palette-only actions and views not yet migrated to the new UI.
+31. ✓ `mao --resume` with no id offers a recent-thread picker in a terminal, with title, age and last message; `mao --resume <id>` selects a thread directly. missing: lazy loading of the picker.
+32. ✓ `/exit`, Ctrl-D, EOF or two Ctrl-C presses exit the REPL, and `-c` continues the latest project thread. `--quiet` suppresses human turn output without hiding errors or JSON. missing: real-terminal timing proof for interrupting a hung turn.
+33. ✓ `mao servers add` pairs with a remote server using a one-use code; `--server <name>` addresses it, including chat against a project on that server. missing: none for named pairing and routing.
+34. ✓ The signed-in web UI works over plain HTTP on a trusted tailnet. missing: browser features that require HTTPS, including installable-app and push support, do not work over plain HTTP.
+35. ✓ A Portals panel manages a thread's open ports and a status chip counts them. Links are scoped and expire. missing: public portal links are deferred.
+36. ✓ The TUI has screens for Checkpoints, Workspaces, Processes, Usage, Budgets, Plugins, Accounts, Team and Portals. missing: real-terminal end-to-end coverage across all screens.
+37. ◐ The TUI composer handles click focus, mouse selection, editing keys and pasted blocks without submitting a line. Basic mouse input and bracketed paste exist. missing: the complete composer selection, editing and expandable-paste changes are not on main.
+38. ○ A TUI MCP surface lets an agent inspect and drive terminal actions, like WebMCP does for the browser. missing: a TUI-specific action registry and MCP adapter.
+39. ◐ Plugins contribute their own UI to a calm shell through a public island API, choosing whether to show in the rail. Built-in web views already load as islands. missing: the public contribution API and per-plugin rail choice.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
@@ -281,7 +294,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 1. ✓ One-command local start with an embedded database and zero services.
 2. ✓ The same plugins run on Node, Bun and Cloudflare Workers, with one SQL API.
 3. ◐ Deploy to Cloudflare Workers and Durable Objects (ready, never deployed for real).
-4. ✓ Deploy to a VPS as a system service: one `mao serve install --now` writes a systemd user unit (a launchd agent on macOS) that survives restarts with its processes, and `mao servers add` pairs a laptop with it. Proven on a Linux machine over the tailnet; a reboot, the launchd path and the root deploy scripts are not shown yet.
+4. ✓ `mao serve install --now` installs and starts a systemd user service on Linux or a launchd agent on macOS, without root. Starting and using the service over a tailnet is proven on a Linux host. missing: CachyOS reboot/boot-start proof, a live launchd run and the privileged VPS deployment path.
 5. ✗ AWS (deferred until Cloudflare and VPS run).
 6. ○ Postgres and other hosted storage, chosen by the guarantees they advertise.
 7. ○ Storage backends advertise their guarantees (append, compare-and-swap, leases, blobs), and a profile fails fast when one is missing.
@@ -292,6 +305,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 12. ✓ A single compiled binary for releases.
 13. ○ Plan, apply and check a deployment from the CLI.
 14. ✗ Kubernetes, mandatory Postgres, Redis, VPN or cluster (rejected).
+15. ◐ Interface and adapter contracts let portable cores run on Workers and Durable Objects without importing desktop, Node-only or process providers. Local edge smoke tests and SQLite adapters exist. missing: remaining provider boundaries, cross-runtime conformance and a live edge deployment.
 
 ## 13. Security and trust
 
@@ -307,7 +321,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 10. ○ Thread content encrypted end to end on shared servers (the relay already is).
 11. ✗ Full hardening: policies untrusted plugins cannot bypass, verified results from untrusted compute (deferred).
 12. ○ A view to browse and manage secret references, values never shown.
-13. ◐ Paste a provider key once and the installation keeps it on this machine behind `secret:ALIAS`, resolved after the environment on every channel, with `mao secrets set`, `remove` and `backends` saying where a new key lands and which store is locked. missing: only the plain 0600 file store ships; the OS keyring and the `op`, `bw` and `pass` vaults are not built, and Windows has no store.
+13. ◐ Paste a provider key once and refer to it as `secret:ALIAS` on every channel. New keys can go to the local file store, macOS Keychain or Linux Secret Service; opt-in vault plugins read `secret`, `op`, `bw`, `pass` and Doppler without writing to them. missing: Windows Credential Manager and repeatable proof against live keychains and vaults.
 14. ✓ Every credential has a ceiling: a call outside the grant a token or session was issued for is refused at the door, and an invited guest is handed one named group and nothing else.
 
 ## 14. Observability and self-improvement
@@ -322,6 +336,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 8. ○ Nothing an agent, a test or a scratch run starts outlives its owner unnoticed. Leftover processes, workspaces and jobs are listed and can be removed.
 9. ✓ One timeline of what happened recently: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions, newest first, each row with the command that digs in; a kind whose plugin is off says so, and a kind the caller may not read is reported withheld instead of quietly missing.
 10. ✗ Configuration writes and what each turn spent in that timeline (deferred: neither a configuration history nor a per-turn usage read is built).
+11. ✓ `mao logs` reads service diagnostics; `mao activity -f` follows the typed timeline, which also has a web panel. missing: configuration-write and per-turn spend history.
 
 ## 15. Ecosystem
 
@@ -332,6 +347,10 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 5. ◐ One command re-imports every imported DSH plugin from upstream and reports what changed. No DSH frontend code is vendored, so there are no patches to reapply.
 6. ○ maocode is developed through maocode (dogfooding).
 7. ○ Plugin authors can check that a plugin installs cleanly from a registry before publishing it.
+8. ◐ A hosted interactive setup site works before installation, and Discover inside the app shows plugin features, screenshots and installable packs. The local catalog and profile builder exist. missing: a hosted deployment, the in-app Discover gallery and pack browsing from it.
+9. ✓ An adopted research skill helps agents evaluate plugins and references and record what to adopt, adapt or reject, why, and how to prove it. missing: none for the documented research workflow.
+10. ✓ Watchtower scans upstream commits since the last recorded head alongside changelogs and reports notable changes. missing: release and RSS feeds.
+11. ○ Drop sends text, files and secrets to devices and collaborators and runs on Workers without a Tailscale dependency. missing: the drop service, Workers delivery and client surfaces.
 
 ## 16. Quality: tests, verification and performance
 
@@ -352,3 +371,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 15. ✓ A verification run that spends tokens or money never starts everything by accident: a bare run lists the checks and their spend class and exits without starting anything, and a full run is asked for with `--all`.
 16. ✓ Agents verify the running product through one scripted scratch instance: start it sealed on a scratch home, drive it through the real CLI and a browser, capture screenshots and output, tear it down and prove nothing is left; a project skill maps every operation to its evidence.
 17. ✓ A command loads only what it needs: each command pins the built-ins it uses, a built-in reaches its code through a lazy load, provider SDKs, the agent loop and parsers stay out of the boot chunk, and a test fails when one creeps back in.
+18. ✓ One deterministic regeneration command owns generated output and checks for drift; the land tool runs gates and verifies its revision writes. missing: the lockfile uses the frozen-install check instead of regeneration comparison.
+19. ✓ CLI recordings use a fixed clock and scrub variable output; screenshots keep their committed bytes unless a visual threshold is crossed. missing: render-parity ID numbering and full screenshot coverage.
+20. ◐ CLI startup skips runtime boot for help and loads only the necessary code for one-shot queries. missing: lazy resume-picker loading and repeatable warm-start and memory-budget proof across runtimes.
+21. ◐ Each plugin has a sandbox page in web and TUI, driven by the same scenes as automated tests and screenshots. Scene tests exist. missing: per-plugin sandbox browsers, shared scene contracts and screenshot wiring for both surfaces.

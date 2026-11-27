@@ -8,6 +8,7 @@
     "**/node_modules/**",
     "**/pnpm-lock.yaml",
     "tooling/antislop/**",
-    "packages/sdk/src/generated/**"
+    "packages/sdk/src/generated/**",
+    "plans/work/[a-z]*.md"
   ]
 }
