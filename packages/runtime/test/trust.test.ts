@@ -171,6 +171,36 @@ describe('project trust', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  it.live('a grant written by another boot applies at the next boot: two runtimes on one scratch home', () =>
+    Effect.gen(function* () {
+      const dirs = yield* fixture
+      yield* dirs.plugin('next-boot')
+      const profile: ProfileOptions = { project: dirs.project, pluginLoad: 'once' }
+      // The first boot has no grant: the project's plugin is skipped.
+      yield* session({
+        home: dirs.home,
+        profile,
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          assert.deepInclude((yield* kernel.invoke(runtimeInfo, {})).trust, { status: 'untrusted' })
+          assert.notInclude(yield* operationIds, 'hello.say')
+        }),
+      })
+      // A one-shot `mao trust` is another boot on the same home: it only writes <home>/trust.json.
+      yield* session({ home: dirs.home, profile, use: Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(trustGrant, { confirm: true })) })
+      // The next boot reads that grant from disk, with no watch and no grant call in this process.
+      yield* session({
+        home: dirs.home,
+        profile,
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          assert.deepInclude((yield* kernel.invoke(runtimeInfo, {})).trust, { status: 'trusted', source: 'store' })
+          assert.strictEqual(yield* kernel.invokeEncoded('hello.say', {}), 'next-boot', 'the next boot loads the project plugin')
+        }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.live('reaskOnChange: false keeps a trusted project trusted when its plugin files change', () =>
     Effect.gen(function* () {
       const dirs = yield* fixture
