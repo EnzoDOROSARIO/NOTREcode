@@ -3078,7 +3078,7 @@ Schemas: [input](schemas/improve.signals.input.json) · [output](schemas/improve
 
 ### `inbox.archive`
 
-mutation · local
+mutation · exposed · `mao inbox archive`
 
 Archive selected items in your inbox. Runs only when the user asked.
 
@@ -3098,7 +3098,7 @@ Schemas: [input](schemas/inbox.counts.input.json) · [output](schemas/inbox.coun
 
 ### `inbox.get`
 
-query · local
+query · exposed · `mao inbox get`
 
 Get one item owned by the calling participant.
 
@@ -3154,7 +3154,7 @@ Schemas: [input](schemas/inbox.markRead.input.json) · [output](schemas/inbox.ma
 
 ### `inbox.markSeen`
 
-mutation · local
+mutation · exposed · `mao inbox mark-seen`
 
 Mark your inbox items seen without marking them read. Runs only when the user asked.
 
@@ -3166,7 +3166,7 @@ Schemas: [input](schemas/inbox.markSeen.input.json) · [output](schemas/inbox.ma
 
 ### `inbox.markUnread`
 
-mutation · local
+mutation · exposed · `mao inbox mark-unread`
 
 Mark your inbox items unread. Runs only when the user asked.
 
@@ -3178,7 +3178,7 @@ Schemas: [input](schemas/inbox.markUnread.input.json) · [output](schemas/inbox.
 
 ### `inbox.snooze`
 
-mutation · local
+mutation · exposed · `mao inbox snooze`
 
 Snooze or unsnooze selected items in your inbox. Runs only when the user asked.
 
@@ -3191,7 +3191,7 @@ Schemas: [input](schemas/inbox.snooze.input.json) · [output](schemas/inbox.snoo
 
 ### `inbox.unarchive`
 
-mutation · local
+mutation · exposed · `mao inbox unarchive`
 
 Unarchive selected items in your inbox. Runs only when the user asked.
 
@@ -3928,9 +3928,9 @@ Schemas: [input](schemas/notifications.terminal.input.json) · [output](schemas/
 
 ### `notify.publish`
 
-mutation · local
+mutation · internal: producer seam: plugins publish their notification events through Notify.publish
 
-Accept one validated notification event. Implemented by a notification receiver; absent, nothing stores it.
+Accept one validated notification event. Implemented by a notification receiver; absent, nothing stores it. Runs only when a producer plugin raises a notification.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
@@ -3960,9 +3960,9 @@ Schemas: [input](schemas/notify.publish.input.json) · [output](schemas/notify.p
 
 ### `notify.resolve`
 
-mutation · local
+mutation · internal: producer seam: plugins close the notifications they published through Notify
 
-Withdraw or close the notifications one producer owns, by the stable keys it published them with.
+Withdraw or close the notifications one producer owns, by the stable keys it published them with. Runs only when that producer closes them.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |

@@ -430,10 +430,16 @@
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
 | `mao inbox` | What needs you: approvals, failures, mentions, finished runs and notifications, "needs you" first (--all: read ones too). | `inbox.list` | {items: AttentionItem[]} |
+| `mao inbox archive` (generated) | Archive selected items in your inbox. | `inbox.archive` | the operation's encoded output (`mao ops describe inbox.archive` has its schema) |
 | `mao inbox counts` (generated) | Badge counts for the calling participant’s inbox: unread rows, how many need the participant, and unread rows per kind. | `inbox.counts` | the operation's encoded output (`mao ops describe inbox.counts` has its schema) |
+| `mao inbox get` (generated) | Get one item owned by the calling participant. | `inbox.get` | the operation's encoded output (`mao ops describe inbox.get` has its schema) |
 | `mao inbox mark-all-read` (generated) | Mark every unread inbox row read, or only the rows of one `thread`. | `inbox.markAllRead` | the operation's encoded output (`mao ops describe inbox.markAllRead` has its schema) |
 | `mao inbox mark-read` (generated) | Mark inbox rows read. | `inbox.markRead` | the operation's encoded output (`mao ops describe inbox.markRead` has its schema) |
+| `mao inbox mark-seen` (generated) | Mark your inbox items seen without marking them read. | `inbox.markSeen` | the operation's encoded output (`mao ops describe inbox.markSeen` has its schema) |
+| `mao inbox mark-unread` (generated) | Mark your inbox items unread. | `inbox.markUnread` | the operation's encoded output (`mao ops describe inbox.markUnread` has its schema) |
 | `mao inbox read` | Mark inbox items read by id, or every unread item with --all. | `inbox.markRead` `inbox.markAllRead` | {marked: number} |
+| `mao inbox snooze` (generated) | Snooze or unsnooze selected items in your inbox. | `inbox.snooze` | the operation's encoded output (`mao ops describe inbox.snooze` has its schema) |
+| `mao inbox unarchive` (generated) | Unarchive selected items in your inbox. | `inbox.unarchive` | the operation's encoded output (`mao ops describe inbox.unarchive` has its schema) |
 
 ## instructions
 
