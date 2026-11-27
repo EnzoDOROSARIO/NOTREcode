@@ -15,24 +15,31 @@ import { type RunSummary, runsReject, runsRetry } from '@maocode/runs/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { type Message, messagesSend } from '@maocode/threads/contracts'
 import { fsApplyPatch } from '@maocode/tools-core/contracts'
-import { Cause, Clock, Effect, Exit, Schema, Stream } from 'effect'
+import { Workspace } from '@maocode/tools-core/workspace'
+import { Cause, Clock, Effect, Exit, FileSystem, Option, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   type FrictionEvent,
   improveApply,
   improveDismiss,
+  improvePatterns,
   improveProposals,
   improveRecord,
   improveReview,
   improveSignals,
+  improveVerdict,
+  ImproveRefused,
   operations,
+  type PatternObservation,
   type Proposal,
   ProposalApplyFailed,
   ProposalNotFound,
   ProposalNotOpen,
+  ProposalRejected,
   type Signal,
   type SignalKind,
 } from './contracts.ts'
+import { patternKindOf } from './patterns.ts'
 import { Friction } from './signals.ts'
 import { defaultThresholds, SelfImproveOptions } from './settings.ts'
 import { makeStore, migrations, type Store } from './store.ts'
@@ -100,6 +107,23 @@ const exposures = exposeTools({
     },
     {
       _tag: 'Tool' as const,
+      operation: improvePatterns.id,
+      render: {
+        _tag: 'Table' as const,
+        rows: 'patterns',
+        columns: [
+          { label: 'KIND', value: '{kind}' },
+          { label: 'HITS', value: '{hits}' },
+          { label: 'THREADS', value: '{threads}' },
+          { label: 'KEY', value: '{key}' },
+        ],
+        empty:
+          'no session patterns recorded yet: a reported event with an observation (a wrong landing, a HEAD-moving git command, a short answer) is grouped here.',
+        after: [{ status: '[[{@count|unless:0} pattern(s); samples are redacted, untrusted evidence]]' }],
+      },
+    },
+    {
+      _tag: 'Tool' as const,
       operation: improveReview.id,
       render: {
         _tag: 'Text' as const,
@@ -113,6 +137,18 @@ const exposures = exposeTools({
     { _tag: 'Tool' as const, operation: improveProposals.id, render: { _tag: 'Text' as const, lines: proposalLines } },
     { _tag: 'Tool' as const, operation: improveRecord.id },
     { _tag: 'Tool' as const, operation: improveDismiss.id },
+    {
+      _tag: 'Tool' as const,
+      operation: improveVerdict.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          '{proposal.id}  {proposal.status}  {proposal.verdict}  {proposal.key}  ({proposal.hits} hits, {proposal.threads} thread(s))',
+          { each: 'warnings', lines: [{ status: 'warning: {.}' }] },
+          { status: '[[verdict recorded: {proposal.verdict}; a `helped` one is watched for review.watchDays]]' },
+        ],
+      },
+    },
     { _tag: 'Tool' as const, operation: improveApply.id, destructive: true },
   ],
 })
@@ -135,8 +171,12 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
       const thresholds = { threads: options.recurring?.threads ?? defaultThresholds.threads, hits: options.recurring?.hits ?? defaultThresholds.hits }
       const slowMs = options.slowMs ?? 30_000
       const collectors = options.collectors ?? {}
-      const review = options.review?.enabled === true ? options.review : undefined
+      const reviewOptions = options.review
+      const review = reviewOptions?.enabled === true ? reviewOptions : undefined
       const ignoredErrors = new Set(options.ignoreErrors ?? ['RunSuspended'])
+      // Optional: the review then skips its duplicate-rule check, and apply names the workspace root when it has one.
+      const workspace = yield* Effect.serviceOption(Workspace)
+      const fileSystem = yield* Effect.serviceOption(FileSystem.FileSystem)
 
       const record = (event: {
         readonly kind: SignalKind
@@ -144,6 +184,8 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
         readonly excerpt: string
         readonly operationId: string | null
         readonly durationMs: number | null
+        readonly observation?: PatternObservation | undefined
+        readonly runId?: string | undefined
       }) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
@@ -159,8 +201,20 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
             at: yield* Clock.currentTimeMillis,
           }
           yield* store.insertEvent(recorded)
+          const pattern = event.observation === undefined ? undefined : patternKindOf(event.observation)
+          if (pattern !== undefined) yield* store.putPattern({ event: recorded, kind: pattern, runId: event.runId ?? null })
           return recorded
         })
+
+      /** The session-pattern ledger is evidence: a person reads it, or an agent acting for one. A bare automation cannot. */
+      const requirePerson = Effect.gen(function* () {
+        const invocation = yield* CurrentInvocation
+        if (invocation.participant.kind === 'human' || invocation.participant.onBehalfOf?.kind === 'human') return
+        return yield* new ImproveRefused({
+          message: `only a person, or an agent acting for one, reads the session-pattern ledger; ${invocation.participant.id} is a ${invocation.participant.kind}`,
+          hint: 'Run `mao improve patterns`, or have the retro thread (an agent acting for its owner) run it.',
+        })
+      })
 
       /** Collectors never fail or slow the call they observe beyond one insert; a storage failure is logged. */
       const quietly = (effect: Effect.Effect<unknown, unknown>) =>
@@ -281,11 +335,55 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
             .join('')
         })
 
+      /** Lines a patch adds, without the `+` prefix: a numbered rule the duplicate check compares with AGENTS.md. */
+      const addedRuleOf = (patch: string): string =>
+        patch
+          .split('\n')
+          .filter(line => line.startsWith('+') && !line.startsWith('+++'))
+          .map(line => line.slice(1))
+          .join(' ')
+
+      /** A model patch that only restates an existing AGENTS.md rule is dropped: the rule is amended, never duplicated. */
+      const duplicateRuleWarning = (input: { readonly key: string; readonly rule: string }) =>
+        Effect.gen(function* () {
+          if (Option.isNone(workspace) || Option.isNone(fileSystem)) return undefined
+          const read = yield* Effect.exit(fileSystem.value.readFileString(`${workspace.value.root}/AGENTS.md`))
+          if (Exit.isFailure(read)) return undefined
+          if (!Friction.duplicateRuleOf({ existing: Friction.numberedRulesOf(read.value), candidate: input.rule })) return undefined
+          return `the patch proposed for ${input.key} restates an AGENTS.md rule that already exists; amend that rule with \`deletes\` instead of adding a duplicate.`
+        })
+
+      /** A `helped` verdict whose key did not fall inside `review.watchDays` was a story, not a measurement: demote it. */
+      const demoteHelped = (input: { readonly now: number; readonly watchDays: number; readonly warnings: Array<string> }) =>
+        Effect.gen(function* () {
+          const windowMs = input.watchDays * 24 * 60 * 60 * 1_000
+          const watched = (yield* store.proposals({ status: 'all', limit: 200 })).filter(
+            proposal => proposal.verdict === 'helped' && proposal.updatedAt + windowMs <= input.now,
+          )
+          yield* Effect.forEach(
+            watched,
+            proposal =>
+              Effect.gen(function* () {
+                const fresh = yield* store.countSince({ key: proposal.key, at: proposal.createdAt })
+                if (fresh < proposal.hits) return
+                yield* store.putProposal({
+                  ...proposal,
+                  verdict: 'confounded',
+                  resolution: `watched for ${input.watchDays} day(s): ${fresh} new event(s) since the proposal, at least the ${proposal.hits} it started from, so the key did not fall.`,
+                  updatedAt: input.now,
+                })
+                input.warnings.push(`${proposal.key}: a helped verdict was demoted to confounded; the key did not fall within ${input.watchDays} day(s).`)
+              }),
+            { discard: true },
+          )
+        })
+
       const runReview = (reviewInput: typeof improveReview.input.Type) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
-          const { signals } = yield* store.signals({ since: reviewInput.since, recurringOnly: true, limit: reviewInput.limit ?? 20, thresholds })
           const warnings: Array<string> = []
+          yield* demoteHelped({ now, watchDays: reviewOptions?.watchDays ?? 14, warnings })
+          const { signals } = yield* store.signals({ since: reviewInput.since, recurringOnly: true, limit: reviewInput.limit ?? 20, thresholds })
           const reviewed = yield* Effect.forEach(signals, signal =>
             Effect.gen(function* () {
               const prior = yield* store.latestForKey(signal.key)
@@ -296,20 +394,36 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
             }),
           )
           const candidates = reviewed.flat()
+          const maxProposals = reviewOptions?.maxProposals ?? 3
+          const fresh = candidates.filter(candidate => candidate.prior === undefined)
+          const kept = new Set(fresh.slice(0, maxProposals).map(candidate => candidate.signal.key))
+          if (fresh.length > maxProposals)
+            warnings.push(
+              `${fresh.length - maxProposals} new signal(s) wait for the next review: at most review.maxProposals (${maxProposals}) are proposed per review.`,
+            )
+          const bounded = candidates.filter(candidate => candidate.prior !== undefined || kept.has(candidate.signal.key))
           const proposals = new Map<string, Proposal>(
-            candidates.map(({ signal, prior }) => {
-              const rule = Friction.ruleProposalFor(signal)
+            bounded.map(candidate => {
+              const rule = Friction.ruleProposalFor(candidate.signal)
+              const prior = candidate.prior
+              const modelRefined = prior !== undefined && prior.source === 'model' ? prior : undefined
+              const target = modelRefined?.target ?? rule.target
+              const proof = prior?.proof ?? (modelRefined === undefined ? rule.proof : Friction.proofForTarget(target))
               return [
-                signal.key,
+                candidate.signal.key,
                 {
                   id: prior?.id ?? crypto.randomUUID(),
-                  key: signal.key,
-                  target: prior?.source === 'model' ? prior.target : rule.target,
-                  title: prior?.source === 'model' ? prior.title : rule.title,
-                  rationale: prior?.source === 'model' ? prior.rationale : rule.rationale,
-                  hits: signal.hits,
-                  threads: signal.threads,
-                  samples: signal.samples,
+                  key: candidate.signal.key,
+                  target,
+                  title: modelRefined?.title ?? rule.title,
+                  rationale: modelRefined?.rationale ?? rule.rationale,
+                  hits: candidate.signal.hits,
+                  threads: candidate.signal.threads,
+                  samples: candidate.signal.samples,
+                  evidence: candidate.signal.evidence,
+                  proof,
+                  deletes: prior?.deletes ?? 0,
+                  verdict: null,
                   patch: prior?.patch ?? null,
                   source: prior?.source ?? 'rules',
                   model: prior?.model ?? null,
@@ -322,7 +436,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
             }),
           )
           let usedModel: string | null = null
-          if (review !== undefined && candidates.length > 0) {
+          if (review !== undefined && proposals.size > 0) {
             const model = review.model ?? defaultReviewModel
             const sent = candidates.slice(0, review.maxSignals ?? 10).map(candidate => candidate.signal)
             const answer = yield* Effect.result(askModel(sent, model, review.maxOutputTokens ?? 1_200))
@@ -334,24 +448,38 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
             else if (parsed === undefined) warnings.push(`the review model ${model} did not answer with the expected JSON; rule proposals were kept.`)
             else {
               usedModel = model
-              for (const refined of parsed) {
+              const refinements = yield* Effect.forEach(parsed, refined => {
+                const patch = refined.patch ?? null
+                const safePatch = patch !== null && Friction.patchTouchesOnlyGuidance(patch) ? patch : null
+                const added = safePatch === null || Friction.deletedLinesOf(safePatch) > 0 ? '' : addedRuleOf(safePatch)
+                return Effect.map(added === '' ? Effect.succeed(undefined) : duplicateRuleWarning({ key: refined.key, rule: added }), duplicate => ({
+                  refined,
+                  patch,
+                  safePatch,
+                  duplicate,
+                }))
+              })
+              for (const { refined, patch, safePatch, duplicate } of refinements) {
                 const base = proposals.get(refined.key)
                 if (base === undefined) {
                   warnings.push(`the review model answered for unknown key ${refined.key.slice(0, 80)}; ignored.`)
                   continue
                 }
-                const patch = refined.patch ?? null
-                const safePatch = patch !== null && Friction.patchTouchesOnlyGuidance(patch) ? patch : null
                 if (patch !== null && safePatch === null)
                   warnings.push(`the patch proposed for ${refined.key} touches files outside AGENTS.md, .agents/skills and docs; it was dropped.`)
+                if (duplicate !== undefined) warnings.push(duplicate)
+                const nextPatch = duplicate === undefined ? safePatch : null
                 proposals.set(refined.key, {
                   ...base,
                   target: refined.target,
                   title: refined.title,
                   rationale: refined.rationale,
-                  patch: safePatch,
+                  patch: nextPatch,
+                  proof: Friction.proofForTarget(refined.target),
+                  deletes: nextPatch === null ? 0 : Friction.deletedLinesOf(nextPatch),
                   source: 'model',
                   model,
+                  verdict: null,
                 })
               }
             }
@@ -385,12 +513,18 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
       const apply = (id: string) =>
         Effect.gen(function* () {
           const proposal = yield* openProposal(store, id)
+          if (proposal.proof === undefined || proposal.proof === null)
+            return yield* new ProposalRejected({
+              id,
+              message: 'this proposal carries no proof, so nothing says the change would help.',
+              hint: 'run improve.review to refresh it with its target’s before/after proof; a proposal without one is never applied.',
+            })
           const now = yield* Clock.currentTimeMillis
           if (proposal.patch === null) {
             const accepted: Proposal = {
               ...proposal,
               status: 'accepted',
-              resolution: `accepted as tracked work (${proposal.target}); it has no patch, so implement it by hand and prove it with a test`,
+              resolution: `accepted as tracked work (${proposal.target}); it has no patch, so implement it by hand and prove it with \`${proposal.proof.after}\``,
               updatedAt: now,
             }
             yield* store.putProposal(accepted)
@@ -410,15 +544,59 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
             ),
           )
           const paths = written.changes.map(change => change.path)
+          const where = Option.isNone(workspace) ? '' : ` in ${workspace.value.root}`
           const applied: Proposal = {
             ...proposal,
             status: 'applied',
-            resolution: `wrote ${paths.join(', ')}; \`jj diff\` shows it and \`jj restore ${paths.join(' ')}\` reverses it`,
+            resolution: `wrote ${paths.join(', ')}${where}; \`jj diff\` shows it and \`jj restore ${paths.join(' ')}\` reverses it`,
             updatedAt: now,
           }
           yield* store.putProposal(applied)
           return applied
         })
+
+      /** `memory.note` is a plugin seam, not a dependency: the verdict is recorded even when the memory plugin is absent. */
+      const noteVerdict = (proposal: Proposal, input: typeof improveVerdict.input.Type) =>
+        Effect.gen(function* () {
+          const text = `self-improve: ${input.verdict} on ${proposal.key} (${proposal.target})${input.note === undefined ? '' : ` — ${input.note}`}; proposal ${proposal.id}.`
+          const kernel = yield* Kernel
+          const recorded = yield* Effect.result(
+            kernel.invokeEncoded('memory.note', { scope: 'project', kind: 'feedback', text, tags: ['self-improve', proposal.target] }),
+          )
+          if (recorded._tag === 'Success') return []
+          const failure = recorded.failure
+          if (failure._tag === 'ResolutionError' && failure.kind === 'UnknownOperation')
+            return ['the memory plugin is not loaded, so the verdict was recorded without a note']
+          return [
+            `the memory note failed (${errorTagOf(failure)}); the verdict was recorded. Check that memory.note works: ${Friction.excerptOf(errorTextOf(failure))}`,
+          ]
+        })
+
+      const verdict = (verdictInput: typeof improveVerdict.input.Type) =>
+        Effect.gen(function* () {
+          const proposal = yield* store.proposal(verdictInput.id)
+          if (proposal === undefined)
+            return yield* new ProposalNotFound({
+              id: verdictInput.id,
+              hint: 'list proposals with improve.proposals (status: "all") and use one of their ids',
+            })
+          if (proposal.status !== 'applied' && proposal.status !== 'accepted')
+            return yield* new ProposalNotOpen({
+              id: proposal.id,
+              status: proposal.status,
+              hint: 'a verdict says what a landed proposal did: apply or accept it first, or dismiss it instead',
+            })
+          const now = yield* Clock.currentTimeMillis
+          const recorded: Proposal = {
+            ...proposal,
+            verdict: verdictInput.verdict,
+            resolution: `${proposal.resolution === null ? '' : `${proposal.resolution}; `}verdict ${verdictInput.verdict}${verdictInput.note === undefined ? '' : `: ${verdictInput.note}`}`,
+            updatedAt: now,
+          }
+          yield* store.putProposal(recorded)
+          const warnings = yield* noteVerdict(recorded, verdictInput)
+          return { proposal: recorded, warnings }
+        }).pipe(Effect.withSpan('self-improve verdict'))
 
       const dismiss = (dismissInput: typeof improveDismiss.input.Type) =>
         Effect.gen(function* () {
@@ -441,12 +619,23 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
               excerpt: recordInput.excerpt,
               operationId: recordInput.operationId ?? null,
               durationMs: recordInput.durationMs ?? null,
+              observation: recordInput.observation,
+              runId: recordInput.runId,
             }),
         }),
         contribute(improveSignals).impl({
           name: 'sqlite',
           strength: 'default',
           run: query => store.signals({ kind: query.kind, since: query.since, recurringOnly: query.recurring === true, limit: query.limit ?? 20, thresholds }),
+        }),
+        contribute(improvePatterns).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: query =>
+            Effect.gen(function* () {
+              yield* requirePerson
+              return { patterns: yield* store.patterns({ kind: query.kind, since: query.since, limit: query.limit ?? 20 }) }
+            }),
         }),
         contribute(improveReview).impl({ name: 'rules', strength: 'default', run: runReview }),
         contribute(improveProposals).impl({
@@ -456,6 +645,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
         }),
         contribute(improveApply).impl({ name: 'fs-apply-patch', strength: 'default', run: applyInput => apply(applyInput.id) }),
         contribute(improveDismiss).impl({ name: 'sqlite', strength: 'default', run: dismiss }),
+        contribute(improveVerdict).impl({ name: 'sqlite', strength: 'default', run: verdict }),
       ]
     }),
   })

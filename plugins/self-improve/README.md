@@ -1,19 +1,27 @@
 # @maocode/self-improve
 
-The harness watching itself. Collectors record **friction** as it happens (failed and slow calls, rejected approvals, retried runs, human corrections) into this plugin's own SQLite tables; `improve.review` turns recurring signals into **proposals** a human reviews; nothing touches a file without `improve.apply` and `confirm: true`. The human+agent procedure around it is the [`self-improve` skill](../../.agents/skills/self-improve/SKILL.md).
+The harness watching itself. Collectors record **friction** as it happens (failed and slow calls, rejected approvals, retried runs, human corrections) into this plugin's own SQLite tables; a reported event may carry a structured `observation`, which lands in a second **session-pattern** ledger (`improve.patterns`); `improve.review` turns recurring signals into **proposals** a human reviews; nothing touches a file without `improve.apply` and `confirm: true`, and a proposal with no proof is never applied. `improve.verdict` records what a landed proposal did. The human+agent procedure around it is the [`self-improve` skill](../../.agents/skills/self-improve/SKILL.md).
 
 ## Operations
 
-| Operation           | Kind     | What it does                                                                                                                             |
-| ------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `improve.signals`   | query    | Events grouped by key, most hits first; `recurring: true` keeps keys seen in ≥3 threads or ≥10 times. Samples are untrusted text.        |
-| `improve.record`    | mutation | Record one friction event by hand or from another plugin (`kind: 'reported'`).                                                           |
-| `improve.review`    | mutation | Recurring signals → proposals. Deterministic rules always; the review model only when `review.enabled` (off by default, spends money).   |
-| `improve.proposals` | query    | Open proposals, or every status with `status: "all"`.                                                                                    |
-| `improve.apply`     | mutation | `confirm: true` (no default). A patch goes through `fs.applyPatch` (approval guards apply); no patch marks the proposal `accepted` work. |
-| `improve.dismiss`   | mutation | Dismiss with a reason. The key is proposed again only after `recurring.hits` new events: no new evidence, no new attempt.                |
+| Operation           | Kind     | What it does                                                                                                                                                                                                                                  |
+| ------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `improve.signals`   | query    | Events grouped by key, most hits first; `recurring: true` keeps keys seen in ≥2 threads or ≥3 times. Samples and their event ids are untrusted text.                                                                                          |
+| `improve.patterns`  | query    | Reported session patterns (`short-answer`, `wrong-landing`, `git-head-move`, `budget-raise`, `stale-expectation`, `paused-goal`, `failed-gate`, `supervision`, `rework`) by hits and threads. A person, or an agent acting for one, reads it. |
+| `improve.record`    | mutation | Record one friction event by hand or from another plugin (`kind: 'reported'`); with an `observation`, the deterministic pattern detector also records a pattern.                                                                              |
+| `improve.review`    | mutation | Recurring signals → proposals with a per-target before/after `proof` and the event ids as `evidence`. Deterministic rules always; the review model only when `review.enabled` (off by default, spends money).                                 |
+| `improve.proposals` | query    | Open proposals, or every status with `status: "all"`.                                                                                                                                                                                         |
+| `improve.apply`     | mutation | `confirm: true` (no default). Refuses a proposal with no proof. A patch goes through `fs.applyPatch` (approval guards apply); no patch marks the proposal `accepted` work.                                                                    |
+| `improve.dismiss`   | mutation | Dismiss with a reason. The key is proposed again only after `recurring.hits` new events: no new evidence, no new attempt.                                                                                                                     |
+| `improve.verdict`   | mutation | `helped` `hurt` `no-observed-effect` `confounded` `rejected` on an applied or accepted proposal, plus a `memory.note` (kind: feedback) when the memory plugin is loaded.                                                                      |
 
-All six are marked exposed (`tools.exposed`, `improve.apply` as destructive) when the MCP plugin is loaded, so agents, MCP callers, `mao` and the palette reach them from one declaration.
+All eight are marked exposed (`tools.exposed`, `improve.apply` as destructive) when the MCP plugin is loaded, so agents, MCP callers, `mao` and the palette reach them from one declaration.
+
+## Proofs, verdicts and the watch
+
+A proposal carries `proof: { before, after }` and `evidence` (the friction event ids its samples came from, stored because `maxEvents` pruning deletes the events). `before` reproduces the evidence on `main@origin`; `after` is the target's landing gate: `features:check` + `tooling/agents-md` for `agents-md`, `tooling/agents-md` for a skill, `docs:check` for docs, `vitest run plugins` for a test or plugin fix. `improve.apply` refuses a proposal with no proof, which is how a proposal stored before proofs existed stays tracked work instead of changing a file blind.
+
+`improve.verdict` records what happened on an applied or accepted proposal. A `helped` verdict is watched for `review.watchDays` (default 14): the next review counts the key's new events since the proposal, and demotes the verdict to `confounded` when the key did not fall (at least as many events as it started from). With one run and no counterfactual, `confounded` is the honest default. A `deletes` count records the guidance lines an amendment removes, and `improve.review` drops a model patch that restates an existing `AGENTS.md` rule: a rule is amended, never duplicated.
 
 ## Collectors
 
@@ -26,6 +34,8 @@ All six are marked exposed (`tools.exposed`, `improve.apply` as destructive) whe
 
 Collectors are synchronous `around` taps, not `observe`: observers run detached and never see admit denials, so tests could not wait on them without polling. A recording failure is logged and never fails the call. Control-flow errors (`ignoreErrors`, default `RunSuspended`) are not friction. Operations another plugin owns are bound with `contributeEach` by id, so a missing runs/threads/MCP plugin skips the collector instead of rejecting the generation.
 
+`improve.patterns` reads a separate ledger: a `reported` event that carries an `observation` (a wrong landing, a HEAD-moving git command, a short answer that closed nothing) is classified by `src/patterns.ts` and stored as a pattern row, pruned with `maxEvents`. Near misses are not evidence: the detector returns nothing for them, and a legitimately failing test or a request to stop is a documented blind spot of the table.
+
 ## Built-in, on by default
 
 `packages/runtime` registers it as the built-in `self-improve` (`mao plugins enable|disable self-improve`, `plugins.builtin.self-improve.config`): recording is on, the model review stays off. The config Schema lives in `src/settings.ts`, which imports `effect` only, so the built-in table never evaluates the plugin; the plugin itself is imported in `load`, and its tables are migrated on the first event or `improve.*` call, not at boot. Dogfooding F4 ([plans/21-dogfood.md](../../plans/21-dogfood.md)).
@@ -34,13 +44,14 @@ Measured with both it and `agent-plan` on by default (bundle, `hyperfine -N --ru
 
 ## Configuration
 
-`SelfImproveOptions` (decoded in `setup`; a change needs a plugin reload): `collectors.{failures,slow,runs,corrections}` (all on), `collectors.queries` (off: a failing query is mostly a probe such as `workspaces.get WorkspaceNotFound`, and unwrapped queries keep the kernel's direct path), `slowMs` (30 000), `maxEvents` (5 000, oldest dropped), `recurring.{threads,hits}` (2, 3: at 3 and 10 one person's session never proposed anything), `ignoreErrors` (`['RunSuspended']`), `review.{enabled,model,maxOutputTokens,maxSignals}` (off; `deepseek/deepseek-chat`, 1 200, 10). A tagged error without a `message` is sampled by its fields (`WorkspaceNotFound: thread=…`), and `improve.review` with nothing recurring says so in `warnings`.
+`SelfImproveOptions` (decoded in `setup`; a change needs a plugin reload): `collectors.{failures,slow,runs,corrections}` (all on), `collectors.queries` (off: a failing query is mostly a probe such as `workspaces.get WorkspaceNotFound`, and unwrapped queries keep the kernel's direct path), `slowMs` (30 000), `maxEvents` (5 000, oldest dropped from both ledgers), `recurring.{threads,hits}` (2, 3: at 3 and 10 one person's session never proposed anything), `ignoreErrors` (`['RunSuspended']`), `review.{enabled,model,maxOutputTokens,maxSignals,maxProposals,watchDays,minEvents}` (off; `deepseek/deepseek-chat`, 1 200, 10, 3, 14, 5). `review.maxProposals` bounds the new proposals one review stores (the rest wait, named in `warnings`); `review.watchDays` is the canary window; `review.minEvents` is the trigger's threshold (the triggers plugin reads it). A tagged error without a `message` is sampled by its fields (`WorkspaceNotFound: thread=…`), and `improve.review` with nothing recurring says so in `warnings`.
 
 ## Safety
 
-1. Excerpts are one line, ≤240 characters, redacted for credential shapes (`sk-…`, `AKIA…`, JWTs, `Bearer …`, `token: …`).
+1. Excerpts are one line, ≤240 characters, redacted for credential shapes (`sk-…`, `AKIA…`, JWTs, `Bearer …`, `token: …`), for both ledgers.
 2. The review model sees signal keys, counts and samples only; its answer is decoded once with Effect Schema, keys it was not given are dropped with a warning, and a patch touching anything but `AGENTS.md`, `.agents/skills/**` or `docs/**` is dropped. Code changes stay human-written proposals.
-3. `improve.apply` writes into the working copy only: `jj diff` shows it, `jj restore <paths>` reverses it (the resolution says which paths).
+3. `improve.apply` writes into the caller's working copy only: `jj diff` shows it, `jj restore <paths>` reverses it (the resolution says which paths, and the workspace root when one is loaded). The retro loop runs in its own workspace and `tooling/land` remains the only path to `main`; the plugin never creates a workspace or pushes.
+4. `improve.patterns` refuses a participant with no person behind it (`ImproveRefused`): a bare automation does not read the session evidence ledger.
 
 ## Cost
 
@@ -54,10 +65,12 @@ The correction themes, credential patterns and error signature are adapted from 
 
 1. Admit denials (`OperationDenied`, `ApprovalRequired`) never reach `around`/`observe` contributions; only the `DecisionLog` sees them. Recorded as a kernel finding in [plans/14-gap-audit.md](../../plans/14-gap-audit.md).
 2. Streaming operations (`models.invoke`, `agent.events`) are not timed; a failed model call is visible through `usage.report`, not here.
-3. No web view yet; the palette reaches the operations through exposure. `improve.signals`, `improve.review` and `improve.proposals` have render specs, so `mao improve …` and the palette print text, not JSON.
+3. No web view yet; the palette reaches the operations through exposure. `improve.signals`, `improve.patterns`, `improve.review`, `improve.proposals` and `improve.verdict` have render specs, so `mao improve …` and the palette print text, not JSON.
+4. The triggers that fire a review (`si-after-failures`, `si-after-correction`, `si-nightly`) are not built here: this chunk ships the rules, the proof and the verdict, and review runs only when a person or the retro thread calls it. A failure wakes the retro thread; nothing changes unattended.
+5. The canary is one review pass per `watchDays`, not a scheduled job, for the same reason.
 
 ## Tests
 
 ```sh
-pnpm exec vitest run plugins/self-improve   # 14 tests: collectors, bounds, redaction, review (rules, model, model failure), apply, contracts
+pnpm exec vitest run plugins/self-improve   # 25 tests: collectors, bounds, redaction, patterns, review (rules, model, model failure, bounds, duplicates), apply, proof, verdict, contracts
 ```

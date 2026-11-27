@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { type ProposalTarget, ProposalTarget as ProposalTargetSchema, type Signal } from './contracts.ts'
+import { type ProposalProof, type ProposalTarget, ProposalTarget as ProposalTargetSchema, type Signal } from './contracts.ts'
 
 /*
  * Correction themes, credential patterns and the error signature are adapted from the user's dshfiles repository
@@ -77,7 +77,62 @@ interface RuleProposal {
   readonly target: ProposalTarget
   readonly title: string
   readonly rationale: string
+  readonly proof: ProposalProof
 }
+
+/**
+ * The commands that prove a target's change. `before` reproduces the evidence this proposal answers (it runs on
+ * `main@origin`); `after` is the narrowest landing gate the change must pass. A target with no gate would be a target the
+ * loop cannot prove, so every one of them names a command that exists in this repository.
+ */
+const proofForTarget = (target: ProposalTarget): ProposalProof => {
+  switch (target) {
+    case 'agents-md':
+      return { before: 'mao improve signals', after: 'node --run features:check && pnpm exec vitest run tooling/agents-md' }
+    case 'skill':
+      return { before: 'mao improve signals', after: 'pnpm exec vitest run tooling/agents-md' }
+    case 'docs':
+      return { before: 'mao improve signals', after: 'node --run docs:check' }
+    case 'config':
+    case 'plugin-fix':
+    case 'test':
+      return { before: 'mao improve signals', after: 'pnpm exec vitest run plugins' }
+  }
+}
+
+const numberedRulesOf = (document: string): ReadonlyArray<string> =>
+  document.split('\n').flatMap(line => {
+    const rule = /^\s*\d+\.\s+(.+)$/u.exec(line)
+    return rule?.[1] === undefined ? [] : [rule[1]]
+  })
+
+/** Significant words of a rule: short words (articles, `add`, `the`) never make two rules look alike. */
+const ruleWordsOf = (text: string): ReadonlySet<string> =>
+  new Set(
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/gu, ' ')
+      .split(' ')
+      .filter(word => word.length > 3),
+  )
+
+/**
+ * Whether a candidate rule restates one that already exists. Deterministic and deliberately conservative: three of four
+ * significant words shared with a numbered rule is the same rule said differently (ACE: amend a numbered line, never
+ * rewrite the document or add a duplicate).
+ */
+const duplicateRuleOf = (input: { readonly existing: ReadonlyArray<string>; readonly candidate: string }): boolean => {
+  const candidate = ruleWordsOf(input.candidate)
+  if (candidate.size === 0) return false
+  return input.existing.some(rule => {
+    const words = ruleWordsOf(rule)
+    const shared = [...candidate].filter(word => words.has(word)).length
+    return shared / candidate.size >= 0.75
+  })
+}
+
+/** Lines a patch removes: the `deletes` an amendment of an existing rule must account for. */
+const deletedLinesOf = (patch: string): number => patch.split('\n').filter(line => line.startsWith('-') && !line.startsWith('---')).length
 
 const ruleProposalFor = (signal: Signal): RuleProposal => {
   const seen = `${signal.hits} hits across ${signal.threads} thread${signal.threads === 1 ? '' : 's'}`
@@ -89,36 +144,42 @@ const ruleProposalFor = (signal: Signal): RuleProposal => {
         target: 'test',
         title: `Add a regression test for ${operation} failing with ${detail || 'an error'}`,
         rationale: `${operation} failed ${seen}. Reproduce it in a test that fails today, then fix the cause or make the error say how to recover.`,
+        proof: proofForTarget('test'),
       }
     case 'slow':
       return {
         target: 'plugin-fix',
         title: `Bound or speed up ${operation}`,
         rationale: `${operation} exceeded the slow threshold ${seen}. Measure it in a bench script, then add a timeout, a cache or a smaller default.`,
+        proof: proofForTarget('plugin-fix'),
       }
     case 'approval-rejected':
       return {
         target: 'config',
         title: `Review the approval policy for ${detail || 'this run kind'}`,
         rationale: `Approvals were rejected ${seen}. Either the agent asks for the wrong thing (add an AGENTS.md rule) or the policy asks too often (narrow it).`,
+        proof: proofForTarget('config'),
       }
     case 'run-retried':
       return {
         target: 'plugin-fix',
         title: `Find why ${detail || 'this run kind'} runs need retries`,
         rationale: `Runs were retried ${seen}. A run that usually succeeds on retry hides a transient failure that a bounded retry policy should own.`,
+        proof: proofForTarget('plugin-fix'),
       }
     case 'correction':
       return {
         target: 'agents-md',
         title: `Add guidance for recurring "${detail}" corrections`,
         rationale: `Users corrected agents (${detail}) ${seen}. Read the samples, name the behavior, and add one AGENTS.md or skill rule that prevents it.`,
+        proof: proofForTarget('agents-md'),
       }
     case 'reported':
       return {
         target: 'docs',
         title: `Resolve reported friction: ${signal.key}`,
         rationale: `Reported ${seen}. Decide whether it needs a rule, a config default or a fix.`,
+        proof: proofForTarget('docs'),
       }
   }
 }
@@ -181,6 +242,10 @@ export class Friction {
   static readonly correctionThemesOf = correctionThemesOf
   static readonly isRecurring = isRecurring
   static readonly ruleProposalFor = ruleProposalFor
+  static readonly proofForTarget = proofForTarget
+  static readonly numberedRulesOf = numberedRulesOf
+  static readonly duplicateRuleOf = duplicateRuleOf
+  static readonly deletedLinesOf = deletedLinesOf
   static readonly parseModelAnswer = parseModelAnswer
   static readonly reviewSystemPrompt = reviewSystemPrompt
   static readonly reviewUserPrompt = reviewUserPrompt

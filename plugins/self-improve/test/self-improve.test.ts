@@ -1,14 +1,16 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { definePlugin, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { memoryList, memoryPlugin } from '@maocode/memory'
 import { modelsPlugin, scriptedModels } from '@maocode/models'
 import { awaitApproval, runKind, runsPlugin, runsReject, runsRetry, runsStart } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, Fiber, FileSystem, Layer, Path, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { improveApply, improveDismiss, improveProposals, improveRecord, improveReview, improveSignals, operations } from '../src/contracts.ts'
+import { improveApply, improveDismiss, improveProposals, improveRecord, improveReview, improveSignals, improveVerdict, operations } from '../src/contracts.ts'
 import { makeSelfImprovePlugin, selfImprovePlugin } from '../src/index.ts'
 import { Friction } from '../src/signals.ts'
 import { database, demoClaim, demoFlaky, demoLookup, demoPlugin, inThread } from './harness.ts'
@@ -319,6 +321,167 @@ describe('apply', () => {
   )
 })
 
+describe('proof and verdict', () => {
+  it.effect('fills the target’s proof and the evidence ids, and refuses to apply a proposal stored without one', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([demoPlugin, selfImprovePlugin])
+      yield* Effect.forEach(['t1', 't2', 't3'], thread => failIn(kernel, thread), { discard: true })
+      const [first] = (yield* kernel.invoke(improveReview, {})).proposals
+      if (first === undefined) return assert.fail('expected one proposal')
+      assert.deepStrictEqual(first.proof, { before: 'mao improve signals', after: 'pnpm exec vitest run plugins' })
+      assert.strictEqual(first.target, 'test')
+      assert.strictEqual(first.deletes, 0)
+      assert.isNull(first.verdict)
+      assert.strictEqual(first.evidence?.length, 3)
+      assert.strictEqual(new Set(first.evidence ?? []).size, 3, 'each sample keeps the id of the event it came from')
+
+      // A proposal stored before proofs existed still decodes: apply refuses it instead of changing a file blind.
+      const sql = yield* SqlClient.SqlClient
+      const body = JSON.stringify({
+        ...first,
+        id: 'legacy-proof',
+        key: 'reported:legacy',
+        proof: undefined,
+        evidence: undefined,
+        verdict: undefined,
+        deletes: undefined,
+      })
+      yield* sql`INSERT INTO self_improve_proposals (id, key, status, body, updated_at) VALUES (${'legacy-proof'}, ${'reported:legacy'}, ${'open'}, ${body}, ${1})`
+      assert.isTrue((yield* kernel.invoke(improveProposals, { status: 'all' })).proposals.some(item => item.id === 'legacy-proof'))
+      const refused = yield* Effect.flip(kernel.invoke(improveApply, { id: 'legacy-proof', confirm: true }))
+      assert.strictEqual(refused._tag, 'ProposalRejected')
+      assert.include(refused._tag === 'ProposalRejected' ? refused.hint : '', 'improve.review')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('records a verdict on a landed proposal and files the why as a feedback note', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([demoPlugin, selfImprovePlugin, memoryPlugin()])
+      yield* Effect.forEach(['t1', 't2', 't3'], thread => failIn(kernel, thread), { discard: true })
+      const [first] = (yield* kernel.invoke(improveReview, {})).proposals
+      if (first === undefined) return assert.fail('expected one proposal')
+      const early = yield* Effect.flip(kernel.invoke(improveVerdict, { id: first.id, verdict: 'helped' }))
+      assert.strictEqual(early._tag, 'ProposalNotOpen')
+
+      const accepted = yield* kernel.invoke(improveApply, { id: first.id, confirm: true })
+      assert.strictEqual(accepted.status, 'accepted')
+      const recorded = yield* kernel.invoke(improveVerdict, { id: first.id, verdict: 'helped', note: 'the case table caught it twice' })
+      assert.strictEqual(recorded.proposal.verdict, 'helped')
+      assert.include(recorded.proposal.resolution ?? '', 'the case table caught it twice')
+      assert.deepStrictEqual(recorded.warnings, [])
+      const notes = yield* kernel.invoke(memoryList, { kind: 'feedback' })
+      assert.isTrue(notes.some(note => note.text.includes(failKey) && note.text.includes('helped')))
+
+      const missing = yield* Effect.flip(kernel.invoke(improveVerdict, { id: 'nope', verdict: 'hurt' }))
+      assert.strictEqual(missing._tag, 'ProposalNotFound')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('records a verdict without a memory note when the memory plugin is not loaded', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([demoPlugin, selfImprovePlugin])
+      yield* Effect.forEach(['t1', 't2', 't3'], thread => failIn(kernel, thread), { discard: true })
+      const [first] = (yield* kernel.invoke(improveReview, {})).proposals
+      if (first === undefined) return assert.fail('expected one proposal')
+      yield* kernel.invoke(improveApply, { id: first.id, confirm: true })
+      const recorded = yield* kernel.invoke(improveVerdict, { id: first.id, verdict: 'no-observed-effect' })
+      assert.strictEqual(recorded.proposal.verdict, 'no-observed-effect')
+      assert.deepStrictEqual(recorded.warnings, ['the memory plugin is not loaded, so the verdict was recorded without a note'])
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('demotes a helped verdict to confounded when the key does not fall within review.watchDays', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([demoPlugin, makeSelfImprovePlugin({ review: { enabled: false, watchDays: 1 } })])
+      yield* Effect.forEach(['t1', 't2', 't3'], thread => failIn(kernel, thread), { discard: true })
+      const [first] = (yield* kernel.invoke(improveReview, {})).proposals
+      if (first === undefined) return assert.fail('expected one proposal')
+      yield* kernel.invoke(improveApply, { id: first.id, confirm: true })
+      yield* TestClock.adjust(1)
+      yield* Effect.forEach(['t4', 't5', 't6'], thread => failIn(kernel, thread), { discard: true })
+      const recorded = yield* kernel.invoke(improveVerdict, { id: first.id, verdict: 'helped' })
+      assert.strictEqual(recorded.proposal.verdict, 'helped')
+
+      yield* TestClock.adjust(24 * 60 * 60 * 1_000 + 1)
+      const reviewed = yield* kernel.invoke(improveReview, {})
+      assert.deepStrictEqual(reviewed.proposals, [], 'a watched key with the same pressure is not re-proposed')
+      assert.isTrue(reviewed.warnings.some(warning => warning.includes('demoted to confounded')))
+      const [stored] = (yield* kernel.invoke(improveProposals, { status: 'all' })).proposals
+      assert.strictEqual(stored?.verdict, 'confounded')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('bounds new proposals per review and says how many wait', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([makeSelfImprovePlugin({ review: { enabled: false, maxProposals: 1 } })])
+      yield* Effect.forEach(
+        ['a', 'b', 'c'],
+        key =>
+          Effect.forEach(
+            ['t1', 't2', 't3'],
+            thread =>
+              kernel.invoke(improveRecord, { kind: 'reported', key: `reported:${key}`, excerpt: `${key} friction` }).pipe(withInvocation(inThread(thread))),
+            { discard: true },
+          ),
+        { discard: true },
+      )
+      const first = yield* kernel.invoke(improveReview, {})
+      assert.strictEqual(first.proposals.length, 1)
+      assert.include(first.warnings[0] ?? '', 'review.maxProposals')
+      assert.strictEqual((yield* kernel.invoke(improveReview, {})).proposals.length, 2)
+      assert.strictEqual((yield* kernel.invoke(improveReview, {})).proposals.length, 3)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('drops a model patch that restates an existing AGENTS.md rule, and keeps an amendment that deletes lines', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'self-improve-rules-' })
+      yield* fs.writeFileString(path.join(root, 'AGENTS.md'), '# Rules\n1. Check free disk space before a long build.\n')
+      const answer = (patch: string) =>
+        JSON.stringify({
+          proposals: [{ key: failKey, target: 'agents-md', title: 'Check disk space first', rationale: 'Every sample is a full disk.', patch }],
+        })
+      const duplicate = [
+        '*** Begin Patch',
+        '*** Update File: AGENTS.md',
+        '@@',
+        ' # Rules',
+        '+1. Check free disk space before a long build.',
+        '*** End Patch',
+      ].join('\n')
+      const amendment = [
+        '*** Begin Patch',
+        '*** Update File: AGENTS.md',
+        '@@',
+        ' # Rules',
+        '-1. Check free disk space before a long build.',
+        '+1. Check free disk space before a long build, then retry once.',
+        '*** End Patch',
+      ].join('\n')
+      const kernel = yield* makeKernel([
+        demoPlugin,
+        makeSelfImprovePlugin({ review: { enabled: true, model: 'scripted/default' } }),
+        modelsPlugin({ usage: false }),
+        scriptedModels({ turns: [{ text: [answer(duplicate)] }, { text: [answer(amendment)] }] }),
+      ]).pipe(Effect.provide(Workspace.layer(root)))
+      yield* Effect.forEach(['t1', 't2', 't3'], thread => failIn(kernel, thread), { discard: true })
+
+      const first = yield* kernel.invoke(improveReview, {})
+      const [proposal] = first.proposals
+      assert.strictEqual(proposal?.target, 'agents-md')
+      assert.isNull(proposal?.patch, 'a duplicate rule is not written again')
+      assert.isTrue(first.warnings.some(warning => warning.includes('restates an AGENTS.md rule')))
+      assert.include(proposal?.proof?.after ?? '', 'tooling/agents-md')
+
+      const second = yield* kernel.invoke(improveReview, {})
+      assert.strictEqual(second.proposals[0]?.deletes, 1, 'an amendment accounts for the line it removes')
+      assert.include(second.proposals[0]?.patch ?? '', 'then retry once')
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+})
+
 describe('contracts and pure rules', () => {
   it('every operation input has a JSON Schema an agent tool can offer', () => {
     for (const operation of operations) {
@@ -327,6 +490,14 @@ describe('contracts and pure rules', () => {
       assert.isAbove(operation.description?.length ?? 0, 20, operation.id)
       if (operation.kind === 'mutation') assert.include(operation.description ?? '', 'Runs only when', operation.id)
     }
+  })
+
+  it('detects a duplicate numbered rule and accounts for the lines a patch removes', () => {
+    const rules = Friction.numberedRulesOf('# Rules\n1. Check disk space before a build.\n2. Never push without authorization.\n')
+    assert.strictEqual(rules.length, 2)
+    assert.isTrue(Friction.duplicateRuleOf({ existing: rules, candidate: '1. Check disk space before a build.' }))
+    assert.isFalse(Friction.duplicateRuleOf({ existing: rules, candidate: 'Verify the typecheck gate before answering.' }))
+    assert.strictEqual(Friction.deletedLinesOf('*** Begin Patch\n--- a\n-1. old\n+1. new\n*** End Patch'), 1)
   })
 
   it('scores only pushback at the start of a message', () => {

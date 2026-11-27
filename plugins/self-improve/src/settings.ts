@@ -68,6 +68,18 @@ export const SelfImproveOptions = Schema.Struct({
       maxSignals: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))).annotate({
         description: 'Signals sent to the model per review. Default 10.',
       }),
+      /** New proposals stored per review; the rest wait for the next one. Default 3. */
+      maxProposals: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 }))).annotate({
+        description: 'New proposals stored per review; the rest wait for the next one. Default 3.',
+      }),
+      /** Days a `helped` verdict is watched before a key that did not fall is demoted to `confounded`. Default 14. */
+      watchDays: Schema.optionalKey(PositiveInt).annotate({
+        description: 'Days a `helped` verdict is watched before a key that did not fall is demoted to `confounded`. Default 14.',
+      }),
+      /** New friction events since the last fire before a trigger runs the review. Default 5. */
+      minEvents: Schema.optionalKey(PositiveInt).annotate({
+        description: 'New friction events since the last fire before a trigger runs the review. Default 5.',
+      }),
     }).annotate({ description: 'The model review that turns recorded friction into proposals: off until it is enabled.' }),
   ),
 })

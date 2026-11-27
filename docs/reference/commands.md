@@ -418,12 +418,14 @@
 
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
-| `mao improve apply` (generated) | Apply one open proposal. | `improve.apply` | the operation's encoded output (`mao ops describe improve.apply` has its schema) |
+| `mao improve apply` (generated) | Apply one open proposal that carries a proof. | `improve.apply` | the operation's encoded output (`mao ops describe improve.apply` has its schema) |
 | `mao improve dismiss` (generated) | Dismiss one open proposal with a reason. | `improve.dismiss` | the operation's encoded output (`mao ops describe improve.dismiss` has its schema) |
+| `mao improve patterns` (generated) | List reported session patterns by frequency, with redacted samples. | `improve.patterns` | the operation's encoded output (`mao ops describe improve.patterns` has its schema) |
 | `mao improve proposals` (generated) | Improvement proposals, newest first: open ones by default, or every status with `status: "all"`. | `improve.proposals` | the operation's encoded output (`mao ops describe improve.proposals` has its schema) |
 | `mao improve record` (generated) | Record one friction event (a recurring annoyance, a workaround, a confusing tool) so the next `improve.review` can weigh it. | `improve.record` | the operation's encoded output (`mao ops describe improve.record` has its schema) |
 | `mao improve review` (generated) | Turn recurring friction signals into reviewable proposals (an AGENTS.md rule, a skill update, a config change, a test, a plugin fix). | `improve.review` | the operation's encoded output (`mao ops describe improve.review` has its schema) |
 | `mao improve signals` (generated) | Friction signals grouped by key, most hits first: failed and slow operations, rejected approvals, retried runs, user corrections, reported friction. | `improve.signals` | the operation's encoded output (`mao ops describe improve.signals` has its schema) |
+| `mao improve verdict` (generated) | Record what an applied or accepted proposal did to its friction key: helped, hurt, no-observed-effect, confounded or rejected, with an optional note. | `improve.verdict` | the operation's encoded output (`mao ops describe improve.verdict` has its schema) |
 
 ## inbox
 

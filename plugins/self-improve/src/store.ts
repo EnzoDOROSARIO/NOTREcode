@@ -1,7 +1,17 @@
 import type { Migration } from '@maocode/storage-sqlite'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type FrictionEvent, ImproveStorageFailure, Proposal, type ProposalStatus, type Signal, SignalKind } from './contracts.ts'
+import {
+  type FrictionEvent,
+  ImproveStorageFailure,
+  PatternKind,
+  type PatternKind as PatternKindType,
+  Proposal,
+  type ProposalStatus,
+  type SessionPattern,
+  type Signal,
+  SignalKind,
+} from './contracts.ts'
 import { Friction, type Thresholds } from './signals.ts'
 
 export const migrations: ReadonlyArray<Migration> = [
@@ -35,6 +45,18 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '002-session-patterns',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE TABLE self_improve_patterns (id TEXT PRIMARY KEY, key TEXT NOT NULL, kind TEXT NOT NULL, thread TEXT, run_id TEXT, detail TEXT NOT NULL, at INTEGER NOT NULL)`,
+          sql`CREATE INDEX self_improve_patterns_by_key ON self_improve_patterns (key, at)`,
+          sql`CREATE INDEX self_improve_patterns_by_at ON self_improve_patterns (at DESC)`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const SignalRow = Schema.Struct({
@@ -48,7 +70,11 @@ const SignalRow = Schema.Struct({
 })
 
 const decodeSignalRows = Schema.decodeUnknownEffect(Schema.Array(SignalRow))
-const decodeExcerpts = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ excerpt: Schema.String })))
+const decodePatternRows = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ key: Schema.String, kind: Schema.String, hits: Schema.Number, threads: Schema.Number })),
+)
+const decodePatternKind = Schema.decodeUnknownEffect(PatternKind)
+const decodeExcerpts = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String, excerpt: Schema.String })))
 const decodeCount = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ total: Schema.Number })))
 /** Stored proposals decode through the contract, so a hand-edited row cannot enter the domain. */
 const ProposalJson = Schema.fromJsonString(Proposal)
@@ -95,6 +121,46 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         }),
       ),
 
+    putPattern: (input: { readonly event: FrictionEvent; readonly kind: PatternKindType; readonly runId: string | null }) =>
+      fail(
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const event = input.event
+            yield* sql`INSERT INTO self_improve_patterns (id, key, kind, thread, run_id, detail, at)
+              VALUES (${event.id}, ${event.key}, ${input.kind}, ${event.thread}, ${input.runId}, ${event.excerpt}, ${event.at})`
+            yield* sql`DELETE FROM self_improve_patterns WHERE id IN (
+              SELECT id FROM self_improve_patterns ORDER BY at DESC, rowid DESC LIMIT -1 OFFSET ${options.maxEvents})`
+          }),
+        ),
+      ),
+
+    patterns: (query: { readonly kind?: PatternKindType | undefined; readonly since?: number | undefined; readonly limit: number }) =>
+      fail(
+        Effect.gen(function* () {
+          const rows = yield* decodePatternRows(
+            yield* sql`SELECT key, kind, COUNT(*) AS hits, COUNT(DISTINCT COALESCE(thread, '')) AS threads
+              FROM self_improve_patterns WHERE ${filters(query)}
+              GROUP BY key, kind ORDER BY hits DESC, MAX(at) DESC, key, kind LIMIT ${query.limit}`,
+          )
+          return yield* Effect.forEach(rows, row =>
+            Effect.gen(function* () {
+              const kind = yield* decodePatternKind(row.kind)
+              const samples = yield* decodeExcerpts(
+                yield* sql`SELECT id, detail AS excerpt FROM self_improve_patterns
+                  WHERE key = ${row.key} AND ${filters({ kind, since: query.since })} ORDER BY at DESC, rowid DESC LIMIT 3`,
+              )
+              return {
+                key: row.key,
+                kind,
+                hits: row.hits,
+                threads: row.threads,
+                samples: samples.map(sample => Friction.excerptOf(sample.excerpt)),
+              } satisfies SessionPattern
+            }),
+          )
+        }),
+      ),
+
     signals: (query: SignalQuery) =>
       fail(
         Effect.gen(function* () {
@@ -111,7 +177,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           const signals = yield* Effect.forEach(rows, row =>
             Effect.map(
               Effect.flatMap(
-                sql`SELECT excerpt FROM self_improve_events WHERE key = ${row.key} AND ${filters(query)} ORDER BY at DESC LIMIT 3`,
+                sql`SELECT id, excerpt FROM self_improve_events WHERE key = ${row.key} AND ${filters(query)} ORDER BY at DESC LIMIT 3`,
                 decodeExcerpts,
               ),
               (samples): Signal => ({
@@ -124,6 +190,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
                 lastAt: row.last_at,
                 recurring: Friction.isRecurring(row, query.thresholds),
                 samples: samples.map(sample => sample.excerpt),
+                evidence: samples.map(sample => sample.id),
               }),
             ),
           )
