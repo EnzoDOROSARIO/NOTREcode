@@ -26,6 +26,11 @@ export const trunkBookmark = 'main'
 export interface Context {
   /** The land workspace's directory: every jj command runs here, never with `-R` at another workspace. */
   readonly cwd: string
+  /**
+   * The repository every jj and git call acts on, passed as `jj -R <root>` and as the working directory. The land tool
+   * always sets it; a test that leaves it out falls back to `cwd`, which is why the suite pins it too.
+   */
+  readonly root?: string | undefined
   /** Extra environment for every spawned command (tests pin `JJ_CONFIG`). */
   readonly env?: Record<string, string | undefined> | undefined
   /** Attempts after a busy git `index.lock`, and the delay between them; tests pass `0` and `Duration.zero`. */
@@ -110,7 +115,20 @@ const spawn = (input: {
     ),
   )
 
-const jjRun = (context: Context, args: ReadonlyArray<string>) => spawn({ command: 'jj', args: [...globalArgs, ...args], cwd: context.cwd, env: context.env })
+/** The repository this context acts on: never the process's working directory, never a parent repository. */
+const repositoryOf = (context: Context) => context.root ?? context.cwd
+
+/**
+ * Every jj call carries `-R <repository>`: a leaked `cwd` (a test run from inside a real workspace, a shell in another
+ * checkout) then cannot make jj snapshot, restore or rewrite a repository this context was not given.
+ */
+const jjRun = (context: Context, args: ReadonlyArray<string>) =>
+  spawn({
+    command: 'jj',
+    args: [...globalArgs, '-R', repositoryOf(context), ...args],
+    cwd: repositoryOf(context),
+    env: context.env,
+  })
 
 const jjOutput = (context: Context, args: ReadonlyArray<string>, options?: { readonly snapshot?: boolean }) =>
   Effect.flatMap(jjRun(context, options?.snapshot === true ? args : ['--ignore-working-copy', ...args]), result =>
@@ -119,7 +137,7 @@ const jjOutput = (context: Context, args: ReadonlyArray<string>, options?: { rea
       : Effect.fail(
           new JjCommandFailed({
             message: `\`${commandLine(args)}\` exited ${result.code}: ${(result.stderr || result.stdout).trim()}`,
-            hint: `Run \`${commandLine(args)}\` in ${context.cwd} to see the full error.`,
+            hint: `Run \`${commandLine(args)}\` in ${repositoryOf(context)} to see the full error.`,
             command: commandLine(args),
             code: result.code,
             stderr: result.stderr,
@@ -145,7 +163,7 @@ const runAttempt = (context: Context, args: ReadonlyArray<string>, step: string)
       if (gitIndexLock.test(result.stderr)) return yield* new GitIndexLocked({ command: label, stderr: result.stderr })
       return yield* new JjCommandFailed({
         message: `\`${label}\` exited ${result.code}: ${(result.stderr || result.stdout).trim()}`,
-        hint: `Run \`${label}\` in ${context.cwd} to see the full error.`,
+        hint: `Run \`${label}\` in ${repositoryOf(context)} to see the full error.`,
         command: label,
         code: result.code,
         stderr: result.stderr,
@@ -154,7 +172,7 @@ const runAttempt = (context: Context, args: ReadonlyArray<string>, step: string)
     if (failedStderr.test(result.stderr)) {
       return yield* new JjCommandFailed({
         message: `${step}: \`${label}\` exited 0 but reported a failure on stderr: ${result.stderr.trim()}`,
-        hint: `Treat it as failed: run \`${label}\` in ${context.cwd} and read its output before landing again.`,
+        hint: `Treat it as failed: run \`${label}\` in ${repositoryOf(context)} and read its output before landing again.`,
         command: label,
         code: 0,
         stderr: result.stderr,
@@ -217,13 +235,13 @@ const commitIdOf = (context: Context, revset: string) => Effect.map(oneCommit(co
 const changeIdOf = (context: Context, revset: string) => Effect.map(oneCommit(context, revset), commit => commit?.changeId ?? '')
 
 const gitRemoteMain = (context: Context, remote: string) =>
-  Effect.flatMap(spawn({ command: 'git', args: ['ls-remote', remote, `refs/heads/${trunkBookmark}`], cwd: context.cwd, env: context.env }), result =>
+  Effect.flatMap(spawn({ command: 'git', args: ['ls-remote', remote, `refs/heads/${trunkBookmark}`], cwd: repositoryOf(context), env: context.env }), result =>
     result.code === 0
       ? Effect.succeed(result.stdout.trim().split('\t')[0] ?? '')
       : Effect.fail(
           new JjCommandFailed({
             message: `\`git ls-remote ${remote} refs/heads/${trunkBookmark}\` exited ${result.code}: ${result.stderr.trim()}`,
-            hint: `Check the remote: \`git remote get-url ${remote}\` in ${context.cwd}.`,
+            hint: `Check the remote: \`git remote get-url ${remote}\` in ${repositoryOf(context)}.`,
             command: `git ls-remote ${remote} refs/heads/${trunkBookmark}`,
             code: result.code,
             stderr: result.stderr,
@@ -263,7 +281,7 @@ const tipOf = (context: Context, workspace: string) =>
             step: 'tip',
             code: exitCodes.noTip,
             message: `Cannot resolve ${revset}: ${(error.stderr || error.message).trim()}`,
-            hint: `Run \`jj workspace list\` in ${context.cwd}: the workspace \`${workspace}\` must exist and hold a described commit.`,
+            hint: `Run \`jj workspace list\` in ${repositoryOf(context)}: the workspace \`${workspace}\` must exist and hold a described commit.`,
           }),
         ),
       ),
@@ -448,7 +466,7 @@ const resolveList = (context: Context, revision: string) =>
     if (/No conflicts found at this revision/iu.test(`${result.stderr}${result.stdout}`)) return []
     return yield* new JjCommandFailed({
       message: `\`jj resolve --list -r ${revision}\` exited ${result.code}: ${(result.stderr || result.stdout).trim()}`,
-      hint: `Read the conflict list by hand: \`jj resolve --list -r ${revision}\` in ${context.cwd}.`,
+      hint: `Read the conflict list by hand: \`jj resolve --list -r ${revision}\` in ${repositoryOf(context)}.`,
       command: `jj resolve --list -r ${revision}`,
       code: result.code,
       stderr: result.stderr,
@@ -619,7 +637,7 @@ const setBookmark = (context: Context, name: string, revision: string) =>
         if (bookmark !== target) {
           return yield* new JjWriteNotVerified({
             message: `after \`jj bookmark set ${name} -r ${revision}\`, ${name} is ${bookmark || 'absent'}, not ${target}`,
-            hint: `Read \`jj bookmark list\` in ${context.cwd}; the bookmark was not moved.`,
+            hint: `Read \`jj bookmark list\` in ${repositoryOf(context)}; the bookmark was not moved.`,
             observed: `${name} = ${bookmark}`,
           })
         }
@@ -666,6 +684,7 @@ export interface Prepared {
  */
 const prepareStack = (context: Context, workspace: string) =>
   Effect.gen(function* () {
+    yield* assertWorkspace(context, workspace)
     yield* fetchMain(context)
     const tip = yield* tipOf(context, workspace)
     const before = yield* stackOf(context, tip.changeId)
@@ -761,6 +780,59 @@ const sharedJjDirectory = (context: Context) =>
     return path.dirname(path.resolve(context.cwd, '.jj', target.trim()))
   })
 
+/**
+ * The workspace root this context runs in, read from jj itself (`jj workspace root`) and not from the shell's idea of a
+ * directory. Every later call is pinned to it with `-R`, so the land can only ever act on the repository it resolved.
+ */
+const repositoryRoot = (context: Context) =>
+  Effect.flatMap(spawn({ command: 'jj', args: [...globalArgs, 'workspace', 'root'], cwd: context.cwd, env: context.env }), result =>
+    result.code === 0 && result.stdout.trim() !== ''
+      ? Effect.succeed(result.stdout.trim())
+      : Effect.fail(
+          new StepRefused({
+            step: 'setup',
+            code: exitCodes.usage,
+            message: `\`jj workspace root\` in ${context.cwd} printed no workspace root (exit ${result.code}): ${(result.stderr || result.stdout).trim()}`,
+            hint: 'Run the land tool from inside a jj workspace of the repository it should land.',
+          }),
+        ),
+  )
+
+/**
+ * The workspace named on the command line must be a workspace **of this repository**, at the folder the agent tooling
+ * creates (`<repo-parent>/agent-<name>`). A name that belongs to another checkout, or a folder that is not the one jj
+ * lists for that workspace, refuses the land before any write: nothing else may be rewritten or deleted.
+ */
+const assertWorkspace = (context: Context, workspace: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const repository = repositoryOf(context)
+    const listed = yield* workspaces(context)
+    const holder = listed.find(entry => entry.name === workspace)
+    if (holder === undefined) {
+      return yield* new StepRefused({
+        step: 'workspace',
+        code: exitCodes.usage,
+        message: `Workspace \`${workspace}\` is not a workspace of ${repository}.`,
+        hint: `Run \`jj -R ${repository} workspace list\` and land the name it shows; the tool refuses to land a workspace of another repository.`,
+        detail: listed.map(entry => `${entry.name} ${entry.root}`).join('\n'),
+      })
+    }
+    // Compare canonical paths: a temp root is /var/folders on macOS while jj reports /private/var/folders.
+    const real = (directory: string) => fs.realPath(directory).pipe(Effect.catchTag('PlatformError', () => Effect.succeed(directory)))
+    const expected = path.join(path.dirname(repository), `agent-${workspace}`)
+    const [actual, wanted] = [path.resolve(yield* real(holder.root)), path.resolve(yield* real(expected))]
+    if (actual !== wanted) {
+      return yield* new StepRefused({
+        step: 'workspace',
+        code: exitCodes.usage,
+        message: `Workspace \`${workspace}\` lives at ${holder.root}, not ${expected}.`,
+        hint: `Land the workspace the agent tooling created under ${path.dirname(repository)}; this tool refuses to rewrite or delete a folder it did not create.`,
+      })
+    }
+  })
+
 /** Every jj read and every stage of the pipeline, in one namespace: `land` has one import for all of it. */
 export const Land = {
   commits,
@@ -787,7 +859,9 @@ export const Land = {
   setBookmark,
   pushBookmark,
   verifyPushed,
+  assertWorkspace,
   prepareStack,
+  repositoryRoot,
   sharedJjDirectory,
   changedPaths,
   workspaces,

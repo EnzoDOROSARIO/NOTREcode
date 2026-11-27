@@ -44,6 +44,23 @@ and the run ends with one human line:
 land: flash-2 · 2 commit(s) at kkmqzvpl · 184.2 s · typecheck lint fmt docs sdk map features obvious tests affected · pushed
 ```
 
+## Repository pinning
+
+The tool resolves the workspace root once (`jj workspace root`) and pins **every** jj call to it with `-R <root>` (git
+reads run in that directory). Nothing the tool writes depends on the shell's idea of a directory, so a shell sitting in
+another checkout, or a test run from inside a real workspace, cannot make it snapshot, restore or rewrite a repository it
+was not given. Before any write it also refuses:
+
+1. a workspace name that is not a workspace **of this repository** (the message lists the workspaces that are);
+2. a workspace whose folder is not `<repo-parent>/agent-<name>` (the tool never rewrites or deletes a folder it did not
+   create);
+3. a cwd and a resolved root that belong to different repositories.
+
+The suite carries the same pinning (`-R <repo>` for jj, `-C <repo>` for git, an explicit `cwd` for every child), and two
+tests encode it: one runs a whole land with its `cwd` deliberately inside _another_ repository and asserts that repository
+is untouched, and the guard test runs a land with the suite's own workspace as `cwd` and asserts that workspace's `@`,
+diff and files are unchanged (it skips with a line on stderr outside a jj workspace, e.g. CI).
+
 ## Pipeline
 
 1. **Lock.** `<shared .jj>/land.lock` is taken atomically; a second land queues in `<shared .jj>/land.queue` and starts
@@ -87,8 +104,9 @@ land: flash-2 · 2 commit(s) at kkmqzvpl · 184.2 s · typecheck lint fmt docs s
 | `generated.ts` | the generated paths: the list that becomes `tooling/regen/generated.ts` when chunk A lands                                                                                                        |
 
 Tests: `test/land.system.test.ts` runs the pipeline against throwaway colocated jj repos with a local bare Git remote
-(never the real one) and proves each refusal; `test/queue.test.ts` covers the lock; `test/gates.test.ts` covers report
-parsing plus one real vitest run.
+(never the real one), proves each refusal, and guards repository pinning (`acts only on the repository it was given`,
+`leaves the workspace the suite runs from untouched`); `test/queue.test.ts` covers the lock; `test/gates.test.ts` covers
+report parsing plus one real vitest run.
 
 ## Not here (yet)
 

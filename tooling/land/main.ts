@@ -213,9 +213,21 @@ const program = Effect.gen(function* () {
   }
   const options = yield* parseArgs(args)
   const cwd = path.resolve('.')
-  const lockDirectory = yield* Land.sharedJjDirectory({ cwd })
-  const context: Context = { cwd }
-  yield* withLock({ directory: lockDirectory, label: `land ${options.workspace} (${cwd})` }, lock =>
+  // Resolve the workspace root from jj, then pin every later call to it with `-R`: a shell sitting somewhere else in the
+  // tree (or another checkout) cannot make the land snapshot, restore or rewrite a repository it was not given.
+  const root = yield* Land.repositoryRoot({ cwd })
+  const sharedJj = yield* Land.sharedJjDirectory({ cwd })
+  const rootSharedJj = yield* Land.sharedJjDirectory({ cwd: root })
+  if (path.resolve(sharedJj) !== path.resolve(rootSharedJj)) {
+    return yield* new StepRefused({
+      step: 'setup',
+      code: exitCodes.usage,
+      message: `Refusing to land: ${cwd} and ${root} belong to different repositories (${sharedJj} against ${rootSharedJj}).`,
+      hint: 'Run the tool from the workspace it should land, or pass that workspace as the argument.',
+    })
+  }
+  const context: Context = { cwd: root, root }
+  yield* withLock({ directory: sharedJj, label: `land ${options.workspace} (${cwd})` }, lock =>
     Effect.gen(function* () {
       if (lock.waitedMillis > 0) yield* Console.error(`land: waited ${(lock.waitedMillis / 1000).toFixed(1)} s for the land lock.`)
       yield* land(options, context)

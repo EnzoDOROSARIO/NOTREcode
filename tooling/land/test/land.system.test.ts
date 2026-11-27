@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Duration, Effect, Exit, Fiber, FileSystem, Path, Stream } from 'effect'
+import { Console, Duration, Effect, Exit, Fiber, FileSystem, Path, Stream } from 'effect'
 import { type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Land, trunk } from '../jj.ts'
@@ -58,11 +58,13 @@ const scratch = () =>
     const configFile = path.join(root, 'jj.toml')
     yield* fs.writeFileString(configFile, '[user]\nname = "Land Test"\nemail = "land@example.invalid"\n')
     const env = { JJ_CONFIG: configFile }
+    // Pinned twice: `-R <cwd>` for jj and `-C <cwd>` for git, so a leaked cwd cannot reach another checkout.
     const jj = (cwd: string, args: ReadonlyArray<string>) =>
-      run({ command: 'jj', args: ['--no-pager', '--color', 'never', ...args], cwd, env }, `jj ${args.join(' ')}`)
-    const git = (cwd: string, args: ReadonlyArray<string>) => run({ command: 'git', args, cwd, env }, `git ${args.join(' ')}`)
+      run({ command: 'jj', args: ['--no-pager', '--color', 'never', '-R', cwd, ...args], cwd, env }, `jj ${args.join(' ')}`)
+    const git = (cwd: string, args: ReadonlyArray<string>) => run({ command: 'git', args: ['-C', cwd, ...args], cwd, env }, `git ${args.join(' ')}`)
     yield* run({ command: 'git', args: ['init', '--bare', bare], cwd: root, env }, 'git init --bare')
-    yield* jj(root, ['git', 'init', '--colocate', repo])
+    // `-R` needs an existing repository: the one call that creates it runs unpinned, then every call is pinned twice.
+    yield* run({ command: 'jj', args: ['--no-pager', '--color', 'never', 'git', 'init', '--colocate', repo], cwd: root, env }, 'jj git init')
     yield* fs.makeDirectory(path.join(repo, 'src'), { recursive: true })
     yield* fs.makeDirectory(path.join(repo, 'docs/reference'), { recursive: true })
     yield* fs.writeFileString(path.join(repo, 'src/app.ts'), 'export const app = 1\n')
@@ -73,7 +75,7 @@ const scratch = () =>
     yield* jj(repo, ['git', 'push', '--bookmark', 'main'])
     yield* jj(repo, ['git', 'fetch'])
     yield* jj(repo, ['new'])
-    const context: Context = { cwd: repo, env, retries: 0, retryDelay: Duration.zero }
+    const context: Context = { cwd: repo, root: repo, env, retries: 0, retryDelay: Duration.zero }
     return { root, repo, bare, env, jj, git, context } satisfies Scratch
   })
 
@@ -103,12 +105,116 @@ const tipOfWorkspace = (repository: Scratch, name = 'alpha') =>
     output.trim(),
   )
 
+/** A read-only fingerprint of a workspace: ids and diff, never a snapshot of its files. */
+const fingerprint = (root: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const head = yield* run(
+      {
+        command: 'jj',
+        args: [
+          '--no-pager',
+          '--color',
+          'never',
+          '-R',
+          root,
+          '--ignore-working-copy',
+          'log',
+          '-r',
+          '@ | @-',
+          '--no-graph',
+          '-T',
+          'change_id ++ " " ++ commit_id ++ " " ++ description.first_line() ++ "\\n"',
+        ],
+        cwd: root,
+        env: {},
+      },
+      'jj log',
+    )
+    const diff = yield* run(
+      { command: 'jj', args: ['--no-pager', '--color', 'never', '-R', root, '--ignore-working-copy', 'diff', '--stat'], cwd: root, env: {} },
+      'jj diff',
+    )
+    return { head: head.trim(), diff: diff.trim(), marker: yield* fs.exists(path.join(root, 'tooling/land/jj.ts')) }
+  })
+
 const describeFailure = (exit: Exit.Exit<unknown, unknown>) => {
   if (Exit.isSuccess(exit)) return ''
   return String(exit.cause)
 }
 
 describe('land', () => {
+  it.live(
+    'acts only on the repository it was given, whatever the shell’s directory is',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* scratch()
+        const alpha = yield* agentWorkspace(repository)
+        yield* fs.writeFileString(path.join(alpha, 'src/app.ts'), 'export const app = 2\n')
+        yield* repository.jj(alpha, ['describe', '-m', 'feat: alpha work'])
+        // A decoy repository, marked so any write to it is visible. The context's cwd points there, its root does not.
+        const decoy = yield* scratch()
+        yield* fs.writeFileString(path.join(decoy.repo, 'src/app.ts'), 'export const app = 9\n')
+        yield* decoy.jj(decoy.repo, ['describe', '-m', 'chore: decoy marker'])
+        const decoyBefore = yield* fingerprint(decoy.repo)
+
+        const prepared = yield* Land.prepareStack({ ...repository.context, cwd: decoy.repo }, 'alpha')
+        assert.strictEqual(prepared.stack.length, 1)
+        assert.deepStrictEqual(yield* fingerprint(decoy.repo), decoyBefore, 'the repository in the cwd was never touched')
+        // The stack is on main@origin in the pinned repository, and the workspace's commit is the one that moved.
+        assert.notStrictEqual(
+          (yield* repository.jj(repository.repo, ['log', '-r', `${trunk} & ::${prepared.tip.changeId}`, '--no-graph', '-T', 'commit_id.shortest(12)'])).trim(),
+          '',
+        )
+        assert.notStrictEqual(
+          (yield* repository.jj(repository.repo, ['log', '-r', prepared.tip.changeId, '--no-graph', '-T', 'commit_id.shortest(12)'])).trim(),
+          '',
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'refuses a workspace name that belongs to another repository, before any write',
+    () =>
+      Effect.gen(function* () {
+        const repository = yield* scratch()
+        const refused = yield* Effect.exit(Land.prepareStack({ ...repository.context, cwd: repository.root }, 'not-a-workspace'))
+        assert.isTrue(Exit.isFailure(refused))
+        assert.match(describeFailure(refused), /is not a workspace of/u)
+        assert.match(yield* repository.jj(repository.repo, ['status']), /working copy has no changes/u)
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'leaves the workspace the suite runs from untouched, even when a land runs inside it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // The checkout that contains this test file: when the suite runs from a real workspace, that is the workspace.
+        const suiteRoot = path.resolve(import.meta.dirname, '../../..')
+        const guarded = yield* fs.exists(path.join(suiteRoot, '.jj', 'repo'))
+        if (!guarded) {
+          yield* Console.error(`land: ${suiteRoot} is not a jj workspace; the untouched-workspace guard is skipped.`)
+          return
+        }
+        const before = yield* fingerprint(suiteRoot)
+        const repository = yield* scratch()
+        const alpha = yield* agentWorkspace(repository)
+        yield* fs.writeFileString(path.join(alpha, 'src/app.ts'), 'export const app = 2\n')
+        yield* repository.jj(alpha, ['describe', '-m', 'feat: alpha work'])
+        const prepared = yield* Land.prepareStack({ ...repository.context, cwd: suiteRoot, root: repository.repo }, 'alpha')
+        yield* Land.checkoutTip({ ...repository.context, cwd: suiteRoot, root: repository.repo }, prepared.tip.changeId)
+        assert.deepStrictEqual(yield* fingerprint(suiteRoot), before, 'the suite workspace has no changes, its @ unchanged')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
   it.live(
     "resolves the one shared .jj a workspace's relative repo pointer names",
     () =>
