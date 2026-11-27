@@ -103,9 +103,13 @@ const paint = (options: {
   return `${esc}?2026h${wrote ? `${esc}?25l` : ''}${out}${esc}?2026l`
 }
 
-/** The bytes a terminal receives: entering and leaving full-screen mode, and each frame as a diff. */
+/** An OSC 52 clipboard write (`ESC ] 52 ; c ; base64 BEL`): the terminal copies the selected text itself. */
+const copySequence = (text: string): string => `\u001b]52;c;${Buffer.from(text, 'utf8').toString('base64')}\u0007`
+
+/** The bytes a terminal receives: entering and leaving full-screen mode, each frame as a diff, and a clipboard copy. */
 export class Paint {
   static readonly enter = enterSequence
   static readonly exit = exitSequence
   static readonly frame = paint
+  static readonly copy = copySequence
 }

@@ -2,7 +2,9 @@ import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
 import { type Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Schema, Stream, SubscriptionRef } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { step } from '../src/app/loop.ts'
+import { Layout } from '../src/app/layout.ts'
 import type { Command, Model, Msg } from '../src/app/model.ts'
+import { selectionText } from '../src/app/selection.ts'
 import { darkTheme } from '../src/app/theme.ts'
 import type { Frame } from '../src/app/view.ts'
 import { view } from '../src/app/view.ts'
@@ -197,12 +199,17 @@ export const makeRawDriver = (start: Model) => {
   let model = start
   let frame: Frame = view(model, darkTheme)
   const commands: Array<Command> = []
+  const copies: Array<string> = []
   const decode = makeRawDecoder()
   const send = (msg: Msg) => {
     const next = step(model, msg, frame.hits)
     model = next.model
     commands.push(...next.commands)
     frame = view(model, darkTheme)
+    if (next.copy !== undefined) {
+      const timeline = Layout.of(model).timeline
+      copies.push(selectionText(frame.screen, next.copy, { x: timeline.x + 1, y: timeline.y + 1, width: timeline.width - 2, height: timeline.height - 2 }))
+    }
   }
   return {
     get model() {
@@ -215,6 +222,7 @@ export const makeRawDriver = (start: Model) => {
       return Canvas.toPlainText(frame.screen)
     },
     commands,
+    copies,
     send,
     bytes: (bytes: string) => {
       for (const event of decode.push(bytes)) send({ _tag: 'Input', event })

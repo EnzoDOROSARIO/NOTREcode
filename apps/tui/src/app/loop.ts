@@ -9,5 +9,7 @@ import { type Hit, hitTest } from './view.ts'
 export const step = (model: Model, msg: Msg, hits: ReadonlyArray<Hit>): Next =>
   Update.apply(
     model,
-    msg._tag === 'Input' && msg.event._tag === 'Mouse' ? { _tag: 'Pointer', action: msg.event.action, target: hitTest(hits, msg.event.x, msg.event.y) } : msg,
+    msg._tag === 'Input' && msg.event._tag === 'Mouse'
+      ? { _tag: 'Pointer', action: msg.event.action, target: hitTest(hits, msg.event.x, msg.event.y), x: msg.event.x, y: msg.event.y }
+      : msg,
   )

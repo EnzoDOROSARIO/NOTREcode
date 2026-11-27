@@ -17,6 +17,18 @@ export type Focus = 'sidebar' | 'timeline' | 'composer' | 'card'
 
 export type SteerMode = 'next-step' | 'now'
 
+/** A cell on the frame's grid (0-based), the unit of a mouse drag selection. */
+export interface Cell {
+  readonly x: number
+  readonly y: number
+}
+
+/** A text selection over the transcript, in screen cells; the anchor is where the drag started. */
+export interface Selection {
+  readonly anchor: Cell
+  readonly head: Cell
+}
+
 /** A field the user types into: the composer, the palette query, the sidebar search, an operation's JSON input. */
 export interface Field {
   readonly text: string
@@ -127,6 +139,8 @@ export interface Model {
   /** The slash completion list under a composer holding `/word`: its selection, and whether Esc dismissed it. */
   readonly slash: { readonly index: number; readonly dismissed: boolean }
   readonly timeline: { readonly scroll: number; readonly selected: number | null; readonly follow: boolean; readonly expanded: ReadonlyArray<string> }
+  /** The transcript text selection (a mouse drag), or null. */
+  readonly selection: Selection | null
   readonly agents: ReadonlyArray<AgentInfo>
   readonly models: ReadonlyArray<ModelInfo>
   readonly choice: { readonly agent: string | null; readonly model: string | null }
@@ -169,6 +183,7 @@ const initialModel = (options: { readonly width: number; readonly height: number
   composer: emptyField,
   slash: { index: 0, dismissed: false },
   timeline: { scroll: 0, selected: null, follow: false, expanded: [] },
+  selection: null,
   agents: [],
   models: [],
   choice: { agent: null, model: null },
@@ -186,8 +201,14 @@ const initialModel = (options: { readonly width: number; readonly height: number
 /** What happened: input, kernel answers and subscription events. `update` is the only place they change the model. */
 export type Msg =
   | { readonly _tag: 'Input'; readonly event: InputEvent }
-  /** A mouse event resolved against the last frame drawn: what it landed on, or null for nothing clickable. */
-  | { readonly _tag: 'Pointer'; readonly action: Extract<InputEvent, { _tag: 'Mouse' }>['action']; readonly target: Target | null }
+  /** A mouse event resolved against the last frame drawn: what it landed on, and the cell it landed on. */
+  | {
+      readonly _tag: 'Pointer'
+      readonly action: Extract<InputEvent, { _tag: 'Mouse' }>['action']
+      readonly target: Target | null
+      readonly x: number
+      readonly y: number
+    }
   | { readonly _tag: 'Resized'; readonly width: number; readonly height: number }
   /** The terminal's input closed (stdin ended): nothing can be typed any more, so the TUI quits. */
   | { readonly _tag: 'InputEnded' }

@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { localConnection } from '@maocode/sdk'
-import type { Message, Thread } from '@maocode/threads/contracts'
-import { Effect, Fiber, Stream } from 'effect'
+import { type Message, messagesSend, type Thread, threadsCreate } from '@maocode/threads/contracts'
+import { Deferred, Effect, Fiber, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import type { Model } from '../src/app/model.ts'
 import { TuiModel } from '../src/app/model.ts'
@@ -149,6 +149,45 @@ describe('raw terminal input', () => {
     assert.strictEqual(tui.model.composer.text, 'alpha betax')
   })
 
+  it('a drag selects transcript text and copies it on release; a click copies nothing', () => {
+    const tui = makeRawDriver(base({ messages: [message(1, 'Alpha beta gamma delta')] }))
+    const line = tui.find('Alpha beta gamma delta')
+    tui.bytes(`\u001b[<0;${line.x + 1};${line.y + 1}M`)
+    tui.bytes(`\u001b[<0;${line.x + 1};${line.y + 1}m`)
+    assert.deepStrictEqual(tui.copies, [], 'a click starts a selection but copies nothing')
+    tui.bytes(`\u001b[<0;${line.x + 1};${line.y + 1}M`)
+    tui.bytes(`\u001b[<32;${line.x + 10};${line.y + 1}M`)
+    tui.bytes(`\u001b[<0;${line.x + 10};${line.y + 1}m`)
+    assert.deepStrictEqual(tui.copies, ['Alpha beta'])
+    assert.isNotNull(tui.model.selection, 'the selection stays highlighted after the copy')
+  })
+
+  it('ctrl+c and cmd+c copy the current selection instead of interrupting', () => {
+    const tui = makeRawDriver(base({ messages: [message(1, 'Alpha beta gamma delta')] }))
+    const line = tui.find('Alpha beta gamma delta')
+    tui.bytes(`\u001b[<0;${line.x + 1};${line.y + 1}M`)
+    tui.bytes(`\u001b[<32;${line.x + 10};${line.y + 1}M`)
+    tui.bytes(`\u001b[<0;${line.x + 10};${line.y + 1}m`)
+    tui.bytes('\u0003')
+    assert.deepStrictEqual(tui.copies, ['Alpha beta', 'Alpha beta'])
+    tui.bytes('\u001b[99;9u')
+    assert.deepStrictEqual(tui.copies, ['Alpha beta', 'Alpha beta', 'Alpha beta'])
+    tui.bytes('\u001b')
+    assert.isNull(tui.model.selection, 'esc clears the selection')
+  })
+
+  it('shows the drag selection on the transcript (80x24 snapshot)', () =>
+    expect(
+      (() => {
+        const tui = makeRawDriver(base({ messages: [message(1, 'Alpha beta gamma delta')] }))
+        const line = tui.find('Alpha beta gamma delta')
+        tui.bytes(`\u001b[<0;${line.x + 1};${line.y + 1}M`)
+        tui.bytes(`\u001b[<32;${line.x + 10};${line.y + 1}M`)
+        tui.bytes(`\u001b[<0;${line.x + 10};${line.y + 1}m`)
+        return tui.screen
+      })(),
+    ).toMatchFileSnapshot('./__screens__/selection-copied-80x24.txt'))
+
   it('shows the shift selection in the composer (80x24 snapshot)', () =>
     expect(
       (() => {
@@ -162,28 +201,41 @@ describe('raw terminal input', () => {
 describe('the raw stdin path', () => {
   it.layer(NodeServices.layer)(it => {
     it.effect(
-      'types, submits and quits through raw bytes, not the keypress parser',
+      'opens a seeded thread by a raw click and copies a drag with OSC 52',
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({})
           const connection = localConnection({ home, project: null, capabilities: [] })
           yield* Effect.addFinalizer(() => connection.close)
+          const seeded = yield* connection.invoke(threadsCreate, { title: 'Select me' })
+          yield* connection.invoke(messagesSend, { thread: seeded.id, parts: [{ _tag: 'Text', text: 'Alpha beta gamma' }] })
           const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
           const frames = yield* makeFrames
+          const copied = yield* Deferred.make<string>()
           const tui = yield* runTui({
             connection,
             color: 'none',
             input: Stream.fromQueue(term.rawInput),
             onFrame: frames.onFrame,
+            onCopy: text => Deferred.succeed(copied, text),
           }).pipe(Effect.provideService(Terminal.Terminal, term.terminal), Effect.forkScoped)
-          yield* frames.until(seen => seen.model.connection === 'ready')
-          yield* term.bytes('hello')
-          const typed = yield* frames.until(seen => seen.model.composer.text === 'hello')
-          assert.strictEqual(typed.model.composer.text, 'hello')
-          yield* term.bytes('\r')
-          const sent = yield* frames.until(seen => seen.model.selected !== null)
-          assert.isNotNull(sent.model.selected)
+          yield* frames.until(seen => seen.model.connection === 'ready' && seen.text.includes('Select me'))
+          const list = yield* frames.latest
+          const listRows = (list?.text ?? '').split('\n')
+          const listY = listRows.findIndex(row => row.includes('Select me'))
+          const listX = (listRows[listY] ?? '').indexOf('Select me')
+          yield* term.bytes(`\u001b[<0;${listX + 1};${listY + 1}M`)
+          yield* term.bytes(`\u001b[<0;${listX + 1};${listY + 1}m`)
+          const shown = yield* frames.until(seen => seen.model.selected === seeded.id && seen.text.includes('Alpha beta gamma'))
           assert.include(term.output[0] ?? '', '\u001b[>1u', 'the kitty protocol is requested')
+          const rows = shown.text.split('\n')
+          const y = rows.findIndex(row => row.includes('Alpha beta gamma'))
+          const x = (rows[y] ?? '').indexOf('Alpha beta gamma')
+          yield* term.bytes(`\u001b[<0;${x + 1};${y + 1}M`)
+          yield* term.bytes(`\u001b[<32;${x + 10};${y + 1}M`)
+          yield* term.bytes(`\u001b[<0;${x + 10};${y + 1}m`)
+          assert.strictEqual(yield* Deferred.await(copied), 'Alpha beta')
+          assert.include(term.output.join(''), `\u001b]52;c;${btoa('Alpha beta')}\u0007`, 'the release copies with OSC 52')
           yield* term.bytes('\u0011')
           yield* Fiber.join(tui)
         }).pipe(Effect.scoped),

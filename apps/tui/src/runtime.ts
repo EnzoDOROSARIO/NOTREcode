@@ -2,7 +2,9 @@ import type { Connection } from '@maocode/sdk/client'
 import { Effect, Fiber, Queue, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import type * as Commands from './app/commands.ts'
-import { type Model, type Msg, TuiModel } from './app/model.ts'
+import { Layout } from './app/layout.ts'
+import { type Model, type Msg, type Selection, TuiModel } from './app/model.ts'
+import { selectionText } from './app/selection.ts'
 import { monoTheme, themeFor, type Theme } from './app/theme.ts'
 import { step } from './app/loop.ts'
 import { type Frame, type Hit, view } from './app/view.ts'
@@ -30,6 +32,8 @@ export interface TuiOptions {
   readonly theme?: Theme
   /** Every frame drawn, with the model it shows and the bytes written (tests, recordings, startup measurement). */
   readonly onFrame?: (frame: Frame, model: Model, bytes: string) => Effect.Effect<void>
+  /** Called after the OSC 52 bytes for a copied selection were written (tests, recordings). */
+  readonly onCopy?: (text: string) => Effect.Effect<void>
 }
 
 /**
@@ -98,17 +102,38 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
       let previous: Screen | undefined
       let hits: ReadonlyArray<Hit> = []
       let previousCursor: Cursor = null
-      const render = Effect.gen(function* () {
-        const frame = view(model, theme)
-        const bytes = Paint.frame({ previous, next: frame.screen, depth: options.color, cursor: frame.cursor, previousCursor })
-        if (bytes !== '') yield* terminal.display(bytes).pipe(Effect.ignore)
-        previous = frame.screen
-        hits = frame.hits
-        previousCursor = frame.cursor
-        if (options.onFrame !== undefined) yield* options.onFrame(frame, model, bytes)
-      })
+      let pendingCopy: Selection | undefined
+      const render = () =>
+        Effect.gen(function* () {
+          const frame = view(model, theme)
+          const bytes = Paint.frame({ previous, next: frame.screen, depth: options.color, cursor: frame.cursor, previousCursor })
+          if (bytes !== '') yield* terminal.display(bytes).pipe(Effect.ignore)
+          previous = frame.screen
+          hits = frame.hits
+          previousCursor = frame.cursor
+          return { frame, bytes }
+        })
+      const draw = () =>
+        Effect.gen(function* () {
+          const drawn = yield* render()
+          if (pendingCopy !== undefined) {
+            const timeline = Layout.of(model).timeline
+            const text = selectionText(drawn.frame.screen, pendingCopy, {
+              x: timeline.x + 1,
+              y: timeline.y + 1,
+              width: timeline.width - 2,
+              height: timeline.height - 2,
+            })
+            pendingCopy = undefined
+            if (text !== '') {
+              yield* terminal.display(Paint.copy(text)).pipe(Effect.ignore)
+              if (options.onCopy !== undefined) yield* options.onCopy(text)
+            }
+          }
+          if (options.onFrame !== undefined) yield* options.onFrame(drawn.frame, model, drawn.bytes)
+        })
 
-      yield* render
+      yield* draw()
       // The kernel contracts and the transport load after the first frame: drawing never waits for them.
       const commands = yield* Effect.promise(() => import('./app/commands.ts'))
       const runCommand = commands.runCommand
@@ -122,11 +147,12 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
           if (msg._tag === 'Resized') previous = undefined
           const next = step(model, msg, hits)
           model = next.model
+          if (next.copy !== undefined) pendingCopy = next.copy
           for (const command of next.commands) yield* Effect.forkScoped(runCommand(connection, command, emit))
         }
         if (model.quit) break
         yield* reconcile(subscriptionStream)
-        yield* render
+        yield* draw()
       }
     }),
   )

@@ -4,6 +4,7 @@ import { Canvas, type Rect, type Screen } from '../render/screen.ts'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
 import { Layout } from './layout.ts'
+import { selectionOrder } from './selection.ts'
 import { Lists, type Row } from './lists.ts'
 import { type Line, markdownLines, type Span } from './markdown.ts'
 import type { Field, Model, Target } from './model.ts'
@@ -258,6 +259,16 @@ const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
     if (model.focus === 'timeline' && selected !== null && line.item === selected && line === lines.find(entry => entry.item === selected))
       Canvas.restyle(screen, { x: inner.x, y, width: inner.width, height: 1 }, style => ({ ...style, ...theme.selected }))
   })
+  if (model.selection !== null) {
+    const order = selectionOrder(model.selection)
+    const right = inner.x + inner.width - 1
+    const bottom = inner.y + inner.height - 1
+    for (let y = Math.max(inner.y, order.from.y); y <= Math.min(bottom, order.to.y); y++) {
+      const startX = y === order.from.y ? Math.max(inner.x, order.from.x) : inner.x
+      const endX = y === order.to.y ? Math.min(right, order.to.x) : right
+      Canvas.restyle(screen, { x: startX, y, width: Math.max(0, endX - startX + 1), height: 1 }, style => ({ ...style, ...theme.selected }))
+    }
+  }
   const below = lines.length - room - start
   if (below > 0) Canvas.put(screen, rect.x + rect.width - 12, rect.y + rect.height - 1, ` ↓ ${below} `, theme.muted, rect.x + rect.width - 1)
   if (start > 0 && rect.width > 30) Canvas.put(screen, rect.x + rect.width - 12, rect.y, ` ↑ ${start} `, theme.muted, rect.x + rect.width - 1)

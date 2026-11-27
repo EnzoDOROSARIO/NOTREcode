@@ -1,0 +1,24 @@
+┌─ threads 2 ──────────┐┌─ Fix the flaky watcher test ─────────────────────────┐
+│/ search              ││›you                                                  │
+│● Fix the flaky watch…││  Alpha beta gamma delta                              │
+│  Port the inbox to t…││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  ctrl+p palette · ctrl+o model · ctrl+n new · tab focus

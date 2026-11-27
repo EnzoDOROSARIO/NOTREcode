@@ -16,6 +16,7 @@ import {
   type Model,
   type Msg,
   type Overlay,
+  type Selection,
   type SteerMode,
   type Target,
   TuiModel,
@@ -28,6 +29,8 @@ import { emptyLive, timelineItems } from './timeline.ts'
 export interface Next {
   readonly model: Model
   readonly commands: ReadonlyArray<Command>
+  /** A selection to copy after the frame that shows it is drawn (the runtime writes OSC 52). */
+  readonly copy?: Selection
 }
 
 const stay = (model: Model): Next => ({ model, commands: [] })
@@ -105,6 +108,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     pending: null,
     review: null,
     timeline: { scroll: 0, selected: null, follow: false, expanded: [] },
+    selection: null,
     overlay: { _tag: 'None' },
     focus,
     budget: null,
@@ -613,9 +617,12 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
     case 'ctrl+q':
       return stay({ ...model, quit: true })
     case 'ctrl+c':
+      if (model.selection !== null) return { model, commands: [], copy: model.selection }
       if (model.run !== null) return interrupt(model)
       if (model.composer.text !== '') return stay({ ...model, composer: emptyField })
       return stay({ ...model, quit: true })
+    case 'super+c':
+      return model.selection === null ? undefined : { model, commands: [], copy: model.selection }
     case 'ctrl+d':
       return model.composer.text === '' ? stay({ ...model, quit: true }) : undefined
     // Ctrl+K edits the composer (delete to the line end, as in readline); the palette keeps Ctrl+P there.
@@ -652,6 +659,8 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
 const updateKey = (model: Model, key: KeyPress): Next => {
   const cleared = model.notice === '' ? model : { ...model, notice: '' }
   if (cleared.overlay._tag !== 'None') return updateOverlay(cleared, cleared.overlay, key)
+  // Esc dismisses a transcript selection before it reaches the focused panel.
+  if (key.id === 'escape' && cleared.selection !== null) return stay({ ...cleared, selection: null })
   const slash = Slash.isOpen(cleared) ? updateSlash(cleared, key) : undefined
   if (slash !== undefined) return slash
   const global = globalKey(cleared, key)
@@ -713,8 +722,17 @@ const inTimeline = (target: Target | null) =>
 
 const inSidebar = (target: Target | null) => target !== null && (target._tag === 'Thread' || (target._tag === 'Region' && target.focus === 'sidebar'))
 
+const clampCell = (model: Model, x: number, y: number) => {
+  const rect = Layout.of(model).timeline
+  const right = Math.max(rect.x + 1, rect.x + rect.width - 2)
+  const bottom = Math.max(rect.y + 1, rect.y + rect.height - 2)
+  return { x: Math.min(Math.max(x, rect.x + 1), right), y: Math.min(Math.max(y, rect.y + 1), bottom) }
+}
+
+const moves = (selection: Selection) => selection.anchor.x !== selection.head.x || selection.anchor.y !== selection.head.y
+
 /** A mouse event on what the last frame drew there: the wheel scrolls or moves a list, a press focuses, selects or runs. */
-const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['action'], target: Target | null): Next => {
+const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['action'], target: Target | null, x: number, y: number): Next => {
   const wheel = action === 'wheel-up' ? -1 : action === 'wheel-down' ? 1 : 0
   const overlay = model.overlay
   if (overlay._tag !== 'None') {
@@ -742,6 +760,14 @@ const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['
       return row === undefined ? stay(model) : pickSlash({ ...model, slash: { ...model.slash, index: target.index } }, row)
     }
   }
+  if (action === 'drag') {
+    if (model.selection === null) return stay(model)
+    return stay({ ...model, selection: { ...model.selection, head: clampCell(model, x, y) } })
+  }
+  if (action === 'release') {
+    if (model.selection === null || !moves(model.selection)) return stay(model)
+    return { model, commands: [], copy: model.selection }
+  }
   if (wheel !== 0) {
     if (inTimeline(target)) return stay(scrollBy(model, -wheel * 3))
     if (inSidebar(target)) {
@@ -750,23 +776,26 @@ const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['
     }
     return stay(model)
   }
-  if (action !== 'press' || target === null) return stay(model)
+  if (action !== 'press') return stay(model)
+  if (target === null) return stay({ ...model, selection: null })
+  const selectsText = target._tag === 'Item' || (target._tag === 'Region' && target.focus === 'timeline')
+  const pressed: Model = selectsText ? { ...model, selection: { anchor: clampCell(model, x, y), head: clampCell(model, x, y) } } : { ...model, selection: null }
   switch (target._tag) {
     case 'Thread':
-      return openThread(model, target.id, 'sidebar')
+      return openThread(pressed, target.id, 'sidebar')
     case 'Item': {
-      const focused: Model = { ...model, focus: 'timeline' }
+      const focused: Model = { ...pressed, focus: 'timeline' }
       // A press on the selected tool row folds or unfolds it, as enter does.
       if (model.focus === 'timeline' && model.timeline.selected === target.index) return updateTimeline(focused, press('return'))
       return stay({ ...focused, timeline: { ...model.timeline, selected: target.index, follow: true } })
     }
     case 'CardKey':
-      return updateCard({ ...model, focus: 'card' }, target.key === 'esc' ? press('escape') : letter(target.key))
+      return updateCard({ ...pressed, focus: 'card' }, target.key === 'esc' ? press('escape') : letter(target.key))
     case 'Region':
-      return stay({ ...model, focus: target.focus })
+      return stay({ ...pressed, focus: target.focus })
     case 'Row':
     case 'Overlay':
-      return stay(model)
+      return stay(pressed)
   }
 }
 
@@ -787,7 +816,7 @@ const update = (model: Model, msg: Msg): Next => {
     case 'Input':
       return updateInput(model, msg.event)
     case 'Pointer':
-      return updatePointer(model.notice === '' ? model : { ...model, notice: '' }, msg.action, msg.target)
+      return updatePointer(model.notice === '' ? model : { ...model, notice: '' }, msg.action, msg.target, msg.x, msg.y)
     case 'Resized':
       return stay({ ...model, width: msg.width, height: msg.height })
     case 'InputEnded':
