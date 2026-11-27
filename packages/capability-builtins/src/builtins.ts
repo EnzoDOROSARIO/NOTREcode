@@ -58,6 +58,8 @@ export interface CapabilityBuiltinsOptions {
   readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined
   /** Model names the scripted provider lists; omitted means the models plugin's default (`['default']`). */
   readonly scriptedModelIds?: ReadonlyArray<string>
+  /** The id those models answer as when a file names one (`scripted/alt`): the model a scripted turn that names none starts on. */
+  readonly scriptedModel?: string | undefined
   /** Answer a model call with the offline fallback when no account exists: a fresh installation's own how-to. Default false. */
   readonly offlineModels?: boolean
   /** `mao chat new --workspace`: provision each new thread's JJ workspace in `threads.create`. */
@@ -288,7 +290,13 @@ const agentLoopEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     threadSettings: ThreadSettings.fields,
     load: async config => {
       const { agentLoopPlugin, webUiPlugin } = await import('@maocode/agent-loop')
-      const agentLoop = agentLoopPlugin({ ...options.agentLoop, ...config })
+      // A replayed script answers every call, so a turn that names no model must start on one, or it fails with
+      // AgentModelMissing before any provider is reached: the file's `model`, else `scripted/default`.
+      const scriptedDefault =
+        options.agentLoop?.defaultModel === undefined && config.defaultModel === undefined && options.scriptedTurns !== undefined
+          ? { defaultModel: options.scriptedModel ?? 'scripted/default' }
+          : {}
+      const agentLoop = agentLoopPlugin({ ...options.agentLoop, ...config, ...scriptedDefault })
       // Only a profile that renders the web shell (not the CLI) serves the timeline views from the plugin's `ui/` folder.
       if (options.webUi !== true) return [agentLoop]
       return [withSetupServices<SqlClient.SqlClient, PlatformServices>(webUiPlugin(agentLoop, options.platform), options.platform)]

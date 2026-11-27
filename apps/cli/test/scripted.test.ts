@@ -4,7 +4,9 @@ import type { ModelRequest, ScriptedStep } from '@maocode/models'
 import { ConfigProvider, Effect, FileSystem, Path } from 'effect'
 import { loadScriptedTurns } from '../src/scripted.ts'
 
-const load = (turns: ReadonlyArray<object>) =>
+const load = (turns: ReadonlyArray<object>) => Effect.map(loadScript(turns), scripted => scripted?.turns)
+
+const loadScript = (turns: ReadonlyArray<object> | { readonly turns: ReadonlyArray<object>; readonly model?: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -34,6 +36,16 @@ describe('MAOCODE_SCRIPTED_MODEL', () => {
       assert.deepStrictEqual(play(steps, 0, ask('coordinate the work'))?.text, ['c1'])
       assert.deepStrictEqual(play(steps, 1, ask('write a haiku'))?.text, ['h1'])
       assert.deepStrictEqual(play(steps, 2, ask('coordinate the work'))?.text, ['c2'])
+    }),
+  )
+
+  it.effect('a file that names its model starts a turn that names none on it', () =>
+    Effect.gen(function* () {
+      // A scripted turn has no `models.recommend` to ask, so the file itself says which model its turns start on.
+      const named = yield* loadScript({ turns: [{ text: ['one'] }], model: 'alt' })
+      assert.strictEqual(named?.model, 'scripted/alt')
+      const bare = yield* loadScript({ turns: [{ text: ['one'] }] })
+      assert.strictEqual(bare?.model, undefined)
     }),
   )
 

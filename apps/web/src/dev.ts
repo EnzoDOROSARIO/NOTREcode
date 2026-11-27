@@ -196,14 +196,14 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   if (secondToken !== undefined) environment.set('MAOCODE_SECRET_WEB_SECOND_TOKEN', secondToken)
   if (options.profile !== undefined) environment.set('MAOCODE_PROFILE', options.profile)
   const devEnvironment = ConfigProvider.layerAdd(ConfigProvider.fromEnvRecord(Object.fromEntries(environment)), { asPrimary: true })
-  const scriptedTurns = yield* loadScriptedTurns
+  const scripted = yield* loadScriptedTurns
   const extraPlugins = yield* devPlugins
 
   // Built on the dev session's scope: the kernel, its storage and the transport live until the session ends.
   const runtimeContext = yield* Layer.build(
     server({
       project,
-      builtins: webBuiltins({ scriptedTurns, project, coreTools: options.coreTools }),
+      builtins: webBuiltins({ scriptedTurns: scripted, project, coreTools: options.coreTools }),
       plugins: [demoToolsPlugin, ...extraPlugins],
     }).pipe(Layer.provide(devEnvironment)),
   )
@@ -215,7 +215,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
     home: info.home,
     sqlite: info.sqlite,
     server: wsUrl,
-    scripted: scriptedTurns !== undefined,
+    scripted: scripted !== undefined,
   })
 
   const open = yield* opensBrowser
@@ -257,7 +257,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   const vite = yield* startVite
   const address = vite.httpServer?.address()
   const port = address !== null && typeof address === 'object' ? address.port : options.port
-  return { url: `http://127.0.0.1:${port}`, wsUrl, home, project, scripted: scriptedTurns !== undefined }
+  return { url: `http://127.0.0.1:${port}`, wsUrl, home, project, scripted: scripted !== undefined }
 })
 
 const dev = Command.make(

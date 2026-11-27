@@ -39,8 +39,14 @@ const SerializedTurn = Schema.Struct({
 })
 type SerializedTurn = typeof SerializedTurn.Type
 
-/** Accepts a bare array of turns or `{ "turns": [...] }`, so both shapes are natural to write by hand. */
-const ScriptFile = Schema.Union([Schema.Array(SerializedTurn), Schema.Struct({ turns: Schema.Array(SerializedTurn) })])
+/**
+ * Accepts a bare array of turns or `{ "turns": [...], "model": "scripted/alt" }`, so both shapes are natural to write by
+ * hand. `model` is the id a turn starts with when it names none; omitted, the scripted provider's `scripted/default`.
+ */
+const ScriptFile = Schema.Union([
+  Schema.Array(SerializedTurn),
+  Schema.Struct({ turns: Schema.Array(SerializedTurn), model: Schema.optionalKey(Schema.String) }),
+])
 
 const isPattern = (source: string) => {
   try {
@@ -103,11 +109,18 @@ const invalid = (file: string, message: string) =>
     `Write a JSON array of turns (or {"turns": [...]}) with text/reasoning/toolCalls fields, or unset ${scriptedModelVariable}.`,
   )
 
+/** The script a boot replays, and the model a turn starts with when it names none (`scripted/default` unless the file says). */
+export interface ScriptedModel {
+  readonly turns: ReadonlyArray<ScriptedStep>
+  /** `scripted/<name>` when the file names one, else `undefined`: the turn keeps the agent's default, which the CLI then resolves. */
+  readonly model: string | undefined
+}
+
 /**
  * Loads the scripted model turns when `MAOCODE_SCRIPTED_MODEL` is set. The scripted provider is a real provider (same
  * decoding, usage, cost and spans), so demos and tests exercise the production model path without an API key.
  */
-export const loadScriptedTurns: Effect.Effect<ReadonlyArray<ScriptedStep> | undefined, CliFailure, FileSystem.FileSystem> = Effect.gen(function* () {
+export const loadScriptedTurns: Effect.Effect<ScriptedModel | undefined, CliFailure, FileSystem.FileSystem> = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const configured = yield* Config.option(Config.String(scriptedModelVariable)).pipe(
     Effect.mapError(error =>
@@ -125,7 +138,9 @@ export const loadScriptedTurns: Effect.Effect<ReadonlyArray<ScriptedStep> | unde
     )
   const decoded = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ScriptFile))(text).pipe(Effect.mapError(error => invalid(file, error.message)))
   const turns = Schema.is(Schema.Array(SerializedTurn))(decoded) ? decoded : decoded.turns
+  const name = Schema.is(Schema.Array(SerializedTurn))(decoded) ? undefined : decoded.model
   for (const turn of turns)
     if (turn.match !== undefined && !isPattern(turn.match)) return yield* invalid(file, `match ${JSON.stringify(turn.match)} is not a regular expression`)
-  return turns.some(turn => turn.match !== undefined) ? routed(turns) : turns.map(toTurn)
+  const steps = turns.some(turn => turn.match !== undefined) ? routed(turns) : turns.map(toTurn)
+  return { turns: steps, model: name === undefined ? undefined : `scripted/${name}` }
 })

@@ -251,7 +251,7 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
         })
         const scope = yield* Scope.fork(daemonScope)
         // Read per boot, not at daemon start: `mao server reload <project>` is the one action that applies an edited script.
-        const scriptedTurns = yield* loadScriptedTurns.pipe(
+        const scripted = yield* loadScriptedTurns.pipe(
           Effect.catchTag('CliFailure', error =>
             Effect.andThen(
               Effect.logWarning(`shared server: ${error.message} (${error.hint}); booting ${project} without a script`),
@@ -265,7 +265,8 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
           mode: 'local',
           // The project's own kernel answers `shell.environment` per thread: the daemon serves many terminals at once.
           plugins: [plugin, boundEnvironment],
-          scriptedTurns,
+          scriptedTurns: scripted?.turns,
+          scriptedModel: scripted?.model,
         })
         const layer = runtimeLayer.pipe(
           Layer.provideMerge(

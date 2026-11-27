@@ -52,7 +52,8 @@ export const webBuiltins = (options: WebProfileOptions): ReadonlyArray<BuiltinPl
       platform: NodeServices.layer,
       enabled: webCapabilities,
       scriptedTurns: options.scriptedTurns,
-      // The scripted provider lists both ids the dev UI switches a thread's model between.
+      // The scripted provider lists both ids the dev UI switches a thread's model between; a turn that names none
+      // starts on the first, which the agent-loop entry resolves.
       scriptedModelIds: ['default', 'alt'],
       // The dev app's one agent, with the demo tools and (with `--core-tools`) the read-only file tools.
       agentLoop: { agents: [{ id: 'default', tools: options.coreTools ? [...demoAgentTools, ...coreReadTools] : [...demoAgentTools] }] },

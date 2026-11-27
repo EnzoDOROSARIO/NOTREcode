@@ -234,7 +234,7 @@ export const withCliRuntime = <A, E>(
       pluginLoad === 'off' ? options.capabilities : options.capabilities === undefined ? undefined : [...everyCapability, ...options.capabilities]
     const enabled = new Set<Capability>(capabilityList ?? everyCapability)
     // Only a command that can call a model loads the script; the file itself is read from MAOCODE_SCRIPTED_MODEL.
-    const scriptedTurns = enabled.has('models') ? yield* loadScriptedTurns : undefined
+    const scripted = enabled.has('models') ? yield* loadScriptedTurns : undefined
     const only = yield* ProfileBuiltins
     const pinned: Pick<CliRuntimeOptions, 'builtins'> = only === undefined ? {} : { builtins: only }
     const narrowed: Pick<CliRuntimeOptions, 'onlyBuiltins'> =
@@ -243,7 +243,8 @@ export const withCliRuntime = <A, E>(
     const layer: ProfileLayer = yield* cliRuntimeLayer({
       project,
       recoverRuns: !scopedRead,
-      scriptedTurns,
+      scriptedTurns: scripted?.turns,
+      scriptedModel: scripted?.model,
       ...pinned,
       ...narrowed,
       ...(capabilityList === undefined ? {} : { capabilities: capabilityList }),

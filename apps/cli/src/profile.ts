@@ -1,11 +1,11 @@
 import type { Plugin } from '@maocode/kernel'
-import type { ScriptedStep } from '@maocode/models'
 import { capabilityBuiltins, type PlatformServices } from '@maocode/capability-builtins/builtins'
 import { capabilities, type Capability } from './capabilities.ts'
 import { withConfigBuiltin } from '@maocode/config/builtin'
 import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
 import { builtinPlugins, local, server, type BuiltinPlugin, type RuntimeServices } from '@maocode/runtime'
 import { Effect, Layer } from 'effect'
+import type { ScriptedStep } from '@maocode/models'
 
 /** Optional capabilities: the ids live in `./capabilities.ts`, so a command that reads them never loads this profile. */
 export { capabilities, type Capability } from './capabilities.ts'
@@ -20,6 +20,8 @@ export interface CliBuiltinsOptions {
   readonly enabled: ReadonlySet<Capability>
   readonly platform: Layer.Layer<PlatformServices>
   readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined
+  /** The model a scripted turn that names none starts on, from the script's `model`; `scripted/default` when omitted. */
+  readonly scriptedModel?: string | undefined
   /** Turn on auto-workspace provisioning for the threads this profile creates. */
   readonly autoWorkspace: boolean
   /** Keep only these built-in entry ids (`ProfileBuiltins`); omitted means every entry. The `config` entry is always added. */
@@ -40,6 +42,7 @@ export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinP
       platform: options.platform,
       enabled: options.enabled,
       scriptedTurns: options.scriptedTurns,
+      scriptedModel: options.scriptedModel,
       autoWorkspace: options.autoWorkspace,
       offlineModels: true,
       // The turn's context variables (`MAO_THREAD_ID`, `MAO_CLI`, …) so a nested `mao` call targets the same run.
@@ -66,6 +69,8 @@ export interface CliRuntimeOptions {
   readonly pluginLoad?: 'watch' | 'once' | 'off' | 'config'
   /** Scripted model turns (`MAOCODE_SCRIPTED_MODEL`); turns on the scripted provider. */
   readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined
+  /** The model those turns start on when they name none: the file's `model`, else `scripted/default`. */
+  readonly scriptedModel?: string | undefined
   /** `chat new --workspace`: new threads get their JJ workspace in `threads.create`. */
   readonly autoWorkspace?: boolean
   readonly mode?: 'local' | 'server'
@@ -88,6 +93,7 @@ export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
       enabled,
       platform: Layer.succeedContext(platform),
       scriptedTurns: options.scriptedTurns,
+      scriptedModel: options.scriptedModel,
       autoWorkspace: options.autoWorkspace ?? false,
       ...pinned,
     })
