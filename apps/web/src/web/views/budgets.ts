@@ -1,4 +1,4 @@
-import { BudgetEntry, BudgetMetric, BudgetScope, BudgetStatus, BudgetWindow, budgetsList, budgetsStatus } from '@maocode/budgets/contracts'
+import { BudgetMetric, BudgetStatus, budgetsStatus } from '@maocode/budgets/contracts'
 import { runsWatch } from '@maocode/runs/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { Command, Subscription } from 'foldkit'
@@ -10,48 +10,33 @@ import { KernelClient } from '../kernel-client.ts'
 import { placeable } from './lazy-bundle.ts'
 import { scopedId } from '../id-scope.ts'
 
-export const Draft = Schema.Struct({ id: Schema.String, scope: BudgetScope, metric: BudgetMetric, window: BudgetWindow, limit: Schema.String })
-export type Draft = typeof Draft.Type
-export const DraftField = Schema.Literals(['id', 'scope', 'metric', 'window', 'limit'])
-
+/**
+ * The shell's side of Settings › Budgets: the statuses its thread-header chip and its palette read, because the panel
+ * itself is an Effect UI island (`budgets-component.ts`) that reads and writes its own data. Its update and view still
+ * load with the settings chunk (`budgets-body.ts`).
+ */
 export const Model = Schema.Struct({
-  /** `off` while no budget is defined (the plugin is not loaded): saving the first one turns it on. */
-  available: Schema.Literals(['loading', 'off', 'on']),
-  entries: Schema.Array(BudgetEntry),
+  /** The spend of every budget that covers a thread: what the header chip and the palette's held budgets show. */
   statuses: Schema.Array(BudgetStatus),
-  draft: Draft,
-  busy: Schema.Boolean,
-  error: Schema.String,
 })
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
   Refresh: {},
-  Loaded: { entries: Schema.Array(BudgetEntry), statuses: Schema.Array(BudgetStatus) },
+  Loaded: { statuses: Schema.Array(BudgetStatus) },
   Off: {},
-  Failed: { message: Schema.String },
-  Drafted: { field: DraftField, value: Schema.String },
-  Saved: {},
-  Removed: { id: Schema.String },
-  Resumed: { id: Schema.String },
-  /** The empty list's "Add a budget": focus the form's first field. */
-  AddAsked: {},
-  /** The form's first field has the caret (the focus Command's result). */
-  FormFocused: {},
+  /** The island wrote a budget: the statuses it shows are the ones the chip needs. */
+  Changed: {},
 })
 export type Message = typeof Message.Type
 
-export const load = KernelClient.use(client =>
-  Effect.gen(function* () {
-    const entries = yield* client.invoke(budgetsList, {})
-    const statuses = yield* client.invoke(budgetsStatus, {})
-    return Message.Loaded({ entries, statuses })
-  }),
-).pipe(Effect.catch(() => Effect.succeed(Message.Off())))
+/** The statuses; a missing `budgets.status` means the budgets plugin is off, and nothing covers a thread. */
+const load = KernelClient.use(client => client.invoke(budgetsStatus, {})).pipe(
+  Effect.map(result => Message.Loaded({ statuses: result })),
+  Effect.catch(() => Effect.succeed(Message.Off())),
+)
 
 export const Load = Command.define('LoadBudgets', { messages: [Message.Loaded, Message.Off], execute: load })
-
-const draftInitial: Draft = { id: '', scope: 'thread', metric: 'costMicros', window: 'day', limit: '' }
 
 const subscriptions = () =>
   Subscription.make<Model, Message, KernelClient>()(entry => ({
@@ -75,13 +60,13 @@ const subscriptions = () =>
     ),
   }))
 
-const amounts: Record<BudgetMetric, (value: number) => string> = {
+const amounts = {
   costMicros: value => `$${(value / 1_000_000).toFixed(value < 10_000_000 ? 4 : 2)}`,
   tokens: value => `${value} tokens`,
   calls: value => `${value} calls`,
   wallMillis: value => `${Math.round(value / 1000)}s`,
   quotaPercent: value => `${value}%`,
-}
+} satisfies Record<BudgetMetric, (value: number) => string>
 
 export const amount = (metric: BudgetMetric, value: number) => amounts[metric](value)
 
@@ -105,8 +90,8 @@ const chip = css.class({
 })
 
 /**
- * Settings › Budgets: every budget's spend in its window, held runs, and a form that creates or changes one. Its update and
- * view load with the settings chunk (`budgets-body.ts`); the header chip below stays with the page.
+ * Settings › Budgets: every budget's spend in its window, held runs, and a form that creates or changes one, all inside
+ * an Effect UI island (`budgets-component.ts`); the header chip below stays with the page.
  */
 export const Budgets = placeable(
   Bundle.lazy(
@@ -114,7 +99,7 @@ export const Budgets = placeable(
       name: 'Budgets',
       Model,
       Message,
-      init: () => ({ model: { available: 'loading', entries: [], statuses: [], draft: draftInitial, busy: false, error: '' }, commands: [Load()] }),
+      init: () => ({ model: { statuses: [] }, commands: [Load()] }),
       subscriptions,
     },
     () => import('./budgets-body.ts').then(chunk => chunk.body),

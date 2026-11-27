@@ -27,13 +27,15 @@ import { OpenedInstall as PluginsOpenedInstall } from '../src/web/views/plugins.
  * Same-name stand-ins for the Commands a body builds: Scene matches a pending Command by name, so the handler is
  * exercised without exporting anything from the app or running an Effect.
  */
-const focusBudgetForm = Command.define('FocusBudgetForm', { messages: [BudgetsMessage.FormFocused], execute: Effect.die('scene') })
 const focusNewItem = Command.define('FocusNewItem', { messages: [BacklogMessage.AddFocused], execute: Effect.die('scene') })
+const loadBudgets = Command.define('LoadBudgets', { messages: [BudgetsMessage.Loaded, BudgetsMessage.Off], execute: Effect.die('scene') })
 const createDraft = Command.define('CreateDraft', { messages: [DraftPanelMessage.Failed], execute: Effect.die('scene') })
 /** The Usage island's Mount, by name: its own definition lives in a module the island loads lazily. */
 const usageIsland = Mount.defineStream('UsageIsland', { messages: [UsageMessage.StartThread], execute: () => Stream.never })
 /** The Plugins island's Mount, by name: its own definition lives in a module the island loads lazily. */
 const pluginsIsland = Mount.defineStream('PluginsIsland', { messages: [PluginsMessage.Install], execute: () => Stream.never })
+/** The Budgets island's Mount, by name: its own definition lives in a module the island loads lazily. */
+const budgetsIsland = Mount.defineStream('BudgetsIsland', { messages: [BudgetsMessage.Changed], execute: () => Stream.never })
 
 /** A body's view, refused when a body that must have one lost it: Scene renders through it. */
 const viewOf = <View>(body: { readonly view?: View }): View => {
@@ -53,15 +55,7 @@ const tracesModel = (fields: Partial<TracesModel> = {}): TracesModel => ({
   error: '',
   ...fields,
 })
-const budgetsModel = (fields: Partial<BudgetsModel> = {}): BudgetsModel => ({
-  available: 'on',
-  entries: [],
-  statuses: [],
-  draft: { id: '', scope: 'thread', metric: 'costMicros', window: 'day', limit: '' },
-  busy: false,
-  error: '',
-  ...fields,
-})
+const budgetsModel = (fields: Partial<BudgetsModel> = {}): BudgetsModel => ({ statuses: [], ...fields })
 const backlogModel = (fields: Partial<BacklogModel> = {}): BacklogModel => ({
   open: true,
   available: 'on',
@@ -138,15 +132,17 @@ describe('web: every empty view offers one next action (Scene)', () => {
     )
   })
 
-  it('budgets with no budget offers Add a budget, which focuses the form under it', () => {
+  // Budgets' own next action lives inside the island now: `budgets.effect.test.ts` clicks its Add a budget. The page's
+  // half is the host element the Foldkit view renders for the Mount, and the reload its events ask for.
+  it('budgets is an Effect UI island whose writes the shell rereads for its header chip', () => {
     Scene.scene(
       { update: budgetsBody.update, view: budgetsView },
       Scene.given(budgetsModel()),
-      Scene.expect(Scene.text('No budgets yet.')).toExist(),
-      Scene.expect(Scene.role('button', { name: 'Add a budget' })).toExist(),
-      Scene.click(Scene.role('button', { name: 'Add a budget' })),
-      Scene.Command.expectExact(focusBudgetForm),
-      Scene.Command.resolve(focusBudgetForm, BudgetsMessage.FormFocused()),
+      Scene.expect(Scene.selector('#budgets-island')).toExist(),
+      Scene.Mount.expectHas(budgetsIsland),
+      Scene.Mount.resolve(budgetsIsland, BudgetsMessage.Changed()),
+      Scene.Command.expectExact(loadBudgets),
+      Scene.Command.resolve(loadBudgets, BudgetsMessage.Loaded({ statuses: [] })),
     )
   })
 
