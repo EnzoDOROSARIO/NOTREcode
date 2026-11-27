@@ -113,7 +113,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 9. ✓ Dev servers and watchers keep running across harness restarts and reloads.
 10. ○ Attach to a running process's terminal and hand it between owners.
 11. ✓ Attachments and images reach vision models. Files are stored by content.
-12. ◐ Rich previews in the conversation: HTML pages in a sandbox, diagrams, images, a view of deliverables, a whiteboard. GFM tables (with alignment), http(s) links that open in a new tab with `rel=noopener`, file paths kept as inert code, and mermaid fences drawn in a sandboxed frame load as a lazy chunk (entry still 64 784 B gz). missing: deliverables and the whiteboard are not built, the mermaid build still downloads from the pinned jsDelivr URL, so an offline machine shows the fence's source, and vendoring that build as a lazy local chunk served by `mao serve` is a follow-up.
+12. ◐ Rich previews in the conversation: HTML pages in a sandbox, diagrams, images, a view of deliverables, a whiteboard. HTML pages show as sandboxed cards; closed Mermaid fences render in chat without internet access and keep code when a diagram cannot render. missing: deliverables view and whiteboard.
 13. ✓ Saved prompt snippets.
 14. ○ Every composer supports `@` for files, threads and agents and `/` for commands, with autocomplete.
 15. ◐ A thread's local dev server opens to everyone who may read the thread, in one click: HTTP and WebSocket so hot reload works over the relay, an expiry per portal, a configurable maximum, extension, revoke, an audit trail, and the agent can open one for the owner. missing: the runtime does not load the portal yet, so no command, panel or browser view reaches it, and the two-installation browser proof has not run.

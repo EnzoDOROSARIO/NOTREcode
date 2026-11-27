@@ -73,12 +73,17 @@ describe('web bundle budget', () => {
           [],
           'an island component module loads with the page: keep every registry `load` a dynamic import()',
         )
-        // A message's rich markdown (tables, links, diagram fences) is a dynamic import from the thread view, and the
-        // Mermaid frame is a second one: no table/link/diagram code, and no Mermaid, may ride along with the page.
+        // Rich markdown is lazy from the thread view; Pele is lazy again, only after a closed fence mounts.
+        const peleModule = /\/node_modules\/pele\//u
         assert.deepStrictEqual(
-          initialModules.filter(id => /\/web\/markdown-(rich|mermaid)\.ts$|\/node_modules\/mermaid\//u.test(id)),
+          initialModules.filter(id => /\/web\/markdown-(rich|mermaid)\.ts$/u.test(id) || peleModule.test(id)),
           [],
-          'the rich markdown renderer and the diagram frame load when the first message shows, not with the page',
+          'rich markdown and Pele must not ride along with the page',
+        )
+        const peleChunks = measured.chunks.filter(chunk => chunk.modules.some(module => peleModule.test(module.id)))
+        assert.isTrue(
+          peleChunks.some(chunk => chunk.isDynamicEntry && chunk.modules.some(module => module.id.endsWith('/pele/dist/esm/lazy.js'))),
+          'the local Pele loader must be a dynamic entry of its own, not part of rich markdown',
         )
         // The plain-HTTP path: a page that boots keeps its WebCrypto fingerprints, and only a boot failure or a missing
         // `crypto.subtle` fetches the failure screen and the pure SHA-256 fallback.

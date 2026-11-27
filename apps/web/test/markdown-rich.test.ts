@@ -57,7 +57,7 @@ describe('rich markdown', () => {
   it('draws a closed mermaid fence as a sandboxed frame, its source kept inside as the fallback', () => {
     markdownScene('Before\n\n```mermaid\nflowchart LR\n  A --> B\n```', [
       Scene.expect(Scene.selector('iframe[data-mermaid="ready"]')).toExist(),
-      Scene.expect(Scene.selector('iframe[data-mermaid="ready"]')).toHaveAttr('sandbox', 'allow-scripts'),
+      Scene.expect(Scene.selector('iframe[data-mermaid="ready"]')).toHaveAttr('sandbox', ''),
       Scene.expect(Scene.selector('iframe[data-mermaid="ready"]')).toHaveAttr('title', 'Diagram'),
     ])
   })

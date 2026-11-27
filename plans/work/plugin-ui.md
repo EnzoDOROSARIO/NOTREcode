@@ -319,8 +319,11 @@ Unified diff rendering: reuse whatever `workspaces-component.ts` uses, upgraded 
 
 ### O. Markdown tables, links, mermaid fences (adapt) — files: `apps/web/src/web/markdown.ts`, its test, new lazy `apps/web/src/web/markdown-mermaid.ts`
 
-Tables and `[text](url)` (`rel=noopener`, http/https only); a ` ```mermaid ` fence loads the renderer artifacts already
-uses, on first show only; `bundle-budget.test.ts` stays green.
+Tables and `[text](url)` (`rel=noopener`, http/https only). **DECIDED:** adopt Pele's split `pele/lazy` API (t3code
+`fcb20e49a`, Pele v1.8.0, MIT) for closed transcript Mermaid fences only. Adapt t3code's isolation: disable links and
+images, render locally, and show the result in the existing iframe with scripts and network disabled. Keep source on
+failure. Do not port the React viewer or move the artifact renderer in this change. The bundle-budget test pins the
+renderer outside the first load.
 
 ### P. Plan card (adapt) — same executor as C (same `plugins/agent-plan/ui/**`), after it. `timeline.card:todo_write` (or the plan op's tool name) card with step N of M and per-step timing.
 

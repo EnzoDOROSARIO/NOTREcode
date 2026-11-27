@@ -68,6 +68,9 @@ const lazyOnly = [
   '/zod/',
   '/yjs/',
   '/lib0/',
+  // The transcript's Mermaid fence owns the custom element binding and the split Pele renderer.
+  '/foldkit/dist/customElement/',
+  '/pele/',
   // The invite sheet's QR code (`plugins/invites`' `uqr`, a browser island): its own lazy chunk, never vendor.
   '/uqr/',
 ]
