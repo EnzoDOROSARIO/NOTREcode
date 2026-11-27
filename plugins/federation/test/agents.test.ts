@@ -133,7 +133,8 @@ describe('federation: sharing an agent with another installation', () => {
         yield* a.kernel.invoke(messagesSend, { thread: resource, parts: [text('write remote-loop.txt')] }).pipe(as(alice))
 
         const run = yield* a.kernel.invoke(agentsRemoteRun, { agent: shared.resource, thread: resource }).pipe(as(alice))
-        assert.strictEqual(run.state, 'completed')
+        const ownerRun = yield* b.kernel.invoke(runsGet, { runId: run.runId })
+        assert.strictEqual(run.state, 'completed', ownerRun.reason ?? undefined)
         assert.strictEqual(run.thread, resource)
         assert.strictEqual(run.reply, 'done on B')
         assert.strictEqual(yield* fs.readFileString(path.join(b.workspace, 'remote-loop.txt')), 'loop ran on B', "B's tool ran in B's workspace")
@@ -146,7 +147,6 @@ describe('federation: sharing an agent with another installation', () => {
         )
         assert.strictEqual((yield* messageRows(a.databasePath)).length, page.messages.length)
         assert.deepStrictEqual(yield* messageRows(b.databasePath), [], 'B stores no message of the thread')
-        const ownerRun = yield* b.kernel.invoke(runsGet, { runId: run.runId })
         assert.strictEqual(ownerRun.threadId, resource, 'the durable turn on B names A’s thread')
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     15_000,

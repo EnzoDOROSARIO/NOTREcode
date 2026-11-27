@@ -1,5 +1,5 @@
 import { Kernel } from '@maocode/kernel'
-import { threadsTree } from '@maocode/threads/contracts'
+import { threadsGet, threadsTree } from '@maocode/threads/contracts'
 import { Effect, Option } from 'effect'
 import { AgentLoopFailure, type AgentMode } from './contracts.ts'
 import type { MemoryPrompt } from './memory.ts'
@@ -58,13 +58,17 @@ const ancestorsOf = (threadId: string) =>
     const kernel = yield* Kernel
     if (Option.isNone(yield* Effect.option(kernel.operation(threadsTree.id)))) return []
     const tree = yield* Effect.mapError(
-      kernel.invoke(threadsTree, { threadId }),
+      kernel.invoke(threadsTree, { threadId }).pipe(
+        // A shared thread can be readable here without exposing the host's lineage tree.
+        Effect.catchTag('ThreadNotFound', () => Effect.as(kernel.invoke(threadsGet, { thread: threadId }), null)),
+      ),
       error =>
         new AgentLoopFailure({
           message: `threads.tree failed for ${threadId}: ${error._tag}`,
           hint: 'Check the threads plugin, then run the turn again.',
         }),
     )
+    if (tree === null) return []
     const focus = tree.nodes.find(node => node.thread.id === threadId)
     const chain: Array<{ readonly threadId: string; readonly title: string }> = []
     const seen = new Set([threadId])
