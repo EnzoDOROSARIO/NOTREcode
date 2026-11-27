@@ -96,6 +96,10 @@ export const migrations: ReadonlyArray<Migration> = [
       )`
     }),
   },
+  {
+    id: '004-inbox-action-claims',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE inbox_items ADD COLUMN acted_event_id TEXT`).pipe(Effect.asVoid),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRef)
@@ -414,6 +418,50 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
 
     get: (participant: ParticipantRef, id: string, now: number) =>
       Effect.map(Effect.mapError(rowFor(participant, id), storageFailure), rows => (rows[0] === undefined ? undefined : toItem(rows[0], now))),
+
+    getByEvent: (
+      participant: ParticipantRef,
+      event: { readonly producer: string; readonly kind: string; readonly kindVersion: number; readonly eventId: string; readonly subjectId: string },
+      now: number,
+    ) =>
+      Effect.map(
+        Effect.mapError(
+          Effect.flatMap(
+            sql`SELECT ${sql.literal(columns)} FROM inbox_items WHERE ${ownedBy(participant)}
+            AND producer = ${event.producer} AND notice_kind = ${event.kind} AND event_id = ${event.eventId}
+            AND json_extract(notice, '$.kindVersion') = ${event.kindVersion} AND json_extract(notice, '$.subject.id') = ${event.subjectId}
+            LIMIT 2`,
+            decodeItems,
+          ),
+          storageFailure,
+        ),
+        rows => (rows.length === 1 && rows[0] !== undefined ? toItem(rows[0], now) : undefined),
+      ),
+
+    claimAction: (item: InboxItem, eventId: string, now: number) =>
+      Effect.map(
+        Effect.mapError(
+          sql`UPDATE inbox_items SET acted_event_id = ${eventId}
+          WHERE id = ${item.id} AND ${ownedBy(item.participant)} AND event_id = ${eventId}
+            AND acted_event_id IS NOT ${eventId} AND resolved_at IS NULL AND (expires_at IS NULL OR expires_at > ${now})
+          RETURNING id`,
+          storageFailure,
+        ),
+        rows => rows.length === 1,
+      ),
+
+    archiveActed: (item: InboxItem, eventId: string, now: number) =>
+      atomically(
+        Effect.gen(function* () {
+          const rows = yield* Effect.flatMap(
+            sql`UPDATE inbox_items SET archived_at = ${now}, updated_at = ${now}
+          WHERE id = ${item.id} AND ${ownedBy(item.participant)} AND event_id = ${eventId} AND archived_at IS NULL
+          RETURNING ${sql.literal(columns)}`,
+            decodeItems,
+          )
+          return rows[0] === undefined ? undefined : yield* changeOf(rows[0], now)
+        }),
+      ),
 
     accept: (input: {
       readonly producerScope: string

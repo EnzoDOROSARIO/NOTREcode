@@ -36,6 +36,20 @@ Other plugins import `contracts` only; they never import the implementation. Del
 | `push.unsubscribe`         | mutation     | Remove one of the caller's subscriptions (`{ id }` → `{ removed }`)                                                                        |
 | `push.test`                | mutation     | Send a "maocode test" push to every device of the caller; reports `{ delivered, gone, failed }`                                            |
 
+### Notification actions
+
+Use `inbox.get` to find an item's current `notification.eventId` and offered action IDs, then run
+`mao inbox act <id> <action> --event-id <event-id>`. If an action has confirmation metadata, explicitly confirm with
+`--confirm`. The event reference refuses clicks on replaced rows; the action definition, fixed inputs and target
+operation come from the producer's registered kind, not the click. The target still applies its own current grants and
+resource checks. OS channels send the event reference through the internal `notify.act` seam instead of calling targets
+from the preview.
+
+A mutation claims its recipient's event once before dispatch, including when two buttons race. A failed dispatch can
+leave a claim: a source operation may already have committed, so inspect the source before trying again there. The
+source is responsible for atomic decisions shared across multiple recipients and for publishing any resolution. `open`
+only dispatches a registered query; it never runs links or commands from the row.
+
 ### Attention rows
 
 One row is one ask for one recipient. `kind` (and its `needsYou` flag) says what it is:

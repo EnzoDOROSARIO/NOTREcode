@@ -594,12 +594,22 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
     }
 
     const kernel: KernelShape = {
-      invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I, options?: { readonly pin?: PinRef }): Effect.Effect<O, E | InvokeError> => {
+      invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I, options?: InvokeOptions): Effect.Effect<O, E | InvokeError> => {
         const execute = (generation: Generation, plan: CompiledPlan | ResolutionError, pin: PinRef | undefined): Effect.Effect<O, E | InvokeError> => {
           if (plan instanceof ResolutionError) return Effect.fail(plan)
           const run: Effect.Effect<O, E | InvokeError, Kernel> = erase(plan.run(input))
           const provided = run.pipe(Effect.provideService(Kernel, kernel))
           return Effect.suspend(() => {
+            if (options?.currentGeneration !== undefined && (pin !== undefined || current.id !== options.currentGeneration))
+              return Effect.fail(
+                new PlanDrift({
+                  expected: String(options.currentGeneration),
+                  actual: String(current.id),
+                  added: [],
+                  removed: [],
+                  hint: 'Refresh and retry against the current operation generation without a pin.',
+                }),
+              )
             generation.inflight++
             // A pinned run's nested calls inherit the pin, so a whole durable step stays on one behavior.
             return (pin === undefined ? provided : Effect.provideService(provided, CurrentPin, pin)).pipe(withDecisionLog, Effect.ensuring(untrack(generation)))

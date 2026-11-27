@@ -1,7 +1,15 @@
 import { defineOperation } from '@maocode/kernel'
 import { ParticipantRef } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
-import { type NotificationAction, NotificationKinds, NotificationSeverity, notifyPublish, notifyResolve } from '@maocode/runtime-contracts/notifications'
+import {
+  type NotificationAction,
+  NotificationClick,
+  NotificationSeverity,
+  notifyAct,
+  notifyPublish,
+  notifyResolve,
+} from '@maocode/runtime-contracts/notifications'
+import { ActionNotAllowed, NotificationActionFailed, NotificationClosed } from './center/actions-contracts.ts'
 import { CenterFields, InboxSnooze, InboxView } from './center/storage-contract.ts'
 
 const Millis = Schema.Int
@@ -108,7 +116,7 @@ export class InboxActions {
     if (notice === null) return undefined
     const action = InboxActions.oneClick(item, now).find(candidate => candidate.id === actionId)
     if (action === undefined) return undefined
-    return { operation: action.operation, input: NotificationKinds.actionInput({ subject: notice.subject, action }) }
+    return { id: item.id, eventId: notice.eventId, action: action.id }
   }
 }
 
@@ -150,6 +158,15 @@ export class InboxItemNotFound extends Schema.TaggedError<InboxItemNotFound>()('
 }) {}
 
 const InboxError = Schema.Union([InboxStorageFailure, InboxItemNotFound])
+
+export const inboxAct = defineOperation({
+  id: 'inbox.act',
+  kind: 'mutation',
+  description: 'Run an offered action on your current inbox item. Runs only when the user asked; refresh the item to get its eventId.',
+  input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)), ...NotificationClick.fields }),
+  output: Schema.Void,
+  error: Schema.Union([InboxItemNotFound, InboxStorageFailure, ActionNotAllowed, NotificationClosed, NotificationActionFailed]),
+})
 
 const StatusFilter = Schema.optionalKey(Schema.Literals(['unread', 'all']))
 const Limit = Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })))
@@ -323,6 +340,8 @@ export const notificationsRoute = defineOperation({
 })
 
 export const operations = [
+  notifyAct,
+  inboxAct,
   notifyPublish,
   notifyResolve,
   inboxGet,

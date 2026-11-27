@@ -3106,6 +3106,22 @@ Schemas: [input](schemas/improve.verdict.input.json) · [output](schemas/improve
 
 ## inbox
 
+### `inbox.act`
+
+mutation · local
+
+Run an offered action on your current inbox item. Runs only when the user asked; refresh the item to get its eventId.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `id` | `--id` | string | yes |  |
+| `eventId` | `--event-id` | string | yes |  |
+| `action` | `--action` | string | yes |  |
+| `fields` | `--fields` | json |  | JSON value. |
+| `confirm` | `--confirm` | boolean |  |  |
+
+Schemas: [input](schemas/inbox.act.input.json) · [output](schemas/inbox.act.output.json)
+
 ### `inbox.archive`
 
 mutation · exposed · `mao inbox archive`
@@ -3955,6 +3971,25 @@ Records the notifications a program asked for with terminal escapes (OSC 9, OSC 
 Schemas: [input](schemas/notifications.terminal.input.json) · [output](schemas/notifications.terminal.output.json)
 
 ## notify
+
+### `notify.act`
+
+mutation · local
+
+Apply an action to the recipient’s matching event. Internal to delivery channels; runs only when the recipient clicks.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `eventId` | `--event-id` | string | yes |  |
+| `action` | `--action` | string | yes |  |
+| `fields` | `--fields` | json |  | JSON value. |
+| `confirm` | `--confirm` | boolean |  |  |
+| `producer` | `--producer` | string | yes |  |
+| `kind` | `--kind` | string | yes |  |
+| `kindVersion` | `--kind-version` | integer | yes |  |
+| `subjectId` | `--subject-id` | string | yes |  |
+
+Schemas: [input](schemas/notify.act.input.json) · [output](schemas/notify.act.output.json)
 
 ### `notify.publish`
 

@@ -77,6 +77,36 @@
       ]
     },
     {
+      "id": "notification-actions",
+      "title": "Act on your current notification",
+      "summary": "A notification click names a row and displayed event. The center checks the current recipient, action registration, target grant and input before invoking the target as the clicker. It refuses changed, closed, expired and duplicate mutation actions. An OS click sends only its event reference through notify.act, so a stale or forged preview never runs a target.",
+      "surfaces": ["web", "tui", "cli", "agent", "mcp"],
+      "operations": ["inbox.act", "notify.act"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/actions.test.ts",
+          "test": "invokes as the recipient and settles duplicate and conflicting clicks once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/actions.test.ts",
+          "test": "rechecks a revoked thread grant at click time"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/actions.test.ts",
+          "test": "notify.act re-authorizes a delivery click as the recipient and refuses forged or stale references"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/served-desktop-access-04-inbox.png",
+          "phone": "apps/web/artifacts/served-phone-access-04-inbox.png"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/inbox-act.txt" }
+      ]
+    },
+    {
       "id": "read-and-watch",
       "title": "Clear rows and follow the inbox live",
       "summary": "Mark rows read or mark every unread row read; marking another participant's row fails typed and changes nothing. `inbox.watch` sends a snapshot then one delta per change and resumes from its cursor without gaps or repeats, and a lagging subscriber gets a fresh snapshot rather than a hole.",

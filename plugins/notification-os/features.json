@@ -4,9 +4,9 @@
     {
       "id": "os-approve",
       "title": "Approve a sign-in request from an OS notification",
-      "summary": "Off by default (`mao plugins enable notification-os`). A `web.access-request` notification addressed to the person at this machine pops up as an OS notification showing its title and match code, never its body, payload, request id or a command. On Linux, notify-send with --action shows Approve and Deny buttons and prints the one clicked; on macOS, terminal-notifier 3+ does the same; osascript or a notify-send without --action shows a plain notification whose click runs nothing. A click runs web.approveAccess / web.denyAccess through the kernel as that person, so the operation re-checks the request (already decided or expired refuses), then a follow-up notification says how it went. A request decided elsewhere stops the wait. A notifier that cannot reach the desktop session (no DBUS_SESSION_BUS_ADDRESS over ssh or as a system service) logs one warning with the recovery path and the request stays in the inbox.",
+      "summary": "Off by default (`mao plugins enable notification-os`). A `web.access-request` notification addressed to the person at this machine pops up as an OS notification showing its title and match code, never its body, payload, request id or a command. On Linux, notify-send with --action shows Approve and Deny buttons and prints the one clicked; on macOS, terminal-notifier 3+ does the same; osascript or a notify-send without --action shows a plain notification whose click runs nothing. A click sends its event reference to notify.act, which checks the current recipient row and action before running web.approveAccess / web.denyAccess as that person (stale, already decided or expired refuses), then a follow-up notification says how it went. A request decided elsewhere stops the wait. A notifier that cannot reach the desktop session (no DBUS_SESSION_BUS_ADDRESS over ssh or as a system service) logs one warning with the recovery path and the request stays in the inbox.",
       "surfaces": ["server"],
-      "operations": ["notify.publish", "notify.resolve", "web.approveAccess", "web.denyAccess"],
+      "operations": ["notify.publish", "notify.resolve", "notify.act", "web.approveAccess", "web.denyAccess"],
       "proof": [
         {
           "kind": "system",

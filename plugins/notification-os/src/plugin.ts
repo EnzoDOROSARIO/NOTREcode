@@ -1,6 +1,6 @@
 import { Host } from '@maocode/host'
 import { CallerGrant, contribute, definePlugin, Kernel, type KernelShape, type Participant, withInvocation } from '@maocode/kernel'
-import { type NotificationEvent, NotificationKinds, notifyPublish, notifyResolve } from '@maocode/runtime-contracts/notifications'
+import { type NotificationEvent, notifyAct, notifyPublish, notifyResolve } from '@maocode/runtime-contracts/notifications'
 import { Clock, Effect, Fiber, Option, Ref, Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type Backend, clickedAction, invocationOf, type OsNotice } from './backends.ts'
@@ -42,8 +42,8 @@ export const deliverable = (event: NotificationEvent, recipient: Participant, ki
  * click runs nothing (osascript, or notify-send without `--action`). It observes the neutral `notify.publish` and acts
  * only on events the receiver accepted, so only a registered kind from its own producer reaches the screen.
  *
- * A click runs the action's operation through the kernel as `recipient`, with the input the contract builds (the subject
- * id), so the operation re-checks its own rules (a request already decided or expired refuses). Nothing secret is shown:
+ * A click asks the selected receiver to re-authorize that exact event as `recipient`; it never dispatches the preview's
+ * operation directly. Nothing secret is shown:
  * the title and the subject label only, never the body or the payload.
  */
 export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
@@ -130,14 +130,23 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
         Effect.gen(function* () {
           const action = event.actions.find(candidate => candidate.id === actionId)
           if (action === undefined) return
-          const outcome = yield* kernel.invokeEncoded(action.operation, NotificationKinds.actionInput({ subject: event.subject, action })).pipe(
-            withInvocation({ participant: options.recipient, scope: {}, correlationId: `os-notification:${event.eventId}` }),
-            Effect.provideService(CallerGrant, undefined),
-            Effect.as<OsNotificationOutcome>({ _tag: 'Acted', action: action.id, operation: action.operation }),
-            Effect.catch(error =>
-              Effect.succeed<OsNotificationOutcome>({ _tag: 'Refused', action: action.id, operation: action.operation, message: error.message }),
-            ),
-          )
+          const outcome = yield* kernel
+            .invoke(notifyAct, {
+              producer: event.producer,
+              kind: event.kind,
+              kindVersion: event.kindVersion,
+              eventId: event.eventId,
+              subjectId: event.subject.id,
+              action: action.id,
+            })
+            .pipe(
+              withInvocation({ participant: options.recipient, scope: {}, correlationId: `os-notification:${event.eventId}` }),
+              Effect.provideService(CallerGrant, undefined),
+              Effect.as<OsNotificationOutcome>({ _tag: 'Acted', action: action.id, operation: action.operation }),
+              Effect.catch(error =>
+                Effect.succeed<OsNotificationOutcome>({ _tag: 'Refused', action: action.id, operation: action.operation, message: error.message }),
+              ),
+            )
           const message = outcome._tag === 'Refused' ? 'Not applied. Check the inbox for the current request.' : 'Done.'
           yield* show(chosen, { title: `${action.label}: ${event.title}`, message, actions: [] }).pipe(
             Effect.catchTag('PlatformError', error => Effect.logDebug('the follow-up OS notification was not shown', { error: error.message })),

@@ -1,4 +1,4 @@
-import { defineOperation, Kernel } from '@maocode/kernel'
+import { defineOperation, Kernel, type OperationDef, type UnaryKind } from '@maocode/kernel'
 import { Cause, Effect, Option, Schema } from 'effect'
 
 /**
@@ -58,7 +58,7 @@ export const NotificationAction = Schema.Struct({
   label: BoundedLabel,
   /** The operation the surface would run, by id, in the current generation. */
   operation: BoundedId,
-  /** The editable input fields a surface may collect; the receiver drops every other key. */
+  /** Editable input fields a surface may collect; unexpected keys are rejected at dispatch. */
   fields: Schema.Array(BoundedId),
   style: NotificationActionStyle,
   /** Whether the surface passes `confirm: true`, which the receiver requires before running it. */
@@ -178,12 +178,43 @@ export const notifyReconcile = defineOperation({
 })
 
 /** The declared payload shape of one kind: validates and encodes the producer data a receiver may keep or render. */
+interface ActionDefinition {
+  readonly descriptor: NotificationAction
+  readonly target: Pick<OperationDef<never, never, never, UnaryKind>, 'id' | 'kind'>
+  readonly fixed: (subject: NotificationSubject) => Readonly<Record<string, Schema.Json>>
+  readonly outcome: 'keep' | 'archive' | 'resolve'
+}
+
+export const NotificationClick = Schema.Struct({
+  eventId: BoundedId,
+  action: BoundedId,
+  fields: Schema.optionalKey(Schema.Json),
+  confirm: Schema.optionalKey(Schema.Boolean),
+})
+
+/** Why a delivery channel’s click did not run: the reference no longer matches the recipient’s current row or its source refused. */
+export class NotificationActionRefused extends Schema.TaggedError<NotificationActionRefused>()('NotificationActionRefused', {
+  reason: Schema.Literals(['not-found', 'closed', 'denied', 'failed']),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const notifyAct = defineOperation({
+  id: 'notify.act',
+  kind: 'mutation',
+  description: 'Apply an action to the recipient’s matching event. Internal to delivery channels; runs only when the recipient clicks.',
+  input: Schema.Struct({ ...NotificationClick.fields, producer: BoundedId, kind: BoundedId, kindVersion: Schema.Int, subjectId: BoundedId }),
+  output: Schema.Void,
+  error: NotificationActionRefused,
+})
+
 export interface NotificationKindDefinition<P> {
   readonly id: string
   readonly version: number
   readonly payload: Schema.Codec<P, Schema.Json>
   readonly severity: NotificationSeverity
   readonly producer: string
+  readonly actions?: ReadonlyArray<ActionDefinition>
 }
 
 export interface NotificationKind<P> {
@@ -233,6 +264,19 @@ export interface NotifyInput<P> {
 }
 
 export class NotificationKinds {
+  /** Trusted binding: only the declared operation and producer-supplied input can back this offer. */
+  static readonly action = <I, O, E>(options: {
+    readonly descriptor: Omit<NotificationAction, 'operation'>
+    readonly target: OperationDef<I, O, E, UnaryKind>
+    readonly fixed: (subject: NotificationSubject) => Partial<NoInfer<I>> & Readonly<Record<string, Schema.Json>>
+    readonly outcome?: ActionDefinition['outcome']
+  }): ActionDefinition => ({
+    descriptor: { ...options.descriptor, operation: options.target.id },
+    target: options.target,
+    fixed: options.fixed,
+    outcome: options.outcome ?? 'keep',
+  })
+
   /**
    * Declare a kind where its producer lives. The declaration names a payload Schema; a receiver validates the encoded
    * payload against it at the publish boundary, so a merely valid JSON payload never becomes a typed event.
@@ -335,28 +379,7 @@ export class NotificationKinds {
         })
         .pipe(Effect.catchCause(cause => Effect.succeed(invokeFailed(Cause.pretty(cause).split('\n')[0] ?? 'unknown cause'))))
     })
-
-  /**
-   * The input a surface sends an action's operation: `id` is the event's subject (the resource the action is about,
-   * fixed by the producer), plus only the values of the action's declared editable `fields`. Every other key a surface
-   * collected is dropped, so a click can never retarget the action or override its subject.
-   */
-  static readonly actionInput = (input: {
-    readonly subject: NotificationSubject
-    readonly action: NotificationAction
-    readonly values?: Schema.JsonObject | undefined
-  }): Schema.JsonObject => {
-    const collected: Record<string, Schema.Json> = {}
-    for (const field of input.action.fields) {
-      if (field === 'id' || reservedKeys.has(field)) continue
-      const value = input.values?.[field]
-      if (value !== undefined) collected[field] = value
-    }
-    return { ...collected, id: input.subject.id }
-  }
 }
-
-const reservedKeys = new Set(['__proto__', 'constructor', 'prototype'])
 
 export class NotificationKindConflict extends Schema.TaggedError<NotificationKindConflict>()('NotificationKindConflict', {
   kind: Schema.String,

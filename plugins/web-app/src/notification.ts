@@ -6,6 +6,21 @@ import { webApproveAccess, webDenyAccess } from './contracts.ts'
 /** The producer identity a sign-in request is published under; the center accepts the kind from this owner only. */
 export const webAccessProducer: Participant = { id: 'web-app', kind: 'service' }
 
+const decisions = [
+  NotificationKinds.action({
+    descriptor: { id: 'approve', label: 'Approve', fields: [], style: 'primary' },
+    target: webApproveAccess,
+    fixed: subject => ({ id: subject.id, as: 'owner' as const }),
+    outcome: 'resolve',
+  }),
+  NotificationKinds.action({
+    descriptor: { id: 'deny', label: 'Deny', fields: [], style: 'danger' },
+    target: webDenyAccess,
+    fixed: subject => ({ id: subject.id }),
+    outcome: 'resolve',
+  }),
+]
+
 /**
  * A browser waits for the owner to approve it. The payload is what an owner screen shows next to the buttons: the match
  * code to compare, the host and the name the browser gave. Never the browser's request id, a token or a path.
@@ -14,6 +29,7 @@ export const webAccessRequestKind = NotificationKinds.define({
   id: 'web.access-request',
   version: 1,
   producer: 'web-app',
+  actions: decisions,
   severity: 'blocking',
   payload: Schema.Struct({ matchCode: Schema.String, host: Schema.String, name: Schema.NullOr(Schema.String) }),
 })
@@ -22,10 +38,7 @@ export const webAccessRequestKind = NotificationKinds.define({
  * Approve and Deny run `web.approveAccess` / `web.denyAccess` with the request's owner-facing id (the subject), under
  * whoever clicks: the operation re-checks the caller's exposure and that the request is still pending when it runs.
  */
-export const webAccessActions: ReadonlyArray<NotificationAction> = [
-  { id: 'approve', label: 'Approve', operation: webApproveAccess.id, fields: [], style: 'primary' },
-  { id: 'deny', label: 'Deny', operation: webDenyAccess.id, fields: [], style: 'danger' },
-]
+export const webAccessActions: ReadonlyArray<NotificationAction> = decisions.map(action => action.descriptor)
 
 /** One request is one notification: approving, denying or expiring it closes the same row. */
 export const webAccessDedupeKey = (accessId: string): string => `web.access-request:${accessId}`

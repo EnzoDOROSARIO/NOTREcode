@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { InboxActions, InboxItem, inboxList, inboxWatch } from '@maocode/inbox/contracts'
+import { inboxAct, InboxActions, InboxItem, inboxList, inboxWatch } from '@maocode/inbox/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
@@ -35,14 +35,14 @@ class Load extends Command.Service<Load>()('notification-inbox/Load', { args: {}
 }
 
 class Decide extends Command.Service<Decide>()('notification-inbox/Decide', {
-  args: { operation: Schema.String, input: Schema.Json, notice: Schema.String },
+  args: { id: Schema.String, eventId: Schema.String, action: Schema.String, notice: Schema.String },
   success: Message,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       KernelClient,
       client => input =>
-        client.invokeById(input.operation, input.input).pipe(
+        client.invoke(inboxAct, { id: input.id, eventId: input.eventId, action: input.action }).pipe(
           Effect.match({
             onSuccess: () => Message.Decided({ notice: input.notice }),
             onFailure: error => Message.Refused({ message: describeError(error) }),

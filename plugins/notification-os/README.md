@@ -20,10 +20,10 @@ participant. It adds no operation and no hook on any other one.
 
 ## What a click does
 
-The notifier prints the clicked action; the plugin runs that action's operation (`web.approveAccess` /
-`web.denyAccess`) through the kernel as the installation's participant, with the input the notification contract
-builds (`{ id: subject.id }`). The operation re-checks the request when it runs: one already approved, denied or expired
-refuses, and a follow-up notification says so. A request decided elsewhere (the CLI, the web inbox) stops the wait. A
+The notifier prints the clicked action; the plugin sends the event reference and action ID to `notify.act` as the
+installation's participant. The receiver checks the recipient's current row and the registered action binding before
+calling `web.approveAccess` or `web.denyAccess`. A stale, already-decided or expired request refuses, and a follow-up
+notification says so. A request decided elsewhere (the CLI, the web inbox) stops the wait. A
 body click, a dismissal or a timeout runs nothing.
 
 ## What it never shows

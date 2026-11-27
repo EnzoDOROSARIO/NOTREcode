@@ -2,7 +2,7 @@ import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentP
 import { agentContext } from '@maocode/agent-loop/context'
 import { budgetsStatus } from '@maocode/budgets/contracts'
 import { goalsGet } from '@maocode/goals/contracts'
-import { inboxCounts, inboxList, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
+import { inboxAct, inboxCounts, inboxList, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
 import { toolsList } from '@maocode/mcp/contracts'
 import { RenderFormatterOutput, renderedFromFormatter, renderOutput } from '@maocode/mcp/render'
 import { modelsList } from '@maocode/models/contracts'
@@ -148,7 +148,7 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       return Effect.asVoid(connection.invoke(inboxMarkRead, { ids: [command.id] }))
     case 'DecideInbox':
       return Effect.andThen(
-        connection.invokeEncoded(command.operation, command.input),
+        connection.invoke(inboxAct, { id: command.id, eventId: command.eventId, action: command.action }),
         emit({ _tag: 'Notice', text: command.action === 'approve' ? 'Sign-in approved' : 'Sign-in denied' }),
       )
     case 'LoadBudget':

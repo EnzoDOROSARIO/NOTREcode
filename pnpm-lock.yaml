@@ -3395,18 +3395,27 @@ importers:
       '@maocode/host':
         specifier: workspace:*
         version: link:../../../packages/host
+      '@maocode/inbox':
+        specifier: workspace:*
+        version: link:../../inbox
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
       '@maocode/notification-os':
         specifier: workspace:*
         version: link:..
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../../runs
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../../threads
       '@maocode/web-app':
         specifier: workspace:*
         version: link:../../web-app

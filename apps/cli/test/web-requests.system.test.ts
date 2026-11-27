@@ -14,6 +14,11 @@ const Created = Schema.Struct({
   approveCommand: Schema.String,
   otherHome: Schema.Boolean,
 })
+const InboxPage = Schema.fromJsonString(
+  Schema.Struct({
+    items: Schema.Array(Schema.Struct({ id: Schema.String, notification: Schema.NullOr(Schema.Struct({ eventId: Schema.String })) })),
+  }),
+)
 const Approved = Schema.Struct({ _tag: Schema.Literal('Approved'), token: Schema.String, participant: Schema.Struct({ id: Schema.String }) })
 
 /** What the served page sends: a same-origin JSON POST. */
@@ -130,6 +135,24 @@ describe('mao web requests across processes', () => {
         const again = yield* mao(home, ['web', 'requests', 'approve', request.matchCode])
         assert.notStrictEqual(again.exitCode, 0, 'one approval yields one session')
         assert.include(again.stderr, 'already signed a browser in')
+
+        const second = yield* post(served, '/web/request', { name: 'Studio' })
+        assert.strictEqual(second.status, 200)
+        const secondRequest = Schema.decodeUnknownSync(Schema.fromJsonString(Created))(second.body)
+        const inbox = yield* mao(home, ['inbox', '--json'])
+        assert.strictEqual(inbox.exitCode, 0, inbox.stderr)
+        const row = Schema.decodeUnknownSync(InboxPage)(inbox.stdout).items[0]
+        if (row === undefined || row.notification === null) return yield* Effect.die('the new sign-in request is not in the inbox')
+        const deny = ['inbox', 'act', row.id, 'deny', '--event-id', row.notification.eventId]
+        const denied = yield* mao(home, deny)
+        assert.strictEqual(denied.exitCode, 0, denied.stderr)
+        assert.include(denied.stdout, 'Action applied.')
+        const stale = yield* mao(home, deny)
+        assert.notStrictEqual(stale.exitCode, 0)
+        assert.include(stale.stderr, 'no longer actionable')
+        const deniedStatus = yield* post(served, '/web/request/status', { requestId: secondRequest.requestId })
+        assert.strictEqual(deniedStatus.status, 200)
+        assert.deepStrictEqual(JSON.parse(deniedStatus.body), { _tag: 'Denied' })
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer))),
     // One `mao serve` and five CLI processes from source (~1-2 s each to boot).
     60_000,

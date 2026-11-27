@@ -253,7 +253,7 @@ describe('notification contract: inert until a receiver registers it', () => {
   })
 })
 
-describe('notification contract: resolve and action input', () => {
+describe('notification contract: resolve and action bindings', () => {
   it.live('resolve answers NoAdapter with no receiver, and a receiver without notify.resolve impl is Failed, not Accepted', () =>
     Effect.gen(function* () {
       const input = { kind: runApprovalKind, dedupeKey: 'run:r1', resolution: 'resolved' as const, resolvedAt: 2_000 }
@@ -262,15 +262,4 @@ describe('notification contract: resolve and action input', () => {
       assert.strictEqual(receipt._tag, 'Failed')
     }),
   )
-
-  it('an action input carries the subject id and only the declared editable fields', () => {
-    const action = { id: 'approve', label: 'Approve', operation: 'runs.approve', fields: ['note', 'id', '__proto__'], style: 'primary' as const }
-    const input = NotificationKinds.actionInput({
-      subject: { kind: 'run', id: 'r1' },
-      action,
-      values: { note: 'ok', id: 'someone-else', runId: 'r2', ['__proto__']: { polluted: true } },
-    })
-    assert.deepStrictEqual(input, { note: 'ok', id: 'r1' }, 'a click cannot retarget the subject or add undeclared keys')
-    assert.isFalse('polluted' in {}, 'the prototype stays clean')
-  })
 })

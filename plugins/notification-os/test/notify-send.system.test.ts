@@ -1,25 +1,17 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@maocode/host'
-import { contribute, definePlugin, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
-import { notifyPublish, notifyResolve } from '@maocode/runtime-contracts/notifications'
+import { makeInboxPlugin } from '@maocode/inbox'
+import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
+import { runsPlugin } from '@maocode/runs'
 import { node } from '@maocode/storage-sqlite/node'
+import { threadsPlugin } from '@maocode/threads'
 import { webAccessRequests, webAppPlugin, webRequestAccess, webRequestStatus } from '@maocode/web-app'
+import { webAccessProducer, webAccessRequestKind } from '@maocode/web-app/notification'
 import { Effect, FileSystem, Path, Queue } from 'effect'
 import { type OsNotificationOutcome, osNotificationsPlugin } from '../src/index.ts'
 
 const owner: Invocation = { participant: { id: 'owner', kind: 'human' }, scope: {}, correlationId: 'corr-owner' }
-
-/** Accepts every event, like a center would: the adapter only acts on accepted ones. */
-const acceptingReceiver = definePlugin({
-  id: 'accepting-receiver',
-  version: '1',
-  operations: [notifyPublish, notifyResolve],
-  setup: Effect.succeed([
-    contribute(notifyPublish).impl({ name: 'accept', run: () => Effect.succeed({ _tag: 'Accepted' as const }) }),
-    contribute(notifyResolve).impl({ name: 'accept', run: () => Effect.succeed({ _tag: 'Accepted' as const }) }),
-  ]),
-})
 
 /**
  * A `notify-send` on PATH that records each argv (one per line, NUL-free) and answers like libnotify 0.8: `--help`
@@ -77,7 +69,12 @@ const scenario = (
         }
         yield* Effect.gen(function* () {
           const kernel = yield* makeKernel([
-            acceptingReceiver,
+            threadsPlugin,
+            runsPlugin(),
+            makeInboxPlugin({
+              notificationKinds: [{ kind: webAccessRequestKind, owner: { id: webAccessProducer.id, kind: webAccessProducer.kind, installation: null } }],
+              notificationOwner: owner.participant,
+            }),
             webAppPlugin({ ownerParticipant: owner.participant }),
             osNotificationsPlugin({ recipient: owner.participant, onOutcome: outcome => Queue.offer(outcomes, outcome).pipe(Effect.asVoid) }),
           ])

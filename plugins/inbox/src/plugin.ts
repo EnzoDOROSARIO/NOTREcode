@@ -1,7 +1,14 @@
 import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Invocation, invoke, type Participant, withInvocation } from '@maocode/kernel'
 import { reportHealth } from '@maocode/observability/health'
 import { migrate } from '@maocode/storage-sqlite'
-import { type NotificationEvent, type NotificationKind, notifyPublish, notifyResolve, type PublishReceipt } from '@maocode/runtime-contracts/notifications'
+import {
+  type NotificationEvent,
+  type NotificationKind,
+  notifyAct,
+  notifyPublish,
+  notifyResolve,
+  type PublishReceipt,
+} from '@maocode/runtime-contracts/notifications'
 import { runsApprove, runsCancel, runsPause, runsRecover, runsReject, runsResume, runsRetry, runsStart, type RunState, type RunSummary } from '@maocode/runs'
 import { type Message, messagesList, messagesSend, type ParticipantRef, presenceGet, type Thread, threadsGet } from '@maocode/threads/contracts'
 import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
@@ -12,6 +19,7 @@ import {
   type AttentionItem,
   type AttentionKind,
   attentionKinds,
+  inboxAct,
   inboxArchive,
   inboxCounts,
   inboxGet,
@@ -38,6 +46,7 @@ import {
   operations,
 } from './contracts.ts'
 import { type MentionCandidate, parseMentions, resolveMentions } from './mentions.ts'
+import { executeAction, neutralRefusal } from './center/actions.ts'
 import { CenterModel } from './center/model.ts'
 import { type InboxChange, type InboxRemoval, InboxStoreIdentity, type ItemFilter, makeStore, migrations, type RecipientChange } from './store.ts'
 
@@ -517,7 +526,43 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
 
       const reportStorage = (error: InboxStorageFailure) => Effect.succeed(refused(error.hint))
 
+      const actionStore = {
+        kind: (notice: NonNullable<InboxItem['notification']>) => kinds.get(kindKey(notice.producer, notice.kind, notice.kindVersion))?.kind,
+        claim: store.claimAction,
+        archive: (item: InboxItem, eventId: string, at: number) =>
+          withWrites(Effect.flatMap(store.archiveActed(item, eventId, at), change => (change === undefined ? Effect.void : publish(change)))),
+      }
+
       return [
+        contribute(inboxAct).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            executeAction({
+              ...actionStore,
+              entry: 'inbox.act',
+              click: input,
+              notFound: () => itemNotFound([input.id]),
+              row: now => Effect.flatMap(CurrentInvocation, invocation => getOwned(toRef(invocation.participant), input.id, now)),
+            }),
+        }),
+        contribute(notifyAct).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            executeAction({
+              ...actionStore,
+              entry: 'notify.act',
+              click: input,
+              notFound: () => itemNotFound([]),
+              row: now =>
+                Effect.gen(function* () {
+                  const invocation = yield* CurrentInvocation
+                  const item = yield* store.getByEvent(toRef(invocation.participant), input, now)
+                  return item !== undefined && (yield* threadVisible(item.thread)) ? item : undefined
+                }),
+            }).pipe(Effect.mapError(neutralRefusal)),
+        }),
         contribute(notifyPublish).impl({
           name: 'sqlite',
           strength: 'default',

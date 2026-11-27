@@ -53,15 +53,13 @@ const inbox = (item: InboxItem): Model => ({
 const pressChar = (model: Model, text: string) => Update.apply(model, { _tag: 'Input', event: { _tag: 'Key', key: { id: 'char', text } } })
 
 describe('the inbox card for a sign-in request', () => {
-  it('shows the match code and the a/d keys, and each key calls its operation with the subject id', () => {
+  it('shows the match code and the a/d keys, and each key sends an inbox row and event reference, never a target operation', () => {
     const model = inbox(accessRequest())
     const text = Canvas.toPlainText(view(model, darkTheme).screen)
     assert.include(text, 'Match code: work-jazz')
     assert.include(text, 'a Approve   d Deny')
-    assert.deepStrictEqual(pressChar(model, 'a').commands, [
-      { _tag: 'DecideInbox', operation: 'web.approveAccess', input: { id: 'RHEJ1-5Z8S8' }, action: 'approve' },
-    ])
-    assert.deepStrictEqual(pressChar(model, 'd').commands, [{ _tag: 'DecideInbox', operation: 'web.denyAccess', input: { id: 'RHEJ1-5Z8S8' }, action: 'deny' }])
+    assert.deepStrictEqual(pressChar(model, 'a').commands, [{ _tag: 'DecideInbox', id: 'n1', eventId: 'e1', action: 'approve' }])
+    assert.deepStrictEqual(pressChar(model, 'd').commands, [{ _tag: 'DecideInbox', id: 'n1', eventId: 'e1', action: 'deny' }])
   })
 
   it('offers nothing once the request is decided or expired', () => {

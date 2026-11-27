@@ -1,11 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, CurrentInvocation, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
-import { NotificationKinds, type NotificationEvent, notifyPublish, notifyResolve, type ResolveEvent } from '@maocode/runtime-contracts/notifications'
+import { type NotificationEvent, notifyPublish, notifyResolve, type ResolveEvent } from '@maocode/runtime-contracts/notifications'
 import { node } from '@maocode/storage-sqlite/node'
 import { Effect, FileSystem, Path, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
-import { type WebAppPluginOptions, webAccessRequests, webAppPlugin, webRequestAccess, webRequestStatus } from '../src/index.ts'
+import { type WebAppPluginOptions, webAccessRequests, webAppPlugin, webApproveAccess, webDenyAccess, webRequestAccess, webRequestStatus } from '../src/index.ts'
 import { webAccessRequestKind } from '../src/notification.ts'
 
 const owner: Invocation = { participant: { id: 'owner', kind: 'human' }, scope: {}, correlationId: 'corr-owner' }
@@ -56,15 +56,6 @@ const scenario = (title: string, body: (kernel: KernelShape, received: Received)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-/** What a surface does on a click: the action's operation, by id, with the input the contract builds, as the clicker. */
-const click = (kernel: KernelShape, event: NotificationEvent, actionId: string, as: Invocation = owner) =>
-  Effect.gen(function* () {
-    const action = event.actions.find(candidate => candidate.id === actionId)
-    assert.isDefined(action)
-    if (action === undefined) return yield* Effect.die('no such action')
-    return yield* kernel.invokeEncoded(action.operation, NotificationKinds.actionInput({ subject: event.subject, action })).pipe(withInvocation(as))
-  })
-
 const onlyEvent = (received: Received) =>
   Effect.gen(function* () {
     const published = yield* Ref.get(received.published)
@@ -98,11 +89,11 @@ describe('web.access-request notification', () => {
     }),
   )
 
-  scenario('Approve runs web.approveAccess as the clicker, signs the browser in and closes the notification', (kernel, received) =>
+  scenario('direct approval signs the browser in as the approver and closes the notification', (kernel, received) =>
     Effect.gen(function* () {
       const created = yield* kernel.invoke(webRequestAccess, { address: '203.0.113.9' })
       const { event } = yield* onlyEvent(received)
-      const approved = yield* click(kernel, event, 'approve')
+      const approved = yield* kernel.invoke(webApproveAccess, { id: event.subject.id }).pipe(withInvocation(owner))
       assert.include(JSON.stringify(approved), '"participant":{"id":"owner","kind":"human"}', 'the session speaks for whoever clicked')
       const status = yield* kernel.invoke(webRequestStatus, { requestId: created.requestId })
       assert.strictEqual(status._tag, 'Approved')
@@ -113,24 +104,24 @@ describe('web.access-request notification', () => {
     }),
   )
 
-  scenario('Deny closes it too, and a later Approve on the same notification is refused by the operation’s own re-check', (kernel, received) =>
+  scenario('direct denial closes the notification and later approval is refused by the source', (kernel, received) =>
     Effect.gen(function* () {
       const created = yield* kernel.invoke(webRequestAccess, { address: '203.0.113.9' })
       const { event } = yield* onlyEvent(received)
-      yield* click(kernel, event, 'deny')
-      const late = yield* Effect.flip(click(kernel, event, 'approve'))
+      yield* kernel.invoke(webDenyAccess, { id: event.subject.id }).pipe(withInvocation(owner))
+      const late = yield* Effect.flip(kernel.invoke(webApproveAccess, { id: event.subject.id }).pipe(withInvocation(owner)))
       assert.include(JSON.stringify(late), 'already refused')
       assert.strictEqual((yield* kernel.invoke(webRequestStatus, { requestId: created.requestId }))._tag, 'Denied')
       assert.strictEqual((yield* Ref.get(received.resolved)).length, 1)
     }),
   )
 
-  scenario('an expired request cannot be approved from its notification', (kernel, received) =>
+  scenario('the source refuses approval of an expired request', (kernel, received) =>
     Effect.gen(function* () {
       yield* kernel.invoke(webRequestAccess, { address: '203.0.113.9' })
       const { event } = yield* onlyEvent(received)
       yield* TestClock.adjust('6 minutes')
-      const late = yield* Effect.flip(click(kernel, event, 'approve'))
+      const late = yield* Effect.flip(kernel.invoke(webApproveAccess, { id: event.subject.id }).pipe(withInvocation(owner)))
       assert.include(JSON.stringify(late), 'expired')
     }),
   )

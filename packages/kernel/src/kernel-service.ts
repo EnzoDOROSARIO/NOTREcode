@@ -22,6 +22,8 @@ export interface PinRef {
 export interface InvokeOptions {
   /** Run on pinned behavior. Guards still come from the current generation. Nested calls inherit the pin. */
   readonly pin?: PinRef
+  /** Fail if a security-sensitive lookup no longer describes the current generation. Never runs pinned behavior. */
+  readonly currentGeneration?: number
 }
 
 export interface GenerationInfo {
