@@ -26,6 +26,8 @@ export interface SnapshotOptions {
    * process's home; a test passes the home it built.
    */
   readonly maocodeHome?: string | undefined
+  /** A VCS inventory can narrow the regular files sent; it cannot override the home guard or deny-list. */
+  readonly files?: ReadonlyArray<string> | undefined
 }
 
 const ignoredDirectories = new Set(['node_modules'])
@@ -130,9 +132,14 @@ const refuseSharedHome = Effect.fn('snapshot home guard')(function* (root: strin
 })
 
 /** Walks `root` without descending into ignored directories; paths are `/`-separated and relative to `root`. */
-const listFiles = Effect.fn('snapshot list-files')(function* (root: string) {
+const listFiles = Effect.fn('snapshot list-files')(function* (root: string, inventory: ReadonlyArray<string> | undefined) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+  const files = inventory === undefined ? undefined : new Set(inventory)
+  const directories = new Set<string>()
+  for (const file of files ?? []) {
+    for (let cut = file.lastIndexOf('/'); cut > 0; cut = file.lastIndexOf('/', cut - 1)) directories.add(file.slice(0, cut))
+  }
   const walk = (relative: string): Effect.Effect<ReadonlyArray<string>, SnapshotFailed> =>
     fs.readDirectoryEntries(relative === '' ? root : path.join(root, relative)).pipe(
       Effect.mapError(error => failure(relative === '' ? root : relative, error.message)),
@@ -141,8 +148,10 @@ const listFiles = Effect.fn('snapshot list-files')(function* (root: string) {
           entries,
           entry => {
             const child = relative === '' ? entry.name : `${relative}/${entry.name}`
-            if (entry.type === 'Directory') return deniedDirectory(entry.name) ? Effect.succeed([]) : walk(child)
-            return Effect.succeed(entry.type === 'File' && !deniedFile(entry.name) ? [child] : [])
+            if (entry.type === 'Directory') {
+              return deniedDirectory(entry.name) || (files !== undefined && !directories.has(child)) ? Effect.succeed([]) : walk(child)
+            }
+            return Effect.succeed(entry.type === 'File' && !deniedFile(entry.name) && (files === undefined || files.has(child)) ? [child] : [])
           },
           { concurrency: 16 },
         ),
@@ -162,7 +171,7 @@ export const takeSnapshot = Effect.fn('snapshot take')(function* (root: string, 
 
   yield* refuseSharedHome(root, options)
   const startedAt = performance.now()
-  const paths = yield* listFiles(root)
+  const paths = yield* listFiles(root, options.files)
   const manifest = yield* Effect.forEach(
     paths,
     relative =>

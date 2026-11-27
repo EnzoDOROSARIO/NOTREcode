@@ -73,6 +73,22 @@ it.live('a snapshot skips databases, .env files, credentials and VCS internals',
   }).pipe(Effect.provide(platformLayer), Effect.scoped),
 )
 
+it.live('a caller can narrow the snapshot to its VCS inventory without overriding safety exclusions', () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-snapshot-inventory-' })
+    for (const directory of ['src', 'unlisted', 'node_modules']) yield* fs.makeDirectory(path.join(root, directory))
+    for (const file of ['src/work-in-progress.ts', 'unlisted/generated.ts', 'node_modules/module.js', '.env.local'])
+      yield* fs.writeFileString(path.join(root, file), 'not on the worker yet')
+    const snapshot = yield* takeSnapshot(root, { files: ['src/work-in-progress.ts', 'node_modules/module.js', '.env.local', '../outside'] })
+    assert.deepStrictEqual(
+      snapshot.manifest.map(entry => entry.path),
+      ['src/work-in-progress.ts'],
+    )
+  }).pipe(Effect.provide(platformLayer), Effect.scoped),
+)
+
 /** A snapshot that would carry the installation home is refused, never quietly filtered. */
 it.live('a snapshot refuses a root that is, is inside, or contains the maocode home', () =>
   Effect.gen(function* () {

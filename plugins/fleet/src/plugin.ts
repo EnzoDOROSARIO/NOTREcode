@@ -51,6 +51,8 @@ export interface FleetOptions {
   readonly tokenTtlMs?: number | undefined
   /** Default timeout of a `fleet.run` command. Default two minutes. */
   readonly commandTimeoutMs?: number | undefined
+  /** Optional file inventory for an isolated coordinator dedicated to one workspace. */
+  readonly snapshotFiles?: ReadonlyArray<string> | undefined
 }
 
 export interface HostedFleetOptions extends Omit<FleetOptions, 'coordinator'> {
@@ -184,7 +186,7 @@ export const fleetPlugin = (options: FleetOptions) =>
       const rootOf = (input: { readonly workspace?: string | undefined }) =>
         input.workspace === undefined ? Effect.map(invoke(workspaceRoot, {}), result => result.root) : Effect.succeed(input.workspace)
       const snapshotOf = (root: string) =>
-        takeSnapshot(root).pipe(
+        takeSnapshot(root, { files: options.snapshotFiles }).pipe(
           Effect.provide(services),
           Effect.mapError(error => new PlacementFailed({ message: `${error.path}: ${error.message}`, hint: error.hint })),
           Effect.map(snapshot => {

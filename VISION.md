@@ -288,6 +288,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 28. ◐ Reciprocity as plugins: credits, contribution receipts, trading compute for model capacity, seeders and leechers. Signed receipts, a given/taken ledger and a replaceable reciprocity guard are built; credits and markets are not.
 29. ✗ A mandatory blockchain, token, currency or marketplace (rejected).
 30. ✗ A cluster framework as the federation protocol (rejected; a candidate inside one installation).
+31. ◐ Run heavy verification suites on a fleet worker from any workspace, with live results and a warm dependency cache. missing: submit a local snapshot to a paired server without an SSH bootstrap.
 
 ## 12. Deployment and storage
 
