@@ -1,4 +1,6 @@
-import { Schema } from 'effect'
+import { defineOperation, Kernel } from '@maocode/kernel'
+import { NotificationAudience, NotificationSeverity } from '@maocode/runtime-contracts/notifications'
+import { Cause, Effect, Option, Schema } from 'effect'
 
 /**
  * The routing policy contract: who a notification event reaches and which channels each recipient actually gets, after
@@ -7,9 +9,10 @@ import { Schema } from 'effect'
  */
 
 const BoundedId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))
+const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 /** The weekdays a quiet-hours window can open on, in ISO order. */
-export const weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const
+const weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const
 export const Weekday = Schema.Literals(weekdays)
 export type Weekday = typeof Weekday.Type
 
@@ -43,3 +46,237 @@ export class QuietHoursZoneUnknown extends Schema.TaggedError<QuietHoursZoneUnkn
   message: Schema.String,
   hint: Schema.String,
 }) {}
+
+/**
+ * The in-app record is not an interruption channel: it is the row a person reads later, so no rule can switch it off and
+ * a mute never hides it.
+ */
+export const inAppChannel = 'in-app'
+
+/** What one recipient's rule decides for one channel of one kind. */
+export const PreferenceDecision = Schema.Literals(['enabled', 'muted', 'unavailable'])
+export type PreferenceDecision = typeof PreferenceDecision.Type
+
+/** The subject a rule or an event is about, so a rule can narrow to one item instead of a whole kind. */
+export const NotificationSubjectRef = Schema.Struct({ kind: BoundedId, id: BoundedId })
+export type NotificationSubjectRef = typeof NotificationSubjectRef.Type
+
+/**
+ * One concrete, stable recipient of a routed event: the participant id, its kind and the installation it belongs to, so
+ * the same id on another installation is a different person to the dispatcher.
+ */
+export const NotificationRecipient = Schema.Struct({ id: BoundedId, kind: BoundedId, installation: Schema.NullOr(BoundedId) })
+export type NotificationRecipient = typeof NotificationRecipient.Type
+
+/** The audience the router could not resolve, with the recovery path the caller can act on. */
+export class NotificationAudienceUnsupported extends Schema.TaggedError<NotificationAudienceUnsupported>()('NotificationAudienceUnsupported', {
+  audience: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** The selectors a stored rule uses: one helper answers "does this rule cover that kind or channel". */
+export class NotificationSelectors {
+  /** A kind selector is `*` (every kind), `runs.*` (one namespace) or `runs.failed` (exactly one kind). */
+  static readonly kind = (value: string): boolean => {
+    if (value === '*') return true
+    if (value.length === 0) return false
+    const wildcard = value.indexOf('*')
+    if (wildcard === -1) return !value.includes(' ')
+    return value.endsWith('.*') && wildcard === value.length - 1 && value.length > 2
+  }
+
+  /** A channel selector is `*` (every channel) or exactly one channel id. */
+  static readonly channel = (value: string): boolean => value === '*' || (value.length > 0 && !value.includes('*'))
+
+  /** Whether one kind matches a selector: a namespace selector also names the namespace itself. */
+  static readonly matchesKind = (input: { readonly selector: string; readonly kind: string }): boolean => {
+    if (input.selector === '*') return true
+    if (!input.selector.endsWith('.*')) return input.kind === input.selector
+    const namespace = input.selector.slice(0, -2)
+    return input.kind === namespace || input.kind.startsWith(`${namespace}.`)
+  }
+}
+
+/**
+ * What the router is asked about one event. It carries no body and no payload: a dispatcher needs the audience, the kind,
+ * the severity, the subject and the device, and nothing it could leak to a channel.
+ */
+export const RouteRequest = Schema.Struct({
+  audience: NotificationAudience,
+  kind: BoundedId,
+  severity: NotificationSeverity,
+  subject: NotificationSubjectRef,
+  /** The channels to decide; absent, the installation's own channel list. */
+  channels: Schema.optionalKey(Schema.Array(BoundedId)),
+  /** The device the answer is for (a paired phone); absent, the person's account. */
+  device: Schema.optionalKey(BoundedId),
+})
+export type RouteRequest = typeof RouteRequest.Type
+
+/** Why one channel got its decision, so a surface can explain a silent notification instead of guessing. */
+const routeReasons = ['default', 'preference', 'mute', 'quiet-hours', 'breakthrough', 'permission'] as const
+export const RouteReason = Schema.Literals(routeReasons)
+export type RouteReason = typeof RouteReason.Type
+
+/** One channel's answer for one recipient: deliver now, or hold it back and say why. */
+export const RouteChannelDecision = Schema.Struct({
+  channel: BoundedId,
+  decision: Schema.Literals(['deliver', 'suppress']),
+  reason: RouteReason,
+})
+export type RouteChannelDecision = typeof RouteChannelDecision.Type
+
+/** One authorized recipient and the effective decision per channel. */
+const RouteRecipient = Schema.Struct({ participant: NotificationRecipient, channels: Schema.Array(RouteChannelDecision) })
+
+/**
+ * What routing answered. `Routed` is the only form a dispatcher delivers from; `Unsupported` is a typed refusal to guess
+ * an audience, `Denied` a refusal to route on behalf of a transport caller, and `Failed` a receiver that threw.
+ * `NoAdapter` is what the helper returns when nothing implements routing: never a fabricated empty delivery.
+ */
+export const RouteOutcome = Schema.Union([
+  Schema.TaggedStruct('Routed', { recipients: Schema.Array(RouteRecipient) }),
+  Schema.TaggedStruct('Unsupported', { audience: BoundedId, message: Schema.String, hint: Schema.String }),
+  Schema.TaggedStruct('Denied', { message: Schema.String, hint: Schema.String }),
+  Schema.TaggedStruct('NoAdapter', {}),
+  Schema.TaggedStruct('Failed', { message: Schema.String }),
+])
+export type RouteOutcome = typeof RouteOutcome.Type
+
+export const notifyRoute = defineOperation({
+  id: 'notify.route',
+  kind: 'query',
+  version: '1',
+  description:
+    'Resolve who receives one notification event and which channels each recipient actually gets, after their preferences, mutes, device permissions and quiet hours. Internal: a delivery coordinator calls it in-process.',
+  input: RouteRequest,
+  output: RouteOutcome,
+})
+
+const failed = (message: string): RouteOutcome => ({ _tag: 'Failed', message })
+
+/**
+ * Ask the selected router for one event, the way a producer asks the neutral receiver to publish: absent, the answer is
+ * `NoAdapter` and no work happens, and a router that throws is reported as `Failed` instead of a fabricated delivery.
+ */
+export const routeNotification = (input: RouteRequest): Effect.Effect<RouteOutcome, never, Kernel> =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const registered = yield* Effect.option(kernel.operation(notifyRoute.id))
+    if (Option.isNone(registered)) return { _tag: 'NoAdapter' } satisfies RouteOutcome
+    return yield* kernel.invoke(notifyRoute, input).pipe(
+      // One tag, one answer: an unexpected failure stays visible instead of turning into "nobody to notify".
+      Effect.catchTag('ResolutionError', error => Effect.succeed(failed(`${error.kind}: ${error.message}`))),
+      Effect.catchTag('InvalidInput', error => Effect.succeed(failed(`InvalidInput: ${error.message}`))),
+      Effect.catchTag('PlanDrift', error => Effect.succeed(failed(`PlanDrift: ${error.message}`))),
+      Effect.catchCause(cause => Effect.succeed(failed(Cause.pretty(cause).split('\n')[0] ?? 'unknown cause'))),
+    )
+  })
+
+/**
+ * One stored rule as the settings surface reads it back: the selectors it covers, what it decides, and whether it is
+ * narrowed to one of the person's devices (`null` for the account).
+ */
+const PreferenceRule = Schema.Struct({
+  kind: BoundedId,
+  subject: Schema.NullOr(NotificationSubjectRef),
+  channel: BoundedId,
+  decision: PreferenceDecision,
+  device: Schema.NullOr(BoundedId),
+  updatedAt: Millis,
+})
+
+/** One stored quiet window, and the device it is narrowed to (`null` for the account). */
+const QuietHoursPreference = Schema.Struct({ quiet: QuietHours, device: Schema.NullOr(BoundedId), updatedAt: Millis })
+
+/** Everything one person's settings read back: every rule and window they own, and nothing of anybody else's. */
+export const PreferencesView = Schema.Struct({ rules: Schema.Array(PreferenceRule), quietWindows: Schema.Array(QuietHoursPreference) })
+export type PreferencesView = typeof PreferencesView.Type
+
+/** The preference rows could not be decoded or persisted; the notification itself is unaffected. */
+export class RoutingStorageFailure extends Schema.TaggedError<RoutingStorageFailure>()('RoutingStorageFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** A setting the caller sent that cannot be stored as sent, with the field and the fix. */
+export class NotificationSettingInvalid extends Schema.TaggedError<NotificationSettingInvalid>()('NotificationSettingInvalid', {
+  field: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/**
+ * A transport caller writing a setting it does not own: a paired device may narrow its own row, never rewrite the
+ * person's account row, until an explicit device-to-person delegation exists.
+ */
+export class NotificationSettingDenied extends Schema.TaggedError<NotificationSettingDenied>()('NotificationSettingDenied', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** Every way a setting read or write can be refused, so each tag keeps its own meaning and hint. */
+const NotificationSettingRefused = Schema.Union([NotificationSettingInvalid, NotificationSettingDenied, QuietHoursZoneUnknown, RoutingStorageFailure])
+
+export const notificationsPreferences = defineOperation({
+  id: 'notifications.preferences',
+  kind: 'query',
+  version: '1',
+  description:
+    "The caller's own notification preferences: one rule per kind, channel and device, plus every quiet window they own. Runs only when the user asks what their notification settings are.",
+  input: Schema.Struct({}),
+  output: PreferencesView,
+  error: NotificationSettingRefused,
+})
+
+export const notificationsSetPreference = defineOperation({
+  id: 'notifications.setPreference',
+  kind: 'mutation',
+  version: '1',
+  description:
+    'Set one notification rule for the calling person: a kind selector, a channel selector and a decision, optionally narrowed to one subject or one device. Runs only when the user changes a notification setting.',
+  input: Schema.Struct({
+    kind: BoundedId,
+    channel: BoundedId,
+    decision: PreferenceDecision,
+    /** Narrow the rule to one subject (`{ kind, id }`); absent, it covers the whole kind selector. */
+    subject: Schema.optionalKey(NotificationSubjectRef),
+    /** Narrow the rule to one of the person's devices; absent, it covers the account. */
+    device: Schema.optionalKey(BoundedId),
+  }),
+  output: PreferencesView,
+  error: NotificationSettingRefused,
+})
+
+export const notificationsSetQuietHours = defineOperation({
+  id: 'notifications.setQuietHours',
+  kind: 'mutation',
+  version: '1',
+  description:
+    "Set, replace or clear (with `quiet: null`) the calling person's quiet-hours window: an IANA zone, the weekdays it opens on, and its local start and end. Runs only when the user changes their quiet hours.",
+  input: Schema.Struct({ quiet: Schema.NullOr(QuietHours), device: Schema.optionalKey(BoundedId) }),
+  output: PreferencesView,
+  error: NotificationSettingRefused,
+})
+
+export const notificationsMute = defineOperation({
+  id: 'notifications.mute',
+  kind: 'mutation',
+  version: '1',
+  description:
+    'Mute one kind or one subject for the calling person: interruptions stop while the in-app record still arrives. Runs only when the user mutes a notification.',
+  input: Schema.Struct({ kind: Schema.optionalKey(BoundedId), subject: Schema.optionalKey(NotificationSubjectRef), device: Schema.optionalKey(BoundedId) }),
+  output: PreferencesView,
+  error: NotificationSettingRefused,
+})
+
+export const notificationsUnmute = defineOperation({
+  id: 'notifications.unmute',
+  kind: 'mutation',
+  version: '1',
+  description: 'Undo a mute for the calling person, by the same kind or subject selector it was set with. Runs only when the user unmutes a notification.',
+  input: Schema.Struct({ kind: Schema.optionalKey(BoundedId), subject: Schema.optionalKey(NotificationSubjectRef), device: Schema.optionalKey(BoundedId) }),
+  output: PreferencesView,
+  error: NotificationSettingRefused,
+})

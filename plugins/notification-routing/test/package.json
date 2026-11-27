@@ -9,7 +9,6 @@
     "@effect/vitest": "catalog:",
     "@maocode/kernel": "workspace:*",
     "@maocode/notification-routing": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   }

@@ -1,0 +1,92 @@
+# @maocode/notification-routing
+
+Who a notification reaches, and which channel may interrupt them now. A neutral router for the delivery seam: it resolves
+an event's audience to concrete recipients and answers, per recipient and channel, `deliver` or `suppress` with the
+reason. It implements no channel and imports no inbox, so the center, a push adapter, an OS notifier or a third-party
+dispatcher can all ask the same question, and a producer never depends on any of them.
+
+Part of the notification center work ([plan](../../plans/work/notifications.v2026-11-27.md)); chunk A froze the neutral
+producer contract in `@maocode/runtime-contracts/notifications`.
+
+## What it provides
+
+| Entry                                             | Exports                                                                                                         |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `@maocode/notification-routing`                   | `notificationRoutingPlugin(options?)`, `NotificationRoutingOptions`                                             |
+| `@maocode/notification-routing/contracts`         | `notify.route`, the settings operations, their Schemas and errors, `routeNotification` (the `NoAdapter` helper) |
+| `@maocode/notification-routing/quiet-hours`       | `quietMoment`, `quietAt`, `assertKnownZone`: the pure window math                                               |
+| `@maocode/notification-routing/preferences-store` | `makePreferencesStore`, `resolveDecision`, `quietWindowFor`, `migrations`                                       |
+
+## Operations
+
+| Operation                     | Kind     | Exposure | What                                                                                            |
+| ----------------------------- | -------- | -------- | ----------------------------------------------------------------------------------------------- |
+| `notify.route`                | query    | Internal | One event → each recipient's effective decision per channel; the dispatcher calls it in-process |
+| `notifications.preferences`   | query    | Tool     | Every rule and quiet window the calling person owns                                             |
+| `notifications.setPreference` | mutation | Tool     | One rule: a kind selector, a channel selector, a decision, optionally one subject or one device |
+| `notifications.setQuietHours` | mutation | Tool     | The person's quiet window, or `quiet: null` to clear it                                         |
+| `notifications.mute`          | mutation | Tool     | Silence one kind or one subject for the caller                                                  |
+| `notifications.unmute`        | mutation | Tool     | Undo that mute                                                                                  |
+
+`notify.route` takes the audience, the kind, the severity, the subject, the channels to decide and an optional device.
+It carries no body and no payload, so a routing answer cannot leak content to a channel.
+
+## How a decision is made
+
+1. **Audience.** `Participant` and `Caller` resolve locally, with the installation the caller belongs to. `Owner`,
+   `Team` and `Thread` need a resolver composed from the members (or team) plugin; without one the answer is
+   `Unsupported` with the recovery path and a health report, never a broadcast or a guessed owner.
+2. **Precedence.** The most specific stored rule wins: subject, then device, then exact kind, namespace wildcard, exact
+   channel, then the newest write. A `*` channel rule is about interruptions, so it never covers the in-app record.
+3. **Permission.** A channel a device reports as `unavailable` (OS or browser permission refused) suppresses whatever
+   else says, and a channel this installation has no adapter for suppresses too: availability is a fact, not a
+   preference.
+4. **Quiet hours.** Inside the person's window every interruption channel is held back while the in-app row still
+   arrives. `blocking` breaks through by default (the installation's policy), and `breakthrough: false` on the person's
+   own window opts out of that. A window may run overnight — `22:00`–`07:00` opened Wednesday is quiet until Thursday
+   morning — and reads the local wall clock in the zone the person chose, so a DST change that deletes an hour leaves
+   that hour simply not quiet while both passes of a repeated hour are quiet.
+5. **Composition.** A dispatcher asks `notify.route` through the helper, which answers `NoAdapter` when no router is
+   registered (one operation lookup, no storage, no render) and `Failed` when the rows could not be read. Delivering is
+   the channel adapter's job, after this answer.
+
+## Authorization
+
+1. Reading or writing a setting always belongs to the calling person: the operations take no participant parameter, so
+   naming somebody else is impossible rather than refused, and the rows are scoped to
+   `(participant, installation)` — the same participant id on another installation is a different principal.
+2. `notify.route` is `Internal`: a transport caller (a paired device, an MCP session, presented as a `CallerGrant`)
+   gets `Denied`, because routing would otherwise let a device enumerate recipients and read their decisions.
+3. A transport caller may write only a row narrowed to its own device, never the person's account row: nothing yet says
+   which person a paired device belongs to, so devices and people are never silently merged.
+4. The in-app record cannot be muted, and a mute never hides it: muting stops interruptions, the row stays readable.
+5. Fan-out past `maxRecipients` (default 200) is refused with the measured count.
+
+## Storage
+
+Rows live in two tables through `effect/sql`, so the same plugin runs on SQLite, D1 and a Durable Object:
+`notification_routing_rules` (participant, installation, device, kind, subject, channel, decision) and
+`notification_routing_quiet_hours` (participant, installation, device). Every route call re-reads them, so a dropped
+change notification can never leave a stale snapshot deciding to stay silent.
+
+## Options
+
+| Option            | Default        | What                                                                          |
+| ----------------- | -------------- | ----------------------------------------------------------------------------- |
+| `channels`        | `['in-app']`   | The channels this installation dispatches to                                  |
+| `breakthrough`    | `['blocking']` | The severities that interrupt a quiet window unless the person says otherwise |
+| `resolveAudience` | none           | The Owner/Team/Thread resolver, composed from the members/team plugin         |
+| `maxRecipients`   | `200`          | The fan-out bound per event                                                   |
+
+## Tests
+
+```sh
+pnpm exec vitest run plugins/notification-routing/test
+```
+
+`quiet-hours.test.ts` drives the window math directly: overnight attribution, the weekdays a window does not name, the
+spring-forward hour that never happens and both passes of the fall-back hour, and an unknown zone (never quiet, never a
+guess). `routing.test.ts` boots the adapter on a real SQLite file: an explicit participant and the caller without an
+inbox, the precedence tuple, mute versus the in-app record, quiet hours over midnight with `TestClock`, opt-out and
+breakthrough, a device permission, an installation's other participant id, the transport-caller refusal, a re-read
+snapshot, the fan-out bound, and the settings surface with its refusals.

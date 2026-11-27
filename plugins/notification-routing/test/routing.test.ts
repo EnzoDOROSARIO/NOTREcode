@@ -1,0 +1,419 @@
+import { assert, describe, it } from '@effect/vitest'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { CallerGrant, contribute, definePlugin, type Invocation, Kernel, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { toolsExposed } from '@maocode/mcp/contracts'
+import { node } from '@maocode/storage-sqlite/node'
+import { Effect, FileSystem, Layer, Path } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { TestClock } from 'effect/testing'
+import {
+  notificationsMute,
+  notificationsPreferences,
+  notificationsSetPreference,
+  notificationsSetQuietHours,
+  notificationsUnmute,
+  notifyRoute,
+  type RouteOutcome,
+  type RouteRequest,
+  routeNotification,
+} from '../src/contracts.ts'
+import { notificationRoutingPlugin, type NotificationRoutingOptions } from '../src/index.ts'
+import { makePreferencesStore, PreferenceRules, type Principal, type RuleInput, type RuleRecord } from '../src/preferences-store.ts'
+
+/** A fresh SQLite file per test: preferences are rows, and no test may see another's. */
+const temporaryFile = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  return path.join(yield* fs.makeTempDirectoryScoped(), 'routing.db')
+}).pipe(Effect.provide(NodeServices.layer))
+
+const database = Layer.unwrap(Effect.map(temporaryFile, filename => node({ filename })))
+
+/** Reads the marks a plugin contributes with exposeTools, so the adapter's own exposure load without the MCP plugin. */
+const exposureBase = definePlugin({
+  id: 'exposure-base',
+  version: '1.0.0',
+  operations: [toolsExposed],
+  setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
+})
+
+const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
+const phone: Invocation = { participant: { id: 'alice', kind: 'human', installation: 'phone' }, scope: {}, correlationId: 'corr-phone' }
+const bobCaller: Invocation = { participant: { id: 'bob', kind: 'human' }, scope: {}, correlationId: 'corr-bob' }
+
+/** The row the person at this keyboard owns, and the one the same person owns from a paired phone. */
+const alicePrincipal: Principal = { participant: 'alice', installation: null }
+const bobPrincipal: Principal = { participant: 'bob', installation: null }
+
+const request = (patch: Partial<RouteRequest> = {}): RouteRequest => ({
+  audience: { _tag: 'Participant', participant: 'bob' },
+  kind: 'runs.failed',
+  severity: 'failed',
+  subject: { kind: 'run', id: 'r1' },
+  channels: ['in-app', 'desktop'],
+  ...patch,
+})
+
+const rule = (patch: Partial<RuleInput> = {}): RuleInput => ({
+  kind: '*',
+  subject: null,
+  channel: '*',
+  decision: 'muted',
+  device: null,
+  ...patch,
+})
+
+interface RoutingTools {
+  /** The registry, for a caller-restricted call the adapter itself must refuse. */
+  readonly kernel: KernelShape
+  readonly store: ReturnType<typeof makePreferencesStore>
+  readonly route: (options?: { readonly request?: RouteRequest; readonly as?: Invocation }) => Effect.Effect<RouteOutcome, unknown>
+}
+
+/** Boots the routing adapter over a real SQLite file, then runs the body against its registry and its store. */
+const scenario = <A, E>(options: NotificationRoutingOptions, body: (tools: RoutingTools) => Effect.Effect<A, E>) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([exposureBase, notificationRoutingPlugin({ channels: installationChannels, ...options })])
+      const store = makePreferencesStore({ sql: yield* SqlClient.SqlClient })
+      return yield* body({
+        kernel,
+        store,
+        route: (input = {}) => kernel.invoke(notifyRoute, input.request ?? request()).pipe(withInvocation(input.as ?? alice)),
+      })
+    }),
+  ).pipe(Effect.provide(database))
+
+/** A kernel that loads one plugin and hands the effect its registry, for the no-adapter path. */
+const withKernel = <A, E>(plugins: Parameters<typeof makeKernel>[0], effect: Effect.Effect<A, E, Kernel>) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel(plugins)
+      return yield* Effect.provideService(effect, Kernel, kernel)
+    }),
+  )
+
+const bare = definePlugin({ id: 'bare', version: '1', setup: Effect.succeed([]) })
+
+/** The two channels these tests install: an in-app record and one external popup. */
+const installationChannels = ['in-app', 'desktop']
+
+const channelsOf = (outcome: RouteOutcome) => {
+  assert.strictEqual(outcome._tag, 'Routed')
+  if (outcome._tag !== 'Routed') throw new Error('the adapter refused to route')
+  assert.lengthOf(outcome.recipients, 1)
+  const [recipient] = outcome.recipients
+  if (recipient === undefined) throw new Error('no recipient')
+  return recipient.channels
+}
+
+describe('notification routing', () => {
+  it.effect('routes an explicit participant and the caller with no inbox and no channel registered', () =>
+    scenario({}, ({ route }) =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(yield* route(), {
+          _tag: 'Routed',
+          recipients: [
+            {
+              participant: { id: 'bob', kind: 'human', installation: null },
+              channels: [
+                { channel: 'in-app', decision: 'deliver', reason: 'default' },
+                { channel: 'desktop', decision: 'deliver', reason: 'default' },
+              ],
+            },
+          ],
+        })
+        const caller = yield* route({ request: request({ audience: { _tag: 'Caller' } }) })
+        assert.strictEqual(caller._tag, 'Routed')
+        if (caller._tag === 'Routed') assert.strictEqual(caller.recipients[0]?.participant.id, 'alice')
+      }),
+    ),
+  )
+
+  it.effect('answers NoAdapter when nothing implements routing, never a fabricated delivery', () =>
+    withKernel([exposureBase, bare], routeNotification(request())).pipe(Effect.map(outcome => assert.deepStrictEqual(outcome, { _tag: 'NoAdapter' }))),
+  )
+
+  it.effect('refuses to guess an audience it has no resolver for, and routes through a composed one', () =>
+    Effect.gen(function* () {
+      const unsupported = yield* scenario({}, ({ route }) => route({ request: request({ audience: { _tag: 'Team', team: 't1' } }) }))
+      assert.strictEqual(unsupported._tag, 'Unsupported')
+      if (unsupported._tag === 'Unsupported') {
+        assert.strictEqual(unsupported.audience, 'Team')
+        assert.include(unsupported.hint, 'resolver')
+      }
+      const routed = yield* scenario({ resolveAudience: () => Effect.succeed([{ id: 'bob', kind: 'human', installation: null }]) }, ({ route }) =>
+        route({ request: request({ audience: { _tag: 'Thread', thread: 'th1' } }) }),
+      )
+      assert.strictEqual(routed._tag, 'Routed')
+      if (routed._tag === 'Routed') assert.strictEqual(routed.recipients[0]?.participant.id, 'bob')
+    }),
+  )
+
+  it.effect('prefers the most specific rule: subject, then device, then exact kind, namespace, and exact channel', () =>
+    Effect.sync(() => {
+      const base = { kind: 'runs.failed', subject: { kind: 'run', id: 'r1' }, channel: 'desktop', device: 'phone' } as const
+      const stored = (patch: Partial<RuleInput>): RuleRecord => ({ ...rule(patch), updatedAt: 1 })
+      // An exact kind outranks the namespace wildcard that covers the same kind.
+      assert.deepStrictEqual(PreferenceRules.decide({ ...base, rules: [stored({ kind: 'runs.*' }), stored({ kind: 'runs.failed', decision: 'enabled' })] }), {
+        decision: 'enabled',
+        reason: 'preference',
+      })
+      // A device rule outranks the account rule.
+      assert.deepStrictEqual(
+        PreferenceRules.decide({ ...base, rules: [stored({ kind: 'runs.failed', decision: 'enabled' }), stored({ kind: 'runs.failed', device: 'phone' })] }),
+        { decision: 'muted', reason: 'mute' },
+      )
+      // An exact channel rule only covers that channel: the other channel keeps the default.
+      assert.deepStrictEqual(
+        PreferenceRules.decide({ ...base, channel: 'web-push', rules: [stored({ kind: 'runs.failed', channel: 'desktop', decision: 'enabled' })] }),
+        {
+          decision: 'enabled',
+          reason: 'default',
+        },
+      )
+      // A subject rule only covers the subject it names.
+      assert.deepStrictEqual(PreferenceRules.decide({ ...base, rules: [stored({ kind: 'runs.failed', subject: { kind: 'run', id: 'r2' } })] }), {
+        decision: 'enabled',
+        reason: 'default',
+      })
+    }),
+  )
+
+  it.effect('silences interruptions for a mute while the in-app record still reaches the person', () =>
+    scenario({}, ({ route, store }) =>
+      Effect.gen(function* () {
+        yield* store.saveRule({ principal: bobPrincipal, rule: rule({ kind: 'runs.*', decision: 'muted' }), at: 1 })
+        assert.deepStrictEqual(channelsOf(yield* route()), [
+          { channel: 'in-app', decision: 'deliver', reason: 'default' },
+          { channel: 'desktop', decision: 'suppress', reason: 'mute' },
+        ])
+      }),
+    ),
+  )
+
+  it.effect('holds a non-breaking event in quiet hours across midnight, and lets a blocking one through', () =>
+    scenario({}, ({ route, store }) =>
+      Effect.gen(function* () {
+        yield* store.saveQuiet({
+          principal: alicePrincipal,
+          quiet: { zone: 'Europe/Paris', days: ['wednesday'], start: '22:00', end: '07:00' },
+          device: null,
+          at: 1,
+        })
+        // Wednesday 2026-01-07 23:30 in Paris.
+        yield* TestClock.setTime(Date.UTC(2026, 0, 7, 22, 30))
+        const quiet = { request: request({ audience: { _tag: 'Caller' as const } }) }
+        assert.deepStrictEqual(channelsOf(yield* route(quiet)), [
+          { channel: 'in-app', decision: 'deliver', reason: 'default' },
+          { channel: 'desktop', decision: 'suppress', reason: 'quiet-hours' },
+        ])
+        // Blocking breaks through by default: the installation policy nobody overrode.
+        assert.deepStrictEqual(channelsOf(yield* route({ request: request({ audience: { _tag: 'Caller' }, severity: 'blocking' }) })), [
+          { channel: 'in-app', decision: 'deliver', reason: 'default' },
+          { channel: 'desktop', decision: 'deliver', reason: 'breakthrough' },
+        ])
+        // Thursday 03:00 is still Wednesday's overnight window; Thursday 09:00 is past it.
+        yield* TestClock.setTime(Date.UTC(2026, 0, 8, 2, 0))
+        assert.strictEqual(channelsOf(yield* route(quiet))[1]?.decision, 'suppress')
+        yield* TestClock.setTime(Date.UTC(2026, 0, 8, 8, 0))
+        assert.strictEqual(channelsOf(yield* route(quiet))[1]?.decision, 'deliver')
+      }),
+    ),
+  )
+
+  it.effect('lets the person opt out of breaking through, whatever the installation policy says', () =>
+    scenario({}, ({ route, store }) =>
+      Effect.gen(function* () {
+        yield* store.saveQuiet({
+          principal: alicePrincipal,
+          quiet: { zone: 'Europe/Paris', days: ['wednesday'], start: '22:00', end: '07:00', breakthrough: false },
+          device: null,
+          at: 1,
+        })
+        yield* TestClock.setTime(Date.UTC(2026, 0, 7, 22, 30))
+        assert.deepStrictEqual(channelsOf(yield* route({ request: request({ audience: { _tag: 'Caller' }, severity: 'blocking' }) })), [
+          { channel: 'in-app', decision: 'deliver', reason: 'default' },
+          { channel: 'desktop', decision: 'suppress', reason: 'quiet-hours' },
+        ])
+      }),
+    ),
+  )
+
+  it.effect('suppresses a channel the device cannot use, and one this installation has no adapter for', () =>
+    scenario({}, ({ route, store }) =>
+      Effect.gen(function* () {
+        yield* store.saveRule({ principal: bobPrincipal, rule: rule({ kind: '*', channel: 'desktop', decision: 'unavailable', device: 'phone' }), at: 1 })
+        // The phone's own row only covers answers for that device.
+        assert.deepStrictEqual(channelsOf(yield* route({ request: request({ device: 'phone' }) }))[1], {
+          channel: 'desktop',
+          decision: 'suppress',
+          reason: 'permission',
+        })
+        assert.deepStrictEqual(channelsOf(yield* route())[1], { channel: 'desktop', decision: 'deliver', reason: 'default' })
+        assert.deepStrictEqual(channelsOf(yield* route({ request: request({ channels: ['in-app', 'email'] }) }))[1], {
+          channel: 'email',
+          decision: 'suppress',
+          reason: 'permission',
+        })
+      }),
+    ),
+  )
+
+  it.effect('keeps one installation apart from the same participant id on another', () =>
+    scenario({}, ({ route, store }) =>
+      Effect.gen(function* () {
+        yield* store.saveRule({ principal: bobPrincipal, rule: rule({ kind: '*', decision: 'muted' }), at: 1 })
+        assert.deepStrictEqual(channelsOf(yield* route({ as: phone })), [
+          { channel: 'in-app', decision: 'deliver', reason: 'default' },
+          { channel: 'desktop', decision: 'deliver', reason: 'default' },
+        ])
+        assert.strictEqual(channelsOf(yield* route())[1]?.decision, 'suppress')
+      }),
+    ),
+  )
+
+  it.effect('refuses to route for a transport caller that could otherwise enumerate recipients', () =>
+    scenario({}, ({ kernel }) =>
+      Effect.gen(function* () {
+        const refused = yield* kernel.invoke(notifyRoute, request()).pipe(withInvocation(alice), Effect.provideService(CallerGrant, new Set([notifyRoute.id])))
+        assert.strictEqual(refused._tag, 'Denied')
+      }),
+    ),
+  )
+
+  it.effect('re-reads the stored rows for every event instead of caching a snapshot a dropped update would stale', () =>
+    scenario({}, ({ route, store }) =>
+      Effect.gen(function* () {
+        assert.strictEqual(channelsOf(yield* route())[1]?.decision, 'deliver')
+        yield* store.saveRule({ principal: bobPrincipal, rule: rule({ kind: 'runs.failed', decision: 'muted' }), at: 2 })
+        assert.deepStrictEqual(channelsOf(yield* route())[1], { channel: 'desktop', decision: 'suppress', reason: 'mute' })
+        yield* store.clearMute({ principal: bobPrincipal, kind: 'runs.failed', subject: null, device: null })
+        assert.strictEqual(channelsOf(yield* route())[1]?.decision, 'deliver')
+      }),
+    ),
+  )
+
+  it.effect('refuses to fan out past the configured recipient cap', () =>
+    scenario(
+      {
+        maxRecipients: 1,
+        resolveAudience: () =>
+          Effect.succeed([
+            { id: 'bob', kind: 'human', installation: null },
+            { id: 'carol', kind: 'human', installation: null },
+          ]),
+      },
+      ({ route }) =>
+        Effect.map(route({ request: request({ audience: { _tag: 'Owner' } }) }), outcome => {
+          assert.strictEqual(outcome._tag, 'Denied')
+          if (outcome._tag === 'Denied') assert.include(outcome.message, 'over the 1')
+        }),
+    ),
+  )
+})
+
+describe('notification preferences', () => {
+  it.effect("reads only the calling person's own rules, never another person's", () =>
+    scenario({}, ({ kernel }) =>
+      Effect.gen(function* () {
+        yield* kernel.invoke(notificationsSetPreference, { kind: 'runs.failed', channel: 'desktop', decision: 'muted' }).pipe(withInvocation(alice))
+        const own = yield* kernel.invoke(notificationsPreferences, {}).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          own.rules.map(rule => [rule.kind, rule.channel, rule.decision]),
+          [['runs.failed', 'desktop', 'muted']],
+        )
+        const other = yield* kernel.invoke(notificationsPreferences, {}).pipe(withInvocation(bobCaller))
+        assert.deepStrictEqual(other.rules, [])
+        assert.deepStrictEqual(other.quietWindows, [])
+      }),
+    ),
+  )
+
+  it.effect('applies a stored rule to the next routed event, and refuses to mute the in-app record', () =>
+    scenario({}, ({ kernel, route }) =>
+      Effect.gen(function* () {
+        const refused = yield* kernel
+          .invoke(notificationsSetPreference, { kind: '*', channel: 'in-app', decision: 'muted' })
+          .pipe(withInvocation(alice), Effect.flip)
+        assert.strictEqual(refused._tag, 'NotificationSettingInvalid')
+        yield* kernel.invoke(notificationsSetPreference, { kind: 'runs.failed', channel: 'desktop', decision: 'muted' }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(channelsOf(yield* route({ request: request({ audience: { _tag: 'Caller' } }) }))[1], {
+          channel: 'desktop',
+          decision: 'suppress',
+          reason: 'mute',
+        })
+      }),
+    ),
+  )
+
+  it.effect('refuses a selector or a quiet window that could never match', () =>
+    scenario({}, ({ kernel }) =>
+      Effect.gen(function* () {
+        const badKind = yield* kernel
+          .invoke(notificationsSetPreference, { kind: 'runs**', channel: 'desktop', decision: 'muted' })
+          .pipe(withInvocation(alice), Effect.flip)
+        assert.strictEqual(badKind._tag, 'NotificationSettingInvalid')
+        const badChannel = yield* kernel
+          .invoke(notificationsSetPreference, { kind: '*', channel: 'des*', decision: 'muted' })
+          .pipe(withInvocation(alice), Effect.flip)
+        assert.strictEqual(badChannel._tag, 'NotificationSettingInvalid')
+        const unknownZone = yield* kernel
+          .invoke(notificationsSetQuietHours, { quiet: { zone: 'Mars/Olympus', days: ['monday'], start: '22:00', end: '07:00' } })
+          .pipe(withInvocation(alice), Effect.flip)
+        assert.strictEqual(unknownZone._tag, 'QuietHoursZoneUnknown')
+        const emptyWindow = yield* kernel
+          .invoke(notificationsSetQuietHours, { quiet: { zone: 'Europe/Paris', days: ['monday'], start: '22:00', end: '22:00' } })
+          .pipe(withInvocation(alice), Effect.flip)
+        assert.strictEqual(emptyWindow._tag, 'NotificationSettingInvalid')
+        const noDay = yield* kernel
+          .invoke(notificationsSetQuietHours, { quiet: { zone: 'Europe/Paris', days: [], start: '22:00', end: '07:00' } })
+          .pipe(withInvocation(alice), Effect.flip)
+        assert.strictEqual(noDay._tag, 'NotificationSettingInvalid')
+        // A refused setting stores nothing.
+        assert.deepStrictEqual((yield* kernel.invoke(notificationsPreferences, {}).pipe(withInvocation(alice))).quietWindows, [])
+      }),
+    ),
+  )
+
+  it.effect('mutes and unmutes one kind for the caller, and needs a selector to mute anything', () =>
+    scenario({}, ({ kernel, route }) =>
+      Effect.gen(function* () {
+        const silent = yield* kernel.invoke(notificationsMute, {}).pipe(withInvocation(alice), Effect.flip)
+        assert.strictEqual(silent._tag, 'NotificationSettingInvalid')
+        const muted = yield* kernel.invoke(notificationsMute, { kind: 'runs.failed' }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          muted.rules.map(rule => [rule.kind, rule.channel, rule.decision]),
+          [['runs.failed', '*', 'muted']],
+        )
+        assert.deepStrictEqual(channelsOf(yield* route({ request: request({ audience: { _tag: 'Caller' } }) }))[1], {
+          channel: 'desktop',
+          decision: 'suppress',
+          reason: 'mute',
+        })
+        const unmuted = yield* kernel.invoke(notificationsUnmute, { kind: 'runs.failed' }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(unmuted.rules, [])
+        assert.strictEqual(channelsOf(yield* route({ request: request({ audience: { _tag: 'Caller' } }) }))[1]?.decision, 'deliver')
+      }),
+    ),
+  )
+
+  it.effect('lets a paired device narrow its own row and refuses to rewrite the account row', () =>
+    scenario({}, ({ kernel }) =>
+      Effect.gen(function* () {
+        const grant = new Set([notificationsSetPreference.id])
+        const refused = yield* kernel
+          .invoke(notificationsSetPreference, { kind: '*', channel: 'desktop', decision: 'muted' })
+          .pipe(withInvocation(phone), Effect.provideService(CallerGrant, grant), Effect.flip)
+        assert.strictEqual(refused._tag, 'NotificationSettingDenied')
+        const own = yield* kernel
+          .invoke(notificationsSetPreference, { kind: '*', channel: 'desktop', decision: 'muted', device: 'phone' })
+          .pipe(withInvocation(phone), Effect.provideService(CallerGrant, grant))
+        assert.deepStrictEqual(
+          own.rules.map(rule => [rule.channel, rule.decision, rule.device]),
+          [['desktop', 'muted', 'phone']],
+        )
+      }),
+    ),
+  )
+})

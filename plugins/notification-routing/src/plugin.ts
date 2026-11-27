@@ -1,0 +1,340 @@
+import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Invocation } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { reportHealth } from '@maocode/observability/health'
+import { migrate } from '@maocode/storage-sqlite'
+import type { NotificationSeverity } from '@maocode/runtime-contracts/notifications'
+import { Clock, Effect, Result } from 'effect'
+import { SqlClient } from 'effect/sql'
+import {
+  inAppChannel,
+  NotificationSelectors,
+  type NotificationAudienceUnsupported,
+  type NotificationRecipient,
+  NotificationSettingDenied,
+  NotificationSettingInvalid,
+  notificationsMute,
+  notificationsPreferences,
+  notificationsSetPreference,
+  notificationsSetQuietHours,
+  notificationsUnmute,
+  notifyRoute,
+  type PreferencesView,
+  type RouteChannelDecision,
+  type RoutingStorageFailure,
+  type RouteOutcome,
+  type RouteRequest,
+} from './contracts.ts'
+import { makePreferencesStore, migrations, type Principal, PreferenceRules } from './preferences-store.ts'
+import { QuietHoursWindow } from './quiet-hours.ts'
+
+export interface NotificationRoutingOptions {
+  /** The channels this installation can dispatch to. Default `['in-app']`: the record a person reads, nothing external. */
+  readonly channels?: ReadonlyArray<string> | undefined
+  /** The severities that interrupt a quiet window unless the person's own preference says otherwise. Default `['blocking']`. */
+  readonly breakthrough?: ReadonlyArray<NotificationSeverity> | undefined
+  /**
+   * Trusted resolvers for the Owner, Team and Thread audiences (composed from the members and team plugins). Absent,
+   * those audiences answer `Unsupported`: an audience is a selector, never a broadcast.
+   */
+  readonly resolveAudience?:
+    | ((input: {
+        readonly request: RouteRequest
+        readonly invocation: Invocation
+      }) => Effect.Effect<ReadonlyArray<NotificationRecipient>, NotificationAudienceUnsupported>)
+    | undefined
+  /** How many recipients one event may fan out to. Default 200. */
+  readonly maxRecipients?: number | undefined
+}
+
+const defaultChannels: ReadonlyArray<string> = [inAppChannel]
+const defaultBreakthrough: ReadonlyArray<NotificationSeverity> = ['blocking']
+const defaultMaxRecipients = 200
+
+const principalOf = (recipient: NotificationRecipient): Principal => ({ participant: recipient.id, installation: recipient.installation })
+
+const denied = (message: string, hint: string): RouteOutcome => ({ _tag: 'Denied', message, hint })
+
+const invalid = (field: string, message: string, hint: string) => new NotificationSettingInvalid({ field, message, hint })
+
+/**
+ * The routing and policy adapter: it resolves an event's audience to concrete recipients and answers, per recipient and
+ * channel, whether that channel may deliver now. It owns the person's settings too — preferences, mutes, a device that
+ * cannot use a channel, quiet hours — read through `effect/sql`, so the same plugin runs on SQLite, D1 and a Durable
+ * Object.
+ *
+ * It implements no channel and imports no inbox: a dispatcher asks, then delivers through its own seam. Routing is
+ * in-process only — a transport caller may not enumerate recipients — and every setting belongs to the calling person,
+ * scoped to `(participant, installation)`, with no parameter that could name somebody else.
+ */
+export const notificationRoutingPlugin = (options: NotificationRoutingOptions = {}) =>
+  definePlugin({
+    id: 'notification-routing',
+    version: '0.1.0',
+    operations: [notifyRoute, notificationsPreferences, notificationsSetPreference, notificationsSetQuietHours, notificationsMute, notificationsUnmute],
+    setup: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* migrate({ plugin: 'notification-routing', migrations })
+      const store = makePreferencesStore({ sql })
+      const channels = options.channels ?? defaultChannels
+      const knownChannels = new Set(channels)
+      const breakthrough = options.breakthrough ?? defaultBreakthrough
+      const maxRecipients = options.maxRecipients ?? defaultMaxRecipients
+
+      const callerPrincipal = (invocation: Invocation): Principal => ({
+        participant: invocation.participant.id,
+        installation: invocation.participant.installation ?? null,
+      })
+
+      /** Everything the calling person's settings read back, and nothing of anybody else's. */
+      const viewFor = (principal: Principal): Effect.Effect<PreferencesView, RoutingStorageFailure> =>
+        Effect.gen(function* () {
+          const rules = yield* store.rules(principal)
+          const windows = yield* store.quietWindows(principal)
+          return {
+            rules: rules.map(rule => ({ ...rule })),
+            quietWindows: windows.map(window => ({ quiet: window.quiet, device: window.device, updatedAt: window.updatedAt })),
+          }
+        })
+
+      /**
+       * The device row a setting may write. A local caller may write the account row and any of its own device rows; a
+       * transport caller (a paired device, an MCP session) may only narrow its own device, because nothing yet says
+       * which person a device belongs to.
+       */
+      const writableDevice = (invocation: Invocation, device: string | undefined): Effect.Effect<string | null, NotificationSettingDenied> =>
+        Effect.gen(function* () {
+          const grant = yield* CallerGrant
+          if (grant === undefined) return device ?? null
+          if (device !== undefined && device === invocation.participant.installation) return device
+          return yield* Effect.fail(
+            new NotificationSettingDenied({
+              message: 'a paired device can only write a setting scoped to its own device',
+              hint: `Pass device: "${invocation.participant.installation ?? '<this device>'}" for this device's own row, or change the account setting from the machine that owns it.`,
+            }),
+          )
+        })
+
+      /** Who one event reaches: an explicit participant or the caller resolves here; every other audience needs a resolver. */
+      const audienceOf = (request: RouteRequest, invocation: Invocation): Effect.Effect<ReadonlyArray<NotificationRecipient>, RouteOutcome> =>
+        Effect.gen(function* () {
+          if (request.audience._tag === 'Participant')
+            return [{ id: request.audience.participant, kind: 'human', installation: invocation.participant.installation ?? null }]
+          if (request.audience._tag === 'Caller') {
+            const caller = invocation.participant
+            return [{ id: caller.id, kind: caller.kind, installation: caller.installation ?? null }]
+          }
+          const resolver = options.resolveAudience
+          if (resolver === undefined)
+            return yield* Effect.fail<RouteOutcome>({
+              _tag: 'Unsupported',
+              audience: request.audience._tag,
+              message: `no ${request.audience._tag} resolver is configured, so this event reaches nobody here`,
+              hint: 'Compose the members (or team) notification audience resolver into the routing plugin; an audience is a selector, never a broadcast.',
+            })
+          return yield* resolver({ request, invocation }).pipe(
+            Effect.mapError(error => ({ _tag: 'Unsupported', audience: error.audience, message: error.message, hint: error.hint }) satisfies RouteOutcome),
+          )
+        })
+
+      /** The recipients, in a stable order, or the typed reason the event reaches nobody. */
+      const recipientsFor = (request: RouteRequest, invocation: Invocation) =>
+        Effect.result(
+          Effect.gen(function* () {
+            const resolved = yield* audienceOf(request, invocation)
+            const unique = new Map(resolved.map(recipient => [`${recipient.id}\u0000${recipient.installation ?? ''}`, recipient]))
+            const ordered = [...unique.entries()].sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)).map(([, recipient]) => recipient)
+            if (ordered.length > maxRecipients)
+              return yield* Effect.fail<RouteOutcome>(
+                denied(
+                  `this event resolves to ${ordered.length} recipients, over the ${maxRecipients} this installation routes`,
+                  'Narrow the audience: address one participant or one thread, or raise maxRecipients with the fan-out measured.',
+                ),
+              )
+            return ordered
+          }),
+        )
+
+      const route = (input: RouteRequest): Effect.Effect<RouteOutcome, RoutingStorageFailure> =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          // A transport caller (a paired device, an MCP session) must not enumerate recipients or read their decisions.
+          if ((yield* CallerGrant) !== undefined)
+            return denied(
+              'a transport caller cannot route a notification',
+              'Raise the event through its producer (NotificationKinds.publish), or let the delivery coordinator route it in-process.',
+            )
+          const resolved = yield* recipientsFor(input, invocation)
+          if (Result.isFailure(resolved)) return resolved.failure
+          const now = yield* Clock.currentTimeMillis
+          const requested = input.channels ?? channels
+          const recipients = yield* Effect.forEach(
+            resolved.success,
+            recipient =>
+              Effect.gen(function* () {
+                const principal = principalOf(recipient)
+                const rules = yield* store.rules(principal)
+                const window = PreferenceRules.quietWindow({ records: yield* store.quietWindows(principal), device: input.device })
+                const quiet = window !== undefined && QuietHoursWindow.active({ quiet: window.quiet, at: now })
+                const breaks =
+                  window === undefined ? breakthrough.includes(input.severity) : (window.quiet.breakthrough ?? breakthrough.includes(input.severity))
+                const decided = requested.map((channel): RouteChannelDecision => {
+                  // A channel this installation has no adapter for cannot deliver, whatever the rules say.
+                  if (!knownChannels.has(channel)) return { channel, decision: 'suppress', reason: 'permission' }
+                  const preference = PreferenceRules.decide({ rules, kind: input.kind, subject: input.subject, channel, device: input.device })
+                  if (preference.decision !== 'enabled') return { channel, decision: 'suppress', reason: preference.reason }
+                  // The in-app row is the record a person reads later, so quiet hours silence interruptions only.
+                  if (!quiet || channel === inAppChannel) return { channel, decision: 'deliver', reason: preference.reason }
+                  return breaks ? { channel, decision: 'deliver', reason: 'breakthrough' } : { channel, decision: 'suppress', reason: 'quiet-hours' }
+                })
+                return { participant: recipient, channels: decided }
+              }),
+            { concurrency: 'unbounded' },
+          )
+          return { _tag: 'Routed', recipients } satisfies RouteOutcome
+        }).pipe(Effect.withSpan('notification routing route', { attributes: { kind: input.kind, audience: input.audience._tag } }))
+
+      /** A selector a rule stores, refused when it could never match. */
+      const kindSelector = (kind: string): Effect.Effect<string, NotificationSettingInvalid> =>
+        NotificationSelectors.kind(kind)
+          ? Effect.succeed(kind)
+          : Effect.fail(
+              invalid('kind', `"${kind}" is not a kind selector`, 'Use "*" for every kind, a namespace like "runs.*", or one kind like "runs.failed".'),
+            )
+
+      const setPreference = (input: {
+        readonly kind: string
+        readonly channel: string
+        readonly decision: 'enabled' | 'muted' | 'unavailable'
+        readonly subject?: typeof notificationsSetPreference.input.Type.subject
+        readonly device?: string | undefined
+      }) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const principal = callerPrincipal(invocation)
+          yield* kindSelector(input.kind)
+          if (!NotificationSelectors.channel(input.channel))
+            return yield* Effect.fail(
+              invalid('channel', `"${input.channel}" is not a channel selector`, 'Use "*" for every channel, or one channel id such as "desktop".'),
+            )
+          // The in-app row is the record, not an interruption: muting it would lose the notification instead of silencing it.
+          if (input.channel === inAppChannel && input.decision === 'muted')
+            return yield* Effect.fail(
+              invalid(
+                'channel',
+                'the in-app record cannot be muted',
+                'Mute the kind or the subject instead: the row stays readable and the interruptions stop.',
+              ),
+            )
+          const device = yield* writableDevice(invocation, input.device)
+          yield* store.saveRule({
+            principal,
+            rule: { kind: input.kind, subject: input.subject ?? null, channel: input.channel, decision: input.decision, device },
+            at: yield* Clock.currentTimeMillis,
+          })
+          return yield* viewFor(principal)
+        }).pipe(Effect.withSpan('notification routing set preference'))
+
+      const setQuietHours = (input: { readonly quiet: typeof notificationsSetQuietHours.input.Type.quiet; readonly device?: string | undefined }) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const principal = callerPrincipal(invocation)
+          if (input.quiet !== null) {
+            yield* QuietHoursWindow.assertZone(input.quiet.zone)
+            if (input.quiet.start === input.quiet.end)
+              return yield* Effect.fail(
+                invalid(
+                  'quiet',
+                  'a quiet window that starts where it ends covers no time',
+                  'Set different start and end wall times; to silence a whole day, mute the kind with notifications.mute.',
+                ),
+              )
+            if (input.quiet.days.length === 0)
+              return yield* Effect.fail(invalid('quiet', 'a quiet window with no weekday never applies', 'Select at least one weekday the window opens on.'))
+          }
+          const device = yield* writableDevice(invocation, input.device)
+          yield* store.saveQuiet({ principal, quiet: input.quiet, device, at: yield* Clock.currentTimeMillis })
+          return yield* viewFor(principal)
+        }).pipe(Effect.withSpan('notification routing set quiet hours'))
+
+      const muteSelector = (input: { readonly kind?: string | undefined; readonly subject?: typeof notificationsMute.input.Type.subject }) =>
+        Effect.gen(function* () {
+          if (input.kind === undefined && input.subject === undefined)
+            return yield* Effect.fail(
+              invalid('kind', 'a mute needs a kind or a subject', 'Pass kind: "runs.failed" (or "runs.*"), or subject: { kind, id } to mute one item.'),
+            )
+          const kind = input.kind ?? '*'
+          yield* kindSelector(kind)
+          return { kind, subject: input.subject ?? null }
+        })
+
+      return [
+        contribute(notifyRoute).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            route(input).pipe(
+              // A receiver that could not read the rows reports it, with the recovery path, instead of routing blind.
+              Effect.catchTag('RoutingStorageFailure', error =>
+                Effect.andThen(
+                  reportHealth({ source: 'notification.routing', problem: `routing could not read preferences: ${error.message}`, hint: error.hint }),
+                  Effect.succeed<RouteOutcome>({ _tag: 'Failed', message: `${error.message} ${error.hint}` }),
+                ),
+              ),
+            ),
+        }),
+        contribute(notificationsPreferences).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: () => Effect.flatMap(CurrentInvocation, invocation => viewFor(callerPrincipal(invocation))),
+        }),
+        contribute(notificationsSetPreference).impl({ name: 'sqlite', strength: 'default', run: setPreference }),
+        contribute(notificationsSetQuietHours).impl({ name: 'sqlite', strength: 'default', run: setQuietHours }),
+        contribute(notificationsMute).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const principal = callerPrincipal(invocation)
+              const selector = yield* muteSelector(input)
+              const device = yield* writableDevice(invocation, input.device)
+              yield* store.saveRule({
+                principal,
+                rule: { ...selector, channel: '*', decision: 'muted', device },
+                at: yield* Clock.currentTimeMillis,
+              })
+              return yield* viewFor(principal)
+            }),
+        }),
+        contribute(notificationsUnmute).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const principal = callerPrincipal(invocation)
+              const selector = yield* muteSelector(input)
+              const device = yield* writableDevice(invocation, input.device)
+              yield* store.clearMute({ principal, ...selector, device })
+              return yield* viewFor(principal)
+            }),
+        }),
+        exposeTools({
+          name: 'notification-routing',
+          entries: [
+            {
+              _tag: 'Internal',
+              operation: notifyRoute.id,
+              reason:
+                'The delivery coordinator asks it in-process for one event; a transport caller must not enumerate recipients or read their preference decisions.',
+            },
+            { _tag: 'Tool', operation: notificationsPreferences.id },
+            { _tag: 'Tool', operation: notificationsSetPreference.id },
+            { _tag: 'Tool', operation: notificationsSetQuietHours.id },
+            { _tag: 'Tool', operation: notificationsMute.id },
+            { _tag: 'Tool', operation: notificationsUnmute.id },
+          ],
+        }),
+      ]
+    }),
+  })

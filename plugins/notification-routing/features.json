@@ -1,0 +1,107 @@
+{
+  "plugin": "notification-routing",
+  "features": [
+    {
+      "id": "routing",
+      "title": "Who a notification reaches, before any channel sends it",
+      "summary": "The neutral router answers one event for each recipient and channel. An explicit participant and the caller resolve without an inbox or any channel; Owner, Team and Thread answer Unsupported until a members/team resolver is composed, never a broadcast. The most specific rule wins (subject, device, exact kind, namespace, exact channel, newest write), a mute silences interruptions while the in-app record still arrives, a channel a device cannot use or this installation has no adapter for is suppressed, and a transport caller is refused so a paired device cannot enumerate recipients. It implements no channel and imports no inbox.",
+      "surfaces": ["server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/routing.test.ts",
+          "test": "routes an explicit participant and the caller with no inbox and no channel registered"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/routing.test.ts",
+          "test": "refuses to guess an audience it has no resolver for, and routes through a composed one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/routing.test.ts",
+          "test": "refuses to route for a transport caller that could otherwise enumerate recipients"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/routing.test.ts",
+          "test": "silences interruptions for a mute while the in-app record still reaches the person"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/routing.test.ts",
+          "test": "suppresses a channel the device cannot use, and one this installation has no adapter for"
+        }
+      ]
+    },
+    {
+      "id": "quiet-hours",
+      "title": "Quiet hours that survive midnight and a DST change",
+      "summary": "A person picks an IANA zone, the weekdays their window opens on, and its local start and end. Inside the window every interruption channel is held back while the in-app row still arrives; blocking breaks through by default and the person can opt out. An overnight window stays attributed to the day it opened, the hour a spring-forward change deletes is simply not quiet, both passes of a fall-back hour are quiet, and a zone this process cannot read is refused when it is saved instead of silently ignored.",
+      "surfaces": ["server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/quiet-hours.test.ts",
+          "test": "runs an overnight window past midnight, on the weekday it opened"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/quiet-hours.test.ts",
+          "test": "never holds an event in the hour that a spring-forward DST change deletes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/quiet-hours.test.ts",
+          "test": "holds both passes of the hour a fall-back DST change repeats"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/routing.test.ts",
+          "test": "holds a non-breaking event in quiet hours across midnight, and lets a blocking one through"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/routing.test.ts",
+          "test": "lets the person opt out of breaking through, whatever the installation policy says"
+        }
+      ]
+    },
+    {
+      "id": "preferences",
+      "title": "A person's own notification settings",
+      "summary": "The calling person reads and changes their rules and quiet window: one rule per kind selector, channel selector and decision, narrowed to a subject or a device when wanted, plus notifications.mute/unmute for one kind or item. Nothing takes a participant parameter, so naming somebody else is impossible; a paired device may only narrow its own device row; the in-app record cannot be muted; a selector or quiet window that could never match is refused with the field and the fix.",
+      "surfaces": ["server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/routing.test.ts",
+          "test": "reads only the calling person's own rules, never another person's"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/routing.test.ts",
+          "test": "applies a stored rule to the next routed event, and refuses to mute the in-app record"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/routing.test.ts",
+          "test": "refuses a selector or a quiet window that could never match"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/routing.test.ts",
+          "test": "mutes and unmutes one kind for the caller, and needs a selector to mute anything"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/routing.test.ts",
+          "test": "lets a paired device narrow its own row and refuses to rewrite the account row"
+        }
+      ]
+    }
+  ]
+}
