@@ -105,5 +105,16 @@ const requireOrigin: Effect.Effect<string, CliFailure, FileSystem.FileSystem | P
   )
 })
 
+/**
+ * What an empty `mao web requests` adds: the home it read and whether that home's `mao serve` is up. A page asks the
+ * installation that serves it, so a shell on another home (a systemd unit's `MAOCODE_HOME`) finds nobody waiting.
+ */
+const whereRequestsWait: Effect.Effect<string, CliFailure, FileSystem.FileSystem | Path.Path> = Effect.gen(function* () {
+  const home = yield* installationHome
+  const live = yield* origin(home)
+  if (Option.isSome(live)) return `looked in ${home}, whose \`mao serve\` at ${live.value} records every request its page sends.`
+  return `looked in ${home}, where no \`mao serve\` is running: a page asks the installation that serves it. On that machine run \`MAOCODE_HOME=<its home> mao web requests\`, or start one here with \`mao serve\`.`
+})
+
 /** The served address a one-shot command reads, as one namespace. */
-export const served = { requireOrigin, record, forget }
+export const served = { requireOrigin, record, forget, whereRequestsWait }

@@ -144,6 +144,8 @@ const waitByDefault = (command: GeneratedCommand, input: InputObject, remote: bo
 
 const RunIdOutput = Schema.Struct({ runId: Schema.String })
 
+const decodeRequestList = Schema.decodeUnknownOption(Schema.Struct({ requests: Schema.Array(Schema.Unknown) }))
+
 /** The line a `--remote` call that did not wait prints, so the caller can follow what the server keeps running. */
 const watchHint = (output: unknown) =>
   Option.match(Schema.decodeUnknownOption(RunIdOutput)(output), {
@@ -331,4 +333,15 @@ export const callGenerated = (options: {
     )
     const hint = returnsAtOnce ? watchHint(output) : undefined
     if (hint !== undefined) yield* out.status(hint)
+    // An empty sign-in list says which installation it read: the page's server may run under another `MAOCODE_HOME`.
+    if (
+      target._tag === 'Local' &&
+      operationId === 'web.accessRequests' &&
+      !(yield* CliSettings).json &&
+      Option.exists(decodeRequestList(output), listed => listed.requests.length === 0)
+    )
+      yield* Effect.promise(() => import('../served.ts')).pipe(
+        Effect.flatMap(module => module.served.whereRequestsWait),
+        Effect.flatMap(line => out.status(line)),
+      )
   })

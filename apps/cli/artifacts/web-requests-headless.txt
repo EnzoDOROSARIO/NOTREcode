@@ -1,0 +1,21 @@
+$ mao web requests
+nobody is waiting to sign in.
+looked in <home>, whose `mao serve` at http://127.0.0.1:<port> records every request its page sends.
+
+$ curl -X POST http://127.0.0.1:<port>/web/request -H "origin: http://127.0.0.1:<port>" -d '{"name":"Laptop"}'
+{"requestId":"<kept by the browser>","matchCode":"maple-teal-umber-fern","host":"127.0.0.1:<port>","expiresAt":1795793783252}
+
+# mao serve stdout:
+sign-in request from Laptop at 127.0.0.1, match maple-teal-umber-fern (expires 04:36 PM): approve with `MAOCODE_HOME=<home> mao web requests approve maple-teal-umber-fern`
+
+$ mao web requests
+id           who     from       client       match                  expires
+YNBEA-BBE09  Laptop  127.0.0.1  curl/8.22.0  maple-teal-umber-fern  2026-11-27T15:36:23.252Z
+
+$ mao web requests approve maple-teal-umber-fern
+approved YNBEA-BBE09: the browser signs in as local on its next poll.
+
+$ mao web requests approve maple-teal-umber-fern
+error: that sign-in request was already approved
+hint: Its browser receives the session on its next poll; a new sign-in needs a new request and a new match code.
+[exit code: 1]
