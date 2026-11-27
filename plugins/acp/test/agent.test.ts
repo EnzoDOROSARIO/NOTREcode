@@ -9,9 +9,12 @@ import { Cause, Effect, Queue, Schema, Sink, Stdio, Stream } from 'effect'
 import { serveStdio } from '../src/index.ts'
 import { acpMethods, SessionUpdate } from '../src/schema.ts'
 
-/** A directory that would be a real editor cwd, and one outside it, so the containment check has both cases. */
-const project = '/workspace/project'
-const elsewhere = '/elsewhere'
+/**
+ * A real directory: `threads.create` claims an absolute project on the machine recording it, so the harness needs a
+ * directory that exists here, and one outside it, for the containment check to have both cases.
+ */
+const project = process.cwd()
+const elsewhere = '/maocode-acp-test-outside-the-project'
 
 const Frame = Schema.Struct({
   jsonrpc: Schema.String,
@@ -87,7 +90,7 @@ const withHarness = <A, E>(body: (harness: Harness) => Effect.Effect<A, E>) =>
   Effect.gen(function* () {
     const built = yield* harness
     return yield* body(built)
-  }).pipe(Effect.scoped, Effect.provide(node({ filename: ':memory:' })), Effect.provide(NodeServices.layer))
+  }).pipe(Effect.provide(node({ filename: ':memory:' })), Effect.provide(NodeServices.layer), Effect.scoped)
 
 const replyOf = <S extends Schema.Constraint>(schema: S, frame: Frame) => Schema.decodeUnknownEffect(schema)(frame.result)
 
