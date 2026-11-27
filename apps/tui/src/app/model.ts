@@ -10,6 +10,7 @@ import type { RunState, RunSummary } from '@maocode/runs/contracts'
 import type { Message, MessagesEvent, Thread, ThreadSearchHit, ThreadsEvent } from '@maocode/threads/contracts'
 import type { Schema } from 'effect'
 import type { InputEvent } from '../input/keys.ts'
+import type { HelpPage } from './key-help.ts'
 import type { ScreenRow } from './screens/spec.ts'
 import type { PasteBlock } from './pastes.ts'
 import { emptyLive, type LiveStep, type SteerStatus } from './timeline.ts'
@@ -47,7 +48,8 @@ export type Overlay =
   | { readonly _tag: 'Palette'; readonly query: Field; readonly index: number }
   | { readonly _tag: 'Picker'; readonly query: Field; readonly index: number }
   | { readonly _tag: 'Inbox'; readonly index: number }
-  | { readonly _tag: 'Help' }
+  /** The keys: the context the user is in, the whole context, or every key (`key-help.ts`). */
+  | { readonly _tag: 'Help'; readonly page: HelpPage; readonly scroll: number }
   | { readonly _tag: 'OpForm'; readonly tool: ToolDescriptor; readonly input: Field; readonly confirming: boolean; readonly error: string }
   | {
       readonly _tag: 'OpResult'

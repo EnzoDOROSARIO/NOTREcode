@@ -1,0 +1,294 @@
+import type { Model } from './model.ts'
+import { screenOf } from './screens/index.ts'
+import { ScreenSpecs } from './screens/spec.ts'
+import { Text } from '../render/text.ts'
+import { Slash } from './slash.ts'
+
+/**
+ * One hint: the keys and the verb they run as one group, so a footer never cuts `enter` from `send`. `keys` is drawn as
+ * it is in the footer; the help page brackets it, as the cards and screens do for a key that is pressed.
+ */
+interface KeyHint {
+  readonly keys: string
+  readonly verb: string
+}
+
+/** What the keys act on now: the overlay or list on top, the card the thread waits on, else the focused panel. */
+export type KeyContext = 'overlay' | 'slash' | 'card' | 'composer' | 'timeline' | 'sidebar'
+
+/**
+ * The help overlay's pages: the keys of what is happening now, the keys of the whole context, then every key. `a` is
+ * the reference page, as `man`'s `a` is; `c` is here, as K9s' `c` is the current view's help.
+ */
+export type HelpPage = 'current' | 'context' | 'all'
+
+/** The keys that need a chosen name, so a hint, a help row and a test all spell one key the same way. */
+const keys = {
+  tab: 'tab',
+  shiftTab: 'shift+tab',
+  enter: 'enter',
+  escape: 'esc',
+  pageUp: 'pgup',
+  pageDown: 'pgdn',
+  upDown: '↑↓',
+  leftRight: '←→',
+  word: 'ctrl/alt+←→',
+  palette: 'ctrl+p',
+  paletteAlt: 'ctrl+k',
+  picker: 'ctrl+o',
+  newThread: 'ctrl+n',
+  search: 'ctrl+f',
+  sidebar: 'ctrl+b',
+  inbox: 'ctrl+t',
+  help: 'f1',
+  newline: 'ctrl+j',
+  quit: 'ctrl+q',
+  interrupt: 'ctrl+c',
+} as const
+
+/** The keys column of the help page: wide enough for `home/end ctrl+a/e` and `meta+enter, ctrl+s`. */
+const keysWidth = 20
+
+const hint = (hintKeys: string, verb: string): KeyHint => ({ keys: hintKeys, verb })
+
+const footerText = (hints: ReadonlyArray<KeyHint>) => hints.map(entry => `${entry.keys} ${entry.verb}`).join(' · ')
+
+/** The columns the footer hints take, as the view draws them. */
+const footerCost = (hints: ReadonlyArray<KeyHint>) => Text.width(footerText(hints))
+
+const isSteering = (model: Model) => model.run !== null && model.run.state !== 'waitingApproval'
+
+const cardHints = (model: Model): ReadonlyArray<KeyHint> => {
+  if (model.question !== null)
+    return model.question.options.length === 0
+      ? [hint(keys.enter, 'send'), hint(keys.tab, 'move'), hint(keys.escape, 'palette')]
+      : [hint('1-9', 'pick'), hint(keys.enter, 'send'), hint(keys.tab, 'type'), hint(keys.escape, 'palette')]
+  if (model.pending !== null) return [hint('a', 'approve'), hint('r', 'reject'), hint(keys.escape, 'later')]
+  if (model.review !== null) return [hint('a', 'accept'), hint('c', 'changes'), hint('x', 'reject'), hint(keys.escape, 'later')]
+  return []
+}
+
+const composerHints = (model: Model): ReadonlyArray<KeyHint> => {
+  const steering = isSteering(model)
+  const commands = model.composer.text.startsWith('/') && !model.slash.dismissed
+  return [
+    hint(keys.enter, steering ? 'next step' : 'send'),
+    ...(steering ? [hint('meta+enter', 'now')] : []),
+    hint(keys.newline, 'newline'),
+    ...(commands ? [hint('/', 'commands')] : []),
+    hint(keys.tab, 'focus'),
+  ]
+}
+
+const sidebarHints = (model: Model): ReadonlyArray<KeyHint> =>
+  model.sidebar.searching
+    ? [hint(keys.enter, 'open'), hint(keys.escape, 'clear search'), hint(keys.tab, 'focus')]
+    : [hint(keys.upDown, 'thread'), hint(keys.enter, 'open'), hint('/', 'search'), hint(keys.escape, 'composer')]
+
+/** What a screen's keys do on the row the user is on; empty while it has no rows, so no key is advertised without one. */
+const screenActionHints = (model: Model, id: string): ReadonlyArray<KeyHint> => {
+  const overlay = model.overlay
+  if (overlay._tag !== 'Screen' || overlay.id !== id || overlay.rows.length === 0) return []
+  const spec = screenOf(id)
+  return (spec?.actions ?? []).map(action => hint(action.key, action.confirm ? `${action.label} twice` : action.label))
+}
+
+const screenHints = (model: Model): ReadonlyArray<KeyHint> => {
+  const overlay = model.overlay
+  if (overlay._tag !== 'Screen') return []
+  if (overlay.confirming !== null) return [hint('any key', 'cancels'), hint(overlay.confirming, 'again to run it')]
+  const spec = screenOf(overlay.id)
+  const navigation: ReadonlyArray<KeyHint> =
+    overlay.rows.length === 0
+      ? []
+      : [
+          hint(keys.upDown, 'move'),
+          ...(ScreenSpecs.sections(overlay.rows).length > 1 ? [hint(keys.tab, 'section')] : []),
+          ...(spec?.open === undefined ? [] : [hint(keys.enter, 'open')]),
+        ]
+  return [hint(keys.escape, 'close'), ...navigation, ...screenActionHints(model, overlay.id)]
+}
+
+const overlayHints = (model: Model): ReadonlyArray<KeyHint> => {
+  const overlay = model.overlay
+  switch (overlay._tag) {
+    case 'None':
+      return []
+    case 'Palette':
+      return [hint(keys.escape, 'close'), hint(keys.enter, 'run'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')]
+    case 'Picker':
+      return [hint(keys.escape, 'close'), hint(keys.enter, 'choose'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')]
+    case 'Inbox':
+      return [hint(keys.escape, 'close'), hint(keys.enter, 'open'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')]
+    case 'Help':
+      return [hint(keys.escape, 'close'), hint(keys.leftRight, 'page'), hint('c a', 'here, context')]
+    case 'OpForm':
+      return [hint(keys.escape, 'close'), hint(keys.enter, overlay.confirming ? 'run it' : 'run')]
+    case 'OpResult':
+      return [hint(keys.escape, overlay.screen === '' ? 'close' : 'back'), hint(keys.upDown, 'scroll'), hint(`${keys.pageUp} ${keys.pageDown}`, 'page')]
+    case 'Screen':
+      return screenHints(model)
+  }
+}
+
+/** The context the keys act in: the overlay owns the keys, else the open slash list, else the focused panel. */
+const contextOf = (model: Model): KeyContext => {
+  if (model.overlay._tag !== 'None') return 'overlay'
+  if (Slash.isOpen(model)) return 'slash'
+  if (model.focus === 'card') return 'card'
+  return model.focus
+}
+
+const contextTitle = (context: KeyContext): string => (context === 'overlay' ? 'overlay' : context)
+
+/**
+ * The keys of one context, in the order the footer prefers them: `esc` first when it unwinds something, then what the
+ * panel does on enter, then what Tab changes. Only what dispatch takes there: a screen's key appears for the screen that
+ * declares it, and only while it has a row to act on.
+ */
+const hintsOf = (model: Model, context: KeyContext = contextOf(model)): ReadonlyArray<KeyHint> => {
+  switch (context) {
+    case 'overlay':
+      return overlayHints(model)
+    case 'slash':
+      return [hint(keys.escape, 'hide'), hint(keys.enter, 'run'), hint(keys.upDown, 'pick'), hint(keys.tab, 'next')]
+    case 'card':
+      return cardHints(model)
+    case 'composer':
+      return composerHints(model)
+    case 'timeline':
+      return [hint(keys.escape, 'composer'), hint(keys.enter, 'expand'), hint(keys.upDown, 'select'), hint(keys.tab, 'focus'), hint(keys.pageUp, 'scroll')]
+    case 'sidebar':
+      return sidebarHints(model)
+  }
+}
+
+/** Moving a list's selection is what the list is for; its footer says how to leave it, not how to scroll it. */
+const listedOverlay = (model: Model) => model.overlay._tag === 'Palette' || model.overlay._tag === 'Picker' || model.overlay._tag === 'Inbox'
+
+/** The footer's hints at `width` columns: whole groups only, in priority order, so `enter send` never splits. */
+const footerHints = (model: Model, width: number): ReadonlyArray<KeyHint> => {
+  const shown: Array<KeyHint> = []
+  for (const entry of hintsOf(model)) {
+    // The overlay lists and moves the user: its footer says how to leave it, not how to scroll what is already there.
+    if (listedOverlay(model) && entry.verb === 'move') continue
+    if (footerCost([...shown, entry]) > width) break
+    shown.push(entry)
+  }
+  return shown
+}
+
+/** The keys this context shows, which a test checks against `update`'s dispatch. */
+const contextKeys = (model: Model, context: KeyContext): ReadonlyArray<string> => hintsOf(model, context).map(entry => entry.keys)
+
+/** One help row: the keys, and what they do. */
+interface HelpRow {
+  readonly keys: string
+  readonly what: string
+}
+
+const toRow = (entry: KeyHint): HelpRow => ({ keys: `[${entry.keys}]`, what: entry.verb })
+
+/** The command keys `update` takes from any panel (`globalKey`, once nothing on top holds the keys). */
+const globalHelp: ReadonlyArray<HelpRow> = [
+  { keys: keys.palette, what: 'palette: actions and every exposed operation' },
+  { keys: keys.paletteAlt, what: 'the palette too, except in the composer (there it deletes to the line end)' },
+  { keys: keys.picker, what: 'choose agent or model' },
+  { keys: keys.newThread, what: 'new thread' },
+  { keys: keys.search, what: 'search threads' },
+  { keys: keys.sidebar, what: 'toggle sidebar' },
+  { keys: keys.inbox, what: 'inbox' },
+  { keys: keys.help, what: 'these keys' },
+  { keys: keys.quit, what: 'quit' },
+  { keys: keys.interrupt, what: 'interrupt the run, else clear the composer, else quit' },
+]
+
+/** The composer's editing keys, from `updateComposer` and the field editor. */
+const editorHelp: ReadonlyArray<HelpRow> = [
+  { keys: keys.enter, what: 'send; while a turn runs, steer it at the next step' },
+  { keys: 'meta+enter, ctrl+s', what: 'steer now (interrupts the model call)' },
+  { keys: keys.newline, what: 'newline in the composer' },
+  { keys: keys.word, what: 'word, or line start/end with cmd; shift selects' },
+  { keys: 'home/end ctrl+a/e', what: 'line start/end; ctrl+u/k/w delete' },
+  { keys: 'paste', what: '4+ lines collapse; click or enter expands' },
+]
+
+/** Keys that read differently by context, each with the context it is true in. */
+const contextHelp: ReadonlyArray<HelpRow> = [
+  { keys: keys.tab, what: 'move focus; except: commands list (next row), screen with sections (next section), question card (type)' },
+  { keys: keys.escape, what: 'close what is on top, then the search or the command list; in the composer with nothing open, nothing' },
+  { keys: `${keys.upDown} j k`, what: 'a list row, a thread, a timeline row; in the composer they are not keys' },
+  { keys: '/', what: 'composer: commands; sidebar: thread search' },
+  { keys: 'a r c x', what: 'the approval card (a r) and the review card (a c x); a screen uses its own keys' },
+  { keys: keys.enter, what: 'composer sends; a list runs its row; the timeline folds a tool; a screen opens its thread' },
+]
+
+/** The timeline's keys, from `updateTimeline`. */
+const timelineHelp: ReadonlyArray<HelpRow> = [
+  { keys: '↑↓ j k', what: 'select a row' },
+  { keys: 'g G', what: 'first row, back to the newest' },
+  { keys: 'enter / space', what: 'expand or fold a tool row' },
+  { keys: `${keys.pageUp} ${keys.pageDown} wheel`, what: 'scroll the timeline from any focus' },
+  { keys: 'mouse', what: 'click, wheel; shift+drag selects text' },
+]
+
+/** How a help page reads at a width: its title, its rows, and whether it needs more than one screen. */
+interface HelpView {
+  readonly title: string
+  readonly rows: ReadonlyArray<HelpRow>
+  readonly page: number
+}
+
+/**
+ * A page of the keys: `current` is the keys the user is holding now. The help overlay's own keys open for that page, so
+ * it lists the keys of the panel underneath, not `esc close` pointing at itself.
+ */
+const pageOf = (model: Model, page: HelpPage, height: number, scroll: number): HelpView => {
+  const context = model.overlay._tag === 'Help' ? contextOf({ ...model, overlay: { _tag: 'None' } }) : contextOf(model)
+  const under = model.overlay._tag === 'Help' ? hintsOf({ ...model, overlay: { _tag: 'None' } }) : hintsOf(model)
+  const rows: ReadonlyArray<HelpRow> =
+    page === 'current'
+      ? under.length === 0
+        ? [{ keys: '', what: `nothing to act on in the ${contextTitle(context)}` }]
+        : under.map(toRow)
+      : page === 'context'
+        ? contextHelp
+        : [...editorHelp, ...timelineHelp, ...globalHelp]
+  const perPage = Math.max(1, height)
+  const pages = Math.max(0, Math.ceil(rows.length / perPage) - 1)
+  const shown = Math.min(Math.max(0, scroll), pages)
+  return {
+    title: `${contextTitle(context)}${page === 'current' ? '' : page === 'context' ? ' · keys by context' : ' · all keys'}`,
+    rows: rows.slice(shown * perPage, shown * perPage + perPage),
+    page: shown,
+  }
+}
+
+const pageKey = { current: 'c', context: 'a' } as const
+
+/** The next page of the help overlay: forwards through current → context → all, and back to current from all. */
+const nextPage = (page: HelpPage, delta: number): HelpPage => {
+  const order: ReadonlyArray<HelpPage> = ['current', 'context', 'all']
+  const index = order.indexOf(page)
+  return order[Math.min(order.length - 1, Math.max(0, index + delta))] ?? 'current'
+}
+
+export class KeyHelp {
+  static readonly keys = keys
+  static readonly keysWidth = keysWidth
+  static readonly context = contextOf
+  static readonly title = contextTitle
+  static readonly hints = hintsOf
+  static readonly footer = footerHints
+  static readonly contextKeys = contextKeys
+  static readonly screenActions = screenActionHints
+  static readonly global = globalHelp
+  static readonly editor = editorHelp
+  static readonly contexts = contextHelp
+  static readonly timeline = timelineHelp
+  static readonly page = pageOf
+  static readonly pageKey = pageKey
+  static readonly nextPage = nextPage
+  static readonly cost = footerCost
+  static readonly footerText = footerText
+}

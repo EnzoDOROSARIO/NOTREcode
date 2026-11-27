@@ -8,6 +8,7 @@ import { Pastes } from './pastes.ts'
 import { selectionOrder } from './selection.ts'
 import { Lists, type Row } from './lists.ts'
 import { type Line, markdownLines, type Span } from './markdown.ts'
+import { KeyHelp } from './key-help.ts'
 import type { Field, Model, Target } from './model.ts'
 import { screenOf } from './screens/index.ts'
 import { ScreenSpecs } from './screens/spec.ts'
@@ -386,11 +387,12 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme) => {
     parts.push({ text: ` ✉ ${model.inbox.unread}${model.inbox.needsYou > 0 ? ` !${model.inbox.needsYou}` : ''} `, style: theme.badge })
   if (model.notice !== '') parts.push({ text: ` ${model.notice} `, style: bar(theme.accent) })
   const end = drawSpans(screen, rect.x, rect.y, parts, rect.x + rect.width)
-  const hints = 'ctrl+p palette · ctrl+o model · ctrl+n new · tab focus '
-  const room = rect.x + rect.width - end - 1
-  if (room >= 12) {
-    const text = Text.truncate(hints, room)
-    Canvas.put(screen, rect.x + rect.width - Text.width(text), rect.y, text, theme.statusBar)
+  // The keys of what the user is doing now, right-aligned in what the facts left; the whole groups only, never a cut key.
+  const room = rect.x + rect.width - end - 2
+  const shown = KeyHelp.footer(model, room)
+  if (shown.length > 0) {
+    const text = KeyHelp.footerText(shown)
+    Canvas.put(screen, rect.x + rect.width - Text.width(text) - 1, rect.y, text, theme.statusBar)
   }
 }
 
@@ -435,30 +437,6 @@ const drawQueryLine = (screen: Screen, rect: Rect, prompt: string, field: Field,
   return { x: rect.x + caret, y: rect.y }
 }
 
-const helpRows: ReadonlyArray<readonly [string, string]> = [
-  ['ctrl+p', 'palette: actions and every exposed operation'],
-  ['ctrl+o', 'choose agent or model'],
-  ['ctrl+n', 'new thread'],
-  ['ctrl+f, /', 'search threads'],
-  ['ctrl+b', 'toggle sidebar'],
-  ['ctrl+t', 'inbox'],
-  ['tab / shift+tab', 'move focus'],
-  ['enter', 'send; while running: steer at the next step'],
-  ['meta+enter, ctrl+s', 'steer now (interrupts the model call)'],
-  ['ctrl+j', 'newline in the composer'],
-  ['ctrl/alt+←→ cmd+←→', 'word, or line start/end with cmd; shift selects'],
-  ['home/end ctrl+a/e', 'line start/end; ctrl+u/k/w delete'],
-  ['paste', '4+ lines collapse; click or enter expands'],
-  ['/', 'commands: ↑↓ tab pick, enter runs, esc hides'],
-  ['esc', 'close the overlay or list on top'],
-  ['a / r', 'approve / reject a pending call'],
-  ['↑↓ enter', 'select and expand tool rows'],
-  ['pgup / pgdn', 'scroll the timeline'],
-  ['ctrl+c', 'interrupt the run, clear, or quit'],
-  ['ctrl+q', 'quit'],
-  ['mouse', 'click, wheel; shift+drag selects text'],
-]
-
 /** Fills an overlay's box and records it as the overlay's area (a press outside it closes the overlay). */
 const overlayBox = (screen: Screen, rect: Rect, theme: Theme, hits: Array<Hit>) => {
   Canvas.fill(screen, rect, theme.overlay)
@@ -495,12 +473,15 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       return null
     }
     case 'Help': {
-      const rect = overlayRect(model, { width: 70, height: helpRows.length + 2 })
+      // The page fits the terminal: at 60×20 it scrolls instead of losing its last rows.
+      const rect = overlayRect(model, { width: 76, height: model.height - 3 })
       overlayBox(screen, rect, theme, hits)
-      Canvas.box(screen, rect, theme.focusBorder, 'keys')
-      helpRows.slice(0, rect.height - 2).forEach(([keys, what], index) => {
-        Canvas.put(screen, rect.x + 2, rect.y + 1 + index, Text.fit(keys, 20), { ...theme.overlay, bold: true }, rect.x + rect.width - 1)
-        Canvas.put(screen, rect.x + 22, rect.y + 1 + index, what, theme.overlay, rect.x + rect.width - 2)
+      const rows = rect.height - 2
+      const help = KeyHelp.page(model, overlay.page, rows, overlay.scroll)
+      Canvas.box(screen, rect, theme.focusBorder, `keys · ${help.title}`)
+      help.rows.forEach((entry, index) => {
+        Canvas.put(screen, rect.x + 2, rect.y + 1 + index, Text.fit(entry.keys, KeyHelp.keysWidth), { ...theme.overlay, bold: true }, rect.x + rect.width - 1)
+        Canvas.put(screen, rect.x + 2 + KeyHelp.keysWidth, rect.y + 1 + index, entry.what, theme.overlay, rect.x + rect.width - 2)
       })
       return null
     }

@@ -99,7 +99,7 @@ describe('long paste blocks', () => {
     assert.strictEqual(tui.model.composer.text, '/help')
     assert.deepStrictEqual(tui.model.pastes, [], 'ctrl+u removed the marker, so the block goes with it')
     tui.bytes('\r')
-    assert.include(tui.screen, 'move focus', 'the slash list offered /help, and enter opened the keys')
+    assert.include(tui.screen, '─ keys ·', 'the slash list offered /help, and enter opened the keys')
     assert.notInclude(tui.screen, '▸ [pasted')
   })
 

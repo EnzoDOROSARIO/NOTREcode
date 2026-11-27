@@ -28,7 +28,7 @@ Recorded output: [artifacts/](artifacts/) (`*.txt` plain frames, `*.ansi` the tr
 
 ## Keys
 
-Keyboard first, mouse on by default ([Mouse](#mouse)). `F1` shows the list in the app.
+Keyboard first, mouse on by default ([Mouse](#mouse)). The status line right-aligns the keys of what you are doing now (`enter send` in the composer, `a approve` on a parked card, `esc close` in an overlay, `s Start twice` on a screen row), whole groups only and cut from the end at narrow widths. `F1` (or `?` outside the composer) opens the keys: `c` what is happening now, `a` the keys by context, the rest every key (`←→` pages, `↑↓`/`pgup`/`pgdn` scroll). It never runs an action behind it; any other key closes it. The hints come from [src/app/key-help.ts](src/app/key-help.ts), which reads the model alone.
 
 | Keys                                    | What                                                                                                                                                                                |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -5,6 +5,7 @@ import type { Message, Thread, ThreadsEvent } from '@maocode/threads/contracts'
 import type { Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
 import { editField, insert } from './field.ts'
+import { type HelpPage, KeyHelp } from './key-help.ts'
 import { Layout } from './layout.ts'
 import { Lists, type PaletteAction, type PickerAction } from './lists.ts'
 import {
@@ -199,6 +200,9 @@ const openPicker = (model: Model): Next => {
   return run({ ...model, overlay: { _tag: 'Picker', query: emptyField, index: 0 } }, ...commands)
 }
 
+/** The keys, on the page of what is happening now (the same key opens it again, from anywhere). */
+const openHelp = (model: Model): Next => stay({ ...model, overlay: { _tag: 'Help', page: 'current', scroll: 0 } })
+
 /** The one or two reads a screen names, with the open thread filled in; a reload after an action reuses it. */
 const screenLoad = (spec: ScreenSpec, model: Model): Command => {
   const context = { thread: model.selected }
@@ -246,7 +250,7 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
     case 'Branches':
       return run(closed, { _tag: 'Invoke', operation: action.tool.operation, input: JSON.stringify({ threadId: action.thread }), render: action.tool.render })
     case 'Help':
-      return stay({ ...closed, overlay: { _tag: 'Help' } })
+      return openHelp(closed)
     case 'Screen':
       return openScreen(closed, action.id)
     case 'Quit':
@@ -310,7 +314,7 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
     case 'palette':
       return openPalette(model)
     case 'help':
-      return stay({ ...model, overlay: { _tag: 'Help' } })
+      return openHelp(model)
     case 'exit':
     case 'quit':
       return stay({ ...model, quit: true })
@@ -395,6 +399,26 @@ const moveIndex = (index: number, delta: number, length: number) => (length === 
 
 const listKey = (key: KeyPress) => (key.id === 'up' || key.id === 'ctrl+p' ? -1 : key.id === 'down' || key.id === 'ctrl+n' || key.id === 'tab' ? 1 : 0)
 
+/**
+ * Keys on the help page: `c` is what is happening now, `a` the whole context, `←→` page back and forth, `↑↓` and
+ * `pgup`/`pgdn` scroll it, and every other key closes it, as Escape does. It never runs an action behind the page.
+ */
+const helpRowsVisible = (model: Model): number => Math.max(1, model.height - 5)
+
+const updateHelp = (model: Model, overlay: Extract<Overlay, { _tag: 'Help' }>, key: KeyPress): Next => {
+  const page = (target: HelpPage): Next => stay({ ...model, overlay: { ...overlay, page: target, scroll: 0 } })
+  if (key.text === KeyHelp.pageKey.current) return page('current')
+  if (key.text === KeyHelp.pageKey.context) return page('context')
+  if (key.id === 'left') return page(KeyHelp.nextPage(overlay.page, -1))
+  if (key.id === 'right' || key.id === 'tab') return page(KeyHelp.nextPage(overlay.page, 1))
+  if (key.id === 'down' || key.id === 'j') return stay({ ...model, overlay: { ...overlay, scroll: overlay.scroll + 1 } })
+  if (key.id === 'up' || key.id === 'k') return stay({ ...model, overlay: { ...overlay, scroll: Math.max(0, overlay.scroll - 1) } })
+  const visible = helpRowsVisible(model)
+  if (key.id === 'pagedown') return stay({ ...model, overlay: { ...overlay, scroll: overlay.scroll + visible } })
+  if (key.id === 'pageup') return stay({ ...model, overlay: { ...overlay, scroll: Math.max(0, overlay.scroll - visible) } })
+  return stay({ ...model, overlay: { _tag: 'None' } })
+}
+
 const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>, key: KeyPress): Next => {
   // A result opened from a screen goes back to that screen, reloaded where it was; every other overlay just closes.
   if (key.id === 'escape')
@@ -403,7 +427,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
       : stay({ ...model, overlay: { _tag: 'None' } })
   switch (overlay._tag) {
     case 'Help':
-      return stay({ ...model, overlay: { _tag: 'None' } })
+      return updateHelp(model, overlay, key)
     case 'Palette': {
       const rows = Lists.palette(model, overlay.query.text)
       const delta = listKey(key)
@@ -668,7 +692,7 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
     case 'ctrl+t':
       return model.unavailable.includes('inbox') ? undefined : run({ ...model, overlay: { _tag: 'Inbox', index: 0 } }, { _tag: 'LoadInboxItems' })
     case 'f1':
-      return stay({ ...model, overlay: { _tag: 'Help' } })
+      return openHelp(model)
     case 'tab':
       return stay(cycleFocus(model, 1))
     case 'shift+tab':
@@ -678,7 +702,8 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
     case 'pagedown':
       return stay(scrollBy(model, -Math.max(1, Layout.of(model).timeline.height - 3)))
     default:
-      return undefined
+      // `?` is a real character in the composer: it only asks for the keys where typing never happens.
+      return key.text === '?' && model.focus !== 'composer' ? openHelp(model) : undefined
   }
 }
 

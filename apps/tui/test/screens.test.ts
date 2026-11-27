@@ -229,7 +229,7 @@ describe('screens', () => {
       }),
     ))
 
-  it('the keys overlay', () => snapshot('help', ready(80, 24, { overlay: { _tag: 'Help' } })))
+  it('the keys overlay', () => snapshot('help', ready(80, 24, { overlay: { _tag: 'Help', page: 'current', scroll: 0 } })))
 
   it('narrow terminals hide the sidebar', () => snapshot('narrow', inThread(60, 20)))
 
