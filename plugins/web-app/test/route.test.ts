@@ -38,12 +38,33 @@ interface Served {
   readonly client: HttpClient.HttpClient
 }
 
-const serving = (options: { readonly dist?: string }) =>
+/** The plugin UI files the frame route serves: a sandboxed page and the script beside it. */
+const pluginUiFiles = new Map<string, { readonly source: string; readonly contentType: 'text/html' | 'text/javascript' | 'text/css' }>([
+  [
+    'agent-mail/messages.html',
+    { source: '<!doctype html><html><body><ol id="mail"></ol><script src="messages.js"></script></body></html>', contentType: 'text/html' },
+  ],
+  ['agent-mail/messages.js', { source: 'document.getElementById("mail").replaceChildren("No messages.")\n', contentType: 'text/javascript' }],
+])
+
+const readUiFile = (input: { readonly plugin: string; readonly path: string }) => {
+  const file = pluginUiFiles.get(`${input.plugin}/${input.path.slice('ui/'.length)}`)
+  return file === undefined ? Effect.succeed(null) : Effect.succeed(file)
+}
+
+const serving = (
+  options: { readonly dist?: string },
+  readUiFile?: (input: {
+    readonly plugin: string
+    readonly path: string
+  }) => Effect.Effect<{ readonly source: string; readonly contentType: 'text/html' | 'text/javascript' | 'text/css' } | null, unknown>,
+) =>
   Effect.gen(function* () {
     const kernel = yield* makeKernel([webAppPlugin()])
     const assets = options.dist === undefined ? Option.none<WebAssets>() : yield* loadAssetsFrom(options.dist)
     const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
-    yield* server.serve(webAppRoute({ kernel, assets: Effect.succeed(assets) }))
+    const routeOptions = { kernel, assets: Effect.succeed(assets) }
+    yield* server.serve(webAppRoute(readUiFile === undefined ? routeOptions : Object.assign(routeOptions, { readUiFile })))
     const client = yield* HttpClient.HttpClient
     return { kernel, url: HttpServer.formatAddress(server.address), client } satisfies Served
   })
@@ -83,7 +104,17 @@ const loginRequest = (url: string, code: string, origin?: string) => {
     : HttpClientRequest.post(`${url}/web/login`).pipe(withBody, HttpClientRequest.setHeader('origin', origin))
 }
 
-const scenario = (title: string, options: { readonly built?: boolean }, body: (served: Served) => Effect.Effect<void, unknown>) =>
+const scenario = (
+  title: string,
+  options: {
+    readonly built?: boolean
+    readonly readUiFile?: (input: {
+      readonly plugin: string
+      readonly path: string
+    }) => Effect.Effect<{ readonly source: string; readonly contentType: 'text/html' | 'text/javascript' | 'text/css' } | null, unknown>
+  },
+  body: (served: Served) => Effect.Effect<void, unknown>,
+) =>
   it.effect(title, () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -91,7 +122,7 @@ const scenario = (title: string, options: { readonly built?: boolean }, body: (s
         const database = path.join(yield* tempDirectory, 'web-app.db')
         yield* Effect.gen(function* () {
           const dist = options.built === false ? undefined : yield* builtDist
-          const served = yield* serving(dist === undefined ? {} : { dist })
+          const served = yield* serving(dist === undefined ? {} : { dist }, options.readUiFile)
           yield* body(served)
         }).pipe(Effect.provide(node({ filename: database })))
       }),
@@ -180,6 +211,45 @@ describe('web app route', () => {
       assert.strictEqual(replayed.status, 401, 'a code works once')
       const refused = yield* decodeRefusal(replayed.body)
       assert.include(refused.hint, 'mao web login')
+    }),
+  )
+
+  scenario('a plugin frame is served from its own route with a narrow policy, never the page CSP', { readUiFile }, ({ client, url }) =>
+    Effect.gen(function* () {
+      const frame = yield* answer(client, HttpClientRequest.get(`${url}/ui/frame/agent-mail/messages.html`))
+      assert.strictEqual(frame.status, 200)
+      assert.include(frame.headers['content-type'] ?? '', 'text/html')
+      assert.strictEqual(frame.headers['cache-control'], 'no-store')
+      assert.strictEqual(frame.headers['x-content-type-options'], 'nosniff')
+      assert.strictEqual(frame.headers['referrer-policy'], 'no-referrer')
+      const csp = frame.headers['content-security-policy'] ?? ''
+      assert.include(csp, "default-src 'none'")
+      assert.include(csp, "script-src 'self'", 'the frame script is a served file, same origin')
+      assert.include(csp, "style-src 'unsafe-inline'", 'the frame ships its own inline styles')
+      assert.include(csp, "connect-src 'none'", 'the frame talks to the page, never the network')
+      assert.include(csp, "frame-ancestors 'self'", 'only this served page embeds it')
+      const scriptSrc = /script-src ([^;]+)/u.exec(csp)?.[1] ?? ''
+      assert.notInclude(scriptSrc, 'data:', 'the page policy does not leak into the frame script')
+      assert.notInclude(scriptSrc, 'unsafe-inline', 'no inline script is allowed')
+
+      const script = yield* answer(client, HttpClientRequest.get(`${url}/ui/frame/agent-mail/messages.js`))
+      assert.strictEqual(script.status, 200)
+      assert.include(script.headers['content-type'] ?? '', 'text/javascript')
+      assert.include(script.body, 'No messages.')
+
+      const missing = yield* answer(client, HttpClientRequest.get(`${url}/ui/frame/agent-mail/missing.html`))
+      assert.strictEqual(missing.status, 404, 'an unknown UI file is a 404, not a 500')
+
+      const traversal = yield* answer(client, HttpClientRequest.get(`${url}/ui/frame/agent-mail/..%2f..%2fetc/passwd`))
+      assert.strictEqual(traversal.status, 404)
+      assert.notInclude(traversal.body, 'root:')
+    }),
+  )
+
+  scenario('a plugin frame without the UI reader answers 404', {}, ({ client, url }) =>
+    Effect.gen(function* () {
+      const frame = yield* answer(client, HttpClientRequest.get(`${url}/ui/frame/agent-mail/messages.html`))
+      assert.strictEqual(frame.status, 404)
     }),
   )
 

@@ -151,12 +151,20 @@ const pageTheme = () => {
 const describe = (error: unknown): string =>
   typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string' ? error.message : String(error)
 
+/** The frame route's URL for one plugin file (`ui/tasks.html` -> `/ui/frame/task-collab/tasks.html`), segment-encoded. */
+const frameSrc = (plugin: string, path: string): string =>
+  `/ui/frame/${encodeURIComponent(plugin)}/${path
+    .replace(/^ui\//u, '')
+    .split('/')
+    .map(segment => encodeURIComponent(segment))
+    .join('/')}`
+
 /**
  * A sandboxed iframe as a hosted body. The frame gets `{ type: 'mao.init', input, theme }` once loaded and answers its own
  * `mao.invoke` requests with `mao.result`; a call outside its grants is refused in the page, before any network.
  */
 const frameBody = (options: {
-  readonly html: string
+  readonly src: string
   readonly title: string
   readonly allowed: ReadonlyArray<string>
   readonly invoke: Invoke
@@ -232,7 +240,7 @@ const frameBody = (options: {
     h.iframe(
       [
         h.Sandbox('allow-scripts'),
-        h.Srcdoc(options.html),
+        h.Src(options.src),
         h.Title(options.title),
         h.DataAttribute('wb-frame', options.title),
         // The frame fills its slot like any view; its page draws its own content.
@@ -280,9 +288,12 @@ const registerContributions = <R>(options: {
       case 'Module':
         return read(entry.plugin, source.path).then(text => importModuleBody({ source: text, api, name: `${entry.plugin}/${source.path}` }))
       case 'Frame':
-        return read(entry.plugin, source.path).then(html =>
+        // The document is served from its own route (`/ui/frame/<plugin>/<file>`) with a frame policy: a `srcdoc` frame
+        // inherits the page's CSP, which refuses the script every frame needs. Reading it here keeps a missing file an
+        // error the panel reports, rather than a blank 404 document.
+        return read(entry.plugin, source.path).then(() =>
           frameBody({
-            html,
+            src: frameSrc(entry.plugin, source.path),
             title: entry.title ?? entry.id,
             allowed: options.grants?.[entry.plugin] ?? [],
             invoke: options.invoke,

@@ -14,6 +14,17 @@ export interface WebAppRouteOptions {
   readonly kernel: KernelShape
   /** The UI's assets, resolved once at boot (`loadWebAssets`), so a request never reads the disk. */
   readonly assets: Effect.Effect<Option.Option<WebAssets>>
+  /**
+   * Reads one plugin UI file for a frame route, through `ui.module` (the server's own embedded plugin folders); `null`
+   * when the file is not served, so a missing frame is a 404 instead of a 500.
+   */
+  readonly readUiFile?: (input: { readonly plugin: string; readonly path: string }) => Effect.Effect<PluginUiFile | null, unknown>
+}
+
+/** One file a plugin's `ui/` folder serves to a frame: its source and the type the route sends it as. */
+export interface PluginUiFile {
+  readonly source: string
+  readonly contentType: 'text/html' | 'text/javascript' | 'text/css'
 }
 
 /** The page may only run its own bundle and talk to its own origin; a fragment-delivered code never reaches a `Referer`. */
@@ -27,6 +38,19 @@ const pageSecurityHeaders = {
 } as const
 
 const noStore = { ...pageSecurityHeaders, 'cache-control': 'no-store' } as const
+
+/**
+ * A plugin frame is its own document: an opaque sandbox origin, its own served script, inline styles, no network, and
+ * only this served page may embed it. It never inherits the page's policy (which refuses the inline script a frame used
+ * to carry), and it never widens the page's own either.
+ */
+const frameSecurityHeaders = {
+  'content-security-policy':
+    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff',
+  'cache-control': 'no-store',
+} as const
 
 const loginBody = Schema.Struct({ code: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)) })
 const maxLoginBodyBytes = 1024
@@ -115,8 +139,7 @@ const respond = (request: HttpServerRequest.HttpServerRequest, answer: Answer): 
       })
     : HttpServerResponse.uint8Array(answer.body, {
         status: answer.status,
-        contentType: answer.contentType,
-        headers: answer.headers,
+        headers: { ...answer.headers, 'content-type': answer.contentType },
       })
 
 const json = (status: number, body: Schema.Json): HttpServerResponse.HttpServerResponse => HttpServerResponse.jsonUnsafe(body, { status, headers: noStore })
@@ -124,6 +147,34 @@ const json = (status: number, body: Schema.Json): HttpServerResponse.HttpServerR
 const notFound = () => json(404, { error: 'no such page', hint: 'Open / for the web UI; only the built files are served.' })
 
 const missingBuild = () => HttpServerResponse.text(buildPage, { status: 503, contentType: 'text/html; charset=utf-8', headers: noStore })
+
+const framePrefix = '/ui/frame/'
+
+/** `/ui/frame/<plugin>/<path under ui/>`, decoded once by `servePathOf`; `null` for any other shape. */
+const framePathOf = (path: string): { readonly plugin: string; readonly file: string } | null => {
+  if (!path.startsWith(framePrefix)) return null
+  const rest = path.slice(framePrefix.length)
+  const slash = rest.indexOf('/')
+  if (slash <= 0 || slash === rest.length - 1) return null
+  return { plugin: rest.slice(0, slash), file: rest.slice(slash + 1) }
+}
+
+/** A plugin's own frame document, from its `ui/` folder: `ui.module` validates the plugin and the path. */
+const serveFrame = (
+  request: HttpServerRequest.HttpServerRequest,
+  frame: { readonly plugin: string; readonly file: string },
+  readUiFile: NonNullable<WebAppRouteOptions['readUiFile']>,
+) =>
+  Effect.gen(function* () {
+    const file = yield* readUiFile({ plugin: frame.plugin, path: `ui/${frame.file}` })
+    if (file === null) return notFound()
+    return respond(request, {
+      status: 200,
+      body: new TextEncoder().encode(file.source),
+      contentType: file.contentType,
+      headers: frameSecurityHeaders,
+    })
+  })
 
 /** The served page carries the marker the app reads instead of the Vite dev meta tags. */
 const markServed = (html: string): string => {
@@ -206,6 +257,11 @@ const serve = (options: WebAppRouteOptions) =>
       return json(405, { error: `${request.method} is not served here`, hint: 'GET the page, or POST /web/login with the fragment code.' })
     const path = servePathOf(request)
     if (path === null) return notFound()
+    const frame = framePathOf(path)
+    if (frame !== null) {
+      const readUiFile = options.readUiFile
+      return readUiFile === undefined ? notFound() : yield* serveFrame(request, frame, readUiFile)
+    }
     const assets = yield* options.assets
     if (Option.isNone(assets)) return missingBuild()
     const index = assets.value.get('/index.html')
@@ -217,4 +273,4 @@ const serve = (options: WebAppRouteOptions) =>
   })
 
 export const webAppRoute = (options: WebAppRouteOptions): Effect.Effect<HttpServerResponse.HttpServerResponse, unknown, HttpServerRequest.HttpServerRequest> =>
-  serve({ kernel: options.kernel, assets: options.assets }).pipe(Effect.withSpan('web app serve'))
+  serve(options).pipe(Effect.withSpan('web app serve'))

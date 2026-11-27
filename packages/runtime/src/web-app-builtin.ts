@@ -1,5 +1,6 @@
+import { uiModule } from '@maocode/docklayout/contracts'
 import type { KernelShape } from '@maocode/kernel'
-import { definePlugin } from '@maocode/kernel'
+import { CurrentInvocation, definePlugin, type Invocation } from '@maocode/kernel'
 import { WebAppOptions } from '@maocode/web-app/settings'
 import { Effect, FileSystem, Option, Path, Ref } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -8,6 +9,8 @@ import { RuntimeConfig } from './config.ts'
 import { exposureOf, guestExposure } from './exposure.ts'
 import { ownerAuthorityOf } from './owner-token.ts'
 import { WebAppMount } from './web-mount.ts'
+
+const frameInvocation: Invocation = { participant: { id: 'web-frame', kind: 'service' }, scope: {}, correlationId: 'web-frame' }
 
 /**
  * The web UI this installation serves (VISION §5.14): `mao serve` answers `/` with its own build, and a browser signs in
@@ -59,9 +62,23 @@ export const webAppBuiltin = (): BuiltinPlugin =>
               // A malformed embedded map is a build defect (the route's own answer for an absent build is the 503 page).
               Effect.orDie,
             )
+            // A plugin frame is served from its own route, through the same `ui.module` reader every plugin UI file uses,
+            // so the built bundle's embedded folders answer too; only a missing file becomes a 404. The reader takes the
+            // kernel the server hands the page factory, the same way every transport call does.
             yield* Ref.set(
               mount.app,
-              Option.some((kernel: KernelShape) => web.webAppRoute({ kernel, assets })),
+              Option.some((kernel: KernelShape) =>
+                web.webAppRoute({
+                  kernel,
+                  assets,
+                  readUiFile: (input: { readonly plugin: string; readonly path: string }) =>
+                    kernel.invoke(uiModule, input).pipe(
+                      Effect.provideService(CurrentInvocation, frameInvocation),
+                      Effect.catchTag('UiModuleUnavailable', () => Effect.succeed(null)),
+                      Effect.map(file => (file === null ? null : { source: file.source, contentType: file.contentType })),
+                    ),
+                }),
+              ),
             )
             // An invitation's browser session carries the `@guest` ceiling name; a resolver without this answer refuses it.
             yield* Ref.set(
