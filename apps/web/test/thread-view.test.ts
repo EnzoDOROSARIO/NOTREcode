@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, MessagesEvent } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
-import { openThread, ThreadView, type ThreadViewModel } from '../src/web/views/thread-view.ts'
+import { openThread, Recording, ThreadView, type ThreadViewModel } from '../src/web/views/thread-view.ts'
 import { timelinePage } from '../src/web/timeline.ts'
 
 const threadViewInitial = (threadId: string, title: string) => openThread(ThreadView.init().model, threadId, title, undefined)
@@ -189,5 +189,14 @@ describe('thread switch', () => {
     assert.strictEqual(wider.shown, timelinePage * 2)
     assert.strictEqual(openThread(wider, 't2', 't2', undefined).shown, timelinePage)
     assert.strictEqual(send(wider, { _tag: 'ShowedEarlier' }).commands ?? undefined, undefined, 'no command: the model alone changes')
+  })
+})
+
+describe('the thread view under playback', () => {
+  it('a recording opens the thread marked as one, so its streams are read directly', () => {
+    const model = Recording.open(ThreadView.init().model, 't1', 't1', undefined)
+    assert.strictEqual(model.replay, true, 'the kept book exists to survive a live tab collection, not a recording')
+    assert.strictEqual(model.threadId, 't1')
+    assert.strictEqual(openThread(model, 't2', 't2', undefined).replay, false, 'a live thread keeps the kept book')
   })
 })

@@ -65,3 +65,13 @@ export const makeKeptStreams = <A>(options: { readonly grace: Duration.Input }) 
 
   return { stream, size: () => running.size }
 }
+
+/**
+ * The same book without keeping anything: a replay (`views/thread-view.ts` `replay`) has no live gap to bridge, so it
+ * reads the recorded stream directly. Nothing is forked, no queue outlives the reader, and a second read starts the
+ * source again instead of reattaching to it — playback must not depend on a grace timer the archive never recorded.
+ */
+export const directStreams = {
+  stream: <A, R>(_key: string, source: Stream.Stream<A, never, R>): Stream.Stream<A, never, R> => source,
+  size: (): number => 0,
+}

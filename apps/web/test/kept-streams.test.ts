@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Fiber, PubSub, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { makeKeptStreams } from '../src/web/kept-streams.ts'
+import { directStreams, makeKeptStreams } from '../src/web/kept-streams.ts'
 
 /**
  * A hot source without replay, like `agent.events`: what is published while nobody is subscribed is gone. `ready`
@@ -84,6 +84,22 @@ describe('kept streams', () => {
       })
       assert.deepStrictEqual(yield* Stream.runCollect(kept.stream('thread-a', source)), [1])
       assert.deepStrictEqual(yield* Stream.runCollect(kept.stream('thread-a', source)), [2])
+    }),
+  )
+})
+
+describe('a playback does not keep streams', () => {
+  it.effect('a recording reads the source itself: nothing is forked, and a second read starts the source again', () =>
+    Effect.gen(function* () {
+      let starts = 0
+      const source = Stream.suspend(() => {
+        starts += 1
+        return Stream.make(starts)
+      })
+      // The kept book would reattach and hand back nothing; a recording has no gap to bridge, so it reads on.
+      assert.deepStrictEqual(yield* Stream.runCollect(directStreams.stream('thread-a', source)), [1])
+      assert.deepStrictEqual(yield* Stream.runCollect(directStreams.stream('thread-a', source)), [2])
+      assert.strictEqual(directStreams.size(), 0)
     }),
   )
 })

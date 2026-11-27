@@ -1,0 +1,19 @@
+{"kind":"manifest","formatVersion":1,"recordVersion":1,"producer":{"name":"maocode web replay fixture","revision":"fixture"},"surface":"web","idScheme":"seeded","seed":7,"wallOriginMillis":1700000000000,"monotonicOriginNanos":0,"capturePolicy":{"version":1,"projectors":[]}}
+{"kind":"call","seq":0,"offsetNanos":0,"source":"operation","call":"call:1","operation":"agents.list","input":{}}
+{"kind":"result","seq":1,"offsetNanos":1000000,"source":"operation","call":"call:1","output":[{"id":"default","description":"The default agent","model":"scripted/test","systemPrompt":"","tools":[],"approvalMode":"inherit","maxSteps":6,"isDefault":true}]}
+{"kind":"call","seq":2,"offsetNanos":2000000,"source":"operation","call":"stream:1","operation":"messages.watch","input":{"thread":"t1"}}
+{"kind":"call","seq":3,"offsetNanos":3000000,"source":"operation","call":"stream:2","operation":"agent.events","input":{"threadId":"t1"}}
+{"kind":"call","seq":4,"offsetNanos":4000000,"source":"operation","call":"call:2","operation":"runs.list","input":{"threadId":"t1","limit":1}}
+{"kind":"result","seq":5,"offsetNanos":5000000,"source":"operation","call":"call:2","output":[]}
+{"kind":"witness","seq":6,"offsetNanos":6000000,"source":"operation","message":"ReceivedContext"}
+{"kind":"witness","seq":7,"offsetNanos":7000000,"source":"operation","message":"ReceivedLastRun"}
+{"kind":"witness","seq":8,"offsetNanos":8000000,"source":"operation","message":"ReceivedMessages"}
+{"kind":"item","seq":9,"offsetNanos":9000000,"source":"operation","call":"stream:1","item":{"_tag":"Snapshot","thread":"t1","messages":[{"id":"m1","thread":"t1","seq":1,"parts":[{"_tag":"Text","text":"Hello there"}],"author":{"id":"replay","kind":"human","installation":null},"onBehalfOf":null,"correlationId":"c1","at":1700000000100}],"cursor":1}}
+{"kind":"ui-input","seq":10,"offsetNanos":10000000,"source":"ui","input":{"_tag":"UpdatedDraft","value":"Hello there"}}
+{"kind":"ui-input","seq":11,"offsetNanos":11000000,"source":"ui","input":{"_tag":"Submitted"}}
+{"kind":"call","seq":12,"offsetNanos":12000000,"source":"operation","call":"call:3","operation":"messages.send","input":{"thread":"t1","parts":[{"_tag":"Text","text":"Hello there"}]}}
+{"kind":"result","seq":13,"offsetNanos":13000000,"source":"operation","call":"call:3","output":{"id":"m1","thread":"t1","seq":1,"parts":[{"_tag":"Text","text":"Hello there"}],"author":{"id":"replay","kind":"human","installation":null},"onBehalfOf":null,"correlationId":"c1","at":1700000000100}}
+{"kind":"call","seq":14,"offsetNanos":14000000,"source":"operation","call":"call:4","operation":"agent.run","input":{"threadId":"t1","agent":"default","model":"scripted/test"}}
+{"kind":"fail","seq":15,"offsetNanos":15000000,"source":"operation","call":"call:4","error":{"_tag":"AgentLoopFailure","message":"The provider refused the request.","hint":"Check the provider account, then retry the turn."}}
+{"kind":"witness","seq":16,"offsetNanos":16000000,"source":"operation","message":"Failed"}
+{"kind":"footer","status":"complete","seq":17,"digest":"1b146bf2180ef321df0b040b10b71e9e188223f8dcc50739361516d7c57d6ea3"}

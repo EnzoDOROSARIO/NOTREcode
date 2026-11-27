@@ -21,7 +21,7 @@ import { describeError } from '../errors.ts'
 import { Format } from '../format.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { makeKeptStreams } from '../kept-streams.ts'
+import { directStreams, makeKeptStreams } from '../kept-streams.ts'
 import { markdownView, prose } from '../markdown.ts'
 import { type Item, type SteerStatus, timelineItems, timelinePage, windowItems, type ToolRow } from '../timeline.ts'
 import { Attachments, maxPending, Pending, PickedFile } from './attachments.ts'
@@ -79,6 +79,11 @@ const Model = Schema.Struct({
   shown: Schema.Number,
   /** The rich markdown renderer (tables, links, diagrams) loads after the page; until then the base renderer draws. */
   rich: Schema.Literals(['idle', 'ready', 'failed']),
+  /**
+   * Playback (`replay/player.ts`): the tab is a recording, not a live session. Its streams are read directly instead of
+   * through `kept-streams.ts`, which exists to survive a live tab collection's restarts.
+   */
+  replay: Schema.Boolean,
 })
 type Model = typeof Model.Type
 
@@ -433,16 +438,21 @@ const update = (model: Model, message: Message) =>
  */
 const liveStreams = makeKeptStreams<Message>({ grace: '5 seconds' })
 
+/** A replay reads the recorded stream itself: nothing is kept across a restart the archive never recorded. */
+const readStream = (replay: boolean, key: string, source: Stream.Stream<Message, never, KernelClient>): Stream.Stream<Message, never, KernelClient> =>
+  replay ? directStreams.stream(key, source) : liveStreams.stream(key, source)
+
 const subscriptions = () =>
   Subscription.make<Model, Message, KernelClient>()(entry => ({
     messages: entry(
-      { threadId: Schema.String, opened: Schema.Number },
+      { threadId: Schema.String, opened: Schema.Number, replay: Schema.Boolean },
       {
-        modelToDependencies: model => ({ threadId: model.threadId, opened: model.opened }),
-        dependenciesToStream: ({ threadId, opened }) =>
+        modelToDependencies: model => ({ threadId: model.threadId, opened: model.opened, replay: model.replay }),
+        dependenciesToStream: ({ threadId, opened, replay }) =>
           threadId === ''
             ? Stream.empty
-            : liveStreams.stream(
+            : readStream(
+                replay,
                 `messages:${threadId}:${opened}`,
                 Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId })))).pipe(
                   Stream.map(event => Message.ReceivedMessages({ event })),
@@ -452,13 +462,14 @@ const subscriptions = () =>
       },
     ),
     agent: entry(
-      { threadId: Schema.String },
+      { threadId: Schema.String, replay: Schema.Boolean },
       {
-        modelToDependencies: model => ({ threadId: model.threadId }),
-        dependenciesToStream: ({ threadId }) =>
+        modelToDependencies: model => ({ threadId: model.threadId, replay: model.replay }),
+        dependenciesToStream: ({ threadId, replay }) =>
           threadId === ''
             ? Stream.empty
-            : liveStreams.stream(
+            : readStream(
+                replay,
                 `agent:${threadId}`,
                 Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
                   Stream.filter(isAgentProgress),
@@ -493,6 +504,33 @@ const subscriptions = () =>
       },
     ),
   }))
+
+/** One connection stream this view reads, named by the operation whose recorded call opens it. */
+export interface RecordedStream {
+  readonly operation: string
+  readonly stream: Stream.Stream<Message, never, KernelClient>
+}
+
+/**
+ * The thread view as a playback reads it (`replay/player.ts`): the slice a recording opens on, and the streams that
+ * slice subscribes to, from the view's own Subscription definitions and the same dependencies the runtime computes. The
+ * player pulls those streams by hand, so delivery order is the recording's rather than a fiber scheduler's.
+ */
+export const Recording = {
+  /** The opening slice of a recording: a fresh view, marked so its streams are read directly (`kept-streams.ts`). */
+  open: (current: Model, threadId: string, title: string, choice: { readonly id: string; readonly model: string } | undefined): Model => ({
+    ...openThread(current, threadId, title, choice),
+    replay: true,
+  }),
+  streams: (model: Model): ReadonlyArray<RecordedStream> => {
+    const entries = subscriptions()
+    return [
+      { operation: messagesWatch.id, stream: entries.messages.dependenciesToStream(entries.messages.modelToDependencies(model)) },
+      { operation: agentEvents.id, stream: entries.agent.dependenciesToStream(entries.agent.modelToDependencies(model)) },
+      { operation: runsList.id, stream: entries.lastRun.dependenciesToStream(entries.lastRun.modelToDependencies(model)) },
+    ]
+  },
+}
 
 const itemsOf = (model: Model) =>
   timelineItems({
@@ -1019,6 +1057,7 @@ const emptyModel: Model = {
   opened: 0,
   shown: timelinePage,
   rich: 'idle',
+  replay: false,
 }
 
 /** The thread view as a UI contribution: `messages.watch` (resumed by the transport) plus live `agent.events`. */

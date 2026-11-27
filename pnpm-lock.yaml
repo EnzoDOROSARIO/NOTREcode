@@ -787,6 +787,9 @@ importers:
       '@maocode/relay':
         specifier: workspace:*
         version: link:../../plugins/relay
+      '@maocode/replay':
+        specifier: workspace:*
+        version: link:../../packages/replay
       '@maocode/reviews':
         specifier: workspace:*
         version: link:../../plugins/reviews

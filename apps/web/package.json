@@ -47,6 +47,7 @@
     "@maocode/portals": "workspace:*",
     "@maocode/processes": "workspace:*",
     "@maocode/relay": "workspace:*",
+    "@maocode/replay": "workspace:*",
     "@maocode/reviews": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/runtime": "workspace:*",
