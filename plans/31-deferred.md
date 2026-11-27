@@ -224,6 +224,20 @@ Chunks and asks that are waiting on something, from `wave5-queue.md` (2026-11-26
 | Nixfiles launcher for the global `mao`                     | DEFERRED  | Wire the packaged CLI into the user's nixfiles `devClis` so every host runs the same build.                                                           | [CLI](../apps/cli/README.md)                   | 2026-11-27 |
 | Widen the production Worker allowlist beyond threads       | CANDIDATE | The broader hosted app is a local test fixture only. Choose and review the public operation set before any separately authorized edge rollout.        | [Adapters](work/adapters.md#lead-decisions)    | 2026-11-27 |
 
+## Follow-ups from the night of 2026-11-27
+
+Items the night put off, recorded here so they outlive the thread folder (`wave5-queue.md`).
+
+| Item                                                    | Status    | Why                                                                                                                                                                   | Source                                                                              | Date       |
+| ------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------- |
+| Firecracker fork flake in the `microvm` system test     | OPEN      | The fake Firecracker host's stdout mismatch reproduces on clean `main@origin` (line 266), so it is a baseline red, not a regression; fix it or pin the fixture.       | [Verification debt NF1](17-verification-debt.md)                                    | 2026-11-27 |
+| Stray `⋯` focus ring while the overflow menu is open    | DEFERRED  | Cosmetic, and no reliable repro at 390 px in the panel-palette flow; fold it into the next shell-slot change when a keyboard repro exists.                            | [Verification debt NF2](17-verification-debt.md)                                    | 2026-11-27 |
+| Viewer-role browser sessions (read-only exposure group) | DEFERRED  | A viewer needs an explicit read-only exposure group; the guest ceiling and the access requests refuse a viewer rather than widening exposure.                         | [Verification debt NF3](17-verification-debt.md), [VISION §6.16](../VISION.md)      | 2026-11-27 |
+| Multipart uploads on Cloudflare Workers                 | DEFERRED  | No upload route has been designed for the Workers runtime yet; design it with drop D6 and the Workers storage seam before proving it.                                 | [Verification debt NF4](17-verification-debt.md), [drop](../plugins/drop/README.md) | 2026-11-27 |
+| Vendoring the Mermaid build as a local lazy chunk       | OPEN      | The thread's mermaid fence loads jsDelivr inside its sandboxed frame, so an offline reader sees the source; serve the pinned build from `mao serve` and keep the CSP. | [Verification debt NF6](17-verification-debt.md)                                    | 2026-11-27 |
+| CI on Blacksmith or a self-hosted runner                | OPEN      | GitHub Actions is blocked by the account's billing, so nothing is gated on push; moving the workflows is the way back, and it also unblocks the keyring job.          | [Verification debt NF5](17-verification-debt.md), [VISION §16.23](../VISION.md)     | 2026-11-27 |
+| Spawn cache for a child run                             | CANDIDATE | A warm child reuses 83 % of a parent's prefix; the diverging bytes are not captured, and a staggered multi-child start is planned only.                               | `plans/work/spawn-cache` (thread plan, not yet versioned)                           | 2026-11-27 |
+
 ## Already recorded in a topic plan
 
 | Topic                          | Where the rows are                                                                   | Rows |
