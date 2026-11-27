@@ -188,7 +188,8 @@ describe('agent mail across installations', () => {
     'a peer messages an agent shared with it through peers.call agents.send; once B turns membership on, the same send is refused for a non-member',
     () =>
       Effect.gen(function* () {
-        const members = builtin({ id: 'members-fixture', description: 'Membership.', enabledByDefault: true, config: NoConfig, plugins: () => [membersPlugin] })
+        // The same built-in id as the runtime's: this profile loads one entry per id, so it takes the members built-in's place.
+        const members = builtin({ id: 'members', description: 'Membership.', enabledByDefault: true, config: NoConfig, plugins: () => [membersPlugin] })
         const b = yield* startAgentInstallation({ name: 'b', turns: [{ text: ['noted on B'] }], builtins: [members] })
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path

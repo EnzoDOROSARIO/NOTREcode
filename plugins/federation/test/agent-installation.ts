@@ -34,7 +34,10 @@ export interface AgentInstallationOptions {
   readonly withConfig?: boolean
   /** Built-in ids left out of this installation, to act as a target whose plugin is missing or older. */
   readonly omitBuiltins?: ReadonlyArray<string> | undefined
-  /** More built-ins in this installation (members, for a guarded peer call). */
+  /**
+   * More built-ins in this installation (members, for a guarded peer call). A test one carrying the id `members` *replaces*
+   * the built-in of that id, since the profile loads one entry per id.
+   */
   readonly builtins?: ReadonlyArray<BuiltinPlugin> | undefined
 }
 
@@ -73,8 +76,9 @@ export const startAgentInstallation = Effect.fn('federation test agent installat
     }),
   })
   const tools = withSetupServices(toolsCorePlugin(), Layer.mergeAll(NodeServices.layer, Workspace.layer(workspace), ShellJobs.layer))
+  const replaced = new Set((options.builtins ?? []).map(entry => entry.id))
   const listed = [
-    ...builtinPlugins.filter(entry => !(options.omitBuiltins ?? []).includes(entry.id)),
+    ...builtinPlugins.filter(entry => !(options.omitBuiltins ?? []).includes(entry.id) && !replaced.has(entry.id)),
     builtin({
       id: 'models',
       description: 'Models with the scripted provider.',

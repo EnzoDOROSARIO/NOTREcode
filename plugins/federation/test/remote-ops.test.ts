@@ -111,7 +111,7 @@ const threadOperations = ['messages.send', 'messages.list', 'messages.watch', 'p
 const approvingOperations = [...threadOperations, 'peers.thread.approve'] as const
 
 const membersBuiltin = builtin({
-  id: 'members-fixture',
+  id: 'members',
   description: 'Membership.',
   enabledByDefault: true,
   config: NoConfig,
