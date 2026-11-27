@@ -73,7 +73,7 @@ describe('narrowed query boot from the bundle', () => {
           assert.lengthOf(holding, 1, 'one chunk holds the participants plugin; pick a new marker')
           const participants = holding[0] ?? ''
 
-          yield* mao(['-h'])
+          yield* mao(['threads', 'list'])
           const created = yield* loadedBy(['threads', 'new', 'Narrowed boot', '--json'])
           assert.isTrue(created.chunks.has(participants), 'a write boots every built-in')
 
@@ -85,6 +85,10 @@ describe('narrowed query boot from the bundle', () => {
           assert.isFalse(listed.chunks.has(participants), 'threads list booted the participants built-in')
           assert.isBelow(listed.chunks.size, created.chunks.size)
           assert.strictEqual(yield* fs.readFileString(manifestFile), manifestBefore, 'a narrowed boot never rewrites the manifest')
+
+          const accounts = yield* loadedBy(['accounts', 'list'])
+          assert.include(accounts.ran.stdout, 'no accounts;')
+          assert.isFalse([...accounts.chunks].some(name => name.startsWith('context-env-')), 'accounts list loaded the CLI shell tools plugin')
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     // Bundles every plugin with rolldown, then starts four Node processes.

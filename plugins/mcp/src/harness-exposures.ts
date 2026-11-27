@@ -589,6 +589,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'accounts.list',
+    cli: { capabilities: ['ai-accounts'] },
     render: {
       _tag: 'Table',
       columns: [
