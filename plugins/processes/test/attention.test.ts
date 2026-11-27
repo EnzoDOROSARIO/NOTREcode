@@ -6,13 +6,12 @@ import { inboxList } from '@maocode/inbox/contracts'
 import { runsPlugin } from '@maocode/runs'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
+import { threadsCreate } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { makeAttention } from '../src/attention.ts'
 
 const esc = '\u001b'
 const bel = '\u0007'
-
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: { thread: 'thread-1' }, correlationId: 'corr' }
 
 describe('process terminal notifications', () => {
   it.live('notifies whoever started the process once per escape, from the log end at start, across split writes', () =>
@@ -30,6 +29,9 @@ const body = (home: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const kernel = yield* makeKernel([threadsPlugin, runsPlugin(), inboxPlugin])
+    const person: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr' }
+    const thread = yield* kernel.invoke(threadsCreate, { title: 'Dev server' }).pipe(withInvocation(person))
+    const alice = { ...person, scope: { thread: thread.id } }
     const handle: KernelHandleShape = { current: Effect.succeed(kernel), ready: Effect.succeed(kernel) }
     const log = path.join(home, 'web.log')
     yield* fs.writeFileString(log, `old ${esc}]9;before start${bel}\n`)
@@ -47,8 +49,8 @@ const body = (home: string) =>
     assert.deepStrictEqual(
       inbox.items.map(item => ({ title: item.title, body: item.body, source: item.source, thread: item.thread })).sort((a, b) => a.body.localeCompare(b.body)),
       [
-        { title: 'process web', body: 'compiled', source: { kind: 'process', id: 'web' }, thread: 'thread-1' },
-        { title: 'Dev server', body: 'listening on 5173', source: { kind: 'process', id: 'web' }, thread: 'thread-1' },
+        { title: 'process web', body: 'compiled', source: { kind: 'process', id: 'web' }, thread: thread.id },
+        { title: 'Dev server', body: 'listening on 5173', source: { kind: 'process', id: 'web' }, thread: thread.id },
       ],
     )
     const reopened = yield* makeAttention({ home })

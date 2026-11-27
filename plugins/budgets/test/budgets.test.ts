@@ -50,7 +50,8 @@ describe('budgets', () => {
         },
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const onThread = withInvocation({ ...alice, scope: { thread: 'th-1' } })
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Budget alerts' })
+          const onThread = withInvocation({ ...alice, scope: { thread: thread.id } })
           const call = (request: ModelRequest) =>
             kernel.stream(modelsInvoke, request).pipe(
               Stream.flatMap(part => (part._tag === 'TextDelta' ? Stream.make(part.delta) : Stream.empty)),
@@ -65,16 +66,16 @@ describe('budgets', () => {
           const refused = yield* Effect.flip(call(ask('fourth', 500)))
           assert.strictEqual(refused._tag, 'OperationDenied')
           const reason = refused._tag === 'OperationDenied' ? refused.reason : ''
-          assert.include(reason, 'budget thread-cost (thread th-1): 1400µ$ of 1600µ$ spent in this day; this call needs about 5')
+          assert.include(reason, `budget thread-cost (thread ${thread.id}): 1400µ$ of 1600µ$ spent in this day; this call needs about 5`)
           assert.include(reason, 'mao budgets override thread-cost')
-          const recorded = yield* kernel.invoke(usageReport, { groupBy: 'thread', thread: 'th-1' })
+          const recorded = yield* kernel.invoke(usageReport, { groupBy: 'thread', thread: thread.id })
           assert.strictEqual(recorded.groups[0]?.calls, 3, 'the refused call recorded no usage')
 
           const [status] = yield* kernel.invoke(budgetsStatus, { id: 'thread-cost' })
-          assert.deepInclude(status, { subject: 'th-1', spent: 1_400, remaining: 200, percent: 87, state: 'alert' })
+          assert.deepInclude(status, { subject: thread.id, spent: 1_400, remaining: 200, percent: 87, state: 'alert' })
 
           // An override is a one-shot approval: the next call runs and gets the script's fourth answer, nothing was skipped.
-          const granted = yield* kernel.invoke(budgetsOverride, { id: 'thread-cost', subject: 'th-1' }).pipe(withInvocation(alice))
+          const granted = yield* kernel.invoke(budgetsOverride, { id: 'thread-cost', subject: thread.id }).pipe(withInvocation(alice))
           assert.strictEqual(granted.granted, 1)
           assert.strictEqual(yield* call(ask('fourth', 500)), 'four')
           assert.isTrue((yield* Effect.flip(call(ask('fifth'))))._tag === 'OperationDenied', 'the override was used up')
