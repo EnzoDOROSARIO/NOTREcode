@@ -1,6 +1,6 @@
 import type { InspectorEvent } from '@maocode/observability/traces-schemas'
 import { assert, describe, it } from '@effect/vitest'
-import { inspectionLine } from '../src/web/views/traces-body.ts'
+import { inspectionLine } from '../src/web/views/traces-component.ts'
 
 const entry = (over: Partial<InspectorEvent>): InspectorEvent => ({
   kind: 'activity',

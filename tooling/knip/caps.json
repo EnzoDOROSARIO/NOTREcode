@@ -4,7 +4,7 @@
   "apps/cli dependencies": 1,
   "apps/web devDependencies": 1,
   "apps/web exports": 20,
-  "apps/web types": 7,
+  "apps/web types": 6,
   "deploy dependencies": 3,
   "docs exports": 10,
   "packages/conformance devDependencies": 1,

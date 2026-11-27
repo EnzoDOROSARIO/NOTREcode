@@ -14,7 +14,7 @@ import { Message as PluginsMessage } from '../src/web/views/plugins.ts'
 import { body as threadListBody } from '../src/web/views/thread-list-body.ts'
 import { ThreadList } from '../src/web/views/thread-list.ts'
 import { body as tracesBody } from '../src/web/views/traces-body.ts'
-import { type Model as TracesModel } from '../src/web/views/traces.ts'
+import { Message as TracesMessage } from '../src/web/views/traces.ts'
 import { body as usageBody } from '../src/web/views/usage-body.ts'
 import { Message as UsageMessage, StartedThread as UsageStartedThread } from '../src/web/views/usage.ts'
 import { StartedThread as TracesStartedThread } from '../src/web/views/traces.ts'
@@ -36,6 +36,8 @@ const usageIsland = Mount.defineStream('UsageIsland', { messages: [UsageMessage.
 const pluginsIsland = Mount.defineStream('PluginsIsland', { messages: [PluginsMessage.Install], execute: () => Stream.never })
 /** The Budgets island's Mount, by name: its own definition lives in a module the island loads lazily. */
 const budgetsIsland = Mount.defineStream('BudgetsIsland', { messages: [BudgetsMessage.Changed], execute: () => Stream.never })
+/** The Traces island's Mount, by name: its own definition lives in a module the island loads lazily. */
+const tracesIsland = Mount.defineStream('TracesIsland', { messages: [TracesMessage.StartThread], execute: () => Stream.never })
 
 /** A body's view, refused when a body that must have one lost it: Scene renders through it. */
 const viewOf = <View>(body: { readonly view?: View }): View => {
@@ -45,16 +47,6 @@ const viewOf = <View>(body: { readonly view?: View }): View => {
 
 const column = (id: string, name: string, category: Column['category']): Column => ({ id, name, category })
 
-const tracesModel = (fields: Partial<TracesModel> = {}): TracesModel => ({
-  available: 'on',
-  traces: [],
-  selected: null,
-  inspection: null,
-  runId: '',
-  busy: false,
-  error: '',
-  ...fields,
-})
 const budgetsModel = (fields: Partial<BudgetsModel> = {}): BudgetsModel => ({ statuses: [], ...fields })
 const backlogModel = (fields: Partial<BacklogModel> = {}): BacklogModel => ({
   open: true,
@@ -121,13 +113,15 @@ describe('web: every empty view offers one next action (Scene)', () => {
     )
   })
 
-  it('traces with no stored trace offers Start a thread', () => {
+  // Traces' own next action lives inside the island now: `traces.effect.test.ts` clicks its Start a thread. The page's
+  // half is the host element the Foldkit view renders for the Mount.
+  it('traces is an Effect UI island whose Start a thread the shell turns into a new thread', () => {
     Scene.scene(
       { update: tracesBody.update, view: tracesView },
-      Scene.given(tracesModel()),
-      Scene.expect(Scene.text('No stored traces yet: run something.')).toExist(),
-      Scene.expect(Scene.role('button', { name: 'Start a thread' })).toExist(),
-      Scene.click(Scene.role('button', { name: 'Start a thread' })),
+      Scene.given({}),
+      Scene.expect(Scene.selector('#traces-island')).toExist(),
+      Scene.Mount.expectHas(tracesIsland),
+      Scene.Mount.resolve(tracesIsland, TracesMessage.StartThread()),
       Scene.expectOutMessage(TracesStartedThread.make({})),
     )
   })

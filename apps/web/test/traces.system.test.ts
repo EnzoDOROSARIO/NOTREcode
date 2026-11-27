@@ -69,7 +69,8 @@ describe('web: traces', () => {
             yield* seeText(page, '#trace-spans', 'op usage.record')
             yield* shoot('03-waterfall')
 
-            yield* click(page, 'button', 'Back')
+            // The Settings section list draws a Back of its own on a phone: target this panel's by id.
+            yield* Effect.promise(() => page.locator('#trace-back').click())
             yield* fill(page, '#inspect-run', runId)
             yield* click(page, 'button', 'Inspect run')
             yield* seeText(page, '#run-inspection', 'agent.turn · completed')
