@@ -1,7 +1,7 @@
 import { SecretBackendFailure, type SecretBackend } from '@maocode/runtime-contracts/secret-backends'
 import { Effect, FileSystem, Option, Path, Redacted } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { binaryOnPath, run } from './run.ts'
+import { BackendBinaries, run } from './run.ts'
 
 /** `secret-tool` exits 1 when nothing matches: the store is usable, it just does not hold that alias. */
 const noMatch = 1
@@ -11,6 +11,10 @@ const account = 'account'
 
 /** The install command per distribution family, in the user's words: the one step that makes this store usable. */
 const install = 'Install `secret-tool`: `sudo apt install libsecret-tools` (Debian/Ubuntu) or `sudo dnf install libsecret` (Fedora), then retry.'
+
+/** A running daemon is what implements the service: the keyring package ships it, and no keyring means the file store. */
+const noDaemon =
+  'Install `gnome-keyring`, the daemon that provides the Secret Service: `sudo apt install gnome-keyring`. Or use the plain file backend: `mao config set secret-stores.writeTo file`.'
 
 /** No session bus means no Secret Service at all, whatever the desktop: the file store is then the one that works. */
 const noBus = 'Use the plain file backend instead: `mao config set secret-stores.writeTo file`; `mao secrets set` then names that file in its output.'
@@ -39,14 +43,19 @@ export const secretServiceBackend = (
   Effect.gen(function* () {
     // The spawner is captured here, so the operations this backend registers carry no requirement of their own.
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const binary = options.binary ?? 'secret-tool'
+    const named = options.binary ?? 'secret-tool'
+    // A bare name is started by path: `ChildProcess.make` would search PATH on the real environment, not the one the
+    // installation reported (`Host.env`) and this backend was built from.
+    const binary = yield* BackendBinaries.resolve(named)
     const location = `the Secret Service keyring (service ${options.namespace})`
     const fail = (message: string, hint: string = locked) => new SecretBackendFailure({ backend: 'secret-service', message, hint })
     const command = (args: ReadonlyArray<string>) => run(spawner, binary, { backend: 'secret-service', args, next: locked })
     // The probe cannot require services, so the bus address and the binary's presence are read once, at creation.
     const bus = options.environment?.['DBUS_SESSION_BUS_ADDRESS']
     const hasSessionBus = bus !== undefined && bus !== ''
-    const installed = yield* binaryOnPath(binary)
+    const installed = yield* BackendBinaries.onPath(named)
+    // What `search` says when the bus answers but nobody owns org.freedesktop.secrets: no lockdown, no prompt, no keyring.
+    const noService = /org\.freedesktop\.secrets was not (?:found|provided)/u
 
     return {
       id: 'secret-service',
@@ -62,6 +71,10 @@ export const secretServiceBackend = (
           Effect.catchTag('SecretBackendFailure', () => Effect.succeed({ exitCode: null, stdout: '', stderr: '' })),
         )
         if (answer.exitCode === 0 || (answer.exitCode === noMatch && answer.stderr.trim() === '')) return { state: 'ready' as const, location, next: null }
+        // A bus without an owner of org.freedesktop.secrets is no keyring either: reporting it locked sends the reader to
+        // an unlock prompt no agent can answer, on a machine where the file store is the one that works.
+        if (noService.test(answer.stderr))
+          return { state: 'unsupported' as const, location: `${location}, unreachable: no keyring on the session bus`, next: noDaemon }
         return { state: 'locked' as const, location, next: locked }
       }),
       get: alias =>

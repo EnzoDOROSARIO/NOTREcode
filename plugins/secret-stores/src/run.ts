@@ -33,23 +33,43 @@ export interface RunResult {
 }
 
 /**
- * Whether a command is on `PATH`: each directory is checked for the name. Presence only (a probe never starts the
- * program), never used to decide whether a value may be read.
+ * How a backend command is named and found. `onPath` only checks presence, never whether a value may be read; `resolve`
+ * names the exact program, so the environment the installation reports decides which one runs.
  */
-export const binaryOnPath = (binary: string): Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    // A PATH that cannot be read means "not found here": a probe may not fail, and `missing` names the install step.
-    const searchPath = yield* Config.option(Config.String('PATH')).pipe(Effect.catchTag('ConfigError', () => Effect.succeed(Option.none<string>())))
-    const directories = Option.getOrElse(searchPath, () => '')
-      .split(':')
-      .filter(directory => directory.length > 0)
-    const found = yield* Effect.forEach(directories, directory => fs.exists(path.join(directory, binary)).pipe(Effect.orElseSucceed(() => false)), {
-      concurrency: 'unbounded',
+export class BackendBinaries {
+  /**
+   * The command a bare name (the default `secret-tool`, `security`) resolves to: its absolute path, or the name when no
+   * directory on `PATH` holds it (the start then fails, as a PATH lookup would). `ChildProcess.make` searches `PATH` for
+   * a bare name itself, on the real environment rather than through the `ConfigProvider`, so a caller that pins `PATH`
+   * (a test, a supervisor with its own environment) is only honoured when the binary is named by path. A name the caller
+   * already made absolute (`/usr/bin/security`, a fixture next to its test) comes back unchanged.
+   */
+  static readonly resolve = (binary: string): Effect.Effect<string, never, FileSystem.FileSystem | Path.Path> =>
+    Effect.gen(function* () {
+      if (binary.includes('/')) return binary
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      // A PATH that cannot be read means "not found here": a probe may not fail, and `missing` names the install step.
+      const searchPath = yield* Config.option(Config.String('PATH')).pipe(Effect.catchTag('ConfigError', () => Effect.succeed(Option.none<string>())))
+      const directories = Option.getOrElse(searchPath, () => '')
+        .split(':')
+        .filter(directory => directory.length > 0)
+      const found = yield* Effect.forEach(
+        directories,
+        directory =>
+          fs.exists(path.join(directory, binary)).pipe(
+            Effect.orElseSucceed(() => false),
+            Effect.map(exists => (exists ? path.join(directory, binary) : undefined)),
+          ),
+        { concurrency: 'unbounded' },
+      )
+      return found.find(candidate => candidate !== undefined) ?? binary
     })
-    return found.some(Boolean)
-  })
+
+  /** Whether a command is on `PATH`: each directory is checked for the name, and a bare name nothing holds is not. */
+  static readonly onPath = (binary: string): Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path> =>
+    Effect.map(BackendBinaries.resolve(binary), resolved => resolved.includes('/'))
+}
 
 /** Bounded text from one stream, so a chatty command cannot grow this process's heap. */
 const collect = (stream: Stream.Stream<Uint8Array, unknown>) =>
