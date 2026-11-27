@@ -4,13 +4,14 @@ import { migrate } from '@maocode/storage-sqlite'
 import {
   type NotificationEvent,
   type NotificationKind,
+  type NotificationRecipient,
   notifyAct,
   notifyPublish,
   notifyResolve,
   type PublishReceipt,
 } from '@maocode/runtime-contracts/notifications'
 import { runsApprove, runsCancel, runsPause, runsRecover, runsReject, runsResume, runsRetry, runsStart, type RunState, type RunSummary } from '@maocode/runs'
-import { type Message, messagesList, messagesSend, type ParticipantRef, presenceGet, type Thread, threadsGet } from '@maocode/threads/contracts'
+import { type Message, messagesList, messagesSend, ParticipantRef, presenceGet, type Thread, threadsGet } from '@maocode/threads/contracts'
 import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
 import { Clock, Effect, Option, Result, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -48,6 +49,7 @@ import {
 import { type MentionCandidate, parseMentions, resolveMentions } from './mentions.ts'
 import { executeAction, neutralRefusal } from './center/actions.ts'
 import { CenterModel } from './center/model.ts'
+import { type AudienceResolver, routeRequestOf } from './center/storage-contract.ts'
 import { type InboxChange, type InboxRemoval, InboxStoreIdentity, type ItemFilter, makeStore, migrations, type RecipientChange } from './store.ts'
 
 const { itemNotFound, recipientKey } = InboxStoreIdentity
@@ -74,10 +76,12 @@ export interface InboxOptions {
   readonly notificationKinds?: ReadonlyArray<{ readonly kind: NotificationKind<unknown>; readonly owner: ParticipantRef }> | undefined
   /** Installation owner for the default Owner audience; never inferred from the publisher. */
   readonly notificationOwner?: Participant | undefined
-  /** Optional trusted audience resolver, replacing the default Participant, Caller and configured Owner support. */
-  readonly resolveAudience?:
-    | ((input: { readonly event: NotificationEvent; readonly invocation: Invocation }) => Effect.Effect<ReadonlyArray<ParticipantRef>, InboxStorageFailure>)
-    | undefined
+  /**
+   * Optional trusted audience resolver, replacing the default Participant, Caller and configured Owner support. It takes
+   * the routing contract's question and answers the routing contract's recipients, so the same composed resolver serves
+   * the center and the router.
+   */
+  readonly resolveAudience?: AudienceResolver | undefined
 }
 
 const Published = Schema.Struct({ participant: Schema.String, cursor: Schema.Number, id: Schema.String })
@@ -489,9 +493,29 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         return event.audience._tag === 'Caller' && caller !== undefined ? [caller] : []
       }
 
+      /**
+       * The routing recipients as a stored participant reference, decoded rather than cast: a resolver that names a
+       * participant kind this installation does not know is refused, never stored as an actor nobody can decide for.
+       */
+      const participantRefOf = (recipient: NotificationRecipient) =>
+        Option.getOrUndefined(Schema.decodeUnknownOption(ParticipantRef)({ id: recipient.id, kind: recipient.kind, installation: recipient.installation }))
+
       const recipients = (event: NotificationEvent, invocation: Invocation) =>
         Effect.gen(function* () {
-          const selected = options.resolveAudience === undefined ? defaultRecipients(event, invocation) : yield* options.resolveAudience({ event, invocation })
+          const resolved =
+            options.resolveAudience === undefined
+              ? defaultRecipients(event, invocation)
+              : yield* options.resolveAudience({ request: routeRequestOf(event), invocation }).pipe(
+                  // One tag, one refusal: the resolver's own hint travels to whoever published the event.
+                  Effect.mapError(error => `${error.audience}: ${error.message} ${error.hint}`),
+                )
+          const decoded = resolved.map(recipient => ({ recipient, participant: participantRefOf(recipient) }))
+          const unknown = decoded.find(entry => entry.participant === undefined)
+          if (unknown !== undefined)
+            return yield* Effect.fail(
+              `${unknown.recipient.id} was named with the participant kind ${unknown.recipient.kind}, which this installation does not know; an audience names people, agents, devices or peers.`,
+            )
+          const selected = decoded.flatMap(entry => (entry.participant === undefined ? [] : [entry.participant]))
           if (selected.length > 200) return []
           const unique = [...new Map(selected.map(participant => [recipientKey(participant), participant])).values()]
           const eligible = yield* Effect.forEach(
@@ -510,7 +534,6 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           )
           return eligible.filter(participant => participant !== undefined)
         })
-
       const validEvent = (event: NotificationEvent) => {
         const entry = kinds.get(kindKey(event.producer, event.kind, event.kindVersion))
         if (entry === undefined || entry.kind.severity !== event.severity || !CenterModel.safeUrl(event.url) || event.actions.length > 20) return false
@@ -572,7 +595,13 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               const owner = kindOwners.get(JSON.stringify([event.producer, event.kind]))
               if (!authenticated(owner, invocation, yield* CallerGrant)) return refused('Register and invoke this kind as its trusted in-process producer.')
               if (!validEvent(event)) return refused('Use the registered kind version, payload, severity and a safe app URL.')
-              const targets = yield* recipients(event, invocation)
+              const audience = yield* Effect.result(recipients(event, invocation))
+              if (Result.isFailure(audience)) {
+                // The store's own failure keeps its tag and its hint; a resolver's refusal is reported with its own.
+                if (typeof audience.failure !== 'string') return yield* Effect.fail(audience.failure)
+                return refused(audience.failure)
+              }
+              const targets = audience.success
               if (targets.length === 0) return refused('No authorized recipient; choose an explicit recipient or configure an audience resolver.')
               const now = yield* Clock.currentTimeMillis
               const changes = yield* withWrites(

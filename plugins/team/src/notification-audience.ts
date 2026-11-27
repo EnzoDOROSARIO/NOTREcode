@@ -1,6 +1,6 @@
 import { defineOperation } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { NotificationAudienceUnsupported, NotificationRecipient, RouteRequest } from '@maocode/notification-routing/contracts'
+import { NotificationAudienceUnsupported, NotificationRecipient, RouteRequest } from '@maocode/runtime-contracts/notifications'
 import { Schema } from 'effect'
 import type { SignedRoster, TeamRole } from './contracts.ts'
 

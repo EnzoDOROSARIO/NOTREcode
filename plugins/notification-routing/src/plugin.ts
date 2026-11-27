@@ -1,4 +1,4 @@
-import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Invocation } from '@maocode/kernel'
+import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { reportHealth } from '@maocode/observability/health'
 import { migrate } from '@maocode/storage-sqlite'
@@ -40,7 +40,7 @@ export interface NotificationRoutingOptions {
     | ((input: {
         readonly request: RouteRequest
         readonly invocation: Invocation
-      }) => Effect.Effect<ReadonlyArray<NotificationRecipient>, NotificationAudienceUnsupported>)
+      }) => Effect.Effect<ReadonlyArray<NotificationRecipient>, NotificationAudienceUnsupported, Kernel>)
     | undefined
   /** How many recipients one event may fan out to. Default 200. */
   readonly maxRecipients?: number | undefined
@@ -115,7 +115,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
         })
 
       /** Who one event reaches: an explicit participant or the caller resolves here; every other audience needs a resolver. */
-      const audienceOf = (request: RouteRequest, invocation: Invocation): Effect.Effect<ReadonlyArray<NotificationRecipient>, RouteOutcome> =>
+      const audienceOf = (request: RouteRequest, invocation: Invocation): Effect.Effect<ReadonlyArray<NotificationRecipient>, RouteOutcome, Kernel> =>
         Effect.gen(function* () {
           if (request.audience._tag === 'Participant')
             return [{ id: request.audience.participant, kind: 'human', installation: invocation.participant.installation ?? null }]
@@ -154,7 +154,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
           }),
         )
 
-      const route = (input: RouteRequest): Effect.Effect<RouteOutcome, RoutingStorageFailure> =>
+      const route = (input: RouteRequest): Effect.Effect<RouteOutcome, RoutingStorageFailure, Kernel> =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
           // A transport caller (a paired device, an MCP session) must not enumerate recipients or read their decisions.
@@ -319,22 +319,25 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
               return yield* viewFor(principal)
             }),
         }),
-        exposeTools({
-          name: 'notification-routing',
-          entries: [
-            {
-              _tag: 'Internal',
-              operation: notifyRoute.id,
-              reason:
-                'The delivery coordinator asks it in-process for one event; a transport caller must not enumerate recipients or read their preference decisions.',
-            },
-            { _tag: 'Tool', operation: notificationsPreferences.id },
-            { _tag: 'Tool', operation: notificationsSetPreference.id },
-            { _tag: 'Tool', operation: notificationsSetQuietHours.id },
-            { _tag: 'Tool', operation: notificationsMute.id },
-            { _tag: 'Tool', operation: notificationsUnmute.id },
-          ],
-        }),
+        // Optional, like every exposure: the router loads without the MCP plugin and exposes its tools once it is there.
+        whenLoaded(
+          exposeTools({
+            name: 'notification-routing',
+            entries: [
+              {
+                _tag: 'Internal',
+                operation: notifyRoute.id,
+                reason:
+                  'The delivery coordinator asks it in-process for one event; a transport caller must not enumerate recipients or read their preference decisions.',
+              },
+              { _tag: 'Tool', operation: notificationsPreferences.id },
+              { _tag: 'Tool', operation: notificationsSetPreference.id },
+              { _tag: 'Tool', operation: notificationsSetQuietHours.id },
+              { _tag: 'Tool', operation: notificationsMute.id },
+              { _tag: 'Tool', operation: notificationsUnmute.id },
+            ],
+          }),
+        ),
       ]
     }),
   })

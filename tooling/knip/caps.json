@@ -24,7 +24,7 @@
   "packages/host types": 1,
   "packages/replay exports": 33,
   "packages/replay types": 31,
-  "packages/runtime-contracts exports": 11,
+  "packages/runtime-contracts exports": 9,
   "packages/runtime-contracts types": 3,
   "packages/sdk exports": 18,
   "packages/sdk types": 7,

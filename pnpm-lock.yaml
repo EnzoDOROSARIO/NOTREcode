@@ -3094,6 +3094,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/notification-routing':
+        specifier: workspace:*
+        version: link:../notification-routing
       '@maocode/observability':
         specifier: workspace:*
         version: link:../observability

@@ -1,5 +1,5 @@
 import { defineOperation, Kernel } from '@maocode/kernel'
-import { NotificationAudience, NotificationSeverity } from '@maocode/runtime-contracts/notifications'
+import { NotificationAudienceUnsupported, NotificationRecipient, RouteRequest } from '@maocode/runtime-contracts/notifications'
 import { Cause, Effect, Option, Schema } from 'effect'
 
 /**
@@ -61,20 +61,6 @@ export type PreferenceDecision = typeof PreferenceDecision.Type
 export const NotificationSubjectRef = Schema.Struct({ kind: BoundedId, id: BoundedId })
 export type NotificationSubjectRef = typeof NotificationSubjectRef.Type
 
-/**
- * One concrete, stable recipient of a routed event: the participant id, its kind and the installation it belongs to, so
- * the same id on another installation is a different person to the dispatcher.
- */
-export const NotificationRecipient = Schema.Struct({ id: BoundedId, kind: BoundedId, installation: Schema.NullOr(BoundedId) })
-export type NotificationRecipient = typeof NotificationRecipient.Type
-
-/** The audience the router could not resolve, with the recovery path the caller can act on. */
-export class NotificationAudienceUnsupported extends Schema.TaggedError<NotificationAudienceUnsupported>()('NotificationAudienceUnsupported', {
-  audience: Schema.String,
-  message: Schema.String,
-  hint: Schema.String,
-}) {}
-
 /** The selectors a stored rule uses: one helper answers "does this rule cover that kind or channel". */
 export class NotificationSelectors {
   /** A kind selector is `*` (every kind), `runs.*` (one namespace) or `runs.failed` (exactly one kind). */
@@ -97,22 +83,6 @@ export class NotificationSelectors {
     return input.kind === namespace || input.kind.startsWith(`${namespace}.`)
   }
 }
-
-/**
- * What the router is asked about one event. It carries no body and no payload: a dispatcher needs the audience, the kind,
- * the severity, the subject and the device, and nothing it could leak to a channel.
- */
-export const RouteRequest = Schema.Struct({
-  audience: NotificationAudience,
-  kind: BoundedId,
-  severity: NotificationSeverity,
-  subject: NotificationSubjectRef,
-  /** The channels to decide; absent, the installation's own channel list. */
-  channels: Schema.optionalKey(Schema.Array(BoundedId)),
-  /** The device the answer is for (a paired phone); absent, the person's account. */
-  device: Schema.optionalKey(BoundedId),
-})
-export type RouteRequest = typeof RouteRequest.Type
 
 /** Why one channel got its decision, so a surface can explain a silent notification instead of guessing. */
 const routeReasons = ['default', 'preference', 'mute', 'quiet-hours', 'breakthrough', 'permission'] as const
@@ -143,6 +113,9 @@ export const RouteOutcome = Schema.Union([
   Schema.TaggedStruct('Failed', { message: Schema.String }),
 ])
 export type RouteOutcome = typeof RouteOutcome.Type
+
+/** The neutral audience vocabulary the router answers, re-exported so a reader of this entry needs one import. */
+export { NotificationAudienceUnsupported, NotificationRecipient, RouteRequest }
 
 export const notifyRoute = defineOperation({
   id: 'notify.route',

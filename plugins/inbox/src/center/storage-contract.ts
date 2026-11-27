@@ -1,5 +1,6 @@
-import { NotificationResolution } from '@maocode/runtime-contracts/notifications'
-import { Schema } from 'effect'
+import type { Invocation, Kernel } from '@maocode/kernel'
+import { NotificationAudienceUnsupported, NotificationRecipient, NotificationResolution, RouteRequest } from '@maocode/runtime-contracts/notifications'
+import { Effect, Schema } from 'effect'
 import { Notice } from './model.ts'
 
 const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -20,3 +21,26 @@ export const CenterFields = {
 
 export const InboxView = Schema.Literals(['needs-you', 'all', 'unread', 'snoozed', 'archived'])
 export type InboxView = typeof InboxView.Type
+
+/**
+ * How the center learns who an event reaches: the routing contract's resolver, taking the same `RouteRequest` the router
+ * answers and returning the same recipients, so one composed resolver serves both seams. The center still re-checks each
+ * recipient's access to the event's thread before it stores a row.
+ */
+export type AudienceResolver = (input: {
+  readonly request: RouteRequest
+  readonly invocation: Invocation
+}) => Effect.Effect<ReadonlyArray<NotificationRecipient>, NotificationAudienceUnsupported, Kernel>
+
+/** The routing question an event asks, so a resolver never learns the body, the payload or the actions. */
+export const routeRequestOf = (event: {
+  readonly audience: RouteRequest['audience']
+  readonly kind: string
+  readonly severity: RouteRequest['severity']
+  readonly subject: { readonly kind: string; readonly id: string }
+}): RouteRequest => ({
+  audience: event.audience,
+  kind: event.kind,
+  severity: event.severity,
+  subject: { kind: event.subject.kind, id: event.subject.id },
+})

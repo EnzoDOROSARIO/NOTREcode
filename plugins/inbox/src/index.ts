@@ -31,6 +31,7 @@ export {
   notificationsTerminal,
   operations,
 } from './contracts.ts'
+export type { AudienceResolver } from './center/storage-contract.ts'
 export { defaultCategories, effectiveCategories, routeFor } from './categories.ts'
 export { deliverDesktopNotification, desktopNotificationsPlugin, type DesktopNotificationsOptions } from './desktop-notifications.ts'
 export { makeOscScanner, scanOsc, type ScanResult, type TerminalNotification } from './osc.ts'

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { CallerGrant, withInvocation } from '@maocode/kernel'
-import type { NotificationRecipient, RouteRequest } from '@maocode/notification-routing/contracts'
+import type { NotificationRecipient, RouteRequest } from '@maocode/runtime-contracts/notifications'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Stream } from 'effect'
 import { type SignedRoster, teamCreate } from '../src/contracts.ts'

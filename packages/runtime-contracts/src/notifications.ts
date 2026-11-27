@@ -105,6 +105,37 @@ export const PublishReceipt = Schema.Union([
 ])
 export type PublishReceipt = typeof PublishReceipt.Type
 
+/**
+ * One concrete, stable recipient of a routed event: the participant id, its kind and the installation it belongs to, so
+ * the same id on another installation is a different person to whoever dispatches. Neutral on purpose — the router, the
+ * center and a channel adapter all name recipients this way, and none of them imports another.
+ */
+export const NotificationRecipient = Schema.Struct({ id: BoundedId, kind: BoundedId, installation: Schema.NullOr(BoundedId) })
+export type NotificationRecipient = typeof NotificationRecipient.Type
+
+/** The audience a resolver could not resolve, with the recovery path whoever published the event can act on. */
+export class NotificationAudienceUnsupported extends Schema.TaggedError<NotificationAudienceUnsupported>()('NotificationAudienceUnsupported', {
+  audience: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/**
+ * What a routing adapter is asked about one event: it carries no body and no payload, only the audience, the kind, the
+ * severity, the subject and the device, so nothing a resolver sees can leak to a channel.
+ */
+export const RouteRequest = Schema.Struct({
+  audience: NotificationAudience,
+  kind: BoundedId,
+  severity: NotificationSeverity,
+  subject: Schema.Struct({ kind: BoundedId, id: BoundedId }),
+  /** The channels to decide; absent, the installation's own channel list. */
+  channels: Schema.optionalKey(Schema.Array(BoundedId)),
+  /** The device the answer is for (a paired phone); absent, the person's account. */
+  device: Schema.optionalKey(BoundedId),
+})
+export type RouteRequest = typeof RouteRequest.Type
+
 /** `Resolved`: the source closed the ask deliberately; `Expired`: its `expiresAt` passed first. */
 export const NotificationResolution = Schema.Literals(['resolved', 'expired'])
 export type NotificationResolution = typeof NotificationResolution.Type
