@@ -4,7 +4,7 @@
 
 Each one's full input and output JSON Schema: `mao ops describe <id>` (or the linked file in the built site).
 
-[accounts](#accounts) · [activity](#activity) · [advisor](#advisor) · [agent](#agent) · [agentPresets](#agentpresets) · [agents](#agents) · [approvals](#approvals) · [artifacts](#artifacts) · [assist](#assist) · [backlog](#backlog) · [budgets](#budgets) · [capabilities](#capabilities) · [checkpoints](#checkpoints) · [checks](#checks) · [code](#code) · [compositions](#compositions) · [compute](#compute) · [config](#config) · [context](#context) · [decisions](#decisions) · [delegation](#delegation) · [devices](#devices) · [discovery](#discovery) · [docklayout](#docklayout) · [drafts](#drafts) · [drop](#drop) · [dsh](#dsh) · [envelopes](#envelopes) · [events](#events) · [fleet](#fleet) · [fs](#fs) · [goals](#goals) · [handoff](#handoff) · [health](#health) · [hooks](#hooks) · [hosting](#hosting) · [identities](#identities) · [improve](#improve) · [inbox](#inbox) · [installation](#installation) · [instructions](#instructions) · [integrations](#integrations) · [invites](#invites) · [leftovers](#leftovers) · [mcp](#mcp) · [members](#members) · [memory](#memory) · [messages](#messages) · [models](#models) · [notifications](#notifications) · [notify](#notify) · [onboarding](#onboarding) · [operations](#operations) · [orgs](#orgs) · [packs](#packs) · [page](#page) · [pairing](#pairing) · [participants](#participants) · [plugins](#plugins) · [policies](#policies) · [pools](#pools) · [portals](#portals) · [prSteward](#prsteward) · [presence](#presence) · [processes](#processes) · [profiles](#profiles) · [prompts](#prompts) · [questions](#questions) · [references](#references) · [relay](#relay) · [resources](#resources) · [reviews](#reviews) · [revocations](#revocations) · [runs](#runs) · [runtime](#runtime) · [secrets](#secrets) · [server](#server) · [sessions](#sessions) · [shareLinks](#sharelinks) · [shell](#shell) · [skills](#skills) · [spaces](#spaces) · [tasks](#tasks) · [team](#team) · [tests](#tests) · [threads](#threads) · [todos](#todos) · [tools](#tools) · [traces](#traces) · [triggers](#triggers) · [trust](#trust) · [turns](#turns) · [ui](#ui) · [usage](#usage) · [wake](#wake) · [watchtower](#watchtower) · [web](#web) · [webmcp](#webmcp) · [workspace](#workspace) · [workspaces](#workspaces)
+[accounts](#accounts) · [activity](#activity) · [advisor](#advisor) · [agent](#agent) · [agentPresets](#agentpresets) · [agents](#agents) · [approvals](#approvals) · [artifacts](#artifacts) · [assist](#assist) · [backlog](#backlog) · [budgets](#budgets) · [capabilities](#capabilities) · [checkpoints](#checkpoints) · [checks](#checks) · [code](#code) · [compositions](#compositions) · [compute](#compute) · [config](#config) · [context](#context) · [decisions](#decisions) · [delegation](#delegation) · [devices](#devices) · [discovery](#discovery) · [docklayout](#docklayout) · [drafts](#drafts) · [drop](#drop) · [dsh](#dsh) · [envelopes](#envelopes) · [events](#events) · [fleet](#fleet) · [fs](#fs) · [goals](#goals) · [handoff](#handoff) · [harness](#harness) · [health](#health) · [hooks](#hooks) · [hosting](#hosting) · [identities](#identities) · [improve](#improve) · [inbox](#inbox) · [installation](#installation) · [instructions](#instructions) · [integrations](#integrations) · [invites](#invites) · [leftovers](#leftovers) · [mcp](#mcp) · [members](#members) · [memory](#memory) · [messages](#messages) · [models](#models) · [notifications](#notifications) · [notify](#notify) · [onboarding](#onboarding) · [operations](#operations) · [orgs](#orgs) · [packs](#packs) · [page](#page) · [pairing](#pairing) · [participants](#participants) · [plugins](#plugins) · [policies](#policies) · [pools](#pools) · [portals](#portals) · [prSteward](#prsteward) · [presence](#presence) · [processes](#processes) · [profiles](#profiles) · [prompts](#prompts) · [questions](#questions) · [references](#references) · [relay](#relay) · [resources](#resources) · [reviews](#reviews) · [revocations](#revocations) · [runs](#runs) · [runtime](#runtime) · [secrets](#secrets) · [server](#server) · [sessions](#sessions) · [shareLinks](#sharelinks) · [shell](#shell) · [skills](#skills) · [spaces](#spaces) · [tasks](#tasks) · [team](#team) · [tests](#tests) · [threads](#threads) · [todos](#todos) · [tools](#tools) · [traces](#traces) · [triggers](#triggers) · [trust](#trust) · [turns](#turns) · [ui](#ui) · [usage](#usage) · [wake](#wake) · [watchtower](#watchtower) · [web](#web) · [webmcp](#webmcp) · [workspace](#workspace) · [workspaces](#workspaces)
 
 ## accounts
 
@@ -2848,6 +2848,28 @@ A thread's handoffs (made from it or into it), newest first, and its current own
 | `threadId` | `--thread-id` | string | yes |  |
 
 Schemas: [input](schemas/handoff.list.input.json) · [output](schemas/handoff.list.output.json)
+
+## harness
+
+### `harness.versionTargets`
+
+query · local
+
+
+
+Schemas: [input](schemas/harness.versionTargets.input.json) · [output](schemas/harness.versionTargets.output.json)
+
+### `harness.versions`
+
+query · exposed · `mao harness versions` · render: Table
+
+Inventory local harness CLI versions and path-based install ownership without reading provider profiles. Use refresh to allow public registry lookups; registry versions are untrusted and no updates are installed.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `refresh` | `--refresh` | boolean |  | Allow public registry lookups on a cache miss or expiry. By default, only cached metadata is shown. |
+
+Schemas: [input](schemas/harness.versions.input.json) · [output](schemas/harness.versions.output.json)
 
 ## health
 

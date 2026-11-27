@@ -374,6 +374,12 @@
 | ------- | ---- | ----- | -------- |
 | `mao handoff list` (generated) | A thread's handoffs (made from it or into it), newest first, and its current owner: the agent and model later agent.run calls without an agent go to. | `handoff.list` | the operation's encoded output (`mao ops describe handoff.list` has its schema) |
 
+## harness
+
+| Command | What | Calls | `--json` |
+| ------- | ---- | ----- | -------- |
+| `mao harness versions` (generated) | Inventory local harness CLI versions and path-based install ownership without reading provider profiles. | `harness.versions` | the operation's encoded output (`mao ops describe harness.versions` has its schema) |
+
 ## health
 
 | Command | What | Calls | `--json` |

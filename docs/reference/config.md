@@ -112,6 +112,9 @@ AI accounts: Claude Code, Codex, OpenCode and Copilot logins (one CLI profile ea
 | `ai-accounts.remoteTurns` | boolean |  | installation, project | live |  | Also lease accounts whose CLI profile lives on a fleet worker (`accounts.add { host }`); the turn then runs on that worker, through `fleet.exec`. Off by default: it needs a connected worker, and it spends that machine's time. |
 | `ai-accounts.statusTtlMs` | integer |  | installation, project | live |  | A recorded auth status is re-read after this. Default 5 minutes. |
 | `ai-accounts.strategy` | string |  | installation, project | live |  | The default `accounts.select` strategy: priority (default), most-remaining, round-robin, sticky, or a contributed one. |
+| `ai-accounts.versionCacheTtlMs` | integer |  | installation, project | live |  | How long harness versions reuses untrusted public registry metadata in this process. Default: 1 hour. |
+| `ai-accounts.versionProbeConcurrency` | integer |  | installation, project | live |  | How many CLIs `harness.versions` probes at once. Default: 2 (a loaded machine slows every probe down). |
+| `ai-accounts.versionProbeTimeoutMs` | integer |  | installation, project | live |  | Per executable or registry request time limit for harness versions. A Node-based launcher (GitHub Copilot CLI) measured 6.8 s cold on a machine under load, so a tighter limit reports a healthy CLI as `timeout`. Default: 10 seconds. |
 
 ## artifacts
 
