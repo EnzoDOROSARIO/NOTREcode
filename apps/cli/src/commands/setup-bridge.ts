@@ -106,19 +106,23 @@ export const makeSetupBridge = (options: {
     const write = request.method !== 'GET' && request.method !== 'HEAD'
     if (write && origin === undefined)
       return refusal(403, 'refused a write without an Origin', 'Use the setup page in a browser; a form or a script without Origin is not it.')
+    const bodyWrite = request.method === 'POST' || request.method === 'PUT' || request.method === 'PATCH'
     // A form post needs no preflight and carries a simple content type, so requiring JSON closes that CSRF hole even
-    // though the Origin rule above already refuses another site.
-    if (write && !(request.headers['content-type'] ?? '').toLowerCase().startsWith('application/json'))
+    // though the Origin rule above already refuses another site. A bodyless DELETE has no content to type.
+    if (bodyWrite && !(request.headers['content-type'] ?? '').toLowerCase().startsWith('application/json'))
       return refusal(415, 'refused a write that is not JSON', 'The setup page sends application/json; reload it and try again.')
-    const declared = Number(request.headers['content-length'] ?? '0')
-    if (Number.isFinite(declared) && declared > setupBodyLimit)
-      return refusal(413, `refused a ${declared}-byte body`, `A setup request carries at most ${setupBodyLimit} bytes.`)
+    // A body of unknown length cannot be bounded, so a request that carries one must declare it.
+    const length = request.headers['content-length']
+    if (bodyWrite && length === undefined)
+      return refusal(411, 'refused a write with no content-length', 'The setup page declares its body length; reload it and try again.')
+    const declared = Number(length ?? '0')
+    if (!Number.isFinite(declared)) return refusal(400, 'refused a write with a content-length that is not a number', 'Reload the setup page and try again.')
+    if (declared > setupBodyLimit) return refusal(413, `refused a ${declared}-byte body`, `A setup request carries at most ${setupBodyLimit} bytes.`)
     const path = pathOf(request.url)
     if (!path.startsWith('/api/setup/')) return refusal(404, `no ${request.method} ${path}`, 'The setup page is static; its API lives under /api/setup/.')
-    if (path === setupExchangeRoute) {
-      if (request.method === 'POST') return undefined
-      return refusal(405, `${request.method} ${path} is not a route`, 'The page exchanges its fragment with POST /api/setup/session.')
-    }
+    // Only the exchange needs no session: it is what creates one. DELETE on the same route ends the session and is a
+    // write like any other, so it falls through to the session and CSRF checks below.
+    if (path === setupExchangeRoute && request.method === 'POST') return undefined
     if (session === undefined) return refusal(401, 'no setup session', 'Open the URL mao setup --web printed; the page exchanges its fragment for a session.')
     if (session.expiresAt <= request.now) {
       session = undefined

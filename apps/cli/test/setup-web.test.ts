@@ -91,7 +91,11 @@ describe('the setup bridge refuses anything but its own page', () => {
     const { bridge, session } = sessionOf()
     const url = '/api/setup/secrets'
     assert.strictEqual(bridge.guard({ method: 'POST', url, headers: headersOf(session, { 'content-type': 'text/plain' }), now })?.status, 415)
+    assert.strictEqual(bridge.guard({ method: 'POST', url, headers: headersOf(session), now })?.status, 411)
+    assert.isUndefined(bridge.guard({ method: 'DELETE', url: '/api/setup/session', headers: headersOf(session), now }))
+    assert.strictEqual(bridge.guard({ method: 'POST', url, headers: headersOf(session, { 'content-length': 'not-a-number' }), now })?.status, 400)
     assert.strictEqual(bridge.guard({ method: 'POST', url, headers: headersOf(session, { 'content-length': String(bodyLimit + 1) }), now })?.status, 413)
+    assert.isUndefined(bridge.guard({ method: 'POST', url, headers: headersOf(session, { 'content-length': '42' }), now }))
   })
 
   it('refuses a call with no session, the wrong cookie, the wrong CSRF token, or a non-API path', () => {

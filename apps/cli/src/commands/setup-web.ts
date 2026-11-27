@@ -1,4 +1,5 @@
 import type { KernelShape } from '@maocode/kernel'
+import { SecretAlias, SecretProvider } from '@maocode/runtime-contracts/secret-backends'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { Host } from '@maocode/host'
 import { Config, Deferred, Duration, Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
@@ -32,6 +33,17 @@ export const SetupReview = Schema.Struct({
   use: Schema.optionalKey(Schema.Boolean),
 })
 export type SetupReview = typeof SetupReview.Type
+
+/** What the page sends for a key the person pasted: the value travels once, from the input to the local bridge. */
+const SetupSecret = Schema.Struct({
+  value: Schema.NonEmptyString.check(Schema.isMaxLength(4096)).annotate({ description: 'The credential, pasted into the setup page. Never returned.' }),
+  alias: Schema.optionalKey(SecretAlias),
+  for: Schema.optionalKey(SecretProvider),
+  replace: Schema.optionalKey(Schema.Literal(true)),
+})
+
+/** What `secrets.set` answers, and all the setup page ever learns about a stored key: no value, no file path. */
+const StoredSecret = Schema.Struct({ alias: Schema.String, reference: Schema.String, store: Schema.String })
 
 export const SetupApply = Schema.Struct({ planId: Schema.String })
 const SetupExchange = Schema.Struct({ bootstrap: Schema.NonEmptyString })
@@ -128,6 +140,27 @@ const setupApi = (options: {
           plan.review.target === 'profile' && plan.review.use === true && Option.isSome(name) ? yield* call('profiles.use', { name: name.value.name }) : null
         return json(200, { applied, used })
       })
+    if (request.method === 'POST' && route === 'secrets')
+      return Effect.gen(function* () {
+        const input = yield* Effect.flatMap(request.json, Schema.decodeUnknownEffect(SetupSecret))
+        // Built field by field: an absent alias or provider is absent from the input, never undefined in it.
+        const secret: Array<readonly [string, string | boolean]> = [['value', input.value]]
+        if (input.alias !== undefined) secret.push(['alias', input.alias])
+        if (input.for !== undefined) secret.push(['for', input.for])
+        if (input.replace === true) secret.push(['replace', true])
+        const stored = yield* Effect.flatMap(call('secrets.set', Object.fromEntries(secret)), Schema.decodeUnknownEffect(StoredSecret))
+        // The answer names the reference a config value uses, the store and the alias: never the value, never its location.
+        return json(200, stored)
+      }).pipe(
+        Effect.catchTag('CliFailure', error => Effect.succeed(refused(422, error.message, error.hint))),
+        // A malformed body or a defect must not reach the request logger: the cause can quote what the person pasted.
+        Effect.catchCause(() =>
+          Effect.as(
+            Effect.logWarning('setup secrets write refused; the request body is not logged'),
+            refused(400, 'the key was not stored', 'Reload the setup page and paste the key again.'),
+          ),
+        ),
+      )
     return Effect.succeed(refused(404, `no ${request.method} /api/setup/${route}`, 'The page exchanges the fragment, reads state, reviews and applies.'))
   }
 }
