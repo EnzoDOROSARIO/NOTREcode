@@ -1,5 +1,5 @@
 import { EventBuses, type EventBusShape, EventTopic } from '@maocode/events-bus'
-import { contribute, CurrentInvocation, definePlugin, Kernel, Verdict } from '@maocode/kernel'
+import { CallerGrant, CallerOwner, contribute, CurrentInvocation, definePlugin, Kernel, Verdict } from '@maocode/kernel'
 import { Secrets, type SecretsShape } from '@maocode/runtime-contracts/secrets'
 import { Clock, Context, Effect, Layer, Option, Redacted, Schema, Stream } from 'effect'
 import { type Aead, KeyAgreement, type Kdf, SecureRandom } from 'effect/crypto'
@@ -342,6 +342,11 @@ const makeDrop = (deps: DropPluginDeps) => {
           'envelope' in secret
             ? secret.envelope
             : yield* Effect.gen(function* () {
+                if (caller.id.startsWith('guest:') || ((yield* CallerGrant) !== undefined && !(yield* CallerOwner)))
+                  return yield* forbidden(
+                    'this session cannot send a secret from the installation’s secret store',
+                    'Ask the installation owner to send it, or send a locally sealed secret instead.',
+                  )
                 if (caller.kind === 'agent' && input.approveSecret !== true)
                   return yield* forbidden(
                     'an agent sending a stored secret needs the user’s explicit approval for that call',
@@ -468,6 +473,8 @@ const makeDrop = (deps: DropPluginDeps) => {
 
   const accept = (input: typeof dropAccept.input.Type) =>
     Effect.gen(function* () {
+      if ((yield* CallerGrant) !== undefined && !(yield* CallerOwner))
+        return yield* forbidden('this session cannot write to the installation’s secret store', 'Open the drop on the device that registered its key.')
       const invocation = yield* CurrentInvocation
       const recipient = invocation.participant.id
       const now = yield* deps.now

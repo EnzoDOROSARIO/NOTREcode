@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { DropCryptoLayer, DropFailure, dropAccept, dropAudit, dropDecline, dropKeysRegister, dropOpen, dropRevoke, dropSend, seal } from '@maocode/drop'
-import { type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
+import { CallerGrant, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { KeyAgreement } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
@@ -57,6 +57,35 @@ const sealedFor = (options: { recipientKey: string; recipient: string; expiresAt
   }).pipe(Effect.provide(DropCryptoLayer))
 
 describe('drop authorization', () => {
+  it.effect('an invited guest cannot send to a peer or to a thread without its queue grant, even without an organization', () =>
+    Effect.gen(function* () {
+      const kernel = yield* dropKernel()
+      const guest = as('guest:inv_demo:1')
+      const thread = yield* createThread(kernel)
+      const payload = { kind: 'text', text: 'hello' } as const
+      const peer = yield* typedFailure(send(kernel, guest, { target: { kind: 'peer', installation: 'did:key:zPeer' }, payload }))
+      assert.strictEqual(peer.reason, 'forbidden')
+      const target = { kind: 'participant', thread: thread.id, participant: 'root' } as const
+      assert.strictEqual((yield* typedFailure(send(kernel, guest, { target, payload }))).reason, 'forbidden')
+      yield* shareThread(kernel, root, thread.id, 'guest:inv_demo:*')
+      assert.strictEqual((yield* send(kernel, guest, { target, payload })).drop.to, 'root')
+    }).pipe(Effect.provide(dropServices())),
+  )
+
+  it.effect('a remote non-owner cannot send an installation secret by alias or import one through a tool grant', () =>
+    Effect.gen(function* () {
+      const kernel = yield* dropKernel()
+      const thread = yield* sharedThread(kernel, 'bob', ['read', 'queue'])
+      const target = { kind: 'participant', thread, participant: 'bob' } as const
+      const attempt = send(kernel, bob, { target, payload: { kind: 'secret', ref: 'secret:BUILD_KEY' }, approveSecret: true })
+      const refused = yield* typedFailure(attempt.pipe(Effect.provideService(CallerGrant, new Set(['drop.send']))))
+      assert.strictEqual(refused.reason, 'forbidden')
+      const accept = kernel.invoke(dropAccept, { id: 'drp_0123456789abcdef', confirm: true }).pipe(withInvocation(bob))
+      const importRefused = yield* typedFailure(accept.pipe(Effect.provideService(CallerGrant, new Set(['drop.accept']))))
+      assert.strictEqual(importRefused.reason, 'forbidden')
+    }).pipe(Effect.provide(dropServices())),
+  )
+
   it.effect('a member with only the read right cannot drop into the thread', () =>
     Effect.gen(function* () {
       const kernel = yield* dropKernel()

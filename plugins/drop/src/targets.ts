@@ -157,14 +157,15 @@ const authorizeParticipant = (options: {
 }): Effect.Effect<void, DropFailure> =>
   Effect.gen(function* () {
     const own = yield* accessOf({ kernel: options.kernel, thread: options.thread, participant: options.caller })
-    if (!own.rights.includes('queue') && own.enforced) return yield* forbiddenQueue(options.thread)
+    if (!own.rights.includes('queue') && (own.enforced || options.caller.id.startsWith('guest:'))) return yield* forbiddenQueue(options.thread)
     const theirs = yield* accessOf({
       kernel: options.kernel,
       thread: options.thread,
       participant: { id: options.participant, kind: 'human' },
       role: 'recipient',
     })
-    if (!theirs.rights.includes('read') && theirs.enforced) return yield* forbiddenRecipient(options.thread, options.participant)
+    if (!theirs.rights.includes('read') && (theirs.enforced || options.participant.startsWith('guest:')))
+      return yield* forbiddenRecipient(options.thread, options.participant)
   })
 
 /** A device may be dropped to when the owner asks, or when the device's own exposure carries `drop.send`. */
@@ -304,6 +305,8 @@ export const resolveTarget = (options: {
 }): Effect.Effect<ResolvedTarget, DropFailure> =>
   Effect.gen(function* () {
     const { kernel, store, target, caller } = options
+    if (target.kind !== 'participant' && caller.id.startsWith('guest:'))
+      return yield* failure('forbidden', 'a guest may only drop to participants of the invited thread', 'Choose a participant in the thread you joined.')
     if (target.kind === 'participant') {
       yield* authorizeParticipant({ kernel, thread: target.thread, participant: target.participant, caller })
       const [label, key, online] = yield* Effect.all(
