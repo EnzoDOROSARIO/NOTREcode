@@ -497,6 +497,10 @@ export default definePlugin({
 `,
 }
 
+/** What a failed command printed, plus the failure the terminal would have rendered: the buffer alone can be empty. */
+const failed = (result: CliResult) =>
+  result.failure === undefined ? result.output : `${result.output}error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`
+
 const Envelope = Schema.fromJsonString(Schema.Struct({ ok: Schema.Literal(false), error: Schema.Struct({ code: Schema.String, hint: Schema.String }) }))
 
 describe('a third-party plugin appears in mao with no CLI edit', () => {
@@ -532,8 +536,15 @@ describe('a third-party plugin appears in mao with no CLI edit', () => {
         assert.isTrue(listed.success, listed.output)
         assert.isFalse(yield* fs.exists(cacheDirectory))
 
-        const installed = yield* mao('plugins', 'install', source)
-        assert.isTrue(installed.success, installed.output)
+        // Trusted, as the other CLI suites install their fixtures: the plugin runs in process, so the test does not
+        // depend on the host being able to start an isolated child. A GitHub runner cannot create the network namespace
+        // `unshare` needs (unprivileged user namespaces are restricted there), and an untrusted install cannot start its
+        // child, so it fails there while passing on a laptop. Generated commands are what this test is about; the
+        // isolation tier has its own tests.
+        const installed = yield* mao('plugins', 'install', source, '--grant', 'trusted')
+        // Printed in full: the buffered output is empty when the install fails before rendering, and the rendered failure
+        // is the only text that says why (a plugin API shim that never got written, an isolated child that never started).
+        assert.strictEqual(installed.exitCode, 0, failed(installed))
         // The shims beside the installed plugin are what resolve its imports to this process's copies. Without them the
         // plugin loads only because maocode's packages happen to resolve from a node_modules above it, which a CI
         // runner's install does not provide (the install then fails on an import error, not on the plugin itself).
