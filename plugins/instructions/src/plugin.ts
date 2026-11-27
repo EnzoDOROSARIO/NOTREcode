@@ -18,8 +18,9 @@ const defaults: Omit<DiscoveryOptions, 'home'> = {
 }
 
 /**
- * `instructions.resolve` and `instructions.list` over the files on disk. Needs `FileSystem` and `Path` from the entry
- * point. The parse cache lives in the plugin's generation, so a reload starts from fresh parses.
+ * `instructions.resolve` and `instructions.list` over the files on disk. `FileSystem` and `Path` are optional: they are
+ * resolved per call, and a host without them (a Worker, a Durable Object) loads the plugin and answers that it has no
+ * instruction files. The parse cache lives in the plugin's generation, so a reload starts from fresh parses.
  */
 export const instructionsPlugin = (options: InstructionsOptions = {}) =>
   definePlugin({
@@ -28,12 +29,12 @@ export const instructionsPlugin = (options: InstructionsOptions = {}) =>
     operations: [instructionsResolve, instructionsList],
     setup: Effect.gen(function* () {
       const home = options.home ?? Option.getOrUndefined(yield* Config.option(Config.String('HOME')))
-      const discovery = yield* makeDiscovery({ ...defaults, ...options, home })
+      const { discover } = makeDiscovery({ ...defaults, ...options, home })
       return [
         contribute(instructionsResolve).impl({
           name: 'files',
           run: input =>
-            discovery.discover(input).pipe(
+            discover(input).pipe(
               Effect.map(found => ({
                 workspaceRoot: found.workspaceRoot,
                 documents: found.entries.flatMap(({ entry, content }): Array<InstructionDocument> =>
@@ -57,11 +58,9 @@ export const instructionsPlugin = (options: InstructionsOptions = {}) =>
         contribute(instructionsList).impl({
           name: 'files',
           run: input =>
-            discovery
-              .discover(input)
-              .pipe(
-                Effect.map(found => ({ workspaceRoot: found.workspaceRoot, entries: found.entries.map(item => item.entry), diagnostics: found.diagnostics })),
-              ),
+            discover(input).pipe(
+              Effect.map(found => ({ workspaceRoot: found.workspaceRoot, entries: found.entries.map(item => item.entry), diagnostics: found.diagnostics })),
+            ),
         }),
       ]
     }),
