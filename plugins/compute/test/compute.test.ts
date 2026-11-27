@@ -63,7 +63,9 @@ describe('compute', () => {
           const worker = (yield* kernel.invoke(fleetWorkers, {})).find(candidate => candidate.id === 'm1')
           assert.deepStrictEqual([worker?.labels, worker?.slots], [['gpu'], 2])
 
-          const ran = yield* kernel.invoke(fleetRun, { command: readHello, labels: ['gpu'] })
+          // `fleet.run` snapshots the workspace it names: without one a bare command ships an empty snapshot, and a
+          // worker would read it in a directory that holds no file.
+          const ran = yield* kernel.invoke(fleetRun, { command: readHello, labels: ['gpu'], workspace: dir.workspace })
           assert.deepStrictEqual([ran.placement.reason, ran.placement.workerId, ran.result.ranOn], ['auto-picked-worker', 'm1', 'm1'])
           assert.strictEqual(ran.result.stdout, 'hello from the workspace\n')
 
@@ -217,12 +219,13 @@ describe('compute', () => {
           assert.include(refused.message, 'on-demand provisioning is off')
           assert.lengthOf(yield* off.invoke(computeList, {}), 0)
 
+          const dir = yield* scratch
           const on = yield* boot({
-            dir: yield* scratch,
+            dir,
             coordinator: fleet,
             compute: { onDemand: { enabled: true, provider: 'local', spec: { labels: ['spot'] } } },
           })
-          const ran = yield* on.invoke(fleetRun, { command: readHello, labels: ['gpu'] })
+          const ran = yield* on.invoke(fleetRun, { command: readHello, labels: ['gpu'], workspace: dir.workspace })
           assert.strictEqual(ran.placement.reason, 'provisioned-worker')
           const machines = yield* on.invoke(computeList, {})
           assert.lengthOf(machines, 1)

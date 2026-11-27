@@ -28,11 +28,12 @@ const tokenTap = (tokens: Ref.Ref<ReadonlyArray<string>>) =>
 const workerMain = Effect.flatMap(Path.Path, path => path.fromFileUrl(new URL(import.meta.resolve('@maocode/fleet/worker-main'))))
 
 /** The provider's whole life on real OS processes: provision, run a command on the machine by label, release. */
-const lifecycle = (kernel: KernelShape, provider: string) =>
+const lifecycle = (kernel: KernelShape, provider: string, workspace: string) =>
   Effect.gen(function* () {
     const machine = yield* kernel.invoke(computeProvision, { provider, machineId: `${provider}-1`, spec: { labels: [provider] } })
     assert.deepStrictEqual([machine.state, machine.workerId], ['ready', `${provider}-1`])
-    const ran = yield* kernel.invoke(fleetRun, { command: readHello, labels: [provider] })
+    // The run ships the workspace it names to the worker: without one, `hello.txt` is not there to read.
+    const ran = yield* kernel.invoke(fleetRun, { command: readHello, labels: [provider], workspace })
     assert.deepStrictEqual([ran.result.ranOn, ran.result.stdout], [`${provider}-1`, 'hello from the workspace\n'])
     const released = yield* kernel.invoke(computeRelease, { machineId: machine.id, confirm: true })
     assert.strictEqual(released.state, 'released')
@@ -65,7 +66,7 @@ describe('compute adapters on real processes', () => {
           })
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          yield* lifecycle(kernel, 'local')
+          yield* lifecycle(kernel, 'local', dir.workspace)
           assert.isFalse(yield* fs.exists(path.join(dir.homes, 'local-1')))
         }),
       ),
@@ -97,7 +98,7 @@ describe('compute adapters on real processes', () => {
               }),
             ],
           })
-          yield* lifecycle(kernel, 'ssh')
+          yield* lifecycle(kernel, 'ssh', dir.workspace)
           const argv = yield* fs.readFileString(argvLog)
           assert.include(argv, '-o BatchMode=yes')
           assert.include(argv, 'me@box')
@@ -152,7 +153,7 @@ describe('compute adapters on real processes', () => {
               }),
             ],
           })
-          yield* lifecycle(kernel, 'docker')
+          yield* lifecycle(kernel, 'docker', dir.workspace)
           const argv = yield* fs.readFileString(argvLog)
           assert.include(argv, '--env MAOCODE_ENROLLMENT_TOKEN')
           assert.include(argv, 'token-env=set')
