@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { inboxWatch, notificationsSend } from '@maocode/inbox/contracts'
 import { Kernel } from '@maocode/kernel'
 import { threadsCreate, threadsWatch } from '@maocode/threads/contracts'
 import { Effect, Layer, Queue, Stream } from 'effect'
@@ -46,6 +47,44 @@ describe('events backend', () => {
         const dirs = yield* scratch
         // No `eventsBackend`: the library default. With an in-process default the watcher never sees the other runtime.
         assert.isString(yield* seenAcross(dirs.home, {}))
+      }).pipe(Effect.provide(platform)),
+    20_000,
+  )
+
+  // Two runtimes boot on one home, the second while the first polls the same file: see the note above.
+  it.live(
+    'events.backend: sqlite makes another runtime’s notification wake a local inbox.watch',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, { events: { backend: 'sqlite' } })
+        yield* runtimeOn(
+          dirs.home,
+          {},
+          Effect.gen(function* () {
+            const watcher = yield* Kernel
+            const events = yield* Queue.unbounded<string>()
+            yield* watcher.stream(inboxWatch, {}).pipe(
+              Stream.runForEach(event => Queue.offer(events, JSON.stringify(event))),
+              Effect.forkScoped,
+            )
+            yield* Queue.take(events) // the empty snapshot
+            const sent = yield* runtimeOn(
+              dirs.home,
+              {},
+              Effect.gen(function* () {
+                const kernel = yield* Kernel
+                return yield* kernel.invoke(notificationsSend, {
+                  participant: { id: 'local', kind: 'human', installation: null },
+                  title: 'from another process',
+                  body: 'a notification the watcher never wrote',
+                })
+              }),
+            )
+            // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- events arrive one at a time
+            while (!(yield* Queue.take(events)).includes(sent.id));
+          }).pipe(Effect.scoped),
+        )
       }).pipe(Effect.provide(platform)),
     20_000,
   )
