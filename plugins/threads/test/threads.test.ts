@@ -1,6 +1,7 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel, withInvocation } from '@maocode/kernel'
-import { Effect } from 'effect'
+import { Effect, FileSystem, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { messagesList, threadsArchive, threadsGet, threadsList, threadsRename, threadsUnarchive } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
@@ -29,6 +30,23 @@ describe('threads', () => {
         'most recently updated first',
       )
     }).pipe(Effect.provide(database)),
+  )
+
+  it.live('an absolute project is checked through its symlinks, and the thread keeps the path the caller named', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const kernel = yield* makeKernel([threadsPlugin])
+      // An editor hands over its own cwd, which `/tmp` (a symlink to `/private/tmp` on macOS) and `/var` start: the check
+      // stats the real form, so the named path still exists while a raw comparison would refuse it.
+      const real = yield* fs.makeTempDirectoryScoped()
+      const link = path.join(yield* fs.makeTempDirectoryScoped(), 'editor-cwd')
+      yield* fs.symlink(real, link)
+      const thread = yield* createThread(kernel, { title: 'From the editor', project: link })
+      assert.strictEqual(thread.project, link)
+      const refused = yield* Effect.flip(createThread(kernel, { title: 'Nowhere', project: path.join(link, 'missing') }))
+      assert.strictEqual(refused._tag, 'ThreadProjectUnavailable')
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 
   it.live('invalid titles and unknown threads fail with typed errors that say how to recover', () =>

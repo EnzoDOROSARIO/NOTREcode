@@ -130,6 +130,9 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
        * An absolute project path claims a location on the machine recording the thread: it must exist there and be a
        * directory. A relative path is a label callers already pass (and tests use); a runtime without file services records
        * what it was given rather than refusing a call it cannot check.
+       *
+       * The check runs on the path's real form: a symlink is what an editor hands over on macOS (the tmp and var roots
+       * start with one), so `realPath` also answers whether the named path exists at all.
        */
       const checkedProject = (project: string | undefined) =>
         Effect.gen(function* () {
@@ -137,7 +140,8 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
           const fs = yield* Effect.serviceOption(FileSystem.FileSystem)
           const path = yield* Effect.serviceOption(Path.Path)
           if (Option.isNone(fs) || Option.isNone(path) || !path.value.isAbsolute(project)) return project
-          const info = yield* fs.value.stat(project).pipe(Effect.option)
+          const real = yield* fs.value.realPath(project).pipe(Effect.option)
+          const info = Option.isNone(real) ? Option.none() : yield* fs.value.stat(real.value).pipe(Effect.option)
           if (Option.isNone(info))
             return yield* new ThreadProjectUnavailable({
               project,
