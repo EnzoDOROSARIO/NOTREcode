@@ -30,13 +30,6 @@ export type ContractManifest = typeof ContractManifestSchema.Type
 
 const jsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
 
-/** No `$id`: the language host rebuilds these documents, and Effect's importer resolves `$defs` only at the root. */
-const standalone = (schema: Schema.Top) => {
-  const document = Schema.toJsonSchemaDocument(schema)
-  const definitions = Object.keys(document.definitions).length > 0 ? { $defs: document.definitions } : {}
-  return jsonObject({ $schema: 'https://json-schema.org/draft/2020-12/schema', ...document.schema, ...definitions })
-}
-
 // The generator emits keys deterministically, so plain JSON.stringify is a stable hash input.
 const encoder = new TextEncoder()
 const hex = (bytes: Uint8Array): string => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
@@ -59,6 +52,9 @@ const fingerprintOf = Effect.fn('contract fingerprint')(function* (parts: typeof
 })
 
 const contractOf = Effect.fn('contract export')(function* (operation: AnyOperation) {
+  // Compile the same canonical JSON AST as Schema.toJsonSchemaDocument without pulling the compiler into browser boot.
+  const documents = yield* Effect.promise(() => import('./contract-documents.ts'))
+  const standalone = (schema: Schema.Top) => jsonObject(documents.standaloneDocument(Schema.toCodecJson(schema).ast))
   const input = standalone(operation.input)
   const output = standalone(operation.output)
   const error = operation.error === undefined ? undefined : standalone(operation.error)

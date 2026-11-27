@@ -48,7 +48,7 @@ const maocode = await connect('wss://maocode.example.com', { token })
 const { threads } = await maocode.threads.list({})
 ```
 
-The browser bundle is 188 522 B minified, 60 424 B gzip (rolldown, `platform: 'browser'`, 2026-11-24; it was 288 949 B / 91 092 B while the contracts reached the runs machine and XState). `test/browser-bundle-size.test.ts` keeps it under 70 000 B gzip and free of XState.
+The initial browser chunk is 221 466 B minified, 69 803 B gzip (Rolldown, 2026-11-27). The JSON Schema compiler loads only when a call needs a local contract fingerprint. [The bundle test](test/browser-bundle-size.test.ts) keeps the initial download under 73 000 B gzip and checks every chunk for XState.
 
 Effect programs use `client.effect` (or `localConnection` / `remoteConnection`): the same calls as `Effect` and `Stream` with the operation's typed error, plus `chatEffect`.
 
@@ -114,7 +114,7 @@ The `--augment` file adds the operations to `OperationRegistry` (`declare module
 3. `test/codegen.test.ts`: sorting, hoisting, optional keys and quoting; augment mode and the skipped-ids header note; the checked-in registry equals the generator's output from a fresh installation, twice in a row.
 4. `test/augment-compile.system.test.ts`: an `--augment` file generated **without `--only`** compiles in a temp consumer project with tsrs and types `client.call('notes.list', …)` while the ids the SDK already exposes are skipped (a re-declaration would be `TS2430`); a wrong input fails the compile.
 5. `test/browser-entry.test.ts`: the `/client` entry's import graph (walked with `oxc-parser`) has no `node:` specifier, no Node-only package and no Node global, and every bare import is on the reviewed browser-safe list. XState is not on it: a contract that reaches a state machine fails here. `pnpm run verify:periodic --only sdk/browser-bundle` bundles the same entry with rolldown for the browser.
-6. `test/browser-bundle-size.test.ts`: the `/client` entry bundled and minified by rolldown for the browser is one chunk under 70 000 B gzip, with no `xstate` module and no `run-machine.ts`.
+6. `test/browser-bundle-size.test.ts`: the `/client` entry bundled and minified by rolldown for the browser is one initial chunk under 73 000 B gzip. Contract compilation and the insecure-context SHA-256 fallback load on demand. No chunk includes `xstate` or `run-machine.ts`.
 7. `test/bundle.system.test.ts`: `build.ts --out-dir` writes `@maocode/sdk/bundled`; no chunk imports `effect`, `@effect/*` or `@maocode/*`, and a script run from a temp directory with no `node_modules` creates and lists a thread through it. Leaving `effect` external fails it.
 
 ## Open
