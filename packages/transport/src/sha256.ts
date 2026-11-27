@@ -5,9 +5,10 @@ import { Effect } from 'effect'
  *
  * A page opened over plain HTTP from a LAN or tailnet address is not a secure context, so the browser exposes no
  * `crypto.subtle`; the fingerprint check then threw `crypto.subtle is unavailable` and the app stayed blank. WebCrypto is
- * still first when it exists (a secure context, Node, workerd); this pure implementation covers the rest, and the
- * transport fetches it as a chunk of its own only where `crypto.subtle` is missing, so a boot that has it never pays for
- * this file. Checked against the NIST vectors in `sha256.test.ts`, which also pins it to WebCrypto's output.
+ * still first when it exists (a secure context, Node, workerd); this pure implementation covers the rest. It stays in
+ * the client bundle instead of a chunk of its own: a dynamic import split the SDK client into three chunks, which its
+ * browser-bundle size test refuses, and four kilobytes do not buy a round trip. Checked against the NIST vectors in
+ * `sha256.test.ts`, which also pins it to WebCrypto's output.
  *
  * FIPS 180-4. Four kilobytes of code, no dependency: `@noble/hashes` is not in the lockfile and a hash is not worth a
  * new one for the page's startup path.
