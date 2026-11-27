@@ -50,7 +50,9 @@ describe('mao config', () => {
         const refused = yield* mao(source, ['config', 'set', 'server.port', '1', '--scope', 'project'])
         assert.include(refused.failure?.message, 'cannot be set at the project scope')
         const typo = yield* mao(source, ['config', 'get', 'sever.port'])
-        assert.include(typo.failure?.hint, 'Did you mean server.port?')
+        // Close neighbors only: `server.port` first, then the keys that merely contain the typo's last segment. A `portals.*`
+        // or `carrier-lan.bindAddr` field is not what "sever.port" meant, so the list must not read as a suggestion.
+        assert.include(typo.failure?.hint, 'Did you mean server.port, relay.portalRecordsPerSecond')
 
         const diff = yield* mao(source, ['config', 'diff'])
         assert.include(diff.stdout, '  server.port = 8080  [installation]  default 7340')
