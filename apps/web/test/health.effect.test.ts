@@ -2,39 +2,50 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { HealthEntry } from '@maocode/observability/health'
-import type { DoctorFinding, DoctorReport } from '@maocode/runtime/doctor-contracts'
-import { Effect } from 'effect'
+import { HealthEntry } from '@maocode/observability/health'
+import { DoctorReport } from '@maocode/runtime/doctor-contracts'
+import { Effect, Schema } from 'effect'
+import scenes from '../../../plugins/observability/ui/scenes.ts'
 import { Dismiss, HealthMessage, HealthNoDeps, LoadHealth, RunDoctor } from '../src/web/views/islands/health-component.ts'
 
 /**
  * The Health section (`plans/ui-parity.md` §4.8): the background failures `health.list` folds by source and problem,
  * each with its recovery hint and a Dismiss (`health.dismiss`), plus "Run doctor" (`installation.doctor`) and what each
  * check found. A failure that would only be in a log reaches the person who can fix it.
+ *
+ * The values are the plugin's scenes (`plugins/observability/ui/scenes.ts`): the same fixtures the browser showcase and
+ * the screenshots render, decoded through the operations' own Schemas by the scene's fake kernel. A migrated case asserts
+ * the same text, the same commands and the same events as before — only where its data comes from changed.
  */
 
-const entry = (key: string, over: Partial<HealthEntry> = {}): HealthEntry => ({
-  key,
-  source: 'usage.record',
-  problem: 'the usage write failed',
-  hint: 'Check that the SQLite database under MAOCODE_HOME is writable, then retry.',
-  state: 'failing',
-  count: 3,
-  firstAt: 1_700_000_000_000,
-  lastAt: 1_700_000_900_000,
-  lastError: 'SqlError: database is locked',
-  notifiedAt: null,
-  ...over,
-})
+/** The success fixture of one operation in one scene, or a failed test: a case never runs on a scene that lacks it. */
+const outputOf = (scene: string, operation: string) => {
+  const found = scenes.scenes.find(each => each.id === scene)
+  assert.isDefined(found, `scene ${scene} is declared`)
+  const fixture = found.fixtures.find(each => each.operation === operation)
+  assert.isDefined(fixture, `${operation} is answered in scene ${scene}`)
+  assert.isTrue(fixture.reply.ok, `${operation} succeeds in scene ${scene}`)
+  return fixture.reply.ok ? fixture.reply.output : undefined
+}
 
-const finding = (check: string, status: DoctorFinding['status'], summary: string, hint: string | null = null): DoctorFinding => ({
-  check,
-  status,
-  summary,
-  hint,
-})
+/** The `health.list` output of a scene, decoded through that operation's own Schema. */
+const HealthListOutput = Schema.Struct({ entries: Schema.Array(HealthEntry) })
 
-const report = (worst: DoctorReport['worst'], findings: ReadonlyArray<DoctorFinding>): DoctorReport => ({ worst, findings: [...findings] })
+/** The `health.list` entries a scene shows, decoded through the operation's own Schema, as the island's Loaded takes them. */
+const entriesOf = (scene: string): ReadonlyArray<HealthEntry> =>
+  Schema.encodeSync(HealthListOutput)(Schema.decodeUnknownSync(HealthListOutput)(outputOf(scene, 'health.list'))).entries
+
+/** The error a scene's read fails with, as the island reports it. */
+const errorOf = (scene: string): string => {
+  const found = scenes.scenes.find(each => each.id === scene)?.fixtures.find(each => each.operation === 'health.list')
+  assert.isDefined(found, `scene ${scene} answers health.list`)
+  assert.isFalse(found.reply.ok, `health.list fails in scene ${scene}`)
+  return found.reply.error
+}
+
+/** `installation.doctor`'s report in the populated scene, decoded through the operation's own Schema. */
+const doctorOf = (scene: string): typeof DoctorReport.Type =>
+  Schema.encodeSync(DoctorReport)(Schema.decodeUnknownSync(DoctorReport)(outputOf(scene, 'installation.doctor')))
 
 const button = (name: string) => HtmlLocator.role('button', { name })
 
@@ -46,16 +57,18 @@ describe('Health on Effect UI', () => {
   it.effect('scene: with no background failure it says so', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HealthNoDeps, {})
-      s.resolve(LoadHealth, loaded([])).expect(Locator.text('No background failure reported')).toExist()
+      s.resolve(LoadHealth, loaded(entriesOf('health-empty')))
+        .expect(Locator.text('No background failure reported'))
+        .toExist()
     }),
   )
 
   it.effect('scene: a failed read shows why as an alert, and no empty state claims there is none', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HealthNoDeps, {})
-      s.resolve(LoadHealth, HealthMessage.Failed({ message: 'HealthStoreError: database is locked — check the SQLite file' }))
+      s.resolve(LoadHealth, HealthMessage.Failed({ message: errorOf('health-error') }))
         .expect(HtmlLocator.role('alert'))
-        .toHaveText('HealthStoreError: database is locked — check the SQLite file')
+        .toHaveText(errorOf('health-error'))
         .expect(Locator.text('No background failure reported'))
         .toBeAbsent()
     }),
@@ -64,34 +77,39 @@ describe('Health on Effect UI', () => {
   it.effect('scene: an entry names its source, its problem, its count and its hint, and Dismiss removes it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HealthNoDeps, {})
-      s.resolve(LoadHealth, loaded([entry('usage.record|the usage write failed')]))
-        .expect(inEntry('usage.record|the usage write failed', Locator.text('usage.record')))
+      const failing = entriesOf('health-populated')[0]
+      assert.isDefined(failing, 'the populated scene has a failing entry')
+      const key = failing.key
+      s.resolve(LoadHealth, loaded(entriesOf('health-populated')))
+        .expect(inEntry(key, Locator.text(failing.source)))
         .toExist()
-        .expect(inEntry('usage.record|the usage write failed', Locator.text('the usage write failed')))
+        .expect(inEntry(key, Locator.text(failing.problem)))
         .toExist()
-        .expect(inEntry('usage.record|the usage write failed', Locator.text('3 failure(s)')))
+        .expect(inEntry(key, Locator.text(`${failing.count} failure(s)`)))
         .toExist()
-        .expect(inEntry('usage.record|the usage write failed', Locator.text('Check that the SQLite database under MAOCODE_HOME is writable')))
+        .expect(inEntry(key, Locator.text(failing.hint)))
         .toExist()
-        .expect(inEntry('usage.record|the usage write failed', Locator.text('SqlError: database is locked')))
+        .expect(inEntry(key, Locator.text('SqlError: database is locked')))
         .toExist()
-        .click(inEntry('usage.record|the usage write failed', button('Dismiss')))
-        .expectExact(Dismiss.make({ key: 'usage.record|the usage write failed' }))
-        .resolve(Dismiss, HealthMessage.Dismissed({ key: 'usage.record|the usage write failed', removed: true }))
-        .expect(Locator.text('Dismissed usage.record|the usage write failed.'))
+        .click(inEntry(key, button('Dismiss')))
+        .expectExact(Dismiss.make({ key }))
+        .resolve(Dismiss, HealthMessage.Dismissed({ key, removed: true }))
+        .expect(Locator.text(`Dismissed ${key}.`))
         .toExist()
         .expectExact(LoadHealth)
-        .resolve(LoadHealth, loaded([]))
+        .resolve(LoadHealth, loaded(entriesOf('health-empty')))
     }),
   )
 
   it.effect('scene: a recovered entry says it recovered, and its count is what it was', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HealthNoDeps, {})
-      s.resolve(LoadHealth, loaded([entry('inbox.observer|the observer threw', { source: 'inbox.observer', state: 'recovered', count: 1 })]))
-        .expect(inEntry('inbox.observer|the observer threw', Locator.text('recovered')))
+      const recovered = entriesOf('health-phone').find(entry => entry.state === 'recovered')
+      assert.isDefined(recovered, 'the phone scene has a recovered entry')
+      s.resolve(LoadHealth, loaded([recovered]))
+        .expect(inEntry(recovered.key, Locator.text('recovered')))
         .toExist()
-        .expect(inEntry('inbox.observer|the observer threw', Locator.text('1 failure(s)')))
+        .expect(inEntry(recovered.key, Locator.text(`${recovered.count} failure(s)`)))
         .toExist()
     }),
   )
@@ -99,19 +117,10 @@ describe('Health on Effect UI', () => {
   it.effect('scene: Run doctor lists each check with its status and hint', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HealthNoDeps, {})
-      s.resolve(LoadHealth, loaded([]))
+      s.resolve(LoadHealth, loaded(entriesOf('health-populated')))
         .click(button('Run doctor'))
         .expectExact(RunDoctor.make({}))
-        .resolve(
-          RunDoctor,
-          HealthMessage.LoadedDoctor({
-            report: report('warn', [
-              finding('home', 'ok', 'the home directory is writable'),
-              finding('database', 'warn', 'the database is 1 800 MB', 'Run `mao installation backup`, then prune settled runs.'),
-              finding('trust', 'skipped', 'the project is not trusted'),
-            ]),
-          }),
-        )
+        .resolve(RunDoctor, HealthMessage.LoadedDoctor({ report: doctorOf('health-populated') }))
         .expect(Locator.attr('data-doctor-worst', 'warn'))
         .toHaveText('Worst finding: warn.')
         .expect(Locator.attr('data-doctor-check', 'database'))
@@ -128,9 +137,14 @@ describe('Health on Effect UI', () => {
   it.effect('scene: a healthy report says everything checked out', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HealthNoDeps, {})
-      s.resolve(LoadHealth, loaded([]))
+      s.resolve(LoadHealth, loaded(entriesOf('health-empty')))
         .click(button('Run doctor'))
-        .resolve(RunDoctor, HealthMessage.LoadedDoctor({ report: report('ok', [finding('home', 'ok', 'the home directory is writable')]) }))
+        .resolve(
+          RunDoctor,
+          HealthMessage.LoadedDoctor({
+            report: { worst: 'ok', findings: [{ check: 'home', status: 'ok', summary: 'the home directory is writable', hint: null }] },
+          }),
+        )
         .expect(Locator.attr('data-doctor-worst', 'ok'))
         .toHaveText('Everything checked out.')
     }),
@@ -139,7 +153,7 @@ describe('Health on Effect UI', () => {
   it.effect('scene: a doctor that could not run shows why as an alert', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HealthNoDeps, {})
-      s.resolve(LoadHealth, loaded([]))
+      s.resolve(LoadHealth, loaded(entriesOf('health-empty')))
         .click(button('Run doctor'))
         .resolve(RunDoctor, HealthMessage.Failed({ message: 'OperationDenied: installation.doctor is not exposed by this server' }))
         .expect(HtmlLocator.role('alert'))
@@ -150,13 +164,15 @@ describe('Health on Effect UI', () => {
   it.effect('story: Dismiss is busy until the read comes back, then the entry is gone', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(HealthNoDeps, {})
-      s.resolve(LoadHealth, loaded([entry('a|b')]))
-      s.send(HealthMessage.ClickedDismiss({ key: 'a|b' }))
+      const failing = entriesOf('health-populated')[0]
+      assert.isDefined(failing, 'the populated scene has a failing entry')
+      s.resolve(LoadHealth, loaded([failing]))
+      s.send(HealthMessage.ClickedDismiss({ key: failing.key }))
       assert.isTrue(s.model.busy)
-      s.resolve(Dismiss, HealthMessage.Dismissed({ key: 'a|b', removed: true })).resolve(LoadHealth, loaded([]))
+      s.resolve(Dismiss, HealthMessage.Dismissed({ key: failing.key, removed: true })).resolve(LoadHealth, loaded([]))
       assert.isFalse(s.model.busy)
       assert.strictEqual(s.model.entries.length, 0)
-      assert.strictEqual(s.model.notice, 'Dismissed a|b.')
+      assert.strictEqual(s.model.notice, `Dismissed ${failing.key}.`)
     }),
   )
 })
