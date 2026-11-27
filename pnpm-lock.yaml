@@ -1260,6 +1260,25 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
 
+  packages/replay:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      '@maocode/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      '@maocode/transport':
+        specifier: workspace:*
+        version: link:../transport
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+
   packages/runtime:
     dependencies:
       '@effect/platform-node':

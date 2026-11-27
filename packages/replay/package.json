@@ -1,0 +1,23 @@
+{
+  "name": "@maocode/replay",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./archive": "./src/archive.ts",
+    "./codec": "./src/codec.ts",
+    "./records": "./src/records.ts",
+    "./scrub": "./src/scrub.ts"
+  },
+  "dependencies": {
+    "@maocode/kernel": "workspace:*",
+    "@maocode/sdk": "workspace:*",
+    "@maocode/transport": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:"
+  }
+}

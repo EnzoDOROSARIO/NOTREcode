@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./client": "./src/client.ts",
     "./contracts": "./src/contracts.ts",
-    "./server": "./src/server-entry.ts"
+    "./server": "./src/server-entry.ts",
+    "./sha256": "./src/sha256.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
