@@ -226,7 +226,12 @@ describe('watchtower', () => {
         const world = yield* fixtureWorld
         const fs = yield* FileSystem.FileSystem
         const reportPath = `${world.home}/weekly.md`
-        const kernel = yield* makeKernel([runsPlugin(), watchtowerPlugin(world.options), watchtowerWeeklyPlugin({ reportPath, intervalDays: 7 })])
+        // The weekly run has no durable waits; avoid replaying a week's worth of unrelated timer polls under TestClock.
+        const kernel = yield* makeKernel([
+          runsPlugin({ timerPollInterval: '8 days' }),
+          watchtowerPlugin(world.options),
+          watchtowerWeeklyPlugin({ reportPath, intervalDays: 7 }),
+        ])
         const decode = Schema.decodeUnknownEffect(WeeklyResult)
         const weekly = (input: { readonly force?: boolean }) =>
           Effect.gen(function* () {
