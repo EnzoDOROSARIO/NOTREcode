@@ -2,10 +2,12 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { activityList } from '@maocode/activity/contracts'
 import { assert, describe, it } from '@effect/vitest'
 import { CommandSpec } from 'effect/cli'
-import { ConfigProvider, Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, type Scope, Stdio, Stream } from 'effect'
 import { cliTree } from '../src/cli.ts'
 import { exposedManifest } from '../src/exposed/manifest.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
+import { bufferedOutput } from '../src/output.ts'
+import { withCliRuntime } from '../src/runtime.ts'
 import { recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
@@ -139,14 +141,21 @@ describe('every command an activity row suggests exists', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const dirs = yield* scratch
-        // `--help` writes the cached manifest, so the generated half of the tree is the one a reader gets.
-        const help = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['--help'] })
-        assert.strictEqual(help.exitCode, 0, help.output)
-        const operations = yield* exposedManifest
-          .load({ mode: 'cached', boot: () => Effect.succeed([]) })
-          .pipe(
-            Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: dirs.home, MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project } }))),
-          )
+        const environment = ConfigProvider.layer(
+          ConfigProvider.fromEnv({
+            env: { HOME: dirs.home, MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project, MAOCODE_SHARED_SERVER: 'off' },
+          }),
+        )
+        const output = yield* bufferedOutput
+        // `mao --help` prints the hand-written tree and never boots, so a fresh home has no cached manifest and its
+        // generated verbs (`mao runs show`) are missing. Boot the runtime as `mao` does when the manifest is stale, then
+        // read back the manifest it wrote: the generated half of the tree is the one a reader gets.
+        yield* withCliRuntime(({ kernel }) => exposedManifest.write(kernel)).pipe(
+          Effect.provide(Layer.mergeAll(environment, output.layer, Stdio.layerTest({ stdin: Stream.empty }))),
+          Effect.scoped,
+        )
+        const operations = yield* exposedManifest.load({ mode: 'cached', boot: () => Effect.succeed([]) }).pipe(Effect.provide(environment))
+        assert.isAbove(operations.length, 0, 'the boot wrote the cached manifest `mao --help` reads')
         const tree = cliTree.make({ commands: exposedPlan.commands({ operations }) })
 
         const repository = path.resolve(import.meta.dirname, '..', '..', '..')
@@ -177,7 +186,7 @@ describe('every command an activity row suggests exists', () => {
         }
         assert.isAbove(checked, 5, 'the adapters name the command each row digs in with')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
-    // One CLI boot (for the cached manifest) plus reading seven sources.
+    // One full runtime boot (for the cached manifest) plus reading seven sources.
     60_000,
   )
 })
