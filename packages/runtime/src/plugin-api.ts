@@ -33,6 +33,7 @@ export const preparePluginApiSource = (directory: string) =>
         directory,
         reason:
           "this host registered no plugin API modules, so a plugin file's imports cannot resolve: a host that loads plugin files in its own process calls registerPluginApiModules (apps/cli/src/start.ts and packages/sdk/src/local.ts do)",
+        hint: 'Load plugin files through `mao` or the local SDK, which register the plugin API modules; an embedding host calls registerPluginApiModules first.',
       })
     const publicModules = yield* Effect.promise(registered)
     const registry = pluginApiRegistry()

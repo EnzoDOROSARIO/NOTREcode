@@ -39,6 +39,7 @@ export const pluginApiRegistry = (): Record<string, PluginApiLoader> => (globalT
 export class PluginApiShimFailed extends Schema.TaggedError<PluginApiShimFailed>()('PluginApiShimFailed', {
   directory: Schema.String,
   reason: Schema.String,
+  hint: Schema.String,
 }) {
   override get message() {
     return `the plugin API shims could not be written to ${this.directory}: ${this.reason}`
@@ -202,4 +203,13 @@ export const writePluginApiShims = (options: { readonly directory: string; reado
       },
       { concurrency: 'unbounded', discard: true },
     )
-  }).pipe(Effect.mapError(error => new PluginApiShimFailed({ directory: options.directory, reason: error instanceof Error ? error.message : String(error) })))
+  }).pipe(
+    Effect.mapError(
+      error =>
+        new PluginApiShimFailed({
+          directory: options.directory,
+          reason: error instanceof Error ? error.message : String(error),
+          hint: `Make ${options.directory} writable (it receives a node_modules folder of shims), or move the plugin file to a folder that is.`,
+        }),
+    ),
+  )
