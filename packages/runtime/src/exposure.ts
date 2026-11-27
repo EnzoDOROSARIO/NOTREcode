@@ -245,6 +245,10 @@ export const clientOperations: ReadonlyArray<string> = [
  * with the installation's authority, so a client token gets these only when `server.expose` lists `@admin`.
  */
 export const adminOperations: ReadonlyArray<string> = [
+  // Pairing reads the current browser tab and can dispatch actions. None of these belong to a default or guest token.
+  'webmcp.tab',
+  'page.tools',
+  'page.call',
   'plugins.revert',
   'plugins.install',
   'plugins.create',
