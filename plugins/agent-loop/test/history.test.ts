@@ -55,7 +55,7 @@ describe('history', () => {
     assert.deepInclude(closed, { id: 'c1', name: 'fs_read', isError: true })
   })
 
-  it('applies the latest compaction marker: summary first, pruned results replaced', () => {
+  it('puts the latest summary first and keeps results inside the live window intact', () => {
     const marker = (seq: number, data: Pick<CompactionMarker, 'summary' | 'throughSeq' | 'pruned'>): Message =>
       message(seq, 'self', [{ _tag: 'Extension', kind: partKinds.compaction, data: { tokensBefore: 0, tokensAfter: 0, ...data } }])
     const history = Conversation.of(
@@ -73,8 +73,8 @@ describe('history', () => {
     )
     const messages = Conversation.toModelMessages(history)
     assert.deepStrictEqual(messages[0], { role: 'user', content: 'Summary of the earlier conversation (older messages were compacted):\n\nold stuff\n\nnew' })
-    const pruned = messages[2]?.role === 'tool' ? messages[2].content[0]?.result : undefined
-    assert.deepStrictEqual(pruned, { pruned: 'Output removed to save context; call the tool again if you need it.' })
+    const kept = messages[2]?.role === 'tool' ? messages[2].content[0]?.result : undefined
+    assert.deepStrictEqual(kept, { content: 'x' })
     assert.strictEqual(history.through, 8)
   })
 
@@ -82,9 +82,13 @@ describe('history', () => {
     const text = 'line-one\nline-two\nmiddle-stuff-here\nline-end\nlast\n'
     const history = Conversation.of(
       [
-        message(1, 'self', [step(0), call('c1')]),
-        message(2, 'self', [step(0), { _tag: 'ToolResult', callId: 'c1', output: text, isError: false }]),
-        message(5, 'self', [
+        message(1, 'user', [{ _tag: 'Text', text: 'old' }]),
+        message(2, 'self', [step(1), call('c1')]),
+        message(3, 'self', [step(1), { _tag: 'ToolResult', callId: 'c1', output: text, isError: false }]),
+        message(4, 'user', [{ _tag: 'Text', text: 'kept' }]),
+        message(5, 'self', [step(4)]),
+        message(6, 'user', [{ _tag: 'Text', text: 'live' }]),
+        message(7, 'self', [
           {
             _tag: 'Extension',
             kind: partKinds.compaction,
@@ -95,7 +99,7 @@ describe('history', () => {
       self,
     )
     const messages = Conversation.toModelMessages(history)
-    const result = messages[1]?.role === 'tool' ? messages[1].content[0]?.result : undefined
+    const result = messages[2]?.role === 'tool' ? messages[2].content[0]?.result : undefined
     assert.deepStrictEqual(result, {
       pruned: `${text.length - 9 - 5} characters removed from the middle to save context; call the tool again if you need them.`,
       head: 'line-one\n',
@@ -140,42 +144,32 @@ describe('history', () => {
     assert.deepStrictEqual(Conversation.loadedSkills(history.entries), ['tdd'])
   })
 
-  it('prunes only results of summarized turns: never one inside the live cached window', () => {
-    const history = Conversation.of(
-      [
-        // Turn one is older than the kept turns, so its result is prunable.
-        message(1, 'user', [text('old')]),
-        message(2, 'self', [step(1), call('old-call')]),
-        message(3, 'self', [step(1), result('old-call')]),
-        // Turn two and three are the kept turns; the marker below must not reach their results.
-        message(4, 'user', [text('kept one')]),
-        message(5, 'self', [step(4), call('kept-call')]),
-        message(6, 'self', [step(4), result('kept-call')]),
-        message(7, 'user', [text('kept two')]),
-        message(8, 'self', [step(7), call('live-call')]),
-        message(9, 'self', [step(7), result('live-call')]),
-        message(10, 'self', [
-          {
-            _tag: 'Extension',
-            kind: partKinds.compaction,
-            data: { summary: null, throughSeq: null, pruned: ['old-call', 'kept-call', 'live-call'], tokensBefore: 0, tokensAfter: 0 },
-          },
-        ]),
-      ],
-      self,
-    )
-    // The marker named every result; the live window keeps its own whole and only the oldest turn is pruned.
-    assert.deepStrictEqual([...history.pruned.keys()], ['old-call'])
-    assert.deepStrictEqual([...Conversation.windowResults(history.entries)], ['kept-call', 'live-call'])
-    const results = Conversation.toModelMessages(history).flatMap(message => (message.role === 'tool' ? message.content : []))
-    for (const id of ['kept-call', 'live-call'])
-      assert.deepInclude(
-        results.find(part => part.id === id),
-        { result: { content: 'x' } },
-      )
+  it('never applies a prune marker inside the live cached window, even after later turns', () => {
+    const before = [
+      message(1, 'user', [text('old')]),
+      message(2, 'self', [step(1), call('old')]),
+      message(3, 'self', [step(1), result('old')]),
+      message(4, 'user', [text('kept')]),
+      message(5, 'self', [step(4), call('kept')]),
+      message(6, 'user', [text('steer')]),
+      message(7, 'self', [step(4), result('kept')]),
+      message(8, 'self', [step(6), text('done')]),
+      message(9, 'user', [text('live')]),
+      message(10, 'self', [
+        {
+          _tag: 'Extension',
+          kind: partKinds.compaction,
+          data: { summary: null, throughSeq: null, pruned: ['old', 'kept'], tokensBefore: 0, tokensAfter: 0 },
+        },
+      ]),
+    ]
+    assert.deepStrictEqual([...Conversation.of(before, self).pruned.keys()], ['old'])
+    const after = Conversation.of([...before, message(11, 'self', [step(9), text('done')]), message(12, 'user', [text('later')])], self)
+    assert.deepStrictEqual([...after.pruned.keys()], ['old'])
+    const results = Conversation.toModelMessages(after).flatMap(message => (message.role === 'tool' ? message.content : []))
     assert.deepInclude(
-      results.find(part => part.id === 'old-call'),
-      { result: { pruned: 'Output removed to save context; call the tool again if you need it.' } },
+      results.find(part => part.id === 'kept'),
+      { result: { content: 'x' } },
     )
   })
 

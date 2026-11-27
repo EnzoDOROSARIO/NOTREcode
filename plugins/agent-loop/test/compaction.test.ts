@@ -108,11 +108,12 @@ describe('context compaction', () => {
         {
           home: dirs.home,
           workspace: dirs.workspace,
-          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.big'] }], compaction },
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.big'] }], compaction: { ...compaction, keepRecentTurns: 2 } },
           plugins: [fixtureTools(gates)],
           turns: [
             { toolCalls: [{ id: 'big-1', name: 'fixture_big', params: { size: 3_000 } }] },
             { text: ['got it'] },
+            { text: ['still here'] },
             request => {
               answered.push(request)
               return { text: ['next done'] }
@@ -123,14 +124,16 @@ describe('context compaction', () => {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'tools' })
           yield* say(thread.id, 'fetch the big thing')
-          yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
+          yield* say(thread.id, 'keep this turn')
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
           yield* say(thread.id, 'next')
           assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
 
           const messages = answered[0]?.messages ?? []
           assert.deepStrictEqual(
             messages.map(message => message.role),
-            ['user', 'assistant', 'tool', 'assistant', 'user'],
+            ['user', 'assistant', 'tool', 'assistant', 'user', 'assistant', 'user'],
           )
           assert.deepStrictEqual(messages[0], { role: 'user', content: 'fetch the big thing' }, 'no summary: older turns stay verbatim')
           const result = messages[2]?.role === 'tool' ? messages[2].content[0] : undefined
@@ -151,12 +154,13 @@ describe('context compaction', () => {
           workspace: dirs.workspace,
           agentLoop: {
             agents: [{ id: 'default', model, tools: ['fixture.big'] }],
-            compaction: { ...compaction, pruneHeadChars: 100, pruneTailChars: 50 },
+            compaction: { ...compaction, keepRecentTurns: 2, pruneHeadChars: 100, pruneTailChars: 50 },
           },
           plugins: [fixtureTools(gates)],
           turns: [
             { toolCalls: [{ id: 'big-1', name: 'fixture_big', params: { size: 3_000 } }] },
             { text: ['got it'] },
+            { text: ['still here'] },
             request => {
               answered.push(request)
               return { text: ['next done'] }
@@ -167,7 +171,9 @@ describe('context compaction', () => {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'tools' })
           yield* say(thread.id, 'fetch the big thing')
-          yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
+          yield* say(thread.id, 'keep this turn')
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
           yield* say(thread.id, 'next')
           assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
 

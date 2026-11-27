@@ -114,25 +114,15 @@ const userText = (message: Message): string | undefined => {
 }
 
 /**
- * The turns the prompt keeps verbatim when no compaction setting names a number. A marker never prunes a result of one of
- * them, and `Conversation.windowResults` names them.
+ * The turns the prompt keeps verbatim when no compaction setting names a number. That is the live cached window: the
+ * prompt never prunes a result of one of these turns.
  */
-export const keepRecentTurns = 2
+const keepRecentTurns = 2
 
 /** The tool result ids a message carries. */
 const resultsOf = (message: Message): ReadonlyArray<string> => message.parts.flatMap(part => (part._tag === 'ToolResult' ? [part.callId] : []))
 
-/** Where the live cached window starts in a transcript: the first entry of its oldest kept turn. */
-const windowCut = (entries: ReadonlyArray<Entry>): number => {
-  const starts = turnStarts(entries)
-  if (starts.length <= keepRecentTurns) return 0
-  // With one turn older than the kept ones, the oldest kept turn starts at index starts.length - keep.
-  return starts[starts.length - keepRecentTurns] ?? 0
-}
-
-/** The messages inside the live cached window never change once sent, so a marker may not prune their results. */
-const keptWindowFrom = (userSeqs: ReadonlyArray<number>): number =>
-  userSeqs.length <= keepRecentTurns ? Number.POSITIVE_INFINITY : (userSeqs[userSeqs.length - keepRecentTurns] ?? Number.POSITIVE_INFINITY)
+const entryResults = (entries: ReadonlyArray<Entry>): ReadonlyArray<string> => entries.flatMap(entry => (entry._tag === 'Self' ? resultsOf(entry.message) : []))
 
 /**
  * The prune set a marker may apply: only results of the turns it summarized, meaning stored before the live window.
@@ -143,20 +133,21 @@ const markerPrune = (input: {
   readonly messages: ReadonlyArray<Message>
   readonly marker: CompactionMarker
   readonly selfId: string
+  readonly markerSeq: number
 }): ReadonlyArray<string> => {
-  const own = input.messages.filter(message => isOwn(message, input.selfId))
-  const userSeqs = input.messages.flatMap(message => (isOwn(message, input.selfId) || userText(message) === undefined ? [] : [message.seq]))
-  const keptFrom = keptWindowFrom(userSeqs)
+  if (input.marker.pruned.length === 0) return []
+  // A later turn must not make this marker start pruning a result it could not prune when written.
+  const entries = entriesOf({ messages: input.messages.filter(message => message.seq < input.markerSeq), selfId: input.selfId, after: 0 })
+  const { head } = splitForCompaction(entries, keepRecentTurns)
   const through = input.marker.throughSeq
-  const before = new Set(own.flatMap(message => (message.seq < keptFrom && (through === null || message.seq <= through) ? resultsOf(message) : [])))
-  return input.marker.pruned.filter(id => before.has(id))
+  const eligible = new Set(entryResults(through === null ? head : head.filter(entry => entry.seq <= through)))
+  return input.marker.pruned.filter(id => eligible.has(id))
 }
 
 const isOwn = (message: Message, selfId: string) => message.author.kind === 'agent' && message.author.id === selfId
 
 /** The results inside the live cached window: those of the kept turns, which no marker ever prunes. */
-const windowResults = (entries: ReadonlyArray<Entry>): ReadonlyArray<string> =>
-  entries.slice(windowCut(entries)).flatMap(entry => (entry._tag === 'Self' ? resultsOf(entry.message) : []))
+const windowResults = (entries: ReadonlyArray<Entry>): ReadonlyArray<string> => entryResults(splitForCompaction(entries, keepRecentTurns).tail)
 
 /**
  * Reads a thread as one agent sees it. Messages the agent posted are its own turns; everything else is user input.
@@ -164,25 +155,27 @@ const windowResults = (entries: ReadonlyArray<Entry>): ReadonlyArray<string> =>
  * output and tool results, so a steering message never splits a tool call from its result.
  */
 const historyOf = (messages: ReadonlyArray<Message>, selfId: string): ThreadHistory => {
-  const own = (message: Message) => message.author.kind === 'agent' && message.author.id === selfId
   const pruned = new Map<string, PruneKeep>()
   let summary: ThreadHistory['summary']
   let through = 0
   for (const message of messages) {
     through = Math.max(through, message.seq)
-    if (!own(message)) continue
+    if (!isOwn(message, selfId)) continue
     const marker = markerOf(message)
     if (marker === undefined) continue
-    for (const id of markerPrune({ messages, marker, selfId })) pruned.set(id, marker.kept ?? dropAll)
+    for (const id of markerPrune({ messages, marker, selfId, markerSeq: message.seq })) pruned.set(id, marker.kept ?? dropAll)
     if (marker.summary !== null && marker.throughSeq !== null && (summary === undefined || marker.throughSeq >= summary.throughSeq))
       summary = { text: marker.summary, throughSeq: marker.throughSeq, skills: marker.skills ?? [] }
   }
-  const after = summary?.throughSeq ?? 0
+  return { entries: entriesOf({ messages, selfId, after: summary?.throughSeq ?? 0 }), summary, pruned, through }
+}
+
+const entriesOf = (input: { readonly messages: ReadonlyArray<Message>; readonly selfId: string; readonly after: number }): ReadonlyArray<Entry> => {
   const selves: Array<{ readonly seq: number; readonly promptThrough: number | undefined }> = []
   const raw: Array<Entry> = []
-  for (const message of messages) {
-    if (message.seq <= after) continue
-    if (own(message)) {
+  for (const message of input.messages) {
+    if (message.seq <= input.after) continue
+    if (isOwn(message, input.selfId)) {
       if (markerOf(message) !== undefined) continue
       selves.push({ seq: message.seq, promptThrough: stepOf(message)?.promptThrough })
       raw.push({ _tag: 'Self', seq: message.seq, message })
@@ -199,7 +192,7 @@ const historyOf = (messages: ReadonlyArray<Message>, selfId: string): ThreadHist
   }
   const keyed = raw.map(entry => ({ entry, key: keyOf(entry), rank: entry._tag === 'Self' ? 0 : 1 }))
   keyed.sort((left, right) => left.key - right.key || left.rank - right.rank || left.entry.seq - right.entry.seq)
-  return { entries: keyed.map(item => item.entry), summary, pruned, through }
+  return keyed.map(item => item.entry)
 }
 
 const summaryPreface = (summary: { readonly text: string; readonly skills: ReadonlyArray<string> }) => {
