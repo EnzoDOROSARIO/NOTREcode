@@ -24,7 +24,7 @@ concurrency:
 jobs:
   checks:
     name: checks
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - name: Check out the commit
@@ -62,7 +62,7 @@ jobs:
 
   unit:
     name: unit
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - name: Check out the commit
@@ -117,7 +117,7 @@ jobs:
 
   secret-service:
     name: secret-service
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Check out the commit
@@ -149,7 +149,7 @@ jobs:
 
   system:
     name: system
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - name: Check out the commit
@@ -217,7 +217,7 @@ jobs:
 
   acceptance:
     name: acceptance
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - name: Check out the commit
