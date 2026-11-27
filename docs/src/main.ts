@@ -6,7 +6,7 @@ import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makeIgnoreCheck } from '../../tooling/agents-md/gitignore.ts'
 import { Catalog, type CatalogData, type CatalogEntry, CatalogInvalid } from './catalog.ts'
-import { type FeatureInput, FeatureProof, Media, Projection, ProjectionProblems } from './catalog-projection.ts'
+import { type CatalogProjection, type FeatureInput, FeatureProof, galleryMarkdown, Media, Projection, ProjectionProblems } from './catalog-projection.ts'
 import { collectInstallation } from './collect.ts'
 import { CommandMentions } from './command-mentions.ts'
 import { ReferencePages } from './reference.ts'
@@ -150,7 +150,12 @@ const readFeatures = (repo: string) =>
   })
 
 /** The catalog pages: the front page and one per built-in, with its recordings read from disk. */
-const catalogPages = (options: { readonly repo: string; readonly catalog: CatalogData; readonly entries: ReadonlyArray<CatalogEntry> }) =>
+const catalogPages = (options: {
+  readonly repo: string
+  readonly catalog: CatalogData
+  readonly entries: ReadonlyArray<CatalogEntry>
+  readonly projection: CatalogProjection
+}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -179,7 +184,15 @@ const catalogPages = (options: { readonly repo: string; readonly catalog: Catalo
       order: 0,
       label: 'All plugins',
     }
-    return [index, ...pages.flat()]
+    // Discover: the projection rendered on its own, so the page can only show what the manifest holds.
+    const discover: SitePage = {
+      route: 'catalog/discover',
+      title: 'Discover',
+      source: 'docs/src/catalog-projection.ts',
+      markdown: galleryMarkdown(options.projection),
+      label: 'Discover',
+    }
+    return [index, discover, ...pages.flat()]
   })
 
 /** What the profile builder page imports: the catalog plus each entry's pitch and key-setting explanations. */
@@ -295,13 +308,15 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     const reference = ReferencePages.all(registry)
     const stale = yield* staleFiles({ reference, directory: referenceDirectory })
 
-    const pages = [...(yield* sourcePages({ repo, reference })), ...(yield* catalogPages({ repo, catalog, entries }))]
     const schemas = ReferencePages.schemaFiles(registry)
     const served = new Map(schemas.map(([file]) => [`docs/reference/schemas/${file}`, `/reference/schemas/${file}`] as const))
-    // Two passes: learn every repository path the pages, the entries and the feature declarations mention (the projection
-    // reports a missing proof artifact instead of dropping it), stat each once, then generate for real.
     const mentioned = new Set(entries.flatMap(entry => [entry.readme, ...entry.screenshots, ...entry.recordings]))
-    for (const feature of [...features.values()].flat()) for (const proof of feature.proof) for (const file of Media.proofFiles(proof)) mentioned.add(file)
+    // A feature's test or check reference is metadata: it is named here, and nothing links to it.
+    const proofReferences = new Set([...features.values()].flatMap(list => list.flatMap(feature => feature.proof.flatMap(proof => Media.proofFiles(proof)))))
+    // Two passes: learn every repository path the pages, entries and feature declarations name (the projection reports a
+    // missing artifact instead of dropping it), stat each once, then generate for real. A page's links, and only those,
+    // are learned while generating, so the pass sees the pages, and the real pass sees every path the site serves.
+    const pages = yield* sourcePages({ repo, reference })
     Starlight.generate({
       pages,
       served,
@@ -310,24 +325,28 @@ export const runDocs = (args: ReadonlyArray<string>) =>
         return 'file'
       },
     })
+    for (const file of proofReferences) mentioned.add(file)
     const kinds = new Map<string, PathKind>()
     const ignoredPaths = new Set<string>()
     const ignored = yield* makeIgnoreCheck({ root: repo })
     yield* Effect.forEach(
       [...mentioned],
       relative =>
-        Effect.flatMap(Effect.option(fs.stat(path.join(repo, relative))), info =>
-          Effect.gen(function* () {
-            if (info._tag === 'None') return kinds.set(relative, undefined)
-            const directory = info.value.type === 'Directory'
-            if (yield* ignored({ path: relative, directory })) {
-              kinds.set(relative, undefined)
-              ignoredPaths.add(relative)
-              return
-            }
-            kinds.set(relative, directory ? 'directory' : 'file')
-          }),
-        ),
+        Effect.gen(function* () {
+          // Resolve against the repository: a page link (`../../VISION.md`) reaches `path.resolve` as its own literal
+          // `..` segments, and joining those onto the checkout would probe its parent directory.
+          const target = path.resolve(repo, relative)
+          if (target !== repo && !target.startsWith(`${repo}${path.sep}`)) return kinds.set(relative, undefined)
+          const info = yield* Effect.option(fs.stat(target))
+          if (info._tag === 'None') return kinds.set(relative, undefined)
+          const directory = info.value.type === 'Directory'
+          if (yield* ignored({ path: path.relative(repo, target), directory })) {
+            kinds.set(relative, undefined)
+            ignoredPaths.add(relative)
+            return
+          }
+          kinds.set(relative, directory ? 'directory' : 'file')
+        }),
       { concurrency: 32, discard: true },
     )
     const generated = Starlight.generate({ pages, served, kind: relative => kinds.get(relative) })
@@ -344,6 +363,10 @@ export const runDocs = (args: ReadonlyArray<string>) =>
       size: file => stats.get(file) ?? 0,
     })
     const findings = ProjectionProblems.all({ catalog, entries, registry: pluginIds, features, exists: file => known.has(file) })
+    // The Discover page renders from the projection alone: a renderer that never reads docs sources still gets a gallery.
+    const discover = yield* catalogPages({ repo, catalog, entries, projection })
+    const rendered = [...pages, ...discover]
+    const generatedPages = Starlight.generate({ pages: rendered, served, kind: relative => kinds.get(relative) })
     const catalogProblems = [
       ...Catalog.validate({ catalog, entries, exists: file => kinds.get(file) !== undefined }),
       ...findings.filter(finding => finding.kind === 'broken').map(finding => finding.message),
@@ -351,9 +374,9 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     // A feature naming another plugin's operation is legitimate: these stay advisory, as `features:check` decides them.
     for (const finding of findings) if (finding.kind === 'citation') yield* Console.warn(`catalog projection: ${finding.message}`)
     // Every `mao …` a Start, Guides or catalog page tells someone to run must be a command the registry publishes.
-    const commandProblems = CommandMentions.validate({ pages, commands: installation.registry.commands })
+    const commandProblems = CommandMentions.validate({ pages: rendered, commands: installation.registry.commands })
 
-    const linkProblems = generated.missing.map(link =>
+    const linkProblems = generatedPages.missing.map(link =>
       ignoredPaths.has(link.target)
         ? `/${link.page} links to ${link.target}, which is gitignored (machine-local; cite it as code text or commit it)`
         : `/${link.page} links to ${link.target}, which does not exist (fix the link in its source)`,
@@ -371,14 +394,14 @@ export const runDocs = (args: ReadonlyArray<string>) =>
           hint: 'Run node --run regen and commit docs/reference/; the registry (operations, exposure, commands, settings or built-ins) changed since.',
         })
       return yield* Console.log(
-        `docs are current: ${reference.length} reference files, ${catalog.plugins.length} catalog pages, ${generated.pages.length} pages render`,
+        `docs are current: ${reference.length} reference files, ${catalog.plugins.length} catalog pages, ${generatedPages.pages.length} pages render`,
       )
     }
 
     yield* fs.makeDirectory(referenceDirectory, { recursive: true })
     yield* Effect.forEach(stale, ([file, text]) => fs.writeFileString(path.join(referenceDirectory, file), text), { discard: true })
     const site = path.join(repo, 'docs', 'site')
-    yield* writeTree({ root: path.join(site, 'src', 'content', 'docs'), files: generated.pages })
+    yield* writeTree({ root: path.join(site, 'src', 'content', 'docs'), files: generatedPages.pages })
     yield* writeTree({
       root: path.join(site, 'src', 'generated'),
       files: [
@@ -387,7 +410,7 @@ export const runDocs = (args: ReadonlyArray<string>) =>
         ['catalog-projection.json', `${JSON.stringify(projection, null, 2)}\n`],
       ],
     })
-    const media = yield* Effect.forEach(generated.media, ([from, to]) => Effect.map(fs.readFile(path.join(repo, from)), bytes => [to, bytes] as const), {
+    const media = yield* Effect.forEach(generatedPages.media, ([from, to]) => Effect.map(fs.readFile(path.join(repo, from)), bytes => [to, bytes] as const), {
       concurrency: 16,
     })
     yield* writeTree({ root: path.join(site, 'public', 'media'), files: media })
@@ -407,7 +430,7 @@ export const runDocs = (args: ReadonlyArray<string>) =>
       { concurrency: 16, discard: true },
     )
     yield* Console.log(
-      `built docs/site/dist: ${generated.pages.length} pages (${catalog.plugins.length} catalog pages, ${media.length} images); projection: ${projection.entries.length} entries, ${inventory.length} artifacts at /catalog-media/; docs/reference: ${stale.length === 0 ? 'unchanged' : `updated ${stale.map(([file]) => file).join(', ')}`}`,
+      `built docs/site/dist: ${generatedPages.pages.length} pages (${catalog.plugins.length} catalog pages, ${media.length} images); projection: ${projection.entries.length} entries, ${inventory.length} artifacts at /catalog-media/; docs/reference: ${stale.length === 0 ? 'unchanged' : `updated ${stale.map(([file]) => file).join(', ')}`}`,
     )
   }).pipe(Effect.catchTag('DocsFailed', error => Console.error(`${error.message}\n${error.hint}`).pipe(Effect.andThen(Effect.fail(error)))))
 

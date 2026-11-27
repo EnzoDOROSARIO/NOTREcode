@@ -6,6 +6,12 @@ with what the real `mao` serves for that plugin (the catalog data it collects fr
 `/catalog/<id>/`; `pnpm run docs:check` fails when a built-in has no file here, when a file names no built-in, or when a
 key setting, README, screenshot or recording does not exist.
 
+The same sources also produce one versioned projection of the whole catalog,
+`docs/site/src/generated/catalog-projection.json` (`docs/src/catalog-projection.ts`), which `/catalog/discover/` renders
+alone: the pitch, use cases, key settings, paired screenshots and recordings of each page, plus the features, proof and
+requirements of `plugins/<id>/features.json` when a plugin ships them. A built-in whose feature list or evidence is absent
+says so in its `missing` list; the generated data is never edited by hand.
+
 ```markdown
 ---
 readme: plugins/goals/README.md
