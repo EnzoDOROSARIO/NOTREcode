@@ -13,6 +13,8 @@ export interface ActivePlugins {
   readonly builtin: ReadonlyArray<string>
   /** Built-in id → the plugin ids it loaded. */
   readonly members: Readonly<Record<string, ReadonlyArray<string>>>
+  /** Built-in id → operation ids declared by its serving plugins. Only the CLI manifest needs this index. */
+  readonly definitions: () => Readonly<Record<string, ReadonlyArray<string>>>
   /** Installed plugin ids whose directory is a plugin source now. */
   readonly installed: ReadonlyArray<string>
   /** Plugins the entry point and the runtime add on their own (not built-ins, not plugin files). */

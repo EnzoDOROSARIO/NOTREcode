@@ -682,5 +682,7 @@ export const resolveBuiltins = (options: {
       plugins: resolved.flatMap(entry => entry.plugins),
       /** Built-in id → the plugin ids it loaded (one entry may load several plugins). */
       members: Object.fromEntries(resolved.map(entry => [entry.id, entry.plugins.map(plugin => plugin.id)])),
+      definitions: () =>
+        Object.fromEntries(resolved.map(entry => [entry.id, entry.plugins.flatMap(plugin => (plugin.operations ?? []).map(operation => operation.id))])),
     }
   })

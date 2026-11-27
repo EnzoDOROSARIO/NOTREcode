@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
 import { toolsList } from '@maocode/mcp/contracts'
+import { local } from '@maocode/runtime'
 import { ConfigProvider, Effect, FileSystem, Path, Ref, type Scope } from 'effect'
 import { exposedManifest } from '../src/exposed/manifest.ts'
 
@@ -50,6 +51,48 @@ describe('exposed manifest refresh', () => {
         yield* exposedManifest.refresh(kernel)
         assert.strictEqual(yield* Ref.get(calls), 2)
       }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home, MAOCODE_HOME: home, MAOCODE_PROJECT: project } }))))
+    }),
+  )
+
+  live('builds a manifest from the serving built-ins without resolving them again', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-manifest-builtins-' })
+      const project = path.join(home, 'project')
+      yield* fs.makeDirectory(project)
+      let resolutions = 0
+      const listing = definePlugin({
+        id: 'listing',
+        version: '1.0.0',
+        operations: [toolsList],
+        setup: Effect.succeed([contribute(toolsList).impl({ name: 'list', run: () => Effect.succeed({ tools: [], resources: [] }) })]),
+      })
+      const runtime = local({
+        project,
+        pluginLoad: 'off',
+        builtins: [
+          {
+            id: 'listing',
+            description: 'Manifest catalog fixture',
+            enabledByDefault: true,
+            resolve: () =>
+              Effect.sync(() => {
+                resolutions += 1
+                return [listing]
+              }),
+          },
+        ],
+      })
+      yield* Effect.gen(function* () {
+        const kernel = yield* Kernel
+        yield* exposedManifest.refresh(kernel)
+        yield* exposedManifest.refresh(kernel)
+        assert.strictEqual(resolutions, 1)
+      }).pipe(
+        Effect.provide(runtime),
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home, MAOCODE_HOME: home, MAOCODE_PROJECT: project } }))),
+      )
     }),
   )
 })

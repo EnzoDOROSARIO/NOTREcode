@@ -404,6 +404,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const activeRef = yield* Ref.make<ActivePlugins>({
         builtin: builtins.ids,
         members: builtins.members,
+        definitions: builtins.definitions,
         installed: load === 'off' ? [] : installedIdsOf(activeSources),
         base: [...ownIds(), ...(yield* Ref.get(hostedRef)).plugins.map(plugin => plugin.id)],
         hosting: load !== 'off',
@@ -630,6 +631,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               ...current,
               builtin: resolved.ids,
               members: resolved.members,
+              definitions: resolved.definitions,
               base: [...ownIds(), ...hosted.plugins.map(plugin => plugin.id)],
             }))
             const previousSettings = yield* Ref.getAndSet(installedSettings, next.plugins.installed)

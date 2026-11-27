@@ -1,4 +1,4 @@
-import type { KernelShape } from '@maocode/kernel'
+import type { KernelShape, PlanExplanation } from '@maocode/kernel'
 import { CliNaming } from '@maocode/mcp/cli-naming'
 import { RenderSpec } from '@maocode/mcp/render'
 import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
@@ -155,25 +155,27 @@ const pluginOf = (contribution: string) => contribution.slice(0, contribution.la
  * otherwise it belongs to the plugin whose implementation wins. Without the plugin manager (`plugins.list`), or for an
  * operation `explain` cannot plan without an input, nothing is recorded and it counts as built in.
  */
-const originsOf = (options: { readonly kernel: KernelShape; readonly operations: ReadonlyArray<string> }) =>
+const originsOf = (options: {
+  readonly kernel: KernelShape
+  readonly operations: ReadonlyArray<string>
+  readonly explained: ReadonlyMap<string, PlanExplanation>
+}) =>
   Effect.gen(function* () {
     const kinds = new Map(
       (yield* options.kernel.invokeEncoded('plugins.list', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(PluginKinds)))).map(
         plugin => [plugin.id, plugin.kind] as const,
       ),
     )
-    const entries = yield* Effect.forEach(options.operations, id =>
-      Effect.gen(function* () {
-        const operation = yield* options.kernel.operation(id)
-        const plan = yield* options.kernel.explain(operation)
-        const plugins = [plan.impl.winner, ...plan.impl.shadowed.map(each => each.contribution)].map(pluginOf)
-        const builtIn = plugins.find(plugin => kinds.get(plugin) === 'builtin')
-        const winner = plugins[0] ?? ''
-        const origin: Origin = { plugin: builtIn ?? winner, kind: builtIn === undefined ? (kinds.get(winner) ?? 'builtin') : 'builtin' }
-        return [[id, origin] as const]
-      }).pipe(Effect.orElseSucceed(() => [])),
-    )
-    return new Map(entries.flat())
+    const origins = new Map<string, Origin>()
+    for (const id of options.operations) {
+      const plan = options.explained.get(id)
+      if (plan === undefined) continue
+      const plugins = [plan.impl.winner, ...plan.impl.shadowed.map(each => each.contribution)].map(pluginOf)
+      const builtIn = plugins.find(plugin => kinds.get(plugin) === 'builtin')
+      const winner = plugins[0] ?? ''
+      origins.set(id, { plugin: builtIn ?? winner, kind: builtIn === undefined ? (kinds.get(winner) ?? 'builtin') : 'builtin' })
+    }
+    return origins
   }).pipe(Effect.orElseSucceed(() => new Map<string, Origin>()))
 
 /** Booted by every narrowed boot: `runs` recovers stranded runs at boot, `plugin-manager` answers what is loaded. */
@@ -193,40 +195,28 @@ const describesRuntime = ['plugin-manager', 'mcp', 'compositions']
  * fan-out over it reports a missing contributor as unavailable instead of failing. `bootOf` is `undefined` for an
  * operation that never narrows; all of it is `undefined` without the map (a runtime the CLI did not compose).
  */
-const bootPlansOf = (kernel: KernelShape) =>
+const bootPlansOf = (explained: ReadonlyMap<string, PlanExplanation>, unplanned: ReadonlySet<string>) =>
   Effect.gen(function* () {
     const { PluginControl } = yield* Effect.promise(() => import('@maocode/runtime'))
     const control = yield* Effect.serviceOption(PluginControl)
     if (Option.isNone(control)) return undefined
     const active = yield* control.value.active
     const entryOf = new Map(Object.entries(active.members).flatMap(([entry, plugins]) => plugins.map(plugin => [plugin, entry] as const)))
-    const explained = yield* Effect.forEach(yield* kernel.operations, operation =>
-      Effect.map(Effect.option(kernel.explain(operation)), plan => ({ id: operation.id, plan })),
+    const plans = new Map<string, Set<string>>()
+    for (const [id, plan] of explained) {
+      const contributions = [
+        plan.impl.winner,
+        ...plan.impl.shadowed.map(shadowed => shadowed.contribution),
+        ...plan.steps.map(step => step.contribution),
+        ...plan.skipped.map(skipped => skipped.contribution),
+      ]
+      plans.set(id, new Set(contributions.flatMap(contribution => entryOf.get(pluginOf(contribution)) ?? [])))
+    }
+    const open = new Set(
+      Object.entries(active.definitions())
+        .filter(([, operations]) => operations.some(id => unplanned.has(id)))
+        .map(([id]) => id),
     )
-    const unplanned = explained.filter(each => Option.isNone(each.plan)).map(each => each.id)
-    const plans = new Map(
-      explained.flatMap(each => {
-        if (Option.isNone(each.plan)) return []
-        const contributions = [
-          each.plan.value.impl.winner,
-          ...each.plan.value.impl.shadowed.map(shadowed => shadowed.contribution),
-          ...each.plan.value.steps.map(step => step.contribution),
-          ...each.plan.value.skipped.map(skipped => skipped.contribution),
-        ]
-        return [[each.id, new Set(contributions.flatMap(contribution => entryOf.get(pluginOf(contribution)) ?? []))] as const]
-      }),
-    )
-    // An unplanned operation has no winner to name its entry: the entry whose plugins define it does.
-    const config = yield* control.value.read
-    const definers = yield* Effect.forEach(
-      control.value.catalog.filter(entry => active.builtin.includes(entry.id)),
-      entry =>
-        Effect.map(entry.resolve(config.plugins.builtin[entry.id]?.config ?? {}), plugins => ({
-          id: entry.id,
-          defines: plugins.flatMap(plugin => (plugin.operations ?? []).map(operation => operation.id)),
-        })),
-    )
-    const open = new Set(definers.filter(entry => entry.defines.some(id => unplanned.includes(id))).map(entry => entry.id))
     return {
       bootOf: (operation: string, formatter: string | undefined) => {
         const own = [operation, ...(formatter === undefined ? [] : [formatter])].map(id => plans.get(id))
@@ -236,7 +226,7 @@ const bootPlansOf = (kernel: KernelShape) =>
         return [...new Set([...entries, ...alwaysBooted])].sort()
       },
     }
-  }).pipe(Effect.orElseSucceed(() => undefined))
+  })
 
 /** `tools.list` in this kernel, written as the manifest for the signature computed now. */
 const write = (kernel: KernelShape) =>
@@ -248,8 +238,19 @@ const write = (kernel: KernelShape) =>
     const key = yield* signature(where)
     const generation = yield* kernel.generation
     const catalog = yield* kernel.invoke(toolsList, {})
-    const origins = yield* originsOf({ kernel, operations: catalog.tools.map(tool => tool.operation) })
-    const plans = yield* bootPlansOf(kernel)
+    const explained = new Map<string, PlanExplanation>()
+    const unplanned = new Set<string>()
+    yield* Effect.forEach(
+      yield* kernel.operations,
+      operation =>
+        Effect.map(Effect.option(kernel.explain(operation)), plan => {
+          if (Option.isSome(plan)) explained.set(operation.id, plan.value)
+          if (Option.isNone(plan)) unplanned.add(operation.id)
+        }),
+      { discard: true },
+    )
+    const origins = yield* originsOf({ kernel, operations: catalog.tools.map(tool => tool.operation), explained })
+    const plans = yield* bootPlansOf(explained, unplanned)
     const builtinsOf = (tool: (typeof catalog.tools)[number]) => {
       const builtins = tool.kind === 'query' ? plans?.bootOf(tool.operation, tool.render?._tag === 'Formatter' ? tool.render.operation : undefined) : undefined
       return builtins === undefined ? {} : { builtins }
