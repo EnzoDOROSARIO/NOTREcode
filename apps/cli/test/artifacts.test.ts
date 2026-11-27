@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
 import { type CliResult, runCliIn, scratch, type Scratch } from './harness.ts'
+import { writeRecording } from './scrub.ts'
 
 /**
  * The hand-shaped recordings under `artifacts/` that no other test regenerates: the models evidence (accounts,
@@ -179,7 +180,7 @@ describe('hand-recorded CLI evidence stays true', () => {
           const text = normalize(raw, replacements)
           const file = path.join(directory, `${name}.txt`)
           if (capture === '1') {
-            yield* fs.writeFileString(file, `${text}\n`)
+            yield* writeRecording({ file, text: `${text}\n` })
             continue
           }
           const committed = (yield* fs.readFileString(file)).trimEnd()

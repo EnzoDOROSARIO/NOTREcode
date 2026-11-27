@@ -1,5 +1,7 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { scrub } from './scrub.ts'
+import { Effect, FileSystem, Path } from 'effect'
+import { scrub, writeRecording } from './scrub.ts'
 
 const uuid = (seed: string) => `${seed}-aaaa-4bbb-8ccc-dddddddddddd`
 const scratch = (seed: string) => `/var/folders/x1/y2/T/maocode-cli-${seed}`
@@ -18,6 +20,30 @@ const session = (options: { readonly runId: string; readonly root: string }) =>
   ].join('\n')
 
 describe('scrubbed recordings', () => {
+  it.live('refuses residual dates, IDs and absolute roots without writing over a clean recording', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const dir = yield* fs.makeTempDirectoryScoped()
+      const file = path.join(dir, 'evidence.txt')
+      const text = '$ mao inspect <tmp>/home/config.json\nrun <id-1> finished at <time>\n'
+      yield* writeRecording({ file, text })
+      for (const entry of [
+        { category: 'ISO date', text: 'served 2026-01-02T12:30:45+02:00' },
+        { category: 'ISO date', text: 'created 2026-01-02' },
+        { category: 'UUID', text: `run_${uuid('AAAB1111').toUpperCase()}` },
+        { category: 'absolute home/tmp path', text: '$ mao ls /Users/sample/project' },
+        { category: 'absolute home/tmp path', text: '/private/tmp/custom/output' },
+        { category: 'absolute home/tmp path', text: 'C:\\Users\\sample\\project' },
+      ]) {
+        const error = yield* Effect.flip(writeRecording({ file, text: entry.text }))
+        assert.include(error.message, entry.category)
+        assert.notInclude(error.message, entry.text)
+        assert.strictEqual(yield* fs.readFileString(file), text)
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it('two recordings of one session with different random ids and temp dirs come out byte-identical', () => {
     const first = scrub({
       text: session({ runId: uuid('aaaa1111'), root: scratch('one') }),

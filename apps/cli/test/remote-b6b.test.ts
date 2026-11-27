@@ -6,6 +6,7 @@ import { Config, Deferred, Effect, FileSystem, Fiber, Option, Path, Schema, Stre
 import { ServerCalls } from '../src/remote.ts'
 import { type CliResult, runCliIn, type Scratch, scratch, startCli } from './harness.ts'
 import { firstId, mao, remoteParity } from './parity.ts'
+import { writeRecording } from './scrub.ts'
 
 /**
  * Batch B6b: the five streaming commands (`threads tail`, `runs watch`, `drafts watch`, `ops watch`, `processes logs`).
@@ -73,7 +74,7 @@ const recorder = (dirs: Scratch, env: Readonly<Record<string, string>>) =>
       Effect.gen(function* () {
         const text = yield* transcriptOf({ dirs, args, env, lines: options.lines, url: options.url })
         const file = path.join(directory, `${name}.txt`)
-        if (capture === '1' || capture.split(',').includes(name)) return yield* fs.writeFileString(file, text)
+        if (capture === '1' || capture.split(',').includes(name)) return yield* writeRecording({ file, text })
         const baseline = yield* fs.readFileString(file)
         if (baseline !== text) mismatches.push(`${name}\n--- baseline\n${baseline}\n--- now\n${text}`)
       })

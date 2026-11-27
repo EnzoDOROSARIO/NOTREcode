@@ -377,3 +377,4 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 21. ◐ Each plugin has a sandbox page in web and TUI, driven by the same scenes as automated tests and screenshots. Scene tests exist. missing: per-plugin sandbox browsers, shared scene contracts and screenshot wiring for both surfaces.
 22. ✓ Land and CI reject unexplained increases to bundle budgets and quality caps. missing: none.
 23. ✓ Lint caps wall-clock calls and fixed sleeps in tests. missing: removing the existing findings.
+24. ✓ CLI evidence writers reject leftover dates, UUIDs and absolute home or temporary paths before saving. missing: none.

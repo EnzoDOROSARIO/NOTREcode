@@ -1,6 +1,6 @@
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { type CliResult, type CliRunOptions, runCliIn, type Scratch, startCli } from './harness.ts'
-import { scrub } from './scrub.ts'
+import { scrub, writeRecording } from './scrub.ts'
 
 /**
  * Recording helpers shared by the parity tests: `MAOCODE_RENDER_BASELINE=1` captures the expected transcript under
@@ -101,7 +101,7 @@ export const parityRecorder = (dirs: Scratch, env: Readonly<Record<string, strin
         )
         const file = path.join(directory, `${name}.txt`)
         // `1` records every case (from the hand-written commands, before deleting them); a list of names records those.
-        if (capture === '1' || capture.split(',').includes(name)) yield* fs.writeFileString(file, text)
+        if (capture === '1' || capture.split(',').includes(name)) yield* writeRecording({ file, text })
         else {
           const baseline = yield* fs.readFileString(file)
           if (baseline !== text) mismatches.push(`${name}\n--- baseline\n${baseline}\n--- now\n${text}`)

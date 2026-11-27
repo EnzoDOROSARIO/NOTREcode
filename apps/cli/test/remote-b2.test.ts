@@ -4,6 +4,7 @@ import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type CliResult, runCliIn, scratch, type Scratch } from './harness.ts'
 import { mao, parityRecorder, remoteParity } from './parity.ts'
+import { writeRecording } from './scrub.ts'
 
 /**
  * Batch B2 of the remote work: the thread, workspace, checkpoint, process and tool commands. Each baseline under
@@ -93,7 +94,7 @@ const maskedCheck = (options: {
     )
     const file = path.resolve(import.meta.dirname, '..', 'artifacts', 'render-parity', `${options.name}.txt`)
     yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-    if (capture === '1' || capture.split(',').includes(options.name)) yield* fs.writeFileString(file, text)
+    if (capture === '1' || capture.split(',').includes(options.name)) yield* writeRecording({ file, text })
     else {
       const baseline = yield* fs.readFileString(file)
       if (baseline !== text) return yield* Effect.fail(new Error(`${options.name}\n--- baseline\n${baseline}\n--- now\n${text}`))

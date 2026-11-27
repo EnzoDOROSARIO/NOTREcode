@@ -4,6 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { scratch } from './harness.ts'
+import { writeRecording } from './scrub.ts'
 
 const root = new URL('../../../', import.meta.url)
 
@@ -259,7 +260,7 @@ describe('mao acp', () => {
                 .replaceAll(dirs.project, '<project>')
                 .replaceAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, '<id>')
                 .replaceAll(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
-              yield* fs.writeFileString(path.join(directory, 'acp-session.json'), `${transcript}\n`)
+              yield* writeRecording({ file: path.join(directory, 'acp-session.json'), text: `${transcript}\n` })
             }
           }),
         )

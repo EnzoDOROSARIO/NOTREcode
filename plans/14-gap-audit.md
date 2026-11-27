@@ -326,6 +326,8 @@ Budget ratchet (`DECIDED`): land and CI check each new commit's bundle budgets a
 for the range not already on main. Increases require a nonempty `Budget-Raise: <reason>` commit trailer.
 Test clocks (`DECIDED`): Oxlint reports wall-clock calls and fixed sleeps under `test/` and the warning ratchet caps legacy uses.
 Use fixed timestamps, `TestClock`, or readiness signals for new tests.
+Recording hygiene (`DECIDED`): the CLI evidence writer rejects residual ISO dates, UUIDs, and absolute home or temp
+paths after scrubbing and before writing, including the command header.
 
 # 13. Deployment and storage (P10, plan 07)
 

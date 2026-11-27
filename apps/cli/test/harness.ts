@@ -23,7 +23,7 @@ import { cliErrors, type CliFailure } from '../src/errors.ts'
 import { bufferedOutput, Output, type OutputShape } from '../src/output.ts'
 import { ProfileBuiltins } from '../src/runtime.ts'
 import { recordingClock } from './clock.ts'
-import { scrub } from './scrub.ts'
+import { scrub, writeRecording } from './scrub.ts'
 
 export interface Scratch {
   readonly root: string
@@ -191,7 +191,7 @@ export const recordOutput = (options: {
     yield* fs.makeDirectory(directory, { recursive: true })
     const home = Option.getOrUndefined(yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none())))
     const written = scrub({ text: options.text, replace: options.replace, home })
-    yield* fs.writeFileString(path.join(directory, `${options.name}.txt`), `$ ${options.command}\n${written}`)
+    yield* writeRecording({ file: path.join(directory, `${options.name}.txt`), text: `$ ${options.command}\n${written}` })
   })
 
 export interface CliStream {

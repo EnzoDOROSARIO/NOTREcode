@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
 import { type CliResult, runCliIn, scratch, type Scratch } from './harness.ts'
 import { mao, remoteParity } from './parity.ts'
+import { writeRecording } from './scrub.ts'
 
 /**
  * Batch B8b of the remote-command plan (VISION §10.5): `share`, `accept` and the config commands that read or write this
@@ -76,7 +77,7 @@ const record = (options: {
       options.dirs,
     )
     const file = path.join(directory, `${options.name}.txt`)
-    if (capture === '1' || capture.split(',').includes(options.name)) yield* fs.writeFileString(file, text)
+    if (capture === '1' || capture.split(',').includes(options.name)) yield* writeRecording({ file, text })
     else {
       const baseline = yield* fs.readFileString(file)
       if (baseline !== text) return yield* Effect.fail(new Error(`${options.name}\n--- baseline\n${baseline}\n--- now\n${text}`))

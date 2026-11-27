@@ -4,6 +4,7 @@ import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { writeFixtureHome } from '../../../plugins/sessions/test/fixtures.ts'
 import { scratch } from './harness.ts'
 import { firstId, mao, parityRecorder } from './parity.ts'
+import { writeRecording } from './scrub.ts'
 
 /**
  * Parity of the commands whose hand-written renderer moved into an exposure `render` spec (P-9). Each baseline under
@@ -73,7 +74,7 @@ describe('generated commands render like the hand-written ones they replaced', (
           ].join('\n')
           const file = path.join(directory, `${each.name}.txt`)
           if (capture === '1') {
-            yield* fs.writeFileString(file, text)
+            yield* writeRecording({ file, text })
             continue
           }
           const baseline = yield* fs.readFileString(file)

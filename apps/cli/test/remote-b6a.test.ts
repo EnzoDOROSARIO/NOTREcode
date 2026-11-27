@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { type CliResult, runCliIn, scratch, type Scratch } from './harness.ts'
 import { mao, remoteParity } from './parity.ts'
+import { writeRecording } from './scrub.ts'
 
 /**
  * Batch B6a: the commands that stay hand-written and take `--remote` (`status`, `ops run`, `tool` and the six thread
@@ -76,7 +77,7 @@ const recorder = (dirs: Scratch, env: Readonly<Record<string, string>> = {}) =>
           remoteUrl,
         )
         const file = path.join(directory, `${name}.txt`)
-        if (capture === '1' || capture.split(',').includes(name)) yield* fs.writeFileString(file, text)
+        if (capture === '1' || capture.split(',').includes(name)) yield* writeRecording({ file, text })
         else {
           const baseline = yield* fs.readFileString(file)
           if (baseline !== text) mismatches.push(`${name}\n--- baseline\n${baseline}\n--- now\n${text}`)

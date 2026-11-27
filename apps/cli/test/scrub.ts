@@ -1,3 +1,5 @@
+import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+
 /**
  * The default scrubbers of a recorded transcript (golden rule 9): what changes between two runs of the same session
  * becomes a placeholder before the file is written, so two recordings come out byte-identical. Callers still pass
@@ -27,6 +29,42 @@ const isoTime = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu
 const epochMillis = /\b1\d{12}\b/gu
 /** The scratch roots a test or a by-hand recording boots in; the files under them keep their own words. */
 const tempRoot = /(?:(?:\/private)?\/var\/folders\/(?:[^\s/]+\/)+T|\/tmp)\/maocode-[A-Za-z0-9._-]+/gu
+
+const residue = [
+  { category: 'ISO date', pattern: /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/u },
+  { category: 'UUID', pattern: /(?<![0-9a-f])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-f])/iu },
+  // A leading slash in a URL, or in `<home>/...` and `<tmp>/...`, is not an absolute filesystem path.
+  {
+    category: 'absolute home/tmp path',
+    pattern:
+      /(?<![\w/>])(?:(?:\/(?:private\/)?(?:tmp|var\/(?:tmp|folders)|home|Users|root)|[a-z]:[\\/]+(?:Users|Temp|Windows[\\/]+Temp))(?=[\\/\s'"`,;:)\]}]|$))/iu,
+  },
+]
+
+class UnscrubbedRecording extends Schema.TaggedError<UnscrubbedRecording>()('UnscrubbedRecording', { message: Schema.String }) {}
+
+/** Validate the exact bytes about to be written, including the command header and caller replacements. */
+export const writeRecording = (input: { readonly file: string; readonly text: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const roots = yield* Effect.all(['HOME', 'TMPDIR', 'TEMP', 'TMP'].map(key => Config.option(Config.String(key))))
+    const absoluteRoots = roots.flatMap(root =>
+      Option.isSome(root) && path.isAbsolute(root.value) && root.value !== '/' ? [root.value.replace(/[\\/]+$/u, '')] : [],
+    )
+    const lines = input.text.split('\n')
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index] ?? ''
+      const category =
+        residue.find(entry => entry.pattern.test(line))?.category ?? (absoluteRoots.some(root => line.includes(root)) ? 'absolute home/tmp path' : undefined)
+      if (category !== undefined) {
+        return yield* new UnscrubbedRecording({
+          message: `Recording ${path.basename(input.file)}:${index + 1} contains an unscrubbed ${category}. Add a placeholder for it and record again.`,
+        })
+      }
+    }
+    yield* fs.writeFileString(input.file, input.text)
+  })
 
 /** A gap of two spaces or more separates two columns; tabs are alignment the terminal does, not us. */
 const columnGap = /\s{2,}/u
