@@ -160,8 +160,12 @@ describe('operations browser panel', () => {
       })
       const frame = yield* kernel.invoke(uiModule, { plugin: 'compositions', path: 'ui/operations.html' })
       assert.strictEqual(frame.contentType, 'text/html')
-      assert.include(frame.source, 'operations.list', 'the frame calls the live registry, not a static list')
-      assert.include(frame.source, 'operations.explain')
+      // The frame names no operation itself: `operations.js` beside it does, and reads them through the live registry
+      // rather than a list baked into the markup.
+      assert.include(frame.source, 'operations.js', 'the frame loads its script, never a static list')
+      const script = yield* kernel.invoke(uiModule, { plugin: 'compositions', path: 'ui/operations.js' })
+      assert.include(script.source, 'operations.list', 'the frame calls the live registry, not a static list')
+      assert.include(script.source, 'operations.explain')
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
 })
