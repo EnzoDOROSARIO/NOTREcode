@@ -3664,6 +3664,24 @@ Who the caller is to membership: the participant, the subject rights are decided
 
 Schemas: [input](schemas/members.me.input.json) · [output](schemas/members.me.output.json)
 
+### `members.notificationAudience`
+
+query · internal: The routing and inbox adapters resolve an audience in-process when they publish an event; a transport caller must not enumerate recipients or infer a thread audience.
+
+Resolve a notification audience through membership: the people who own the installation (Owner), the participants who may read one thread (Thread), and one named or calling person. Internal: the routing and inbox adapters ask it in-process when they publish, and it answers `Unsupported` for an audience membership does not decide (Team).
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `audience` | `--audience` | json | yes | JSON value. |
+| `kind` | `--kind` | string | yes |  |
+| `severity` | `--severity` | blocking \| failed \| ready \| info | yes |  |
+| `subject.kind` | `--subject.kind` | string | yes |  |
+| `subject.id` | `--subject.id` | string | yes |  |
+| `channels` | `--channels` | string[] |  | Repeat the flag for each value. |
+| `device` | `--device` | string |  |  |
+
+Schemas: [input](schemas/members.notificationAudience.input.json) · [output](schemas/members.notificationAudience.output.json)
+
 ### `members.remove`
 
 mutation · exposed · **destructive** · `mao members remove` · render: Text

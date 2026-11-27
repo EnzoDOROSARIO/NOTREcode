@@ -23,12 +23,12 @@ export const membersBuiltin = (): BuiltinPlugin =>
       capabilities: { operations: ['orgs.*', 'members.*', 'threads.access', 'threads.share', 'threads.unshare'] },
     },
     load: async config => {
-      const { makeMembersPlugin } = await import('@maocode/members')
+      const { makeMembersPlugin, membersNotificationAudience } = await import('@maocode/members')
       return [
         definePlugin({
           id: 'members',
           version: '0.1.0',
-          operations: (await import('@maocode/members/contracts')).operations,
+          operations: [...(await import('@maocode/members/contracts')).operations, membersNotificationAudience],
           setup: Effect.gen(function* () {
             const runtime = yield* RuntimeConfig
             return yield* makeMembersPlugin({

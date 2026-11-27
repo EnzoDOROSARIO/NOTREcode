@@ -1,5 +1,6 @@
 export { changesTopic } from './access.ts'
 export { MembersOptions } from './config.ts'
 export * from './contracts.ts'
+export { membersNotificationAudience } from './notification-audience.ts'
 export { defaultOperationRights, Policy, type Snapshot, type ThreadFacts } from './policy.ts'
 export { makeMembersPlugin, membersPlugin, type MembersPluginOptions } from './plugin.ts'

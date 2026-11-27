@@ -1,0 +1,212 @@
+import { assert, describe, it } from '@effect/vitest'
+import { CallerGrant, withInvocation } from '@maocode/kernel'
+import type { NotificationRecipient, RouteRequest } from '@maocode/notification-routing/contracts'
+import { Effect } from 'effect'
+import { membersAdd, membersRemove, orgsCreate, threadsShare, threadsUnshare } from '../src/contracts.ts'
+import { audienceLimit, MembershipAudience, membersNotificationAudience } from '../src/notification-audience.ts'
+import type { Snapshot, ThreadFacts } from '../src/policy.ts'
+import { alice, createThread, database, membersKernel, root } from './harness.ts'
+
+/** An organization-free snapshot: nobody is a member, nothing is shared or private yet. */
+const empty: Snapshot = { orgs: [], memberships: [], roles: [], projects: [], threads: new Map() }
+
+const thread: ThreadFacts = { id: 't1', project: null, createdBy: 'alice' }
+
+const recipients = (ids: ReadonlyArray<string>): ReadonlyArray<NotificationRecipient> => ids.map(id => ({ id, kind: 'human', installation: null }))
+
+const request = (audience: RouteRequest['audience']): RouteRequest => ({
+  audience,
+  kind: 'threads.mention',
+  severity: 'blocking',
+  subject: { kind: 'thread', id: 't1' },
+})
+
+describe('members notification audience', () => {
+  it('owners are the configured owners and each organization’s owner, never a project-scoped owner grant', () => {
+    const snapshot: Snapshot = {
+      ...empty,
+      orgs: [
+        { id: 'acme', name: 'Acme', isDefault: true, createdBy: 'root', createdAt: 1 },
+        { id: 'beta', name: 'Beta', isDefault: false, createdBy: 'carol', createdAt: 2 },
+      ],
+      memberships: [
+        { org: 'acme', participant: 'carol', name: null, source: 'token', role: 'owner', project: null, addedBy: 'root', addedAt: 1 },
+        { org: 'acme', participant: 'alice', name: null, source: 'token', role: 'member', project: null, addedBy: 'root', addedAt: 1 },
+        { org: 'beta', participant: 'dave', name: null, source: 'token', role: 'owner', project: null, addedBy: 'carol', addedAt: 2 },
+        // Owner of one project only: a role in that project, not an owner of the installation.
+        { org: 'beta', participant: 'bob', name: null, source: 'token', role: 'owner', project: 'p1', addedBy: 'carol', addedAt: 2 },
+      ],
+    }
+    assert.deepStrictEqual(MembershipAudience.owners({ snapshot, installationOwners: new Set(['root']) }), ['carol', 'dave', 'root'])
+  })
+
+  it('no configured owner and no organization owner resolves to nobody, never to `local`', () => {
+    assert.deepStrictEqual(MembershipAudience.owners({ snapshot: empty, installationOwners: new Set() }), [])
+  })
+
+  it('a thread audience is its creator, its `read` grants and the organization’s readers, minus a revoked grant and the author', () => {
+    const snapshot: Snapshot = {
+      ...empty,
+      orgs: [{ id: 'acme', name: 'Acme', isDefault: true, createdBy: 'root', createdAt: 1 }],
+      memberships: [
+        { org: 'acme', participant: 'alice', name: null, source: 'token', role: 'member', project: null, addedBy: 'root', addedAt: 1 },
+        { org: 'acme', participant: 'bob', name: null, source: 'token', role: 'viewer', project: null, addedBy: 'root', addedAt: 1 },
+        { org: 'acme', participant: 'carol', name: null, source: 'token', role: 'admin', project: null, addedBy: 'root', addedAt: 1 },
+        // `dave` was never a member: only his grant on the thread lets him read it.
+        { org: 'acme', participant: 'dave', name: null, source: 'token', role: 'viewer', project: null, addedBy: 'root', addedAt: 1 },
+      ],
+      threads: new Map([
+        [
+          't1',
+          {
+            visibility: 'private',
+            grants: [
+              { participant: 'dave', rights: ['read'], grantedBy: 'alice', at: 1 },
+              // A revoked share is recorded by its absence: `threads.unshare` removes the row.
+            ],
+          },
+        ],
+      ]),
+    }
+    const options = { snapshot, installationOwners: new Set(['root']), defaultVisibility: 'shared' as const, thread, except: undefined }
+    // Private: the creator, an admin, an installation owner and the explicit grant read it; `bob` is a viewer with no grant.
+    assert.deepStrictEqual(MembershipAudience.thread(options), ['alice', 'carol', 'dave', 'root'])
+    // Private, and a removed membership takes its reader out at once.
+    const revoked: Snapshot = { ...snapshot, memberships: snapshot.memberships.filter(row => row.participant !== 'carol') }
+    assert.deepStrictEqual(MembershipAudience.thread({ ...options, snapshot: revoked }), ['alice', 'dave', 'root'])
+    // A guest joiner has no inbox to read, whatever its grant says.
+    const withGuest: Snapshot = {
+      ...snapshot,
+      threads: new Map([
+        [
+          't1',
+          {
+            visibility: 'private',
+            grants: [...(snapshot.threads.get('t1')?.grants ?? []), { participant: 'guest:inv1:1', rights: ['read'], grantedBy: 'alice', at: 1 }],
+          },
+        ],
+      ]),
+    }
+    assert.deepStrictEqual(MembershipAudience.thread({ ...options, snapshot: withGuest }), ['alice', 'carol', 'dave', 'root'])
+    // The author is left out on request.
+    assert.deepStrictEqual(MembershipAudience.thread({ ...options, except: 'alice' }), ['carol', 'dave', 'root'])
+  })
+
+  it('a shared thread reaches every member of its organization, and a private one keeps only its grants', () => {
+    const snapshot: Snapshot = {
+      ...empty,
+      orgs: [{ id: 'acme', name: 'Acme', isDefault: true, createdBy: 'root', createdAt: 1 }],
+      memberships: [
+        { org: 'acme', participant: 'alice', name: null, source: 'token', role: 'member', project: null, addedBy: 'root', addedAt: 1 },
+        { org: 'acme', participant: 'bob', name: null, source: 'token', role: 'viewer', project: null, addedBy: 'root', addedAt: 1 },
+      ],
+    }
+    const options = { snapshot, installationOwners: new Set<string>(), defaultVisibility: 'shared' as const, thread, except: undefined }
+    assert.deepStrictEqual(MembershipAudience.thread(options), ['alice', 'bob'])
+    assert.deepStrictEqual(MembershipAudience.thread({ ...options, defaultVisibility: 'private' }), ['alice'])
+  })
+
+  it('a fan-out wider than the installation routes is refused, not truncated', () => {
+    const at = (count: number) => recipients(Array.from({ length: count }, (_value, index) => `p${index}`))
+    assert.isFalse(MembershipAudience.overflow(at(audienceLimit)))
+    assert.isTrue(MembershipAudience.overflow(at(audienceLimit + 1)))
+  })
+
+  it.effect('the operation resolves an Owner audience from live membership and names the recipient of this installation', () =>
+    Effect.gen(function* () {
+      const kernel = yield* membersKernel()
+      yield* kernel.invoke(orgsCreate, { id: 'acme' }).pipe(withInvocation(root))
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'alice', role: 'member' }).pipe(withInvocation(root))
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'carol', role: 'owner' }).pipe(withInvocation(root))
+      const owners = yield* kernel.invoke(membersNotificationAudience, request({ _tag: 'Owner' })).pipe(withInvocation(root))
+      assert.deepStrictEqual(
+        owners.map(owner => owner.id),
+        ['carol', 'root'],
+      )
+      assert.deepStrictEqual(owners[0], { id: 'carol', kind: 'human', installation: null })
+      // A plain member hears nothing about the owner's audience.
+      assert.notInclude(
+        owners.map(owner => owner.id),
+        'alice',
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a Thread audience follows the share at publish time: a removed member and an unshared grantee are left out', () =>
+    Effect.gen(function* () {
+      const kernel = yield* membersKernel()
+      yield* kernel.invoke(orgsCreate, { id: 'acme' }).pipe(withInvocation(root))
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'alice', role: 'member' }).pipe(withInvocation(root))
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'bob', role: 'viewer' }).pipe(withInvocation(root))
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'dave', role: 'viewer' }).pipe(withInvocation(root))
+      const created = yield* createThread(kernel, alice)
+      yield* kernel.invoke(threadsShare, { thread: created.id, with: 'dave' }).pipe(withInvocation(alice))
+      const audience = request({ _tag: 'Thread', thread: created.id })
+      const shared = yield* kernel.invoke(membersNotificationAudience, audience).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        shared.map(reader => reader.id),
+        ['alice', 'bob', 'dave', 'root'],
+      )
+      // The thread's creator and every reader, minus the author when the event names one.
+      const withoutAuthor = yield* kernel
+        .invoke(membersNotificationAudience, request({ _tag: 'Thread', thread: created.id, except: 'alice' }))
+        .pipe(withInvocation(alice))
+      assert.notInclude(
+        withoutAuthor.map(reader => reader.id),
+        'alice',
+      )
+      yield* kernel.invoke(membersRemove, { org: 'acme', participant: 'bob', confirm: true }).pipe(withInvocation(root))
+      yield* kernel.invoke(threadsUnshare, { thread: created.id, with: 'dave' }).pipe(withInvocation(alice))
+      // A member revoked and a grant withdrawn still leave the thread shared, so the remaining members keep reading it.
+      const narrowed = yield* kernel.invoke(membersNotificationAudience, audience).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        narrowed.map(reader => reader.id),
+        ['alice', 'dave', 'root'],
+      )
+      // Made private again: only its creator, its grants and the installation owner read it.
+      yield* kernel.invoke(threadsUnshare, { thread: created.id }).pipe(withInvocation(alice))
+      const closed = yield* kernel.invoke(membersNotificationAudience, audience).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        closed.map(reader => reader.id),
+        ['alice', 'root'],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('the Team audience is unsupported here: membership never guesses a roster it does not own', () =>
+    Effect.gen(function* () {
+      const kernel = yield* membersKernel()
+      const refused = yield* Effect.flip(
+        kernel.invoke(membersNotificationAudience, request({ _tag: 'Team', team: 'mao://key/team/1' })).pipe(withInvocation(root)),
+      )
+      if (refused._tag !== 'NotificationAudienceUnsupported') return assert.fail('expected an unsupported audience')
+      assert.strictEqual(refused.audience, 'Team')
+      assert.include(refused.hint, 'team notification audience resolver')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a transport caller cannot enumerate a notification audience, and the refusal names the recovery', () =>
+    Effect.gen(function* () {
+      const kernel = yield* membersKernel()
+      const refused = yield* Effect.flip(
+        kernel
+          .invoke(membersNotificationAudience, request({ _tag: 'Owner' }))
+          .pipe(withInvocation(root), Effect.provideService(CallerGrant, new Set(['members.notificationAudience']))),
+      )
+      if (refused._tag !== 'NotificationAudienceUnsupported') return assert.fail('expected an unsupported audience')
+      assert.include(refused.message, 'transport caller')
+      assert.include(refused.hint, 'in-process')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a thread id from another installation resolves to nobody here, with the recovery path', () =>
+    Effect.gen(function* () {
+      const kernel = yield* membersKernel()
+      const refused = yield* Effect.flip(
+        kernel.invoke(membersNotificationAudience, request({ _tag: 'Thread', thread: 'someone-elses-thread' })).pipe(withInvocation(root)),
+      )
+      if (refused._tag !== 'NotificationAudienceUnsupported') return assert.fail('expected an unsupported audience')
+      assert.include(refused.message, 'no thread someone-elses-thread here')
+    }).pipe(Effect.provide(database)),
+  )
+})

@@ -13,6 +13,7 @@
     "@maocode/events-bus": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
+    "@maocode/notification-routing": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",

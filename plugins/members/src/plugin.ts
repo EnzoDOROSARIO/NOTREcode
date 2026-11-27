@@ -1,4 +1,4 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
+import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
 import { EventBuses } from '@maocode/events-bus'
 import { Clock, Effect, Ref, Schema, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -39,6 +39,7 @@ import {
   threadsUnshare,
 } from './contracts.ts'
 import { exposures } from './exposures.ts'
+import { audienceLimit, audienceUnsupported, MembershipAudience, membersNotificationAudience, notificationAudienceExposure } from './notification-audience.ts'
 import { defaultOperationRights, Policy, type Snapshot } from './policy.ts'
 import { makeStore } from './store.ts'
 
@@ -96,7 +97,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
   definePlugin({
     id: 'members',
     version: '0.1.0',
-    operations,
+    operations: [...operations, membersNotificationAudience],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const state = yield* stateFor(sql)
@@ -710,8 +711,95 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               }),
             ),
         }),
+        contribute(membersNotificationAudience).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: request =>
+            Effect.gen(function* () {
+              const who = yield* caller
+              const installation = who.participant.installation ?? null
+              if ((yield* CallerGrant) !== undefined)
+                return yield* Effect.fail(
+                  audienceUnsupported(
+                    request.audience._tag,
+                    'a transport caller cannot resolve who a notification reaches',
+                    'The adapter that publishes the event resolves its audience in-process; a paired device or an MCP session asks for its own inbox, never for other people.',
+                  ),
+                )
+              const snapshot = yield* access.current.pipe(
+                Effect.catchTag('MembersFailure', error =>
+                  Effect.fail(audienceUnsupported(request.audience._tag, `membership could not read the audience: ${error.message}`, error.hint)),
+                ),
+              )
+              /** The recipients of one resolved audience, refused rather than emptied or truncated. */
+              const answered = (ids: ReadonlyArray<string>) => {
+                const recipients = MembershipAudience.recipients({ ids, installation })
+                if (recipients.length === 0)
+                  return Effect.fail(
+                    audienceUnsupported(
+                      request.audience._tag,
+                      `${request.audience._tag} resolves to nobody membership knows here`,
+                      'Name an explicit participant, or ask an owner or admin to add the people who should hear about it (mao members add <org> <participant>).',
+                    ),
+                  )
+                if (MembershipAudience.overflow(recipients))
+                  return Effect.fail(
+                    audienceUnsupported(
+                      request.audience._tag,
+                      `${request.audience._tag} resolves to ${recipients.length} recipients, over the ${audienceLimit} one event may reach`,
+                      'Narrow the audience to one participant or one thread; a fan-out this wide is refused, never silently cut.',
+                    ),
+                  )
+                return Effect.succeed(recipients)
+              }
+              switch (request.audience._tag) {
+                case 'Participant':
+                  return yield* answered([request.audience.participant])
+                case 'Caller':
+                  return yield* answered([Policy.subjectOf(who.participant).id])
+                case 'Owner':
+                  return yield* answered(MembershipAudience.owners({ snapshot, installationOwners }))
+                case 'Thread': {
+                  const { thread: threadId, except } = request.audience
+                  const facts = yield* access
+                    .factsOf(threadId)
+                    .pipe(
+                      Effect.catchTag('MembersFailure', error =>
+                        Effect.fail(audienceUnsupported('Thread', `membership could not read thread ${threadId}: ${error.message}`, error.hint)),
+                      ),
+                    )
+                  if (facts === undefined)
+                    return yield* Effect.fail(
+                      audienceUnsupported(
+                        'Thread',
+                        `no thread ${threadId} here, so its readers cannot be resolved`,
+                        'List threads with `mao threads list`; a thread id from another installation reaches its own readers there.',
+                      ),
+                    )
+                  return yield* answered(
+                    MembershipAudience.thread({
+                      snapshot,
+                      installationOwners,
+                      defaultVisibility,
+                      thread: facts,
+                      except,
+                    }),
+                  )
+                }
+                case 'Team':
+                  return yield* Effect.fail(
+                    audienceUnsupported(
+                      'Team',
+                      'membership does not decide a team audience: the team plugin owns the signed roster',
+                      'Compose the team notification audience resolver into the routing plugin; an audience is never broadcast to a guess.',
+                    ),
+                  )
+              }
+            }),
+        }),
 
         whenLoaded(exposures),
+        whenLoaded(notificationAudienceExposure),
       ]
     }),
   })
