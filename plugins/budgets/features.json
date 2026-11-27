@@ -1,0 +1,149 @@
+{
+  "plugin": "budgets",
+  "features": [
+    {
+      "id": "refuse-before-spending",
+      "title": "A budget refuses the call before it overspends",
+      "summary": "Limits on cost, tokens, model calls, a run tree's wall time or a subscription's quota, per installation, project, thread, agent, participant, trigger or run tree, over a run, day, week, month, rolling or total window. The guard estimates the next call and refuses it with its spend, its estimate and the commands that recover, so nothing reaches the provider and nothing is recorded.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["budgets.list", "budgets.get", "budgets.set", "budgets.status"],
+      "settings": ["budgets.budgets", "budgets.operations", "budgets.maxOutputTokens"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/budgets.test.ts",
+          "test": "refuses the call whose estimate would exceed before it spends; alerts once at 80 %; an override lets one call through"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/kernel.test.ts",
+          "test": "rejects combinations that cannot mean anything, saying what to change"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/kernel.test.ts",
+          "test": "calendar windows are UTC; weeks start on Monday"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/kernel.test.ts",
+          "test": "a subscription quota budget reads the windows ai-accounts observed and refuses once the plan window passes its limit"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/budgets-session.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/budgets-desktop-01-header.png",
+          "phone": "apps/web/artifacts/budgets-phone-01-header.png"
+        }
+      ]
+    },
+    {
+      "id": "pause-and-resume",
+      "title": "A spent budget pauses the run, and a person resumes it",
+      "summary": "At the pause threshold the runs that spent under the subject park at their next activity boundary: the step that crossed the line commits and the next one waits. A call refused inside a run fails that run with the budget as its reason; raising the limit or resuming continues the work, which is checked again at its next call.",
+      "surfaces": ["web", "agent", "mcp", "server"],
+      "operations": ["budgets.resume", "budgets.status"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/budgets.test.ts",
+          "test": "a run pauses at its next step once its thread budget is spent, and resumes when a person raises the limit"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/budgets.test.ts",
+          "test": "a refused model call fails its run with the reason; an override retries it and the turn completes"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/budgets-desktop-02-settings.png",
+          "phone": "apps/web/artifacts/budgets-phone-02-settings.png"
+        }
+      ]
+    },
+    {
+      "id": "overrides",
+      "title": "Let one call or one run tree through",
+      "summary": "An override lets a refused call run, or every call of a run tree until it ends, without changing the limit: the approval path when a person decides the spend is fine this once. Writes refuse a caller that is not a person, so an agent cannot raise its own budget.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["budgets.override"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/budgets.test.ts",
+          "test": "a run-scoped override lets every call of the held run through, and only that run's"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/kernel.test.ts",
+          "test": "onExceed ask holds the call for a person: it asks without a grant, and an issued grant admits it"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/budgets-session.txt" }
+      ]
+    },
+    {
+      "id": "alerts",
+      "title": "An alert at the threshold, to the right person",
+      "summary": "One inbox notification per window when a budget passes its alert percent. An installation or project budget alerts the person behind the call and the installation owner, which `alertRecipients` narrows; a budget scoped to one participant, agent, trigger, thread or run alerts that person only, and the caller who is the owner is filed once.",
+      "surfaces": ["server"],
+      "operations": [],
+      "settings": ["budgets.alertRecipients"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/alert-recipients.test.ts",
+          "test": "an installation budget crossed by a token participant also alerts the installation owner, so `mao inbox` sees it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/alert-recipients.test.ts",
+          "test": "when the caller is the installation owner, the alert is filed once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/alert-recipients.test.ts",
+          "test": "alertRecipients: 'caller' keeps an installation budget's alert with the person behind the call"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/alert-recipients.test.ts",
+          "test": "a per-participant budget alerts that participant only, never the installation owner"
+        }
+      ]
+    },
+    {
+      "id": "run-trees-and-triggers",
+      "title": "Delegated work and wakes count against the parent",
+      "summary": "A delegated child's calls count against the coordinator's run tree, and a run a trigger started counts against that trigger with its children. A trigger over its budget is skipped with the reason recorded, and its action never runs.",
+      "surfaces": ["server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/budgets.test.ts",
+          "test": "a delegated child's calls count against the coordinator's run tree; the trigger-started wake counts against its trigger"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/budgets.test.ts",
+          "test": "a trigger over its budget is skipped with the reason recorded, and its action never runs"
+        }
+      ]
+    },
+    {
+      "id": "remove",
+      "title": "Delete a budget and keep its spend history",
+      "summary": "`budgets.remove` needs an explicit confirm and deletes a stored budget while its spend history stays. A budget that comes from config says to edit config instead, and it is not removable from the CLI or the web panel.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["budgets.remove"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/kernel.test.ts",
+          "test": "only a person changes budgets; a config budget is listed, shadowed by a stored one, and not removable"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/budgets-session.txt" }
+      ]
+    }
+  ]
+}

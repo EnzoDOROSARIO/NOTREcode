@@ -1,6 +1,7 @@
 {
   "assist": 0,
   "backlog": 0,
+  "budgets": 0,
   "checkpoints": 0,
   "drop": 0,
   "inbox": 0,
@@ -21,5 +22,6 @@
   "team": 0,
   "threads": 0,
   "tools-core": 0,
+  "triggers": 0,
   "workspace-jj": 0
 }

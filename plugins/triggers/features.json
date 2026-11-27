@@ -1,0 +1,166 @@
+{
+  "plugin": "triggers",
+  "features": [
+    {
+      "id": "sources",
+      "title": "Something happened, and work starts",
+      "summary": "A trigger is a source (timer, cron, run state, message, process, operation, tests, any events.watch event, webhook, poll, script or a GitHub PR), an optional `where` filter and an action. Sources are contributions, so a plugin adds a new \"something happened\" without touching this one, and a restart resumes each source from its cursor.",
+      "surfaces": ["cli", "agent", "mcp", "web"],
+      "operations": [
+        "triggers.create",
+        "triggers.get",
+        "triggers.list",
+        "triggers.update",
+        "triggers.enable",
+        "triggers.disable",
+        "triggers.sources",
+        "triggers.source",
+        "triggers.check",
+        "triggers.remove"
+      ],
+      "settings": ["triggers.maxDepth", "triggers.webhooks"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/triggers.test.ts",
+          "test": "poll: the first observation is a baseline, a change in the selected field is one event, other changes are none"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/triggers.test.ts",
+          "test": "script: each stdout line is an event; JSON lines keep their key and summary"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/triggers.test.ts",
+          "test": "MCP event source: a notification on events.watch signals a run parked in awaitEvent"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/triggers.test.ts",
+          "test": "run source: a batched \"all done\" event once every listed run settled"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/wake.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-wake-02-scheduled.png",
+          "phone": "apps/web/artifacts/phone-wake-02-scheduled.png"
+        }
+      ]
+    },
+    {
+      "id": "wake-me",
+      "title": "Wake me when…",
+      "summary": "`wake.me` is the one-liner: a timer, a PR merge, a script's next line or a webhook, with the message and agent the thread's next turn uses. It survives a restart, since the deadline is computed from when the trigger was created, and the web header's menu builds the same triggers.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["wake.me"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/wake.test.ts",
+          "test": "wake.me on a timer survives a restart: the next process wakes the agent when the deadline passes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/wake.test.ts",
+          "test": "expands every `wake … on …` form into one trigger spec"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/wake-menu.system.test.ts",
+          "test": "the thread header schedules a wake on a timer and on a PR merge, lists them and cancels one"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/wake.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-wake-01-menu.png",
+          "phone": "apps/web/artifacts/phone-wake-01-menu.png"
+        }
+      ]
+    },
+    {
+      "id": "pipeline",
+      "title": "Every fire is filtered, deduped, rate limited and recorded",
+      "summary": "Every fire goes through one pipeline, filter then loop check then dedup key then rate limit then action, and every decision is recorded with its reason: fired, failed, deduped, rate limited, loop, rejected, skipped or dry run. A trigger never fires on its own output and a chain stops at `maxDepth`.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["triggers.fire", "triggers.history", "triggers.admit", "triggers.run"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/triggers.test.ts",
+          "test": "dedup, dry run, rate limit and history: every decision is recorded with its reason"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/triggers.test.ts",
+          "test": "loop protection: a trigger never fires on its own output, and a chain of triggers stops at maxDepth"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/activity.test.ts",
+          "test": "one entry per fire: an error when it was rejected, info when it fired, and `mao triggers history --id` as the way in"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/activity.test.ts",
+          "test": "since drops a fire older than the window"
+        }
+      ]
+    },
+    {
+      "id": "where-and-steps",
+      "title": "Filter on the event, then run several actions in order",
+      "summary": "`where` holds only when every test on the event passes, with `any` groups and `not` inverting one condition, and a filtered fire records the first failing test as its reason. `Steps` runs the four actions in order inside one fire, so a later step reads an earlier output as `{{steps.<n>.<field>}}`.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["triggers.create", "triggers.fire"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/where-steps.test.ts",
+          "test": "any: one matching branch is enough"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/where-steps.test.ts",
+          "test": "not: inverts one condition"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/where-steps.test.ts",
+          "test": "later steps read earlier outputs through {{steps.n}}"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/where-steps.test.ts",
+          "test": "a failing step says which one failed and that earlier steps already ran"
+        }
+      ]
+    },
+    {
+      "id": "webhooks",
+      "title": "An HTTP delivery fires a trigger",
+      "summary": "`POST /hooks/<id>` verifies the HMAC with the trigger's `secret:ALIAS`, refuses a stale timestamp and a replayed delivery, then fires. The GitHub preset verifies `X-Hub-Signature-256` and filters by event name.",
+      "surfaces": ["server"],
+      "operations": ["triggers.webhook"],
+      "settings": ["triggers.webhooks"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/triggers.test.ts",
+          "test": "webhook: a valid HMAC fires, a bad signature is rejected, a replayed delivery is deduped, a stale timestamp refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/triggers.test.ts",
+          "test": "webhook: the GitHub preset verifies X-Hub-Signature-256 and filters by event name"
+        }
+      ]
+    }
+  ]
+}
