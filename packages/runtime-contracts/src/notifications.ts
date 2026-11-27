@@ -1,0 +1,318 @@
+import { defineOperation, Kernel } from '@maocode/kernel'
+import { Cause, Effect, Option, Schema } from 'effect'
+
+/**
+ * The neutral notification contract: what a producer publishes, and the operations an optional receiver (the center, a
+ * delivery coordinator, one channel) implements. A producer imports this entry and nothing else; with no receiver
+ * registered its publish is a cheap `NoAdapter`, so the publisher never depends on the inbox, a database, a channel or
+ * the platform. Kinds are declared where their writer lives, then registered by the receiver that can render them.
+ */
+
+const BoundedId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))
+const BoundedTitle = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))
+const BoundedBody = Schema.String.check(Schema.isMaxLength(2_000))
+const BoundedKey = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(400))
+const BoundedLabel = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80))
+const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+/**
+ * Who receives an event: a selector, not an authorization grant. The receiver resolves it against current membership
+ * and visibility at publish, read and action time, and never guesses a missing resolver.
+ */
+export const NotificationAudience = Schema.Union([
+  Schema.TaggedStruct('Participant', { participant: BoundedId }),
+  Schema.TaggedStruct('Caller', {}),
+  Schema.TaggedStruct('Owner', {}),
+  Schema.TaggedStruct('Team', { team: BoundedId, role: Schema.optionalKey(BoundedId) }),
+  Schema.TaggedStruct('Thread', {
+    thread: BoundedId,
+    /** The participant to leave out, typically the author of the message the event is about. */
+    except: Schema.optionalKey(BoundedId),
+  }),
+])
+export type NotificationAudience = typeof NotificationAudience.Type
+
+/** What the event is about, so a surface can open it, group it and keep it readable after its producer unloads. */
+export const NotificationSubject = Schema.Struct({
+  kind: BoundedId,
+  id: BoundedId,
+  label: Schema.optionalKey(BoundedTitle),
+  thread: Schema.optionalKey(BoundedId),
+})
+export type NotificationSubject = typeof NotificationSubject.Type
+
+/** How much an event interrupts: `blocking` waits on a person, `failed`, `ready` finished something, `info` is a signal. */
+export const notificationSeverities = ['blocking', 'failed', 'ready', 'info'] as const
+export const NotificationSeverity = Schema.Literals(notificationSeverities)
+export type NotificationSeverity = typeof NotificationSeverity.Type
+
+export const NotificationActionStyle = Schema.Literals(['primary', 'secondary', 'danger'])
+export type NotificationActionStyle = typeof NotificationActionStyle.Type
+
+/**
+ * An ordered offer to run one operation: a descriptor, not a capability. The receiver re-authorizes the target
+ * operation under the acting participant, validates an allowlisted field set and never trusts this object as a grant.
+ */
+export const NotificationAction = Schema.Struct({
+  id: BoundedId,
+  label: BoundedLabel,
+  /** The operation the surface would run, by id, in the current generation. */
+  operation: BoundedId,
+  /** The editable input fields a surface may collect; the receiver drops every other key. */
+  fields: Schema.Array(BoundedId),
+  style: NotificationActionStyle,
+  /** Whether the surface passes `confirm: true`, which the receiver requires before running it. */
+  confirmation: Schema.optionalKey(Schema.Struct({ title: BoundedTitle, confirm: BoundedLabel, cancel: Schema.optionalKey(BoundedLabel) })),
+})
+export type NotificationAction = typeof NotificationAction.Type
+
+/**
+ * A producer's intent to notify, not an inbox row: no read, seen, archived or snoozed field, because those belong to
+ * each recipient and to the receiver that stores them.
+ */
+export const NotificationEvent = Schema.Struct({
+  schemaVersion: Schema.Literal(1),
+  /** Stable across retries of one source occurrence; `(producer, kind, eventId)` is the idempotency key. */
+  eventId: BoundedId,
+  producer: BoundedId,
+  kind: BoundedId,
+  kindVersion: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  /** Monotonic per source key, for kinds whose source state changes; absent for immutable occurrences. */
+  sourceRevision: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  occurredAt: Millis,
+  severity: NotificationSeverity,
+  audience: NotificationAudience,
+  subject: NotificationSubject,
+  title: BoundedTitle,
+  body: BoundedBody,
+  url: Schema.optionalKey(BoundedId),
+  /** Opaque, already redacted producer data; the receiver keeps it, never logs or pushes it. */
+  payload: Schema.Json,
+  actions: Schema.Array(NotificationAction),
+  /** Groups successive occurrences of one subject into one row per recipient. */
+  groupKey: BoundedKey,
+  /** Optional: without it, one row per distinct `eventId`. */
+  dedupeKey: Schema.optionalKey(BoundedKey),
+  expiresAt: Schema.optionalKey(Millis),
+})
+export type NotificationEvent = typeof NotificationEvent.Type
+
+/** What a receiver tells a producer: accepted, nothing registered to accept it, or an adapter that failed. */
+export const PublishReceipt = Schema.Union([
+  Schema.TaggedStruct('Accepted', {}),
+  Schema.TaggedStruct('NoAdapter', {}),
+  Schema.TaggedStruct('Failed', { message: Schema.String }),
+])
+export type PublishReceipt = typeof PublishReceipt.Type
+
+/** `Resolved`: the source closed the ask deliberately; `Expired`: its `expiresAt` passed first. */
+export const NotificationResolution = Schema.Literals(['resolved', 'expired'])
+export type NotificationResolution = typeof NotificationResolution.Type
+
+/** Withdraw, or close, the events one producer owns, addressed by the same stable keys a publish uses. */
+export const ResolveEvent = Schema.Struct({
+  schemaVersion: Schema.Literal(1),
+  producer: BoundedId,
+  kind: BoundedId,
+  dedupeKey: Schema.optionalKey(BoundedKey),
+  eventId: Schema.optionalKey(BoundedId),
+  sourceRevision: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  resolution: NotificationResolution,
+  /** Only this participant's projection changes; absent, every recipient's does. */
+  recipient: Schema.optionalKey(BoundedId),
+  resolvedAt: Millis,
+})
+export type ResolveEvent = typeof ResolveEvent.Type
+
+/** The kinds and subjects one producer owns, so a receiver can ask it for its complete current state. */
+export const ReconcileScope = Schema.Struct({
+  producer: BoundedId,
+  kinds: Schema.Array(BoundedId),
+  subject: Schema.optionalKey(NotificationSubject),
+})
+export type ReconcileScope = typeof ReconcileScope.Type
+
+/**
+ * `reconcile`: an authorized producer's complete snapshot of the events still open. `generation` orders snapshots; a
+ * receiver commits absence as resolution only for the final page of the newest generation, so a partial, stale or
+ * interrupted snapshot never closes anything.
+ */
+export const ReconcileEvent = Schema.Struct({
+  schemaVersion: Schema.Literal(1),
+  scope: ReconcileScope,
+  generation: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  page: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  final: Schema.Boolean,
+  watermark: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  events: Schema.Array(NotificationEvent),
+})
+export type ReconcileEvent = typeof ReconcileEvent.Type
+
+export const notifyPublish = defineOperation({
+  id: 'notify.publish',
+  kind: 'mutation',
+  version: '1',
+  description: 'Accept one validated notification event. Implemented by a notification receiver; absent, nothing stores it.',
+  input: NotificationEvent,
+  output: PublishReceipt,
+})
+
+export const notifyResolve = defineOperation({
+  id: 'notify.resolve',
+  kind: 'mutation',
+  version: '1',
+  description: 'Withdraw or close the notifications one producer owns, by the stable keys it published them with.',
+  input: ResolveEvent,
+  output: PublishReceipt,
+})
+
+export const notifyReconcile = defineOperation({
+  id: 'notify.reconcile',
+  kind: 'mutation',
+  version: '1',
+  description: 'Page a producer-owned snapshot of the notifications still open; only the final page of the newest generation closes absent ones.',
+  input: ReconcileEvent,
+  output: PublishReceipt,
+})
+
+/** The declared payload shape of one kind: validates and encodes the producer data a receiver may keep or render. */
+export interface NotificationKindDefinition<P> {
+  readonly id: string
+  readonly version: number
+  readonly payload: Schema.Codec<P, Schema.Json>
+  readonly severity: NotificationSeverity
+  readonly producer: string
+}
+
+export interface NotificationKind<P> {
+  readonly id: string
+  readonly version: number
+  readonly payload: Schema.Codec<P, Schema.Json>
+  readonly severity: NotificationSeverity
+  readonly producer: string
+  readonly definition: NotificationKindDefinition<P>
+}
+
+/** A receiver registered but unusable is a reported failure with its diagnostic, never a silent `Accepted`. */
+const invokeFailed = (message: string): PublishReceipt => PublishReceipt.make({ _tag: 'Failed', message })
+
+const NoAdapterReceipt = PublishReceipt.make({ _tag: 'NoAdapter' })
+
+/**
+ * The event fields a producer may omit. An omitted one is absent from the envelope, not `undefined`; adding each one by
+ * a plain assignment keeps that difference visible to `exactOptionalPropertyTypes`.
+ */
+const optionalFields = (input: NotifyInput<unknown>): Pick<Partial<NotificationEvent>, OptionalEventKey> => {
+  const fields: { -readonly [Key in OptionalEventKey]?: NotificationEvent[Key] } = {}
+  if (input.sourceRevision !== undefined) fields.sourceRevision = input.sourceRevision
+  if (input.url !== undefined) fields.url = input.url
+  if (input.dedupeKey !== undefined) fields.dedupeKey = input.dedupeKey
+  if (input.expiresAt !== undefined) fields.expiresAt = input.expiresAt
+  return fields
+}
+
+type OptionalEventKey = 'sourceRevision' | 'url' | 'dedupeKey' | 'expiresAt'
+
+export interface NotifyInput<P> {
+  readonly kind: NotificationKind<P>
+  readonly payload: P
+  readonly audience: NotificationAudience
+  readonly eventId: string
+  readonly subject: NotificationSubject
+  readonly title: string
+  readonly occurredAt: number
+  readonly body?: string | undefined
+  readonly url?: string | undefined
+  readonly actions?: ReadonlyArray<NotificationAction> | undefined
+  readonly groupKey?: string | undefined
+  readonly dedupeKey?: string | undefined
+  readonly expiresAt?: number | undefined
+  readonly sourceRevision?: number | undefined
+}
+
+export class NotificationKinds {
+  /**
+   * Declare a kind where its producer lives. The declaration names a payload Schema; a receiver validates the encoded
+   * payload against it at the publish boundary, so a merely valid JSON payload never becomes a typed event.
+   */
+  static readonly define = <P>(definition: NotificationKindDefinition<P>): NotificationKind<P> => ({
+    id: definition.id,
+    version: definition.version,
+    payload: definition.payload,
+    severity: definition.severity,
+    producer: definition.producer,
+    definition,
+  })
+
+  /**
+   * Register a kind's declaration for its owner before a receiver accepts it. Registering the same id and version twice
+   * is idempotent; two different declarations of it, or two owners claiming it, are an incompatible duplicate.
+   */
+  static readonly register = (options: { readonly kind: NotificationKind<unknown>; readonly owner: string }): Effect.Effect<void, NotificationKindConflict> => {
+    const key = `${options.owner}\u0000${options.kind.id}@${options.kind.version}`
+    const current = registry.get(key)
+    if (current !== undefined && current !== options.kind.definition)
+      return Effect.fail(
+        NotificationKindConflict.make({
+          kind: options.kind.id,
+          version: options.kind.version,
+          message: `${options.kind.id}@${options.kind.version} is already registered for ${options.owner} from another declaration; one owner declares a kind once`,
+        }),
+      )
+    registry.set(key, options.kind.definition)
+    return Effect.void
+  }
+
+  /** Whether `kind` is the declaration its owner registered for that id and version. */
+  static readonly isRegistered = (options: { readonly kind: NotificationKind<unknown>; readonly owner: string }): boolean =>
+    registry.get(`${options.owner}\u0000${options.kind.id}@${options.kind.version}`) === options.kind.definition
+
+  /**
+   * Publish one event on behalf of `kind.producer`. When no `notify.publish` is registered, the answer is `NoAdapter`
+   * and no render, storage, network or log happens: a writer costs one operation lookup when the receiver is switched
+   * off. `Accepted` means the selected receiver committed; never a claim of delivery or that someone read it.
+   */
+  static readonly publish = <P>(input: NotifyInput<P>): Effect.Effect<PublishReceipt, never, Kernel> =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const known = yield* Effect.option(kernel.operation(notifyPublish.id))
+      if (Option.isNone(known)) return NoAdapterReceipt
+      const encoded = Schema.encodeUnknownOption(input.kind.payload)(input.payload)
+      if (Option.isNone(encoded))
+        return PublishReceipt.make({ _tag: 'Failed', message: `${input.kind.id}@${input.kind.version}: payload does not match its declared kind` })
+      return yield* kernel
+        .invoke(notifyPublish, {
+          schemaVersion: 1,
+          eventId: input.eventId,
+          producer: input.kind.producer,
+          kind: input.kind.id,
+          kindVersion: input.kind.version,
+          occurredAt: input.occurredAt,
+          severity: input.kind.severity,
+          audience: input.audience,
+          subject: input.subject,
+          title: input.title,
+          body: input.body ?? '',
+          payload: encoded.value,
+          actions: [...(input.actions ?? [])],
+          groupKey: input.groupKey ?? input.dedupeKey ?? input.eventId,
+          ...optionalFields(input),
+        })
+        .pipe(
+          // Rule 4: a failed receiver is reported as `Failed`, never as an accepted notification.
+          Effect.catchTag('ResolutionError', error => Effect.succeed(invokeFailed(`${error.kind}: ${error.message}`))),
+          Effect.catchTag('InvalidInput', error => Effect.succeed(invokeFailed(`InvalidInput: ${error.message}`))),
+          Effect.catchTag('PlanDrift', error => Effect.succeed(invokeFailed(`PlanDrift: ${error.message}`))),
+          Effect.catchCause(cause => Effect.succeed(invokeFailed(Cause.pretty(cause).split('\n')[0] ?? 'unknown cause'))),
+        )
+    })
+}
+
+export class NotificationKindConflict extends Schema.TaggedError<NotificationKindConflict>()('NotificationKindConflict', {
+  kind: Schema.String,
+  version: Schema.Int,
+  message: Schema.String,
+}) {}
+
+/** Which declaration each `(owner, kind, version)` was registered from: a second, incompatible one is rejected. */
+const registry = new Map<string, NotificationKindDefinition<unknown>>()
