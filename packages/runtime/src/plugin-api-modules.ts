@@ -1,0 +1,23 @@
+import type { PluginApiModule } from '@maocode/plugin-host'
+
+/**
+ * The modules a plugin file may import: the installation provides every one, as the plugin-author guide's `package.json`
+ * declares (`@maocode/kernel`, `@maocode/mcp`, `@maocode/runtime` and `effect` are peers) and its UI section shows
+ * (`@maocode/docklayout/contracts`, `serve-ui`). Loading stays lazy: a boot with no plugin files imports none of them.
+ *
+ * Only a host entry that loads plugin files in its own process imports this module (`apps/cli/src/start.ts` through
+ * `registerPluginApiModules`, `packages/sdk/src/local.ts`): imported from the runtime itself, the `effect` surface below
+ * would sit in every chunk graph that boots a runtime, and a thin terminal client must not carry the effect barrel.
+ *
+ * `effect` loads `./plugin-api-effect.ts`, not `import('effect')`: a namespace import keeps the barrel module and every
+ * module behind it, which cost a thin terminal client 640 KiB of its 700 KiB budget.
+ */
+export const pluginApiModules: ReadonlyArray<PluginApiModule> = [
+  { specifier: '@maocode/kernel', load: () => import('@maocode/kernel') },
+  { specifier: '@maocode/mcp', load: () => import('@maocode/mcp') },
+  { specifier: '@maocode/mcp/contracts', load: () => import('@maocode/mcp/contracts') },
+  { specifier: '@maocode/runtime', load: () => import('./index.ts') },
+  { specifier: '@maocode/docklayout/contracts', load: () => import('@maocode/docklayout/contracts') },
+  { specifier: '@maocode/docklayout/serve-ui', load: () => import('@maocode/docklayout/serve-ui') },
+  { specifier: 'effect', load: () => import('./plugin-api-effect.ts') },
+]

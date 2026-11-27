@@ -10,6 +10,8 @@
     "./config-resolve": "./src/config-resolve.ts",
     "./doctor-contracts": "./src/doctor-contracts.ts",
     "./hosted": "./src/hosted.ts",
+    "./plugin-api": "./src/plugin-api.ts",
+    "./plugin-api-modules": "./src/plugin-api-modules.ts",
     "./schemas": "./src/schemas.ts"
   },
   "dependencies": {

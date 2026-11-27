@@ -8,6 +8,17 @@ import { runMain } from './cli.ts'
 import { errorCodes } from './errors.ts'
 import { stdioOutput } from './output.ts'
 
+/**
+ * The public API a plugin file may import (`@maocode/kernel`, `effect`, …) is this process's own copies, written as
+ * `node_modules` shims beside the plugin files before they load. The list loads on first use and never through a static
+ * import: kept in the runtime instead, its `effect` namespace sits in the chunk graph of every client that boots a
+ * runtime, and a thin terminal client must not carry the effect barrel (apps/cli/test/thin-import-graph.test.ts).
+ */
+const registerPluginApi = Effect.promise(async () => {
+  const { registerPluginApiModules } = await import('@maocode/runtime/plugin-api')
+  registerPluginApiModules(() => import('@maocode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
+})
+
 const variable = (name: string) =>
   Effect.gen(function* () {
     return Option.getOrElse(yield* Config.option(Config.String(name)), () => '')
@@ -43,6 +54,8 @@ const boot = Effect.gen(function* () {
   yield* silenceWarnings(warning => warning.name === 'ExperimentalWarning' && warning.message.includes('SQLite'))
   const stdio = yield* Stdio.Stdio
   const args = yield* stdio.args
+  // A plugin file loaded later in this process imports maocode's own packages: register them before any command runs.
+  yield* registerPluginApi
   // Only the build `mao-lkg` started does any work here (it compares itself with the installation's data).
   if ((yield* variable('MAOCODE_LKG_ID')) !== '')
     yield* Effect.flatMap(

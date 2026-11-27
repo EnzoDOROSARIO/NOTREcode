@@ -1,20 +1,20 @@
-import { type PluginApiChildModule, type PluginApiModule, pluginApiRegistry, writePluginApiShims } from '@maocode/plugin-host'
+import { type PluginApiChildModule, type PluginApiModule, PluginApiShimFailed, pluginApiRegistry, writePluginApiShims } from '@maocode/plugin-host'
 import { Effect, Option } from 'effect'
 
 /**
- * The modules a plugin file may import: the installation provides every one, as the plugin-author guide's `package.json`
- * declares (`@maocode/kernel`, `@maocode/mcp`, `@maocode/runtime` and `effect` are peers) and its UI section shows
- * (`@maocode/docklayout/contracts`, `serve-ui`). Loading stays lazy: a boot with no plugin files imports none of them.
+ * The modules this process can hand a plugin file. The host registers them, not this module: a module list here would put
+ * every one of them in the chunk graph of every client that boots a runtime, and the thin terminal clients must not carry
+ * the `effect` barrel (apps/cli/test/thin-import-graph.test.ts measures that). The list lives in `plugin-api-modules.ts`,
+ * which only the host entries import: the CLI's `start.ts` and the SDK's `local.ts`.
  */
-const publicModules: ReadonlyArray<PluginApiModule> = [
-  { specifier: '@maocode/kernel', load: () => import('@maocode/kernel') },
-  { specifier: '@maocode/mcp', load: () => import('@maocode/mcp') },
-  { specifier: '@maocode/mcp/contracts', load: () => import('@maocode/mcp/contracts') },
-  { specifier: '@maocode/runtime', load: () => import('./index.ts') },
-  { specifier: '@maocode/docklayout/contracts', load: () => import('@maocode/docklayout/contracts') },
-  { specifier: '@maocode/docklayout/serve-ui', load: () => import('@maocode/docklayout/serve-ui') },
-  { specifier: 'effect', load: () => import('effect') },
-]
+export type PluginApiModules = () => Promise<ReadonlyArray<PluginApiModule>>
+
+/** What the host entry registers: called on first use, so a boot with no plugin files imports no module. */
+let registered: PluginApiModules | undefined
+
+export const registerPluginApiModules = (modules: PluginApiModules): void => {
+  registered = modules
+}
 
 /** The module's file, when this process has one: a bundle has no file to hand a child (its plugins run in-process). */
 const urlOf = (specifier: string) => Effect.try(() => import.meta.resolve(specifier)).pipe(Effect.option, Effect.map(Option.getOrUndefined))
@@ -28,6 +28,13 @@ const urlOf = (specifier: string) => Effect.try(() => import.meta.resolve(specif
  */
 export const preparePluginApiSource = (directory: string) =>
   Effect.gen(function* () {
+    if (registered === undefined)
+      return yield* new PluginApiShimFailed({
+        directory,
+        reason:
+          "this host registered no plugin API modules, so a plugin file's imports cannot resolve: a host that loads plugin files in its own process calls registerPluginApiModules (apps/cli/src/start.ts and packages/sdk/src/local.ts do)",
+      })
+    const publicModules = yield* Effect.promise(registered)
     const registry = pluginApiRegistry()
     for (const module of publicModules) registry[module.specifier] = module.load
     yield* writePluginApiShims({ directory, modules: publicModules })
