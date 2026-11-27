@@ -1,7 +1,7 @@
 import { definePlugin } from '@maocode/kernel'
 import { RelayCarriers } from '@maocode/relay/carrier'
 import { Effect, Option, Schema } from 'effect'
-import { LanCarrier, type LanCarriers, makeLanCarrier } from './carrier.ts'
+import { type LanCarriers, makeLanCarrier } from './carrier.ts'
 import { LanOptions } from './config.ts'
 import { lanDirectCarrier } from './direct.ts'
 
@@ -14,7 +14,7 @@ export interface CarrierLanPluginOptions extends LanOptions {
 /**
  * The `carrier-lan` built-in: an opt-in carrier of the path ladder, off by default like the relay, because it binds a port
  * on every interface of the machine. It registers the LAN carrier in the relay's `RelayCarriers` for as long as its
- * generation lives; `relay.serve` then listens on a LAN port beside the relay, a `code` offer (and a portal link) lists the
+ * generation lives; `relay.serve` then listens on a LAN port beside the relay, a `code` offer lists the
  * addresses, and a joiner races them against the relay with the same handshake on whichever connects first. Disabling the
  * plugin removes the registration with the generation; the next serve and join use the relay only.
  */
@@ -34,6 +34,3 @@ export const carrierLanPlugin = (options: CarrierLanPluginOptions = {}) =>
       return []
     }),
   })
-
-/** The capability a consumer reads when it races carriers itself; absent unless an embedding provides it. */
-export const lanCarrierServiceLayer = (carriers: LanCarriers) => Effect.provideService(LanCarrier, carriers)

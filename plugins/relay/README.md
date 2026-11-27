@@ -175,14 +175,14 @@ mao relay pair --link 'mao-relay-pair:#…' --name laptop-a
 ### Path ladder: LAN direct, iroh, then the relay
 
 A carrier plugin registers a `DirectCarrier` in `RelayCarriers` (`src/carrier.ts`; the runtime provides it, empty by
-default, and the `carrier-iroh` built-in registers iroh while its generation lives). Then:
+default). The opt-in [LAN carrier](../carrier-lan/README.md) and [iroh carrier](../carrier-iroh/README.md) register while enabled.
 
 1. **The installation listens beside the relay.** While `relay.serve` runs, each registered carrier listens
    (`listenDirect`, `src/host.ts`) and every peer it accepts is served exactly like a relay client: same handshake,
    pairing, match code and transport. A carrier this platform lacks (`CarrierUnavailable`, no iroh prebuild on Intel
    Macs) or that cannot bind (`CarrierDialFailed`) is logged with its hint and left out.
-2. **A `code` offer lists the reaches.** The door gains `direct: [{ kind: 'iroh', addresses, relayUrl? }]` and the offer's
-   `reach` lists `Iroh` before `Relay`. Links stay relay-only: a phone browser cannot open UDP.
+2. **A `code` offer lists the reaches.** The offer lists `Lan` and `Iroh` before `Relay` when those carriers are enabled.
+   Links stay relay-only: a phone browser cannot dial raw TCP or iroh.
 3. **The joiner races them** (`raceCarriers`, `src/race.ts`): LAN direct at once, iroh after 250 ms, the relay after
    1.5 s (`headStarts`, plugin option), and a rung starts at once when every one before it failed. The first carrier
    established wins; the losers are interrupted and their sockets and endpoints closed (in the background, awaited by the
@@ -195,7 +195,7 @@ default, and the `carrier-iroh` built-in registers iroh while its generation liv
 
 Iroh was deferred here until 1.0 and official Node bindings made it a native addon keyed by our own Ed25519 seed (the
 endpoint id is the key the did:key embeds, so no second identity exists); see `plugins/carrier-iroh/README.md`.
-Not yet raced: resumed device sessions (`RelaySocket`) still dial the relay; a LAN WebSocket carrier has no plugin yet.
+The race applies to code pairing. Resumed device sessions and portal streams still dial the relay.
 
 ## Protocol
 

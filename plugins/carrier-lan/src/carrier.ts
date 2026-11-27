@@ -1,7 +1,7 @@
 import { KeyIdentities, type KeyIdentity } from '@maocode/federation/identity'
 import { Host } from '@maocode/host'
 import { CarrierDialFailed, CarrierMalformed, CarrierWriteFailed, type Carrier, type CarrierPath } from '@maocode/relay/carrier'
-import { Context, Effect, Exit, Layer, Option, Queue, Ref, Schema, Scope } from 'effect'
+import { Effect, Exit, Layer, Option, Queue, Ref, Schema, Scope } from 'effect'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
@@ -115,7 +115,7 @@ const carrierOn = (options: { readonly path: CarrierPath; readonly socket: Socke
     return { path: options.path, receive, send } satisfies Carrier
   })
 
-export interface LanReach {
+interface LanReach {
   /** `host:port` candidates a peer on this network dials, richest first. */
   readonly addresses: ReadonlyArray<string>
 }
@@ -124,15 +124,15 @@ export interface LanReach {
  * A listener once it is bound: the address a peer can reach it at, and the accept that answers the next peer that proves
  * the key. Bounded so the socket-server implementation never leaks into a caller.
  */
-export interface LanListener<E> {
+interface LanListener {
   readonly reach: LanReach
-  readonly accept: Effect.Effect<Carrier, E>
+  readonly accept: Effect.Effect<Carrier>
 }
 
 export interface LanCarriers {
   readonly settings: { readonly bindAddr: string; readonly dialTimeoutMs: number }
   /** Binds the listener for the caller's scope and answers where a peer can reach it, before waiting for one. */
-  readonly listen: (options: ListeningIdentity) => Effect.Effect<LanListener<never>, CarrierDialFailed, Scope.Scope>
+  readonly listen: (options: ListeningIdentity) => Effect.Effect<LanListener, CarrierDialFailed, Scope.Scope>
   /**
    * Dials one reach: every address at once, the first that answers and proves the installation's key wins, and no
    * candidate past `dialTimeoutMs`. Fails with the recovery path, never a socket error.
@@ -140,15 +140,12 @@ export interface LanCarriers {
   readonly dial: (options: DialTarget) => Effect.Effect<Carrier, CarrierDialFailed, Scope.Scope>
 }
 
-/** What a consumer reads to pick the LAN as a path; absent from the context when the opt-in plugin is off. */
-export class LanCarrier extends Context.Service<LanCarrier, LanCarriers>()('maocode/carrier-lan/LanCarrier') {}
-
 /**
  * The addresses a peer on this network dials: loopback first (two installations on one machine, and the only candidate a
  * loopback bind answers), then every other IPv4 address of the machine, then its internal IPv6 ones when asked for. A
  * candidate that does not answer costs the dial timeout and nothing else.
  */
-export const LanReaches = {
+const LanReaches = {
   addressesOf: (options: {
     readonly bound: string
     readonly port: number
@@ -165,7 +162,7 @@ export const LanReaches = {
   },
 }
 
-export const reachAddresses = LanReaches.addressesOf
+const reachAddresses = LanReaches.addressesOf
 
 /** Everything the listener's socket server needs that does not depend on a per-call input. */
 const bound = (options: LanOptions) => {
@@ -331,6 +328,3 @@ export const makeLanCarrier = (options: LanOptions = {}): LanCarriers => {
 /** `host:port` split back for a dial: IPv6 arrives bracketed. */
 const addressHost = (address: string) => (address.startsWith('[') ? address.slice(1, address.indexOf(']')) : address.slice(0, address.lastIndexOf(':')))
 const addressPort = (address: string) => Number(address.slice(address.lastIndexOf(':') + 1))
-
-/** The opt-in capability: consumers read `LanCarrier` from the context and fall back when it is absent. */
-export const lanCarrierLayer = (options: LanOptions = {}): Layer.Layer<LanCarrier> => Layer.succeed(LanCarrier, makeLanCarrier(options))

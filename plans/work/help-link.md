@@ -125,6 +125,10 @@ pluggable pairing methods, P2P carriers and the no-install host.
 4. `Path = { kind: 'lan'|'iroh-direct'|'iroh-relayed'|'relay', rttMs?, via? }` shown in `get-help`'s status line,
    `assist list`, `devices list`, `relay.status`.
 
+| Status | LAN transport decision |
+| --- | --- |
+| DECIDED | Use an opt-in TCP carrier for code pairing. The listener signs the dialer's nonce, the advertised address and the rendezvous under the installation DID. The encrypted channel still authenticates the device and requires owner approval. No seed sharing or multicast. Direct reconnects and portal streams are outside this slice. |
+
 ### 5.4 Invite flow (a), nothing installed on the host
 1. Helper `mao assist invite [--scope shell] [--minutes 60]`: mints a **peer** pairing on the helper's installation
    (`devices.pair { peer: true, expose: ['assist.deliver'], ttlSeconds: 600 }`, existing) and prints a self-verifying

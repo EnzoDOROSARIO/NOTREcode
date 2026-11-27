@@ -23,6 +23,7 @@ import type { TrustStore } from './trust.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
 import { reviewsBuiltin } from './reviews-builtin.ts'
 import { carrierIrohBuiltin } from './carrier-iroh-builtin.ts'
+import { carrierLanBuiltin } from './carrier-lan-builtin.ts'
 import { relayBuiltin } from './relay-builtin.ts'
 import { backlogBuiltin } from './backlog-builtin.ts'
 import { collabBuiltins } from './collab-builtin.ts'
@@ -502,6 +503,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   advisorBuiltin(),
   reviewsBuiltin(),
   relayBuiltin(),
+  carrierLanBuiltin(),
   // Off by default: iroh may contact n0's relays; when on, it registers a carrier the relay races against its own path.
   carrierIrohBuiltin(),
   // After threads, runs and reviews: the backlog observes messages.send and the review decisions.

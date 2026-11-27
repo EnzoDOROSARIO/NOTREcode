@@ -1,0 +1,23 @@
+# LAN carrier
+
+The opt-in `carrier-lan` plugin tries direct TCP for code pairing between installations on one local network. When `relay.serve` runs, code offers include the bound LAN addresses. The joiner tries those addresses in parallel; iroh (if enabled) and the relay remain fallbacks. Both sides report `lan` as the pairing path when it wins.
+
+## Setup
+
+1. On both installations, run `mao plugins enable carrier-lan`. Enable and configure the relay as usual; it still supplies the fallback.
+2. Share a code from `mao get-help --method code` and follow its join instructions. Use `mao relay status` on the serving installation to inspect candidate addresses and the selected path.
+3. Run `mao plugins disable carrier-lan` to opt out. The next serve or join will not use it.
+
+| Setting                     | Default     | Meaning                                                                                                  |
+| --------------------------- | ----------- | -------------------------------------------------------------------------------------------------------- |
+| `carrier-lan.bindAddr`      | `0.0.0.0:0` | Bind to all IPv4 interfaces on an available TCP port. Set `127.0.0.1:0` for same-machine use only.       |
+| `carrier-lan.dialTimeoutMs` | `1500`      | Maximum time for parallel LAN dials or for an incoming preface to finish.                                |
+| `carrier-lan.hostnames`     | `true`      | Include internal IPv6 interfaces as candidates on wildcard binds. Candidates still need to be reachable. |
+
+## Trust and limits
+
+1. The listener signs a fresh joiner nonce, the advertised address and the relay rendezvous under its installation key. The joiner verifies against the DID pinned in its offer. Installation seeds are never shared.
+2. The preface authenticates only the listener. The end-to-end relay channel still proves the device key, derives the match code and requires owner approval before admitting a code join. The listener allows at most four incomplete prefaces per source IP at once and drops failed or expired ones.
+3. Enable only on a network where you want to listen. The code carries the listener's private addresses; share it only with the intended joiner. This plugin adds no multicast discovery. QR/link pairing, reconnects and portal streams still use their existing transports.
+
+Tests: `pnpm exec vitest run plugins/carrier-lan` exercises two installations with separate state, the LAN and fallback paths, and refusal of a wrong DID or replayed proof.

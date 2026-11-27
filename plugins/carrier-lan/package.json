@@ -6,9 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./carrier": "./src/carrier.ts",
-    "./config": "./src/config.ts",
-    "./direct": "./src/direct.ts"
+    "./config": "./src/config.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

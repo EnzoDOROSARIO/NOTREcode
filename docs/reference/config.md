@@ -183,6 +183,17 @@ Direct peer-to-peer paths for relay pairing and help sessions over iroh (QUIC ho
 | `carrier-iroh.enabled` | boolean | `false` | installation, project | live |  | Load the carrier-iroh plugin. Direct peer-to-peer paths for relay pairing and help sessions over iroh (QUIC hole punching), raced against the relay. |
 | `carrier-iroh.relays` | string[] |  | installation, project | live |  | The iroh relays: hole-punch coordination and the last-resort path when UDP cannot get through. Unset means n0's public relays (a third party that sees the endpoint ids and addresses, never the channel's plaintext). `[]` means no relay at all: only LAN and address-known direct paths, so n0 is never contacted. A self-hosted `iroh-relay` is named here instead (`https://relay.example.com`), one URL per relay. |
 
+## carrier-lan
+
+Try a direct TCP connection on the local network for code pairing, with the same encrypted channel and relay fallback.
+
+| Key | Type | Default | Scopes | Applies | Env | Description |
+| --- | ---- | ------- | ------ | ------- | --- | ----------- |
+| `carrier-lan.bindAddr` | string |  | installation, project | live |  | Local address the listener binds. Default `0.0.0.0:0`: every interface (what a LAN peer needs), an ephemeral port. |
+| `carrier-lan.dialTimeoutMs` | integer |  | installation, project | live |  | Maximum time for the parallel LAN dial attempts and for an incoming connection to finish its preface. Default 1500 ms; the relay remains available. |
+| `carrier-lan.enabled` | boolean | `false` | installation, project | live |  | Load the carrier-lan plugin. Try a direct TCP connection on the local network for code pairing, with the same encrypted channel and relay fallback. |
+| `carrier-lan.hostnames` | boolean |  | installation, project | live |  | List internal IPv6 addresses (`::1`, link-local) beside the IPv4 ones. Default true; an IPv4-only network never answers there. |
+
 ## checkpoints
 
 A checkpoint at every agent turn start; rewind files and conversation together.

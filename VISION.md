@@ -265,7 +265,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 5. ✓ Share a worker machine with another installation, and pool compute.
 6. ◐ Every operation on a shared thread works remotely. Today only messages do, and a remote thread does not appear in the thread list.
 7. ◐ Find peers: list and accept what a peer shares with you, and publish opt-in, signed, expiring entries that peers can search. Invitation inbox, LAN discovery, DHT and gossip are not built.
-8. ◐ Installations behind NAT federate through the end-to-end encrypted relay. Iroh is deferred; WebTransport and overlays such as Tailscale are not built.
+8. ◐ Installations behind NAT federate through the end-to-end encrypted relay. Code pairing can opt into direct LAN or iroh. missing: direct reconnects and portal streams; WebTransport and overlays such as Tailscale are not built.
 9. ○ Replicas and failover that never execute work twice when the network splits.
 10. ◐ Everything shared with another installation is redacted by configurable rules, which can be previewed. Each call can be revoked, with an audit trail. Moving a thread ships it unredacted, and there is no consent UI.
 11. ○ Chains of delegated permissions (UCAN-style).

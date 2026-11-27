@@ -1,0 +1,40 @@
+{
+  "plugin": "carrier-lan",
+  "features": [
+    {
+      "id": "code-pairing-over-lan",
+      "title": "Pair directly on the local network",
+      "summary": "When both installations enable the LAN carrier, a code join can pair over a direct TCP connection using the same encrypted channel and owner approval. If no LAN address answers, the relay still works.",
+      "surfaces": ["server"],
+      "operations": ["pairing.offer", "pairing.accept", "relay.status"],
+      "settings": ["carrier-lan.bindAddr", "carrier-lan.dialTimeoutMs", "carrier-lan.hostnames"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-lan/test/lan-pair.test.ts",
+          "test": "pairs two installations over the LAN and reports that path on both sides"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-lan/test/lan-pair.test.ts",
+          "test": "falls back to relay when the advertised LAN address is unreachable"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-lan/test/framing.test.ts",
+          "test": "refuses a listener whose signing key differs from the DID in the offer"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-lan/test/framing.test.ts",
+          "test": "refuses a real installation signature replayed under a different nonce"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-lan/test/framing.test.ts",
+          "test": "caps unfinished prefaces from the same remote IP, regardless of TCP source port"
+        }
+      ]
+    }
+  ]
+}

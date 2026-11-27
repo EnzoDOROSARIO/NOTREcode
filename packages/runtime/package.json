@@ -22,6 +22,7 @@
     "@maocode/backlog": "workspace:*",
     "@maocode/budgets": "workspace:*",
     "@maocode/carrier-iroh": "workspace:*",
+    "@maocode/carrier-lan": "workspace:*",
     "@maocode/compositions": "workspace:*",
     "@maocode/compute": "workspace:*",
     "@maocode/compute-boatdev": "workspace:*",

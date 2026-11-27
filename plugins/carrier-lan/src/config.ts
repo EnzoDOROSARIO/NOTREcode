@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 /**
  * `plugins.builtin.carrier-lan.config`. The plugin is opt-in and off by default (`enabledByDefault: false` at its
  * entry): it binds a TCP port on every interface of the machine, which only a network a person trusts should see. With it
- * on, a paired installation or a portal viewer on the same network reaches this one directly instead of through the relay;
+ * on, a joiner on the same network can pair using a direct connection instead of through the relay;
  * the end-to-end channel, its keys and the match code are the same either way.
  */
 export const LanOptions = Schema.Struct({
@@ -11,10 +11,10 @@ export const LanOptions = Schema.Struct({
   bindAddr: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[^\s:]+:\d{1,5}$/u))).annotate({
     description: 'Local address the listener binds. Default `0.0.0.0:0`: every interface (what a LAN peer needs), an ephemeral port.',
   }),
-  /** How long one candidate address gets to answer before the next one is tried, and before the race falls back. Default 1.5 s. */
+  /** Bound the direct dial and an incoming preface. Default 1.5 s. */
   dialTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 50, maximum: 30_000 }))).annotate({
     description:
-      'How long one candidate address gets to answer before the next one is tried. Default 1500 ms: short enough that an unreachable address costs the race less than the relay’s head start.',
+      'Maximum time for the parallel LAN dial attempts and for an incoming connection to finish its preface. Default 1500 ms; the relay remains available.',
   }),
   /** List internal IPv6 addresses (`::1`, link-local) beside the IPv4 ones. Default true; an IPv4-only network never answers there. */
   hostnames: Schema.optionalKey(Schema.Boolean).annotate({

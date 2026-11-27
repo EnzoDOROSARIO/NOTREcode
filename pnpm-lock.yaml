@@ -1285,6 +1285,9 @@ importers:
       '@maocode/carrier-iroh':
         specifier: workspace:*
         version: link:../../plugins/carrier-iroh
+      '@maocode/carrier-lan':
+        specifier: workspace:*
+        version: link:../../plugins/carrier-lan
       '@maocode/compositions':
         specifier: workspace:*
         version: link:../../plugins/compositions
