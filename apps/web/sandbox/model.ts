@@ -1,0 +1,114 @@
+import type { PluginScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import type { SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
+
+/**
+ * What the viewer lists and what a URL names (`plans/sandbox.md` §4.5): a plugin and its scenes, the scene's id, the
+ * viewport and the scheme. Pure and Node-safe — no DOM, no component — so the list, a deep link and the capture runner
+ * agree on one function per fact, and a test proves each without a browser.
+ */
+
+export type Viewport = '1280' | '390'
+export type Scheme = 'light' | 'dark'
+
+/** One scene as the viewer lists it: its declaration, and the plugin that owns it. */
+export interface ListedScene {
+  readonly plugin: string
+  readonly id: string
+  readonly label: string
+  readonly state: string
+  readonly viewport: string
+}
+
+/** One plugin group: its id, its declaration file, and its scenes in declaration order. */
+export interface ListedPlugin {
+  readonly plugin: string
+  readonly file: string
+  readonly scenes: ReadonlyArray<ListedScene>
+}
+
+/** The viewer's reads over a discovered index: what a page draws, and what a link names. */
+export class Scenes {
+  /** The scene a link names: `?scene=` is the whole deep link, read with `URL`. An empty query opens the first listed
+   * scene, so the viewer is never a blank page with nothing selected; an id no declaration owns is `undefined`, so the page
+   * says which id it does not know and lists what exists. */
+  static forQuery(index: ReadonlyArray<SceneIndexEntry>, query: string): { readonly plugin: ListedPlugin; readonly scene: ListedScene } | undefined {
+    const wanted = new URL(query === '' ? '/' : query, 'http://page.invalid').searchParams.get('scene') ?? ''
+    const plugins = Scenes.groups(index)
+    if (wanted === '') {
+      const first = plugins[0]
+      const scene = first?.scenes[0]
+      return first === undefined || scene === undefined ? undefined : { plugin: first, scene }
+    }
+    for (const plugin of plugins) for (const scene of plugin.scenes) if (scene.id === wanted) return { plugin, scene }
+    return undefined
+  }
+
+  /** Every plugin that declares scenes, each with its scenes in declaration order: the page's list. */
+  static groups(index: ReadonlyArray<SceneIndexEntry>): ReadonlyArray<ListedPlugin> {
+    return index.map(entry => {
+      const rows: Array<ListedScene> = []
+      for (const scene of entry.scenes.scenes)
+        rows.push({ plugin: entry.scenes.plugin, id: scene.id, label: scene.label, state: scene.state, viewport: scene.viewport })
+      return { plugin: entry.scenes.plugin, file: entry.file, scenes: rows }
+    })
+  }
+
+  /** Every scene id the index declares, sorted: what its list and a capture runner both name. */
+  static ids(index: ReadonlyArray<SceneIndexEntry>): ReadonlyArray<string> {
+    const ids: Array<string> = []
+    for (const entry of index) for (const scene of entry.scenes.scenes) ids.push(scene.id)
+    return ids.sort()
+  }
+
+  /** The declared viewport of a scene, as the storyboard names it: a phone scene opens at 390 px. */
+  static viewportOf(scene: ListedScene): Viewport {
+    return scene.viewport === 'phone' ? '390' : '1280'
+  }
+
+  /** One plugin's declaration, by id, or nothing: what a scene's fake kernel is built from. */
+  static declarationOf(index: ReadonlyArray<SceneIndexEntry>, plugin: string): PluginScenes | undefined {
+    for (const entry of index) if (entry.scenes.plugin === plugin) return entry.scenes
+    return undefined
+  }
+
+  /** The scenes whose label, id or plugin contains the query, case-insensitively: `''` matches every scene. */
+  static search(listed: ReadonlyArray<ListedPlugin>, query: string): ReadonlyArray<ListedPlugin> {
+    const needle = query.trim().toLowerCase()
+    if (needle === '') return listed
+    const result: Array<ListedPlugin> = []
+    for (const plugin of listed) {
+      const every = plugin.plugin.toLowerCase().includes(needle)
+      const scenes = plugin.scenes.filter(scene => every || scene.id.toLowerCase().includes(needle) || scene.label.toLowerCase().includes(needle))
+      if (scenes.length > 0) result.push({ plugin: plugin.plugin, file: plugin.file, scenes })
+    }
+    return result
+  }
+}
+
+const viewports: ReadonlyArray<Viewport> = ['1280', '390']
+const schemes: ReadonlyArray<Scheme> = ['light', 'dark']
+
+/** A query value the viewer allows, or the default: an unknown `viewport`/`scheme` never leaves the page unstyled. */
+export class Link {
+  static viewport(query: string, fallback: Viewport): Viewport {
+    const wanted = new URLSearchParams(query).get('viewport')
+    return viewports.find(viewport => viewport === wanted) ?? fallback
+  }
+
+  static scheme(query: string, fallback: Scheme): Scheme {
+    const wanted = new URLSearchParams(query).get('scheme')
+    return schemes.find(scheme => scheme === wanted) ?? fallback
+  }
+
+  /**
+   * The copyable deep link for a scene at a viewport and scheme: the page a person reopens and the capture runner loads.
+   * A real URL — `?scene=health-loading&viewport=390` — so its `search` reads back what it wrote, `/` included.
+   */
+  static deepLink(options: { readonly scene: string; readonly viewport: Viewport; readonly scheme: Scheme }): string {
+    const url = new URL('/?', 'http://page.invalid')
+    url.searchParams.set('scene', options.scene)
+    url.searchParams.set('viewport', options.viewport)
+    url.searchParams.set('scheme', options.scheme)
+    return `${url.pathname}${url.search}`
+  }
+}

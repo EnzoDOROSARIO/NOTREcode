@@ -1,0 +1,313 @@
+import { Effect } from 'effect'
+import 'yumcss:css'
+import index from 'maocode:scene-index'
+import { SceneIndex, type SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
+import { schemaFit } from './fixtures.ts'
+import { Link, Scenes, type ListedPlugin, type ListedScene, type Scheme, type Viewport } from './model.ts'
+import { mountScene, type MountedScene } from './mount.ts'
+import { styles } from './styles.ts'
+
+/**
+ * The scene viewer (`plans/sandbox.md` §4.5, §5B): every plugin's declared scenes on the left, the selected scene's real
+ * island on the right, answered by its fixtures' fake kernel. The URL is the whole state of the page
+ * (`?scene=health-loading&viewport=390&scheme=dark`), so a capture, a bug report and a feature reference name the same page.
+ *
+ * An error stays inside the card it happened in: a missing fixture or a drifted declaration draws a card naming the scene
+ * and the operation, with Replay to try again — never a blank frame, and never a page that stops working.
+ */
+
+interface State {
+  /** The query the URL carries, as written. */
+  readonly query: string
+  /** What the filter holds, not yet in the URL. */
+  readonly search: string
+}
+
+/** The viewer's own state: the URL it shows, and the filter being typed. */
+let current: State = { query: globalThis.location.search, search: '' }
+
+const viewer = document.querySelector('#viewer')
+if (viewer === null) throw new Error('the viewer needs a #viewer element')
+
+const element = <Tag extends keyof HTMLElementTagNameMap>(
+  tag: Tag,
+  attributes: Readonly<Record<string, string>> = {},
+  children: ReadonlyArray<Node | string> = [],
+) => {
+  const created = document.createElement(tag)
+  for (const [name, value] of Object.entries(attributes)) created.setAttribute(name, value)
+  for (const child of children) created.append(child)
+  return created
+}
+
+const onPress = (made: Element, action: () => void) => made.addEventListener('click', action)
+
+/** The list's groups: one row per declared scene, each group in the order discovery found its plugin. */
+const grouped = (entries: ReadonlyArray<SceneIndexEntry>): ReadonlyArray<ListedPlugin> =>
+  entries.map(entry => {
+    const scenes: Array<ListedScene> = []
+    for (const scene of entry.scenes.scenes)
+      scenes.push({ plugin: entry.scenes.plugin, id: scene.id, label: scene.label, state: scene.state, viewport: scene.viewport })
+    return { plugin: entry.scenes.plugin, file: entry.file, scenes }
+  })
+
+/** The scene a link names: what the list marks current, and what a redraw keys its kept list on. */
+const linkScene = (query: string): string | undefined => Scenes.forQuery(index, query)?.scene.id
+
+/** The link as the URL bar writes it (`?scene=…&viewport=…`): what `history` is replaced with, and a reload reads back. */
+const bare = (query: string): string => new URL(normalize(query), 'http://page.invalid').search
+
+/** The link itself, as written: `/?…`, with the leading `/` the URL bar's `?…` omits. */
+const normalize = (query: string): string => (query === '' ? '/' : `/${query.replace(/^\//u, '')}`)
+
+/**
+ * Writes the next URL and redraws. `scene` omitted keeps the selected one, so a viewport or scheme toggle never moves the
+ * scene. The link is read as written — `?…` from the URL bar, `/?…` from `history` — so a page loaded at a deep link
+ * selects the same scene as the same link typed by hand.
+ */
+const navigate = (options: { readonly scene?: string; readonly viewport?: Viewport; readonly scheme?: Scheme; readonly search?: string }) => {
+  const query = normalize(current.query)
+  const found = Scenes.forQuery(index, query)
+  const scene = options.scene ?? found?.scene.id
+  const viewport = options.viewport ?? Link.viewport(query, found === undefined ? '1280' : Scenes.viewportOf(found.scene))
+  const scheme = options.scheme ?? Link.scheme(query, 'light')
+  current = {
+    query: scene === undefined ? query : Link.deepLink({ scene, viewport, scheme }),
+    search: options.search ?? current.search,
+  }
+  if (scene !== undefined) history.replaceState(null, '', bare(current.query))
+  draw()
+}
+
+/** The card a scene that cannot render shows, scoped to its frame: the scene, why, and what to change. */
+const refusal = (options: { readonly scene: string; readonly reason: string; readonly hint: string }) => {
+  const card = element('div', { id: 'scene-refusal', class: `${styles.card} ${styles.cardError}`, role: 'alert' })
+  card.append(
+    element('p', { class: styles.cardErrorTitle }, [`Scene ${options.scene} cannot render`]),
+    element('p', { class: styles.cardBody }, [options.reason]),
+    element('p', { class: styles.cardBody }, [options.hint]),
+  )
+  const replay = element('button', { id: 'scene-replay', type: 'button', class: styles.toggle }, ['Replay'])
+  onPress(replay, () => navigate({}))
+  card.append(replay)
+  return card
+}
+
+/** What the fixture check says about a scene: an empty list when every declared answer decodes. */
+const fixtureProblems = (plugin: string, scene: ListedScene, file: string): ReadonlyArray<string> => {
+  const declared = Scenes.declarationOf(index, plugin)?.scenes.find(each => each.id === scene.id)
+  if (declared === undefined) return [`${scene.id} is not in ${file}: re-run discovery (node tooling/ui-scenes/main.ts).`]
+  return declared.fixtures.flatMap(fixture =>
+    schemaFit(fixture).fits ? [] : [`${fixture.operation}: the fixture does not decode as its output — ${schemaFit(fixture).whyNot.join('; ')}`],
+  )
+}
+
+/** One list row: the scene's label and id, a button that opens it. */
+const entry = (options: { readonly scene: ListedScene; readonly query: string }) => {
+  const here = linkScene(options.query) === options.scene.id
+  const button = element(
+    'button',
+    {
+      type: 'button',
+      class: here ? `${styles.entry} ${styles.entrySelected}` : styles.entry,
+      'data-scene-id': options.scene.id,
+      'aria-current': here ? 'true' : 'false',
+    },
+    [element('span', {}, [options.scene.label]), element('span', { class: styles.entryId }, [options.scene.id])],
+  )
+  onPress(button, () => navigate({ scene: options.scene.id }))
+  return element('li', {}, [button])
+}
+
+/** One plugin's group: its id and how many scenes it declares, then one row per scene. */
+const group = (plugin: ListedPlugin, query: string) => {
+  const count = String(plugin.scenes.length)
+  const heading = element('h2', { class: styles.groupTitle }, [
+    element('span', {}, [plugin.plugin]),
+    element('span', { class: styles.count, 'data-scene-count': count }, [count]),
+  ])
+  const rows = plugin.scenes.map(scene => entry({ scene, query }))
+  return element('section', { class: styles.group, 'data-plugin': plugin.plugin }, [heading, element('ul', { class: styles.entries }, rows)])
+}
+
+/**
+ * The list on the left: a filter over ids, labels and plugin names, then one group per plugin. A filter nothing matches
+ * empties the list and says how to get back, so a search never strands the page.
+ */
+const sidebar = (query: string) => {
+  const search = element('input', {
+    id: 'scene-search',
+    class: styles.search,
+    type: 'search',
+    placeholder: 'Filter scenes',
+    'aria-label': 'Filter scenes',
+    value: current.search,
+  })
+  search.addEventListener('input', () => {
+    current = { ...current, search: search.value }
+    draw()
+  })
+  const aside = element('aside', { id: 'viewer-list', class: styles.sidebar }, [element('h1', { class: styles.title }, ['Scenes']), search])
+  const results = Scenes.search(grouped(index), current.search)
+  const groups = results.map(plugin => group(plugin, query))
+  if (groups.length === 0)
+    aside.append(
+      element('p', { id: 'scene-search-empty', class: styles.empty }, [`No scene matches “${current.search}”. Clear the filter to see all of them.`]),
+    )
+  else aside.append(...groups)
+  return aside
+}
+
+const toggle = (options: { readonly id: string; readonly label: string; readonly on: boolean; readonly action: () => void }) => {
+  const made = element(
+    'button',
+    { id: options.id, type: 'button', class: options.on ? `${styles.toggle} ${styles.toggleOn}` : styles.toggle, 'aria-pressed': String(options.on) },
+    [options.label],
+  )
+  onPress(made, options.action)
+  return made
+}
+
+const toolbar = (query: string, scene: ListedScene | undefined) => {
+  const viewport = Link.viewport(query, scene === undefined ? '1280' : Scenes.viewportOf(scene))
+  const scheme = Link.scheme(query, 'light')
+  const link = element('input', {
+    id: 'scene-link',
+    class: styles.link,
+    readonly: '',
+    'aria-label': 'Deep link to this scene',
+    value: scene === undefined ? '' : Link.deepLink({ scene: scene.id, viewport, scheme }),
+  })
+  const copy = element('button', { id: 'scene-copy', type: 'button', class: styles.toggle }, ['Copy link'])
+  onPress(copy, () => {
+    void Effect.runPromise(
+      Effect.tryPromise(() => navigator.clipboard.writeText(`${globalThis.location.origin}${link.value}`)).pipe(
+        Effect.match({ onFailure: () => 'Copy failed', onSuccess: () => 'Copied' }),
+        Effect.map(text => {
+          copy.textContent = text
+        }),
+      ),
+    )
+  })
+  const replay = element('button', { id: 'scene-replay', type: 'button', class: styles.toggle }, ['Replay'])
+  onPress(replay, () => navigate({}))
+  return element('div', { class: styles.bar }, [
+    element('div', { class: styles.barGroup }, [
+      element('span', { class: styles.barLabel }, ['Viewport']),
+      toggle({ id: 'viewport-1280', label: '1280', on: viewport === '1280', action: () => navigate({ viewport: '1280' }) }),
+      toggle({ id: 'viewport-390', label: '390', on: viewport === '390', action: () => navigate({ viewport: '390' }) }),
+    ]),
+    element('div', { class: styles.barGroup }, [
+      element('span', { class: styles.barLabel }, ['Scheme']),
+      toggle({ id: 'scheme-light', label: 'Light', on: scheme === 'light', action: () => navigate({ scheme: 'light' }) }),
+      toggle({ id: 'scheme-dark', label: 'Dark', on: scheme === 'dark', action: () => navigate({ scheme: 'dark' }) }),
+    ]),
+    replay,
+    link,
+    copy,
+  ])
+}
+
+let mountedScene: MountedScene | undefined
+
+/** Draws one scene into its frame, once anything drawn before it closed: a scene's mount never outlives its frame. */
+const show = (plugin: ListedPlugin, scene: ListedScene, viewport: Viewport, frame: HTMLElement) => {
+  const fixtures = Scenes.declarationOf(index, plugin.plugin)?.scenes.find(declared => declared.id === scene.id)?.fixtures ?? []
+  const problems = fixtureProblems(plugin.plugin, scene, plugin.file)
+  if (problems.length > 0) {
+    frame.append(refusal({ scene: scene.id, reason: problems.join('\n'), hint: `Fix ${scene.id} in ${plugin.file}, then press Replay.` }))
+    return
+  }
+  void (async () => {
+    const mount = await Effect.runPromise(
+      Effect.matchEffect(
+        Effect.tryPromise({
+          try: () => mountScene({ plugin: plugin.plugin, scene: scene.id, fixtures, index: index, element: frame }),
+          catch: error => (error instanceof Error ? error : new Error(String(error))),
+        }),
+        {
+          onFailure: error => Effect.succeed({ _tag: 'failed' as const, reason: error.message }),
+          onSuccess: mounted => Effect.succeed({ _tag: 'mounted' as const, mounted }),
+        },
+      ),
+    )
+    if (mount._tag === 'failed') {
+      frame.replaceChildren(refusal({ scene: scene.id, reason: mount.reason, hint: 'Press Replay to try again, and read the browser console for the stack.' }))
+      return
+    }
+    mountedScene = mount.mounted
+    if (mount.mounted.outcome._tag === 'failed')
+      frame.replaceChildren(
+        refusal({ scene: scene.id, reason: mount.mounted.outcome.reason, hint: 'Press Replay to try again, and read the browser console for the stack.' }),
+      )
+  })()
+}
+
+/** Runs `next` once `before` settled, or at once when nothing was drawn before: a scene never outlives its frame. */
+const after = (before: MountedScene | undefined, next: () => void) =>
+  void Effect.runPromise(
+    Effect.flatMap(before === undefined ? Effect.void : Effect.tryPromise(() => before.unmount()).pipe(Effect.ignore), () => Effect.sync(next)),
+  )
+
+/**
+ * Draws the page for the current state: the list, the toolbar, and the scene whose frame is mounted fresh. A row's click
+ * redraws the list from the new link, so the marked row is the one the page shows; a viewport or scheme toggle leaves the
+ * list (its filter and its scroll) where the person left it, and only its rows' marks follow the link.
+ */
+const draw = () => {
+  const query = current.query
+  const found = Scenes.forQuery(index, query)
+  // The mount this draw closes: a required snapshot, because the redraw below clears `mountedScene` before closing it.
+  // oxlint-disable-next-line antislop/no-passthrough-variable
+  const previous = mountedScene
+  const viewport = Link.viewport(query, found === undefined ? '1280' : Scenes.viewportOf(found.scene))
+  document.documentElement.dataset['scheme'] = Link.scheme(query, 'light')
+  mountedScene = undefined
+  const before = linkScene(current.query)
+  const list = viewer.querySelector('#viewer-list')
+  viewer.replaceChildren()
+  if (found === undefined) {
+    after(previous, () => {})
+    const wanted = new URLSearchParams(query).get('scene') ?? 'an earlier one'
+    const counted = SceneIndex.ids(index).length
+    const plugins = new Set(index.map((entry: SceneIndexEntry) => entry.scenes.plugin)).size
+    viewer.append(
+      sidebar(query),
+      element('main', { class: styles.main }, [
+        element('div', { id: 'scene-missing', class: styles.card }, [
+          element('p', { class: styles.cardTitle }, [`No scene named ${wanted}.`]),
+          element('p', { class: styles.cardBody }, [
+            `The viewer knows ${plugins} plugin(s) and ${counted} scene(s): pick one on the left, or fix the scene id in the link.`,
+          ]),
+        ]),
+      ]),
+    )
+    return
+  }
+  const frame = element('div', {
+    id: 'scene-frame',
+    class: viewport === '390' ? styles.phoneFrame : styles.frame,
+    'data-scene': found.scene.id,
+    'data-viewport': viewport,
+  })
+  const stage = element('section', { id: 'scene-panel', class: styles.stage }, [
+    element('div', { class: styles.sceneHeader }, [
+      element('h2', { id: 'scene-title', class: styles.sceneTitle }, [found.scene.label]),
+      element('p', { id: 'scene-meta', class: styles.sceneMeta }, [`${found.plugin.plugin} · ${found.scene.id} · ${found.scene.state}`]),
+    ]),
+    frame,
+  ])
+  const scene = found.scene
+  // A viewport or scheme toggle keeps the list (its filter included); a scene change redraws it, so the new row is current.
+  viewer.append(list !== null && before === scene.id ? list : sidebar(query), element('main', { class: styles.main }, [toolbar(query, scene), stage]))
+  document.title = `${found.scene.id} · scene viewer`
+  after(previous, () => show(found.plugin, found.scene, viewport, frame))
+}
+
+/** A back or forward step is a new link: the scene it names is drawn from scratch, with its own mount. */
+globalThis.addEventListener('popstate', () => {
+  current = { query: globalThis.location.search, search: '' }
+  draw()
+})
+
+draw()

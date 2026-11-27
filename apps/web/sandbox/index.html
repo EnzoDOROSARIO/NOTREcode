@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="robots" content="noindex" />
+    <title>Scene viewer · maocode</title>
+    <script>
+      // The scheme a deep link names is on <html> before the first paint, so a capture never flashes light.
+      const scheme = new URLSearchParams(location.search).get('scheme')
+      if (scheme === 'dark' || scheme === 'light') document.documentElement.dataset.scheme = scheme
+    </script>
+  </head>
+  <body>
+    <!-- The viewer is its own page: it lists the declared scenes and draws one, and it never loads the app's entry. -->
+    <div id="viewer"></div>
+    <script type="module" src="/viewer.ts"></script>
+  </body>
+</html>
