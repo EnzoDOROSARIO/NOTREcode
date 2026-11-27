@@ -194,6 +194,8 @@ workspace-jj        leftovers:c storage-sqlite:r threads:c tools-core:c
 1. User decision: notification operation contract neutral, notification center one adapter. User must: portable/lightweight on Workers/Durable Objects. Four chunks above proposed, not implemented.
 2. Historical context: `t:c5eaecb1` informed locating the old deploy proof; current `deploy` source/test supersedes the PoC. `t:d3d4d6e7#12379` corroborates the notification decision stated in the request.
 3. **DECIDED — Local hosted proof only.** `deploy/test/fixtures/hosted-worker.ts` uses `makeWorkerApp` with an explicit add-on allowlist. Keep the production Worker allowlist unchanged. Run only in local workerd; no deployment or cloud resources.
+4. **Hosted HTTP limit.** Effect's Fetch router retains its abstract `FileSystem` tag and multipart-to-disk code. The Worker provides no filesystem or process service and mounts no multipart route. Operation calls take JSON; the transport's invalid-body error tells callers to send JSON, not multipart. No hosted attachment upload or disk persistence is implied by choosing the Fetch router.
+5. **Chunk A local evidence.** Workerd proves bearer-authenticated threads, messages, and prompt-stash operations on DO SQLite, including restart persistence and installation separation. It also checks the emitted graph for host adapters; the handler type requires no service context. With Rolldown minified on macOS arm64, the original production entry was 561,392 bytes (181,337 gzip); after the split it is 559,324 (180,304 gzip). The separate fixture is 531,054 (169,885 gzip); unlike production it omits the relay entry. No live edge rollout.
 
 | Item | Status | Before proceeding |
 | --- | --- | --- |
