@@ -13,6 +13,11 @@ export interface DelegationOptions {
   readonly maxDepth?: number
   /** Children one thread may have unreported at once. Default 6. */
   readonly maxChildren?: number
+  /**
+   * Wait between starting two children of one `agent.delegate` call, so their first model calls do not all miss the cold
+   * prompt cache at the same instant. Default 0: off. Only a batch of two or more is spaced, the first child starts at once.
+   */
+  readonly staggerMillis?: number
 }
 
 const migrations: ReadonlyArray<Migration> = [
@@ -98,6 +103,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       const maxDepth = options.maxDepth ?? 2
       const maxChildren = options.maxChildren ?? 6
+      const staggerMillis = Math.max(0, options.staggerMillis ?? 0)
       const storage = (what: string) => (cause: unknown) =>
         new DelegationFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database, then retry.' })
 
@@ -218,7 +224,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const trigger = yield* kernel.invoke(triggersCreate, triggerSpec(runIds)).pipe(Effect.mapError(failure('triggers.create')))
           yield* sql`UPDATE delegations SET trigger_id = ${trigger.id} WHERE ${sql.in('run_id', runIds)}`.pipe(Effect.mapError(storage('record delegation')))
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ordered, fail-fast starts
-          for (const entry of pending) {
+          for (const [index, entry] of pending.entries()) {
+            // A batch of two or more is spaced so their cold first calls do not race each other for the cache; a singleton never waits.
+            if (index > 0 && staggerMillis > 0) yield* Effect.sleep(`${staggerMillis} millis`)
             const child = entry.child
             const started = yield* kernel
               .invokeEncoded('agent.run', {

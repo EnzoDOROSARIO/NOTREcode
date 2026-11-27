@@ -63,6 +63,7 @@ export const contextReport = (input: {
       ['instructions', tokensOf(prompt.systemParts.instructions.join('\n\n---\n\n')), true],
       ['memory', tokensOf(prompt.systemParts.memory ?? ''), true],
       ['mode', tokensOf(prompt.systemParts.mode ?? ''), true],
+      ['threads', tokensOf(prompt.systemParts.threads ?? ''), true],
       ['tools', toolTokens, true],
       ['history', Math.max(0, historyTokens - attachments), false],
       ['attachments', attachments, false],
@@ -94,7 +95,11 @@ export const contextReport = (input: {
       ...context,
       breakdown,
       window: { size: window, used: prompt.estimatedTokens, percent: percentOf(prompt.estimatedTokens, window), compactAt },
-      prefix: { tokens: tokensOf(prompt.system) + toolTokens, hash: PromptPrefix.hash(`${prompt.system}\u0000${JSON.stringify(prompt.tools)}`) },
+      prefix: {
+        tokens: tokensOf(prompt.system) + toolTokens,
+        hash: PromptPrefix.hash(`${prompt.system}\u0000${JSON.stringify(prompt.tools)}`),
+        ancestors: prompt.ancestors,
+      },
       cache: yield* cacheOf(input.threadId),
       compaction: {
         enabled: compaction.enabled,

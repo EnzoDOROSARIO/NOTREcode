@@ -8,6 +8,7 @@
     "@effect/platform-node": "catalog:",
     "@maocode/agent-loop": "workspace:*",
     "@maocode/delegation": "workspace:*",
+    "@maocode/kernel": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/runtime": "workspace:*"
   }

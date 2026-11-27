@@ -2605,6 +2605,9 @@ importers:
       '@maocode/delegation':
         specifier: workspace:*
         version: link:..
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
       '@maocode/models':
         specifier: workspace:*
         version: link:../../models

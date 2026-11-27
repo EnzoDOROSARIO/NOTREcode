@@ -23,7 +23,7 @@ export const AgentContext = Schema.Struct({
 })
 export type AgentContext = typeof AgentContext.Type
 
-export const ContextSection = Schema.Literals(['system', 'instructions', 'memory', 'mode', 'tools', 'history', 'attachments'])
+export const ContextSection = Schema.Literals(['system', 'instructions', 'memory', 'mode', 'threads', 'tools', 'history', 'attachments'])
 export type ContextSection = typeof ContextSection.Type
 
 export const ContextPart = Schema.Struct({
@@ -49,7 +49,15 @@ export const ContextReport = Schema.Struct({
     compactAt: Count,
   }),
   /** The frozen prefix: its estimated tokens and a hash of its bytes (equal hash, cache-served prefix). */
-  prefix: Schema.Struct({ tokens: Count, hash: Schema.String }),
+  prefix: Schema.Struct({
+    tokens: Count,
+    hash: Schema.String,
+    /**
+     * How many ancestors the thread's lineage names (`threads.tree`): 0 for a root. A child names its parent in the
+     * prefix, so the bytes it shares with its coordinator's history stay its own and never move when the parent does.
+     */
+    ancestors: Count,
+  }),
   /**
    * The thread's recorded model calls: how many prompt tokens the provider served from its cache, and how many it wrote
    * into it for the next call to read. Null without usage records.

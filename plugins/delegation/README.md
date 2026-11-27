@@ -32,7 +32,9 @@ workers and ends its turn; the runtime wakes it when a worker reports" (OR2), DS
    input; `agent.run` on a thread with an active turn joins it, so a fast child never starts a second coordinator turn.
 
 Bounds: `maxDepth` (2: a coordinator's children are depth 1, theirs 2) and `maxChildren` (6 unreported children per
-thread); both refuse with `DelegationRefused` and a hint. Runtime built-in `delegation`
+thread); both refuse with `DelegationRefused` and a hint. `staggerMillis` (default 0, off) waits that long between
+starting two children of one batch, so their cold first calls do not all miss the provider's prompt cache at the same
+instant; a singleton never waits. Runtime built-in `delegation`
 (`plugins.builtin.delegation.config`). The supervisor (`triggers.run`) must run for the wake: `mao serve` or
 `mao triggers run`.
 
@@ -43,7 +45,11 @@ completes without waiting, the batched trigger fires once (`all 2 runs finished 
 woken and its summary contains both results; `agent.children` reports both as reported with their answers; fan-out is
 refused past `maxChildren`; with an `around` on `agent.run` that runs each child to completion inside `agent.delegate`,
 each child starts with its trigger already in place (fails when the trigger is created after the starts) and the
-coordinator is still woken with both results.
+coordinator is still woken with both results. `test/spawn-cache.test.ts`: a child running the same agent and tools
+repeats every byte of the coordinator's system prompt and tool schemas (only its lineage block differs), a deeper child
+names both ancestors, a different agent keeps its own prefix rather than being widened, the child's exact serialized
+request starts with the coordinator's prompt for the same agent, two children start `staggerMillis` apart, and a
+singleton never waits for the stagger.
 
 ## Open
 

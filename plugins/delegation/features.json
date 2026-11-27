@@ -4,10 +4,10 @@
     {
       "id": "fan-out",
       "title": "Fan work out to subagents, wake once with every result",
-      "summary": "agent.delegate turns each task into a child thread with its own agent turn, started in the background with one trigger created before any child runs; the coordinator's turn ends instead of waiting. When every child reports (or each one, with `wake: each`), delegation.report posts one results message and runs the coordinator again, so a fast child can never race the wake. The web timeline draws each child under its coordinator and the CLI shows the delegation chain.",
+      "summary": "agent.delegate turns each task into a child thread with its own agent turn, started in the background with one trigger created before any child runs; the coordinator's turn ends instead of waiting. When every child reports (or each one, with `wake: each`), delegation.report posts one results message and runs the coordinator again, so a fast child can never race the wake. The web timeline draws each child under its coordinator and the CLI shows the delegation chain. A child's system prompt ends with a lineage block naming the threads it comes from, so a child running the same agent and tools repeats every byte of that agent's prompt and tool list while keeping a prefix of its own; a batch of two or more children can be spaced with `staggerMillis` (off by default) so their cold first calls do not all miss at once.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["agent.delegate", "agent.children", "delegation.report"],
-      "settings": ["delegation.maxChildren", "delegation.maxDepth"],
+      "settings": ["delegation.maxChildren", "delegation.maxDepth", "delegation.staggerMillis"],
       "proof": [
         {
           "kind": "unit",
@@ -28,6 +28,26 @@
           "kind": "unit",
           "file": "plugins/delegation/test/delegation.test.ts",
           "test": "agent → subagent → tool call keeps the human at the root of the chain"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/spawn-cache.test.ts",
+          "test": "a child running the same agent and tools sends the coordinator system prompt and tools byte-identical"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/spawn-cache.test.ts",
+          "test": "the exact requests of a child share every byte of its agent prompt and tools before the lineage block"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/spawn-cache.test.ts",
+          "test": "two children start `staggerMillis` apart, the first one immediately"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/spawn-cache.test.ts",
+          "test": "a singleton never waits for the stagger"
         },
         { "kind": "cli", "recording": "apps/cli/artifacts/delegation-chain.txt" },
         {

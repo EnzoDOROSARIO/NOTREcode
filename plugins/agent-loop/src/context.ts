@@ -51,21 +51,31 @@ export interface SystemParts {
   readonly instructions: ReadonlyArray<string>
   readonly memory: string | undefined
   readonly mode: string | undefined
+  /** Why the thread exists: the block telling a child thread it answers to a parent. */
+  readonly threads: string | undefined
 }
 
 const separator = '\n\n---\n\n'
 
 /**
- * The system message: the agent's own prompt, the instruction files, the bounded memory digest, then the mode block.
- * Memory sits after the rules so a note can never push them out of the prompt prefix; the mode block is last because it
- * is the only part a user toggles.
+ * The system message: the agent's own prompt, the instruction files, the bounded memory digest, the mode block, then why the
+ * thread exists. Memory sits after the rules so a note can never push them out of the prompt prefix; the mode block is
+ * before the lineage block because a mode is toggled mid-thread while a parent link never changes.
  */
 const systemPromptOf = (parts: SystemParts) =>
-  [parts.agent, ...parts.instructions, ...(parts.memory === undefined ? [] : [parts.memory]), ...(parts.mode === undefined ? [] : [parts.mode])].join(separator)
+  [
+    parts.agent,
+    ...parts.instructions,
+    ...(parts.memory === undefined ? [] : [parts.memory]),
+    ...(parts.mode === undefined ? [] : [parts.mode]),
+    ...(parts.threads === undefined ? [] : [parts.threads]),
+  ].join(separator)
 
 export interface Prompt extends AgentContext {
   readonly history: ThreadHistory
   readonly systemParts: SystemParts
+  /** How many ancestors `systemParts.threads` names: 0 for a root or without the threads plugin. */
+  readonly ancestors: number
 }
 
 /** Seq of the agent's latest compaction marker: the frozen prefix is read again after each compaction. */
@@ -117,11 +127,13 @@ export const assemblePrompt = (input: {
       yield* activeGoalTools(input.threadId),
     )
     const history = Conversation.of(messages, input.agent.participantId)
+    const lineage = yield* PromptPrefix.lineage(input.threadId)
     const systemParts: SystemParts = {
       agent: input.agent.systemPrompt,
       instructions: instructions.map(document => `Instructions from ${document.path}:\n\n${document.content.trim()}`),
       memory: memory?.text,
       mode: PromptPrefix.modeBlock(mode),
+      threads: PromptPrefix.threadsBlock(lineage),
     }
     const system = systemPromptOf(systemParts)
     const modelMessages = Conversation.toModelMessages(history)
@@ -138,6 +150,7 @@ export const assemblePrompt = (input: {
       mode,
       history,
       systemParts,
+      ancestors: lineage.length,
     }
     return { prompt, toolset, messages }
   })

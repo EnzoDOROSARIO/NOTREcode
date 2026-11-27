@@ -1,5 +1,7 @@
-import { Effect } from 'effect'
-import type { AgentMode } from './contracts.ts'
+import { Kernel } from '@maocode/kernel'
+import { threadsTree } from '@maocode/threads/contracts'
+import { Effect, Option } from 'effect'
+import { AgentLoopFailure, type AgentMode } from './contracts.ts'
 import type { MemoryPrompt } from './memory.ts'
 
 /**
@@ -46,6 +48,47 @@ const modeBlock = (mode: AgentMode): string | undefined =>
       ].join(' ')
     : undefined
 
+/**
+ * The ancestors of a thread, nearest first: a recorded parent link (`threads.link`, what a delegation records), then
+ * the import and fork sources — read from `threads.tree`, so a child's ancestry here is the one the user sees. A profile
+ * without the threads plugin has no lineage: no block.
+ */
+const ancestorsOf = (threadId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    if (Option.isNone(yield* Effect.option(kernel.operation(threadsTree.id)))) return []
+    const tree = yield* Effect.mapError(
+      kernel.invoke(threadsTree, { threadId }),
+      error =>
+        new AgentLoopFailure({
+          message: `threads.tree failed for ${threadId}: ${error._tag}`,
+          hint: 'Check the threads plugin, then run the turn again.',
+        }),
+    )
+    const focus = tree.nodes.find(node => node.thread.id === threadId)
+    const chain: Array<{ readonly threadId: string; readonly title: string }> = []
+    const seen = new Set([threadId])
+    const walk = (node: (typeof tree.nodes)[number] | undefined) => {
+      const parent = node?.parent
+      if (parent === undefined || parent === null || seen.has(parent.threadId)) return
+      const parentNode = tree.nodes.find(candidate => candidate.thread.id === parent.threadId)
+      seen.add(parent.threadId)
+      chain.push({ threadId: parent.threadId, title: parentNode?.thread.title ?? parent.threadId })
+      walk(parentNode)
+    }
+    walk(focus)
+    return chain
+  })
+
+const threadsBlock = (ancestors: ReadonlyArray<{ readonly threadId: string; readonly title: string }>) =>
+  ancestors.length === 0
+    ? undefined
+    : [
+        'You are working in a thread started from another thread.',
+        `It comes from: ${ancestors.map(ancestor => `"${ancestor.title}" (${ancestor.threadId})`).join(', then ')}.`,
+        'Your parent reads your final answer; nothing else you post reaches it, so put everything it needs in that answer.',
+      ].join(' ')
+
 /** FNV-1a over the prefix text: equal hashes mean byte-identical prefixes, which is what a provider cache needs. */
 const prefixHash = (text: string) => {
   let hash = 0x811c9dc5
@@ -60,5 +103,8 @@ const prefixHash = (text: string) => {
 export class PromptPrefix {
   static readonly frozen = makeFrozenPrefixes
   static readonly modeBlock = modeBlock
+  /** The thread's ancestors, nearest first: empty for a root, or a profile without the threads plugin. */
+  static readonly lineage = ancestorsOf
+  static readonly threadsBlock = threadsBlock
   static readonly hash = prefixHash
 }

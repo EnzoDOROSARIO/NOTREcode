@@ -322,8 +322,10 @@ describe.concurrent('agent modes, prompt prefix and context inspector', () => {
             const sections = Object.fromEntries(context.breakdown.map(part => [part.section, part]))
             assert.deepStrictEqual(
               context.breakdown.map(part => part.section),
-              ['system', 'instructions', 'memory', 'mode', 'tools', 'history', 'attachments'],
+              ['system', 'instructions', 'memory', 'mode', 'threads', 'tools', 'history', 'attachments'],
             )
+            assert.strictEqual(sections['threads']?.tokens, 0, 'a root thread has no lineage block')
+            assert.strictEqual(context.prefix.ancestors, 0)
             assert.isAbove(sections['instructions']?.tokens ?? 0, 0)
             assert.isTrue(sections['tools']?.prefix)
             assert.isFalse(sections['history']?.prefix)

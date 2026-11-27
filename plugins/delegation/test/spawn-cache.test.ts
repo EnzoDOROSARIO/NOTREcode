@@ -1,0 +1,367 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { agentContext, agentLoopPlugin, type AgentLoopSettings, agentRun } from '@maocode/agent-loop'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
+import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models'
+import { type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
+import { builtin, builtinPlugins, local } from '@maocode/runtime'
+import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { triggersPlugin } from '@maocode/triggers'
+import { Clock, ConfigProvider, Deferred, Effect, FileSystem, Fiber, Layer, Queue, Ref, Schema, Schedule, type Scope } from 'effect'
+import { agentDelegate } from '../src/index.ts'
+import { delegationPlugin, type DelegationOptions } from '../src/plugin.ts'
+
+const NoConfig = Schema.Struct({})
+
+const textOf = (request: ModelRequest) => request.messages.map(message => (message.role === 'user' ? message.content : JSON.stringify(message))).join('\n')
+
+/**
+ * `worker` calls a fixture tool then answers; the coordinator delegates its tasks and ends its turn. Children run
+ * concurrently, so every reply names only what its own request carried.
+ */
+const router = (request: ModelRequest): ScriptedTurn => {
+  if (request.system?.includes('WORKER') === true) {
+    if (request.messages.at(-1)?.role === 'tool') return { text: ['counted'] }
+    return { toolCalls: [{ name: 'fixture.echo', params: {} }] }
+  }
+  if (textOf(request).includes('Subagent results')) return { text: ['Summary: done'] }
+  // Only a coordinator whose user turn asks for delegation delegates; any other request gets a plain answer.
+  if (!textOf(request).includes('Count the apples.')) return { text: ['nothing to delegate'] }
+  return {
+    toolCalls: [{ name: 'agent_delegate', params: { tasks: [{ task: 'Task: apples', title: 'apples' }] } }],
+  }
+}
+
+const turns: ReadonlyArray<(request: ModelRequest) => ScriptedTurn> = Array.from({ length: 40 }, () => router)
+
+const echo = defineOperation({
+  id: 'fixture.echo',
+  kind: 'query',
+  description: 'Echoes the task of the thread it runs in.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ text: Schema.String }),
+})
+
+const echoFixture = definePlugin({
+  id: 'fixture-echo',
+  version: '1.0.0',
+  operations: [echo],
+  setup: Effect.succeed([
+    contribute(echo).impl({
+      name: 'fixture',
+      strength: 'default',
+      run: () =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          return { text: `thread ${invocation.scope.thread ?? 'none'}` }
+        }),
+    }),
+  ]),
+})
+
+interface SessionOptions {
+  readonly home: string
+  readonly agentLoop?: AgentLoopSettings
+  readonly delegation?: DelegationOptions
+  readonly plugins?: ReadonlyArray<Plugin<never>>
+}
+
+const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel | Scope.Scope>) => {
+  const extra = [
+    builtin({
+      id: 'models',
+      description: 'Scripted models.',
+      enabledByDefault: true,
+      config: NoConfig,
+      plugins: () => [modelsPlugin(), scriptedModels({ turns })],
+    }),
+    builtin({
+      id: 'agent-loop',
+      description: 'Native agent loop.',
+      enabledByDefault: true,
+      config: NoConfig,
+      plugins: () => [
+        agentLoopPlugin({
+          defaultModel: 'scripted/default',
+          ...options.agentLoop,
+          agents: options.agentLoop?.agents ?? [
+            { id: 'coordinator', systemPrompt: 'COORDINATOR: delegate, then summarize.', tools: ['agent.delegate', 'agent.children'] },
+            { id: 'worker', systemPrompt: 'WORKER: do the task and answer briefly.', tools: ['fixture.echo'] },
+          ],
+        }),
+      ],
+    }),
+  ]
+  const runtime = local({
+    project: null,
+    pluginLoad: 'off',
+    builtins: [...builtinPlugins.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
+    plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin(options.delegation), ...(options.plugins ?? [])],
+  })
+  const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: options.home } })))
+  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
+}
+
+const alice = { participant: { id: 'alice', kind: 'human' as const }, scope: {}, correlationId: 'test' }
+
+const scratchHome = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  return yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-spawn-cache-' })
+})
+
+const startedThread = (title: string, text = 'Count the apples.') =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const thread = yield* kernel.invoke(threadsCreate, { title })
+    yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+    return thread.id
+  }).pipe(Effect.provideService(CurrentInvocation, alice))
+
+interface DelegateTask {
+  readonly task: string
+  readonly agent?: string
+  readonly title?: string
+}
+
+/** One `agent.delegate` call made as the human, the way a coordinator turn would after its model asked for it. */
+const delegate = (threadId: string, tasks: readonly [DelegateTask, ...ReadonlyArray<DelegateTask>]) =>
+  Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(agentDelegate, { threadId, tasks })).pipe(Effect.provideService(CurrentInvocation, alice))
+
+/** Records each `models.invoke` request, in the order the provider receives it. */
+const requestsPlugin = (requests: Ref.Ref<ReadonlyArray<ModelRequest>>) =>
+  definePlugin({
+    id: 'fixture-requests',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(modelsInvoke).observe({
+        name: 'record',
+        tap: event => (event._tag === 'Started' ? Ref.update(requests, kept => [...kept, event.input]) : Effect.void),
+      }),
+    ]),
+  })
+
+/**
+ * Resolves once a request the predicate accepts has been observed by `requestsPlugin`: the signal a test waits on
+ * instead of sleeping.
+ */
+const awaitRequest = (requests: Ref.Ref<ReadonlyArray<ModelRequest>>, accept: (request: ModelRequest) => boolean) =>
+  Effect.gen(function* () {
+    const gate = yield* Deferred.make<ModelRequest>()
+    const found = (yield* Ref.get(requests)).find(accept)
+    if (found !== undefined) return found
+    yield* Effect.forkScoped(
+      Ref.get(requests).pipe(
+        Effect.flatMap(all => {
+          const match = all.find(accept)
+          // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- polling a Ref the provider fills; the test has no other signal
+          return match === undefined ? Effect.sleep('10 millis') : Effect.as(Deferred.succeed(gate, match), null)
+        }),
+        Effect.repeat(Schedule.recurs(10_000)),
+      ),
+    )
+    return yield* Deferred.await(gate)
+  })
+
+/**
+ * Queues the start of each child turn: the queue is fed when `agent.run` is asked for a new run, so a test reads the
+ * spacing between two children without waiting on either turn.
+ */
+const childStarts = (startedAt: Queue.Queue<number>) =>
+  definePlugin({
+    id: 'fixture-child-starts',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(agentRun).observe({
+        name: 'starts',
+        tap: event =>
+          event._tag === 'Started' && event.input.runId !== undefined
+            ? Effect.flatMap(
+                Effect.clockWith(clock => clock.currentTimeMillis),
+                now => Queue.offer(startedAt, now),
+              )
+            : Effect.void,
+      }),
+    ]),
+  })
+
+describe('a child agent request shares the coordinator prefix', () => {
+  it.live(
+    'a child running the same agent and tools sends the coordinator system prompt and tools byte-identical',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome
+        yield* session(
+          { home, agentLoop: { defaultAgent: 'worker' } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* startedThread('parent')
+            const delegated = yield* delegate(thread, [{ task: 'Task: apples', agent: 'worker', title: 'apples' }])
+            const child = delegated.children[0]?.threadId ?? ''
+            const parentContext = yield* kernel.invoke(agentContext, { threadId: thread, agent: 'worker' })
+            const childContext = yield* kernel.invoke(agentContext, { threadId: child, agent: 'worker' })
+            assert.strictEqual(parentContext.system, 'WORKER: do the task and answer briefly.', 'a root thread carries no lineage block')
+            assert.strictEqual(
+              childContext.system.replace(`${parentContext.system}\n\n---\n\n`, ''),
+              lineageBlockOf(childContext.system),
+              'the only addition to a child system prompt is its lineage block',
+            )
+            assert.isTrue(childContext.system.startsWith(parentContext.system), 'the agent prompt stays the shared prefix')
+            assert.strictEqual(JSON.stringify(childContext.tools), JSON.stringify(parentContext.tools), 'the tools are the same bytes')
+            assert.notStrictEqual(childContext.prefix.hash, parentContext.prefix.hash, 'a child names its parent, so its prefix is its own')
+            assert.strictEqual(parentContext.prefix.ancestors, 0, 'the coordinator is a root')
+            assert.strictEqual(childContext.prefix.ancestors, 1, 'the child names one ancestor')
+            assert.include(childContext.system, 'You are working in a thread started from another thread.')
+            assert.include(childContext.system, thread, 'it names the coordinator thread')
+            assert.notInclude(childContext.system, 'Task: apples', 'the task is not part of the prefix')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    15_000,
+  )
+
+  it.live(
+    'a child of a child names both ancestors, and its system prompt and tools still match a sibling of the same agent',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome
+        yield* session(
+          { home, agentLoop: { defaultAgent: 'worker' } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const root = yield* startedThread('root')
+            const first = yield* delegate(root, [{ task: 'Task: apples', agent: 'worker', title: 'apples' }])
+            const child = first.children[0]?.threadId ?? ''
+            const second = yield* delegate(child, [{ task: 'Task: pears', agent: 'worker', title: 'pears' }])
+            const grandchild = second.children[0]?.threadId ?? ''
+            const sibling = yield* delegate(child, [{ task: 'Task: plums', agent: 'worker', title: 'plums' }])
+            const other = sibling.children[0]?.threadId ?? ''
+            const contexts = yield* Effect.forEach([child, grandchild, other], threadId => kernel.invoke(agentContext, { threadId, agent: 'worker' }))
+            const [childContext, grandchildContext, otherContext] = contexts
+            assert.strictEqual(grandchildContext?.prefix.ancestors, 2)
+            assert.include(grandchildContext?.system ?? '', root)
+            assert.strictEqual(grandchildContext?.system, otherContext?.system, 'siblings with the same agent share the prefix bytes')
+            assert.strictEqual(JSON.stringify(grandchildContext?.tools), JSON.stringify(otherContext?.tools))
+            assert.strictEqual(grandchildContext?.prefix.hash, otherContext?.prefix.hash)
+            assert.strictEqual(childContext?.prefix.ancestors, 1)
+            assert.notStrictEqual(childContext?.prefix.hash, grandchildContext?.prefix.hash, 'a deeper child has its own lineage block')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
+  it.live(
+    'a different agent keeps its own prefix: matching never widens a child or its parent',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome
+        yield* session(
+          { home, agentLoop: { defaultAgent: 'worker' } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* startedThread('parent')
+            const delegated = yield* delegate(thread, [{ task: 'Task: apples', agent: 'worker', title: 'apples' }])
+            const child = delegated.children[0]?.threadId ?? ''
+            const coordinator = yield* kernel.invoke(agentContext, { threadId: thread, agent: 'coordinator' })
+            const worker = yield* kernel.invoke(agentContext, { threadId: child, agent: 'worker' })
+            assert.notStrictEqual(worker.prefix.hash, coordinator.prefix.hash, 'different instructions mean a different prefix')
+            assert.notStrictEqual(JSON.stringify(worker.tools), JSON.stringify(coordinator.tools), 'the worker keeps its own tool set')
+            assert.notInclude(JSON.stringify(worker.tools), 'agent_delegate', 'the child has no delegation tool of its own')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    15_000,
+  )
+
+  it.live(
+    'the exact requests of a child share every byte of its agent prompt and tools before the lineage block',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome
+        const requests = yield* Ref.make<ReadonlyArray<ModelRequest>>([])
+        yield* session(
+          { home, agentLoop: { defaultAgent: 'worker' }, plugins: [requestsPlugin(requests), echoFixture] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* startedThread('parent')
+            yield* delegate(parent, [{ task: 'Task: apples', agent: 'worker', title: 'apples' }])
+            // The child started in the background: its first model call is the signal to compare.
+            const childRequest = yield* awaitRequest(requests, request => (request.system ?? '').includes('started from another thread'))
+            // What a root thread of the same agent and tools sends: `agent.context` is the same assembly a turn uses.
+            const rootContext = yield* kernel.invoke(agentContext, { threadId: parent, agent: 'worker' })
+            assert.strictEqual(JSON.stringify(childRequest.tools), JSON.stringify(rootContext.tools), 'the tool schemas are the same bytes')
+            assert.isTrue((childRequest.system ?? '').startsWith(rootContext.system), 'the child prompt starts with the root prompt')
+            assert.strictEqual(
+              (childRequest.system ?? '').slice(rootContext.system.length).trim(),
+              '---'.concat('\n\n', lineageBlockOf(childRequest.system ?? '')),
+              'only the lineage block follows it',
+            )
+            assert.notInclude(childRequest.system ?? '', 'Task: apples', 'the task is never part of the prompt prefix')
+            assert.include(JSON.stringify(childRequest.messages), 'Task: apples', 'the child-specific task travels in the messages')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    25_000,
+  )
+})
+
+/** The lineage part of a child system prompt: everything after the first `---` separator. */
+const lineageBlockOf = (system: string) => system.slice(system.indexOf('\n\n---\n\n') + 7)
+
+describe('a stagger spaces the children of one batch', () => {
+  const twoTasks = [
+    { task: 'Task: apples', agent: 'worker', title: 'apples' },
+    { task: 'Task: pears', agent: 'worker', title: 'pears' },
+  ] as const
+
+  it.live(
+    'two children start `staggerMillis` apart, the first one immediately',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome
+        const starts = yield* Queue.unbounded<number>()
+        yield* session(
+          { home, agentLoop: { defaultAgent: 'worker' }, delegation: { staggerMillis: 2_000 }, plugins: [childStarts(starts)] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* startedThread('parent')
+            const forked = yield* Effect.forkScoped(
+              Effect.gen(function* () {
+                const delegated = yield* delegate(thread, twoTasks)
+                // The second child's first request only happens once the stagger let its run start.
+                yield* Effect.forEach(delegated.children, child => kernel.invoke(agentRun, { threadId: child.threadId, wait: true }), { discard: true })
+              }).pipe(Effect.provideService(CurrentInvocation, alice)),
+            )
+            const first = yield* Queue.take(starts)
+            const second = yield* Queue.take(starts)
+            yield* Fiber.join(forked)
+            // Real processes and a live clock: the gap holds the configured spacing between the two starts.
+            assert.isAtLeast(second - first, 1_500)
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    'a singleton never waits for the stagger',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome
+        yield* session(
+          { home, agentLoop: { defaultAgent: 'worker' }, delegation: { staggerMillis: 60_000 } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* startedThread('parent')
+            const started = yield* Clock.currentTimeMillis
+            const delegated = yield* delegate(thread, [{ task: 'Task: apples', agent: 'worker', title: 'apples' }])
+            // The child's first model call runs in the background; `wait: true` joins it instead of racing it.
+            yield* kernel.invoke(agentRun, { threadId: delegated.children[0]?.threadId ?? '', wait: true })
+            const elapsed = (yield* Clock.currentTimeMillis) - started
+            assert.isBelow(elapsed, 30_000, 'one child starts at once even with a long stagger configured')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+})
