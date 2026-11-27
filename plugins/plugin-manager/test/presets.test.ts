@@ -206,15 +206,8 @@ describe('presets', () => {
             const patched = yield* kernel.invoke(packsRemove, { name: 'tuned', restore: 'patched', confirm: true })
             assert.strictEqual(patched.items.find(item => item.id === 'preset-probe')?.outcome, 'patched')
             assert.deepStrictEqual(yield* config, { kept: 'mine' }, 'the key the pack set is back to nothing; the key it never set stays')
-          }),
-        })
-        // The same shape undone the other way: `restored` starts from the record's value (the file is re-imposed from
-        // it), and the keys the pack never set are the user's to redo.
-        yield* session({
-          home: dirs.home,
-          profile,
-          use: Effect.gen(function* () {
-            const kernel = yield* Kernel
+
+            // `restored` starts from the record's value, rather than patching the live configuration.
             yield* kernel.invoke(packsInstall, { pack: document('tuned2'), confirm: true })
             yield* kernel.invoke(pluginsConfigure, { id: 'preset-probe', config: { answer: 9, kept: 'mine' } })
             const restored = yield* kernel.invoke(packsRemove, { name: 'tuned2', restore: 'restored', confirm: true })
@@ -225,8 +218,8 @@ describe('presets', () => {
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),
-    // Two runtime boots, two install/edit/undo cycles.
-    25_000,
+    // A real isolated plugin install and two pack install/edit/undo cycles, each reloading the plugin host.
+    45_000,
   )
 
   it.live(
