@@ -95,6 +95,13 @@ first, or pass `-R <your dir>`.
 _Evidence:_ an agent ran `jj new` in the lead's working copy and moved its `@` and uncommitted work; the lead had to
 restore the revision, and the brief gained this rule.
 
+Never run a git command that moves HEAD, a branch or the index (`reset`, `checkout`, `switch`, `cherry-pick`, `stash`,
+`rebase`, `commit`) in any workspace: every workspace is a colocated git worktree of one shared jj repo, so jj then
+imports the moved HEAD as your `@`. Read old trees with `jj file show -r <rev> <path>` or `jj diff --from <rev>`; only
+`git ls-remote` and `git fetch` are allowed.
+_Evidence:_ an agent ran `git reset --hard <old rev>` to inspect an old tree; jj imported it and replaced its `@`, and it
+had to stop every agent while the lead checked the shared repo (nothing was lost that time).
+
 ### Rule 10 — anything that deletes or kills fails closed
 
 Anything that deletes or kills on the user's machine fails closed: any read error, unparseable value or doubt is a
