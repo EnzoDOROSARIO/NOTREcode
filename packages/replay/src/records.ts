@@ -19,10 +19,8 @@ export const ReplaySource = Schema.Literals(replaySources)
 export type ReplaySource = typeof ReplaySource.Type
 
 /** A replay-scoped identifier: `call:3`, `stream:7`, the surface's own id. Opaque to the scheduler, never a path. */
-const Identifier = Schema.String.pipe(Schema.brand('ReplayIdentifier'))
+export const Identifier = Schema.String
 export type Identifier = typeof Identifier.Type
-
-export const identifier = Schema.decodeUnknownSync(Identifier)
 
 export const ReplayManifest = Schema.Struct({
   kind: Schema.Literal('manifest'),
@@ -114,15 +112,16 @@ export type ReplayLine = typeof ReplayLine.Type
 
 const isRecord = (line: ReplayLine): line is ReplayRecord => line.kind !== 'manifest' && line.kind !== 'footer'
 
-export const manifestOf = (archive: ReadonlyArray<ReplayLine>): ReplayManifest | undefined => {
-  const [first] = archive
-  return first?.kind === 'manifest' ? first : undefined
+/** The parts of a validated archive a reader reaches for: its manifest, its footer, its sequenced records. */
+export const Archive = {
+  manifestOf: (archive: ReadonlyArray<ReplayLine>): ReplayManifest | undefined => {
+    const [first] = archive
+    return first?.kind === 'manifest' ? first : undefined
+  },
+  footerOf: (archive: ReadonlyArray<ReplayLine>): ReplayFooter | undefined => {
+    const last = archive[archive.length - 1]
+    return last?.kind === 'footer' ? last : undefined
+  },
+  /** The sequenced records, in file order. */
+  recordsOf: (archive: ReadonlyArray<ReplayLine>): ReadonlyArray<ReplayRecord> => archive.filter(isRecord),
 }
-
-export const footerOf = (archive: ReadonlyArray<ReplayLine>): ReplayFooter | undefined => {
-  const last = archive[archive.length - 1]
-  return last?.kind === 'footer' ? last : undefined
-}
-
-/** The sequenced records of a validated archive, in file order. */
-export const recordsOf = (archive: ReadonlyArray<ReplayLine>): ReadonlyArray<ReplayRecord> => archive.filter(isRecord)

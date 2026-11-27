@@ -29,17 +29,20 @@ export class ReplayDivergence extends Schema.TaggedError<ReplayDivergence>()('Re
 }) {}
 
 /** The inverse of `schema.Json`, for a divergence to name shapes without printing what a payload held. */
-export const shapeOf = (value: unknown): string => {
+const shapeOf = (value: Schema.Json | undefined): string => {
   if (value === null) return 'null'
   if (Array.isArray(value)) return `array(${value.length})`
   return typeof value
 }
 
 /** The first paths at which two JSON values differ, deepest last; `[]` when they are equal. */
-export const firstDifference = (options: {
+const isJsonObject = (value: Schema.Json | undefined): value is { readonly [key: string]: Schema.Json } =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+
+const firstDifferenceOf = (options: {
   readonly path: string
-  readonly expected: unknown
-  readonly actual: unknown
+  readonly expected: Schema.Json | undefined
+  readonly actual: Schema.Json | undefined
 }): { readonly path: string; readonly kind: 'missing' | 'type' | 'value' } | undefined => {
   const { path, expected, actual } = options
   if (shapeOf(expected) !== shapeOf(actual)) return { path, kind: 'type' }
@@ -47,22 +50,25 @@ export const firstDifference = (options: {
   if (Array.isArray(expected) && Array.isArray(actual)) {
     if (expected.length !== actual.length) return { path: `${path}.length`, kind: 'value' }
     for (const [index, element] of expected.entries()) {
-      const difference = firstDifference({ path: `${path}.${index}`, expected: element, actual: actual[index] })
+      const difference = firstDifferenceOf({ path: `${path}.${index}`, expected: element, actual: actual[index] })
       if (difference !== undefined) return difference
     }
     return undefined
   }
-  if (Array.isArray(expected) || Array.isArray(actual)) return { path, kind: 'value' }
-  const left = expected as Readonly<Record<string, unknown>>
-  const right = actual as Readonly<Record<string, unknown>>
-  for (const key of Object.keys(left)) {
-    if (!(key in right)) return { path: `${path}.${key}`, kind: 'missing' }
-    const difference = firstDifference({ path: `${path}.${key}`, expected: left[key], actual: right[key] })
+  if (!isJsonObject(expected) || !isJsonObject(actual)) return { path, kind: 'value' }
+  for (const key of Object.keys(expected)) {
+    if (!Object.hasOwn(actual, key)) return { path: `${path}.${key}`, kind: 'missing' }
+    const difference = firstDifferenceOf({ path: `${path}.${key}`, expected: expected[key], actual: actual[key] })
     if (difference !== undefined) return difference
   }
-  for (const key of Object.keys(right)) if (!(key in left)) return { path: `${path}.${key}`, kind: 'missing' }
+  for (const key of Object.keys(actual)) if (!Object.hasOwn(expected, key)) return { path: `${path}.${key}`, kind: 'missing' }
   return undefined
 }
+
+/** A record that delivers something to a running stream, as opposed to the call that opened it. */
+const isStreamDelivery = (record: ReplayRecord): record is StreamDelivery => record.kind === 'item' || record.kind === 'end' || record.kind === 'cancel'
+
+type StreamDelivery = Extract<ReplayRecord, { readonly kind: 'item' | 'end' | 'cancel' }>
 
 export interface ReplayExpectation {
   /** The next record that is not a boundary, or `undefined` at the archive's end. */
@@ -108,14 +114,16 @@ export interface ReplayConnection {
 }
 
 /**
- * Builds the offline connection over an archive. Every call starts by reading the next expected record, so the caller's
- * order is the archive's order: two concurrent identical calls carry distinct call ids because the archive holds two.
+ * Builds the offline connection over an archive. Calls are claimed in the order the archive holds them (a call record is
+ * consumed once, in step with the caller's own order), while stream items route by call id: two concurrent streams
+ * interleave exactly as recorded, and neither has to finish before the other starts.
  */
 export const replayConnection = (options: ReplayConnectionOptions): Effect.Effect<ReplayConnection> =>
   Effect.gen(function* () {
     const cursor = yield* Ref.make(0)
     const delivered = yield* Ref.make<ReadonlyArray<ReplayRecord>>([])
     const byId = new Map(options.operations.map(operation => [operation.id, operation]))
+    /** Claims the next unconsumed record, once: the cursor only moves forward, so a later reader sees later records. */
     const next = Effect.gen(function* () {
       const at = yield* Ref.get(cursor)
       const [record] = options.records.slice(at, at + 1)
@@ -124,10 +132,28 @@ export const replayConnection = (options: ReplayConnectionOptions): Effect.Effec
       yield* Ref.update(delivered, records => [...records, record])
       return record
     })
+    /** The next record still unclaimed, for a player inspecting where the replay stands. */
     const peek = Effect.gen(function* () {
       const at = yield* Ref.get(cursor)
       return options.records[at]
     })
+
+    /** The next record of a request, in the archive's monotonic order: items of running streams are skipped. */
+    const nextCallRecord = Effect.gen(function* () {
+      for (;;) {
+        const record = yield* next
+        if (record === undefined || record.kind === 'call') return record
+      }
+    })
+
+    /** The next unary answer: a result or a failure, stepping only over the items of streams still running. */
+    const nextUnaryRecord = Effect.gen(function* () {
+      for (;;) {
+        const record = yield* next
+        if (record === undefined || record.kind !== 'item') return record
+      }
+    })
+
     const start = (index: number) =>
       Effect.gen(function* () {
         yield* Ref.set(cursor, index)
@@ -135,7 +161,14 @@ export const replayConnection = (options: ReplayConnectionOptions): Effect.Effec
       })
 
     /** The divergence a call is stopped by, with the seq and the field path the plan promises. */
-    const divergent = (fields: { readonly kind: ReplayDivergence['kind']; readonly seq?: number; readonly operation: string; readonly path: string; readonly expected: string; readonly actual: string }) =>
+    const divergent = (fields: {
+      readonly kind: ReplayDivergence['kind']
+      readonly seq?: number
+      readonly operation: string
+      readonly path: string
+      readonly expected: string
+      readonly actual: string
+    }) =>
       new ReplayDivergence({
         ...fields,
         hint:
@@ -144,16 +177,19 @@ export const replayConnection = (options: ReplayConnectionOptions): Effect.Effec
             : 'The replay reproduces a recording exactly: make the same action as the recording at this point, or re-record it.',
       })
 
-    /** Reads the call record a call must start with, failing closed on a missing, extra or different one. */
-    const expectCall = (operation: string, input: unknown) =>
+    /**
+     * Reads the call record a call must start with. Only `call` records are claimed here: a concurrent stream's items sit
+     * between requests in the archive, and they belong to that stream, so a request steps over them.
+     */
+    const expectCall = (operation: string, input: Schema.Json) =>
       Effect.gen(function* () {
-        const record = yield* next
+        const record = yield* nextCallRecord
         if (record === undefined) return yield* divergent({ kind: 'exhausted', operation, path: 'records', expected: operation, actual: 'end of recording' })
         if (record.kind !== 'call')
           return yield* divergent({ kind: 'extra', seq: record.seq, operation, path: 'kind', expected: `call ${operation}`, actual: record.kind })
         if (record.operation !== operation)
           return yield* divergent({ kind: 'mismatch', seq: record.seq, operation, path: 'operation', expected: record.operation, actual: operation })
-        const difference = firstDifference({ path: 'input', expected: record.input, actual: input })
+        const difference = firstDifferenceOf({ path: 'input', expected: record.input, actual: input })
         if (difference !== undefined)
           return yield* divergent({
             kind: difference.kind === 'missing' ? 'missing' : 'mismatch',
@@ -166,14 +202,13 @@ export const replayConnection = (options: ReplayConnectionOptions): Effect.Effec
         return record
       })
 
-    /** The unary answer recorded for a call: a result or a wire error. */
+    /** The unary answer recorded for a call: a result or a wire error, again stepping over other calls' stream items. */
     const expectUnary = (operation: string, call: string) =>
       Effect.gen(function* () {
-        const record = yield* next
+        const record = yield* nextUnaryRecord
         if (record === undefined) return yield* divergent({ kind: 'exhausted', operation, path: 'records', expected: call, actual: 'end of recording' })
         if (record.kind === 'result' || record.kind === 'fail') {
-          if (record.call !== call)
-            return yield* divergent({ kind: 'mismatch', seq: record.seq, operation, path: 'call', expected: call, actual: record.call })
+          if (record.call !== call) return yield* divergent({ kind: 'mismatch', seq: record.seq, operation, path: 'call', expected: call, actual: record.call })
           return record
         }
         return yield* divergent({ kind: 'extra', seq: record.seq, operation, path: 'kind', expected: `result or fail for ${call}`, actual: record.kind })
@@ -193,49 +228,78 @@ export const replayConnection = (options: ReplayConnectionOptions): Effect.Effec
         const call = yield* expectCall(operationId, input)
         const record = yield* expectUnary(operationId, call.call)
         if (record.kind === 'fail') return yield* Effect.fail(wireError(operationId, record.error))
-        const decoded = yield* decodeOutput(known, record.output)
-        return decoded
+        return record.output
       })
 
-    const streamEncoded = (operationId: string, input: Schema.Json): Stream.Stream<unknown, ReplayConnectionError> =>
+    const streamEncoded = (operationId: string, input: Schema.Json): Stream.Stream<Schema.Json, ReplayConnectionError> =>
       Stream.unwrap(
         Effect.gen(function* () {
           const known = byId.get(operationId)
           if (known === undefined)
             return Stream.fail(
-              yield* divergent({ kind: 'unexpected', operation: operationId, path: 'operation', expected: operationId, actual: [...byId.keys()].sort().join(', ') }),
+              yield* divergent({
+                kind: 'unexpected',
+                operation: operationId,
+                path: 'operation',
+                expected: operationId,
+                actual: [...byId.keys()].sort().join(', '),
+              }),
             )
           const call = yield* expectCall(operationId, input)
           return streamItems(operationId, call.call)
         }),
       )
 
-    /** Items in the archive's order up to the recorded end; an interruption of the consumer is a recorded cancel. */
-    const streamItems = (operationId: string, call: string): Stream.Stream<unknown, ReplayConnectionError> =>
-      Stream.fromEffectRepeat(
+    /**
+     * The stream's own items, in recorded order, until its end. A stream reads by call id from the archive's own
+     * positions, so two concurrent streams interleave exactly as recorded and neither consumes the other's records; a
+     * `cancel` record means the recorder's consumer stopped, and the replay stops there too.
+     */
+    const streamItems = (operationId: string, call: string): Stream.Stream<Schema.Json, ReplayConnectionError> =>
+      Stream.unwrap(
         Effect.gen(function* () {
-          const record = yield* next
-          if (record === undefined)
-            return yield* divergent({ kind: 'exhausted', operation: operationId, path: 'records', expected: call, actual: 'end of recording' })
-          if (record.kind === 'item') {
-            if (record.call !== call)
-              return yield* divergent({ kind: 'mismatch', seq: record.seq, operation: operationId, path: 'call', expected: call, actual: record.call })
-            return { _tag: 'item' as const, item: record.item }
-          }
-          if (record.kind === 'end' || record.kind === 'cancel') return { _tag: 'end' as const, record }
-          return yield* divergent({ kind: 'extra', seq: record.seq, operation: operationId, path: 'kind', expected: `item, end or cancel for ${call}`, actual: record.kind })
+          // The call record was claimed already: a stream reads the deliveries that follow it for its own call.
+          const positions = options.records.flatMap((record, index) => (isStreamDelivery(record) && record.call === call ? [index] : []))
+          const cursor = yield* Ref.make(0)
+          return Stream.fromEffectRepeat(
+            Effect.gen(function* () {
+              const step = yield* Ref.getAndUpdate(cursor, current => current + 1)
+              const index = positions[step]
+              const at = index === undefined ? undefined : options.records[index]
+              if (at === undefined)
+                return yield* divergent({ kind: 'exhausted', operation: operationId, path: 'records', expected: call, actual: 'end of recording' })
+              yield* Ref.update(delivered, records => [...records, at])
+              if (at.kind === 'item') return { _tag: 'item' as const, item: at.item }
+              if (at.kind === 'end' || at.kind === 'cancel') return { _tag: 'end' as const, record: at }
+              return yield* divergent({
+                kind: 'extra',
+                seq: at.seq,
+                operation: operationId,
+                path: 'kind',
+                expected: `item, end or cancel for ${call}`,
+                actual: at.kind,
+              })
+            }),
+          ).pipe(
+            Stream.takeUntil(step => step._tag === 'end'),
+            Stream.map(step => (step._tag === 'item' ? step.item : undefined)),
+            Stream.filter(value => value !== undefined),
+          )
         }),
-      ).pipe(
-        Stream.takeUntil(step => step._tag === 'end' && step.record.kind === 'end'),
-        Stream.map(step => (step._tag === 'item' ? step.item : undefined)),
-        Stream.filter(value => value !== undefined),
       )
 
     const connection: ReplayConnectionInterface = {
       channel: 'remote',
       participant: Effect.succeed(options.participant),
-      invoke: (operation, input) => invokeEncoded(operation.id, Schema.is(Schema.Json)(input) ? input : null),
-      stream: (operation, input) => streamEncoded(operation.id, Schema.is(Schema.Json)(input) ? input : null) as Stream.Stream<never, ReplayConnectionError>,
+      invoke: (operation, input) =>
+        encodeInput(operation, input).pipe(
+          Effect.flatMap(encoded => invokeEncoded(operation.id, encoded)),
+          Effect.flatMap(output => decodeOutput(operation, output)),
+        ),
+      stream: (operation, input) =>
+        Stream.unwrap(Effect.map(encodeInput(operation, input), encoded => streamEncoded(operation.id, encoded))).pipe(
+          Stream.mapEffect(output => decodeOutput(operation, output)),
+        ),
       invokeEncoded,
       streamEncoded,
       close: Effect.void,
@@ -250,14 +314,25 @@ export const replayConnection = (options: ReplayConnectionOptions): Effect.Effec
 
 /** A recorded wire error, decoded by the same Schema a transport decodes with; an unknown shape is `OperationFailed`. */
 const wireError = (operationId: string, recorded: Schema.Json): EncodedCallError =>
-  Schema.is(OperationFailed)(recorded)
-    ? recorded
-    : Schema.is(InvalidInput)(recorded)
-      ? recorded
-      : new OperationFailed({ operationId, error: recorded })
+  Schema.is(OperationFailed)(recorded) ? recorded : Schema.is(InvalidInput)(recorded) ? recorded : new OperationFailed({ operationId, error: recorded })
 
-const decodeOutput = <I, O, E, K extends 'query' | 'mutation' | 'stream' | 'subscription'>(operation: OperationDef<I, O, E, K>, recorded: Schema.Json) =>
-  Schema.decodeUnknownEffect(operation.output)(recorded).pipe(
-    Effect.mapError(() => new OperationFailed({ operationId: operation.id, error: recorded })),
+const encodeInput = <I, O, E, K extends 'query' | 'mutation' | 'stream' | 'subscription'>(operation: OperationDef<I, O, E, K>, input: I) =>
+  Schema.encodeEffect(Schema.toCodecJson(operation.input))(input).pipe(
+    Effect.mapError(
+      () =>
+        new InvalidInput({
+          operationId: operation.id,
+          message: 'Input does not match the replay operation Schema.',
+          by: 'replay',
+          hint: 'Pass an input that matches the operation contract.',
+        }),
+    ),
   )
 
+const decodeOutput = <I, O, E, K extends 'query' | 'mutation' | 'stream' | 'subscription'>(operation: OperationDef<I, O, E, K>, recorded: Schema.Json) =>
+  Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))(recorded).pipe(
+    Effect.mapError(() => new OperationFailed({ operationId: operation.id, error: 'Recorded output does not match the operation contract.' })),
+  )
+
+/** The comparison a divergence reports: a shape and the first field path two payloads differ at. */
+export const Drift = { shapeOf, firstDifference: firstDifferenceOf }

@@ -16,8 +16,5 @@
     "@maocode/sdk": "workspace:*",
     "@maocode/transport": "workspace:*",
     "effect": "catalog:"
-  },
-  "devDependencies": {
-    "@effect/platform-node": "catalog:"
   }
 }

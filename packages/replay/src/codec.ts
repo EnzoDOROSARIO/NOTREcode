@@ -1,5 +1,5 @@
-import { Effect, Schema } from 'effect'
-import { replayFormatVersion, ReplayFooter, ReplayLine, ReplayManifest, type ReplayRecord, recordsOf } from './records.ts'
+import { Effect, Option, Schema } from 'effect'
+import { Archive, replayFormatVersion, ReplayFooter, ReplayLine, ReplayManifest, type ReplayRecord } from './records.ts'
 
 /**
  * The canonical NDJSON codec: one JSON object per line, keys in the order the encoder emits, no whitespace. Two runs of
@@ -22,16 +22,11 @@ export class ReplayUnsupported extends Schema.TaggedError<ReplayUnsupported>()('
 
 const encodeLine = Schema.encodeSync(ReplayLine)
 
-/** One validated line as JSON, without its newline: a writer adds the terminator, a test can build a file by hand. */
-export const encodeReplayLine = (line: ReplayLine): string => JSON.stringify(encodeLine(line))
-
-/** The three line kinds, for a writer that holds one at a time. */
-export const encodeReplayManifest = (manifest: ReplayManifest): string => encodeReplayLine(manifest)
-export const encodeReplayRecord = (record: ReplayRecord): string => encodeReplayLine(record)
-export const encodeReplayFooter = (footer: ReplayFooter): string => encodeReplayLine(footer)
-
-/** The archive as NDJSON, for a reader, a fixture or a digest. */
-export const encodeArchive = (archive: ReadonlyArray<ReplayLine>): string => `${archive.map(encodeReplayLine).join('\n')}\n`
+/**
+ * One validated line as JSON, without its newline (a writer adds the terminator, a test can build a file by hand), and
+ * the whole archive as NDJSON for a reader, a fixture or a digest.
+ */
+const encodeLineJson = (line: ReplayLine): string => JSON.stringify(encodeLine(line))
 
 const malformed = (line: number, reason: string) =>
   new ReplayMalformed({
@@ -40,22 +35,25 @@ const malformed = (line: number, reason: string) =>
     hint: `Line ${line + 1} of the recording is not a .maoreplay v1 line: re-export it from the recording session, or pick another file.`,
   })
 
-/** A line object before it is decoded, so version fields can be refused before a literal rejects them. */
-const isJsonObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value)
+/** A line before it is decoded: any JSON value, so version fields are read before a literal rejects them. */
+const JsonValue = Schema.Unknown
+const JsonObject = Schema.Record(Schema.String, JsonValue)
+/** What a version refusal can name: the raw field, or the absence of a field. */
+const VersionValue = Schema.Union([JsonValue, Schema.Undefined])
 
-const versionOf = (raw: unknown, field: 'formatVersion' | 'recordVersion') => (isJsonObject(raw) ? raw[field] : undefined)
+const shownVersion = (value: typeof VersionValue.Type): string => (value === undefined ? 'missing' : JSON.stringify(value))
 
-const unsupportedMajor = (value: unknown) =>
+const unsupportedMajor = (value: typeof VersionValue.Type) =>
   new ReplayUnsupported({
     field: 'formatVersion',
-    value: JSON.stringify(value) ?? 'missing',
+    value: shownVersion(value),
     hint: 'This .maoreplay was written by another major version: open it with the app version that recorded it, or re-record it.',
   })
 
-const unsupportedRecordVersion = (value: unknown) =>
+const unsupportedRecordVersion = (value: typeof VersionValue.Type) =>
   new ReplayUnsupported({
     field: 'recordVersion',
-    value: JSON.stringify(value) ?? 'missing',
+    value: shownVersion(value),
     hint: 'This .maoreplay uses a newer record schema: update the app that plays it, then try again.',
   })
 
@@ -76,10 +74,14 @@ const missingFooter = () =>
 const decodeLine = Schema.decodeUnknownEffect(ReplayLine)
 
 const parseLine = (text: string, line: number) =>
-  Effect.try({
-    try: () => JSON.parse(text) as unknown,
-    catch: () => malformed(line, 'the line is not JSON'),
-  })
+  Schema.decodeUnknownEffect(Schema.fromJsonString(JsonValue))(text).pipe(Effect.mapError(() => malformed(line, 'the line is not JSON')))
+
+const decodeJsonObject = Schema.decodeUnknownOption(Schema.fromJsonString(JsonObject))
+
+const versionOf = (line: string, field: 'formatVersion' | 'recordVersion') => {
+  const parsed = decodeJsonObject(line)
+  return Option.match(parsed, { onNone: (): typeof VersionValue.Type => undefined, onSome: object => object[field] })
+}
 
 const decodeLineAt = (text: string, line: number) =>
   parseLine(text, line).pipe(
@@ -111,28 +113,37 @@ const contiguousSequences = (records: ReadonlyArray<ReplayRecord>) =>
   })
 
 /** Versions are checked on the raw manifest, before the literal decoder would report them as a schema mismatch. */
-const supportedVersions = (firstRaw: unknown) =>
+const supportedVersions = (firstLine: string) =>
   Effect.gen(function* () {
-    const major = versionOf(firstRaw, 'formatVersion')
+    const major = versionOf(firstLine, 'formatVersion')
     if (major !== replayFormatVersion) return yield* unsupportedMajor(major)
-    const records = versionOf(firstRaw, 'recordVersion')
+    const records = versionOf(firstLine, 'recordVersion')
     if (records !== 1) return yield* unsupportedRecordVersion(records)
   })
 
-/**
- * Reads an archive from NDJSON text. Fails with `ReplayUnsupported` for a major or record version this build does not
- * implement, and `ReplayMalformed` for anything that is not a whole, ordered, contiguous v1 archive.
- */
-export const decodeArchive = (source: string): Effect.Effect<ReadonlyArray<ReplayLine>, ReplayUnsupported | ReplayMalformed> =>
-  Effect.gen(function* () {
-    // A trailing newline terminates the last line; an empty line anywhere else is a hole in the file.
-    const lines = source.endsWith('\n') ? source.slice(0, -1).split('\n') : source.split('\n')
-    if (lines.length === 1 && lines[0] === '') return yield* emptyArchive()
-    const firstRaw = yield* parseLine(lines[0] ?? '', 0)
-    if (!isJsonObject(firstRaw) || firstRaw.kind !== 'manifest') return yield* malformed(0, 'the first line is not a manifest')
-    yield* supportedVersions(firstRaw)
-    const archive = yield* Effect.forEach(lines, (text, line) => decodeLineAt(text, line))
-    yield* archiveShape(archive)
-    yield* contiguousSequences(recordsOf(archive))
-    return archive
-  })
+export const Codec = {
+  encodeLine: encodeLineJson,
+  encodeManifest: (manifest: ReplayManifest): string => encodeLineJson(manifest),
+  encodeRecord: (record: ReplayRecord): string => encodeLineJson(record),
+  encodeFooter: (footer: ReplayFooter): string => encodeLineJson(footer),
+  encodeArchive: (archive: ReadonlyArray<ReplayLine>): string => `${archive.map(encodeLineJson).join('\n')}\n`,
+  /**
+   * Reads an archive from NDJSON text. Fails with `ReplayUnsupported` for a major or record version this build does not
+   * implement, and `ReplayMalformed` for anything that is not a whole, ordered, contiguous v1 archive.
+   */
+  decodeArchive: (source: string): Effect.Effect<ReadonlyArray<ReplayLine>, ReplayUnsupported | ReplayMalformed> =>
+    Effect.gen(function* () {
+      // A trailing newline terminates the last line; an empty line anywhere else is a hole in the file.
+      const lines = source.endsWith('\n') ? source.slice(0, -1).split('\n') : source.split('\n')
+      if (lines.length === 1 && lines[0] === '') return yield* emptyArchive()
+      const firstLine = lines[0] ?? ''
+      const firstRaw = yield* parseLine(firstLine, 0)
+      if (Schema.is(JsonObject)(firstRaw) && firstRaw.kind !== 'manifest') return yield* malformed(0, 'the first line is not a manifest')
+      if (!Schema.is(JsonObject)(firstRaw)) return yield* malformed(0, 'the first line is not a manifest')
+      yield* supportedVersions(firstLine)
+      const archive = yield* Effect.forEach(lines, (text, line) => decodeLineAt(text, line))
+      yield* archiveShape(archive)
+      yield* contiguousSequences(Archive.recordsOf(archive))
+      return archive
+    }),
+}

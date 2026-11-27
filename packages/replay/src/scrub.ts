@@ -28,7 +28,12 @@ export type ProjectionOutcome =
   | { readonly kind: 'projected'; readonly value: Schema.Json; readonly dropped: ReadonlyArray<string> }
   | { readonly kind: 'gap'; readonly gap: CaptureGap }
 
-const isPlainObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value)
+/** A JSON object is created by `{}` or `JSON.parse`: anything else (a Date, a Map, a class instance) is not one. */
+const isPlainObject = (value: unknown): value is object => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const prototype: unknown = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
 
 /** Rejects what a JSON encoding would flatten or stringify: a Date, an instance with methods, a cycle, a bigint. */
 const isRecordable = (value: unknown, depth = 0): value is Schema.Json => {
@@ -52,13 +57,12 @@ export interface ReplayProjectors {
  * The registry a capture starts from. Two projectors may not cover one operation (that is an ambiguity at capture
  * time, refused when the registry is built), and an input that is not a JSON object is a gap, never a redacted guess.
  */
-export const replayProjectors = (projectors: ReadonlyArray<Projector>): ReplayProjectors => {
+const makeProjectors = (projectors: ReadonlyArray<Projector>): ReplayProjectors => {
   const byOperation = new Map<string, Projector>()
   for (const projector of projectors)
     for (const operation of projector.operations) {
       const existing = byOperation.get(operation)
-      if (existing !== undefined)
-        throw new Error(`two replay projectors cover ${operation}: one operation records its payloads one way, so name it once`)
+      if (existing !== undefined) throw new Error(`two replay projectors cover ${operation}: one operation records its payloads one way, so name it once`)
       byOperation.set(operation, projector)
     }
   return {
@@ -67,19 +71,21 @@ export const replayProjectors = (projectors: ReadonlyArray<Projector>): ReplayPr
     projectInput: ({ operation, input }) => {
       const projector = byOperation.get(operation)
       if (projector === undefined) return { kind: 'gap', gap: { operation, field: 'input', reason: 'no-projector' } }
-      if (!isRecordable(input))
-        return { kind: 'gap', gap: { operation, field: 'input', reason: 'not-recordable' } }
+      if (!isRecordable(input)) return { kind: 'gap', gap: { operation, field: 'input', reason: 'not-recordable' } }
       const allowed = new Set(projector.fields)
       if (!isPlainObject(input)) {
         // A JSON scalar or array is recordable but has no named field: keep it whole only when the projector says so.
-        return allowed.has('*') ? { kind: 'projected', value: input, dropped: [] } : { kind: 'gap', gap: { operation, field: 'input', reason: 'not-recordable' } }
+        return allowed.has('*')
+          ? { kind: 'projected', value: input, dropped: [] }
+          : { kind: 'gap', gap: { operation, field: 'input', reason: 'not-recordable' } }
       }
       const kept: Record<string, Schema.Json> = {}
       const dropped: Array<string> = []
       for (const [key, value] of Object.entries(input)) {
         if (!allowed.has(key)) dropped.push(key)
-        else if (isRecordable(value)) kept[key] = value
-        else dropped.push(key)
+        // A named field holding a Date, a cycle or an instance would be flattened by JSON: that is a gap, not a value.
+        else if (!isRecordable(value)) return { kind: 'gap', gap: { operation, field: key, reason: 'not-recordable' } }
+        else kept[key] = value
       }
       for (const key of dropped) kept[key] = redactedMarker
       return { kind: 'projected', value: kept, dropped }
@@ -88,5 +94,8 @@ export const replayProjectors = (projectors: ReadonlyArray<Projector>): ReplayPr
 }
 
 /** The manifest's view of the registry: which operations may be recorded and which of their fields. */
-export const declaredProjectors = (registry: ReplayProjectors): ReadonlyArray<{ readonly operation: string; readonly fields: ReadonlyArray<string> }> =>
+const declaredProjectorsOf = (registry: ReplayProjectors): ReadonlyArray<{ readonly operation: string; readonly fields: ReadonlyArray<string> }> =>
   registry.projectors.flatMap(projector => projector.operations.map(operation => ({ operation, fields: [...projector.fields] })))
+
+/** Builds the projector registry a capture starts from, and the manifest view of the coverage it declares. */
+export const Scrub = { projectors: makeProjectors, declared: declaredProjectorsOf }

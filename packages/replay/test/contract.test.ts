@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
-import { decodeArchive, encodeArchive, encodeReplayManifest, encodeReplayRecord } from '../src/codec.ts'
+import { Effect, Schema } from 'effect'
+import { Codec, ReplayMalformed, type ReplayUnsupported } from '../src/codec.ts'
 import { type ReplayManifest, ReplayRecord } from '../src/records.ts'
 
 /**
@@ -46,7 +46,13 @@ const result = (seq: number, overrides: Partial<Extract<ReplayRecord, { kind: 'r
 
 const footer = (seq: number) => ({ kind: 'footer' as const, status: 'complete' as const, seq, digest: 'f'.repeat(64) })
 
-const archiveWith = (records: ReadonlyArray<ReplayRecord>) => encodeArchive([manifest(), ...records, footer(records.length)])
+const archiveWith = (records: ReadonlyArray<ReplayRecord>) => Codec.encodeArchive([manifest(), ...records, footer(records.length)])
+
+/** The malformed shape of a refusal: a version refusal is checked where it is expected, by `_tag`. */
+const malformedOf = (error: ReplayMalformed | ReplayUnsupported): ReplayMalformed => {
+  assert.strictEqual(error._tag, 'ReplayMalformed', 'a structural defect is a malformed archive')
+  return Schema.is(ReplayMalformed)(error) ? error : new ReplayMalformed({ line: 0, reason: 'not malformed', hint: '' })
+}
 
 describe('the .maoreplay codec', () => {
   it('encodes the same records to the same bytes twice, so a fixture digest means something', () => {
@@ -59,9 +65,12 @@ describe('the .maoreplay codec', () => {
   it.effect('round-trips an archive: manifest, records and footer come back equal', () =>
     Effect.gen(function* () {
       const encoded = archiveWith([call(0), result(1)])
-      const decoded = yield* decodeArchive(encoded)
-      assert.deepStrictEqual(decoded.map(line => line.kind), ['manifest', 'call', 'result', 'footer'])
-      assert.strictEqual(encodeArchive(decoded), encoded)
+      const decoded = yield* Codec.decodeArchive(encoded)
+      assert.deepStrictEqual(
+        decoded.map(line => line.kind),
+        ['manifest', 'call', 'result', 'footer'],
+      )
+      assert.strictEqual(Codec.encodeArchive(decoded), encoded)
     }),
   )
 
@@ -72,28 +81,28 @@ describe('the .maoreplay codec', () => {
 
   it.effect('refuses an empty file', () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(decodeArchive(''))
+      const error = malformedOf(yield* Effect.flip(Codec.decodeArchive('')))
       assert.include(error.reason, 'no lines')
     }),
   )
 
   it.effect('refuses a file whose first line is not a manifest', () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(decodeArchive(`${encodeReplayRecord(call(0))}\n${JSON.stringify(footer(1))}\n`))
+      const error = malformedOf(yield* Effect.flip(Codec.decodeArchive(`${Codec.encodeRecord(call(0))}\n${JSON.stringify(footer(1))}\n`)))
       assert.include(error.reason, 'first line')
     }),
   )
 
   it.effect('refuses a recording with no footer, which is a truncated or unfinished write', () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(decodeArchive(encodeReplayManifest(manifest())))
+      const error = malformedOf(yield* Effect.flip(Codec.decodeArchive(Codec.encodeManifest(manifest()))))
       assert.include(error.reason, 'footer')
     }),
   )
 
   it.effect('refuses a non-contiguous seq, naming the record that breaks the order', () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(decodeArchive(archiveWith([call(0), result(7)])))
+      const error = malformedOf(yield* Effect.flip(Codec.decodeArchive(archiveWith([call(0), result(7)]))))
       assert.strictEqual(error.line, 2)
       assert.include(error.reason, 'seq 7')
     }),
@@ -101,16 +110,16 @@ describe('the .maoreplay codec', () => {
 
   it.effect('refuses a second manifest line', () =>
     Effect.gen(function* () {
-      const doubled = `${encodeReplayManifest(manifest())}\n${encodeReplayManifest(manifest())}\n${JSON.stringify(footer(0))}\n`
-      const error = yield* Effect.flip(decodeArchive(doubled))
+      const doubled = `${Codec.encodeManifest(manifest())}\n${Codec.encodeManifest(manifest())}\n${JSON.stringify(footer(0))}\n`
+      const error = malformedOf(yield* Effect.flip(Codec.decodeArchive(doubled)))
       assert.include(error.reason, 'second manifest')
     }),
   )
 
   it.effect('refuses a footer that is not last', () =>
     Effect.gen(function* () {
-      const doubled = `${encodeReplayManifest(manifest())}\n${JSON.stringify(footer(0))}\n${JSON.stringify(footer(0))}\n`
-      const error = yield* Effect.flip(decodeArchive(doubled))
+      const doubled = `${Codec.encodeManifest(manifest())}\n${JSON.stringify(footer(0))}\n${JSON.stringify(footer(0))}\n`
+      const error = malformedOf(yield* Effect.flip(Codec.decodeArchive(doubled)))
       assert.include(error.reason, 'footer appears before the last line')
       assert.strictEqual(error.line, 1)
     }),
@@ -118,7 +127,7 @@ describe('the .maoreplay codec', () => {
 
   it.effect('refuses a line that is not JSON', () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(decodeArchive(`${encodeReplayManifest(manifest())}\nnot json\n`))
+      const error = malformedOf(yield* Effect.flip(Codec.decodeArchive(`${Codec.encodeManifest(manifest())}\nnot json\n`)))
       assert.strictEqual(error.line, 1)
       assert.include(error.reason, 'not JSON')
     }),
@@ -127,7 +136,7 @@ describe('the .maoreplay codec', () => {
   it.effect('refuses an unknown record kind rather than ignoring it', () =>
     Effect.gen(function* () {
       const payload = JSON.stringify({ kind: 'telepathy', seq: 0, offsetNanos: 0, source: 'ui' })
-      const error = yield* Effect.flip(decodeArchive(`${encodeReplayManifest(manifest())}\n${payload}\n${JSON.stringify(footer(1))}\n`))
+      const error = malformedOf(yield* Effect.flip(Codec.decodeArchive(`${Codec.encodeManifest(manifest())}\n${payload}\n${JSON.stringify(footer(1))}\n`)))
       assert.include(error.reason, 'v1 record schema')
     }),
   )
@@ -135,18 +144,18 @@ describe('the .maoreplay codec', () => {
   it.effect('refuses another container major with a matching-build hint, before the literal decoder sees it', () =>
     Effect.gen(function* () {
       const future = { ...manifest(), formatVersion: 2 }
-      const error = yield* Effect.flip(decodeArchive(`${JSON.stringify(future)}\n${JSON.stringify(footer(0))}\n`))
+      const error = yield* Effect.flip(Codec.decodeArchive(`${JSON.stringify(future)}\n${JSON.stringify(footer(0))}\n`))
       assert.strictEqual(error._tag, 'ReplayUnsupported')
-      assert.strictEqual(error.field, 'formatVersion')
+      assert.strictEqual(error._tag === 'ReplayUnsupported' ? error.field : undefined, 'formatVersion')
     }),
   )
 
   it.effect('refuses a newer record schema version', () =>
     Effect.gen(function* () {
       const newer = { ...manifest(), recordVersion: 2 }
-      const error = yield* Effect.flip(decodeArchive(`${JSON.stringify(newer)}\n${JSON.stringify(footer(0))}\n`))
+      const error = yield* Effect.flip(Codec.decodeArchive(`${JSON.stringify(newer)}\n${JSON.stringify(footer(0))}\n`))
       assert.strictEqual(error._tag, 'ReplayUnsupported')
-      assert.strictEqual(error.field, 'recordVersion')
+      assert.strictEqual(error._tag === 'ReplayUnsupported' ? error.field : undefined, 'recordVersion')
     }),
   )
 })

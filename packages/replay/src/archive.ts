@@ -1,8 +1,8 @@
-import { Data, Effect, Schema } from 'effect'
+import { Data, Effect } from 'effect'
 import { sha256Hex } from '@maocode/transport/sha256'
-import { decodeArchive, encodeArchive, encodeReplayFooter, encodeReplayLine, ReplayMalformed } from './codec.ts'
+import { Codec, ReplayMalformed } from './codec.ts'
 import { type ReplayFooter, ReplayLine, type ReplayManifest, type ReplayRecord } from './records.ts'
-import { type CaptureGap, declaredProjectors, type ReplayProjectors } from './scrub.ts'
+import { type CaptureGap, type ReplayProjectors, Scrub } from './scrub.ts'
 
 /**
  * A capture is bounded before it is written: a byte ceiling, a record ceiling, a per-record ceiling and a session
@@ -61,7 +61,7 @@ interface CaptureState {
 const encoder = new TextEncoder()
 
 // A written line costs its JSON plus the NDJSON terminator.
-const lineBytes = (line: ReplayLine): number => encoder.encode(`${encodeReplayLine(line)}\n`).length
+const lineBytes = (line: ReplayLine): number => encoder.encode(`${Codec.encodeLine(line)}\n`).length
 
 const reasonOf = (gaps: ReadonlyArray<CaptureGap>): string => {
   const [first] = gaps
@@ -69,7 +69,7 @@ const reasonOf = (gaps: ReadonlyArray<CaptureGap>): string => {
 }
 
 /** The footer of a finished capture: `complete` only when nothing was lost, and a SHA-256 over the lines before it. */
-export const finishStream = (options: {
+const finishStreamOf = (options: {
   readonly manifest: ReplayManifest
   readonly records: ReadonlyArray<ReplayRecord>
   readonly gaps: ReadonlyArray<CaptureGap>
@@ -80,21 +80,19 @@ export const finishStream = (options: {
     const limits = options.limits ?? replayLimits
     const duration = options.durationMillis ?? 0
     if (duration > limits.maxSessionMillis)
-      return { kind: 'refused', error: new ReplayLimitExceeded({ limit: 'duration', detail: `the session ran ${duration} ms, over ${limits.maxSessionMillis}` }) }
-    const body = encodeArchive([options.manifest, ...options.records])
+      return {
+        kind: 'refused',
+        error: new ReplayLimitExceeded({ limit: 'duration', detail: `the session ran ${duration} ms, over ${limits.maxSessionMillis}` }),
+      }
+    const body = Codec.encodeArchive([options.manifest, ...options.records])
     const digest = yield* sha256Hex(body, globalThis.crypto?.subtle)
-    const status = options.gaps.length === 0 ? 'complete' : 'incomplete'
-    const footer: ReplayFooter = {
-      kind: 'footer',
-      status,
-      ...(options.gaps.length === 0 ? {} : { reason: reasonOf(options.gaps) }),
-      seq: options.records.length,
-      digest,
-    }
+    const footerBase = { kind: 'footer' as const, seq: options.records.length, digest }
+    const footer: ReplayFooter =
+      options.gaps.length === 0 ? { ...footerBase, status: 'complete' } : { ...footerBase, status: 'incomplete', reason: reasonOf(options.gaps) }
     return {
       kind: 'written',
       stream: { manifest: options.manifest, records: options.records, gaps: options.gaps, footer },
-      bytes: `${body}${encodeReplayFooter(footer)}`,
+      bytes: `${body}${Codec.encodeFooter(footer)}`,
     }
   })
 
@@ -118,11 +116,14 @@ export const startCapture = (definition: CaptureDefinition, limits: ReplayLimits
   Effect.gen(function* () {
     const manifest: ReplayManifest = {
       ...definition.manifest,
-      capturePolicy: { ...definition.manifest.capturePolicy, projectors: [...declaredProjectors(definition.projectors)] },
+      capturePolicy: { ...definition.manifest.capturePolicy, projectors: [...Scrub.declared(definition.projectors)] },
     }
     const manifestBytes = yield* Effect.try({
       try: () => lineBytes(manifest),
-      catch: () => new ReplayWriteFailed({ message: 'the manifest could not be encoded: its policy holds a value that is not JSON' }),
+      catch: cause =>
+        new ReplayWriteFailed({
+          message: `the manifest could not be encoded (${String(cause)}): its capture policy holds a value that is not JSON`,
+        }),
     })
     const state: CaptureState = { records: [], bytes: manifestBytes, gaps: [...(definition.gaps ?? [])] }
     return {
@@ -133,9 +134,15 @@ export const startCapture = (definition: CaptureDefinition, limits: ReplayLimits
           if (bytes > limits.maxRecordBytes)
             return yield* new ReplayLimitExceeded({ limit: 'recordBytes', detail: `record ${record.seq} is ${bytes} bytes, over ${limits.maxRecordBytes}` })
           if (state.records.length >= limits.maxRecords)
-            return yield* new ReplayLimitExceeded({ limit: 'records', detail: `record ${record.seq} would be ${state.records.length + 1}, over ${limits.maxRecords}` })
+            return yield* new ReplayLimitExceeded({
+              limit: 'records',
+              detail: `record ${record.seq} would be ${state.records.length + 1}, over ${limits.maxRecords}`,
+            })
           if (state.bytes + bytes > limits.maxBytes)
-            return yield* new ReplayLimitExceeded({ limit: 'bytes', detail: `record ${record.seq} would end at ${state.bytes + bytes} bytes, over ${limits.maxBytes}` })
+            return yield* new ReplayLimitExceeded({
+              limit: 'bytes',
+              detail: `record ${record.seq} would end at ${state.bytes + bytes} bytes, over ${limits.maxBytes}`,
+            })
           state.records = [...state.records, record]
           state.bytes += bytes
         }),
@@ -145,7 +152,14 @@ export const startCapture = (definition: CaptureDefinition, limits: ReplayLimits
         }),
       records: Effect.sync(() => state.records),
       gaps: Effect.sync(() => state.gaps),
-      finish: options => finishStream({ manifest, records: state.records, gaps: state.gaps, limits, ...(options ?? {}) }),
+      finish: options =>
+        ReplayArchive.finishStream({
+          manifest,
+          records: state.records,
+          gaps: state.gaps,
+          limits,
+          durationMillis: options?.durationMillis ?? 0,
+        }),
     }
   })
 
@@ -156,7 +170,9 @@ export interface RecoveredCapture {
   readonly lastOffsetNanos: number
 }
 
-export type RecoveryOutcome = { readonly kind: 'recovered'; readonly capture: RecoveredCapture } | { readonly kind: 'unrecoverable'; readonly error: ReplayMalformed }
+export type RecoveryOutcome =
+  | { readonly kind: 'recovered'; readonly capture: RecoveredCapture }
+  | { readonly kind: 'unrecoverable'; readonly error: ReplayMalformed }
 
 const unrecoverable = (reason: string): RecoveryOutcome => ({
   kind: 'unrecoverable',
@@ -173,25 +189,33 @@ const unrecoverable = (reason: string): RecoveryOutcome => ({
  */
 export const recoverArchive = (source: string): Effect.Effect<RecoveryOutcome> =>
   Effect.gen(function* () {
-    // The last element is the empty string after a final newline, or the partial line a crash cut short.
-    const whole = source
-      .split('\n')
-      .slice(0, -1)
-      .filter(line => line.trim() !== '')
+    // A file that ends in a newline is whole up to that point; one that does not lost its last line mid-write, and a
+    // crash-truncated line must never be read as a record.
+    const complete = source.endsWith('\n') ? source.slice(0, -1) : source.slice(0, source.lastIndexOf('\n') + 1)
+    const whole = complete.split('\n').filter(line => line.trim() !== '')
     if (whole.length === 0) return unrecoverable('the file holds no complete line')
     // A synthetic truncated footer lets the one strict decoder read the prefix; its own checks still apply.
-    const archive = yield* decodeArchive(`${whole.join('\n')}\n${encodeReplayFooter({ kind: 'footer', status: 'truncated', reason: 'the capture stopped before its footer', seq: 0, digest: '' })}`).pipe(
+    const archive = yield* Codec.decodeArchive(
+      `${whole.join('\n')}\n${Codec.encodeFooter({ kind: 'footer', status: 'truncated', reason: 'the capture stopped before its footer', seq: 0, digest: '' })}`,
+    ).pipe(
       Effect.mapError(error => unrecoverable(error._tag === 'ReplayMalformed' ? error.reason : `${error.field} is not supported`)),
       Effect.result,
     )
     if (archive._tag === 'Failure') return archive.failure
     const [manifest, ...rest] = archive.success
     if (manifest?.kind !== 'manifest') return unrecoverable('the first line is not a .maoreplay v1 manifest')
-    const records = rest.filter(isReplayRecord)
-    if (records.length !== rest.length) return unrecoverable('a manifest or footer line appears among the records')
+    // The synthetic footer sits at the end: every line before it must be a record.
+    const withoutFooter = rest.slice(0, -1)
+    const records = withoutFooter.filter(isReplayRecordOf)
+    if (records.length !== withoutFooter.length) return unrecoverable('a manifest or footer line appears among the records')
     const last = records[records.length - 1]
     return { kind: 'recovered', capture: { manifest, records, lastOffsetNanos: last?.offsetNanos ?? 0 } }
   })
 
 /** A decoded line that belongs to the sequenced records. */
-export const isReplayRecord = (line: ReplayLine): line is ReplayRecord => line.kind !== 'manifest' && line.kind !== 'footer'
+function isReplayRecordOf(line: ReplayLine): line is ReplayRecord {
+  return line.kind !== 'manifest' && line.kind !== 'footer'
+}
+
+/** The archive's helpers that read, re-check and finish: the entries a surface calls are still named exports above. */
+export const ReplayArchive = { finishStream: finishStreamOf, isReplayRecord: isReplayRecordOf }

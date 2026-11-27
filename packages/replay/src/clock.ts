@@ -9,7 +9,7 @@ import { Clock, Deferred, Duration, Effect, Random, Ref, Schema } from 'effect'
 export const nanosPerMillis = 1_000_000n
 
 /** A record asked for time before the offset the clock already reached: the archive's order is not the capture's. */
-export class ReplayOutOfOrder extends Schema.TaggedError<ReplayOutOfOrder>()('ReplayOutOfOrder', {
+class ReplayOutOfOrder extends Schema.TaggedError<ReplayOutOfOrder>()('ReplayOutOfOrder', {
   currentNanos: Schema.Int,
   requestedNanos: Schema.Int,
   hint: Schema.String,
@@ -30,15 +30,13 @@ export interface VirtualClock {
   readonly expect: (targetNanos: number) => Effect.Effect<void, ReplayOutOfOrder>
 }
 
-const readOf = (now: Ref.Ref<bigint>) => Effect.runSync(Ref.get(now))
-
 const clockOf = (options: {
   readonly wallOriginMillis: number
   readonly monotonicOriginNanos: bigint
   readonly now: Ref.Ref<bigint>
   readonly sleep: Clock.Clock['sleep']
 }): Clock.Clock => {
-  const offset = () => readOf(options.now)
+  const offset = () => Ref.getUnsafe(options.now)
   return {
     currentTimeMillisUnsafe: () => options.wallOriginMillis + Number(offset() / nanosPerMillis),
     currentTimeMillis: Effect.sync(() => options.wallOriginMillis + Number(offset() / nanosPerMillis)),
@@ -65,7 +63,7 @@ interface Waiter {
  * with `ReplayOutOfOrder`) and resolves every sleep whose target it reached, so a sleeping program is driven by the
  * archive's next boundary and never by a real timer.
  */
-export const virtualClock = (options: VirtualClockOptions): Effect.Effect<VirtualClock> =>
+const makeVirtualClock = (options: VirtualClockOptions): Effect.Effect<VirtualClock> =>
   Effect.gen(function* () {
     const now = yield* Ref.make(0n)
     const waiting = yield* Ref.make<ReadonlyArray<Waiter>>([])
@@ -117,11 +115,14 @@ export const virtualClock = (options: VirtualClockOptions): Effect.Effect<Virtua
   })
 
 /** A program run with the virtual clock and a seeded Random: the two things a replay must not take from the machine. */
-export const withVirtualTime = <A, E, R>(options: { readonly clock: VirtualClock; readonly seed: number; readonly effect: Effect.Effect<A, E, R> }): Effect.Effect<A, E, R> =>
-  options.effect.pipe(Effect.provideService(Clock.Clock, options.clock.clock), Random.withSeed(String(options.seed)))
+const withVirtualTimeOf = <A, E, R>(options: {
+  readonly clock: VirtualClock
+  readonly seed: number
+  readonly effect: Effect.Effect<A, E, R>
+}): Effect.Effect<A, E, R> => options.effect.pipe(Effect.provideService(Clock.Clock, options.clock.clock), Random.withSeed(String(options.seed)))
 
 /** The seeded id source: a replay mints `prefix:0`, `prefix:1`, ... the same way twice, never from the clock. */
-export const seededIds = (options: { readonly prefix: string }): Effect.Effect<Effect.Effect<string>> =>
+const seededIdsOf = (options: { readonly prefix: string }): Effect.Effect<Effect.Effect<string>> =>
   Effect.gen(function* () {
     const counter = yield* Ref.make(0)
     return Effect.map(
@@ -129,3 +130,6 @@ export const seededIds = (options: { readonly prefix: string }): Effect.Effect<E
       index => `${options.prefix}:${index}`,
     )
   })
+
+/** The deterministic substitutes a replay provides: a clock the player moves, and ids a seed repeats. */
+export const VirtualTime = { clock: makeVirtualClock, with: withVirtualTimeOf, ids: seededIdsOf }
