@@ -111,6 +111,12 @@ export const clientOperations: ReadonlyArray<string> = [
   'inbox.counts',
   'inbox.markRead',
   'inbox.markAllRead',
+  'inbox.get',
+  'inbox.markSeen',
+  'inbox.markUnread',
+  'inbox.archive',
+  'inbox.unarchive',
+  'inbox.snooze',
   // Wake-ups for a thread: the web header's "Wake me when…" menu lists, creates and cancels them.
   'wake.me',
   'triggers.list',
