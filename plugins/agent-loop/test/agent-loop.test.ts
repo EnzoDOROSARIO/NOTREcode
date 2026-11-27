@@ -314,6 +314,38 @@ describe('agent loop', () => {
     }),
   )
 
+  live('a turn naming no model starts on the model models.recommend calls usable', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [{ text: ['hello back'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('hi')
+          const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.deepInclude(run, { started: true, state: 'completed' })
+          const context = yield* kernel.invoke(agentContext, { threadId })
+          assert.strictEqual(context.model, model)
+        }),
+      )
+    }),
+  )
+
+  live('with nothing usable, a turn naming no model fails with AgentModelMissing', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [], offlineOnly: true },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('hi')
+          const noModel = yield* Effect.flip(kernel.invoke(agentRun, { threadId }))
+          assert.strictEqual(noModel._tag, 'AgentModelMissing')
+        }),
+      )
+    }),
+  )
+
   live('lists configured agents with their tools; a missing model or agent fails with a hint', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
@@ -341,8 +373,6 @@ describe('agent loop', () => {
             { operationId: 'agent.events', toolName: 'agent_events', available: false },
           ])
           const threadId = yield* startThread('hi')
-          const noModel = yield* Effect.flip(kernel.invoke(agentRun, { threadId }))
-          assert.strictEqual(noModel._tag, 'AgentModelMissing')
           const unknown = yield* Effect.flip(kernel.invoke(agentRun, { threadId, agent: 'nobody' }))
           assert.deepInclude(unknown, { _tag: 'AgentNotFound', known: ['default', 'reviewer'] })
           // A Claude Code or Codex agent is not an agent-loop setting: the recovery path names the plugin that adds it.

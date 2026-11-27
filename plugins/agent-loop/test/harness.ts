@@ -3,7 +3,7 @@ import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, t
 import { instructionsPlugin } from '@maocode/instructions'
 import { memoryPlugin, type MemoryOptions } from '@maocode/memory'
 import { modelsInvoke } from '@maocode/models/contracts'
-import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
+import { modelsPlugin, offlineModels, scriptedModels, type ScriptedStep } from '@maocode/models'
 import { withConfigBuiltin } from '@maocode/config/builtin'
 import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@maocode/runtime'
 import { type RunEventBody, runsWatch, type RunState } from '@maocode/runs'
@@ -45,6 +45,8 @@ export interface SessionOptions {
   readonly home: string
   readonly workspace: string
   readonly turns: ReadonlyArray<ScriptedStep>
+  /** Loads only the offline demo instead of the scripted provider: a fresh install, where no model is usable. */
+  readonly offlineOnly?: boolean
   readonly agentLoop?: AgentLoopSettings
   /** Loads tools-core's approval guards with these options; omitted means no approval guards. */
   readonly approvals?: ApprovalsOptions
@@ -71,7 +73,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
       description: 'Models with the scripted provider.',
       enabledByDefault: true,
       config: NoConfig,
-      plugins: () => [modelsPlugin(), scriptedModels({ turns: options.turns })],
+      plugins: () => [modelsPlugin(), options.offlineOnly === true ? offlineModels() : scriptedModels({ turns: options.turns })],
     }),
     builtin({
       id: 'tools',

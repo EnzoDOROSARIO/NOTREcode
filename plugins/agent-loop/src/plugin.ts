@@ -1,10 +1,21 @@
-import { claimApprovalIssuer, contribute, contributeEach, CurrentInvocation, definePlugin, isUnaryOperation, Kernel, Verdict } from '@maocode/kernel'
+import {
+  claimApprovalIssuer,
+  contribute,
+  contributeEach,
+  CurrentInvocation,
+  definePlugin,
+  isUnaryOperation,
+  Kernel,
+  type ResolutionError,
+  Verdict,
+} from '@maocode/kernel'
 import { runKind } from '@maocode/runs/authoring'
 import { runsApprove, runsCancel, runsGet, runsList, runsStart, type RunSummary } from '@maocode/runs/contracts'
 import { messagesSend, type ThreadArchived, type ThreadNotFound, type ThreadsStorageFailure, threadsGet } from '@maocode/threads/contracts'
 import { EventBuses, EventTopic } from '@maocode/events-bus'
 import { Deferred, Effect, Option, Schema, Semaphore, Stream } from 'effect'
 import { exposeTools } from '@maocode/mcp/contracts'
+import { modelsRecommend } from '@maocode/models/contracts'
 import { compactThread } from './compaction.ts'
 import { assemblePrompt, threadMessages } from './context.ts'
 import { contextReport } from './context-report.ts'
@@ -20,6 +31,7 @@ import {
   type AgentInfo,
   agentInterrupt,
   AgentLoopFailure,
+  type AgentModelMissing,
   AgentRunNotFound,
   agentRun,
   agentsGet,
@@ -90,6 +102,28 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
     setup: Effect.gen(function* () {
       const decoded = yield* Schema.decodeUnknownEffect(AgentLoopSettings)(options)
       const settings = resolveSettings(decoded)
+      /**
+       * A turn naming no model, on an agent with no default, starts on the model `models.recommend` calls usable: callers
+       * (the CLI's first turn) leave the model out exactly when it says one is. The offline demo never stands in silently,
+       * and a kernel without `models.recommend` keeps the AgentModelMissing hint.
+       */
+      const recommendedModel = (missing: AgentModelMissing) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const recommendation = yield* kernel
+            .invoke(modelsRecommend, {})
+            .pipe(
+              Effect.catchTag('ResolutionError', error =>
+                Effect.fail<AgentModelMissing | ResolutionError>(error.kind === 'UnknownOperation' || error.kind === 'MissingImpl' ? missing : error),
+              ),
+            )
+          if (!recommendation.usable || recommendation.recommended.startsWith('offline/')) return yield* missing
+          return recommendation.recommended
+        })
+      const modelFor = (agent: ResolvedAgent, requested: string | undefined) => {
+        const named: Effect.Effect<string, AgentModelMissing> = settings.modelFor(agent, requested)
+        return Effect.catchTag(named, 'AgentModelMissing', recommendedModel)
+      }
       const bus = yield* EventBuses.resolve()
       const forkScope = yield* Effect.scope
       const aborts = new Map<string, Deferred.Deferred<void>>()
@@ -217,7 +251,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         Effect.gen(function* () {
           const overrides = yield* ThreadSettings.overrides(input.threadId)
           const preset = yield* AgentPresets.presetFor(input.threadId)
-          const model = yield* settings.modelFor(input.agent, input.requested ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
+          const model = yield* modelFor(input.agent, input.requested ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
           return { preset, model }
         })
 
@@ -407,7 +441,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                 ThreadSettings.agentFor(yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent)), overrides),
                 preset,
               )
-              const model = yield* settings.modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
+              const model = yield* modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
               const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
               const { prompt, messages } = yield* assemblePrompt({
                 threadId: input.threadId,
@@ -453,7 +487,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               const overrides = yield* ThreadSettings.overrides(input.threadId)
               const preset = yield* AgentPresets.presetFor(input.threadId)
               const agent = AgentPresets.withPreset(yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent)), preset)
-              const model = yield* settings.modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
+              const model = yield* modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
               return yield* compactThread({
                 threadId: input.threadId,
                 agent,
