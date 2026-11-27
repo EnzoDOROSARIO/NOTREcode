@@ -1,6 +1,6 @@
 import { Console, Duration, Effect, FileSystem, Path, Schema, Schedule, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { isGeneratedPath } from './generated.ts'
+import { isGeneratedPath, isRegeneratedPath } from './generated.ts'
 
 /**
  * Every jj write the land pipeline makes goes through `write`: it fails on a non-zero exit, on an error line on stderr,
@@ -132,7 +132,7 @@ const jjRun = (context: Context, args: ReadonlyArray<string>) =>
 
 const jjOutput = (context: Context, args: ReadonlyArray<string>, options?: { readonly snapshot?: boolean }) =>
   Effect.flatMap(jjRun(context, options?.snapshot === true ? args : ['--ignore-working-copy', ...args]), result =>
-    result.code === 0
+    result.code === 0 && !(options?.snapshot === true && failedStderr.test(result.stderr))
       ? Effect.succeed(result.stdout)
       : Effect.fail(
           new JjCommandFailed({
@@ -567,19 +567,40 @@ const checkoutTip = (context: Context, tipChangeId: string) =>
     })
   })
 
-/** `jj diff --name-only -r @` with a snapshot, so a stale checkout shows up as a change. */
+// Preserve file names exactly, including whitespace and both sides of a rename.
+const workingCopyPathsTemplate =
+  '"[" ++ self.diff().files().map(|file| json(file.path()) ++ if(file.status() == "renamed", "," ++ json(file.source().path()), "")).join(",") ++ "]"'
+const workingCopyPaths = Schema.fromJsonString(Schema.Array(Schema.String))
+
 const workingCopyDiff = (context: Context) =>
-  Effect.map(read(context, ['diff', '--name-only', '-r', '@'], { snapshot: true }), output =>
-    output
-      .split('\n')
-      .map(line => line.trim())
-      .filter(line => line.length > 0),
-  )
+  Effect.gen(function* () {
+    const output = yield* read(context, ['log', '--no-graph', '-r', '@', '-T', workingCopyPathsTemplate], { snapshot: true })
+    return yield* Schema.decodeUnknownEffect(workingCopyPaths)(output).pipe(
+      Effect.mapError(
+        error =>
+          new JjWriteNotVerified({
+            message: 'jj did not report a valid working-copy diff.',
+            hint: 'Run `jj diff -r @` in the land workspace and verify the checkout before retrying.',
+            observed: error.message,
+          }),
+      ),
+    )
+  })
 
 /** Fold the regenerated working copy into the tip: one commit per change, no separate `chore: regenerate`. */
 const foldRegeneratedOutput = (context: Context, tipChangeId: string) =>
   Effect.gen(function* () {
     const changed = yield* workingCopyDiff(context)
+    const unexpected = changed.filter(file => !isRegeneratedPath(file))
+    if (unexpected.length > 0) {
+      return yield* new StepRefused({
+        step: 'regen',
+        code: exitCodes.gates,
+        message: 'Regeneration changed paths it does not own; nothing was folded into the tip.',
+        hint: 'Inspect `jj diff -r @` and fix the generator or move the intended source change to the agent stack before retrying.',
+        detail: unexpected.map(file => JSON.stringify(file)).join('\n'),
+      })
+    }
     if (changed.length === 0) {
       yield* write({
         context,

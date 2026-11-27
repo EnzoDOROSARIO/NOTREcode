@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Console, Duration, Effect, Exit, Fiber, FileSystem, Path, Stream } from 'effect'
 import { type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Land, trunk } from '../jj.ts'
+import { Land, StepRefused, trunk } from '../jj.ts'
 import type { Context } from '../jj.ts'
 
 /**
@@ -333,6 +333,34 @@ describe('land', () => {
         const mismatch = yield* Effect.exit(Land.verifyPushed(repository.context, { tip: second }))
         assert.isTrue(Exit.isFailure(mismatch))
         assert.match(describeFailure(mismatch), /PUSH_MISMATCH/)
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'refuses to fold regeneration that touched source or a generated-looking path',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* scratch()
+        const alpha = yield* agentWorkspace(repository)
+        yield* fs.writeFileString(path.join(alpha, 'src/app.ts'), 'export const app = 2\n')
+        yield* repository.jj(alpha, ['describe', '-m', 'feat: alpha work'])
+        const prepared = yield* Land.prepareStack(repository.context, 'alpha')
+        const tip = yield* Land.commitIdOf(repository.context, prepared.tip.changeId)
+        yield* Land.checkoutTip(repository.context, prepared.tip.changeId)
+        assert.strictEqual(yield* Land.commitIdOf(repository.context, '@-'), tip)
+        assert.deepStrictEqual(yield* Land.workingCopyDiff(repository.context), [])
+        yield* fs.writeFileString(path.join(repository.repo, 'docs/reference/operations.md'), 'regenerated\n')
+        yield* fs.writeFileString(path.join(repository.repo, 'src/app.ts'), 'unexpected source change\n')
+        yield* fs.writeFileString(path.join(repository.repo, 'pnpm-lock.yaml '), 'not the lockfile\n')
+        const refused = yield* Effect.flip(Land.foldRegeneratedOutput(repository.context, prepared.tip.changeId))
+        if (!(refused instanceof StepRefused)) return yield* Effect.fail(refused)
+        assert.include(refused.detail, 'src/app.ts')
+        assert.include(refused.detail, 'pnpm-lock.yaml ')
+        assert.strictEqual(yield* Land.commitIdOf(repository.context, prepared.tip.changeId), tip)
+        assert.include(yield* Land.workingCopyDiff(repository.context), 'docs/reference/operations.md')
       }).pipe(Effect.provide(NodeServices.layer)),
     timeout,
   )

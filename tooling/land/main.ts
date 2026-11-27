@@ -81,7 +81,7 @@ const regenerationCommands = (fs: FileSystem.FileSystem, path: Path.Path, cwd: s
   Effect.gen(function* () {
     const regen = yield* scriptOf(fs, path, cwd, 'regen')
     if (regen !== undefined) return [['node', '--run', 'regen']] satisfies ReadonlyArray<ReadonlyArray<string>>
-    // TODO(land): drop this fallback once `node --run regen` lands; tooling/land/generated.ts then imports its path list.
+    // Older stacks may not have the `regen` script yet; the same generated-path fence still applies.
     return [
       ['pnpm', 'install', '--lockfile-only', '--prefer-offline'],
       ['node', '--run', 'sdk:gen'],

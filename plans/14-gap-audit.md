@@ -328,6 +328,8 @@ Test clocks (`DECIDED`): Oxlint reports wall-clock calls and fixed sleeps under 
 Use fixed timestamps, `TestClock`, or readiness signals for new tests.
 Recording hygiene (`DECIDED`): the CLI evidence writer rejects residual ISO dates, UUIDs, and absolute home or temp
 paths after scrubbing and before writing, including the command header.
+Land regeneration (`DECIDED`): verify the fresh child has the requested tip as its parent and is empty; only fold
+changes to the exact paths owned by the regeneration command.
 
 # 13. Deployment and storage (P10, plan 07)
 
