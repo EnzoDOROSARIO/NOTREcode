@@ -1,0 +1,97 @@
+{
+  "plugin": "sessions",
+  "features": [
+    {
+      "id": "search",
+      "title": "Search every harness's sessions in one place",
+      "summary": "sessions.sources lists each source (Claude Code, Codex, opencode, pi, maocode threads) with its directories and index state, sessions.enable turns another tool's files on, and sessions.index reads only what changed. sessions.search ranks hits by distinct query words, then relevance, then recency, with redacted snippets, and sessions.show reads a session again from its raw file. Run `mao sessions sources|index|search|show`.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["sessions.sources", "sessions.enable", "sessions.index", "sessions.search", "sessions.show"],
+      "settings": ["sessions.sources", "sessions.home", "sessions.batchSize"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/sessions.test.ts",
+          "test": "reads Claude Code, Codex, pi and opencode sessions into one shape, ignoring lines they do not need"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/sessions.test.ts",
+          "test": "indexes every enabled format, searches them ranked with redacted snippets, and shows a session from its raw file"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/sessions.test.ts",
+          "test": "reindexes only what changed by modification time and size, drops deleted files, and rebuilds from the raw files"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/sessions.test.ts",
+          "test": "ranks sessions that hold more query words first, then by relevance, then newest"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/sessions.test.ts",
+          "test": "a query in the interactive lane runs while bulk indexing waits for it"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/sessions-sources.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/sessions-search.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/sessions-show.txt" }
+      ]
+    },
+    {
+      "id": "import",
+      "title": "Import an old session as a maocode thread",
+      "summary": "sessions.import rebuilds an external session as a thread through threads.import: human text as the caller, assistant text as `agent:<tool>`, tool calls and results as typed parts with their call ids, redacted and clipped. Importing again returns the same thread unless `again: true`. sessions.importRecent indexes and imports the newest never-imported sessions of the enabled tools, reading only what it imports.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["sessions.import", "sessions.importRecent"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/sessions.test.ts",
+          "test": "imports an external session as a new thread through threads.import, keeping order, roles and times"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/sessions.test.ts",
+          "test": "re-importing returns the same thread; again: true makes a copy"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/sessions.test.ts",
+          "test": "importRecent indexes, then imports the newest never-imported sessions of other tools; the counts follow"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/sessions-import.txt" }
+      ]
+    },
+    {
+      "id": "harness-settings",
+      "title": "Preview and import another harness's settings",
+      "summary": "sessions.settings.preview reads a harness's own config (Claude Code deny rules and MCP servers, Codex TOML, opencode JSONC and pi settings) and reports each item as new, same, differs, loosens or unsupported, never by content and never with a secret value. sessions.settings.apply imports the new items, skips a mode that would loosen, and turns every MCP environment and header value into a secret reference named after the server.",
+      "surfaces": ["agent"],
+      "operations": ["sessions.settings.preview", "sessions.settings.apply"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/settings.test.ts",
+          "test": "previews every source with per-item statuses and no secret value (mcp and config absent)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/settings.test.ts",
+          "test": "apply imports the new items by default, skips a mode that loosens, and a named looses item sets approvals.mode"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/settings.test.ts",
+          "test": "turns every MCP environment and header value into a secret reference named after the server"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/settings.test.ts",
+          "test": "reports an undecodable file by path, never by content"
+        }
+      ]
+    }
+  ]
+}

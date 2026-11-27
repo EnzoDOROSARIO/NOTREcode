@@ -1,0 +1,142 @@
+{
+  "plugin": "goals",
+  "features": [
+    {
+      "id": "continuation",
+      "title": "A goal keeps the thread working, round after round",
+      "summary": "goals.create stores an objective and one trigger: whenever a turn of the thread ends, the trigger accounts it and posts the next `<goal_round>` prompt, then starts the next turn with the thread's agent and model. A person starts round 1 at once and a goal with `start: false` waits for a turn to end. goals.get and goals.list show the phase, rounds and history; `mao goals create|show|list` do the same from a terminal.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["goals.create", "goals.get", "goals.list", "goals.continue"],
+      "settings": ["goals.defaultMaxRounds", "goals.roundsPerHour"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goals.test.ts",
+          "test": "rounds continue whenever a turn ends until the agent completes the goal with evidence"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goals.test.ts",
+          "test": "an agent whose goal tools are deferred loads them with tools_search, as the round prompt says, then completes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goals.test.ts",
+          "test": "survives a restart: a round that ended while nothing supervised continues in the next process"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/rules.test.ts",
+          "test": "tells the agent the round, the objective and the tools"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/goals-session.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-goal-01-paused.png",
+          "phone": "apps/web/artifacts/phone-goal-01-paused.png"
+        }
+      ]
+    },
+    {
+      "id": "completion",
+      "title": "Complete only with evidence, block only when it repeats",
+      "summary": "goals.complete requires evidence of 12 to 4000 characters and stops the goal's trigger; approving without it fails with a hint. goals.block records a person's block at once, while an agent's report blocks only after the same condition is reported in three consecutive rounds and the answer says how many reports it has. goals.progress is the seam that reads what a round produced, so another plugin can add a diff or a test run.",
+      "surfaces": ["agent"],
+      "operations": ["goals.complete", "goals.block", "goals.progress"],
+      "settings": ["goals.blockedAfterRounds"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/rules.test.ts",
+          "test": "lets an agent complete only an active or round-limited goal, and names a failed round in the stall reason"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goals.test.ts",
+          "test": "an agent blocks only after reporting the same condition in three consecutive rounds; a person blocks at once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/rules.test.ts",
+          "test": "counts block reports once per round and only in consecutive rounds"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/rules.test.ts",
+          "test": "offers every operation input as a JSON-Schema tool input"
+        }
+      ]
+    },
+    {
+      "id": "rounds-and-extension",
+      "title": "Stop at the round limit, then extend deliberately",
+      "summary": "A goal that uses all its rounds becomes blocked with a notification carrying the command that reopens it. goals.extend adds 1 to 32 rounds with a justification, never past 256 and never changing the objective; an agent may extend only on its last round or once its round limit blocked it, while a person may edit the objective with goals.update.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["goals.extend", "goals.update", "goals.list"],
+      "settings": ["goals.defaultMaxRounds"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goals.test.ts",
+          "test": "stops at the round limit, notifies the owner, and goals.extend opens more rounds"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goals.test.ts",
+          "test": "an agent may extend only on its last round; nobody passes the 256-round ceiling"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/goals-session.txt" }
+      ]
+    },
+    {
+      "id": "pause-and-resume",
+      "title": "Pause a stuck goal, resume it tomorrow",
+      "summary": "A goal pauses when a person interrupts its turn, when a budget refuses a round, and when its rounds repeat themselves: the stall guard compares each round's output with the previous one and pauses after `stallRounds` idle rounds, notifying the owner. A paused goal starts no round when a turn ends; goals.resume picks it up with its counters reset, and only a person may resume.",
+      "surfaces": ["web", "agent"],
+      "operations": ["goals.pause", "goals.resume"],
+      "settings": ["goals.stallRounds"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goals.test.ts",
+          "test": "rounds that repeat themselves pause the goal as stalled and notify; only a person resumes it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goals.test.ts",
+          "test": "a paused goal starts no round when a turn ends; resuming it starts one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goals.test.ts",
+          "test": "stall guard: an agent completes a round-limited goal with evidence, cannot extend after an idle round, and cannot complete a goal a person paused"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-goal-02-complete.png",
+          "phone": "apps/web/artifacts/phone-goal-02-complete.png"
+        }
+      ]
+    },
+    {
+      "id": "budgets",
+      "title": "A goal can spend a budget, and a refused round pauses it",
+      "summary": "`maxCostMicros` creates a budget scoped to the goal's trigger, so every round the trigger starts counts against it. A guard that refuses a round, at the trigger's admit, at agent.run or inside the turn, pauses the goal with the guard's reason instead of letting the goal silently stop.",
+      "surfaces": ["agent"],
+      "operations": ["goals.create"],
+      "settings": ["goals.roundsPerHour"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goals.test.ts",
+          "test": "maxCostMicros budgets the goal’s rounds: once spent, the next round is refused and the goal pauses with the budget’s reason"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goals.test.ts",
+          "test": "a round refused at triggers.admit (a budget on the fire itself) pauses the goal from the admit observer"
+        }
+      ]
+    }
+  ]
+}

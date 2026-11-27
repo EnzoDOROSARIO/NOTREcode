@@ -1,0 +1,140 @@
+{
+  "plugin": "reviews",
+  "features": [
+    {
+      "id": "review-gates",
+      "title": "A finished run waits for review instead of completing",
+      "summary": "With `reviews.mode` set, an agent run ends in review instead of completed and shows its diff, files, commands and tests; a forged wake or the agent itself cannot release it. `off` leaves every run as before, a thread setting wins over agent, project, trigger and delegated rules, and `reviews.mode` reports which rule applies. Run `mao review list` and `mao review show <review>`.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["reviews.open", "reviews.get", "reviews.list", "reviews.submit", "reviews.decision", "reviews.mode"],
+      "settings": ["reviews.mode", "reviews.agents", "reviews.projects", "reviews.triggers", "reviews.delegated"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/reviews.test.ts",
+          "test": "a gated turn is held in review, not completed; a forged wake or an agent cannot release it; accept completes it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/reviews.test.ts",
+          "test": "with the gate off (the default) the turn completes as before"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/settings.test.ts",
+          "test": "the thread setting wins, then trigger, delegation, agent, project, default"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/settings.test.ts",
+          "test": "every gate is off with no configuration"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/review.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-review-01-card.png",
+          "phone": "apps/web/artifacts/phone-review-01-card.png"
+        }
+      ]
+    },
+    {
+      "id": "changes",
+      "title": "Accept, request changes or reject, with the diff in view",
+      "summary": "The review card shows the thread workspace diff with line anchors, the files touched, the commands and tests and the agent's summary. Accept completes the run and, with `integrateOnAccept`, lands the workspace on the base bookmark; request changes posts the text and line comments to the agent and its turn continues into a new review; reject ends the turn and integrates nothing. A workspace that spans repositories shows all of them and accepts them in one action.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["reviews.accept", "reviews.reject", "reviews.requestChanges", "reviews.changes"],
+      "settings": ["reviews.integrateOnAccept", "reviews.maxPatchBytes"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/reviews.test.ts",
+          "test": "request changes posts the text and the line comments; the turn continues with them and lands in a new review; reject ends it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/reviews/test/reviews.system.test.ts",
+          "test": "the review shows the workspace diff with line anchors; accepting with integrate lands the work on main"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/reviews/test/reviews.system.test.ts",
+          "test": "the review shows every repository's diff and accepting with integrate lands them all in one action"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/review.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-review-03-accepted.png",
+          "phone": "apps/web/artifacts/phone-review-03-accepted.png"
+        }
+      ]
+    },
+    {
+      "id": "line-comments",
+      "title": "Comment on a diff line and send it with your next message",
+      "summary": "reviews.comment anchors a comment at `path:line` and refuses a line the diff does not show, with a hint naming the form. A comment rides the next message a person sends to the thread, so a reviewer can queue notes while the agent is paused and send them in one turn.",
+      "surfaces": ["web", "agent"],
+      "operations": ["reviews.comment"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/reviews.test.ts",
+          "test": "a line comment rides the next message a person sends to the thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/diff.test.ts",
+          "test": "reads modified, deleted, renamed and binary files with numbered lines"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-review-02-comment.png",
+          "phone": "apps/web/artifacts/phone-review-02-comment.png"
+        }
+      ]
+    },
+    {
+      "id": "agent-reviewer",
+      "title": "A reviewer agent goes first, and its quotes are checked",
+      "summary": "In the `agent` and `agent-then-human` modes a reviewer agent reads the change and submits a verdict before a person sees it. Every quote in its verdict must be an exact substring of the cited file: a hallucinated quote is refused with a hint and does not decide the review.",
+      "surfaces": ["agent"],
+      "operations": ["reviews.submit"],
+      "settings": ["reviews.reviewer"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/reviews.test.ts",
+          "test": "a reviewer agent with a hallucinated quote is refused; its verified verdict decides the review"
+        }
+      ]
+    },
+    {
+      "id": "approval-envelopes",
+      "title": "Approve a bounded scope once, not every call",
+      "summary": "An approval envelope grants one scope for a thread or a run: calls inside it that would ask are admitted and recorded with the envelope id, while calls outside still ask. The scope is operations with exclusions, path globs and command globs; `maxCalls`, the run binding and an expiry each refuse a call past them, and a plugin cannot forge an admission.",
+      "surfaces": ["agent"],
+      "operations": ["envelopes.create", "envelopes.get", "envelopes.invoke", "envelopes.list", "envelopes.revoke"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/envelopes.test.ts",
+          "test": "scope: operations with exclusions, path globs, command globs"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/envelopes.test.ts",
+          "test": "a call inside the envelope runs without asking and is recorded with the envelope id; a call outside still asks"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/envelopes.test.ts",
+          "test": "a plugin that forges an envelope admission cannot run an asking call"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/envelopes.test.ts",
+          "test": "maxCalls, the run binding and the expiry each refuse a call past them, and the same call is admitted again inside"
+        }
+      ]
+    }
+  ]
+}
