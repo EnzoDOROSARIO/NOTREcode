@@ -1,6 +1,8 @@
 import { defineOperation } from '@maocode/kernel'
 import { ParticipantRef } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
+import { NotificationSeverity, notifyPublish, notifyResolve } from '@maocode/runtime-contracts/notifications'
+import { CenterFields, InboxSnooze, InboxView } from './center/storage-contract.ts'
 
 const Millis = Schema.Int
 const Title = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
@@ -15,10 +17,10 @@ export type AttentionKind = typeof AttentionKind.Type
  * A kind needs the recipient: an approval to answer, a failure to inspect or retry, or a mention to reply to. A
  * finished run and a plain notification are informational.
  */
-export const needsYouKinds: ReadonlySet<AttentionKind> = new Set(['needsApproval', 'failed', 'mentioned'])
+const needsYouKinds: ReadonlySet<AttentionKind> = new Set(['needsApproval', 'failed', 'mentioned'])
 export const needsYou = (kind: AttentionKind): boolean => needsYouKinds.has(kind)
 
-export const itemStatuses = ['unread', 'read'] as const
+const itemStatuses = ['unread', 'read'] as const
 export const ItemStatus = Schema.Literals(itemStatuses)
 export type ItemStatus = typeof ItemStatus.Type
 
@@ -33,13 +35,9 @@ export const NotificationSource = Schema.Struct({
 export type NotificationSource = typeof NotificationSource.Type
 
 /** Where a notification can reach its recipient: the OS, a browser or phone subscription, or the in-app badge. */
-export const notificationChannels = ['desktop', 'push', 'inApp'] as const
+const notificationChannels = ['desktop', 'push', 'inApp'] as const
 export const NotificationChannel = Schema.Literals(notificationChannels)
 export type NotificationChannel = typeof NotificationChannel.Type
-
-/** An OS sound name (macOS ships Glass, Basso, Ping…) or `default`; a category's `sound: null` means silent. */
-export const SoundName = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9 _-]{1,40}$/))
-export type SoundName = typeof SoundName.Type
 
 /**
  * One notification category: an ordered rule that picks the channels and sound for the rows it matches first. Categories
@@ -52,8 +50,8 @@ export const NotificationCategory = Schema.Struct({
   /** Matches the item's source kind; absent means any source (and no source at all). */
   sources: Schema.optionalKey(Schema.Array(NotificationSource.fields.kind)),
   channels: Schema.Array(NotificationChannel),
-  /** `null` = silent: the desktop tap passes no sound and web push sends `silent: true`. */
-  sound: Schema.NullOr(SoundName),
+  /** `null` = no sound: the desktop tap passes none and web push sends `silent: true`. A name is an OS sound (macOS ships Glass, Basso, Ping…) or `default`. */
+  sound: Schema.NullOr(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9 _-]{1,40}$/))),
 })
 export type NotificationCategory = typeof NotificationCategory.Type
 
@@ -93,15 +91,29 @@ export const AttentionItem = Schema.Struct({
 })
 export type AttentionItem = typeof AttentionItem.Type
 
+export const InboxItem = Schema.Struct({ ...AttentionItem.fields, ...CenterFields })
+export type InboxItem = typeof InboxItem.Type
+
 /** A subscription element. `cursor` is the position in the item-change log, so a resume never repeats a change. */
+const WatchedItem = Schema.Struct({
+  ...AttentionItem.fields,
+  notification: Schema.optionalKey(CenterFields.notification),
+  seenAt: Schema.optionalKey(CenterFields.seenAt),
+  archivedAt: Schema.optionalKey(CenterFields.archivedAt),
+  snooze: Schema.optionalKey(CenterFields.snooze),
+  expiresAt: Schema.optionalKey(CenterFields.expiresAt),
+  resolvedAt: Schema.optionalKey(CenterFields.resolvedAt),
+  resolution: Schema.optionalKey(CenterFields.resolution),
+})
 export const InboxEvent = Schema.Union([
-  Schema.TaggedStruct('Snapshot', { items: Schema.Array(AttentionItem), cursor: Millis }),
-  Schema.TaggedStruct('Upserted', { item: AttentionItem, cursor: Millis }),
+  Schema.TaggedStruct('Snapshot', { items: Schema.Array(WatchedItem), cursor: Millis }),
+  Schema.TaggedStruct('Upserted', { item: WatchedItem, cursor: Millis }),
   Schema.TaggedStruct('Removed', { id: Schema.String, cursor: Millis }),
 ])
 export type InboxEvent = typeof InboxEvent.Type
 
 export const InboxCounts = Schema.Struct({
+  unseen: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   unread: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   needsYou: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** One entry per kind, in `attentionKinds` order, counting unread rows only. */
@@ -123,14 +135,58 @@ const InboxError = Schema.Union([InboxStorageFailure, InboxItemNotFound])
 
 const StatusFilter = Schema.optionalKey(Schema.Literals(['unread', 'all']))
 const Limit = Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })))
+const SeenIds = Schema.NonEmptyArray(Schema.String).check(Schema.isMaxLength(200))
+const filters = {
+  status: StatusFilter,
+  view: Schema.optionalKey(InboxView),
+  thread: Schema.optionalKey(Schema.String),
+  kind: Schema.optionalKey(Schema.String),
+  severity: Schema.optionalKey(NotificationSeverity),
+  subject: Schema.optionalKey(Schema.String),
+}
+
+const stateMutation = <const Id extends string>(id: Id, description: string) =>
+  defineOperation({
+    id,
+    kind: 'mutation',
+    description,
+    input: Schema.Struct({ ids: SeenIds }),
+    output: Schema.Struct({ marked: Schema.Int }),
+    error: InboxError,
+  })
+
+export const inboxGet = defineOperation({
+  id: 'inbox.get',
+  kind: 'query',
+  description: 'Get one item owned by the calling participant.',
+  input: Schema.Struct({ id: Schema.String }),
+  output: InboxItem,
+  error: InboxError,
+})
+export const inboxMarkSeen = stateMutation('inbox.markSeen', 'Mark your inbox items seen without marking them read. Runs only when the user asked.')
+export const inboxMarkUnread = stateMutation('inbox.markUnread', 'Mark your inbox items unread. Runs only when the user asked.')
+export const inboxArchive = stateMutation('inbox.archive', 'Archive selected items in your inbox. Runs only when the user asked.')
+export const inboxUnarchive = stateMutation('inbox.unarchive', 'Unarchive selected items in your inbox. Runs only when the user asked.')
+export const inboxSnooze = defineOperation({
+  id: 'inbox.snooze',
+  kind: 'mutation',
+  description: 'Snooze or unsnooze selected items in your inbox. Runs only when the user asked.',
+  input: Schema.Struct({ ids: SeenIds, snooze: Schema.NullOr(InboxSnooze) }),
+  output: Schema.Struct({ marked: Schema.Int }),
+  error: InboxError,
+})
 
 export const inboxList = defineOperation({
   id: 'inbox.list',
   kind: 'query',
   description:
     'The calling participant’s inbox, "needs you" items first (approvals, failures, mentions) then newest: unread rows by default, or every row with `status: "all"`. Narrow to one thread with `thread`.',
-  input: Schema.Struct({ status: StatusFilter, thread: Schema.optionalKey(Schema.String), limit: Limit }),
-  output: Schema.Struct({ items: Schema.Array(AttentionItem) }),
+  input: Schema.Struct({ ...filters, limit: Limit, cursor: Schema.optionalKey(Schema.String), group: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Struct({
+    items: Schema.Array(InboxItem),
+    nextCursor: Schema.optionalKey(Schema.String),
+    groups: Schema.optionalKey(Schema.Array(Schema.Struct({ key: Schema.String, ids: Schema.Array(Schema.String) }))),
+  }),
   error: InboxStorageFailure,
 })
 
@@ -139,7 +195,7 @@ export const inboxWatch = defineOperation({
   kind: 'subscription',
   description:
     'Live view of the calling participant’s inbox: a snapshot of the current rows, then one event per change. Reconnect with the last `cursor` you saw to resume without gaps or duplicates.',
-  input: Schema.Struct({ after: Schema.optionalKey(Millis), status: StatusFilter, thread: Schema.optionalKey(Schema.String) }),
+  input: Schema.Struct({ after: Schema.optionalKey(Millis), ...filters }),
   output: InboxEvent,
   error: InboxStorageFailure,
   // A reload restarts from the last cursor and re-sends the snapshot, so new contributions apply without replaying.
@@ -193,7 +249,7 @@ export const notificationsSend = defineOperation({
   error: InboxStorageFailure,
 })
 
-export const TerminalNotificationInput = Schema.Struct({
+const TerminalNotificationInput = Schema.Struct({
   title: Schema.String.check(Schema.isMaxLength(2_000)),
   body: Schema.String.check(Schema.isMaxLength(8_192)),
 })
@@ -249,6 +305,14 @@ export const notificationsRoute = defineOperation({
 })
 
 export const operations = [
+  notifyPublish,
+  notifyResolve,
+  inboxGet,
+  inboxMarkSeen,
+  inboxMarkUnread,
+  inboxArchive,
+  inboxUnarchive,
+  inboxSnooze,
   inboxList,
   inboxWatch,
   inboxMarkRead,

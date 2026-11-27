@@ -16,6 +16,7 @@
     "@maocode/kernel": "workspace:*",
     "@maocode/observability": "workspace:*",
     "@maocode/runs": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"

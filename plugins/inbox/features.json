@@ -53,6 +53,30 @@
       ]
     },
     {
+      "id": "notification-center-state",
+      "title": "A notification center per recipient",
+      "summary": "Published notifications land once per recipient, scoped to an installation and participant: reading one, seeing it, archiving it or snoozing it to a time or until the source changes is your own state. A detail update keeps it archived or snoozed, a material change reopens it, a timed snooze never lifts early, and resolving or expiring the source clears the row for every recipient; another participant's row fails typed and changes nothing.",
+      "surfaces": ["server", "agent", "mcp"],
+      "operations": ["inbox.get", "inbox.markSeen", "inbox.markUnread", "inbox.archive", "inbox.unarchive", "inbox.snooze", "notify.publish", "notify.resolve"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/center-state.test.ts",
+          "test": "enforces kind ownership, payload validation, and installation-scoped recipient state"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/center-state.test.ts",
+          "test": "keeps archive on detail updates, reopens on material change, and never lifts a timed snooze early"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/center-state.test.ts",
+          "test": "resolves source state across recipients, and requires a newer revision to reopen"
+        }
+      ]
+    },
+    {
       "id": "read-and-watch",
       "title": "Clear rows and follow the inbox live",
       "summary": "Mark rows read or mark every unread row read; marking another participant's row fails typed and changes nothing. `inbox.watch` sends a snapshot then one delta per change and resumes from its cursor without gaps or repeats, and a lagging subscriber gets a fresh snapshot rather than a hole.",

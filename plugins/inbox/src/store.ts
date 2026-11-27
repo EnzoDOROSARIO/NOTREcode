@@ -1,18 +1,13 @@
+import type { NotificationEvent, ResolveEvent } from '@maocode/runtime-contracts/notifications'
 import type { Migration } from '@maocode/storage-sqlite'
 import { transaction } from '@maocode/storage-sqlite'
-import { Clock, Effect, Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ParticipantRef } from '@maocode/threads/contracts'
-import {
-  AttentionItem,
-  attentionKinds,
-  type AttentionKind,
-  InboxItemNotFound,
-  InboxStorageFailure,
-  ItemStatus,
-  needsYou,
-  NotificationSource,
-} from './contracts.ts'
+import { AttentionItem, attentionKinds, type InboxItem, InboxItemNotFound, InboxStorageFailure, ItemStatus, needsYou, NotificationSource } from './contracts.ts'
+import { CenterModel, Notice } from './center/model.ts'
+import { InboxSnooze, type InboxView } from './center/storage-contract.ts'
+import { NotificationResolution } from '@maocode/runtime-contracts/notifications'
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -59,10 +54,54 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '003-inbox-center',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`ALTER TABLE inbox_items RENAME TO legacy_inbox_items`
+      yield* sql`CREATE TABLE inbox_items (
+        id TEXT PRIMARY KEY, participant TEXT NOT NULL, participant_id TEXT NOT NULL, installation TEXT,
+        thread TEXT, run_id TEXT, kind TEXT NOT NULL, needs_you INTEGER NOT NULL,
+        title TEXT NOT NULL, body TEXT NOT NULL, url TEXT, source TEXT, status TEXT NOT NULL,
+        dedupe_key TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+        notice TEXT, producer_scope TEXT, producer TEXT, notice_kind TEXT, event_id TEXT, source_key TEXT,
+        source_revision INTEGER, occurred_at INTEGER, group_key TEXT, material TEXT, detail TEXT,
+        seen_at INTEGER, archived_at INTEGER, snooze TEXT, snoozed_until INTEGER,
+        expires_at INTEGER, resolved_at INTEGER, resolution TEXT
+      )`
+      yield* sql`INSERT INTO inbox_items (rowid, id, participant, participant_id, installation, thread, run_id, kind,
+          needs_you, title, body, url, source, status, dedupe_key, created_at, updated_at, seen_at)
+        SELECT rowid, id, participant, participant_id, json_extract(participant, '$.installation'), thread, run_id, kind,
+          needs_you, title, body, url, source, status, dedupe_key, created_at, updated_at,
+          CASE WHEN status = 'read' THEN updated_at END FROM legacy_inbox_items ORDER BY rowid`
+      yield* sql`DROP TABLE legacy_inbox_items`
+      yield* sql`CREATE UNIQUE INDEX inbox_items_legacy_key ON inbox_items (json_array(installation), participant_id, dedupe_key) WHERE producer IS NULL`
+      yield* sql`CREATE UNIQUE INDEX inbox_items_center_key ON inbox_items (json_array(installation), participant_id, producer_scope, producer, notice_kind, source_key) WHERE producer IS NOT NULL`
+      yield* sql`CREATE INDEX inbox_items_order ON inbox_items (installation, participant_id, needs_you DESC, created_at DESC, id DESC)`
+      yield* sql`CREATE INDEX inbox_items_unread ON inbox_items (installation, participant_id, status, needs_you DESC, created_at DESC)`
+      yield* sql`CREATE INDEX inbox_items_by_thread ON inbox_items (installation, participant_id, thread, status)`
+      yield* sql`CREATE INDEX inbox_items_by_run ON inbox_items (run_id)`
+      yield* sql`CREATE INDEX inbox_items_by_source ON inbox_items (producer_scope, producer, notice_kind, source_key)`
+      yield* sql`CREATE INDEX inbox_items_by_group ON inbox_items (installation, participant_id, group_key)`
+      yield* sql`CREATE INDEX inbox_items_by_expiry ON inbox_items (expires_at) WHERE resolved_at IS NULL`
+      yield* sql`CREATE INDEX inbox_items_by_snooze ON inbox_items (snoozed_until) WHERE snoozed_until IS NOT NULL`
+      yield* sql`CREATE TABLE inbox_events (
+        producer_scope TEXT NOT NULL, producer TEXT NOT NULL, kind TEXT NOT NULL, event_id TEXT NOT NULL,
+        PRIMARY KEY (producer_scope, producer, kind, event_id)
+      )`
+      yield* sql`CREATE TABLE inbox_source_closures (
+        producer_scope TEXT NOT NULL, producer TEXT NOT NULL, kind TEXT NOT NULL, source_key TEXT NOT NULL,
+        recipient TEXT NOT NULL, revision INTEGER, closed_at INTEGER NOT NULL,
+        PRIMARY KEY (producer_scope, producer, kind, source_key, recipient)
+      )`
+    }),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRef)
 const SourceJson = Schema.fromJsonString(NotificationSource)
+const NoticeJson = Schema.fromJsonString(Notice)
+const SnoozeJson = Schema.fromJsonString(InboxSnooze)
 
 const ItemRow = Schema.Struct({
   id: Schema.String,
@@ -78,23 +117,35 @@ const ItemRow = Schema.Struct({
   status: ItemStatus,
   created_at: Schema.Number,
   updated_at: Schema.Number,
+  notice: Schema.NullOr(NoticeJson),
+  seen_at: Schema.NullOr(Schema.Number),
+  archived_at: Schema.NullOr(Schema.Number),
+  snooze: Schema.NullOr(SnoozeJson),
+  expires_at: Schema.NullOr(Schema.Number),
+  resolved_at: Schema.NullOr(Schema.Number),
+  resolution: Schema.NullOr(NotificationResolution),
+  source_revision: Schema.NullOr(Schema.Number),
+  occurred_at: Schema.NullOr(Schema.Number),
+  material: Schema.NullOr(Schema.String),
+  detail: Schema.NullOr(Schema.String),
 })
 type ItemRow = typeof ItemRow.Type
 
 const CursorRow = Schema.Struct({ seq: Schema.Number })
 const IdRow = Schema.Struct({ id: Schema.String })
-const CountRow = Schema.Struct({ kind: Schema.Literals(attentionKinds), total: Schema.Number })
+const ClosureRow = Schema.Struct({ revision: Schema.NullOr(Schema.Int), closed_at: Schema.Int })
 
 const decodeItems = Schema.decodeUnknownEffect(Schema.Array(ItemRow))
 const decodeIds = Schema.decodeUnknownEffect(Schema.Array(IdRow))
 const decodeCursor = Schema.decodeUnknownEffect(Schema.Array(CursorRow))
-const decodeCounts = Schema.decodeUnknownEffect(Schema.Array(CountRow))
+const decodeClosures = Schema.decodeUnknownEffect(Schema.Array(ClosureRow))
 const encodeParticipant = Schema.encodeEffect(ParticipantJson)
 const encodeSource = Schema.encodeEffect(Schema.NullOr(SourceJson))
 
-const columns = 'id, participant, thread, run_id, kind, needs_you, title, body, url, source, status, created_at, updated_at'
+const columns = `id, participant, thread, run_id, kind, needs_you, title, body, url, source, status, created_at, updated_at,
+  notice, seen_at, archived_at, snooze, expires_at, resolved_at, resolution, source_revision, occurred_at, material, detail`
 
-const toItem = (row: ItemRow): AttentionItem => ({
+const toItem = (row: ItemRow, now?: number): InboxItem => ({
   id: row.id,
   participant: row.participant,
   thread: row.thread,
@@ -108,7 +159,22 @@ const toItem = (row: ItemRow): AttentionItem => ({
   status: row.status,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
+  notification: row.notice,
+  seenAt: row.seen_at,
+  archivedAt: row.archived_at,
+  snooze: row.snooze?._tag === 'Until' && now !== undefined && row.snooze.at <= now ? null : row.snooze,
+  expiresAt: row.expires_at,
+  resolvedAt: row.resolved_at ?? (now !== undefined && row.expires_at !== null && row.expires_at <= now ? row.expires_at : null),
+  resolution: row.resolution ?? (now !== undefined && row.expires_at !== null && row.expires_at <= now ? 'expired' : null),
 })
+
+export class InboxStoreIdentity {
+  static readonly recipientKey = (participant: ParticipantRef) => JSON.stringify([participant.installation, participant.id])
+
+  static readonly itemNotFound = (ids: ReadonlyArray<string>) => new InboxItemNotFound({ ids, hint: 'Run inbox.list and use an item id from your own inbox.' })
+}
+const sourceKey = (event: { readonly dedupeKey?: string; readonly eventId?: string }) =>
+  event.dedupeKey === undefined ? JSON.stringify(['event', event.eventId]) : JSON.stringify(['dedupe', event.dedupeKey])
 
 const storageFailure = (error: unknown): InboxStorageFailure =>
   error instanceof InboxStorageFailure
@@ -119,7 +185,7 @@ const storageFailure = (error: unknown): InboxStorageFailure =>
       })
 
 export interface InboxChange {
-  readonly item: AttentionItem
+  readonly item: InboxItem
   readonly cursor: number
 }
 
@@ -135,13 +201,32 @@ export interface NewItem {
 }
 
 export interface ItemFilter {
-  readonly participant: string
+  readonly participant: ParticipantRef
   readonly status: 'unread' | 'all'
+  readonly view?: InboxView | undefined
   readonly thread?: string | undefined
+  readonly kind?: string | undefined
+  readonly severity?: NotificationEvent['severity'] | undefined
+  readonly subject?: string | undefined
+  readonly now: number
 }
 
 export interface ListFilter extends ItemFilter {
   readonly limit?: number | undefined
+  readonly cursor?: string | undefined
+}
+
+export type RecipientChange =
+  | { readonly _tag: 'Seen' | 'Read' | 'Unread' | 'Archive' | 'Unarchive' }
+  | { readonly _tag: 'Snooze'; readonly snooze: InboxSnooze | null }
+
+interface Projection {
+  readonly participant: ParticipantRef
+  readonly event: NotificationEvent
+}
+
+interface AcceptedChange extends InboxChange {
+  readonly alert: boolean
 }
 
 /** SQL for the inbox plugin. Every failure is the contract's `InboxStorageFailure`; item rows decode with their Schema. */
@@ -174,12 +259,35 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
     decoded => decoded[0]?.seq ?? 0,
   )
 
-  const where = (filter: ItemFilter) =>
-    sql.and([
-      sql`participant_id = ${filter.participant}`,
-      ...(filter.status === 'unread' ? [sql`status = 'unread'`] : []),
+  const ownedBy = (participant: ParticipantRef) => sql`participant_id = ${participant.id} AND installation IS ${participant.installation}`
+  const active = (now: number) => sql`archived_at IS NULL AND resolved_at IS NULL AND (expires_at IS NULL OR expires_at > ${now})
+    AND (snooze IS NULL OR snoozed_until <= ${now})`
+
+  const where = (filter: ListFilter) => {
+    const view = filter.view ?? filter.status
+    return sql.and([
+      ownedBy(filter.participant),
+      ...(view === 'unread' ? [sql`status = 'unread'`, active(filter.now)] : []),
+      ...(view === 'needs-you' ? [sql`needs_you = 1`, active(filter.now)] : []),
+      ...(view === 'archived' ? [sql`archived_at IS NOT NULL`] : []),
+      ...(view === 'snoozed'
+        ? [
+            sql`archived_at IS NULL AND resolved_at IS NULL AND (expires_at IS NULL OR expires_at > ${filter.now})
+        AND snooze IS NOT NULL AND (snoozed_until IS NULL OR snoozed_until > ${filter.now})`,
+          ]
+        : []),
       ...(filter.thread === undefined ? [] : [sql`thread = ${filter.thread}`]),
+      ...(filter.kind === undefined ? [] : [sql`coalesce(notice_kind, kind) = ${filter.kind}`]),
+      ...(filter.severity === undefined ? [] : [sql`json_extract(notice, '$.severity') = ${filter.severity}`]),
+      ...(filter.subject === undefined ? [] : [sql`json_extract(notice, '$.subject.id') = ${filter.subject}`]),
+      ...(filter.cursor === undefined
+        ? []
+        : [
+            sql`(needs_you, created_at, rowid) <
+        (SELECT needs_you, created_at, rowid FROM inbox_items WHERE id = ${filter.cursor} AND ${ownedBy(filter.participant)})`,
+          ]),
     ])
+  }
 
   // Insertion order, not the id: two items written in the same millisecond (a fixed clock in a recording) would
   // otherwise be ordered by their random id, so the same session listed differently every run.
@@ -190,16 +298,96 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
       filter.limit === undefined
         ? sql`SELECT ${sql.literal(columns)} FROM inbox_items WHERE ${where(filter)} ${order}`
         : sql`SELECT ${sql.literal(columns)} FROM inbox_items WHERE ${where(filter)} ${order} LIMIT ${filter.limit}`,
-      rows => Effect.map(decodeItems(rows), decoded => decoded.map(toItem)),
+      rows => Effect.map(decodeItems(rows), decoded => decoded.map(row => toItem(row, filter.now))),
     )
 
-  /** Marks one row read and returns it, or undefined when it was already read (or gone). */
-  const readOne = (id: string, at: number) =>
-    Effect.flatMap(
-      sql`UPDATE inbox_items SET status = 'read', updated_at = ${at} WHERE id = ${id} AND status = 'unread'
-        RETURNING ${sql.literal(columns)}`,
-      rows => Effect.map(decodeItems(rows), decoded => decoded.map(toItem)[0]),
-    )
+  const rowFor = (participant: ParticipantRef, id: string) =>
+    Effect.flatMap(sql`SELECT ${sql.literal(columns)} FROM inbox_items WHERE id = ${id} AND ${ownedBy(participant)}`, decodeItems)
+
+  const changeClause = (change: RecipientChange, now: number) => {
+    switch (change._tag) {
+      case 'Seen':
+        return Effect.succeed({ set: sql`seen_at = ${now}`, guard: sql`seen_at IS NULL` })
+      case 'Read':
+        return Effect.succeed({ set: sql`status = 'read'`, guard: sql`status = 'unread'` })
+      case 'Unread':
+        return Effect.succeed({ set: sql`status = 'unread'`, guard: sql`status = 'read'` })
+      case 'Archive':
+        return Effect.succeed({ set: sql`archived_at = ${now}`, guard: sql`archived_at IS NULL` })
+      case 'Unarchive':
+        return Effect.succeed({ set: sql`archived_at = NULL`, guard: sql`archived_at IS NOT NULL` })
+      case 'Snooze':
+        return Effect.map(Schema.encodeEffect(Schema.NullOr(SnoozeJson))(change.snooze), snooze => ({
+          set: sql`snooze = ${snooze}, snoozed_until = ${change.snooze?._tag === 'Until' ? change.snooze.at : null}`,
+          guard: sql`snooze IS NOT ${snooze}`,
+        }))
+    }
+  }
+
+  const changeOf = (row: ItemRow, now: number) => Effect.map(nextCursor, cursor => ({ item: toItem(row, now), cursor }))
+
+  const appendEvent = (producerScope: string, event: NotificationEvent) => sql`INSERT OR IGNORE INTO inbox_events
+    (producer_scope, producer, kind, event_id) VALUES (${producerScope}, ${event.producer}, ${event.kind}, ${event.eventId}) RETURNING event_id`
+
+  const project = (producerScope: string, projection: Projection, now: number) =>
+    Effect.gen(function* () {
+      const event = projection.event
+      const participant = projection.participant
+      const key = sourceKey(event)
+      const match = sql`producer_scope = ${producerScope} AND producer = ${event.producer} AND notice_kind = ${event.kind} AND source_key = ${key}`
+      const closures = yield* Effect.flatMap(
+        sql`SELECT revision, closed_at FROM inbox_source_closures
+      WHERE producer_scope = ${producerScope} AND producer = ${event.producer} AND kind = ${event.kind} AND source_key = ${key}
+        AND recipient IN ('', ${InboxStoreIdentity.recipientKey(participant)})`,
+        decodeClosures,
+      )
+      if (
+        closures.some(closure =>
+          closure.revision === null ? event.occurredAt <= closure.closed_at : event.sourceRevision === undefined || event.sourceRevision <= closure.revision,
+        )
+      )
+        return undefined
+      const [prior] = yield* Effect.flatMap(sql`SELECT ${sql.literal(columns)} FROM inbox_items WHERE ${match} AND ${ownedBy(participant)}`, decodeItems)
+      if (
+        prior !== undefined &&
+        (prior.source_revision !== null
+          ? event.sourceRevision === undefined || event.sourceRevision <= prior.source_revision
+          : event.sourceRevision === undefined && event.occurredAt < (prior.occurred_at ?? 0))
+      )
+        return undefined
+      if (prior?.resolved_at != null && event.sourceRevision === undefined && event.occurredAt <= prior.resolved_at) return undefined
+      const fingerprint = CenterModel.fingerprints(event)
+      const material = prior?.material !== fingerprint.material
+      const reopening = prior?.resolved_at != null || (prior?.expires_at != null && prior.expires_at <= now)
+      const changed = reopening || prior?.detail !== fingerprint.detail
+      const notice = yield* Schema.encodeEffect(NoticeJson)(CenterModel.noticeOf(event))
+      const kind = CenterModel.attentionFor(event.severity)
+      const id = prior?.id ?? crypto.randomUUID()
+      const archived = material || reopening ? null : (prior?.archived_at ?? null)
+      const resetSnooze = material && prior?.snooze?._tag === 'UntilChange'
+      const status = material || reopening ? 'unread' : (prior?.status ?? 'unread')
+      if (prior === undefined) {
+        const encoded = yield* encodeParticipant(participant)
+        yield* sql`INSERT INTO inbox_items (id, participant, participant_id, installation, kind, needs_you, title, body, status, created_at, updated_at)
+        VALUES (${id}, ${encoded}, ${participant.id}, ${participant.installation}, ${kind}, ${needsYou(kind) ? 1 : 0}, ${event.title}, ${event.body}, ${status}, ${now}, ${now})`
+      }
+      const [row] = yield* Effect.flatMap(
+        sql`UPDATE inbox_items SET thread = ${event.subject.thread ?? null}, kind = ${kind}, needs_you = ${needsYou(kind) ? 1 : 0},
+      title = ${event.title}, body = ${event.body}, url = ${event.url ?? null}, status = ${status}, updated_at = ${now}, notice = ${notice},
+      producer_scope = ${producerScope}, producer = ${event.producer}, notice_kind = ${event.kind}, event_id = ${event.eventId}, source_key = ${key},
+      source_revision = ${event.sourceRevision ?? null}, occurred_at = ${event.occurredAt}, group_key = ${event.groupKey}, material = ${fingerprint.material}, detail = ${fingerprint.detail},
+      archived_at = ${archived}, snooze = CASE WHEN ${resetSnooze ? 1 : 0} THEN NULL ELSE snooze END,
+      expires_at = ${event.expiresAt ?? null}, resolved_at = NULL, resolution = NULL WHERE id = ${id} RETURNING ${sql.literal(columns)}`,
+        decodeItems,
+      )
+      if (row === undefined) return undefined
+      const alert =
+        changed &&
+        archived === null &&
+        (event.expiresAt === undefined || event.expiresAt > now) &&
+        (row.snooze === null || (row.snooze._tag === 'Until' && row.snooze.at <= now))
+      return { ...(yield* changeOf(row, now)), alert } satisfies AcceptedChange
+    })
 
   return {
     /** Rows in the order the inbox screen shows them, one page. */
@@ -215,22 +403,56 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
         }),
       ),
 
-    counts: (participant: string) =>
+    match: (filter: ItemFilter, id: string) =>
+      Effect.map(
+        Effect.mapError(
+          Effect.flatMap(sql`SELECT ${sql.literal(columns)} FROM inbox_items WHERE id = ${id} AND ${where(filter)}`, decodeItems),
+          storageFailure,
+        ),
+        rows => (rows[0] === undefined ? undefined : toItem(rows[0], filter.now)),
+      ),
+
+    get: (participant: ParticipantRef, id: string, now: number) =>
+      Effect.map(Effect.mapError(rowFor(participant, id), storageFailure), rows => (rows[0] === undefined ? undefined : toItem(rows[0], now))),
+
+    accept: (input: {
+      readonly producerScope: string
+      readonly event: NotificationEvent
+      readonly recipients: ReadonlyArray<ParticipantRef>
+      readonly now: number
+    }) =>
       atomically(
         Effect.gen(function* () {
-          const rows = yield* sql`SELECT kind, COUNT(*) AS total FROM inbox_items
-            WHERE participant_id = ${participant} AND status = 'unread' GROUP BY kind`
-          const decoded = yield* decodeCounts(rows)
-          const byKind: Array<{ readonly kind: AttentionKind; readonly unread: number }> = []
-          let unread = 0
-          let needs = 0
-          for (const kind of attentionKinds) {
-            const count = decoded.find(row => row.kind === kind)?.total ?? 0
-            unread += count
-            if (needsYou(kind)) needs += count
-            byKind.push({ kind, unread: count })
-          }
-          return { unread, needsYou: needs, byKind }
+          const inserted = yield* appendEvent(input.producerScope, input.event)
+          if (inserted.length === 0) return []
+          const results = yield* Effect.forEach(input.recipients, participant => project(input.producerScope, { participant, event: input.event }, input.now))
+          return results.filter(change => change !== undefined)
+        }),
+      ),
+
+    resolve: (owner: ParticipantRef, input: ResolveEvent, now: number) =>
+      atomically(
+        Effect.gen(function* () {
+          const key = sourceKey(input)
+          const producerScope = JSON.stringify(owner.installation)
+          const recipient = input.recipient === undefined ? '' : JSON.stringify([owner.installation, input.recipient])
+          const revision = input.sourceRevision ?? null
+          const inserted = yield* sql`INSERT INTO inbox_source_closures (producer_scope, producer, kind, source_key, recipient, revision, closed_at)
+        VALUES (${producerScope}, ${input.producer}, ${input.kind}, ${key}, ${recipient}, ${revision}, ${input.resolvedAt})
+        ON CONFLICT DO UPDATE SET revision = excluded.revision, closed_at = excluded.closed_at
+        WHERE (revision IS NULL AND (excluded.revision IS NOT NULL OR excluded.closed_at > closed_at)) OR excluded.revision > revision
+        RETURNING source_key`
+          if (inserted.length === 0) return []
+          const rows = yield* Effect.flatMap(
+            sql`UPDATE inbox_items SET resolved_at = ${input.resolvedAt}, resolution = ${input.resolution}, updated_at = ${now}
+        WHERE producer_scope = ${producerScope} AND producer = ${input.producer} AND notice_kind = ${input.kind} AND source_key = ${key}
+          AND (${recipient} = '' OR json_array(installation, participant_id) = ${recipient})
+          AND (${revision} IS NOT NULL AND (source_revision IS NULL OR source_revision <= ${revision})
+            OR ${revision} IS NULL AND source_revision IS NULL AND occurred_at <= ${input.resolvedAt})
+          AND (resolved_at IS NULL OR resolved_at < ${input.resolvedAt}) RETURNING ${sql.literal(columns)}`,
+            decodeItems,
+          )
+          return yield* Effect.forEach(rows, row => changeOf(row, now))
         }),
       ),
 
@@ -238,7 +460,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
     itemsForRun: (runId: string) =>
       Effect.mapError(
         Effect.flatMap(sql`SELECT ${sql.literal(columns)} FROM inbox_items WHERE run_id = ${runId} ${order}`, rows =>
-          Effect.map(decodeItems(rows), decoded => decoded.map(toItem)),
+          Effect.map(decodeItems(rows), decoded => decoded.map(row => toItem(row))),
         ),
         storageFailure,
       ),
@@ -248,10 +470,15 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
         Effect.gen(function* () {
           const participant = yield* encodeParticipant(input.item.participant)
           const source = yield* encodeSource(input.item.source)
-          yield* sql`INSERT INTO inbox_items (id, participant, participant_id, thread, run_id, kind, needs_you, title, body, url, source, status, dedupe_key, created_at, updated_at)
-            VALUES (${input.item.id}, ${participant}, ${input.item.participant.id}, ${input.item.thread}, ${input.item.runId}, ${input.item.kind}, ${input.item.needsYou ? 1 : 0},
-              ${input.item.title}, ${input.item.body}, ${input.item.url}, ${source}, ${input.item.status}, ${input.dedupeKey}, ${input.item.createdAt}, ${input.item.updatedAt})`
-          return { item: input.item, cursor: yield* nextCursor }
+          const rows = yield* Effect.flatMap(
+            sql`INSERT INTO inbox_items (id, participant, participant_id, installation, thread, run_id, kind, needs_you, title, body, url, source, status, dedupe_key, created_at, updated_at)
+            VALUES (${input.item.id}, ${participant}, ${input.item.participant.id}, ${input.item.participant.installation}, ${input.item.thread}, ${input.item.runId}, ${input.item.kind}, ${input.item.needsYou ? 1 : 0},
+              ${input.item.title}, ${input.item.body}, ${input.item.url}, ${source}, ${input.item.status}, ${input.dedupeKey}, ${input.item.createdAt}, ${input.item.updatedAt}) RETURNING ${sql.literal(columns)}`,
+            decodeItems,
+          )
+          const row = rows[0]
+          if (row === undefined) return yield* storageFailure('SQLite did not return the inserted item')
+          return yield* changeOf(row, input.item.updatedAt)
         }),
       ),
 
@@ -260,10 +487,9 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
       atomically(
         Effect.gen(function* () {
           const rows = yield* sql`UPDATE inbox_items SET kind = ${item.kind}, needs_you = ${item.needsYou ? 1 : 0}, title = ${item.title},
-            body = ${item.body}, url = ${item.url}, status = ${item.status}, updated_at = ${item.updatedAt} WHERE id = ${item.id} RETURNING id`
-          const found = yield* decodeIds(rows)
-          if (found.length === 0) return undefined
-          return { item, cursor: yield* nextCursor }
+            body = ${item.body}, url = ${item.url}, status = ${item.status}, updated_at = ${item.updatedAt} WHERE id = ${item.id} RETURNING ${sql.literal(columns)}`
+          const [row] = yield* decodeItems(rows)
+          return row === undefined ? undefined : yield* changeOf(row, item.updatedAt)
         }),
       ),
 
@@ -277,39 +503,27 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
         }),
       ),
 
-    /** Reads items, validates that every id is the participant's, then marks the unread ones read. All or nothing. */
-    markRead: (input: { readonly participant: string; readonly ids: ReadonlyArray<string> }) =>
+    changeRecipientState: (input: {
+      readonly participant: ParticipantRef
+      readonly ids: ReadonlyArray<string>
+      readonly change: RecipientChange
+      readonly now: number
+    }) =>
       atomicallyTyped(
         Effect.gen(function* () {
           const ids = [...new Set(input.ids)]
-          const rows = yield* sql`SELECT id FROM inbox_items WHERE participant_id = ${input.participant} AND ${sql.in('id', ids)}`
-          const found = new Set((yield* decodeIds(rows)).map(row => row.id))
-          const missing = ids.filter(id => !found.has(id))
-          if (missing.length > 0)
-            return yield* new InboxItemNotFound({
-              ids: missing,
-              hint: 'list the inbox with inbox.list (status "all") and mark the ids it returns; another participant’s ids are not yours to mark',
-            })
-          const at = yield* Clock.currentTimeMillis
-          const items = yield* Effect.forEach(ids, id => readOne(id, at))
-          const changes = yield* Effect.forEach(items, item =>
-            item === undefined ? Effect.succeed<InboxChange | undefined>(undefined) : Effect.map(nextCursor, cursor => ({ item, cursor })),
+          if (ids.length === 0) return []
+          const found = yield* Effect.flatMap(sql`SELECT id FROM inbox_items WHERE ${ownedBy(input.participant)} AND ${sql.in('id', ids)}`, decodeIds)
+          const owned = new Set(found.map(row => row.id))
+          const missing = ids.filter(id => !owned.has(id))
+          if (missing.length > 0) return yield* InboxStoreIdentity.itemNotFound(missing)
+          const clause = yield* changeClause(input.change, input.now)
+          const rows = yield* Effect.flatMap(
+            sql`UPDATE inbox_items SET ${clause.set}, updated_at = ${input.now}
+          WHERE ${ownedBy(input.participant)} AND ${sql.in('id', ids)} AND ${clause.guard} RETURNING ${sql.literal(columns)}`,
+            decodeItems,
           )
-          const present = changes.filter((change): change is InboxChange => change !== undefined)
-          return { marked: present.length, changes: present }
-        }),
-      ),
-
-    markAllRead: (input: { readonly participant: string; readonly thread?: string | undefined }) =>
-      atomically(
-        Effect.gen(function* () {
-          const at = yield* Clock.currentTimeMillis
-          const updated = yield* sql`UPDATE inbox_items SET status = 'read', updated_at = ${at}
-            WHERE ${where({ participant: input.participant, status: 'unread', thread: input.thread })}
-            RETURNING ${sql.literal(columns)}`
-          const items = (yield* decodeItems(updated)).map(toItem)
-          const changes = yield* Effect.forEach(items, item => Effect.map(nextCursor, cursor => ({ item, cursor })))
-          return { marked: changes.length, changes }
+          return yield* Effect.forEach(rows, row => changeOf(row, input.now))
         }),
       ),
   }

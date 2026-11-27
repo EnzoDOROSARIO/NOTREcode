@@ -3061,6 +3061,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite

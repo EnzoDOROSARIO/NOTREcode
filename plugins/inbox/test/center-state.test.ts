@@ -1,0 +1,117 @@
+import { assert, describe, it } from '@effect/vitest'
+import { CallerGrant, makeKernel, withInvocation } from '@maocode/kernel'
+import { runsPlugin } from '@maocode/runs'
+import { NotificationKinds, notifyPublish, notifyResolve } from '@maocode/runtime-contracts/notifications'
+import { threadsPlugin } from '@maocode/threads'
+import { Effect, Schema } from 'effect'
+import { TestClock } from 'effect/testing'
+import { inboxArchive, inboxGet, inboxMarkRead, inboxMarkSeen, inboxSnooze } from '../src/contracts.ts'
+import { makeInboxPlugin } from '../src/index.ts'
+import { alice, aliceRef, bob, database, listInbox } from './harness.ts'
+
+const kind = NotificationKinds.define({ id: 'fixture.approval', version: 1, producer: 'fixture', severity: 'blocking', payload: Schema.String })
+const event = {
+  schemaVersion: 1,
+  eventId: 'one',
+  producer: kind.producer,
+  kind: kind.id,
+  kindVersion: kind.version,
+  severity: kind.severity,
+  sourceRevision: 1,
+  occurredAt: 1,
+  audience: { _tag: 'Participant', participant: 'alice' },
+  subject: { kind: 'fixture', id: 'ask' },
+  title: 'Approve turn?',
+  body: 'first detail',
+  payload: 'safe',
+  actions: [],
+  groupKey: 'fixture',
+  dedupeKey: 'ask',
+} satisfies typeof notifyPublish.input.Type
+
+const boot = () => makeKernel([threadsPlugin, runsPlugin(), makeInboxPlugin({ notificationKinds: [{ kind, owner: aliceRef }] })])
+
+describe('notification center state', () => {
+  it.effect('enforces kind ownership, payload validation, and installation-scoped recipient state', () =>
+    Effect.gen(function* () {
+      const kernel = yield* boot()
+      const publish = (input: typeof notifyPublish.input.Type) => kernel.invoke(notifyPublish, input).pipe(withInvocation(alice))
+      assert.strictEqual((yield* kernel.invoke(notifyPublish, event).pipe(withInvocation(bob)))._tag, 'Failed')
+      assert.strictEqual((yield* publish(event).pipe(Effect.provideService(CallerGrant, new Set([notifyPublish.id]))))._tag, 'Failed')
+      assert.strictEqual((yield* publish({ ...event, payload: 17 }))._tag, 'Failed')
+      assert.strictEqual((yield* publish({ ...event, audience: { _tag: 'Owner' } }))._tag, 'Failed')
+      assert.strictEqual((yield* publish(event))._tag, 'Accepted')
+      assert.strictEqual((yield* publish({ ...event, eventId: 'bob-one', audience: { _tag: 'Participant', participant: 'bob' } }))._tag, 'Accepted')
+      const own = (yield* listInbox(kernel)).items[0]
+      const other = (yield* listInbox(kernel, {}, bob)).items[0]
+      assert.isDefined(own)
+      assert.isDefined(other)
+      if (own === undefined || other === undefined) return
+      const remote = { ...alice, participant: { ...alice.participant, installation: 'another-installation' } }
+      assert.deepEqual((yield* listInbox(kernel, {}, remote)).items, [])
+      const denied = yield* kernel.invoke(inboxMarkRead, { ids: [own.id] }).pipe(withInvocation(remote), Effect.flip)
+      assert.strictEqual(denied._tag, 'InboxItemNotFound')
+      const deniedGet = yield* kernel.invoke(inboxGet, { id: other.id }).pipe(withInvocation(alice), Effect.flip)
+      assert.strictEqual(deniedGet._tag, 'InboxItemNotFound')
+      yield* kernel.invoke(inboxMarkSeen, { ids: [own.id] }).pipe(withInvocation(alice))
+      const seen = yield* kernel.invoke(inboxGet, { id: own.id }).pipe(withInvocation(alice))
+      assert.isNotNull(seen.seenAt)
+      assert.strictEqual(seen.status, 'unread')
+      yield* kernel.invoke(inboxMarkRead, { ids: [own.id] }).pipe(withInvocation(alice))
+      assert.strictEqual((yield* listInbox(kernel, {}, bob)).items[0]?.status, 'unread')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('keeps archive on detail updates, reopens on material change, and never lifts a timed snooze early', () =>
+    Effect.gen(function* () {
+      const kernel = yield* boot()
+      const publish = (patch: Partial<typeof notifyPublish.input.Type>) => kernel.invoke(notifyPublish, { ...event, ...patch }).pipe(withInvocation(alice))
+      assert.strictEqual((yield* publish({}))._tag, 'Accepted')
+      const row = (yield* listInbox(kernel)).items[0]
+      assert.isDefined(row)
+      if (row === undefined) return
+      const own = { ids: [row.id] as const }
+      const get = () => kernel.invoke(inboxGet, { id: row.id }).pipe(withInvocation(alice))
+      yield* kernel.invoke(inboxArchive, own).pipe(withInvocation(alice))
+      yield* kernel.invoke(inboxSnooze, { ...own, snooze: { _tag: 'UntilChange' } }).pipe(withInvocation(alice))
+      yield* publish({ eventId: 'two', sourceRevision: 2, body: 'new detail' })
+      assert.isNotNull((yield* get()).archivedAt)
+      assert.deepEqual((yield* get()).snooze, { _tag: 'UntilChange' })
+      yield* publish({ eventId: 'three', sourceRevision: 3, title: 'Material change' })
+      assert.isNull((yield* get()).archivedAt)
+      assert.isNull((yield* get()).snooze)
+      yield* kernel.invoke(inboxSnooze, { ...own, snooze: { _tag: 'Until', at: 1_000 } }).pipe(withInvocation(alice))
+      yield* publish({ eventId: 'four', sourceRevision: 4, title: 'Another change' })
+      assert.deepEqual((yield* get()).snooze, { _tag: 'Until', at: 1_000 })
+      assert.deepEqual((yield* listInbox(kernel)).items, [])
+      yield* TestClock.adjust('1 second')
+      assert.strictEqual((yield* listInbox(kernel)).items[0]?.id, row.id)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('resolves source state across recipients, and requires a newer revision to reopen', () =>
+    Effect.gen(function* () {
+      const kernel = yield* boot()
+      const publish = (patch: Partial<typeof notifyPublish.input.Type>) => kernel.invoke(notifyPublish, { ...event, ...patch }).pipe(withInvocation(alice))
+      yield* publish({})
+      yield* publish({ eventId: 'bob-one', audience: { _tag: 'Participant', participant: 'bob' } })
+      const closure = {
+        schemaVersion: 1,
+        producer: kind.producer,
+        kind: kind.id,
+        dedupeKey: 'ask',
+        sourceRevision: 3,
+        resolution: 'resolved',
+        resolvedAt: 3,
+      } as const
+      assert.strictEqual((yield* kernel.invoke(notifyResolve, closure).pipe(withInvocation(bob)))._tag, 'Failed')
+      assert.strictEqual((yield* kernel.invoke(notifyResolve, closure).pipe(withInvocation(alice)))._tag, 'Accepted')
+      yield* publish({})
+      yield* publish({ eventId: 'late', sourceRevision: 2 })
+      assert.deepEqual((yield* listInbox(kernel)).items, [])
+      assert.deepEqual((yield* listInbox(kernel, {}, bob)).items, [])
+      yield* publish({ eventId: 'new', sourceRevision: 4 })
+      assert.strictEqual((yield* listInbox(kernel)).items.length, 1)
+    }).pipe(Effect.provide(database)),
+  )
+})

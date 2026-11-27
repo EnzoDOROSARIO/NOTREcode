@@ -1,0 +1,48 @@
+import { NotificationAction, type NotificationEvent, NotificationSeverity, NotificationSubject } from '@maocode/runtime-contracts/notifications'
+import { Schema } from 'effect'
+import type { AttentionKind } from '../contracts.ts'
+
+export const Notice = Schema.Struct({
+  producer: Schema.String,
+  kind: Schema.String,
+  kindVersion: Schema.Int,
+  eventId: Schema.String,
+  severity: NotificationSeverity,
+  subject: NotificationSubject,
+  actions: Schema.Array(NotificationAction),
+  groupKey: Schema.String,
+})
+
+export class CenterModel {
+  static readonly noticeOf = (event: NotificationEvent): typeof Notice.Type => ({
+    producer: event.producer,
+    kind: event.kind,
+    kindVersion: event.kindVersion,
+    eventId: event.eventId,
+    severity: event.severity,
+    subject: event.subject,
+    actions: event.actions,
+    groupKey: event.groupKey,
+  })
+
+  static readonly attentionFor = (severity: NotificationSeverity): AttentionKind => {
+    switch (severity) {
+      case 'blocking':
+        return 'needsApproval'
+      case 'failed':
+        return 'failed'
+      case 'ready':
+        return 'finished'
+      case 'info':
+        return 'notification'
+    }
+  }
+
+  static readonly fingerprints = (event: NotificationEvent) => {
+    const material = JSON.stringify([event.title, event.url, event.severity, event.subject, event.actions])
+    return { material, detail: JSON.stringify([material, event.body]) }
+  }
+
+  static readonly safeUrl = (url: string | undefined): boolean =>
+    url === undefined || (url.startsWith('/') && !url.startsWith('//') && !url.includes('\\') && !Array.from(url).some(char => char <= ' ' || char === '\x7f'))
+}

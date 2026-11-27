@@ -4,7 +4,7 @@
 
 Each one's full input and output JSON Schema: `mao ops describe <id>` (or the linked file in the built site).
 
-[accounts](#accounts) · [activity](#activity) · [advisor](#advisor) · [agent](#agent) · [agentPresets](#agentpresets) · [agents](#agents) · [approvals](#approvals) · [artifacts](#artifacts) · [assist](#assist) · [backlog](#backlog) · [budgets](#budgets) · [capabilities](#capabilities) · [checkpoints](#checkpoints) · [checks](#checks) · [code](#code) · [compositions](#compositions) · [compute](#compute) · [config](#config) · [context](#context) · [decisions](#decisions) · [delegation](#delegation) · [devices](#devices) · [discovery](#discovery) · [docklayout](#docklayout) · [drafts](#drafts) · [dsh](#dsh) · [envelopes](#envelopes) · [events](#events) · [fleet](#fleet) · [fs](#fs) · [goals](#goals) · [handoff](#handoff) · [health](#health) · [hooks](#hooks) · [hosting](#hosting) · [identities](#identities) · [improve](#improve) · [inbox](#inbox) · [installation](#installation) · [instructions](#instructions) · [integrations](#integrations) · [invites](#invites) · [leftovers](#leftovers) · [mcp](#mcp) · [members](#members) · [memory](#memory) · [messages](#messages) · [models](#models) · [notifications](#notifications) · [onboarding](#onboarding) · [operations](#operations) · [orgs](#orgs) · [packs](#packs) · [page](#page) · [pairing](#pairing) · [participants](#participants) · [plugins](#plugins) · [policies](#policies) · [pools](#pools) · [portals](#portals) · [prSteward](#prsteward) · [presence](#presence) · [processes](#processes) · [profiles](#profiles) · [prompts](#prompts) · [questions](#questions) · [references](#references) · [relay](#relay) · [resources](#resources) · [reviews](#reviews) · [revocations](#revocations) · [runs](#runs) · [runtime](#runtime) · [secrets](#secrets) · [server](#server) · [sessions](#sessions) · [shareLinks](#sharelinks) · [shell](#shell) · [skills](#skills) · [spaces](#spaces) · [tasks](#tasks) · [team](#team) · [tests](#tests) · [threads](#threads) · [todos](#todos) · [tools](#tools) · [traces](#traces) · [triggers](#triggers) · [trust](#trust) · [turns](#turns) · [ui](#ui) · [usage](#usage) · [wake](#wake) · [watchtower](#watchtower) · [web](#web) · [webmcp](#webmcp) · [workspace](#workspace) · [workspaces](#workspaces)
+[accounts](#accounts) · [activity](#activity) · [advisor](#advisor) · [agent](#agent) · [agentPresets](#agentpresets) · [agents](#agents) · [approvals](#approvals) · [artifacts](#artifacts) · [assist](#assist) · [backlog](#backlog) · [budgets](#budgets) · [capabilities](#capabilities) · [checkpoints](#checkpoints) · [checks](#checks) · [code](#code) · [compositions](#compositions) · [compute](#compute) · [config](#config) · [context](#context) · [decisions](#decisions) · [delegation](#delegation) · [devices](#devices) · [discovery](#discovery) · [docklayout](#docklayout) · [drafts](#drafts) · [dsh](#dsh) · [envelopes](#envelopes) · [events](#events) · [fleet](#fleet) · [fs](#fs) · [goals](#goals) · [handoff](#handoff) · [health](#health) · [hooks](#hooks) · [hosting](#hosting) · [identities](#identities) · [improve](#improve) · [inbox](#inbox) · [installation](#installation) · [instructions](#instructions) · [integrations](#integrations) · [invites](#invites) · [leftovers](#leftovers) · [mcp](#mcp) · [members](#members) · [memory](#memory) · [messages](#messages) · [models](#models) · [notifications](#notifications) · [notify](#notify) · [onboarding](#onboarding) · [operations](#operations) · [orgs](#orgs) · [packs](#packs) · [page](#page) · [pairing](#pairing) · [participants](#participants) · [plugins](#plugins) · [policies](#policies) · [pools](#pools) · [portals](#portals) · [prSteward](#prsteward) · [presence](#presence) · [processes](#processes) · [profiles](#profiles) · [prompts](#prompts) · [questions](#questions) · [references](#references) · [relay](#relay) · [resources](#resources) · [reviews](#reviews) · [revocations](#revocations) · [runs](#runs) · [runtime](#runtime) · [secrets](#secrets) · [server](#server) · [sessions](#sessions) · [shareLinks](#sharelinks) · [shell](#shell) · [skills](#skills) · [spaces](#spaces) · [tasks](#tasks) · [team](#team) · [tests](#tests) · [threads](#threads) · [todos](#todos) · [tools](#tools) · [traces](#traces) · [triggers](#triggers) · [trust](#trust) · [turns](#turns) · [ui](#ui) · [usage](#usage) · [wake](#wake) · [watchtower](#watchtower) · [web](#web) · [webmcp](#webmcp) · [workspace](#workspace) · [workspaces](#workspaces)
 
 ## accounts
 
@@ -2911,6 +2911,18 @@ Schemas: [input](schemas/improve.signals.input.json) · [output](schemas/improve
 
 ## inbox
 
+### `inbox.archive`
+
+mutation · local
+
+Archive selected items in your inbox. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `ids` | `--ids` | json | yes | JSON value. |
+
+Schemas: [input](schemas/inbox.archive.input.json) · [output](schemas/inbox.archive.output.json)
+
 ### `inbox.counts`
 
 query · exposed · `mao inbox counts` · `mao status`
@@ -2918,6 +2930,18 @@ query · exposed · `mao inbox counts` · `mao status`
 Badge counts for the calling participant’s inbox: unread rows, how many need the participant, and unread rows per kind.
 
 Schemas: [input](schemas/inbox.counts.input.json) · [output](schemas/inbox.counts.output.json)
+
+### `inbox.get`
+
+query · local
+
+Get one item owned by the calling participant.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `id` | `--id` | string | yes |  |
+
+Schemas: [input](schemas/inbox.get.input.json) · [output](schemas/inbox.get.output.json)
 
 ### `inbox.list`
 
@@ -2928,8 +2952,14 @@ The calling participant’s inbox, "needs you" items first (approvals, failures,
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
 | `status` | `--status` | unread \| all |  |  |
+| `view` | `--view` | needs-you \| all \| unread \| snoozed \| archived |  |  |
 | `thread` | `--thread` | string |  |  |
+| `kind` | `--kind` | string |  |  |
+| `severity` | `--severity` | blocking \| failed \| ready \| info |  |  |
+| `subject` | `--subject` | string |  |  |
 | `limit` | `--limit` | integer |  | (1–200) |
+| `cursor` | `--cursor` | string |  |  |
+| `group` | `--group` | boolean |  |  |
 
 Schemas: [input](schemas/inbox.list.input.json) · [output](schemas/inbox.list.output.json)
 
@@ -2956,6 +2986,55 @@ Mark inbox rows read. Unknown ids, or ids of another participant, fail with `Inb
 | `ids` | `--ids` | json | yes | JSON value. |
 
 Schemas: [input](schemas/inbox.markRead.input.json) · [output](schemas/inbox.markRead.output.json)
+
+### `inbox.markSeen`
+
+mutation · local
+
+Mark your inbox items seen without marking them read. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `ids` | `--ids` | json | yes | JSON value. |
+
+Schemas: [input](schemas/inbox.markSeen.input.json) · [output](schemas/inbox.markSeen.output.json)
+
+### `inbox.markUnread`
+
+mutation · local
+
+Mark your inbox items unread. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `ids` | `--ids` | json | yes | JSON value. |
+
+Schemas: [input](schemas/inbox.markUnread.input.json) · [output](schemas/inbox.markUnread.output.json)
+
+### `inbox.snooze`
+
+mutation · local
+
+Snooze or unsnooze selected items in your inbox. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `ids` | `--ids` | json | yes | JSON value. |
+| `snooze` | `--snooze` | json | yes | JSON value. |
+
+Schemas: [input](schemas/inbox.snooze.input.json) · [output](schemas/inbox.snooze.output.json)
+
+### `inbox.unarchive`
+
+mutation · local
+
+Unarchive selected items in your inbox. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `ids` | `--ids` | json | yes | JSON value. |
+
+Schemas: [input](schemas/inbox.unarchive.input.json) · [output](schemas/inbox.unarchive.output.json)
 
 ### `inbox.watch`
 
@@ -3679,6 +3758,60 @@ Records the notifications a program asked for with terminal escapes (OSC 9, OSC 
 | `notifications` | `--notifications` | json | yes | JSON value. |
 
 Schemas: [input](schemas/notifications.terminal.input.json) · [output](schemas/notifications.terminal.output.json)
+
+## notify
+
+### `notify.publish`
+
+mutation · local
+
+Accept one validated notification event. Implemented by a notification receiver; absent, nothing stores it.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `schemaVersion` | `--schema-version` | number | yes |  |
+| `eventId` | `--event-id` | string | yes |  |
+| `producer` | `--producer` | string | yes |  |
+| `kind` | `--kind` | string | yes |  |
+| `kindVersion` | `--kind-version` | integer | yes | (≥ 1) |
+| `sourceRevision` | `--source-revision` | integer |  | (≥ 0) |
+| `occurredAt` | `--occurred-at` | integer | yes | (≥ 0) |
+| `severity` | `--severity` | blocking \| failed \| ready \| info | yes |  |
+| `audience` | `--audience` | json | yes | JSON value. |
+| `subject.kind` | `--subject.kind` | string | yes |  |
+| `subject.id` | `--subject.id` | string | yes |  |
+| `subject.label` | `--subject.label` | string |  |  |
+| `subject.thread` | `--subject.thread` | string |  |  |
+| `title` | `--title` | string | yes |  |
+| `body` | `--body` | string | yes |  |
+| `url` | `--url` | string |  |  |
+| `payload` | `--payload` | json | yes | JSON value. |
+| `actions` | `--actions` | json | yes | JSON value. |
+| `groupKey` | `--group-key` | string | yes |  |
+| `dedupeKey` | `--dedupe-key` | string |  |  |
+| `expiresAt` | `--expires-at` | integer |  | (≥ 0) |
+
+Schemas: [input](schemas/notify.publish.input.json) · [output](schemas/notify.publish.output.json)
+
+### `notify.resolve`
+
+mutation · local
+
+Withdraw or close the notifications one producer owns, by the stable keys it published them with.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `schemaVersion` | `--schema-version` | number | yes |  |
+| `producer` | `--producer` | string | yes |  |
+| `kind` | `--kind` | string | yes |  |
+| `dedupeKey` | `--dedupe-key` | string |  |  |
+| `eventId` | `--event-id` | string |  |  |
+| `sourceRevision` | `--source-revision` | integer |  | (≥ 0) |
+| `resolution` | `--resolution` | resolved \| expired | yes |  |
+| `recipient` | `--recipient` | string |  |  |
+| `resolvedAt` | `--resolved-at` | integer | yes | (≥ 0) |
+
+Schemas: [input](schemas/notify.resolve.input.json) · [output](schemas/notify.resolve.output.json)
 
 ## onboarding
 
