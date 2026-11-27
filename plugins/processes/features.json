@@ -1,0 +1,107 @@
+{
+  "plugin": "processes",
+  "features": [
+    {
+      "id": "supervise",
+      "title": "A dev server that survives a restart",
+      "summary": "Start a command once and it keeps running under a detached supervisor, so closing the terminal, restarting the harness or reloading a plugin does not kill `pnpm dev`; a start with a name that already runs answers the same process instead of a duplicate. Try it from the Processes panel (Start), `/processes` in the TUI, or `mao processes logs <name>` for the running one.",
+      "surfaces": ["web", "tui", "agent"],
+      "operations": ["processes.start", "processes.list", "processes.stop", "processes.restart", "processes.shutdown"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/processes.system.test.ts",
+          "test": "starts a process, reads its log, is idempotent by name and stops it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/processes.system.test.ts",
+          "test": "a second kernel reattaches to the same supervisor: the process keeps running and its log survives"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/processes.system.test.ts",
+          "test": "restart keeps one record with a new pid, and shutdown stops everything and removes the supervisor"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/processes.effect.test.ts",
+          "test": "scene: a row names its status, command and pid, and Stop stops that process"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/processes.effect.test.ts",
+          "test": "scene: Start needs a name and a command, then starts exactly that"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/screen-processes.test.ts",
+          "test": "lists the processes by status, re-reads a log while it stays open, and starts, restarts or stops one"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/processes-01-panel-desktop.png",
+          "phone": "apps/web/artifacts/processes-01-panel-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "logs",
+      "title": "Read a log's tail, or follow it as it grows",
+      "summary": "The last lines of a process's output with a cursor past what was read, or a live stream that ends with the process's status; a terminal notification escape a dev server prints becomes an inbox row for whoever started it and is stripped from the text. Try `mao processes logs <name>`, `mao processes logs <name> --follow`, or the Logs pane.",
+      "surfaces": ["web", "tui", "agent"],
+      "operations": ["processes.logs", "processes.follow"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/processes.test.ts",
+          "test": "reads a bounded tail from the end, keeps whole lines, and reports the cursor and truncation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/processes.system.test.ts",
+          "test": "follows a live process, then ends with a status once it is stopped"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/processes.system.test.ts",
+          "test": "terminal notification escapes a process prints are stripped from processes.logs"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/attention.test.ts",
+          "test": "notifies whoever started the process once per escape, from the log end at start, across split writes"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/processes.effect.test.ts",
+          "test": "scene: Logs reads the tail, and the pane polls while it is open"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/processes-02-logs-desktop.png",
+          "phone": "apps/web/artifacts/processes-02-logs-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "restart-policy",
+      "title": "A crash restarts under the policy you chose",
+      "summary": "Start a process with a restart policy: `never` reports the exit code, `on-failure` retries a nonzero exit and `always` also retries a clean one, backing off a second and stopping at maxRestarts with the exit code kept on the record. Reach it with `mao ops run processes.start '{\"name\":\"web\",\"command\":\"pnpm dev\",\"restart\":{\"policy\":\"on-failure\"}}'`.",
+      "surfaces": ["agent"],
+      "operations": ["processes.start"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/processes.test.ts",
+          "test": "restarts a clean exit only under `always`, and a nonzero exit under both retrying policies"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/processes.test.ts",
+          "test": "stops restarting at maxRestarts, and `never` reports the exit code"
+        }
+      ]
+    }
+  ]
+}

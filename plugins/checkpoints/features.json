@@ -1,0 +1,146 @@
+{
+  "plugin": "checkpoints",
+  "features": [
+    {
+      "id": "turns",
+      "title": "A save point every turn, listed with what it covers",
+      "summary": "Before each agent turn the thread records where it stood: its newest message seq and the files in its workspace, as one commit per repository when it spans several. The Checkpoints panel lists each moment with its seq, its commit and the files it touches; a manual checkpoint records one on demand. Open the Checkpoints panel, or run `mao ops run checkpoints.list '{\"threadId\":\"<thread>\"}'`.",
+      "surfaces": ["web", "tui", "agent"],
+      "operations": ["checkpoints.create", "checkpoints.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/checkpoints/test/checkpoints.test.ts",
+          "test": "a turn start records the newest message seq and the file tree; rewind restores files, needs confirm and diffs what changed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/checkpoints/test/checkpoints.test.ts",
+          "test": "checkpoints.create records a manual checkpoint at the newest message; conversation rewind without threads.fork fails with a hint"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/checkpoints/test/blobs.test.ts",
+          "test": "hashes every file (identical content once), ignores VCS/generated directories, and restores the tree"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/checkpoints/test/checkpoints.system.test.ts",
+          "test": "a broken jj command makes the capture fail as a warning: the turn still completes and records no checkpoint"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/checkpoints.effect.test.ts",
+          "test": "scene: a checkpoint names its moment, its seq and what it covers"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/screen-checkpoints.test.ts",
+          "test": "lists the open thread’s checkpoints, shows what changed since one, and rewinds after a second press"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/checkpoints-02-rows-desktop.png",
+          "phone": "apps/web/artifacts/checkpoints-02-rows-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "diff",
+      "title": "See exactly what changed since a turn or a message",
+      "summary": "Diff against a checkpoint, a turn or a message: the added, modified and removed files with their line counts, a bounded unified patch, and how many messages arrived after the baseline. Try `mao checkpoints diff <thread> --since-message <message>` or `--since-turn <turn>`, or the Diff button on a row.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["checkpoints.diff"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/checkpoints/test/checkpoints.system.test.ts",
+          "test": "diff since a turn or a message: the checkpoint taken at or before it bounds the file list, counts and patch; a message with none refuses with a hint"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/cli/test/checkpoints.system.test.ts",
+          "test": "mao checkpoints diff --since-message / --since-turn show a turn from the checkpoint it started (recorded session)"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/checkpoints.effect.test.ts",
+          "test": "scene: Diff lists the files it would restore and the messages after it"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/checkpoints-diff.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/checkpoints-03-diff-desktop.png",
+          "phone": "apps/web/artifacts/checkpoints-03-diff-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "rewind",
+      "title": "Undo the files and the conversation together",
+      "summary": "A rewind restores the workspace to an earlier checkpoint, forks the conversation at its seq, or does both in one transition; it asks first, and refuses when the snapshot was truncated instead of deleting files it did not record. The TUI arms it on the first `r` and runs it on the second; the CLI is `mao checkpoints rewind <thread> <checkpoint>`.",
+      "surfaces": ["web", "tui", "agent"],
+      "operations": ["checkpoints.rewind"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/checkpoints/test/checkpoints.test.ts",
+          "test": "a checkpoint that hit the snapshot limits is refused by a file rewind instead of deleting unrecorded files"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/checkpoints/test/checkpoints.system.test.ts",
+          "test": "turn 1 edits the workspace, turn 2 edits again; a file rewind restores the checkpoint content and a conversation rewind forks the thread"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/checkpoints.effect.test.ts",
+          "test": "scene: Rewind asks first, then restores, forks and opens the fork"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/screen-checkpoints.test.ts",
+          "test": "lists the open thread’s checkpoints, shows what changed since one, and rewinds after a second press"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/checkpoints-04-confirm-desktop.png",
+          "phone": "apps/web/artifacts/checkpoints-04-confirm-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "multi-repo",
+      "title": "One checkpoint per repository in a multi-repo workspace",
+      "summary": "A thread workspace that spans several repositories records one commit per repository, diffs all of them and rewinds all of them in one call, so a turn that changes the API and the web app is undone as one moment.",
+      "surfaces": ["agent"],
+      "operations": ["checkpoints.create", "checkpoints.diff", "checkpoints.rewind"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/checkpoints/test/checkpoints.system.test.ts",
+          "test": "a workspace that spans repositories records one commit per repository, diffs both, and rewinds both in one action"
+        }
+      ]
+    },
+    {
+      "id": "retention",
+      "title": "Old checkpoints are pruned, their blobs with them",
+      "summary": "A thread keeps at most maxPerThread checkpoints, newest first, and the content-addressed blobs only the dropped checkpoints used are removed; a snapshot that hits the per-file or total byte budget marks the capture truncated instead of failing the turn.",
+      "surfaces": ["server"],
+      "operations": ["checkpoints.create", "checkpoints.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/checkpoints/test/retention.test.ts",
+          "test": "a thread keeps maxPerThread checkpoints; the blobs only dropped ones used are removed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/checkpoints/test/blobs.test.ts",
+          "test": "a file over the per-file limit is left out and marks the capture truncated"
+        }
+      ]
+    }
+  ]
+}

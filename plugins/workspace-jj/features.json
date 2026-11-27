@@ -1,0 +1,196 @@
+{
+  "plugin": "workspace-jj",
+  "features": [
+    {
+      "id": "workspace",
+      "title": "One workspace per thread, beside the project",
+      "summary": "Each thread gets its own JJ (or git) workspace beside the project on a branch from `main`, so parallel agents never edit the same checkout; the file and shell tools resolve inside it automatically, and a thread without one says so. Try `mao workspaces create <thread> --base main`, the Workspaces panel, or `/workspaces` in the TUI.",
+      "surfaces": ["web", "tui", "cli", "agent"],
+      "operations": ["workspaces.create", "workspaces.get", "workspaces.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/workspaces.test.ts",
+          "test": "queries read what was recorded; a thread without a workspace is WorkspaceNotFound"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/workspaces.test.ts",
+          "test": "workspace.root serves the calling thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/workspaces.test.ts",
+          "test": "create refuses a known thread and a missing project before it touches JJ"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/workspaces.effect.test.ts",
+          "test": "scene: a row names its base, its path and its state, and Diff reads the patch"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/screen-workspaces.test.ts",
+          "test": "lists every workspace by project, shows one’s status and patch, and integrates or removes one after a second press"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/workspaces-multirepo.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/workspaces-02-rows-desktop.png",
+          "phone": "apps/web/artifacts/workspaces-02-rows-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "status",
+      "title": "See the workspace's revision and the patch it holds",
+      "summary": "Status reports the working-copy state and every revision above the base, and the diff reads the thread's whole change as a git patch with a byte cap that cuts at a file boundary. The panel shows the patch under the rows; an empty one says nothing changed instead of drawing an empty block.",
+      "surfaces": ["web", "tui", "agent"],
+      "operations": ["workspaces.status", "workspaces.diff", "workspaces.revision"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/workspaces.system.test.ts",
+          "test": "a thread workspace lives beside the project; snapshot and status report its revision, and workspace.root points at it"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/workspaces.effect.test.ts",
+          "test": "scene: an empty patch says nothing changed instead of drawing an empty block"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/workspaces.effect.test.ts",
+          "test": "scene: Diff under a workspace without a revision reads its status and says there is nothing above"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/workspaces-03-diff-desktop.png",
+          "phone": "apps/web/artifacts/workspaces-03-diff-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "integrate",
+      "title": "Land a thread's work on main, or see what conflicts",
+      "summary": "Integrate rebases the thread's revisions onto its base, reports the conflicts inside the thread's own range, and advances the base bookmark when it is clean and local; `land: false` stops after the rebase and `expectedBaseCommits` refuses a base that moved. It asks before rebasing; run `mao workspaces integrate <thread>`.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["workspaces.snapshot", "workspaces.integrate"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/workspaces.system.test.ts",
+          "test": "integrate rebases the workspace onto main, advances main and is up to date afterwards"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/workspaces.system.test.ts",
+          "test": "integrate with land false rebases and stops, then lands with expectedBaseCommits or refuses a base that moved"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/workspaces.effect.test.ts",
+          "test": "scene: Integrate asks first, then rebases and reads the list again"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/workspaces-multirepo.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/workspaces-04-confirm-desktop.png",
+          "phone": "apps/web/artifacts/workspaces-04-confirm-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "remove",
+      "title": "Remove a workspace, refusing unintegrated work",
+      "summary": "Removal needs an explicit confirm, refuses a workspace that still holds unintegrated changes unless forced, and deletes the folder and its record only once; the TUI arms it on the first `x` and runs it on the second. `mao workspaces remove <thread> --yes` does the same.",
+      "surfaces": ["web", "tui", "agent"],
+      "operations": ["workspaces.remove"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/workspaces.test.ts",
+          "test": "removal needs an explicit confirm and refuses a workspace whose folder is gone unless forced"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/workspaces.system.test.ts",
+          "test": "a conflicting change is reported and leaves main alone; remove needs confirm and refuses unintegrated work"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/multirepo.system.test.ts",
+          "test": "unintegrated work in any repository blocks an unforced removal and names the repository"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/workspaces.effect.test.ts",
+          "test": "scene: Remove asks first, Cancel keeps the workspace, and a confirmation removes it"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/workspaces-04-confirm-desktop.png",
+          "phone": "apps/web/artifacts/workspaces-04-confirm-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "recipe",
+      "title": "A recipe prepares every workspace the same way",
+      "summary": "`.maocode/workspace.json` names the ports, environment and untracked files a new workspace gets: each workspace takes the next free port slot, copies only untracked glob matches, and discards itself when a setup command fails. Preview it with `mao workspaces recipe`.",
+      "surfaces": ["agent"],
+      "operations": ["workspaces.recipe", "workspaces.create"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/recipe.test.ts",
+          "test": "allocates the lowest free slot so a removed workspace frees its own"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/recipe.test.ts",
+          "test": "offsets every named port by the slot and exports the same names processes.start uses"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/recipe.system.test.ts",
+          "test": "create copies the untracked files, exports the port slot to setup, and a second workspace gets the next slot"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/recipe.system.test.ts",
+          "test": "preview reports what create would do; a broken recipe fails before JJ runs; removal frees the slot"
+        }
+      ]
+    },
+    {
+      "id": "multi-repo",
+      "title": "A workspace that spans repositories, including plain git",
+      "summary": "A project can be a git repository with submodules, a `.code-workspace` file or a folder of repositories: the thread gets one worktree per member on its branch, on jj where the repository has it and as a git worktree where it does not, and every operation reports per repository.",
+      "surfaces": ["agent"],
+      "operations": ["workspaces.project", "workspaces.create"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/project.test.ts",
+          "test": "a .code-workspace file names its repositories, tolerates comments, and reports non-repository folders"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/git.system.test.ts",
+          "test": "a git repository without JJ gets a git worktree on the thread branch; snapshot, diff, integrate and remove"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/multirepo.system.test.ts",
+          "test": "one workspace branches every repository: a turn edits two, diff and integrate cover all of them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/multirepo.system.test.ts",
+          "test": "a conflicting rebase in one repository stops its base and is reported per repository"
+        }
+      ]
+    }
+  ]
+}
