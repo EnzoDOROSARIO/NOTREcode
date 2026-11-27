@@ -604,7 +604,7 @@ describe('a third-party plugin appears in mao with no CLI edit', () => {
           Schema.fromJsonString(
             Schema.Struct({
               fresh: Schema.Boolean,
-              commands: Schema.Array(Schema.Struct({ path: Schema.String })),
+              commands: Schema.Array(Schema.Struct({ path: Schema.String, operation: Schema.String })),
               overridden: Schema.Array(Schema.Struct({ operation: Schema.String, by: Schema.NullOr(Schema.String) })),
               dropped: Schema.Array(
                 Schema.Struct({ operation: Schema.String, path: Schema.String, alias: Schema.Boolean, plugin: Schema.NullOr(Schema.String) }),
@@ -617,6 +617,8 @@ describe('a third-party plugin appears in mao with no CLI edit', () => {
           report.commands.map(command => command.path),
           'notes add',
         )
+        assert.deepInclude(report.commands, { path: 'presets list', operation: 'agentPresets.list' })
+        assert.deepInclude(report.commands, { path: 'presets catalog', operation: 'presets.list' })
         assert.deepInclude(report.overridden, { operation: 'wake.me', by: 'wake' })
         // The clash policy's drops are reported, with the plugin, here and in `mao plugins info`.
         assert.deepStrictEqual(report.dropped, [{ operation: 'notes.list', path: 'ps', alias: true, plugin: 'notes' }])

@@ -508,7 +508,7 @@ Schemas: [input](schemas/agentPresets.create.input.json) · [output](schemas/age
 
 ### `agentPresets.list`
 
-query · exposed · render: Text
+query · exposed · `mao presets list` · render: Text
 
 Every agent preset (role prompt, model, tool policy, approvals) with its source: home files, then trusted project files, then plugin config, then the built-ins. Read-only.
 
@@ -5288,7 +5288,7 @@ Schemas: [input](schemas/presets.installPreview.input.json) · [output](schemas/
 
 ### `presets.list`
 
-query · exposed
+query · exposed · `mao presets catalog`
 
 The named presets (essentials, daily, team) and the built-in packs they apply: one sentence each, their version, the plugins they switch and whether each one is applied. Changes nothing.
 

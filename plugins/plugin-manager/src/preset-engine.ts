@@ -145,7 +145,7 @@ export const makePresets = <E, R>(deps: PresetDeps<E, R>) => {
         if (plugins.length === 0)
           return yield* failed(
             `preset ${preset.name} names no plugin this installation has a lock entry for`,
-            'A preset install carries the locked content of the plugins it switches: install them first (mao plugins install), then retry; mao presets show prints the plugins each preset names.',
+            'A preset install carries the locked content of the plugins it switches: install them first (mao plugins install), then retry; mao presets catalog prints the plugins each preset names.',
           )
         const document = { ...preset.pack, plugins }
         return yield* deps.install({ pack: document, scope: input.scope })

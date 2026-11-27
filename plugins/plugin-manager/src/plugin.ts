@@ -56,21 +56,13 @@ const normalize = (error: { readonly message: string; readonly hint?: unknown })
 const exposures = exposeTools({
   name: managerId,
   entries: [
-    ...[
-      pluginsList,
-      pluginsInfo,
-      pluginsPermissions,
-      pluginsIsolation,
-      packsPreview,
-      packsExport,
-      presetsList,
-      presetsPreview,
-      presetsInstallPreview,
-      onboardingStatus,
-    ].map(operation => ({
-      _tag: 'Tool' as const,
-      operation: operation.id,
-    })),
+    ...[pluginsList, pluginsInfo, pluginsPermissions, pluginsIsolation, packsPreview, packsExport, presetsPreview, presetsInstallPreview, onboardingStatus].map(
+      operation => ({
+        _tag: 'Tool' as const,
+        operation: operation.id,
+      }),
+    ),
+    { _tag: 'Tool' as const, operation: presetsList.id, cli: { path: ['presets', 'catalog'] } },
     {
       _tag: 'Tool' as const,
       operation: packsList.id,
