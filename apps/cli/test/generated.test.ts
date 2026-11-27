@@ -534,6 +534,11 @@ describe('a third-party plugin appears in mao with no CLI edit', () => {
 
         const installed = yield* mao('plugins', 'install', source)
         assert.isTrue(installed.success, installed.output)
+        // The shims beside the installed plugin are what resolve its imports to this process's copies. Without them the
+        // plugin loads only because maocode's packages happen to resolve from a node_modules above it, which a CI
+        // runner's install does not provide (the install then fails on an import error, not on the plugin itself).
+        const shims = path.join(home, 'plugins', 'notes', 'node_modules', '@maocode', 'kernel', 'package.json')
+        assert.isTrue(yield* fs.exists(shims), `install writes the plugin API shims beside the plugin: ${shims}`)
 
         const help = yield* mao('--help')
         assert.isTrue(help.success, help.output)

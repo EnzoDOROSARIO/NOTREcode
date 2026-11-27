@@ -18,12 +18,21 @@ import {
   Stream,
   Terminal,
 } from 'effect'
+import { registerPluginApiModules } from '@maocode/runtime/plugin-api'
 import { runCli, runMain } from '../src/cli.ts'
 import { cliErrors, type CliFailure } from '../src/errors.ts'
 import { bufferedOutput, Output, type OutputShape } from '../src/output.ts'
 import { ProfileBuiltins } from '../src/runtime.ts'
 import { recordingClock } from './clock.ts'
 import { scrub, writeRecording } from './scrub.ts'
+
+/**
+ * What `start.ts` does before any command runs: a plugin file resolves its imports through the shims written beside it,
+ * and those shims re-export this process's copies. The harness drives `runCli`/`runMain` directly, bypassing `start.ts`,
+ * so it registers the same module list; without it an installed plugin loads only when maocode's packages happen to
+ * resolve from a `node_modules` above it — true in the monorepo, not on a CI runner's install.
+ */
+registerPluginApiModules(() => import('@maocode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
 
 export interface Scratch {
   readonly root: string
