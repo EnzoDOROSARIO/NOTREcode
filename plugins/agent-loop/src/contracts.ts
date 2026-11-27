@@ -5,6 +5,8 @@ import { RunState } from '@maocode/runs/contracts'
 import { MessageAttachmentFailed, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
 
+import { agentContextInject } from './context-injection-contracts.ts'
+
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
 
@@ -246,4 +248,4 @@ export const agentTools = defineOperation({
  * The operations of this module. `agent.context` (`./context`) and the plan-mode operations (`./modes`) live in their own
  * modules so a client that imports these contracts (the web entry) does not carry their schemas; the plugin registers all.
  */
-export const operations = [agentRun, agentSteer, agentInterrupt, agentsList, agentsGet, agentTools, contextCompact, agentEvents] as const
+export const operations = [agentRun, agentSteer, agentInterrupt, agentsList, agentsGet, agentTools, contextCompact, agentEvents, agentContextInject] as const

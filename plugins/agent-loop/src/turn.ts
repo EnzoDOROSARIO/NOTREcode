@@ -17,10 +17,12 @@ import { type MessagePart, messagesList } from '@maocode/threads/contracts'
 import { Deferred, Effect, Ref, Schema } from 'effect'
 import { toolsSearch } from '@maocode/mcp/contracts'
 import { assemblePrompt } from './context.ts'
+import { StoredContextInjection } from './context-injection.ts'
 import { type AgentEvent, type AgentMode, contextCompact } from './contracts.ts'
 import { DeferredTools } from './deferred.ts'
 import { callModel, postOnce } from './engine.ts'
 import { partKinds, type StepMeta } from './history.ts'
+import { memoryForPrompt } from './memory.ts'
 import type { FrozenPrefixes } from './prompt-prefix.ts'
 import { AgentPresets } from './presets.ts'
 import { agentStopCheck, PresetOverlay, StopCheckOutput, ToolFeedback, type ToolFeedbackNote } from './seams.ts'
@@ -172,7 +174,9 @@ export const hasPending = (input: { readonly threadId: string; readonly seenThro
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const page = yield* kernel.invoke(messagesList, { thread: input.threadId, cursor: input.seenThrough, limit: 500 })
-    return page.messages.some(message => !(message.author.kind === 'agent' && message.author.id === input.selfId))
+    return page.messages.some(
+      message => StoredContextInjection.recipient(message) === undefined && !(message.author.kind === 'agent' && message.author.id === input.selfId),
+    )
   })
 
 /**
@@ -292,7 +296,9 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const modelStep = (step: number, key: string) =>
       Effect.gen(function* () {
         yield* deps.publish({ _tag: 'StepStarted', ...base, step })
-        let assembled = yield* assemblePrompt(promptOptions)
+        const readMemory = yield* Effect.cached(memoryForPrompt({ threadId: input.threadId, project, maxBytes: deps.settings.memory.maxBytes }))
+        const options = { ...promptOptions, readMemory }
+        let assembled = yield* assemblePrompt(options)
         const window = yield* invoke(modelsLimits, { model: input.model })
         const limit = Math.floor(compaction.windowOf(input.model, window?.contextWindow ?? null) * compaction.threshold)
         if (compaction.enabled && assembled.prompt.estimatedTokens > limit) {
@@ -301,9 +307,30 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             .pipe(withInvocation(as))
           if (result.compacted) {
             yield* deps.publish({ _tag: 'Compacted', ...base, step, pruned: result.pruned.length, summarizedThrough: result.summarizedThrough })
-            assembled = yield* assemblePrompt(promptOptions)
+            assembled = yield* assemblePrompt(options)
           }
         }
+        const currentMemory = cache.enabled && deps.settings.memory.enabled ? (yield* readMemory)?.text : undefined
+        const frozenMemory = assembled.prompt.systemParts.memory
+        const updatedMemory = cache.enabled && deps.settings.memory.enabled && frozenMemory !== currentMemory
+        const injected = yield* StoredContextInjection.post({
+          threadId: input.threadId,
+          agent: agent.id,
+          step,
+          key: `${key}/context`,
+          as,
+          after: assembled.prompt.history.summary?.throughSeq ?? 0,
+          messages: assembled.messages,
+          memory: updatedMemory
+            ? {
+                kind: 'memory',
+                key: 'digest',
+                text: currentMemory ?? 'No notes are currently in scope. Disregard the earlier memory digest.',
+                source: 'agent-loop/memory',
+              }
+            : undefined,
+        })
+        if (injected) assembled = yield* assemblePrompt(options)
         const { prompt, toolset } = assembled
         yield* deps.steering.delivered({ ...base, step, through: prompt.through })
         const cut = yield* deps.steering.arm({ threadId: input.threadId, step, through: prompt.through })

@@ -8,6 +8,7 @@ import { exposeTools } from '@maocode/mcp/contracts'
 import { compactThread } from './compaction.ts'
 import { assemblePrompt, threadMessages } from './context.ts'
 import { contextReport } from './context-report.ts'
+import { contextInjectionContributions } from './context-injection.ts'
 import { AgentLoopSettings } from './settings-contracts.ts'
 import { agentContext } from './context-contracts.ts'
 import { agentMode, agentPlanApprove, PlanNotFound, TurnActive } from './mode-contracts.ts'
@@ -386,6 +387,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             }).pipe(Effect.catchTag(runErrorTags, runsFailure)),
         }),
         contribute(agentsList).impl({ name: 'configured', strength: 'default', run: () => Effect.forEach(settings.agents, describeAgent) }),
+        ...contextInjectionContributions,
         contribute(agentStopCheck).impl({ name: 'stop', strength: 'default', run: () => Effect.succeed({ continue: false, reason: null }) }),
         contribute(agentsGet).impl({
           name: 'configured',

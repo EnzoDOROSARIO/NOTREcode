@@ -37,6 +37,7 @@ export {
   SteeringSettings,
 } from './settings-contracts.ts'
 export { AgentContext, agentContext, ContextPart, ContextReport, ContextSection } from './context-contracts.ts'
+export { agentContextInject, ContextInjection } from './context-injection-contracts.ts'
 export { agentMode, agentPlanApprove, PlanNotFound, TurnActive } from './mode-contracts.ts'
 export { agentEventsTopic, agentLoopPlugin } from './plugin.ts'
 export { type TimelineViews, type UiModule, viewsPlugin, webUiPlugin, WebUi } from './web-views.ts'

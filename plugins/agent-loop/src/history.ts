@@ -1,6 +1,7 @@
 import type { ModelMessage, ToolSpec, UserAttachment } from '@maocode/models/contracts'
 import type { Message, MessagePart } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
+import { StoredContextInjection } from './context-injection.ts'
 import { toolNameOf } from './tools.ts'
 
 /** Extension part kinds the loop writes into its own messages. */
@@ -76,6 +77,7 @@ const missingResult = { error: 'No result: the turn stopped before this tool ran
 export type Entry =
   | { readonly _tag: 'Self'; readonly seq: number; readonly message: Message }
   | { readonly _tag: 'User'; readonly seq: number; readonly text: string; readonly attachments: ReadonlyArray<UserAttachment> }
+  | { readonly _tag: 'Injection'; readonly seq: number; readonly text: string }
 
 export interface ThreadHistory {
   /** Conversation entries after the latest summary, in prompt order. */
@@ -181,8 +183,11 @@ const entriesOf = (input: { readonly messages: ReadonlyArray<Message>; readonly 
       raw.push({ _tag: 'Self', seq: message.seq, message })
       continue
     }
+    const recipient = StoredContextInjection.recipient(message)
     const text = userText(message)
-    if (text !== undefined) raw.push({ _tag: 'User', seq: message.seq, text, attachments: userAttachments(message) })
+    if (text === undefined) continue
+    if (recipient === undefined) raw.push({ _tag: 'User', seq: message.seq, text, attachments: userAttachments(message) })
+    if (recipient === input.selfId) raw.push({ _tag: 'Injection', seq: message.seq, text })
   }
   const keyOf = (entry: Entry) => {
     if (entry._tag === 'Self') return entry.seq
@@ -213,17 +218,26 @@ const toModelMessages = (history: Pick<ThreadHistory, 'entries' | 'summary' | 'p
     if (last?.role === 'tool') out[out.length - 1] = { role: 'tool', content: [...last.content, ...content] }
     else out.push({ role: 'tool', content })
   }
+  let lastInjection: ModelMessage | undefined
   const pushUser = (text: string, attachments: ReadonlyArray<UserAttachment> = []) => {
     closeOpen()
     const last = out.at(-1)
-    const merged = last?.role === 'user' ? [...(last.attachments ?? []), ...attachments] : attachments
-    const content = last?.role === 'user' ? `${last.content}\n\n${text}` : text
+    const merge = last?.role === 'user' && last !== lastInjection
+    const merged = merge ? [...(last.attachments ?? []), ...attachments] : attachments
+    const content = merge ? `${last.content}\n\n${text}` : text
     const message: ModelMessage = merged.length === 0 ? { role: 'user', content } : { role: 'user', content, attachments: merged }
-    if (last?.role === 'user') out[out.length - 1] = message
+    if (merge) out[out.length - 1] = message
     else out.push(message)
   }
   if (history.summary) pushUser(summaryPreface(history.summary))
   for (const entry of history.entries) {
+    // Do not merge either neighbour into a reminder: the provider may already have cached that message.
+    if (entry._tag === 'Injection') {
+      closeOpen()
+      lastInjection = { role: 'user', content: entry.text }
+      out.push(lastInjection)
+      continue
+    }
     if (entry._tag === 'User') {
       pushUser(entry.text, entry.attachments)
       continue
@@ -271,8 +285,16 @@ const estimateTokens = (prompt: { readonly system: string; readonly messages: Re
   Math.ceil(JSON.stringify(prompt).length / 4)
 
 /** User turns (runs of consecutive user entries) start at these entry indexes. */
-const turnStarts = (entries: ReadonlyArray<Entry>) =>
-  entries.flatMap((entry, index) => (entry._tag === 'User' && (index === 0 || entries[index - 1]?._tag !== 'User') ? [index] : []))
+const turnStarts = (entries: ReadonlyArray<Entry>) => {
+  const starts: Array<number> = []
+  let afterUser = false
+  for (const [index, entry] of entries.entries()) {
+    if (entry._tag === 'Injection') continue
+    if (entry._tag === 'User' && !afterUser) starts.push(index)
+    afterUser = entry._tag === 'User'
+  }
+  return starts
+}
 
 /**
  * Splits the history before the `keep`-th last user turn. The cut moves to an earlier turn until every kept message has

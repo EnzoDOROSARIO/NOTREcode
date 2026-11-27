@@ -103,11 +103,13 @@ export const assemblePrompt = (input: {
   readonly dropTools?: ReadonlyArray<string>
   /** Reuses the thread's memory digest across steps; omitted reads it each time. */
   readonly frozen?: FrozenPrefixes | undefined
+  /** Within a model step, share the live digest with the injection collector. */
+  readonly readMemory?: ReturnType<typeof memoryForPrompt>
 }) =>
   Effect.gen(function* () {
     const messages = input.messages ?? (yield* threadMessages(input.threadId))
     const instructions = yield* instructionsFor(input.threadId)
-    const readMemory = memoryForPrompt({ threadId: input.threadId, project: input.project, maxBytes: input.memory.maxBytes })
+    const readMemory = input.readMemory ?? memoryForPrompt({ threadId: input.threadId, project: input.project, maxBytes: input.memory.maxBytes })
     const memory = !input.memory.enabled
       ? undefined
       : input.frozen === undefined

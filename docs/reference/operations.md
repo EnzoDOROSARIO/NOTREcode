@@ -302,6 +302,20 @@ The exact prompt the agent's next model call on a thread would send (system prom
 
 Schemas: [input](schemas/agent.context.input.json) · [output](schemas/agent.context.output.json)
 
+### `agent.context.inject`
+
+query · local
+
+Collect this model step’s current runtime context. Plugin finalizers may append typed contributions. Only the agent loop can invoke it.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `threadId` | `--thread-id` | string | yes |  |
+| `agent` | `--agent` | string | yes |  |
+| `step` | `--step` | integer | yes |  |
+
+Schemas: [input](schemas/agent.context.inject.input.json) · [output](schemas/agent.context.inject.output.json)
+
 ### `agent.delegate`
 
 mutation · exposed · `mao agent delegate`
