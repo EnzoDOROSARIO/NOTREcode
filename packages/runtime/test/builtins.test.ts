@@ -92,6 +92,7 @@ describe('built-in plugins', () => {
             'webmcp',
             'web',
             'web-app',
+            'invites',
             'compositions',
             'agent-plan',
             'self-improve',
