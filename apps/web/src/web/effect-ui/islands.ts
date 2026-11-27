@@ -40,13 +40,6 @@ export const islands: ReadonlyArray<IslandEntry> = [
     load: () => import('../views/islands/workspaces-component.ts').then(module => ({ component: module.Workspaces, events: module.WorkspacesEvents })),
   },
   {
-    id: 'processes',
-    label: 'Processes',
-    icon: h => icon('play', h, 'sm'),
-    place: 'panel',
-    load: () => import('../views/islands/processes-component.ts').then(module => ({ component: module.Processes, events: module.ProcessesEvents })),
-  },
-  {
     id: 'health',
     label: 'Health',
     icon: h => icon('check', h, 'sm'),

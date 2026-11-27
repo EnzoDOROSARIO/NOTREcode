@@ -58,6 +58,7 @@ const everything = {
   composerOpen: false,
   canSend: false,
   canAttach: false,
+  pluginPanels: [],
 }
 
 /** The shell with one thread tab focused on `threadId`. */

@@ -19,6 +19,7 @@ const everything: PaletteQuery = {
   composerOpen: true,
   canSend: true,
   canAttach: true,
+  pluginPanels: ['processes'],
 }
 
 /** The shell with one thread tab focused, its message box holding `draft`. */

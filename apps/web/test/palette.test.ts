@@ -31,6 +31,7 @@ const context = {
   composerOpen: true,
   canSend: false,
   canAttach: false,
+  pluginPanels: ['processes'] as ReadonlyArray<string>,
 }
 
 /** The palette's rows with the shell actions loaded, as the page has them from right after boot. */
@@ -61,6 +62,14 @@ describe('command palette rows', () => {
       ],
     )
     assert.deepStrictEqual(rows[0]?.action, { _tag: 'Page', name: 'thread.new', input: {} })
+  })
+
+  it('only offers Processes while its contributed panel is registered', () => {
+    const labels = (pluginPanels: ReadonlyArray<string>) =>
+      rowsOf({ query: 'Open Processes', hits: [], context: { ...context, pluginPanels } }).map(row => row.label)
+    assert.include(labels(['processes']), 'Open Processes')
+    assert.notInclude(labels([]), 'Open Processes')
+    assert.include(labels(['processes']), 'Open Processes')
   })
 
   it('lists nothing before the shell actions arrive, and every row runs a declared page action', () => {

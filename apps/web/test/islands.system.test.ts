@@ -216,6 +216,47 @@ const door = (page: Page) =>
 /** The Activity filter chips: every one is a 44 px target on a phone. */
 const activityChips = ['[data-filter-since="2h"]', '[data-filter-level="warn"]', '[data-filter-kind="run"]']
 
+describe('web: plugin islands', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'loads Processes only when opened on desktop and phone, and removes its palette row when disabled',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors } = yield* openSession(script)
+          assert.isNotEmpty(viewports)
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const islandRequests = yield* Effect.sync(() => {
+              const seen: Array<string> = []
+              page.on('request', request => {
+                if (new URL(request.url()).pathname.endsWith('/plugins/processes/src/ui/processes.ts')) seen.push('processes')
+              })
+              return seen
+            })
+            yield* pressKey(page, `${modKey}+k`)
+            yield* fill(page, '#palette-input', 'Open Processes')
+            const row = page.getByRole('option', { name: 'Open Processes', exact: true })
+            yield* Effect.promise(() => row.waitFor({ timeout: 15_000 }))
+            assert.isEmpty(islandRequests, 'the palette must not fetch the component')
+            yield* Effect.promise(() => row.click())
+            yield* attach(page, '#processes-panel [data-start-form]')
+            assert.deepStrictEqual(islandRequests, ['processes'], 'opening fetches the plugin-owned component')
+            if (!phone(viewport)) yield* Effect.promise(() => page.close())
+            if (phone(viewport)) {
+              yield* (yield* door(page))('plugins.disable', { id: 'processes' })
+              yield* read(page, '[role="alert"]', 'No plugin provides "processes" panels any more')
+              yield* pressKey(page, `${modKey}+k`)
+              yield* fill(page, '#palette-input', 'Open Processes')
+              yield* Effect.promise(() => row.waitFor({ state: 'hidden', timeout: 15_000 }))
+            }
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      120_000,
+    )
+  })
+})
+
 describe('web: registry islands', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(

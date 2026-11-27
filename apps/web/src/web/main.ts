@@ -1357,6 +1357,10 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
     composerOpen: item !== undefined,
     canSend: item !== undefined && (item.threadView.draft.trim() !== '' || (!item.threadView.busy && item.threadView.pending.length > 0)),
     canAttach: item !== undefined && !item.threadView.busy && item.threadView.pending.length < maxPending,
+    pluginPanels: registry
+      .kinds()
+      .filter(kind => kind.plugin !== undefined)
+      .map(kind => kind.id),
   }
   return {
     title: empty ? 'maocode' : `${item.threadView.title} · maocode`,

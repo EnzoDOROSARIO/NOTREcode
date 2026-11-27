@@ -4,7 +4,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Process } from '@maocode/processes/contracts'
 import { Effect } from 'effect'
-import { LoadLogs, LoadProcesses, ProcessesMessage, ProcessesNoDeps, Restart, Start, Stop } from '../src/web/views/islands/processes-component.ts'
+import { LoadLogs, LoadProcesses, ProcessesMessage, ProcessesNoDeps, Restart, Start, Stop } from '@maocode/processes/ui/processes'
 
 /**
  * The Processes panel (`plans/ui-parity.md` §4.3): every process `processes.list` records, Start/Stop/Restart

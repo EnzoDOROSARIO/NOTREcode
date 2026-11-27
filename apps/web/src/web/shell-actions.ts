@@ -8,6 +8,8 @@ import { Message as SettingsSectionsMessage } from './views/settings-sections.ts
 import { themeModes, themeNames } from './theme.ts'
 import { ThreadPanelMessage, type ThreadPanelModel } from './thread-panel.ts'
 import type { PaletteContext } from './views/palette.ts'
+import { processesPanel } from '@maocode/processes/ui-metadata'
+import { registry } from './layout.ts'
 import { Message as ReviewMessage } from './views/review-card.ts'
 import { Message as ShortcutsMessage } from './views/shortcuts.ts'
 import { Message as ThemeMessage } from './views/theme.ts'
@@ -480,7 +482,22 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => [call.m.GotShortcutsMessage({ message: ShortcutsMessage.Opened() })],
     palette: () => [{ label: 'Keyboard shortcuts', keywords: 'keys help sheet bindings ?', input: empty }],
   }),
-  ...islandActions(islands),
+  ...islandActions(islands.slice(0, 1)),
+  action({
+    name: `island.${processesPanel.id}`,
+    title: `Open ${processesPanel.title}`,
+    description: `Opens the ${processesPanel.title} panel.`,
+    input: noInput,
+    run: call =>
+      registry.kind(processesPanel.id)?.plugin === processesPanel.plugin
+        ? [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: processesPanel.id, params: {} }) })]
+        : 'Processes is unavailable; enable the processes plugin and try again.',
+    palette: query =>
+      query.pluginPanels.includes(processesPanel.id)
+        ? [{ label: `Open ${processesPanel.title}`, keywords: `${processesPanel.id} panel view`, input: empty }]
+        : [],
+  }),
+  ...islandActions(islands.slice(1)),
 ]
 
 /**

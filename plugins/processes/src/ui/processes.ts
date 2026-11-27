@@ -1,14 +1,14 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { Process, processesList, processesLogs, processesRestart, processesStart, processesStop } from '@maocode/processes/contracts'
+import { css } from '@maocode/design/css'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema, Stream } from 'effect'
-import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
-import { css } from '../../design/css.ts'
-import { IslandEvents } from '../../effect-ui/island.ts'
-import { describeError } from '../../errors.ts'
-import { KernelClient } from '../../kernel-client.ts'
-import { buttonClasses } from '../../ui/button-classes.ts'
+import { Process, processesList, processesLogs, processesRestart, processesStart, processesStop } from '../contracts.ts'
 
 /**
  * The Processes panel (`plans/ui-parity.md` §4.3): every process `processes.list` records, with Start
@@ -383,3 +383,5 @@ export const ProcessesEvents = IslandEvents
 
 /** Processes on Effect UI: its Commands and the log poll read and write through the page's connection. */
 export const Processes = ProcessesNoDeps.pipe(Component.provide([LoadProcesses.layer, LoadLogs.layer, Start.layer, Stop.layer, Restart.layer]))
+
+export default { component: Processes, events: ProcessesEvents } satisfies IslandModule

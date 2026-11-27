@@ -1,3 +1,4 @@
+import { contributeUi } from '@maocode/docklayout/contracts'
 import { definePlugin, KernelHandle } from '@maocode/kernel'
 import { Config, Effect, Option } from 'effect'
 import { makeAttention, pollAttention } from './attention.ts'
@@ -5,6 +6,9 @@ import { processOperations } from './contracts.ts'
 import { processLeftovers } from './leftovers.ts'
 import { processContributions } from './processes.ts'
 import { makeSupervisorClient, type SupervisorClientOptions } from './supervisor/client.ts'
+import { processesPanel } from './ui-metadata.ts'
+
+const processUi = contributeUi({ plugin: 'processes', entries: [processesPanel] })
 
 export interface ProcessesOptions {
   /**
@@ -68,9 +72,9 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
       yield* client.attach.pipe(Effect.ignore)
       // Its leftover kind: contributed only when the leftovers plugin is in the generation too.
       if (options.terminalNotifications === false)
-        return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100 })), ...processLeftovers]
+        return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100 })), ...processLeftovers, processUi]
       const attention = yield* makeAttention({ home })
       yield* Effect.forkScoped(pollAttention({ attention, handle: yield* KernelHandle, every: options.notifyPollMs ?? 1_000 }))
-      return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention })), ...processLeftovers]
+      return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention })), ...processLeftovers, processUi]
     }),
   })

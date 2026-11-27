@@ -93,6 +93,8 @@ export interface PaletteContext {
   readonly canSend: boolean
   /** It takes another file now (no turn running, under the file limit). */
   readonly canAttach: boolean
+  /** Panel kinds currently contributed by plugins. */
+  readonly pluginPanels: ReadonlyArray<string>
 }
 
 export interface PaletteRow {
