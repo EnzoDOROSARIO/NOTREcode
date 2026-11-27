@@ -18,7 +18,7 @@ let loadedActions: ReadonlyArray<ShellAction> | undefined
 export const loadShellActions: Effect.Effect<ReadonlyArray<ShellAction>> = Effect.suspend(() =>
   loadedActions === undefined
     ? Effect.promise(() => import('../shell-actions.ts')).pipe(
-        Effect.map(chunk => chunk.shellActions),
+        Effect.map(chunk => [...chunk.shellActions, chunk.panelOpenAction]),
         Effect.tap(actions => Effect.sync(() => (loadedActions = actions))),
       )
     : Effect.succeed(loadedActions),
@@ -131,16 +131,43 @@ const actionRows = (actions: ReadonlyArray<ShellAction>, query: PaletteQuery): R
       })),
   )
 
-/** A generated action per exposed operation, labelled by its title or id, searchable by its description. */
+const readableWords = (id: string) => id.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').replace(/[._-]+/gu, ' ')
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+const toolTitle = (operation: string) =>
+  operation
+    .split('.')
+    .map(part => capitalize(readableWords(part)))
+    .join(': ')
+
+const toolDescription = (tool: PaletteTool): string => {
+  if (tool.description === tool.operation) return ''
+  const first = tool.description.split(/(?<=\.)\s+|\bRuns only when\b/iu)[0]?.trim() ?? ''
+  return first.length <= 120 ? first : `${first.slice(0, 117).replace(/\s+\S*$/u, '')}…`
+}
+
 const toolRows = (tools: ReadonlyArray<PaletteTool>): ReadonlyArray<PaletteRow> =>
   tools.map(tool => ({
     key: `tool:${tool.operation}`,
-    label: tool.title ?? tool.operation,
-    description: tool.description,
-    // Ranked by the id's words and the title: a description match ranks everything that mentions a word.
-    keywords: `${tool.operation.replaceAll('.', ' ')} ${tool.operation} ${tool.title ?? ''}`,
+    label: tool.title ?? toolTitle(tool.operation),
+    description: toolDescription(tool),
+    keywords: readableWords(tool.operation),
     action: { _tag: 'OpenTool', operation: tool.operation },
   }))
+
+const rankTools = (rows: ReadonlyArray<PaletteRow>, query: string, inThread: boolean): ReadonlyArray<PaletteRow> => {
+  const normalized = readableWords(query).toLowerCase()
+  const rank = (row: PaletteRow) => {
+    if (row.keywords.toLowerCase() === normalized) return 3
+    if (!wordsStart(normalized, `${row.label} ${row.keywords}`)) return 0
+    return inThread && row.key.startsWith('tool:threads.') ? 2 : 1
+  }
+  const primary = fuzzyRank(rows, normalized, row => row.keywords)
+  const matched = new Set(primary.map(row => row.key))
+  return [...primary, ...rows.filter(row => !matched.has(row.key) && (wordsStart(normalized, row.label) || wordsStart(normalized, row.description)))].sort(
+    (left, right) => rank(right) - rank(left),
+  )
+}
 
 const threadRows = (hits: ReadonlyArray<ThreadSearchHit>): ReadonlyArray<PaletteRow> =>
   hits.map(hit => ({
@@ -169,7 +196,7 @@ export class Palette {
     const actions = fuzzyRank(actionRows(input.actions ?? [], { ...input.context, query: input.query }), query, row => `${row.label} ${row.keywords}`)
     if (query === '') return actions
     // The curated actions stay on top; every exposed operation follows, then the threads.
-    const tools = fuzzyRank(toolRows(input.tools ?? []), query, row => row.keywords)
+    const tools = rankTools(toolRows(input.tools ?? []), query, input.context.threadId !== '')
     return [...actions, ...tools, ...threadRows(input.hits)]
   }
 

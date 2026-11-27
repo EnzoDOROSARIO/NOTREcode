@@ -2,6 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { WebMcpBridge } from '@maocode/webmcp/bridge'
 import { Effect } from 'effect'
 import { App, threadsApplication } from '../src/web/main.ts'
+import { registry } from '../src/web/layout.ts'
+import { loadShellActions, Palette } from '../src/web/views/palette.ts'
 import { shellPageActions } from '../src/web/page-actions.ts'
 import { paletteless, type PaletteQuery, shellActions } from '../src/web/shell-actions.ts'
 import { ThreadPanel, ThreadPanelMessage } from '../src/web/thread-panel.ts'
@@ -34,6 +36,34 @@ const tools = (model: () => ReturnType<typeof withThread>) => {
 }
 
 describe('shell actions: one list for the palette and WebMCP', () => {
+  it('lists panel kinds registered after the palette loads, without loading their bodies, and removes them when unregistered', async () => {
+    const actions = await Effect.runPromise(loadShellActions)
+    const remove = registry.registerKind({
+      id: 'test.tasks',
+      title: 'Tasks',
+      plugin: 'test',
+      body: () => Promise.reject(new Error('Listing a panel must not load its body')),
+    })
+    try {
+      const rows = Palette.rows({ query: 'tasks', context: everything, hits: [], actions })
+      const row = rows.find(row => row.label === 'Open Tasks')
+      assert.deepStrictEqual(row?.action, { _tag: 'Page', name: 'panel.open', input: { kind: 'test.tasks' } })
+      const opener = actions.find(action => action.name === 'panel.open')
+      assert.deepStrictEqual(opener?.run({ m: App.Message, model: withThread(''), input: { kind: 'test.tasks' }, correlationId: '' }), [
+        App.Message.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.tasks', params: {} } }),
+      ])
+      remove()
+      assert.notInclude(
+        Palette.rows({ query: 'tasks', context: everything, hits: [], actions }).map(row => row.label),
+        'Open Tasks',
+      )
+      const refused = opener?.run({ m: App.Message, model: withThread(''), input: { kind: 'test.tasks' }, correlationId: '' })
+      assert.isString(refused)
+    } finally {
+      remove()
+    }
+  })
+
   it('every shell action is a palette row, or says why the palette leaves it out', () => {
     const listed = new Set(
       ['', 'theme', 'profile', 'tab', 'attach'].flatMap(query =>

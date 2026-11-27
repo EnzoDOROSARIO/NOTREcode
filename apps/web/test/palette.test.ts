@@ -239,6 +239,19 @@ describe('generated palette actions', () => {
     )
   })
 
+  it('prefers thread actions for a focused thread, but keeps explicit operation ids searchable', () => {
+    const rename = [
+      tool('code.rename', {}, { title: 'Rename symbol', description: 'Rename a symbol. Runs only when the user asked.' }),
+      tool('threads.rename', {}, { description: 'Rename a thread. Runs only when the user asked for it.' }),
+    ]
+    const operations = (query: string, threadId = 't1') =>
+      rowsOf({ query, hits: [], context: { ...context, threadId }, tools: rename }).filter(row => row.key.startsWith('tool:'))
+    assert.deepInclude(operations('rename')[0], { key: 'tool:threads.rename', label: 'Threads: Rename', description: 'Rename a thread.' })
+    assert.deepInclude(operations('code rename')[0], { key: 'tool:code.rename', label: 'Rename symbol', description: 'Rename a symbol.' })
+    assert.strictEqual(operations('rename', '')[0]?.key, 'tool:code.rename')
+    assert.strictEqual(operations('symbol')[0]?.key, 'tool:code.rename')
+  })
+
   it('a filled form becomes the input its schema expects: numbers, lists, nested keys, JSON, booleans; empty fields are left out', () => {
     const add = tools[0]
     assert.isDefined(add)

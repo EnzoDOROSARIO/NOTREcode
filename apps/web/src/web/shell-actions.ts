@@ -2,7 +2,7 @@ import { Message as LayoutMessage } from '@maocode/docklayout'
 import { Result, Schema } from 'effect'
 import type { IslandEntry } from './effect-ui/islands.ts'
 import { islands } from './effect-ui/islands.ts'
-import { shellKinds } from './layout.ts'
+import { registry, shellKinds } from './layout.ts'
 import type { ShellMessage, ShellMessages, ShellModel } from './main.ts'
 import { themeModes, themeNames } from './theme.ts'
 import { ThreadPanelMessage, type ThreadPanelModel } from './thread-panel.ts'
@@ -156,6 +156,30 @@ export const islandActions = (entries: ReadonlyArray<IslandEntry>): ReadonlyArra
           palette: () => [{ label: `Settings: ${entry.label}`, keywords: `${entry.id} settings preferences`, input: empty, onQuery: true }],
         }),
   )
+
+const canonicalIslandKinds = new Set(islands.flatMap(entry => (entry.place === 'panel' && entry.paletteLabel === undefined ? [entry.id] : [])))
+
+/** Read the registry when listing, not when this chunk loads: plug-ins can register or unregister kinds later. */
+export const panelOpenAction = action({
+  name: 'panel.open',
+  title: 'Open a panel',
+  description: 'Opens a registered panel in the dock layout.',
+  input: Schema.Struct({ kind: Schema.String }),
+  run: call => {
+    const kind = call.input.kind
+    if (registry.kind(kind) === undefined) return 'This panel is no longer available. Reopen the palette to choose an installed view.'
+    const island = islands.find(entry => entry.id === kind && entry.place === 'panel')
+    return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind, params: island === undefined ? {} : islandParams(island, call.model) }) })]
+  },
+  palette: () =>
+    registry
+      .kinds()
+      .flatMap(kind =>
+        canonicalIslandKinds.has(kind.id)
+          ? []
+          : [{ key: kind.id, label: `Open ${kind.title}`, keywords: `${kind.id} ${kind.plugin ?? ''} panel view`, input: { kind: kind.id } }],
+      ),
+})
 
 export const shellActions: ReadonlyArray<ShellAction> = [
   action({

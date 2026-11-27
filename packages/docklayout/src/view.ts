@@ -174,6 +174,7 @@ const styles = {
     borderRadius: 'md',
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
+    '&[data-above]': { top: 'auto', bottom: '100%', right: 0 },
   }),
   menuItem: css.class({
     display: 'flex',
@@ -312,6 +313,9 @@ const styles = {
   zenExit: css.class({ minWidth: '44px', minHeight: '44px' }),
   zenRoot: css.class({ flexDirection: 'column' }),
   slot: css.class({ display: 'contents' }),
+  // The `⋯` of a budgeted slot (thread header, status bar): the menu's positioning box, next to the items it hides,
+  // reaching 44 px targets on a phone.
+  slotOverflow: css.class({ position: 'relative', display: 'flex', alignItems: 'center', flex: '0 0 auto', phone: { minHeight: '44px', minWidth: '44px' } }),
   center: css.class({ position: 'relative', display: 'flex', flex: '1 1 0px', minWidth: 0, minHeight: 0 }),
   rail: css.class({
     display: 'flex',
@@ -1189,21 +1193,55 @@ export const makeView = <R>(registry: Registry<R>) => {
       ],
     )
 
-  const slotView = (model: Model, slot: NonNullable<ViewInputs['slot']>, h: HtmlBuilder<Message>): Html =>
-    h.div(
+  const slotView = (model: Model, slot: NonNullable<ViewInputs['slot']>, h: HtmlBuilder<Message>): Html => {
+    const ordered = orderContributions(registry.slotItems(slot.name)).ordered
+    const items = slot.item === undefined ? ordered : ordered.filter(item => item.id === slot.item)
+    const status = slot.name === 'statusbar.items'
+    // The thread header and the status bar keep three items visible and fold the rest by rank (`⋯`); contextual slots
+    // have no budget.
+    const budget = status || slot.name === 'thread.header.actions'
+    const shown = budget ? items.slice(0, 3) : items
+    const draw = (item: (typeof items)[number]) => {
+      const key = slotItemKey(item)
+      return h.keyed('div')(
+        item.id,
+        [h.Class(styles.slot), h.DataAttribute('wb-slot-item', item.id)],
+        [hostedBody({ model, key, instance: `${key}#${slot.key ?? 'default'}`, input: slot.input, h })],
+      )
+    }
+    if (shown.length === items.length) return h.div([h.Class(styles.slot), h.DataAttribute('wb-slot', slot.name)], shown.map(draw))
+    // The menu's open state is a `menu:` key in the Model, so closing (`Escape`) can focus the button again.
+    const menu = `slot:${slot.name}:${slot.key ?? ''}`
+    const open = model.menu === menu
+    const close = Message.ToggledMenu({ menu: null })
+    return h.div(
       [h.Class(styles.slot), h.DataAttribute('wb-slot', slot.name)],
-      orderContributions(registry.slotItems(slot.name)).ordered.flatMap(item =>
-        slot.item !== undefined && slot.item !== item.id
-          ? []
-          : [
-              h.keyed('div')(
-                item.id,
-                [h.Class(styles.slot), h.DataAttribute('wb-slot-item', item.id)],
-                [hostedBody({ model, key: slotItemKey(item), instance: `${slotItemKey(item)}#${slot.key ?? 'default'}`, input: slot.input, h })],
-              ),
-            ],
-      ),
+      [
+        ...shown.map(draw),
+        h.div(
+          [
+            h.Class(styles.slotOverflow),
+            h.OnKeyDownFocus(name => (open && name === 'Escape' ? Option.some({ focusSelector: `[id="${menu}"]`, message: close }) : Option.none())),
+          ],
+          [
+            h.button(
+              [
+                h.Id(menu),
+                h.Type('button'),
+                h.Class(styles.iconButton),
+                h.DataAttribute('wb-slot-overflow', ''),
+                h.AriaLabel(status ? 'More status items' : 'More thread actions'),
+                h.AriaExpanded(open),
+                h.OnClick(Message.ToggledMenu({ menu })),
+              ],
+              [glyph('more', h)],
+            ),
+            open ? h.div(status ? [h.Class(styles.menu), h.DataAttribute('above', '')] : [h.Class(styles.menu)], items.slice(3).map(draw)) : null,
+          ],
+        ),
+      ],
     )
+  }
 
   return defineView<Model, Message, ViewInputs>((model, inputs, h) => {
     if (inputs.slot !== undefined) return slotView(model, inputs.slot, h)
