@@ -30,6 +30,9 @@ describe('the drafts built-in at boot', () => {
             const kernel = yield* Kernel
             const info = yield* kernel.invoke(runtimeInfo, {})
             assert.include(info.plugins.builtin, 'drafts', 'drafts is on by default')
+            // Test files share one module graph (`isolate: false`), so an earlier file in this worker may already have
+            // evaluated Yjs. Forget it first: `loaded` is one-way, so only this boot can then answer for itself.
+            DraftDocuments.forgetLoaded()
             assert.isFalse(DraftDocuments.loaded(), 'booting the runtime with drafts enabled evaluated no Yjs')
 
             // Metadata only: this query must not pay for the CRDT either.
