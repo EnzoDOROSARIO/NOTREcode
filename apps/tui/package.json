@@ -24,6 +24,7 @@
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/models": "workspace:*",
+    "@maocode/portals": "workspace:*",
     "@maocode/reviews": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/sdk": "workspace:*",
@@ -35,7 +36,6 @@
     "@effect/vitest": "catalog:",
     "@maocode/ai-accounts": "workspace:*",
     "@maocode/checkpoints": "workspace:*",
-    "@maocode/portals": "workspace:*",
     "@maocode/processes": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
     "rolldown": "catalog:"

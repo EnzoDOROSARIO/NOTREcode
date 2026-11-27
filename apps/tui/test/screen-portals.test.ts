@@ -1,21 +1,24 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { contribute, definePlugin } from '@maocode/kernel'
-import { type Portal, operations as portalOperations, portalsClose, portalsExtend, portalsLink, portalsList, portalsTicket } from '@maocode/portals/contracts'
+import { type Portal, type PortalListed, portalsList } from '@maocode/portals/contracts'
 import { localConnection } from '@maocode/sdk'
 import { threadsCreate } from '@maocode/threads/contracts'
-import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
+import { makeNodeHttpServer } from '@maocode/transport'
+import { Effect, Fiber, Ref, type Scope, Schema } from 'effect'
+import { HttpServer } from 'effect/http'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { Lists } from '../src/app/lists.ts'
+import { Slash } from '../src/app/slash.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { callsUntil, frameMatching } from './screen-frames.ts'
+import { frameMatching } from './screen-frames.ts'
 
 /**
- * The Portals screen (`plans/portals.md` §2.9): the open thread's portals from `portals.list`, `e` to give one another
- * hour (`portals.extend`), `x` twice to close it for every viewer (`portals.close`), `l` for the `mao-portal:` link a
- * teammate attaches (`portals.link`) and `t` for the single-use browser URL (`portals.ticket`). The frames come from the
- * real TUI loop and the real kernel over a local connection: every key press below is one kernel call whose input the
- * real contract validated, recorded by the operation's implementation.
+ * The Portals screen (`plans/tui-ux.md` chunk A): the open thread's `portals.list`, read-only. It opens from `/portals`
+ * and from the palette, reads the selected thread's portals through the real plugin, and refuses to exist while its
+ * operation is not exposed or no thread is open. Acting on a portal (extend, close, browser ticket) starts or widens an
+ * exposure, so it stays on `portals.*` in the palette until a permissions-aware action exists.
  */
 
 interface Call {
@@ -43,57 +46,30 @@ const portals: ReadonlyArray<Portal> = [
   portal({ id: 'ptl_c', title: 'Old docs', status: 'closed', closedAt: 1_700_000_050_000 }),
 ]
 
-/** The real contracts, with an implementation that answers the samples above and records what the TUI really sent. */
-const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, live: Ref.Ref<ReadonlyArray<Portal>>) => {
-  const record = (operation: string, input: Schema.Json) => Ref.update(calls, all => [...all, { operation, input }])
-  const find = (portals: ReadonlyArray<Portal>, id: string) => portals.find(entry => entry.id === id) ?? portals[0]!
-  return definePlugin({
+/** What a reader without the `manage` right sees: every field but the owner's port and process name. */
+const redacted = ({ port, process, ...listed }: Portal): PortalListed => {
+  void port
+  void process
+  return listed
+}
+
+/** The real contract, with an implementation that answers the samples above and records which thread the TUI asked for. */
+const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, listed: ReadonlyArray<PortalListed>) =>
+  definePlugin({
     id: 'portals-fixture',
     version: '0.1.0',
-    operations: portalOperations,
+    operations: [portalsList],
     setup: Effect.succeed([
       contribute(portalsList).impl({
         name: 'portals-fixture',
         run: input =>
           Effect.andThen(
-            record('portals.list', input),
-            Effect.map(Ref.get(live), portals => [...portals]),
+            Ref.update(calls, all => [...all, { operation: 'portals.list', input }]),
+            Effect.succeed(listed),
           ),
-      }),
-      contribute(portalsExtend).impl({
-        name: 'portals-fixture',
-        run: input =>
-          Effect.andThen(
-            record('portals.extend', input),
-            Ref.modify(live, portals => {
-              const extended = { ...find(portals, input.portal) }
-              const next = { ...extended, expiresAt: extended.expiresAt + input.ttlSeconds * 1_000 }
-              return [next, portals.map(entry => (entry.id === next.id ? next : entry))]
-            }),
-          ),
-      }),
-      contribute(portalsClose).impl({
-        name: 'portals-fixture',
-        run: input =>
-          Effect.andThen(
-            record('portals.close', input),
-            Ref.modify(live, portals => {
-              const closed = { ...find(portals, input.id), status: 'closed' as const, closedAt: 1_700_000_200_000 }
-              return [closed, portals.map(entry => (entry.id === closed.id ? closed : entry))]
-            }),
-          ),
-      }),
-      contribute(portalsLink).impl({
-        name: 'portals-fixture',
-        run: input => Effect.andThen(record('portals.link', input), Effect.succeed({ link: `mao-portal:${input.id}` })),
-      }),
-      contribute(portalsTicket).impl({
-        name: 'portals-fixture',
-        run: input => Effect.andThen(record('portals.ticket', input), Effect.succeed({ url: `http://127.0.0.1:41234/__mao_portal/enter?t=${input.id}` })),
       }),
     ]),
   })
-}
 
 const snapshot = (name: string, seen: Seen) =>
   Effect.promise(() => expect(seen.text).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))
@@ -101,8 +77,82 @@ const snapshot = (name: string, seen: Seen) =>
 /** No thread prompt, so the frame is settled once the runtime answered: nothing else fills the status line. */
 const settled = (seen: Seen) => seen.model.connection === 'ready'
 const inScreen = (seen: Seen) =>
-  seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'portals' && seen.text.includes('Web dev server') && settled(seen)
-const shows = (seen: Seen, text: string) => seen.model.overlay._tag === 'OpResult' && seen.text.includes(text) && settled(seen)
+  seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'portals' && seen.model.overlay.rows.length > 0 && settled(seen)
+
+/**
+ * A real loopback listener on a free port, closed when the test scope closes: `portals.open` probes the port first. It is
+ * not lazy: the listener has to be bound before the TUI's runtime boots, and a lazy scope at 80x24 is swapped out first.
+ */
+const listenerPort = Effect.map(makeNodeHttpServer({ port: 0, host: '127.0.0.1' }), server => Number(new URL(HttpServer.formatAddress(server.address)).port))
+
+/**
+ * Opens a screen from its `/slash` name: a leading `/` loads the exposed operations (`Slash.rows` needs them), then the
+ * rest narrows the menu to the screen's own row, picked by name — `/portals` ranks `/portals.list` above the screen row
+ * — and Enter runs the selected row.
+ */
+const openSlash = (
+  term: Effect.Success<ReturnType<typeof makeTestTerminal>>,
+  frames: Effect.Success<typeof makeFrames>,
+  name: string,
+  opened: (seen: Seen) => boolean,
+) =>
+  Effect.gen(function* () {
+    yield* term.press('ctrl+a', 'backspace')
+    yield* frameMatching(frames, seen => seen.model.composer.text === '', 'the empty composer')
+    yield* term.type('/')
+    yield* frameMatching(frames, seen => (seen.model.tools ?? []).some(tool => tool.operation.startsWith(`${name}.`)), 'the exposed operations')
+    yield* term.type(name)
+    yield* frameMatching(frames, seen => seen.model.composer.text === `/${name}` && Slash.isOpen(seen.model), `the /${name} slash menu`)
+    for (let step = 0; step < 12; step++) {
+      const seen = yield* frames.latest
+      if (seen === null) return yield* Effect.die(new Error('no frame yet'))
+      const rows = Slash.rows(seen.model)
+      const target = rows.findIndex(row => row.name === name && row.action._tag === 'Screen')
+      const index = Math.min(seen.model.slash.index, Math.max(0, rows.length - 1))
+      if (target === -1) return yield* Effect.die(new Error(`the /${name} screen row left the menu:\n${seen.text}`))
+      if (target === index) {
+        yield* term.press('return')
+        return yield* frameMatching(frames, opened, 'the screen the command opens')
+      }
+      yield* term.press(target > index ? 'down' : 'up')
+      yield* frameMatching(frames, latest => latest.model.slash.index !== index, 'the moved slash selection')
+    }
+    return yield* Effect.die(new Error(`could not pick /${name} in the slash menu`))
+  })
+
+/** Opens a thread from the sidebar: Ctrl+F puts the focus there without filtering, the rows move, Enter opens it. */
+const openThreadInSidebar = (term: Effect.Success<ReturnType<typeof makeTestTerminal>>, frames: Effect.Success<typeof makeFrames>, id: string) =>
+  Effect.gen(function* () {
+    yield* term.press('ctrl+f')
+    const start = yield* frameMatching(frames, seen => seen.model.focus === 'sidebar', 'the sidebar focus')
+    if (start.model.overlay._tag !== 'None') yield* term.press('escape')
+    const threads = Lists.sidebarThreads(start.model)
+    const wanted = threads.findIndex(thread => thread.id === id)
+    for (let step = 0; step < 20; step++) {
+      const index = (yield* frames.latest)?.model.sidebar.index ?? 0
+      if (index === wanted) break
+      yield* term.press(wanted > index ? 'down' : 'up')
+      yield* frameMatching(frames, seen => seen.model.sidebar.index !== index, 'the moved sidebar selection')
+    }
+    yield* term.press('return')
+    return yield* frameMatching(frames, seen => seen.model.selected === id, 'the opened thread')
+  })
+
+/** The palette rows once the typed query settles: the Portals screen is only one when its operation is exposed. */
+const paletteLabels = (seen: Seen) =>
+  seen.model.overlay._tag === 'Palette' ? Lists.palette(seen.model, seen.model.overlay.query.text).map(row => row.label) : []
+
+/** Types a query in the palette and waits for it to land: the rows are computed from the model, not read off the screen. */
+const typePalette = (term: Effect.Success<ReturnType<typeof makeTestTerminal>>, frames: Effect.Success<typeof makeFrames>, query: string) =>
+  Effect.gen(function* () {
+    // A screen owns Esc and drops keys it does not handle: Esc leaves it back on its rows, a second one returns to the composer.
+    yield* term.press('escape', 'escape')
+    yield* frameMatching(frames, seen => seen.model.overlay._tag === 'None', 'the composer before the palette')
+    yield* term.press('ctrl+p')
+    yield* frameMatching(frames, seen => seen.model.overlay._tag === 'Palette', 'the palette')
+    yield* term.type(query)
+    return yield* frameMatching(frames, seen => seen.model.overlay._tag === 'Palette' && seen.model.overlay.query.text === query, `the palette query ${query}`)
+  })
 
 /** A real clock: the TUI drew a frame, which is the signal a wait needs, so no timer here races it. */
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
@@ -110,21 +160,21 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 describe('the portals screen', () => {
   live(
-    'lists the open thread’s portals by status, extends one, closes one after a second press, and hands out its link',
+    'opens from the slash name and the palette on the selected thread only, and hands no portal action of its own',
     () =>
       Effect.gen(function* () {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
-        const live = yield* Ref.make<ReadonlyArray<Portal>>(portals)
-        const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
+        const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false }, portals: { enabled: true } } } })
         const connection = localConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
           scripted: [{ text: ['Ready.'] }],
-          plugins: [fixture(calls, live)],
+          plugins: [fixture(calls, portals)],
         })
         yield* Effect.addFinalizer(() => connection.close)
         const thread = yield* connection.invoke(threadsCreate, { title: 'Portals screen' })
+        const other = yield* connection.invoke(threadsCreate, { title: 'No portals here' })
 
         const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
         const frames = yield* makeFrames
@@ -132,71 +182,183 @@ describe('the portals screen', () => {
           Effect.provideService(Terminal.Terminal, term.terminal),
           Effect.forkScoped,
         )
-        yield* frameMatching(frames, seen => seen.model.connection === 'ready' && seen.text.includes('Portals screen'), 'the sidebar thread')
+        yield* frameMatching(frames, seen => settled(seen) && seen.text.includes('Portals screen'), 'the sidebar threads')
 
-        // Two shift+tabs reach the sidebar; Enter opens the thread whose portals the screen reads.
-        yield* term.press('shift+tab', 'shift+tab', 'return')
-        yield* frameMatching(frames, seen => seen.model.selected === thread.id, 'the opened thread')
-        yield* term.type('/portals')
-        yield* term.press('return')
-        const opened = yield* frameMatching(frames, inScreen, 'the portal rows')
+        yield* openThreadInSidebar(term, frames, thread.id)
+
+        const opened = yield* openSlash(term, frames, 'portals', inScreen)
         assert.include(opened.text, 'Portals · open · 3', 'the title names the section Tab is in and the row count')
         assert.include(opened.text, '● Web dev server', 'an open portal comes first')
         assert.include(opened.text, 'open · 127.0.0.1:5173 · expires 2023-11-15 06:13')
         assert.include(opened.text, '■ Old docs', 'a closed portal is in its own section')
-        assert.include(opened.text, '[e] Extend 1 h  [x] Close twice  [l] Link  [t] Browser link  [esc] close')
-        assert.deepStrictEqual(yield* Ref.get(calls), [{ operation: 'portals.list', input: { thread: thread.id } }])
+        assert.include(opened.text, 'closed · 127.0.0.1:5173 · until 2023-11-14 22:14', 'a closed portal reads the moment it closed')
+        assert.include(opened.text, '[esc] close', 'a read-only screen offers nothing that changes a portal')
+        assert.notInclude(opened.text, '[x]', 'closing a portal is not one keystroke away here')
+        assert.deepStrictEqual(
+          yield* Ref.get(calls),
+          [{ operation: 'portals.list', input: { thread: thread.id } }],
+          'the selected thread, as the contract names it',
+        )
         yield* snapshot('portals', opened)
 
-        // `e` gives the selected portal another hour from now; the list reloads with the later expiry.
-        const beforeExtend = (yield* Ref.get(calls)).length
-        yield* term.type('e')
-        yield* callsUntil(calls, beforeExtend + 2, 'portals.extend and the reload')
-        assert.deepStrictEqual((yield* Ref.get(calls)).slice(beforeExtend), [
-          { operation: 'portals.extend', input: { portal: 'ptl_b', ttlSeconds: 3_600 } },
-          { operation: 'portals.list', input: { thread: thread.id } },
-        ])
-        const extended = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('expires 2023-11-15 07:13'), 'the extended expiry')
-        yield* snapshot('portals-extended', extended)
+        // The palette offers the same screen, and it reads the same thread.
+        const palette = yield* typePalette(term, frames, 'Open Portals')
+        assert.include(paletteLabels(palette), 'Open Portals', 'the palette names the screen')
+        yield* term.press('return')
+        yield* frameMatching(frames, seen => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'portals', 'the screen from the palette')
+        yield* frameMatching(frames, inScreen, 'the palette-loaded rows')
+        assert.deepStrictEqual((yield* Ref.get(calls)).at(-1), { operation: 'portals.list', input: { thread: thread.id } })
+        yield* snapshot('portals-palette', yield* frameMatching(frames, inScreen, 'the palette rows'))
 
-        // `l` reads the link a teammate attaches with `mao portals attach`.
-        yield* term.type('l')
-        const linked = yield* frameMatching(frames, seen => shows(seen, 'mao-portal:ptl_b'), 'the attach link')
-        assert.include(linked.text, 'mao portals attach mao-portal:ptl_b')
-        yield* snapshot('portals-link', linked)
-
-        // Esc goes back to the screen; `t` mints the single-use browser URL and says how long it lives.
+        // Another thread's screen reads that thread: the rows are what its own `portals.list` answered.
         yield* term.press('escape')
-        yield* frameMatching(frames, inScreen, 'the screen after esc')
-        yield* term.type('t')
-        const ticketed = yield* frameMatching(frames, seen => shows(seen, '__mao_portal/enter'), 'the browser link')
-        assert.include(ticketed.text, 'single use, valid 60 seconds')
-        yield* snapshot('portals-ticket', ticketed)
-
-        // `x` arms the close, and only the second press runs it with the confirmation the contract needs.
-        yield* term.press('escape')
-        yield* frameMatching(frames, inScreen, 'the screen after the ticket')
-        const beforeClose = (yield* Ref.get(calls)).length
-        yield* term.type('x')
-        const armed = yield* frameMatching(
-          frames,
-          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming === 'x',
-          'the armed close',
-        )
-        assert.include(armed.text, 'press x again to run it')
-        assert.strictEqual((yield* Ref.get(calls)).length, beforeClose, 'the first press runs nothing')
-        yield* snapshot('portals-armed', armed)
-        yield* term.type('x')
-        yield* callsUntil(calls, beforeClose + 2, 'portals.close and the reload')
-        assert.deepStrictEqual((yield* Ref.get(calls)).slice(beforeClose), [
-          { operation: 'portals.close', input: { id: 'ptl_b', confirm: true } },
-          { operation: 'portals.list', input: { thread: thread.id } },
-        ])
+        yield* frameMatching(frames, seen => seen.model.overlay._tag === 'None', 'the screen after the palette')
+        yield* openThreadInSidebar(term, frames, other.id)
+        yield* openSlash(term, frames, 'portals', inScreen)
+        yield* frameMatching(frames, inScreen, 'the second thread rows')
+        assert.deepStrictEqual((yield* Ref.get(calls)).at(-1), { operation: 'portals.list', input: { thread: other.id } })
 
         yield* term.press('escape', 'ctrl+q')
         yield* Fiber.join(tui)
       }),
-    // Boots a runtime with SQLite and runs the TUI's real loop: about 3 s here, more when the machine is loaded.
+    // Boots a runtime with SQLite, creates two threads and runs the TUI's real loop: about 9 s here, more when loaded.
+    30_000,
+  )
+
+  live(
+    'leaves out the owner’s port and process for a reader, and names where a portal ends instead of a missing address',
+    () =>
+      Effect.gen(function* () {
+        const calls = yield* Ref.make<ReadonlyArray<Call>>([])
+        const listed = [
+          redacted(portal({ id: 'ptl_r', title: 'Storybook', port: 6006, process: null })),
+          redacted(portal({ id: 'ptl_e', title: 'Old docs', port: 4000, status: 'expired' })),
+        ]
+        const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false }, portals: { enabled: true } } } })
+        const connection = localConnection({
+          home,
+          project: null,
+          capabilities: ['models', 'agent-loop'],
+          scripted: [{ text: ['Ready.'] }],
+          plugins: [fixture(calls, listed)],
+        })
+        yield* Effect.addFinalizer(() => connection.close)
+        const thread = yield* connection.invoke(threadsCreate, { title: 'Redacted portals' })
+
+        const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
+        const frames = yield* makeFrames
+        const tui = yield* runTui({ connection, color: '256', onFrame: frames.onFrame }).pipe(
+          Effect.provideService(Terminal.Terminal, term.terminal),
+          Effect.forkScoped,
+        )
+        yield* frameMatching(frames, seen => settled(seen) && seen.text.includes('Redacted portals'), 'the sidebar thread')
+        yield* openThreadInSidebar(term, frames, thread.id)
+        const opened = yield* openSlash(term, frames, 'portals', inScreen)
+        assert.include(opened.text, '○ Old docs', 'a portal past its expiry reads hollow')
+        assert.include(opened.text, 'expired · local · expires 2023-11-15 06:13', 'a reader gets the owner where the port would be')
+        assert.notInclude(opened.text, '6006', 'a reader never learns the owner’s port')
+        assert.notInclude(opened.text, 'dev', 'a reader never learns the owner’s process')
+        yield* snapshot('portals-redacted', opened)
+
+        yield* term.press('escape', 'ctrl+q')
+        yield* Fiber.join(tui)
+      }),
+    // Boots a runtime with SQLite and runs the TUI's real loop: about 6 s here, more when the machine is loaded.
+    30_000,
+  )
+
+  live(
+    'reads the real portals plugin: the portal this thread opened, and nothing of another thread’s',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false }, portals: { enabled: true } } } })
+        const connection = localConnection({
+          home,
+          project: null,
+          capabilities: ['models', 'agent-loop'],
+          scripted: [{ text: ['Ready.'] }],
+        })
+        yield* Effect.addFinalizer(() => connection.close)
+        const mine = yield* connection.invoke(threadsCreate, { title: 'Serves a portal' })
+        const theirs = yield* connection.invoke(threadsCreate, { title: 'Serves none' })
+        // A portal carries the port a real listener answers on: probed by `portals.open`, the test's own loopback server.
+        const port = yield* listenerPort
+        const opened = yield* Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String }))(
+          yield* connection.invokeEncoded('portals.open', { thread: mine.id, port, title: 'Web dev server' }),
+        )
+        assert.match(opened.id, /^ptl_/, 'the real plugin opened a portal for this thread')
+
+        const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
+        const frames = yield* makeFrames
+        const tui = yield* runTui({ connection, color: '256', onFrame: frames.onFrame }).pipe(
+          Effect.provideService(Terminal.Terminal, term.terminal),
+          Effect.forkScoped,
+        )
+        yield* frameMatching(frames, seen => settled(seen) && seen.text.includes('Serves a portal'), 'the sidebar thread')
+        yield* openThreadInSidebar(term, frames, mine.id)
+        const row = yield* openSlash(term, frames, 'portals', inScreen)
+        assert.include(row.text, '● Web dev server')
+        assert.include(row.text, `open · 127.0.0.1:${port}`, 'a manager reads the port it opened')
+
+        // The thread that opened nothing shows no row: a portal is listed under the thread that opened it.
+        yield* term.press('escape')
+        yield* frameMatching(frames, seen => seen.model.overlay._tag === 'None', 'the screen after esc')
+        yield* openThreadInSidebar(term, frames, theirs.id)
+        const empty = yield* openSlash(
+          term,
+          frames,
+          'portals',
+          seen => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'portals' && settled(seen),
+        )
+        assert.strictEqual(empty.model.overlay._tag === 'Screen' ? empty.model.overlay.rows.length : -1, 0, 'no row of the other thread’s')
+        assert.notInclude(empty.text, 'Web dev server')
+
+        yield* term.press('escape', 'ctrl+q')
+        yield* Fiber.join(tui)
+      }),
+    // Boots the real portals plugin (SQLite, a gateway listener) and runs the TUI's real loop: about 10 s here.
+    30_000,
+  )
+
+  live(
+    'stays out of the slash menu and the palette while `portals.list` is not exposed',
+    () =>
+      Effect.gen(function* () {
+        // The real portals plugin is configured but off: it registers `portals.list` as its own tool (an operation id,
+        // which every client sees) while nothing marks `portals.list` exposed, so no screen can read its rows.
+        const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false }, portals: { enabled: false } } } })
+        const connection = localConnection({
+          home,
+          project: null,
+          capabilities: ['models', 'agent-loop'],
+          scripted: [{ text: ['Ready.'] }],
+        })
+        yield* Effect.addFinalizer(() => connection.close)
+        const thread = yield* connection.invoke(threadsCreate, { title: 'No exposed portals' })
+        const exposed = yield* Schema.decodeUnknownEffect(Schema.Struct({ tools: Schema.Array(Schema.Struct({ operation: Schema.String })) }))(
+          yield* connection.invokeEncoded('tools.list', {}),
+        )
+        assert.isFalse(
+          exposed.tools.some(tool => tool.operation === 'portals.list'),
+          'the fixture premise: `portals.list` is not exposed, so the screen row stays out',
+        )
+
+        const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
+        const frames = yield* makeFrames
+        const tui = yield* runTui({ connection, color: '256', onFrame: frames.onFrame }).pipe(
+          Effect.provideService(Terminal.Terminal, term.terminal),
+          Effect.forkScoped,
+        )
+        yield* frameMatching(frames, seen => settled(seen) && seen.text.includes('No exposed portals'), 'the sidebar thread')
+        yield* openThreadInSidebar(term, frames, thread.id)
+
+        // The palette names no Portals screen: the operation it would read is not exposed, so the rows would be empty.
+        assert.notInclude(paletteLabels(yield* typePalette(term, frames, 'Open Portals')), 'Open Portals')
+
+        yield* term.press('escape', 'ctrl+q')
+        yield* Fiber.join(tui)
+      }),
+    // Boots a runtime with SQLite and runs the TUI's real loop: about 6 s here, more when the machine is loaded.
     30_000,
   )
 })
