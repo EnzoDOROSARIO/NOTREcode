@@ -1564,24 +1564,16 @@ const acp = Command.make(
     ),
 ).pipe(described('acp'))
 
-const devtoolsFlag = Flag.optional(Flag.String('devtools')).pipe(
-  Flag.withDescription('Chrome DevTools endpoint (http://127.0.0.1:9222, a bare port, or a ws:// page URL); default webmcp.devtools.'),
-)
-const launchFlag = Flag.optional(Flag.String('launch')).pipe(
-  Flag.withDescription("Open this URL in Playwright's Chromium with WebMCP, then close it after the call."),
-)
-const pageMatchFlag = Flag.optional(Flag.String('page')).pipe(
-  Flag.withDescription('Which open page when several are attached: a URL, title or target id substring.'),
-)
+const pairingFlag = Flag.String('pairing').pipe(Flag.withDescription('Exact id shown by Pair WebMCP in the selected browser tab.'))
 
 const page = (generated: Generated) =>
   Command.make('page').pipe(
     described('page'),
     generatedCommands.withGenerated(generated, 'page', [
-      Command.make('tools', { devtools: devtoolsFlag, launch: launchFlag, page: pageMatchFlag }, config =>
+      Command.make('tools', { pairing: pairingFlag, ...remoteFlags }, config =>
         run(
           () => import('./commands/page.ts'),
-          module => module.tools(config),
+          module => module.tools({ pairing: config.pairing, target: targetOf(config) }),
         ),
       ).pipe(described('page tools')),
       Command.make(
@@ -1589,14 +1581,13 @@ const page = (generated: Generated) =>
         {
           tool: Argument.String('tool').pipe(Argument.withDescription('Tool name, `mao page tools` lists them.')),
           input: Flag.optional(Flag.String('input')).pipe(Flag.withDescription('The tool input as one JSON object, or - for stdin. Defaults to {}.')),
-          devtools: devtoolsFlag,
-          launch: launchFlag,
-          page: pageMatchFlag,
+          pairing: pairingFlag,
+          ...remoteFlags,
         },
         config =>
           run(
             () => import('./commands/page.ts'),
-            module => module.call(config.tool, config),
+            module => module.call(config.tool, { pairing: config.pairing, input: config.input, target: targetOf(config) }),
           ),
       ).pipe(described('page call')),
     ]),

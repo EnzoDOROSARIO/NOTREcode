@@ -132,7 +132,7 @@ const artifactCases = (homes: Homes) => {
 
   const pageRefusal = Effect.gen(function* () {
     return transcript([
-      line('mao page tools --devtools http://127.0.0.1:1   # nothing listens there', yield* storage(['page', 'tools', '--devtools', 'http://127.0.0.1:1'])),
+      line('mao page tools --pairing 3f5c9a2b   # a pairing id alone is not authority', yield* storage(['page', 'tools', '--pairing', '3f5c9a2b'])),
       line('mao page call', yield* storage(['page', 'call'])),
     ])
   })

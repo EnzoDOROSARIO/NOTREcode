@@ -713,18 +713,17 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'page tools',
-    summary:
-      "The tools an open maocode page registered (WebMCP), listed over the Chrome DevTools protocol: --devtools <url|port>, or --launch <url> to open Playwright's Chromium with WebMCP.",
+    summary: 'List tools for a tab paired with this authenticated server: --remote --pairing <id>.',
     target: ops('page.tools'),
-    json: '{devtools, page: {id, title, url}, tools: {name, title, description, readOnly, consequential, inputSchema}[]}',
-    remote: { localOnly: 'drives a local browser over CDP' },
+    json: '{page: {id, title, url}, tools: {name, title, description, readOnly, consequential, inputSchema}[]}',
+    remote: { via: 'remote' },
   },
   {
     path: 'page call',
-    summary: 'Call one tool an open maocode page registered (page.state, a page.layout.* action or an exposed operation): --input <json>.',
+    summary: 'Call a tool on a paired tab: --remote --pairing <id> --input <json>.',
     target: ops('page.call'),
-    json: '{devtools, page: {id, title, url}, tool, text, structuredContent?}',
-    remote: { localOnly: 'drives a local browser over CDP' },
+    json: '{page: {id, title, url}, tool, text, structuredContent?}',
+    remote: { via: 'remote' },
   },
   {
     path: 'tool',

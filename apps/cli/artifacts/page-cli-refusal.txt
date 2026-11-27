@@ -1,12 +1,12 @@
-$ mao page tools --devtools http://127.0.0.1:1   # nothing listens there
-error: no Chrome DevTools endpoint at http://127.0.0.1:1: Transport error (GET http://127.0.0.1:1/json/list)
-hint: Nothing answered there. Start Chrome with --remote-debugging-port=9222, open the maocode web UI there, then pass --devtools http://127.0.0.1:9222.
+$ mao page tools --pairing 3f5c9a2b   # a pairing id alone is not authority
+error: Page tools need an authenticated server connection.
+hint: Pass --remote (or --server), then use the pairing id shown by Pair WebMCP in the selected tab.
 
 $ mao page call
 DESCRIPTION
-  Call one tool an open maocode page registered (page.state, a page.layout.* action or an exposed operation): --input <json>.
+  Call a tool on a paired tab: --remote --pairing <id> --input <json>.
 
---json: {devtools, page: {id, title, url}, tool, text, structuredContent?}
+--json: {page: {id, title, url}, tool, text, structuredContent?}
 
 USAGE
   mao page call [flags] <tool>
@@ -15,10 +15,11 @@ ARGUMENTS
   tool string    Tool name, `mao page tools` lists them.
 
 FLAGS
-  --input string       The tool input as one JSON object, or - for stdin. Defaults to {}.
-  --devtools string    Chrome DevTools endpoint (http://127.0.0.1:9222, a bare port, or a ws:// page URL); default webmcp.devtools.
-  --launch string      Open this URL in Playwright's Chromium with WebMCP, then close it after the call.
-  --page string        Which open page when several are attached: a URL, title or target id substring.
+  --input string         The tool input as one JSON object, or - for stdin. Defaults to {}.
+  --pairing string       Exact id shown by Pair WebMCP in the selected browser tab.
+  --remote               Call it on this installation's running `mao serve` (server.host:server.port); work it starts keeps running there.
+  --remote-url string    Like --remote, at this `mao serve` address (e.g. after `mao serve --port 0`).
+  --server string        Like --remote, at a server `mao servers add` paired: its address and its own token, never this installation’s first one.
 
 GLOBAL FLAGS
   --help, -h       Show help information

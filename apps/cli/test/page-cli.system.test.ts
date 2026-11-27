@@ -5,14 +5,7 @@ import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { recordOutput } from './harness.ts'
 
-/**
- * `mao page` against the real app: the dev server on an ephemeral port, Chromium with native WebMCP attached over the
- * Chrome DevTools protocol, then the CLI lists the tools and calls `page.state` and a layout action. The page is the
- * same one a person has open; the CLI never touches CSS selectors. `--launch` starts its own Chromium once.
- */
-
 const Ready = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUrl: Schema.String, home: Schema.String }))
-const Devtools = /DevTools listening on (ws:\/\/\S+)/u
 
 const repository = Effect.map(Path.Path, path => path.resolve(import.meta.dirname, '..', '..', '..'))
 
@@ -58,140 +51,70 @@ const startDev = (options: { readonly cwd: string; readonly node: string; readon
     return yield* Schema.decodeUnknownEffect(Ready)(line.value.slice('READY '.length))
   })
 
-/** A Chromium of this repository's Playwright, with native WebMCP and DevTools on, opened at `url`. */
-const startChrome = (options: { readonly url: string; readonly profile: string }) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const child = yield* spawner.spawn(
-      ChildProcess.make(
-        chromium.executablePath(),
-        [
-          '--headless=new',
-          '--remote-debugging-port=0',
-          `--user-data-dir=${options.profile}`,
-          '--enable-blink-features=WebMCP',
-          '--no-first-run',
-          '--no-default-browser-check',
-          '--disable-gpu',
-          '--disable-dev-shm-usage',
-          options.url,
-        ],
-        { killSignal: 'SIGKILL' },
-      ),
-    )
-    const line = yield* child.stderr.pipe(
-      Stream.decodeText(),
-      Stream.splitLines,
-      Stream.filter(candidate => Devtools.test(candidate)),
-      Stream.runHead,
-      Effect.timeout('30 seconds'),
-      Effect.catchTag('TimeoutError', () => Effect.die(new Error('Chromium printed no DevTools line in 30 s'))),
-    )
-    if (Option.isNone(line)) return yield* Effect.die(new Error(`Chromium exited (${yield* child.exitCode}) before its DevTools line`))
-    const webSocketDebuggerUrl = Devtools.exec(line.value)?.[1] ?? ''
-    const url = new URL(webSocketDebuggerUrl)
-    return { endpoint: `${url.protocol === 'wss:' ? 'https' : 'http'}://${url.host}`, webSocketDebuggerUrl }
-  })
-
 describe('mao page', () => {
   it.layer(NodeServices.layer, { excludeTestServices: true })(it => {
     it.effect(
-      'lists the tools an open page registered, calls page.state and a layout action, and launches its own browser with --launch',
+      'requires an authenticated exact pairing to list, call or revoke page tools',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const root = yield* repository
+          const cwd = yield* repository
           const node = globalThis.process.execPath
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-page-' })
-          yield* fs.makeDirectory(`${scratch}/dev-home`, { recursive: true })
-          yield* fs.makeDirectory(`${scratch}/cli-home`, { recursive: true })
-          yield* fs.makeDirectory(`${scratch}/project`, { recursive: true })
-          yield* fs.makeDirectory(`${scratch}/profile`, { recursive: true })
-
-          const dev = yield* startDev({ cwd: root, node, home: `${scratch}/dev-home` })
-          const chrome = yield* startChrome({ url: dev.url, profile: `${scratch}/profile` })
-          const mao = (args: ReadonlyArray<string>) =>
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-page-' })
+          const dev = yield* startDev({ cwd, node, home })
+          const browser = yield* Effect.acquireRelease(
+            Effect.promise(() => chromium.launch()),
+            browser => Effect.promise(() => browser.close()),
+          )
+          const page = yield* Effect.promise(async () => {
+            const page = await browser.newPage()
+            await page.goto(dev.url)
+            await page.getByRole('button', { name: 'Pair WebMCP', exact: true }).click()
+            return page
+          })
+          const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+          if (token === null) return yield* Effect.die('The dev fixture did not include its own browser credential')
+          const pairing = yield* Effect.promise(() => page.locator('#webmcp-pairing-id').innerText())
+          const remote = dev.wsUrl.replace(/^ws/u, 'http')
+          const args = ['--remote-url', remote, '--pairing', pairing]
+          const mao = (argv: ReadonlyArray<string>) =>
             run({
               command: node,
-              args: ['apps/cli/src/main.ts', ...args],
-              cwd: root,
-              env: { MAOCODE_HOME: `${scratch}/cli-home`, MAOCODE_PROJECT: `${scratch}/project`, MAOCODE_OPEN: '0' },
+              args: ['apps/cli/src/main.ts', ...argv],
+              cwd,
+              env: { MAOCODE_HOME: home, MAOCODE_OPEN: '0', MAOCODE_SECRET_WEB_DEV_TOKEN: token },
             })
-          const transcript: Array<string> = []
-          const called = (args: ReadonlyArray<string>, result: { readonly output: string }) =>
-            transcript.push(`$ mao ${args.join(' ')}\n${result.output.trimEnd()}`)
-          const ok = (args: ReadonlyArray<string>) =>
-            Effect.gen(function* () {
-              const result = yield* mao(args)
-              called(args, result)
-              assert.isTrue(result.success, `${args.join(' ')} failed:\n${result.output}`)
-              return result
-            })
-
-          const listed = yield* ok(['page', 'tools', '--devtools', chrome.endpoint])
-          for (const tool of ['page.state', 'page.layout.open', 'page.layout.command', 'page.palette.open'])
-            assert.include(listed.stdout, tool, `the open page registered ${tool}`)
-          assert.include(listed.stdout, 'threads.create', 'the dev app exposes its operations to the page as tools too')
-
-          // The human form of `page call` is the page's own answer text: the state as the app shows it.
-          const State = Schema.fromJsonString(
-            Schema.Struct({
-              connection: Schema.String,
-              layout: Schema.Struct({ groups: Schema.Array(Schema.Struct({ panels: Schema.Array(Schema.Struct({ kind: Schema.String })) })) }),
-            }),
-          )
-
-          const state = yield* ok(['page', 'call', 'page.state', '--devtools', chrome.endpoint])
-          assert.strictEqual(Schema.decodeUnknownSync(State)(state.stdout).connection, 'connected', 'page.state is the real app state')
-
-          const opened = yield* ok(['page', 'call', 'page.layout.open', '--input', '{"kind":"settings"}', '--devtools', chrome.endpoint])
-          assert.include(
-            Schema.decodeUnknownSync(State)(opened.stdout).layout.groups.flatMap(group => group.panels.map(panel => panel.kind)),
-            'settings',
-            'the layout action answered the state with the new panel, from the real shell update',
-          )
-
-          // An exposed operation, called through the page's own connection (not the CLI's runtime): the page executes it,
-          // so its participant, exposure and guards apply exactly as for a click, with a `webmcp:` correlation id.
-          const created = yield* ok(['page', 'call', 'threads.create', '--input', '{"title":"from mao page"}', '--devtools', chrome.endpoint])
-          const thread = Schema.decodeUnknownSync(
-            Schema.fromJsonString(Schema.Struct({ id: Schema.String, title: Schema.String, createdAt: Schema.Number, updatedAt: Schema.Number })),
-          )(created.stdout)
-          assert.strictEqual(thread.title, 'from mao page', 'an exposed operation ran in the page, through the CLI')
-
-          const refused = yield* mao(['page', 'call', 'page.layout.reset', '--devtools', chrome.endpoint])
-          called(['page', 'call', 'page.layout.reset', '--devtools', chrome.endpoint], refused)
-          assert.isFalse(refused.success, 'a destructive page action without confirm is refused')
-          assert.include(refused.output, 'confirm', 'the refusal says what the action needs')
-
-          // `--launch` starts its own Chromium (Playwright's) with WebMCP on: no DevTools endpoint of ours is involved.
-          // Asserted, not recorded: it lists the same tools at the same URL, in a browser the CLI opened itself.
-          const launched = yield* mao(['page', 'tools', '--launch', dev.url, '--json'])
-          assert.isTrue(launched.success, launched.output)
-          const launchEndpoint = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ devtools: Schema.String })))(launched.stdout).devtools
-          assert.match(launchEndpoint, /^http:\/\/127\.0\.0\.1:\d+$/u, 'the launched browser is a real DevTools endpoint')
-          assert.include(launched.stdout, 'page.state', '--launch lists the tools of the page it opened')
-          const live = yield* mao(['page', 'call', 'page.state', '--launch', dev.url])
-          assert.isTrue(live.success, live.output)
-          assert.strictEqual(Schema.decodeUnknownSync(State)(live.stdout).connection, 'connected', 'a browser --launch opened is connected too')
-
+          const listed = yield* mao(['page', 'tools', ...args])
+          assert.isTrue(listed.success, listed.output)
+          assert.include(listed.stdout, 'page.state')
+          assert.include(listed.stdout, 'page.layout.open')
+          assert.notInclude(listed.stdout, 'page.approval.approve')
+          const didOpen = yield* mao(['page', 'call', 'page.layout.open', '--input', '{"kind":"settings"}', ...args])
+          assert.isTrue(didOpen.success, didOpen.output)
+          assert.include(didOpen.stdout, 'settings')
+          const unconfirmed = yield* mao(['page', 'call', 'page.layout.reset', ...args])
+          assert.isFalse(unconfirmed.success)
+          assert.include(unconfirmed.output, 'confirm')
+          yield* Effect.promise(() => page.getByRole('button', { name: 'Revoke WebMCP', exact: true }).click())
+          const revoked = yield* mao(['page', 'call', 'page.state', ...args])
+          assert.isFalse(revoked.success)
+          assert.include(revoked.output, 'revoked')
           yield* recordOutput({
             name: 'page-cli',
-            command: 'mao page … against the dev app (Chromium, --remote-debugging-port)',
-            text: transcript.join('\n\n'),
+            command: 'mao page tools --remote --pairing <pairing>',
+            text: listed.stdout,
+            replace: [[dev.url, '<browser-origin>']],
+          })
+          yield* recordOutput({
+            name: 'page-cli-revoked',
+            command: 'mao page call page.state --remote --pairing <pairing> (after Revoke WebMCP)',
+            text: revoked.output,
             replace: [
-              [dev.url, 'http://127.0.0.1:<dev-port>'],
-              [chrome.endpoint, 'http://127.0.0.1:<devtools-port>'],
-              [scratch, '<scratch>'],
-              [root, '<repo>'],
-              [thread.id, '<thread>'],
-              [String(thread.createdAt), '<time>'],
-              [String(thread.updatedAt), '<time>'],
+              [pairing, '<pairing>'],
+              [remote, '<server-origin>'],
             ],
           })
         }),
-      // One dev server (~3 s), one Chromium, six one-shot `mao` boots (~1.4 s each) and `--launch`'s own Chromium: the
-      // 2 s default is for in-process tests; this one starts real processes and a browser on a loaded machine.
       180_000,
     )
   })

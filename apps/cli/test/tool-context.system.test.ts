@@ -98,8 +98,7 @@ const run = (options: {
     return { stdout, success: exitCode === 0, output: `${stdout}${stderr}` }
   })
 
-const Ready = Schema.fromJsonString(Schema.Struct({ url: Schema.String }))
-const DevtoolsLine = /DevTools listening on (ws:\/\/\S+)/u
+const Ready = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUrl: Schema.String }))
 
 const firstLine = <E, R>(stream: Stream.Stream<Uint8Array, E, R>, matches: (line: string) => boolean, what: string) =>
   stream.pipe(
@@ -196,7 +195,7 @@ describe('tool context per channel', () => {
           const root = yield* repository
           const node = globalThis.process.execPath
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tool-context-web-' })
-          for (const directory of ['dev-home', 'cli-home', 'project', 'profile']) yield* fs.makeDirectory(`${scratch}/${directory}`, { recursive: true })
+          for (const directory of ['dev-home', 'project']) yield* fs.makeDirectory(`${scratch}/${directory}`, { recursive: true })
           const dev = yield* spawner.spawn(
             ChildProcess.make(node, ['apps/web/src/dev.ts', '--port', '0', '--server-port', '0', '--home', `${scratch}/dev-home`], {
               cwd: root,
@@ -206,35 +205,30 @@ describe('tool context per channel', () => {
             }),
           )
           const ready = yield* firstLine(dev.stdout, line => line.startsWith('READY '), 'the dev server printed no READY line')
-          const url = Schema.decodeUnknownSync(Ready)(ready.slice('READY '.length)).url
-          const chrome = yield* spawner.spawn(
-            ChildProcess.make(
-              chromium.executablePath(),
-              [
-                '--headless=new',
-                '--remote-debugging-port=0',
-                `--user-data-dir=${scratch}/profile`,
-                '--enable-blink-features=WebMCP',
-                '--no-first-run',
-                '--no-default-browser-check',
-                '--disable-gpu',
-                url,
-              ],
-              { killSignal: 'SIGKILL' },
-            ),
+          const { url, wsUrl } = Schema.decodeUnknownSync(Ready)(ready.slice('READY '.length))
+          const browser = yield* Effect.acquireRelease(
+            Effect.promise(() => chromium.launch()),
+            browser => Effect.promise(() => browser.close()),
           )
-          const devtoolsLine = yield* firstLine(chrome.stderr, line => DevtoolsLine.test(line), 'Chromium printed no DevTools line')
-          const devtoolsUrl = new URL(DevtoolsLine.exec(devtoolsLine)?.[1] ?? '')
-          const devtools = `http://${devtoolsUrl.host}`
+          const page = yield* Effect.promise(async () => {
+            const page = await browser.newPage()
+            await page.goto(url)
+            await page.getByRole('button', { name: 'Pair WebMCP', exact: true }).click()
+            return page
+          })
+          const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+          if (token === null) return yield* Effect.die('The dev fixture did not include its own browser credential')
+          const pairing = yield* Effect.promise(() => page.locator('#webmcp-pairing-id').innerText())
+          const paired = ['--remote-url', wsUrl.replace(/^ws/u, 'http'), '--pairing', pairing]
           const mao = (args: ReadonlyArray<string>) =>
             run({
               command: node,
               args: ['apps/cli/src/main.ts', ...args],
               cwd: root,
-              env: { MAOCODE_HOME: `${scratch}/cli-home`, MAOCODE_PROJECT: `${scratch}/project`, MAOCODE_OPEN: '0' },
+              env: { MAOCODE_HOME: `${scratch}/dev-home`, MAOCODE_PROJECT: `${scratch}/project`, MAOCODE_OPEN: '0', MAOCODE_SECRET_WEB_DEV_TOKEN: token },
             })
 
-          const listed = yield* mao(['page', 'tools', '--devtools', devtools, '--json'])
+          const listed = yield* mao(['page', 'tools', ...paired, '--json'])
           assert.isTrue(listed.success, listed.output)
           const registered = Schema.decodeUnknownSync(PageTools)(listed.stdout).tools
           const names = registered.map(tool => tool.name)
@@ -249,10 +243,10 @@ describe('tool context per channel', () => {
           assert.notInclude(operations, 'runs.list')
           assert.include(names, 'page.state', 'page actions stay registered')
 
-          const found = yield* mao(['page', 'call', 'tools.search', '--input', '{"query":"durable runs list states"}', '--devtools', devtools])
+          const found = yield* mao(['page', 'call', 'tools.search', '--input', '{"query":"durable runs list states"}', ...paired])
           assert.isTrue(found.success, found.output)
           assert.include(found.stdout, 'runs.list')
-          const ran = yield* mao(['page', 'call', 'tools.call', '--input', '{"operation":"runs.list","input":{}}', '--devtools', devtools])
+          const ran = yield* mao(['page', 'call', 'tools.call', '--input', '{"operation":"runs.list","input":{}}', ...paired])
           assert.isTrue(ran.success, `tools.call ran the hidden tool through the page's own connection:\n${ran.output}`)
           transcript.push(`$ mao page call tools.call --input '{"operation":"runs.list","input":{}}' → ok`)
           yield* recordOutput({
@@ -262,7 +256,8 @@ describe('tool context per channel', () => {
             replace: [
               [scratch, '<scratch>'],
               [url, 'http://127.0.0.1:<dev-port>'],
-              [devtools, 'http://127.0.0.1:<devtools-port>'],
+              [pairing, '<pairing>'],
+              [wsUrl.replace(/^ws/u, 'http'), '<server-origin>'],
             ],
           })
         }),
