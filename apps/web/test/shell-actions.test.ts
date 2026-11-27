@@ -77,61 +77,41 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     for (const name of Object.keys(paletteless)) assert.include(names, name, `${name} in paletteless is not an action`)
   })
 
-  it('WebMCP registers every shell action and layout action as page.<name>, destructive ones behind confirm', () => {
-    const { list, byName } = tools(() => withThread(''))
+  it('offers local actions but keeps approvals, reviews and downstream writes in the human UI', () => {
+    const { list } = tools(() => withThread(''))
     const names = list.map(tool => tool.name)
-    for (const action of shellActions) assert.include(names, `page.${action.name}`)
+    assert.includeMembers(names, ['page.composer.type', 'page.layout.open', 'page.thread.open'])
     for (const name of [
-      'page.composer.type',
-      'page.composer.send',
-      'page.composer.attach',
-      'page.review.accept',
-      'page.review.requestChanges',
-      'page.layout.open',
-    ])
-      assert.include(names, name)
-    const reject = byName('page.review.reject')
-    assert.isTrue(reject?.annotations?.consequentialHint)
-    assert.deepInclude(reject?.inputSchema, { required: ['confirm'] })
+      'approval.approve',
+      'approval.reject',
+      'review.accept',
+      'review.requestChanges',
+      'review.reject',
+      'composer.send',
+      'budget.resume',
+      'run.interrupt',
+      'theme.choose',
+    ]) {
+      assert.notInclude(names, `page.${name}`)
+      assert.isDefined(
+        shellActions.find(action => action.name === name),
+        'the human action still exists',
+      )
+    }
   })
 
-  it('composer actions reach the focused thread’s message box, with the WebMCP correlation id on the send', () =>
-    Effect.gen(function* () {
-      let model = withThread('')
-      const { byName, dispatched } = tools(() => model)
-      yield* Effect.promise(() => Promise.resolve(byName('page.composer.type')?.execute({ text: 'hello' })))
-      model = withThread('hello')
-      yield* Effect.promise(() => Promise.resolve(byName('page.composer.send')?.execute({})))
-      assert.deepStrictEqual(dispatched, [
-        App.Message.GotThreadsMessage({
-          key: 'p1',
-          message: ThreadPanelMessage.GotThreadViewMessage({ message: { _tag: 'UpdatedDraft', value: 'hello' } }),
-        }),
-        App.Message.GotThreadsMessage({
-          key: 'p1',
-          message: ThreadPanelMessage.GotThreadViewMessage({ message: { _tag: 'Submitted', correlationId: 'webmcp:page.composer.send:2' } }),
-        }),
-      ])
-    }).pipe(Effect.runPromise))
-
-  it('refuses what the page cannot do now, and dispatches nothing', () =>
-    Effect.gen(function* () {
-      const { byName, dispatched } = tools(() => withThread(''))
-      const refusals = yield* Effect.promise(() =>
-        Promise.all([
-          byName('page.composer.send')?.execute({}),
-          byName('page.review.accept')?.execute({}),
-          byName('page.review.reject')?.execute({}),
-          byName('page.composer.removeAttachment')?.execute({ index: 0 }),
-          byName('page.composer.attach')?.execute({ files: [{ name: 'a.txt' }] }),
-        ]),
-      )
-      assert.deepStrictEqual(
-        refusals.map(result => result?.isError),
-        [true, true, true, true, true],
-      )
-      assert.include(JSON.stringify(refusals[0]), 'The message box is empty')
-      assert.include(JSON.stringify(refusals[1]), 'no review waiting')
-      assert.deepStrictEqual(dispatched, [])
-    }).pipe(Effect.runPromise))
+  it('lets the paired browser type but not submit a draft', async () => {
+    const { byName, dispatched } = tools(() => withThread(''))
+    await byName('page.composer.type')?.execute({ text: 'hello' })
+    assert.isUndefined(byName('page.composer.send'))
+    assert.deepStrictEqual(dispatched, [
+      App.Message.GotThreadsMessage({
+        key: 'p1',
+        message: ThreadPanelMessage.GotThreadViewMessage({ message: { _tag: 'UpdatedDraft', value: 'hello' } }),
+      }),
+    ])
+    const refused = await byName('page.composer.removeAttachment')?.execute({ index: 0 })
+    assert.isTrue(refused?.isError)
+    assert.lengthOf(dispatched, 1)
+  })
 })

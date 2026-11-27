@@ -11,15 +11,17 @@ import { shellActions } from './shell-actions.ts'
 export const shellPageActions = (m: ShellMessages, model: () => ShellModel): ReadonlyArray<PageAction<ShellMessage>> => {
   let calls = 0
   return [
-    ...shellActions.map((action): PageAction<ShellMessage> => ({
-      name: action.name,
-      title: action.title,
-      description: action.description,
-      input: action.input,
-      ...(action.readOnly === undefined ? {} : { readOnly: action.readOnly }),
-      ...(action.destructive === undefined ? {} : { destructive: action.destructive }),
-      messages: input => action.run({ m, model: model(), input, correlationId: `${correlationPrefix}${pageToolPrefix}${action.name}:${++calls}` }),
-    })),
+    ...shellActions
+      .filter(action => action.webmcpLocal)
+      .map((action): PageAction<ShellMessage> => ({
+        name: action.name,
+        title: action.title,
+        description: action.description,
+        input: action.input,
+        ...(action.readOnly === undefined ? {} : { readOnly: action.readOnly }),
+        ...(action.destructive === undefined ? {} : { destructive: action.destructive }),
+        messages: input => action.run({ m, model: model(), input, correlationId: `${correlationPrefix}${pageToolPrefix}${action.name}:${++calls}` }),
+      })),
     ...layoutActions.map((action): PageAction<ShellMessage> => ({
       ...action,
       messages: input => {

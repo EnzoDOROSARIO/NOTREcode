@@ -56,6 +56,7 @@ export interface ShellAction {
   readonly input: Schema.Top
   readonly readOnly: boolean
   readonly destructive: boolean
+  readonly webmcpLocal: boolean
   /** Decodes `input`, then returns the Messages to dispatch, or why the input or the page refuses the action. */
   readonly run: (call: ActionCall & { readonly input: unknown }) => ReadonlyArray<ShellMessage> | string
   readonly palette: (query: PaletteQuery) => ReadonlyArray<PaletteEntry<Schema.Json>>
@@ -68,6 +69,7 @@ const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(option
   readonly input: S
   readonly readOnly?: boolean
   readonly destructive?: boolean
+  readonly webmcpLocal?: boolean
   readonly run: (call: ActionCall & { readonly input: S['Type'] }) => ReadonlyArray<ShellMessage> | string
   readonly palette?: (query: PaletteQuery) => ReadonlyArray<PaletteEntry<S['Type'] & Schema.Json>>
 }): ShellAction => {
@@ -79,6 +81,7 @@ const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(option
     input: options.input,
     readOnly: options.readOnly ?? false,
     destructive: options.destructive ?? false,
+    webmcpLocal: options.webmcpLocal ?? false,
     run: call => Result.match(decode(call.input), { onFailure: error => error.message, onSuccess: input => options.run({ ...call, input }) }),
     palette: options.palette ?? (() => []),
   }
@@ -167,6 +170,7 @@ const canonicalIslandKinds = new Set(islands.flatMap(entry => (entry.place === '
 /** Read the registry when listing, not when this chunk loads: plug-ins can register or unregister kinds later. */
 export const panelOpenAction = action({
   name: 'panel.open',
+  webmcpLocal: true,
   title: 'Open a panel',
   description: 'Opens a registered panel in the dock layout.',
   input: Schema.Struct({ kind: Schema.String }),
@@ -189,6 +193,7 @@ export const panelOpenAction = action({
 export const shellActions: ReadonlyArray<ShellAction> = [
   action({
     name: 'thread.new',
+    webmcpLocal: true,
     title: 'New thread',
     description: 'Shows the new-thread page in the focused thread tab; the next message sent there creates the thread.',
     input: noInput,
@@ -197,6 +202,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'picker.open',
+    webmcpLocal: true,
     title: 'Open the agent and model picker',
     description: "Opens the picker of the focused thread's agent and model; the choice itself is the user's.",
     input: noInput,
@@ -205,6 +211,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'settings.open',
+    webmcpLocal: true,
     title: 'Open settings',
     description: 'Opens the Settings dialog on its current tab and reads its sections again.',
     input: noInput,
@@ -269,6 +276,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.type',
+    webmcpLocal: true,
     title: 'Type into the message box',
     description: "Writes `text` into the focused thread's message box (after what is there with `append: true`), as typing does; nothing is sent.",
     input: Schema.Struct({ text: Schema.String.check(Schema.isMaxLength(100_000)), append: Schema.optionalKey(Schema.Boolean) }),
@@ -329,6 +337,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.removeAttachment',
+    webmcpLocal: true,
     title: 'Remove an attached file',
     description: "Removes the attached file at `index` (0 is the first in the tray) from the focused thread's message box, as its × button does.",
     input: Schema.Struct({ index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
@@ -397,6 +406,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'settings.profiles',
+    webmcpLocal: true,
     title: 'Switch profile',
     description: 'Opens Settings on its Profile tab: the active profile, where it came from, and the others to switch to.',
     input: noInput,
@@ -409,6 +419,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'settings.tab',
+    webmcpLocal: true,
     title: 'Open settings as a tab',
     description: 'Moves Settings from its dialog into the layout as a Settings panel (it splits, moves and docks like any tab).',
     input: noInput,
@@ -417,6 +428,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'zen.toggle',
+    webmcpLocal: true,
     title: 'Zen mode',
     description: 'Shows the focused thread alone, without sidebars or other panels; run it again (or Escape) to restore the layout as it was.',
     input: noInput,
@@ -425,6 +437,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.open',
+    webmcpLocal: true,
     title: 'Open a thread',
     description:
       'Shows a thread (`threads.list` / `threads.search` give ids) in the focused thread tab, or in a new tab beside it with `newTab: true`. The thread is not changed.',
@@ -445,6 +458,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'palette.open',
+    webmcpLocal: true,
     title: 'Open the command palette',
     description: 'Opens the command palette (⌘K), with `query` typed into it when given.',
     input: Schema.Struct({ query: Schema.optionalKey(Schema.String) }),
@@ -460,6 +474,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'overlays.dismiss',
+    webmcpLocal: true,
     title: 'Close the palette or picker',
     description: 'Closes the open command palette or picker, as Escape does.',
     input: noInput,
@@ -467,6 +482,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'menu.toggle',
+    webmcpLocal: true,
     title: 'Show or hide the app menu',
     description:
       'Opens or closes the app menu (Settings, theme, connection) on a phone-sized page; a wide page shows them at the foot of the left rail. The sidebars themselves are layout areas (layout actions toggleLeft / toggleRight).',
@@ -475,6 +491,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'shortcuts.open',
+    webmcpLocal: true,
     title: 'Keyboard shortcuts',
     description: 'Opens the keyboard shortcuts sheet, as ? does: every key the shell answers, grouped by where it applies, with a filter.',
     input: noInput,
