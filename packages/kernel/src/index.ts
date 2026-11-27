@@ -36,6 +36,8 @@ export { makePlanCache, type PlanCache, type PlanCachePolicy, type PlanCacheStat
 export {
   CallerGrant,
   CallerOwner,
+  CallerSession,
+  type CallerSessionShape,
   CurrentInvocation,
   localParticipant,
   withInvocation,

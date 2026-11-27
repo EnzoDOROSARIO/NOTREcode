@@ -2,6 +2,8 @@ import {
   type AnyOperation,
   CallerGrant,
   CallerOwner,
+  CallerSession,
+  type CallerSessionShape,
   CurrentInvocation,
   InvalidInput,
   type Invocation,
@@ -107,6 +109,7 @@ interface Dispatch {
   readonly kernel: KernelShape
   readonly exposure: Exposure
   readonly authenticated: Authenticated
+  readonly session?: CallerSessionShape
 }
 
 interface Request {
@@ -212,6 +215,35 @@ const inputAt = (operation: AnyOperation, input: unknown, cursor: string | undef
   )
 }
 
+const liveSession = (options: {
+  readonly dispatch: Dispatch
+  readonly authenticate: Authenticate['Service']
+  readonly token: string
+  readonly connection?: { active: boolean }
+}): CallerSessionShape => ({
+  source: options.authenticate,
+  connection: options.connection,
+  check: operation =>
+    Effect.gen(function* () {
+      const denied = () =>
+        new OperationDenied({
+          operationId: operation,
+          by: 'transport',
+          reason: 'this authenticated session is no longer current',
+          hint: 'Reconnect to the installation and pair the tab again.',
+        })
+      if (options.connection?.active === false) return yield* denied()
+      const authenticated = yield* options.authenticate.authenticate(options.token).pipe(Effect.mapError(denied))
+      const dispatch = { ...options.dispatch, authenticated }
+      yield* exposed(dispatch, operation)
+      const grant = callerGrantOf(authenticated)
+      if (grant !== undefined && !grant.has(operation)) return yield* denied()
+      const disconnected = yield* Effect.sync(() => options.connection?.active === false)
+      if (disconnected) return yield* denied()
+      return { participant: authenticated.participant, scope: authenticated.scope, owner: authenticated.owner === true, grant }
+    }),
+})
+
 const invoke = (dispatch: Dispatch, request: Request) =>
   ownerEffect(
     dispatch,
@@ -220,6 +252,7 @@ const invoke = (dispatch: Dispatch, request: Request) =>
       exposed(dispatch, request.operation).pipe(
         Effect.andThen(dispatch.kernel.invokeEncoded(request.operation, request.input)),
         Effect.provideService(CurrentInvocation, invocationOf(dispatch, request)),
+        Effect.provideService(CallerSession, dispatch.session),
         Effect.withSpan('operation invoke', { attributes: { operation: request.operation, participant: dispatch.authenticated.participant.id } }),
       ),
     ),
@@ -420,6 +453,7 @@ const serveConnection = (options: {
           Effect.flatMap(hello =>
             Effect.map(options.authenticate.authenticate(hello.token), authenticated => ({
               authenticated,
+              token: hello.token,
               rest,
               client: hello.protocol,
               info: hello.client,
@@ -443,7 +477,17 @@ const serveConnection = (options: {
       return
     }
     const authenticated = opening.authenticated
-    const dispatch: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated }
+    const connection = { active: true }
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        connection.active = false
+      }),
+    )
+    const starting: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated }
+    const dispatch: Dispatch = {
+      ...starting,
+      session: liveSession({ dispatch: starting, authenticate: options.authenticate, token: opening.token, connection }),
+    }
     const flow = version >= flowControlVersion
     yield* Effect.annotateCurrentSpan('participant', authenticated.participant.id)
     yield* Effect.annotateCurrentSpan('protocol', version)
@@ -635,9 +679,8 @@ const serveHttp = (options: {
     }
     const operation = path.slice(invokePrefix.length)
     const token = bearer(request.headers.authorization)
-    const authenticated = yield* token === undefined
-      ? Effect.fail(new Unauthenticated({ reason: 'send Authorization: Bearer <token>' }))
-      : options.authenticate.authenticate(token)
+    if (token === undefined) return yield* new Unauthenticated({ reason: 'send Authorization: Bearer <token>' })
+    const authenticated = yield* options.authenticate.authenticate(token)
     const correlationId = request.headers['x-correlation-id'] ?? `http:${crypto.randomUUID()}`
     const remoteAddress = Option.getOrUndefined(request.remoteAddress)
     const client = clientOf(request.headers['x-maocode-client'])
@@ -662,7 +705,9 @@ const serveHttp = (options: {
       client,
       remoteAddress,
     })
-    const run = invoke({ kernel: options.kernel, exposure: options.exposure, authenticated }, { operation, input, correlationId })
+    const dispatch: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated }
+    const session = liveSession({ dispatch, authenticate: options.authenticate, token })
+    const run = invoke({ ...dispatch, session }, { operation, input, correlationId })
     const output = yield* handle === undefined ? run : tracked(handle, { requestId: correlationId, operation, kind: 'invoke', input }, run)
     return respond(200, output)
   }).pipe(

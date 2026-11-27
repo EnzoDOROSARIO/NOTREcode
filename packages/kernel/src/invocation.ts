@@ -1,4 +1,5 @@
 import { Context, Effect } from 'effect'
+import type { WireError } from './errors.ts'
 
 /**
  * Type-level registries a vocabulary module fills by declaration merging (`declare module`), so the names type-check
@@ -66,6 +67,23 @@ export const CallerGrant = Context.Reference<ReadonlySet<string> | undefined>('m
  * restricted whatever its exposure covers.
  */
 export const CallerOwner = Context.Reference<boolean>('maocode/CallerOwner', { defaultValue: () => false })
+
+/** Live, in-process proof supplied by an authenticated transport, never by an operation's input. */
+export interface CallerSessionShape {
+  readonly source: object
+  readonly connection: object | undefined
+  readonly check: (operation: string) => Effect.Effect<
+    {
+      readonly participant: Participant
+      readonly scope: ScopeChain
+      readonly owner: boolean
+      readonly grant: ReadonlySet<string> | undefined
+    },
+    WireError
+  >
+}
+
+export const CallerSession = Context.Reference<CallerSessionShape | undefined>('maocode/CallerSession', { defaultValue: () => undefined })
 
 export const withInvocation =
   (invocation: Invocation) =>
