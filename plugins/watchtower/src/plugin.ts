@@ -67,7 +67,7 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
 
       const scanSource = (source: Source, previous: Snapshot | undefined, offline: boolean, scan: { readonly id: string; readonly at: number }) =>
         Effect.gen(function* () {
-          const content = yield* readSource(context, source, { offline })
+          const content = yield* readSource(context, source, { offline, previousSignals: previous?.signals ?? [] })
           const warnings = [...content.warnings]
           const previousHead = previous?.head ?? null
           const history =

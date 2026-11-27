@@ -38,7 +38,7 @@ const isMarkdown = (file: string) => /\.(md|mdx)$/i.test(file)
  * unless offline), then runs every extractor the source configures. Nothing here fails the scan: a missing path, a
  * failed fetch or a CLI that is not installed becomes a warning that says what to change.
  */
-export const readSource = (context: ReaderContext, source: Source, options: { readonly offline: boolean }) =>
+export const readSource = (context: ReaderContext, source: Source, options: { readonly offline: boolean; readonly previousSignals: ReadonlyArray<Signal> }) =>
   Effect.gen(function* () {
     const { fs, path } = context
     const warnings: Array<string> = []
@@ -183,26 +183,34 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
     )
     signals.push(...helps.flat())
 
-    const pages = yield* Effect.forEach(options.offline ? [] : (source.docsUrls ?? []), url =>
+    const pages = yield* Effect.forEach(source.docsUrls ?? [], url =>
       Effect.gen(function* () {
+        const cached = () => options.previousSignals.filter(signal => signal.location === url)
+        if (options.offline) return cached()
         if (Option.isNone(context.http)) {
           warnings.push(
             `${url} was not read: this entry point provides no HttpClient; provide one (FetchHttpClient.layer) or remove sources[${source.id}].docsUrls`,
           )
-          return []
+          return cached()
         }
-        const text = yield* context.http.value.get(url).pipe(
-          Effect.flatMap(response => response.text),
+        const page = yield* context.http.value.get(url).pipe(
+          Effect.flatMap(response =>
+            Effect.gen(function* () {
+              if (response.status >= 200 && response.status < 300) return yield* response.text
+              warnings.push(`${url} returned HTTP ${response.status}; check the URL or the upstream service`)
+              return null
+            }),
+          ),
           Effect.option,
           Effect.withSpan('watchtower page fetch', { attributes: { source: source.id } }),
         )
-        if (Option.isNone(text)) {
+        if (Option.isNone(page)) {
           warnings.push(`${url} could not be fetched; check the URL or the network`)
-          return []
+          return cached()
         }
-        return /<h[1-3][\s>]/i.test(text.value)
-          ? Extractors.htmlHeadings({ text: text.value, location: url })
-          : Extractors.markdownHeadings({ text: text.value, location: url })
+        if (page.value === null) return cached()
+        const text = page.value
+        return /<h[1-3][\s>]/i.test(text) ? Extractors.htmlHeadings({ text, location: url }) : Extractors.markdownHeadings({ text, location: url })
       }),
     )
     signals.push(...pages.flat())
