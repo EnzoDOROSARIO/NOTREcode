@@ -94,7 +94,7 @@ Claims about speed or memory need numbers from a command you ran, on named hardw
 
 Load the matching project skill from `.agents/skills/` before the work it covers (`tooling/agents-md` fails when this list and the directory disagree):
 
-1. `adopt-from-reference` — borrowing from dshfiles, t3code, opencode or any reference repository: log adopt / adapt / reject with a reason, prove each adopted item.
+1. `adopt-from-reference` — before planning a new or substantially changed feature, or borrowing from another project: research alternatives, then log adopt / adapt / reject with sources and reasons.
 2. `migrate-dsh-plugin` — porting one DSH or dshfiles plugin onto operations and contributions.
 3. `principles-audit` — auditing a plugin, package or feature against PRINCIPLES.md before it lands.
 4. `self-improve` — a retro over the friction the self-improve plugin recorded.

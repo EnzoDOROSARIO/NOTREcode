@@ -1,28 +1,35 @@
 ---
 name: adopt-from-reference
-description: Take only what fits from a reference project (dshfiles, t3code, opencode, codex, pi, any repo under ~/.references) into maocode — inventory what it has, filter by PRINCIPLES.md and the current gaps, log every item as adopt / adapt / reject with a reason, keep provenance and license, rewrite to maocode conventions, and prove each adopted item with a check that can fail. Use when asked to get inspired by, borrow from, port, compare with or "take the good parts of" another project, or to adopt its lint rules, skills, tooling or plugin ideas.
+description: Researches how other projects solve a need, compares them with maocode, and records evidence-backed adopt / adapt / reject decisions before planning. Use before planning a new or substantially changed feature, or when asked to compare projects, port a capability, or borrow tooling, rules, or skills.
 ---
 
 # Adopt from a reference
 
-A reference is **evidence of what works elsewhere**, not a backlog. The output is a short adopt/adapt/reject log and a
-few proven changes, never a copy of the reference. For porting one whole DSH plugin, use `migrate-dsh-plugin`; for
-product-level ideas across many projects, the shared log is [plans/15-inspiration.md](../../../plans/15-inspiration.md).
+A reference shows how someone else solved a problem; it does not authorize a change. Research first, then plan only
+what fits. For an approved whole-plugin port, use `migrate-dsh-plugin`.
+
+Research workflow adapted from [dshfiles’ plugin-research-plan](https://github.com/astahmer/dshfiles/blob/86f27c2a33fa64e4ecbfd283756e22bf8681b2d4/.agents/skills/plugin-research-plan/SKILL.md) (MIT).
 
 ## 1. Scope the borrow
 
-One area per run: "dshfiles lint setup", "t3code session restore", "opencode permission prompts". Name the reference
-path (`~/dev/dshfiles`, `~/.references/<name>`) and the maocode counterpart you will compare against.
+Name the user outcome, scope, explicit skips, and whether the request permits implementation. Separate independent
+feature tracks; do not research skipped items. If delegation helps, assign one bounded track per researcher and use
+one evidence format. Keep research read-only: no edits to source, runtime state, profiles, or reference checkouts,
+and no access to private session data or secrets without explicit authorization.
 
-## 2. Inventory both sides
+## 2. Research alternatives before writing a plan
 
-List the reference's items for that area with file evidence (rule files, config keys, operations, scripts), then the
-maocode equivalents. Read the real files, not the README's claims, and note the version or revision.
-
-```sh
-ls <ref>/<area>; grep -rn "<concept>" <ref>/<area>    # what exists there
-grep -rn "<concept>" packages plugins tooling         # what exists here
-```
+1. Start with `watchtower.sources` ([catalog guide](../../../plugins/watchtower/README.md)) and
+   [COMPARISON.md](../../../COMPARISON.md) to shortlist relevant alternatives. A detected feature is a lead, not proof
+   of how it works; no detection does not prove absence.
+2. Check relevant source under `~/.references/*` and `~/dev/dshfiles`, then look for web prior art beyond the shortlist.
+   Prefer versioned source, upstream docs, release notes, and official listings. For each source category, say what
+   was unavailable or irrelevant. Cite repository/revision plus file/line, or exact URL plus version or access date.
+3. Describe how each alternative actually delivers the outcome, not just whether it has the feature. Compare data
+   and behavior ownership, lifecycle, failure modes, supported platforms or versions, licensing, cost, auth, and
+   privacy where they affect the decision. Mark unverified claims and missing evidence explicitly.
+4. Check maocode's current code, tests, installed contracts, and relevant plans. Separate an available package from an
+   active capability; identify the operation or contribution that owns the behavior today, or name the missing seam.
 
 ## 3. Filter
 
@@ -42,8 +49,15 @@ and what nobody needs yet. A rejection with a reason is as valuable as an adopti
 | Item | Source (path, revision) | Verdict | Why | Where it lands | Proof |
 | ---- | ----------------------- | ------- | --- | -------------- | ----- |
 
-Verdicts: `adopt` (as is), `adapt` (intent kept, reshaped), `reject` (reason required), `defer` (fits, not now: say
-what would trigger it). Keep the log next to the skill run (a `references/<topic>.md`) or in plans/15 for product ideas.
+Record `adopt` (take as is), `adapt` (keep the intent, reshape it), or `reject` (does not fit), with a sourced reason
+for each alternative. If an otherwise viable option is deferred, name what would reopen it. Keep one durable log:
+[plans/15-inspiration.md](../../../plans/15-inspiration.md) for product ideas, `references/<topic>.md` beside the skill
+for repository guidance. In a report-only request, include the log in the report instead of editing files.
+
+Only then propose the plan: outcome, recommendation (reuse, extend, build, or defer), owner and seams, phased
+steps, measurable acceptance checks, risks, and open decisions. Link the log rather than repeating it. Use `feature-plan` for a requested
+plan file and `plan-and-delegate` for large implementation batches. A research or plan-only request does not authorize
+implementation; if research was delegated, the lead rechecks decisive claims before assigning implementation.
 
 ## 5. Provenance and license
 
@@ -76,4 +90,5 @@ Unverified: <what>
 
 [references/dshfiles-lint.md](references/dshfiles-lint.md): dshfiles' ast-grep rules, oxlint config and
 `effect-migration` repo rules compared with maocode's `.oxlintrc.json` and `tooling/antislop`, the full log, and the
-measured counts that decided `error` vs `warn`.
+measured counts that decided `error` vs `warn`. The [dshfiles skills review](references/dshfiles-skills.md) shows how
+this workflow assessed overlapping skills without creating a second research skill.
