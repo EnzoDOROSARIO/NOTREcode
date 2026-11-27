@@ -1,7 +1,7 @@
 import { contribute, definePlugin, type KernelShape, whenLoaded } from '@maocode/kernel'
 import { ConfigStores, OwnerTokens, ownerAuthorityOf, Runtime, type RuntimeShape, runtimePaths, uiExposure } from '@maocode/runtime'
 import { webLogin, webRequestAccess } from '@maocode/web-app/contracts'
-import { Config, Effect, Option, Path, Schema, Stdio } from 'effect'
+import { Effect, Option, Path, Schema, Stdio } from 'effect'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { exposedManifest } from '../exposed/manifest.ts'
 import { Output, type OutputShape } from '../output.ts'
@@ -80,50 +80,28 @@ const announce = (options: { readonly kernel: KernelShape; readonly runtime: Run
     for (const warning of link.value.warnings) yield* options.out.status(warning)
   })
 
-const shellWord = (word: string) => (/^[\w./:@%+=-]+$/u.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)
-
-/**
- * The command that approves on this installation, copied from a log on another shell: it names `MAOCODE_HOME` unless the
- * home is the default one, because a shell without it (a systemd unit's home is not the login shell's) asks another
- * installation and finds nobody waiting.
- */
-const approveCommand = (options: { readonly home: string; readonly matchCode: string }) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const userHome = yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
-    const isDefault = Option.isSome(userHome) && path.resolve(userHome.value, '.maocode') === path.resolve(options.home)
-    return `${isDefault ? '' : `MAOCODE_HOME=${shellWord(options.home)} `}mao web requests approve ${options.matchCode}`
-  })
-
 /**
  * One stdout line per sign-in request: a headless server's owner reads its log (journald, launchd), not an inbox, and the
- * line names the match code and the exact command. Never the browser's request id, which is that browser's secret.
+ * line names the match code and the exact command the waiting page shows. Never the browser's request id, which is that
+ * browser's secret.
  */
-const accessRequestAnnouncer = (options: { readonly home: string; readonly out: OutputShape }) =>
+const accessRequestAnnouncer = (options: { readonly out: OutputShape }) =>
   definePlugin({
     id: 'serve-access-announcer',
     version: '0.1.0',
-    setup: Effect.gen(function* () {
-      const path = yield* Path.Path
-      return [
-        whenLoaded(
-          contribute(webRequestAccess).observe({
-            name: 'announce',
-            tap: event =>
-              event._tag === 'Succeeded'
-                ? approveCommand({ home: options.home, matchCode: event.output.matchCode }).pipe(
-                    Effect.flatMap(command =>
-                      options.out.line(
-                        `sign-in request from ${event.input.name ?? 'a visitor'} at ${event.input.address ?? 'an unknown address'}, match ${event.output.matchCode} (expires ${clockOf(event.output.expiresAt)}): approve with \`${command}\``,
-                      ),
-                    ),
-                    Effect.provideService(Path.Path, path),
-                  )
-                : Effect.void,
-          }),
-        ),
-      ]
-    }),
+    setup: Effect.succeed([
+      whenLoaded(
+        contribute(webRequestAccess).observe({
+          name: 'announce',
+          tap: event =>
+            event._tag === 'Succeeded'
+              ? options.out.line(
+                  `sign-in request from ${event.input.name ?? 'a visitor'} at ${event.input.address ?? 'an unknown address'}, match ${event.output.matchCode} (expires ${clockOf(event.output.expiresAt)}): approve with \`${event.output.approveCommand}\``,
+                )
+              : Effect.void,
+        }),
+      ),
+    ]),
   })
 
 /**
@@ -166,7 +144,7 @@ export const runServe = (options: ServeOptions) =>
   Effect.gen(function* () {
     // The token/config check runs before the runtime boots: a public bind with no tokens refuses at once.
     const prepared = yield* prepareServe(options)
-    const announcer = accessRequestAnnouncer({ home: prepared.home, out: yield* Output })
+    const announcer = accessRequestAnnouncer({ out: yield* Output })
     return yield* withCliRuntime(
       ({ kernel }) =>
         Effect.gen(function* () {

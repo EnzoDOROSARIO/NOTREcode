@@ -58,7 +58,7 @@ mao web login --origin https://cachyos.example.ts.net:3000
 mao web sessions
 mao web revoke <id> --confirm
 mao web requests                     # who asks; compare the four-word match code
-mao web requests approve <id>        # or deny <id>
+mao approve <match code>             # or mao deny <match code>; the waiting page shows the command
 ```
 
 ## Operations

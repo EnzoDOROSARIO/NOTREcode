@@ -38,12 +38,12 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
   })
 
 /** `mao serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
-const startServe = (options: { readonly home: string }) =>
+const startServe = (options: { readonly home: string; readonly userHome: string }) =>
   Effect.gen(function* () {
     const child = yield* spawn({
       args: [cliMain, 'serve', '--port', '0'],
       cwd: repoRoot,
-      env: { HOME: options.home, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0', MAOCODE_SECRET_OWNER: ownerToken },
+      env: { HOME: options.userHome, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0', MAOCODE_SECRET_OWNER: ownerToken },
     })
     yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
     const line = yield* child.stdout.pipe(
@@ -100,6 +100,7 @@ const open = (browser: Browser, viewport: (typeof viewports)[number]) =>
     const page = await browser.newPage({
       viewport: { width: viewport.width, height: viewport.height },
       reducedMotion: 'reduce',
+      permissions: ['clipboard-read', 'clipboard-write'],
       hasTouch: viewport.touch,
       isMobile: viewport.touch,
     })
@@ -128,6 +129,13 @@ const askForAccess = (page: Page, name: string) =>
     yield* Effect.promise(() => page.locator('#login-request').click())
     const match = yield* Effect.promise(() => page.locator('#login-waiting [data-access-match]').getAttribute('data-access-match'))
     assert.match(match ?? '', /^[a-z]+(-[a-z]+){3}$/u, 'the page shows the four-word match code')
+    // The default home (`$HOME/.maocode`) needs no MAOCODE_HOME: the page shows exactly what the owner types on the server.
+    const command = yield* Effect.promise(() => page.locator('#login-approve-command').textContent())
+    assert.strictEqual(command, `mao approve ${match ?? ''}`)
+    yield* Effect.promise(() => page.locator('#login-copy-command').click())
+    yield* Effect.promise(() => page.locator('#login-copy-command', { hasText: 'Copied' }).waitFor({ timeout: 0 }))
+    const copied = yield* Effect.promise(() => page.evaluate(() => navigator.clipboard.readText()))
+    assert.strictEqual(copied, command, 'the copy button puts the command on the clipboard')
     return match
   })
 
@@ -159,7 +167,7 @@ describe('web: requesting access from the sign-in page', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-access-' })
-          const home = path.join(scratch, 'home')
+          const home = path.join(scratch, '.maocode')
           yield* fs.makeDirectory(home, { recursive: true })
           yield* fs.writeFileString(
             path.join(home, 'config.json'),
@@ -177,7 +185,7 @@ describe('web: requesting access from the sign-in page', () => {
               2,
             )}\n`,
           )
-          const serve = yield* Effect.acquireRelease(startServe({ home }), ({ child }) => child.kill().pipe(Effect.ignore))
+          const serve = yield* Effect.acquireRelease(startServe({ home, userHome: scratch }), ({ child }) => child.kill().pipe(Effect.ignore))
           const browser = yield* Effect.acquireRelease(
             Effect.promise(() => chromium.launch()),
             instance => Effect.promise(() => instance.close()),

@@ -41,13 +41,27 @@ const Refusal = Schema.Struct({ error: Schema.String, hint: Schema.optionalKey(S
  */
 const requestStorageKey = 'maocode.accessRequest'
 
-const AccessCreated = Schema.Struct({ requestId: Schema.String, matchCode: Schema.String, host: Schema.String, expiresAt: Schema.Int })
+const AccessCreated = Schema.Struct({
+  requestId: Schema.String,
+  matchCode: Schema.String,
+  host: Schema.String,
+  expiresAt: Schema.Int,
+  /** `mao approve <match code>`, as the owner types it on the server; never a secret. */
+  approveCommand: Schema.String,
+})
 
-const KeptRequest = Schema.Struct({ requestId: Schema.String, matchCode: Schema.String, host: Schema.String, expiresAt: Schema.Int })
+/** Optional command: a tab that asked before this field existed still reads its request, and the next poll fills it in. */
+const KeptRequest = Schema.Struct({
+  requestId: Schema.String,
+  matchCode: Schema.String,
+  host: Schema.String,
+  expiresAt: Schema.Int,
+  approveCommand: Schema.optionalKey(Schema.String),
+})
 type KeptRequest = typeof KeptRequest.Type
 
 export const AccessStatus = Schema.Union([
-  Schema.TaggedStruct('Pending', { matchCode: Schema.String, host: Schema.String, expiresAt: Schema.Int }),
+  Schema.TaggedStruct('Pending', { matchCode: Schema.String, host: Schema.String, expiresAt: Schema.Int, approveCommand: Schema.String }),
   Schema.TaggedStruct('Approved', { token: Schema.String, participant: LoginParticipant, expiresAt: Schema.Int }),
   Schema.TaggedStruct('Denied', {}),
   Schema.TaggedStruct('Expired', {}),

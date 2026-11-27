@@ -119,13 +119,15 @@ export const webRequestAccess = defineOperation({
     matchCode: Schema.String,
     host: Schema.String,
     expiresAt: Millis,
+    /** What the owner runs on the server (`mao approve <match code>`, with `MAOCODE_HOME=` for a non-default home); never a secret. */
+    approveCommand: Schema.String,
   }),
   error: Schema.Union([WebFailure, WebRateLimited]),
 })
 
 /** One status answer: pending, approved (the session token, once), denied, expired, or already claimed by another poll. */
 export const AccessRequestStatus = Schema.Union([
-  Schema.TaggedStruct('Pending', { matchCode: Schema.String, host: Schema.String, expiresAt: Millis }),
+  Schema.TaggedStruct('Pending', { matchCode: Schema.String, host: Schema.String, expiresAt: Millis, approveCommand: Schema.String }),
   Schema.TaggedStruct('Approved', { token: Schema.String, participant: WebParticipant, expiresAt: Millis }),
   Schema.TaggedStruct('Denied', {}),
   Schema.TaggedStruct('Expired', {}),

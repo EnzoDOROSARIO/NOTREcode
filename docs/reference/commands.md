@@ -78,6 +78,12 @@
 | `mao approvals get-mode` (generated) | The approval mode for tools: `ask` (every change asks), `auto-edit` (file changes run, shell asks), `full-access` (nothing asks: tools, processes, code mode and MCP callers' writes; `full-auto` is its older name). | `approvals.getMode` | the operation's encoded output (`mao ops describe approvals.getMode` has its schema) |
 | `mao approvals set-mode` (generated) | Sets or clears (`mode: null`) the approval mode of a thread or project. | `approvals.setMode` | the operation's encoded output (`mao ops describe approvals.setMode` has its schema) |
 
+## approve
+
+| Command | What | Calls | `--json` |
+| ------- | ---- | ----- | -------- |
+| `mao approve` (generated) | Approve one pending sign-in request: the browser’s next status poll receives a session token that acts as the approving owner. | `web.approveAccess` | the operation's encoded output (`mao ops describe web.approveAccess` has its schema) |
+
 ## artifacts
 
 | Command | What | Calls | `--json` |
@@ -234,6 +240,12 @@
 | ------- | ---- | ----- | -------- |
 | `mao decisions` | The guard verdicts this process recorded: which call was asked, deferred or denied, and by which contribution. | `decisions.recent` | {entries: DecisionEntry[]} |
 | `mao decisions recent` (generated) | The most recent guard verdicts (deny, ask, defer, and asks admitted by an approval with `approvedBy`), newest last, with the contribution that gave them. | `decisions.recent` | the operation's encoded output (`mao ops describe decisions.recent` has its schema) |
+
+## deny
+
+| Command | What | Calls | `--json` |
+| ------- | ---- | ----- | -------- |
+| `mao deny` (generated) | Refuse one pending sign-in request, by its id or its four-word match code: the browser’s next status poll says the owner refused, and the request can never be approved afterwards. | `web.denyAccess` | the operation's encoded output (`mao ops describe web.denyAccess` has its schema) |
 
 ## devices
 
@@ -1129,8 +1141,6 @@
 | `mao web open` (generated) | Ask a configured server to mint a login link and return it, so the browser can navigate there. | `web.open` | the operation's encoded output (`mao ops describe web.open` has its schema) |
 | `mao web providers` (generated) | Web search providers | `web.providers` | the operation's encoded output (`mao ops describe web.providers` has its schema) |
 | `mao web requests` (generated) | The pending sign-in requests: who asks, from which client and address, the four-word match code and when they expire, plus the last request that expired unanswered. | `web.accessRequests` | the operation's encoded output (`mao ops describe web.accessRequests` has its schema) |
-| `mao web requests approve` (generated) | Approve one pending sign-in request: the browser’s next status poll receives a session token that acts as the approving owner. | `web.approveAccess` | the operation's encoded output (`mao ops describe web.approveAccess` has its schema) |
-| `mao web requests deny` (generated) | Refuse one pending sign-in request, by its id or its four-word match code: the browser’s next status poll says the owner refused, and the request can never be approved afterwards. | `web.denyAccess` | the operation's encoded output (`mao ops describe web.denyAccess` has its schema) |
 | `mao web revoke` (generated) | End a browser session: its next call is refused and it can no longer list threads. | `web.revoke` | the operation's encoded output (`mao ops describe web.revoke` has its schema) |
 | `mao web search` (generated) | Search the web | `web.search` | the operation's encoded output (`mao ops describe web.search` has its schema) |
 | `mao web servers` (generated) | The servers this installation can sign into, by name: their URLs, never their tokens. | `web.servers` | the operation's encoded output (`mao ops describe web.servers` has its schema) |

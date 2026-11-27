@@ -2,6 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { Effect, Option, Schema, Stream } from 'effect'
+import { copyText } from '../clipboard.ts'
 import { inlineError, phoneTargets } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
@@ -39,6 +40,9 @@ const Model = Schema.Struct({
   matchCode: Schema.String,
   host: Schema.String,
   expiresAt: Schema.Int,
+  /** What the owner runs on the server, as the server spelled it (`mao approve <match code>`); empty until it answers. */
+  approveCommand: Schema.String,
+  copied: Schema.Boolean,
   outcome: RequestOutcome,
 })
 type Model = typeof Model.Type
@@ -48,7 +52,9 @@ const Message = UiSchema.TaggedEnum({
   TypedName: { value: Schema.String },
   Submitted: {},
   PressedRequest: {},
-  Requested: { requestId: Schema.String, matchCode: Schema.String, host: Schema.String, expiresAt: Schema.Int },
+  Requested: { requestId: Schema.String, matchCode: Schema.String, host: Schema.String, expiresAt: Schema.Int, approveCommand: Schema.String },
+  PressedCopy: {},
+  CopyDone: { copied: Schema.Boolean },
   RequestFailed: { message: Schema.String, hint: Schema.String },
   Cancelled: {},
   Polled: { status: AccessStatusSchema },
@@ -124,6 +130,15 @@ class AdoptSession extends Command.Service<AdoptSession>()('login/AdoptSession',
   )
 }
 
+class CopyCommand extends Command.Service<CopyCommand>()('login/CopyCommand', {
+  args: { text: Schema.String },
+  success: Message,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ text }: { readonly text: string }) => copyText(text).pipe(Effect.map(copied => Message.CopyDone({ copied })))),
+  )
+}
+
 /** A polled answer, decoded once at this boundary; an unreadable one asks the browser to reload. */
 const polled = (status: AccessStatus): Message => Message.Polled({ status })
 
@@ -154,6 +169,9 @@ const styles = {
     overflowX: 'auto',
     whiteSpace: 'pre',
   }),
+  commandRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, alignSelf: 'stretch' }),
+  // A long MAOCODE_HOME or a phone width wraps the command instead of hiding its tail behind a scroll.
+  commandText: css.class({ flex: '1', minWidth: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
   field: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   label: css.class({ color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
   input: css.class({
@@ -226,7 +244,19 @@ const LoginDef = Html.component({ name: 'Login', props: LoginProps, model: Model
 const Login = LoginDef.make({
   init: () =>
     Option.match(LoginSession.keptRequest(), {
-      onNone: () => ({ code: '', name: '', error: '', hint: '', requestId: '', matchCode: '', host: '', expiresAt: 0, outcome: 'idle' as const }),
+      onNone: () => ({
+        code: '',
+        name: '',
+        error: '',
+        hint: '',
+        requestId: '',
+        matchCode: '',
+        host: '',
+        expiresAt: 0,
+        approveCommand: '',
+        copied: false,
+        outcome: 'idle' as const,
+      }),
       onSome: kept => ({
         code: '',
         name: '',
@@ -236,6 +266,8 @@ const Login = LoginDef.make({
         matchCode: kept.matchCode,
         host: kept.host,
         expiresAt: kept.expiresAt,
+        approveCommand: kept.approveCommand ?? '',
+        copied: false,
         outcome: 'waiting' as const,
       }),
     }),
@@ -245,23 +277,39 @@ const Login = LoginDef.make({
       TypedName: ({ value }) => $.evolve({ name: value }),
       Submitted: () => $.run(SubmitCode.make({ code: codeOf($.model.code) })),
       PressedRequest: () => $.run(RequestAccessCommand.make({ name: $.model.name })),
-      Requested: ({ requestId, matchCode, host, expiresAt }) =>
+      Requested: ({ requestId, matchCode, host, expiresAt, approveCommand }) =>
         $.evolve({
           requestId,
           matchCode,
           host,
           expiresAt,
+          approveCommand,
+          copied: false,
           outcome: 'waiting' as const,
           error: '',
           hint: '',
         }),
+      PressedCopy: () => $.run(CopyCommand.make({ text: $.model.approveCommand })),
+      CopyDone: ({ copied }) =>
+        copied ? $.evolve({ copied: true }) : $.evolve({ error: 'The clipboard is unavailable here.', hint: 'Select the command and copy it by hand.' }),
       RequestFailed: ({ message, hint }) => $.evolve({ outcome: 'failed' as const, error: message, hint }),
       Cancelled: () => {
         LoginSession.forgetRequest()
-        return $.evolve({ requestId: '', matchCode: '', host: '', expiresAt: 0, outcome: 'idle' as const, error: '', hint: '' })
+        return $.evolve({
+          requestId: '',
+          matchCode: '',
+          host: '',
+          expiresAt: 0,
+          approveCommand: '',
+          copied: false,
+          outcome: 'idle' as const,
+          error: '',
+          hint: '',
+        })
       },
       Polled: ({ status }) => {
-        if (status._tag === 'Pending') return $.evolve({ matchCode: status.matchCode, host: status.host, expiresAt: status.expiresAt })
+        if (status._tag === 'Pending')
+          return $.evolve({ matchCode: status.matchCode, host: status.host, expiresAt: status.expiresAt, approveCommand: status.approveCommand })
         if (status._tag === 'Approved')
           return $.evolve({ outcome: 'waiting' as const }).run(AdoptSession.make({ token: status.token, participant: status.participant }))
         LoginSession.forgetRequest()
@@ -328,7 +376,16 @@ const Login = LoginDef.make({
             .children(
               h.p.class(styles.lead).children(`Waiting for the owner to approve on ${model.host}.`),
               h.p.class(styles.match).attr('data-access-match', model.matchCode).children(model.matchCode),
-              h.p.class(styles.lead).children('Compare this code where the owner sees it, then approve it.'),
+              h.p.class(styles.lead).children('Compare this code where the owner sees it, then approve it on the server:'),
+              model.approveCommand !== '' &&
+                h.div.class(styles.commandRow).children(
+                  h.pre.attr('id', 'login-approve-command').class(`${styles.command} ${styles.commandText}`).children(h.el('code', model.approveCommand)),
+                  Button(h, { props: { type: 'button' }, onPress: Message.PressedCopy() })
+                    .attr('id', 'login-copy-command')
+                    .attr('aria-label', 'Copy the approve command')
+                    .class(buttonClasses.secondarySm)
+                    .children(model.copied ? 'Copied' : 'Copy'),
+                ),
               Button(h, { props: { type: 'button' }, onPress: Message.Cancelled() })
                 .attr('id', 'login-cancel')
                 .class(buttonClasses.secondarySm)
@@ -377,7 +434,12 @@ const Login = LoginDef.make({
         error === '' ? h.p.attr('id', 'login-error') : h.p.attrs({ id: 'login-error', role: 'alert' }).class(inlineError).children(`${error} — ${hint}`),
       )
   },
-}).pipe(Component.provide(SubmitCode.layer), Component.provide(RequestAccessCommand.layer), Component.provide(AdoptSession.layer))
+}).pipe(
+  Component.provide(SubmitCode.layer),
+  Component.provide(RequestAccessCommand.layer),
+  Component.provide(AdoptSession.layer),
+  Component.provide(CopyCommand.layer),
+)
 
 /** Mounts the sign-in screen in place of the app; it owns `#app` until a session exists and the page reloads. */
 export const mountLogin = (props: LoginProps): void => {

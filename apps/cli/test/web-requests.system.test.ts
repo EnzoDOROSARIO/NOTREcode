@@ -6,7 +6,13 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 const main = new URL('../src/main.ts', import.meta.url)
 
-const Created = Schema.Struct({ requestId: Schema.String, matchCode: Schema.String, host: Schema.String, expiresAt: Schema.Int })
+const Created = Schema.Struct({
+  requestId: Schema.String,
+  matchCode: Schema.String,
+  host: Schema.String,
+  expiresAt: Schema.Int,
+  approveCommand: Schema.String,
+})
 const Approved = Schema.Struct({ _tag: Schema.Literal('Approved'), token: Schema.String, participant: Schema.Struct({ id: Schema.String }) })
 
 /** What the served page sends: a same-origin JSON POST. */
@@ -25,7 +31,7 @@ const post = (url: string, route: string, body: Schema.Json) =>
  */
 describe('mao web requests across processes', () => {
   it.live(
-    'a browser asks the running `mao serve`; another CLI process lists it and approves its match code; the browser gets a session',
+    'a browser asks the running `mao serve`; another CLI process lists it and runs `mao approve <match code>`; the browser gets a session',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -98,7 +104,8 @@ describe('mao web requests across processes', () => {
         )
         const line = announced._tag === 'Some' ? announced.value : ''
         assert.include(line, 'sign-in request from Laptop')
-        assert.include(line, `MAOCODE_HOME=${home} mao web requests approve ${request.matchCode}`)
+        assert.include(line, `MAOCODE_HOME=${home} mao approve ${request.matchCode}`)
+        assert.strictEqual(request.approveCommand, `MAOCODE_HOME=${home} mao approve ${request.matchCode}`, 'the page shows the command the log names')
         assert.notInclude(line, request.requestId, 'the browser’s request id never reaches the log')
 
         const listed = yield* mao(home, ['web', 'requests'])
@@ -106,7 +113,7 @@ describe('mao web requests across processes', () => {
         assert.include(listed.stdout, request.matchCode)
         assert.include(listed.stdout, 'Laptop')
 
-        const approvedRun = yield* mao(home, ['web', 'requests', 'approve', request.matchCode])
+        const approvedRun = yield* mao(home, ['approve', request.matchCode])
         assert.strictEqual(approvedRun.exitCode, 0, approvedRun.stderr)
         assert.include(approvedRun.stdout, 'approved')
 
@@ -116,8 +123,10 @@ describe('mao web requests across processes', () => {
         assert.match(session.token, /^mws_/u)
         assert.strictEqual(session.participant.id, 'local', 'the browser acts as the owner who approved')
 
+        // The long spelling stays an alias of the same command: it reaches the same request, already approved.
         const again = yield* mao(home, ['web', 'requests', 'approve', request.matchCode])
         assert.notStrictEqual(again.exitCode, 0, 'one approval yields one session')
+        assert.include(again.stderr, 'already signed a browser in')
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer))),
     // One `mao serve` and five CLI processes from source (~1-2 s each to boot).
     60_000,

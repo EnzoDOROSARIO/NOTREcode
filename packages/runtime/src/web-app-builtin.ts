@@ -5,7 +5,7 @@ import { WebAppOptions } from '@maocode/web-app/settings'
 import { Effect, FileSystem, Option, Path, Ref } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { RuntimeConfig } from './config.ts'
+import { maoCommandFor, RuntimeConfig } from './config.ts'
 import { exposureOf, guestExposure } from './exposure.ts'
 import { ownerAuthorityOf } from './owner-token.ts'
 import { WebAppMount } from './web-mount.ts'
@@ -57,6 +57,8 @@ export const webAppBuiltin = (): BuiltinPlugin =>
               // The inbox the sign-in request notifies: the installation's configured participant, which is the owner a
               // loopback bind mints for itself.
               ownerParticipant: runtimeConfig.participant,
+              // What the waiting page prints for the owner to run: never a secret, and MAOCODE_HOME only for a non-default home.
+              maoCommand: yield* maoCommandFor({ home: runtimeConfig.home }),
             })
             const contributed = yield* plugin.setup
             const assets = assetsSource.loadWebAssets.pipe(

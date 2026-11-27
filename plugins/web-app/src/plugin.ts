@@ -52,6 +52,11 @@ export interface WebAppPluginOptions extends WebAppSettings {
    * request records no inbox row and only `mao web requests` shows it.
    */
   readonly ownerParticipant?: Participant | undefined
+  /**
+   * What a shell on the server types to reach this installation (`mao`, or `MAOCODE_HOME=<home> mao` for a non-default
+   * home): the waiting page shows `<it> approve <match code>`. Omitted: `mao`.
+   */
+  readonly maoCommand?: string | undefined
 }
 
 const tokenPrefix = 'mws_'
@@ -288,7 +293,7 @@ const exposures = exposeTools({
         after: [
           {
             status:
-              '[[{lastExpired.matchCode} from {lastExpired.name|default:a visitor} expired unanswered at {lastExpired.expiresAt|time}: ask again from the page, then run `mao web requests approve <match code>` before it expires.]]',
+              '[[{lastExpired.matchCode} from {lastExpired.name|default:a visitor} expired unanswered at {lastExpired.expiresAt|time}: ask again from the page, then run `mao approve <match code>` before it expires.]]',
           },
         ],
       },
@@ -296,13 +301,13 @@ const exposures = exposeTools({
     {
       _tag: 'Tool',
       operation: webApproveAccess.id,
-      cli: { path: ['web', 'requests', 'approve'], positional: ['id'], flags: { as: 'as' }, capabilities: [] },
+      cli: { path: ['approve'], aliases: [['web', 'requests', 'approve']], positional: ['id'], flags: { as: 'as' }, capabilities: [] },
       render: { _tag: 'Text', lines: ['approved {request.id}: the browser signs in as {participant.id} on its next poll.'] },
     },
     {
       _tag: 'Tool',
       operation: webDenyAccess.id,
-      cli: { path: ['web', 'requests', 'deny'], positional: ['id'], capabilities: [] },
+      cli: { path: ['deny'], aliases: [['web', 'requests', 'deny']], positional: ['id'], capabilities: [] },
       render: { _tag: 'Text', lines: ['refused {request.id}: that request can never be approved.'] },
     },
     { _tag: 'Internal', operation: webRedeem.id, reason: 'pre-auth: the /web/login route calls it as a service, so it is not offered as a tool' },
@@ -362,6 +367,8 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
       const store = makeWebStore(sql)
       const { digest, random } = yield* WebSessions.crypto
       const now = options.now ?? Clock.currentTimeMillis
+      const maoCommand = options.maoCommand ?? 'mao'
+      const approveCommandOf = (matchCode: string) => `${maoCommand} approve ${matchCode}`
 
       const hash = WebSessions.hash(digest)
       const randomToken = (bytes: number) => Effect.map(random.randomBytes(bytes), Base64Url.encode)
@@ -515,7 +522,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
        * request id. Inbox delivery is the inbox plugin's job; when it is off nothing is recorded and the request still
        * waits for `mao web requests`.
        */
-      const notifyOwner = (input: { readonly host: string; readonly name: string | null; readonly matchCode: string; readonly accessId: string }) =>
+      const notifyOwner = (input: { readonly host: string; readonly name: string | null; readonly matchCode: string }) =>
         Effect.gen(function* () {
           const owner = options.ownerParticipant
           if (owner === undefined) {
@@ -532,7 +539,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
             .invoke(notificationsSend, {
               participant: { id: owner.id, kind: owner.kind, installation: null },
               title: `Someone asks to sign in to ${input.host} · ${input.matchCode}`,
-              body: `${input.name ?? 'A visitor'} asks to sign in. Match code ${input.matchCode}. Approve: \`mao web requests approve ${input.accessId}\` · deny: \`mao web requests deny ${input.accessId}\`. The request expires in five minutes.`,
+              body: `${input.name ?? 'A visitor'} asks to sign in. Match code ${input.matchCode}. Approve: \`${approveCommandOf(input.matchCode)}\` · deny: \`${maoCommand} deny ${input.matchCode}\`. The request expires in five minutes.`,
               source: { kind: 'web-app', id: 'access-request' },
             })
             .pipe(
@@ -583,8 +590,8 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
               hint: 'Approve or deny one with `mao web requests`, or wait five minutes for them to expire, then ask again.',
             })
           }
-          yield* notifyOwner({ host, name, matchCode, accessId })
-          return { requestId, matchCode, host, expiresAt }
+          yield* notifyOwner({ host, name, matchCode })
+          return { requestId, matchCode, host, expiresAt, approveCommand: approveCommandOf(matchCode) }
         }).pipe(Effect.withSpan('web access request'))
 
       /** The browser's poll: approved hands it the one session token, once; every other state is a plain answer. */
@@ -599,7 +606,13 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
               'Ask again from the sign-in page: a request expires after five minutes, and its id stays in that browser only.',
             )
           if (found.status === 'pending')
-            return { _tag: 'Pending' as const, matchCode: found.row.match_code, host: found.row.host, expiresAt: found.row.expires_at }
+            return {
+              _tag: 'Pending' as const,
+              matchCode: found.row.match_code,
+              host: found.row.host,
+              expiresAt: found.row.expires_at,
+              approveCommand: approveCommandOf(found.row.match_code),
+            }
           if (found.status === 'denied') return { _tag: 'Denied' as const }
           if (found.status === 'expired') return { _tag: 'Expired' as const }
           if (found.status === 'used') return { _tag: 'Used' as const }

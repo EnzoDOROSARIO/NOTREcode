@@ -38,6 +38,7 @@ export {
   type LoadedConfig,
   loadInstallation,
   MaocodeConfig,
+  maoCommandFor,
   mergeConfig,
   PluginSourceName,
   ActiveProfile,

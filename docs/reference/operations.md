@@ -8072,7 +8072,7 @@ Schemas: [input](schemas/web.accessRequests.input.json) · [output](schemas/web.
 
 ### `web.approveAccess`
 
-mutation · exposed · `mao web requests approve` · render: Text
+mutation · exposed · `mao approve` · render: Text
 
 Approve one pending sign-in request: the browser’s next status poll receives a session token that acts as the approving owner. Takes the owner-facing request id, or the four-word match code the waiting page shows, after comparing it with the browser. Refuses a denied or expired request, and a viewer role until a read-only exposure group exists. Runs only when the user asked.
 
@@ -8085,7 +8085,7 @@ Schemas: [input](schemas/web.approveAccess.input.json) · [output](schemas/web.a
 
 ### `web.denyAccess`
 
-mutation · exposed · `mao web requests deny` · render: Text
+mutation · exposed · `mao deny` · render: Text
 
 Refuse one pending sign-in request, by its id or its four-word match code: the browser’s next status poll says the owner refused, and the request can never be approved afterwards. Runs only when the user asked.
 
