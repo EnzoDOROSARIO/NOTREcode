@@ -29,6 +29,23 @@ const registered = Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(k
 const greet = (name: string) => Effect.flatMap(Effect.service(Kernel), kernel => kernel.invokeEncoded('greet.say', { name }))
 const failureTag = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) => Effect.flip(effect).pipe(Effect.map(error => error._tag))
 
+/**
+ * Installs the fixture plugin, trusted by default, as the other suites do: these tests claim the manager's plumbing, not
+ * the isolation tier (which has its own tests). Untrusted, the plugin loads in an isolated child, and a GitHub runner
+ * cannot create the network namespace that child needs (`unshare` fails: unprivileged user namespaces are restricted), so
+ * the install fails there while passing on macOS and CachyOS; the network-sandbox step is the one test that installs
+ * untrusted, from the unenforced config such a machine is already in. The failure is printed in full: its message and
+ * hint are the only text that says why (a shim that never got written, an isolated child that never started), and a bare
+ * rethrow buries them in the effect runtime's frames.
+ */
+const installFixture = (source: string, options: { readonly enable?: boolean; readonly grant?: ReadonlyArray<string> } = {}) =>
+  Effect.flatMap(Effect.service(Kernel), kernel => {
+    const grant = options.grant ?? ['trusted']
+    const installed =
+      options.enable === undefined ? kernel.invoke(pluginsInstall, { source, grant }) : kernel.invoke(pluginsInstall, { source, grant, enable: options.enable })
+    return installed.pipe(Effect.catch(error => Effect.die(new Error(`plugins.install failed: ${error.message}\nhint: ${error.hint}`))))
+  })
+
 const readJson = (file: string) => Effect.flatMap(Effect.service(FileSystem.FileSystem), fs => Effect.map(fs.readFileString(file), text => JSON.parse(text)))
 
 // Each test boots a runtime (SQLite, built-ins, the plugin host) and imports plugin modules from disk: seconds, not milliseconds.
@@ -48,17 +65,7 @@ describe('plugin manager', () => {
           home: dirs.home,
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            // Trusted, as the other suites install their fixtures: the claim here is the install plumbing, not the isolation
-            // tier (which has its own tests). Untrusted, the plugin loads in an isolated child, and a GitHub runner cannot
-            // create the network namespace that child needs (`unshare` fails: unprivileged user namespaces are restricted),
-            // so the install fails there while passing on macOS and CachyOS.
-            const installed = yield* (
-              kernel
-                .invoke(pluginsInstall, { source, grant: ['trusted'] })
-                // Printed in full: the failure is the only text that says why (a shim that never got written, an isolated
-                // child that never started), and a bare rethrow buries it in the effect runtime's frames.
-                .pipe(Effect.catch(error => Effect.die(new Error(`plugins.install failed: ${error.message}\nhint: ${error.hint}`))))
-            )
+            const installed = yield* installFixture(source)
             assert.strictEqual(installed.id, 'greeter')
             assert.strictEqual(installed.version, '1.0.0')
             assert.deepStrictEqual(installed.lock.source, { _tag: 'Local', path: source })
@@ -162,7 +169,7 @@ describe('plugin manager', () => {
           home: dirs.home,
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            yield* kernel.invoke(pluginsInstall, { source })
+            yield* installFixture(source)
             const invalid = yield* Effect.flip(kernel.invoke(pluginsConfigure, { id: 'greeter', config: { greeting: '', times: 9, extra: true } }))
             assert.strictEqual(invalid._tag, 'PluginConfigInvalid')
             if (invalid._tag !== 'PluginConfigInvalid') return
@@ -213,7 +220,7 @@ describe('plugin manager', () => {
           home: dirs.home,
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            yield* kernel.invoke(pluginsInstall, { source, enable: false })
+            yield* installFixture(source, { enable: false })
             const refused = yield* Effect.flip(kernel.invoke(pluginsEnable, { id: 'greeter' }))
             assert.strictEqual(refused._tag, 'PluginConfigInvalid')
             if (refused._tag !== 'PluginConfigInvalid') return
@@ -246,7 +253,7 @@ describe('plugin manager', () => {
           home: dirs.home,
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            yield* kernel.invoke(pluginsInstall, { source })
+            yield* installFixture(source)
             const disabled = yield* kernel.invoke(pluginsDisable, { id: 'greeter' })
             assert.include(disabled.generation.removed, 'greeter')
             assert.notInclude(yield* registered, 'greet.say')
@@ -299,7 +306,7 @@ describe('plugin manager', () => {
         const path = yield* Path.Path
         const source = path.join(dirs.sources, 'greeter')
         yield* writeGreeter({ directory: source })
-        yield* session({ home: dirs.home, use: Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(pluginsInstall, { source })) })
+        yield* session({ home: dirs.home, use: installFixture(source) })
         // A project with nothing under .maocode/ is trusted (nothing to load), so its config file may be written.
         yield* session({
           home: dirs.home,
@@ -329,7 +336,7 @@ describe('plugin manager', () => {
         const fs = yield* FileSystem.FileSystem
         const source = path.join(dirs.sources, 'greeter')
         yield* writeGreeter({ directory: source })
-        const installed = yield* session({ home: dirs.home, use: Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(pluginsInstall, { source })) })
+        const installed = yield* session({ home: dirs.home, use: installFixture(source) })
         // Another machine: the lockfile and config, but no plugin files.
         yield* fs.remove(path.join(dirs.home, 'plugins', 'greeter'), { recursive: true })
         yield* session({
@@ -476,11 +483,17 @@ describe('plugin manager', () => {
         const fs = yield* FileSystem.FileSystem
         const source = path.join(dirs.sources, 'greeter')
         yield* writeGreeter({ directory: source })
+        // The install must not depend on this host having a real sandbox: `unshare` cannot create the user namespace a
+        // Linux prefix needs on the GitHub runner, so every isolated child refuses to start there. A wrapper that exists
+        // and does nothing keeps the plugin loading everywhere, and what the step claims starts right below, where the
+        // configured wrapper stops existing.
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { isolationNetwork: { denyWrapper: ['/usr/bin/env'] } } }))
         yield* session({
           home: dirs.home,
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            yield* kernel.invoke(pluginsInstall, { source })
+            yield* installFixture(source, { grant: [] })
             assert.deepInclude(yield* kernel.invoke(pluginsIsolation, {}), { refused: [], ok: true, choices: [] })
             // This machine "loses" its sandbox: the configured wrapper does not exist.
             const configFile = path.join(dirs.home, 'config.json')
@@ -549,7 +562,7 @@ describe('plugin manager', () => {
           home: dirs.home,
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            yield* kernel.invoke(pluginsInstall, { source })
+            yield* installFixture(source)
             const unconfirmed = yield* Effect.flip(kernel.invokeEncoded('plugins.remove', { id: 'greeter' }))
             assert.strictEqual(unconfirmed._tag, 'InvalidInput', 'confirm has no default')
             const removed = yield* kernel.invoke(pluginsRemove, { id: 'greeter', confirm: true })

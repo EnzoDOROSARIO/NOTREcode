@@ -45,8 +45,10 @@ describe('the Secret Service listing', () => {
     outcome => assert.deepEqual(listed(outcome), ['MAOCODE_TEST_ALIAS']),
   )
 
-  live('still reads an attribute line on stdout, so either stream names an item', [itemOnStdout, `printf '%s\\n' 'attribute.account = MAOCODE_TEST_ALIAS'`, 'exit 0'], outcome =>
-    assert.deepEqual(listed(outcome), ['MAOCODE_TEST_ALIAS']),
+  live(
+    'still reads an attribute line on stdout, so either stream names an item',
+    [itemOnStdout, `printf '%s\\n' 'attribute.account = MAOCODE_TEST_ALIAS'`, 'exit 0'],
+    outcome => assert.deepEqual(listed(outcome), ['MAOCODE_TEST_ALIAS']),
   )
 
   live('an empty keyring lists nothing, and is not a failure', ['exit 1'], outcome => assert.deepEqual(listed(outcome), []))
