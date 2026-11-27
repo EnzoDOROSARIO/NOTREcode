@@ -3,24 +3,15 @@ import { BrowserHost, Html } from '@effect/ui/html'
 import { Context, Deferred, Effect, Layer, Queue, Schema, Scope, Stream } from 'effect'
 import { Mount } from 'foldkit'
 import type { ResultMessageSchemas } from 'foldkit/mount'
-import { Params } from '@maocode/docklayout'
 import { KernelClient, pageClient } from '../kernel-client.ts'
+
+export { IslandEvents, IslandParams } from '@maocode/web-plugin'
 
 /**
  * An Effect UI component as a Foldkit island: the page stays Foldkit while one view of it is an Effect UI root of its
  * own. The two runtimes share nothing but this bridge — an island reads its data through kernel operations and reports
  * upward through events, which `mountIsland` hands to the page as a callback (`plans/30-effect-ui.md`).
  */
-
-/**
- * The panel's params, as the view reads them: a root's props are fixed at mount, so a view of one thread reads its
- * `threadId` here rather than through props (`plans/30-effect-ui.md`, phase 1). `{}` for a Settings section.
- */
-export class IslandParams extends Context.Service<IslandParams, Readonly<Record<string, string>>>()('maocode/web/IslandParams') {}
-
-/** What an island tells the page: open a panel, the one navigation a leaf view takes itself. */
-export const IslandEvents = UiSchema.TaggedEnum({ OpenPanel: { kind: Schema.String, params: Params } })
-export type IslandEvents = typeof IslandEvents.Type
 
 export interface MountIslandOptions<Props, Events, R> {
   /** The component to mount: a root, so it must have events and props of its own rather than a parent's. */

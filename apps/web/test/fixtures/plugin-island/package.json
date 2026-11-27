@@ -1,0 +1,8 @@
+{
+  "name": "@fixture/panels",
+  "type": "module",
+  "exports": {
+    "./contracts": "./plugin.ts",
+    "./ui/hello": "./hello.ts"
+  }
+}

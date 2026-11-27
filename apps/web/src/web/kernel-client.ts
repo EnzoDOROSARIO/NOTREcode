@@ -1,11 +1,8 @@
 import { connect, type TransportClient } from '@maocode/transport/client'
-import { Context, Deferred, Effect, Layer } from 'effect'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { Deferred, Effect, Layer } from 'effect'
 
-/**
- * The page's one transport connection, as a service the UI Bundles require. Every read and write in the app goes
- * through a kernel operation on it; the client reconnects on its own and resumes subscriptions from their cursors.
- */
-export class KernelClient extends Context.Service<KernelClient, TransportClient>()('maocode/web/KernelClient') {}
+export { KernelClient } from '@maocode/web-plugin/client'
 
 /**
  * The same connection for a Foldkit Mount, which runs without services (`Mount.defineStream` requires none): the draft

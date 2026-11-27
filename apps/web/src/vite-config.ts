@@ -41,8 +41,8 @@ const schemaConstructors = [
 
 const repositoryRoot = new URL('../../..', import.meta.url).pathname
 
-/** Sources that call the preset's `css`: this app and the packages it draws with (the layout, the design package). */
-const scannedSources = [/\/apps\/web\/src\//, /\/packages\/docklayout\/src\//, /\/packages\/design\/src\//]
+/** Bundled plugin islands share the page's atomic stylesheet even though their JavaScript loads later. */
+const scannedSources = [/\/apps\/web\/src\//, /\/packages\/(?:docklayout|design|web-plugin)\/src\//, /\/plugins\/[^/]+\/src\/ui\//]
 
 /**
  * The stylesheet comes from a scan, not the module graph: rooted at the repository so an atom only the layout uses is

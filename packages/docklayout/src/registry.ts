@@ -22,6 +22,8 @@ export interface Body<R> {
     message: unknown,
     input: unknown,
   ) => Option.Option<{ readonly state: unknown; readonly commands: ReadonlyArray<Command.Command<unknown, never, R>> }>
+  /** A body may turn one of its validated events into layout navigation. */
+  readonly panelRequest?: (message: unknown) => { readonly kind: string; readonly params: Params } | undefined
   readonly view: <ParentMessage>(options: {
     readonly state: unknown
     readonly input: unknown

@@ -53,8 +53,9 @@ describe('isConflicted', () => {
 })
 
 describe('the generated list', () => {
-  it('owns the lockfile, the SDK registry and the three reference pages, and nothing else', () => {
+  it('owns the lockfile, SDK registry, plugin island table and reference pages', () => {
     assert.deepStrictEqual([...generatedPaths].sort(), [
+      'apps/web/src/web/plugin-islands.gen.ts',
       'docs/reference/commands.md',
       'docs/reference/config.md',
       'docs/reference/operations.md',
@@ -66,7 +67,7 @@ describe('the generated list', () => {
   it('checks every generator whose output this repo writes, and only those', () => {
     assert.deepStrictEqual(
       generated.filter(entry => entry.verify !== undefined).map(entry => entry.name),
-      ['packages/sdk', 'docs/reference'],
+      ['packages/sdk', 'docs/reference', 'plugin-islands'],
     )
   })
 

@@ -802,6 +802,9 @@ importers:
       '@maocode/web-app':
         specifier: workspace:*
         version: link:../../plugins/web-app
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
       '@maocode/webmcp':
         specifier: workspace:*
         version: link:../../plugins/webmcp
@@ -1539,6 +1542,21 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../kernel
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  packages/web-plugin:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../design
+      '@maocode/transport':
+        specifier: workspace:*
+        version: link:../transport
       effect:
         specifier: 'catalog:'
         version: 4.1.5

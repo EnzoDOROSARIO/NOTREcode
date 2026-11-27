@@ -270,12 +270,13 @@ const frameBody = (options: {
 
 /**
  * Registers what `ui.contributions` listed: each entry's body loads on first show, from the shell's builtins, a
- * plugin module or a sandboxed frame. Returns a function that unregisters them all (a plugin was disabled).
+ * plugin module, an island or a sandboxed frame. Returns a function that unregisters them all (a plugin was disabled).
  */
 const registerContributions = <R>(options: {
   readonly registry: Registry<R>
   readonly entries: ReadonlyArray<UiContribution>
   readonly builtins: Readonly<Record<string, () => Promise<Body<never>>>>
+  readonly island?: (entry: { readonly id: string; readonly module: string; readonly panel: boolean }) => Promise<Body<never>>
   readonly invoke: Invoke
   /** Calls by id over the transport, for plugin modules and frames (see `invokeById`). */
   readonly invokeById?: InvokeById
@@ -295,6 +296,11 @@ const registerContributions = <R>(options: {
         const builtin = options.builtins[source.id]
         return builtin === undefined ? Promise.reject(new Error(`the page has no built-in view ${source.id}; update the web app`)) : builtin()
       }
+      case 'Island':
+        return (
+          options.island?.({ id: entry.id, module: source.module, panel: entry._tag === 'PanelKind' }) ??
+          Promise.reject(new Error(`this page cannot host island ${source.module}; update the web app`))
+        )
       case 'Module':
         return read(entry.plugin, source.path).then(text => importModuleBody({ source: text, api, name: `${entry.plugin}/${source.path}` }))
       case 'Frame':

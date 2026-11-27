@@ -4,9 +4,10 @@ import { Mount } from 'foldkit'
 import type { MountAction } from 'foldkit/mount'
 import { defineView } from 'foldkit/submodel'
 import type { Bundle } from 'foldkit-bundle'
-import { Params } from '@maocode/docklayout'
-import { Deferred, Effect, Layer, Queue, type Scope, Stream } from 'effect'
-import { type IslandEvents, IslandParams, mountIsland } from '../effect-ui/island.ts'
+import { hosted, Params } from '@maocode/docklayout'
+import { Deferred, Effect, Layer, Option, Queue, Schema, type Scope, Stream } from 'effect'
+import { css } from '../design/css.ts'
+import { type IslandEvents, type IslandModule, IslandParams, mountIsland } from '../effect-ui/island.ts'
 import type { IslandEntry } from '../effect-ui/islands.ts'
 import { islands } from '../effect-ui/islands.ts'
 import { KernelClient, pageClient } from '../kernel-client.ts'
@@ -40,7 +41,7 @@ const mountEntry = (options: {
   })
 
 /** A registry panel's Mount: `islandMount`, with its panel's params as Mount args so each instance reads its own. */
-const islandMountWithParams = (name: string, entry: IslandEntry) =>
+const islandMountWithParams = (name: string, load: IslandEntry['load']) =>
   Mount.defineStream(name, {
     args: { params: Params },
     messages: [Message.OpenPanel],
@@ -48,7 +49,7 @@ const islandMountWithParams = (name: string, entry: IslandEntry) =>
       Stream.callback<typeof Message.OpenPanel.Type>(queue =>
         Effect.gen(function* () {
           yield* mountEntry({
-            load: entry.load,
+            load,
             params: paramsText(params),
             element,
             onEvent: event => Queue.offerUnsafe(queue, Message.OpenPanel({ kind: event.kind, params: event.params })),
@@ -63,7 +64,7 @@ const mounts = new Map<string, (params: Params) => MountAction<Message>>()
 const mountFor = (entry: IslandEntry) => {
   const known = mounts.get(entry.id)
   if (known !== undefined) return known
-  const mount = islandMountWithParams(`Island:${entry.id}`, entry)
+  const mount = islandMountWithParams(`Island:${entry.id}`, entry.load)
   const action = (params: Params) => mount({ params })
   mounts.set(entry.id, action)
   return action
@@ -83,3 +84,27 @@ const view = defineView<Model, Message, IslandPanelInputs>((_model, inputs, h: H
 })
 
 export const body: Bundle.Body<Model, Message, void, IslandHostOut, KernelClient, IslandPanelInputs> = { update, view }
+
+const panelPadding = css.class({ boxSizing: 'border-box', height: '100%', overflowY: 'auto', padding: 3, phone: { padding: 2 } })
+const decodeMessage = Schema.decodeUnknownOption(Message)
+
+export const hostedIsland = (options: { readonly id: string; readonly panel: boolean; readonly island: IslandModule }) => {
+  const mount = islandMountWithParams(`PluginIsland:${options.id}`, () => Promise.resolve(options.island))
+  const islandView = defineView<Model, Message, Params>((_model, params, h) =>
+    h.div([h.OnMount(mount({ params })), ...(options.panel ? [h.Class(panelPadding)] : [])], []),
+  )
+  const adapter = hosted({
+    State: Schema.Struct({}),
+    Message,
+    Input: Params,
+    init: () => ({}),
+    update: model => ({ model }),
+    render: render =>
+      render.h.submodel({ slotId: render.slotId, view: islandView, model: render.state, viewInputs: render.input, toParentMessage: render.wrap }),
+  })
+  return {
+    ...adapter,
+    panelRequest: (message: unknown) =>
+      Option.map(decodeMessage(message), decoded => ({ kind: decoded.kind, params: decoded.params })).pipe(Option.getOrUndefined),
+  }
+}

@@ -1,3 +1,5 @@
+import { pluginIslandsFile } from '../plugin-islands/generate.ts'
+
 /**
  * The generated files, as one list every tool reads. `regen` writes them from source, the land tool restores them from
  * main and CI proves them current with `regen --check`. A listed file is never merged by hand: a file holding conflict
@@ -42,6 +44,12 @@ export const generated: ReadonlyArray<Generated> = [
     paths: ['docs/reference/commands.md', 'docs/reference/config.md', 'docs/reference/operations.md'],
     regenerate: root => ['node', 'docs/src/main.ts', 'reference', '--reference-dir', `${root}/docs/reference`],
     verify: root => ['node', 'docs/src/main.ts', 'check', '--reference-dir', `${root}/docs/reference`],
+  },
+  {
+    name: 'plugin-islands',
+    paths: [pluginIslandsFile],
+    regenerate: root => ['node', 'tooling/plugin-islands/main.ts', root],
+    verify: root => ['node', 'tooling/plugin-islands/main.ts', root, '--check'],
   },
 ]
 

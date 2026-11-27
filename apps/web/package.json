@@ -56,6 +56,7 @@
     "@maocode/transport": "workspace:*",
     "@maocode/triggers": "workspace:*",
     "@maocode/web-app": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "@maocode/webmcp": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:",

@@ -34,11 +34,13 @@ export const knownSlots = [
  * Where a contribution's code comes from. `Builtin`: a module the page already knows by id (first-party plugins
  * bundled with the shell). `Module`: a prebuilt ES module in the plugin's own folder, read with `ui.module` and
  * imported in the page (trusted plugins). `Frame`: a page from the plugin's folder in a sandboxed iframe that talks
- * only through `postMessage` kernel calls filtered by the plugin's grants (isolated plugins).
+ * only through `postMessage` kernel calls filtered by the plugin's grants (isolated plugins). `Island`: a bundled
+ * plugin's Effect UI component, loaded from its `./ui/*` package export when drawn.
  */
 export const UiSource = Schema.Union([
   Schema.TaggedStruct('Builtin', { id: Schema.NonEmptyString }),
   Schema.TaggedStruct('Module', { path: Schema.NonEmptyString }),
+  Schema.TaggedStruct('Island', { module: Schema.NonEmptyString }),
   Schema.TaggedStruct('Frame', { path: Schema.NonEmptyString }),
 ])
 export type UiSource = typeof UiSource.Type

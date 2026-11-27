@@ -1,8 +1,21 @@
+import type { IslandModule } from '@maocode/web-plugin'
 import { Effect } from 'effect'
 import { icon, iconByName } from './icons.ts'
 import { KernelClient } from './kernel-client.ts'
 import { registry } from './layout.ts'
+import { pluginIslands } from './plugin-islands.gen.ts'
 import { toasts } from './ui/toast.ts'
+
+export const pluginIslandBody = async (options: {
+  readonly entry: { readonly id: string; readonly module: string; readonly panel: boolean }
+  readonly loaders: Readonly<Record<string, () => Promise<{ readonly default: IslandModule }>>>
+}) => {
+  const specifier = options.entry.module
+  const load = Object.hasOwn(options.loaders, specifier) ? options.loaders[specifier] : undefined
+  if (load === undefined) throw new Error(`Island ${specifier} is not bundled; rebuild the web app with the plugin's UI export`)
+  const [island, host] = await Promise.all([load(), import('./views/island-host-body.ts')])
+  return host.hostedIsland({ id: options.entry.id, panel: options.entry.panel, island: island.default })
+}
 
 let unregister: () => void = () => undefined
 let unregisterDraft: (() => void) | undefined
@@ -47,6 +60,7 @@ export const loadPluginUi = Effect.gen(function* () {
     registry,
     entries,
     builtins: {},
+    island: entry => pluginIslandBody({ entry, loaders: pluginIslands }),
     invoke: client.invoke,
     invokeById: client.invokeById,
     icons: iconByName,
