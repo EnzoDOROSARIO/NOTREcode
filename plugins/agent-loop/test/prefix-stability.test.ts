@@ -68,9 +68,15 @@ describe('prompt prefix byte stability', () => {
             assert.lengthOf(requests, 3, 'turn one made two steps, turn two one')
             const first = requests[0]
             assert.isDefined(first)
-            const through = first === undefined ? 0 : first.messages.length
+            const through = first.messages.length
             for (const [index, request] of requests.entries())
               assert.strictEqual(prefixBytes(request, through), prefixBytes(first, through), `request ${index} moves the cached prefix`)
+            const followUp = requests[1]
+            const nextTurn = requests[2]
+            assert.isDefined(followUp)
+            assert.isDefined(nextTurn)
+            assert.isAbove(followUp.messages.length, through)
+            assert.strictEqual(prefixBytes(nextTurn, followUp.messages.length), prefixBytes(followUp, followUp.messages.length))
             for (const request of requests) assert.strictEqual(request.cache?.key, thread.id, 'the cache key stays the thread id')
           }),
         )
@@ -84,6 +90,7 @@ describe('prompt prefix byte stability', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        yield* dirs.write('a.txt', 'alpha\n')
         const requests: Array<ModelRequest> = []
         yield* session(
           {
@@ -105,7 +112,12 @@ describe('prompt prefix byte stability', () => {
               // The compaction's own summary call comes before the step that reads its marker.
               request => {
                 assert.isTrue(isSummarizer(request))
+                assert.include(JSON.stringify(request.messages), 'x'.repeat(3_000), 'the summarizer sees the live result before transcript clipping')
                 return { text: ['SUMMARY-ONE'] }
+              },
+              request => {
+                requests.push(request)
+                return { toolCalls: [{ id: 'read-after', name: 'fs_read', params: { path: 'a.txt' } }] }
               },
               request => {
                 requests.push(request)
@@ -128,10 +140,12 @@ describe('prompt prefix byte stability', () => {
             })
             assert.lengthOf(markers, 1, 'the second turn compacted once')
             assert.isTrue(hasToolResult(stored.messages), 'the thread itself keeps the tool result')
-            assert.lengthOf(requests, 2, 'one prompt per turn')
-            const [before, after] = requests
+            assert.lengthOf(requests, 3, 'one prompt before compaction and two after it')
+            const [before, after, continued] = requests
             assert.isDefined(before)
             assert.isDefined(after)
+            assert.isDefined(continued)
+            assert.strictEqual(prefixBytes(continued, after.messages.length), prefixBytes(after, after.messages.length))
             // One miss: the compacted step sends a rewritten history, and the system prompt and tools do not move at all.
             assert.strictEqual(after?.system, before?.system, 'the system prompt is not part of what compaction rewrites')
             assert.deepStrictEqual(after?.tools, before?.tools)
@@ -141,7 +155,6 @@ describe('prompt prefix byte stability', () => {
             const rewritten = after?.messages[0]?.role === 'user' ? after.messages[0].content : ''
             assert.include(rewritten, 'SUMMARY-ONE')
             assert.include(rewritten, 'and now?')
-            assert.isTrue(hasToolResult(stored.messages), 'the thread itself keeps the tool result')
           }),
         )
       }),
