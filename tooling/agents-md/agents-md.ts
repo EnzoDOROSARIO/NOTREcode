@@ -140,6 +140,16 @@ export class AgentsMd {
     }
     return ids
   }
+
+  /**
+   * A working plan kept as a snapshot under `plans/work/`, given its path relative to `plans`: either the dated revision
+   * (`work/<name>.vYYYY-MM-DD.md`) or the plain `work/<name>.md` that revision replaced. A snapshot preserves the prose
+   * its live plan kept current, machine-local references included, so the live link check leaves its links alone; it is
+   * still indexed once, and an entry outside `work/`, with another date shape or nested deeper, is a live document.
+   */
+  static archivedWorkingPlan(entry: string): boolean {
+    return /^work\/[a-z][\w-]*(?:\.v\d{4}-\d{2}-\d{2})?\.md$/.test(entry)
+  }
 }
 
 /**

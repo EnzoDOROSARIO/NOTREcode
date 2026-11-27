@@ -20,6 +20,50 @@ Shared skills (\`focused-validation\`) live in ~/.agents/skills.
 `
 
 describe('AGENTS.md checks', () => {
+  it('a working plan is archived as a snapshot under plans/work/, dated or not, and nowhere else', () => {
+    assert.isTrue(AgentsMd.archivedWorkingPlan('work/notifications.md'))
+    assert.isTrue(AgentsMd.archivedWorkingPlan('work/notifications.v2026-11-27.md'))
+    assert.isFalse(AgentsMd.archivedWorkingPlan('notifications.v2026-11-27.md'))
+    assert.isFalse(AgentsMd.archivedWorkingPlan('work/nested/notifications.v2026-11-27.md'))
+    assert.isFalse(AgentsMd.archivedWorkingPlan('work/notifications.v2026-11.md'))
+    assert.isFalse(AgentsMd.archivedWorkingPlan('13-cli.md'))
+  })
+
+  it.effect('a dated snapshot is indexed once but its machine-local links stay out of the live link check, while a live plan keeps failing', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      const write = (file: string, text: string) =>
+        Effect.flatMap(fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true }), () => fs.writeFileString(path.join(root, file), text))
+      // Both plans carry the same dead reference; only the one that is not an archived snapshot may fail the check.
+      const dead = 'See [the reference](~/.references/effect/README.md).\n'
+      yield* write('plans/work/README.md', '# Working plans\n\n| Plan |\n| --- |\n| [notifications](notifications.v2026-11-27.md) |\n')
+      yield* write('plans/work/notifications.v2026-11-27.md', `# Notifications\n\n${dead}`)
+      yield* write('plans/13-cli.md', `# CLI\n\n${dead}`)
+
+      const snapshots: Array<string> = []
+      const live: Array<string> = []
+      for (const entry of yield* fs.readDirectory(path.join(root, 'plans'), { recursive: true })) {
+        if (!entry.endsWith('.md')) continue
+        if (AgentsMd.archivedWorkingPlan(entry)) snapshots.push(path.basename(entry))
+        else live.push(path.join('plans', entry))
+      }
+      const indexed = AgentsMd.links(yield* fs.readFileString(path.join(root, 'plans/work/README.md')))
+        .map(link => link.path)
+        .filter(file => AgentsMd.archivedWorkingPlan(path.join('work', file)))
+      assert.deepStrictEqual(snapshots.toSorted(), ['notifications.v2026-11-27.md'], 'a dated snapshot is an archived plan')
+      assert.deepStrictEqual(indexed.toSorted(), snapshots.toSorted(), 'the index still names it, and only once')
+      assert.deepStrictEqual(live.toSorted(), ['plans/13-cli.md', 'plans/work/README.md'], 'a plan outside work/, and the index itself, stay live')
+      const check = yield* checkLinks({ root, files: live })
+      assert.deepStrictEqual(
+        check.dead.map(entry => entry.file),
+        ['plans/13-cli.md'],
+        'the live plan is checked; the snapshot is exempt, not the whole repository',
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it('the skills index is the backticked names opening each list item of the Skills section, prose excluded', () => {
     assert.deepStrictEqual(AgentsMd.skillIndex(sample), ['adopt-from-reference', 'unslop', 'break-ui'])
     assert.deepStrictEqual(AgentsMd.skillIndex('# no skills section\n'), [])
@@ -104,36 +148,40 @@ describe('AGENTS.md checks', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.effect('every relative link in AGENTS.md, PRINCIPLES.md, live plans and .agents/skills/**/*.md resolves, anchors included', () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const root = path.resolve(import.meta.dirname, '../../..')
-      const files = ['AGENTS.md', 'PRINCIPLES.md']
-      for (const entry of yield* fs.readDirectory(path.join(root, '.agents/skills'), { recursive: true })) {
-        if (entry.endsWith('.md')) files.push(path.join('.agents/skills', entry))
-      }
-      const index = 'work/README.md'
-      const snapshots: Array<string> = []
-      for (const entry of yield* fs.readDirectory(path.join(root, 'plans'), { recursive: true })) {
-        if (!entry.endsWith('.md')) continue
-        // Archived working plans preserve the original prose, including machine-local references.
-        if (/^work\/[a-z][\w-]*\.md$/.test(entry)) snapshots.push(path.basename(entry))
-        else files.push(path.join('plans', entry))
-      }
-      const indexed = AgentsMd.links(yield* fs.readFileString(path.join(root, 'plans', index)))
-        .map(link => link.path)
-        .filter(file => /^[a-z][\w-]*\.md$/.test(file))
-      assert.deepStrictEqual(indexed.toSorted(), snapshots.toSorted(), 'Index every archived working plan exactly once.')
-      // A walk that found nothing (a renamed directory, a broken filter) must fail rather than pass vacuously.
-      assert.isAtLeast(files.length, 60, 'the check must walk AGENTS.md, PRINCIPLES.md, every skill and every plan')
-      const check = yield* checkLinks({ root, files: [...new Set(files)].toSorted() })
-      assert.isAtLeast(check.links, 700, 'the check must read the links, not only the file names')
-      assert.deepStrictEqual(
-        check.dead,
-        [],
-        'A plan was renamed or retired, or a linked file was dropped: point the link at the file that now holds the content, or remove the sentence when the target is gone. A link into a gitignored path (verification/results/, node_modules/) is machine-local: cite it as code text instead.',
-      )
-    }).pipe(Effect.provide(NodeServices.layer)),
+  // It reads every live plan and skill: 0.6 s on a quiet machine, 2.1 s measured under load, so the 2 s default is not a budget it can keep.
+  it.effect(
+    'every relative link in AGENTS.md, PRINCIPLES.md, live plans and .agents/skills/**/*.md resolves, anchors included',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = path.resolve(import.meta.dirname, '../../..')
+        const files = ['AGENTS.md', 'PRINCIPLES.md']
+        for (const entry of yield* fs.readDirectory(path.join(root, '.agents/skills'), { recursive: true })) {
+          if (entry.endsWith('.md')) files.push(path.join('.agents/skills', entry))
+        }
+        const index = 'work/README.md'
+        const snapshots: Array<string> = []
+        for (const entry of yield* fs.readDirectory(path.join(root, 'plans'), { recursive: true })) {
+          if (!entry.endsWith('.md')) continue
+          // An archived working plan preserves the original prose, machine-local references included.
+          if (AgentsMd.archivedWorkingPlan(entry)) snapshots.push(path.basename(entry))
+          else files.push(path.join('plans', entry))
+        }
+        const indexed = AgentsMd.links(yield* fs.readFileString(path.join(root, 'plans', index)))
+          .map(link => link.path)
+          .filter(file => AgentsMd.archivedWorkingPlan(path.join('work', file)))
+        assert.deepStrictEqual(indexed.toSorted(), snapshots.toSorted(), 'Index every archived working plan exactly once.')
+        // A walk that found nothing (a renamed directory, a broken filter) must fail rather than pass vacuously.
+        assert.isAtLeast(files.length, 60, 'the check must walk AGENTS.md, PRINCIPLES.md, every skill and every plan')
+        const check = yield* checkLinks({ root, files: [...new Set(files)].toSorted() })
+        assert.isAtLeast(check.links, 700, 'the check must read the links, not only the file names')
+        assert.deepStrictEqual(
+          check.dead,
+          [],
+          'A plan was renamed or retired, or a linked file was dropped: point the link at the file that now holds the content, or remove the sentence when the target is gone. A link into a gitignored path (verification/results/, node_modules/) is machine-local: cite it as code text instead.',
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    15_000,
   )
 })
