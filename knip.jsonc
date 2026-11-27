@@ -59,7 +59,8 @@
       "entry": ["build.ts", "bench/*.ts"],
     },
     "apps/tui": {
-      "entry": ["bench/*.ts"],
+      // `node --run sandbox:tui` launches the repository-only scene browser, which is never a `mao` command.
+      "entry": ["bench/*.ts", "sandbox/main.ts"],
     },
     "apps/web": {
       // The service worker install.ts registers by URL; a browser probe in test/fixtures is imported by URL from a page.
