@@ -85,7 +85,7 @@ const setup = Effect.fn('hetzner test setup')(function* (options: Omit<HetznerPl
     computePlugin({ enrollTimeoutMs: 5_000 }),
     hetznerComputePlugin({ resolveSecret, pollIntervalMs: 5, costMicrosPerHour: 1_000_000, ...options, apiUrl: stub.apiUrl }),
   ]).pipe(Effect.provideContext(services))
-  return { kernel, stub }
+  return { kernel, stub, workspace }
 })
 
 describe('compute-hetzner against a local Hetzner API stub', () => {
@@ -94,7 +94,7 @@ describe('compute-hetzner against a local Hetzner API stub', () => {
     () =>
       live(
         Effect.gen(function* () {
-          const { kernel, stub } = yield* setup()
+          const { kernel, stub, workspace } = yield* setup()
           const providers = yield* kernel.invoke(computeProviders, {})
           assert.deepInclude(
             providers.find(provider => provider.provider === 'hetzner'),
@@ -108,7 +108,12 @@ describe('compute-hetzner against a local Hetzner API stub', () => {
           assert.deepStrictEqual(server?.labels, { 'maocode-machine': 'h1', maocode: 'compute' })
           assert.isAtLeast(stub.requests.filter(request => request.method === 'GET' && /\/servers\/\d+$/.test(request.path)).length, 3, 'polled until running')
 
-          const ran = yield* kernel.invoke(fleetRun, { command: 'IFS= read -r line < hello.txt; printf "%s\\n" "$line"', labels: ['cloud'] })
+          // The run ships the workspace it names to the worker: without one there is no `hello.txt` to read.
+          const ran = yield* kernel.invoke(fleetRun, {
+            command: 'IFS= read -r line < hello.txt; printf "%s\\n" "$line"',
+            labels: ['cloud'],
+            workspace,
+          })
           assert.strictEqual(ran.result.stdout, 'hello from the workspace\n')
 
           const released = yield* kernel.invoke(computeRelease, { machineId: 'h1', confirm: true })
