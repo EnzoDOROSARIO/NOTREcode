@@ -14,6 +14,7 @@ import {
 import { Cause, type Context, Deferred, type Duration, Effect, Exit, Option, Queue, Ref, Schema, Scope, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { Codec } from './codec.ts'
+import { PluginApiChildModules, type PluginApiChildModule } from '../plugin-api.ts'
 import {
   type AskRequest,
   type ChildFrame,
@@ -151,6 +152,8 @@ export const makeIsolatedPlugin = (options: {
   /** The plugin's content directory: readable by the child. */
   readonly root: string
   readonly settings: IsolationSettings
+  /** What the child registers as its plugin API, so the plugin resolves the modules this process runs. */
+  readonly api: ReadonlyArray<PluginApiChildModule>
 }): Plugin<unknown> => {
   const { spec, settings } = options
   const plugin = spec.id
@@ -164,8 +167,15 @@ export const makeIsolatedPlugin = (options: {
     const command = yield* commandFor({ settings, root: options.root, grant, plugin })
     yield* Effect.annotateCurrentSpan('network', command.network)
     const wrapperHint = command.network === 'denied' ? '; if the network-deny wrapper is what fails, see plugins.isolationNetwork' : ''
+    const args =
+      options.api.length === 0
+        ? command.args
+        : [
+            ...command.args,
+            Schema.encodeSync(PluginApiChildModules)(options.api.map(({ specifier, url }) => (url === undefined ? { specifier } : { specifier, url }))),
+          ]
     const handle = yield* settings.spawner
-      .spawn(ChildProcess.make(command.command, command.args, { env: {}, extendEnv: false, forceKillAfter: '1 second' }))
+      .spawn(ChildProcess.make(command.command, args, { env: {}, extendEnv: false, forceKillAfter: '1 second' }))
       .pipe(
         Effect.mapError(error =>
           fault(`its process (${command.command}) could not start: ${error.message}`, `Check the Node binary the host uses${wrapperHint}.`),

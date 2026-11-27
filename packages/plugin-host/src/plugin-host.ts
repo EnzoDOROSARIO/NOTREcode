@@ -23,6 +23,7 @@ import { type IsolationSettings, makeIsolatedPlugin, type NetworkDenial } from '
 import { BridgeFault, IsolatedSpec } from './isolation/protocol.ts'
 import { makeDefectMeter } from './defect-meter.ts'
 import { type EntryStatus, type FileHashes, type HistoryEntry, isPluginFile, makePluginHistory, type PluginSource } from './history.ts'
+import { type PluginApiChildModule, PluginApiShimFailed } from './plugin-api.ts'
 
 export interface PluginHostOptions {
   readonly kernel: KernelShape
@@ -53,6 +54,12 @@ export interface PluginHostOptions {
    * file hash and meters its contributions, like every hot plugin.
    */
   readonly loaders?: ReadonlyArray<ModuleLoader>
+  /**
+   * Runs once per plugin source directory before its files are imported: it writes the `node_modules` shims a plugin
+   * file's bare imports (`@maocode/kernel`, `effect`) resolve through, and answers what an isolated child imports to
+   * register the same instances. A host without it resolves nothing, so a plugin file may import only its own files.
+   */
+  readonly prepareSource?: (directory: string) => Effect.Effect<ReadonlyArray<PluginApiChildModule>, PluginApiShimFailed, FileSystem.FileSystem | Path.Path>
 }
 
 /** Turns the data a plugin file exports under `export` into a plugin; see `PluginHostOptions.loaders`. */
@@ -180,6 +187,12 @@ export const makePluginHost = (options: PluginHostOptions) =>
     const serving = yield* Ref.make<Option.Option<Serving>>(Option.none())
     /** Imported modules by `key@hash`. Node never unloads them, so serving one again costs no import. */
     const cache = new Map<string, LoadedPlugin>()
+    /** Source directories whose plugin API shims are written, so a reload prepares a directory once. */
+    const prepared = new Set<string>()
+    /** What an isolated child registers so its plugin resolves the same modules this process runs. */
+    let pluginApiChild: ReadonlyArray<PluginApiChildModule> = []
+    /** The shim trees written so far: an isolated child may read them, and its plugin resolves through them. */
+    let shimRoots: ReadonlyArray<string> = []
     const probations = yield* FiberMap.make<string>()
     /** The active sources, so `watch` can start and stop a watcher per source when trust changes. */
     const watching = yield* SubscriptionRef.make<ReadonlyArray<PluginSource>>(active)
@@ -295,7 +308,9 @@ export const makePluginHost = (options: PluginHostOptions) =>
         const spec = yield* Schema.decodeUnknownEffect(IsolatedSpec)(request.isolated).pipe(
           Effect.mapError(error => new PluginLoadFailed({ reason: `${request.key}: the isolated export is invalid: ${error.message}; reinstall the plugin` })),
         )
+        // The child reads the plugin API shims written next to its source, so its imports resolve the same modules.
         const settings = yield* settingsForIsolation
+        const childSettings = { ...settings, runtimeRoots: [...settings.runtimeRoots, ...shimRoots] }
         // Node checks permissions against real paths (macOS temp directories live under the /var -> /private/var link).
         const real = (file: string) => fs.realPath(file).pipe(Effect.orElseSucceed(() => file))
         const root = yield* real(path.resolve(path.dirname(request.file), spec.root))
@@ -303,7 +318,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
         const entryUrl = (yield* Effect.orDie(path.toFileUrl(path.resolve(root, spec.entry)))).href
         const version = `${spec.version}+${request.hash.slice(0, 12)}`
         const owner = `${spec.id}@${version}`
-        const isolated = makeIsolatedPlugin({ spec: { ...spec, grant }, version, entryUrl, root, settings })
+        const isolated = makeIsolatedPlugin({ spec: { ...spec, grant }, version, entryUrl, root, settings: childSettings, api: pluginApiChild })
         const setup = Effect.map(isolated.setup, contributions => contributions.map(contribution => meter.instrument(owner, contribution)))
         const stamped: Plugin<unknown> = {
           id: spec.id,
@@ -406,6 +421,39 @@ export const makePluginHost = (options: PluginHostOptions) =>
 
     const everything = (plugins: ReadonlyArray<LoadedPlugin>) => [...base, systemPlugin, ...plugins.map(loaded => loaded.plugin)]
 
+    /**
+     * Prepares the directories of the files about to be imported, once each: the caller's preparation writes the plugin
+     * API shims, so a plugin file importing `@maocode/kernel` resolves the running copy instead of a missing package.
+     * A directory whose shims cannot be written still loads: the plugin may import only its own files, and the import
+     * error names the package it could not find.
+     */
+    const prepareSources = (directories: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        const prepare = options.prepareSource
+        if (prepare === undefined) return
+        const todo = [...new Set(directories)].filter(directory => !prepared.has(directory))
+        yield* Effect.forEach(
+          todo,
+          directory =>
+            prepare(directory).pipe(
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.provideService(Path.Path, path),
+              Effect.tap(modules =>
+                Effect.sync(() => {
+                  pluginApiChild = modules
+                  prepared.add(directory)
+                  shimRoots = [...shimRoots, path.join(directory, 'node_modules')]
+                }),
+              ),
+              Effect.catchTag('PluginApiShimFailed', error =>
+                Effect.logWarning(`${error.message}; a plugin in that directory imports maocode's packages only if they are installed beside it`),
+              ),
+            ),
+          // One directory at a time: the preparation also records what the first isolated child of this reload registers.
+          { concurrency: 1, discard: true },
+        )
+      })
+
     /** Builds and swaps to a generation serving exactly `files`, importing only the ones not already in memory. Holds no lock itself. */
     const load = (request: { readonly files: FileHashes; readonly settle?: Settle }) =>
       Effect.gen(function* () {
@@ -413,6 +461,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
         const before: FileHashes = Option.isSome(current) ? current.value.entry.files : {}
         const keys = Object.keys(request.files).sort()
         const changed = keys.filter(key => before[key] !== request.files[key])
+        yield* prepareSources(changed.flatMap(key => Option.match(history.fileOf(key), { onNone: () => [], onSome: file => [path.dirname(file)] })))
         const imported: Array<string> = []
         const plugins = yield* Effect.forEach(
           keys,

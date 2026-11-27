@@ -255,7 +255,13 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
                 const key = prefix === '' ? name : `${prefix}/${name}`
                 const absolute = path.join(directory, name)
                 const info = yield* fs.lstat(absolute)
-                if (info.type === 'Directory') return yield* visit(absolute, key)
+                if (info.type === 'Directory') {
+                  // Installed dependencies, not the project's own config, hooks or plugin files: the plugin manager hashes
+                  // plugin content without them for the same reason. Maocode writes its plugin API shims there too, and
+                  // counting them would make a just-granted project read as changed.
+                  if (name === 'node_modules') return
+                  return yield* visit(absolute, key)
+                }
                 seen += 1
                 if (seen > maxFingerprintFiles)
                   return yield* new TrustError({

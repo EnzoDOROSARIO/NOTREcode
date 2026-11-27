@@ -35,6 +35,7 @@ import { FederationMount, makeFederationMount } from './federation-mount.ts'
 import { makeWebAppMount, WebAppMount } from './web-mount.ts'
 import { type ConfigApplied, LiveConfig, LiveConfigRules, type LiveConfigShape, type LiveState, type PendingRestart } from './live-config.ts'
 import { withLocalParticipant } from './participant.ts'
+import { preparePluginApiSource } from './plugin-api.ts'
 import { type ActivePlugins, PluginApplyFailed, PluginControl, type PluginControlShape } from './plugin-control.ts'
 import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.ts'
 import { layerEnvSecrets, Secrets } from './secrets.ts'
@@ -526,6 +527,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               network: config.plugins.isolationNetwork,
             },
             loaders: [languages.loader],
+            // A dropped-in plugin file imports @maocode/kernel, effect and the rest: the shims written per source make
+            // those resolve to this process's copies instead of a package the installation does not have on disk.
+            prepareSource: preparePluginApiSource,
           }
           const probation = config.plugins.probation
           const host = yield* makePluginHost(

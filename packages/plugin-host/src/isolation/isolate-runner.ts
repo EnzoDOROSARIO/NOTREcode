@@ -28,6 +28,7 @@ import {
 } from '@maocode/kernel'
 import { Cause, Context, Deferred, Effect, Exit, FiberMap, Option, Queue, Redacted, Schema, Scope, Stdio, Stream } from 'effect'
 import { Codec } from './codec.ts'
+import { PluginApiChildModules, pluginApiRegistry } from '../plugin-api.ts'
 import {
   type AskRequest,
   BridgeFault,
@@ -97,8 +98,27 @@ const unaryOf = <A, E, R>(result: Effect.Effect<A, E, R> | Stream.Stream<A, E, R
 const unsupported = (what: string) =>
   Effect.die(new BridgeFault({ reason: `${what} is not available to an isolated plugin; ask the user to grant it "trusted" to run in-process` }))
 
+/**
+ * The plugin API this child provides: the host names each module's file, and a shim next to the plugin reads this
+ * registry, so the plugin's `import '@maocode/kernel'` gets the very kernel the bridge speaks. Lazy on purpose: a
+ * module loads only when the plugin imports the shim that asks for it, so an isolated child pays for what it uses.
+ */
+const registerPluginApi = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const arg = args[0]
+    if (arg === undefined) return
+    const modules = yield* Effect.orDie(Schema.decodeUnknownEffect(PluginApiChildModules)(arg))
+    const registry = pluginApiRegistry()
+    for (const module of modules) {
+      const url = module.url
+      if (url === undefined) continue
+      registry[module.specifier] = () => import(url)
+    }
+  })
+
 const main = Effect.gen(function* () {
   const stdio = yield* Stdio.Stdio
+  yield* registerPluginApi(yield* stdio.args)
   // audit-justified unbounded-queue: frames are written as fast as stdout drains; the host bounds calls by its timeouts
   const outbox = yield* Queue.unbounded<string>()
   yield* Stream.fromQueue(outbox).pipe(

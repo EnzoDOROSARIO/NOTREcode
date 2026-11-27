@@ -11,6 +11,14 @@ export {
   Unchanged,
 } from './contracts.ts'
 export { EntryStatus, HistoryEntry, type PluginSource } from './history.ts'
+export {
+  type PluginApiChildModule,
+  type PluginApiLoader,
+  type PluginApiModule,
+  pluginApiRegistry,
+  PluginApiShimFailed,
+  writePluginApiShims,
+} from './plugin-api.ts'
 export { makePluginHost, type IsolationNetwork, type IsolationOptions, type ModuleLoader, type PluginHost, type PluginHostOptions } from './plugin-host.ts'
 export { Codec } from './isolation/codec.ts'
 export { IsolatedPluginFault } from './isolation/isolated-plugin.ts'
