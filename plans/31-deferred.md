@@ -216,7 +216,6 @@ Chunks and asks that are waiting on something, from `wave5-queue.md` (2026-11-26
 | `team.commitTrailers` off switch and `MAOCODE_NO_TRAILERS` | DEFERRED | Commits made in an agent's own shell carry no trailer; the opt-out is covered by the switch and the environment flag in [VISION §6.18](../VISION.md). | 2026-11-27 thread                              | 2026-11-27 |
 | Remote-cmds remote-B7 generation race                      | DEFERRED | A remote admin batch could read an older generation and act on it; defer until the remote admin batch has a recorded failing case.                    | 2026-11-27 thread                              | 2026-11-27 |
 | Nixfiles launcher for the global `mao`                     | DEFERRED | Wire the packaged CLI into the user's nixfiles `devClis` so every host runs the same build.                                                           | [CLI](../apps/cli/README.md)                   | 2026-11-27 |
-
 ## Already recorded in a topic plan
 
 | Topic                          | Where the rows are                                                                   | Rows |
