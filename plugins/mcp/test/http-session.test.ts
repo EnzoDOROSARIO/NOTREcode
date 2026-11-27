@@ -1,0 +1,118 @@
+import { assert, describe, it } from '@effect/vitest'
+import { type KernelShape, makeKernel } from '@maocode/kernel'
+import { layerStaticTokens } from '@maocode/transport'
+import { Effect, Schema } from 'effect'
+import { HttpEffect } from 'effect/http'
+import { makeHttpApp, mcpPlugin } from '../src/index.ts'
+import { extraPlugin, notesPlugin } from './fixtures/notes.ts'
+import { services } from './harness.ts'
+
+const token = 'test-token-bob'
+const bob = { participant: { id: 'bob', kind: 'human' as const }, scope: {} }
+
+const JsonReply = Schema.Struct({
+  result: Schema.optionalKey(Schema.Json),
+  error: Schema.optionalKey(Schema.Struct({ code: Schema.Number, message: Schema.String })),
+})
+const ToolNames = Schema.Struct({ tools: Schema.Array(Schema.Struct({ name: Schema.String })) })
+const CountResult = Schema.Struct({
+  result: Schema.Struct({
+    content: Schema.Array(Schema.Struct({ type: Schema.String, text: Schema.optionalKey(Schema.String) })),
+    isError: Schema.optionalKey(Schema.Boolean),
+  }),
+})
+
+/**
+ * The MCP endpoint of one installation, served in process: no port, no socket. `makeHttpApp` is the product's own
+ * Streamable HTTP app, so its session table is the one a rebind would keep.
+ */
+const serving = (kernel: KernelShape) =>
+  Effect.gen(function* () {
+    const app = yield* makeHttpApp({ kernel, onBehalfOf: { id: 'owner', kind: 'human' }, path: '/mcp' }).pipe(
+      Effect.provide(layerStaticTokens(new Map([[token, bob]]))),
+    )
+    const handler = HttpEffect.toWebHandler(app)
+    const headers = {
+      authorization: `Bearer ${token}`,
+      accept: 'application/json, text/event-stream',
+      'content-type': 'application/json',
+    }
+    return {
+      post: (message: typeof Schema.Json.Type, session: string | undefined) =>
+        Effect.promise(() =>
+          handler(
+            new Request('http://maocode.local/mcp', {
+              method: 'POST',
+              headers: session === undefined ? headers : { ...headers, 'mcp-session-id': session },
+              body: JSON.stringify(message),
+            }),
+          ),
+        ).pipe(
+          Effect.flatMap(response =>
+            Effect.promise(() => response.text()).pipe(
+              Effect.map(body => ({ status: response.status, session: response.headers.get('mcp-session-id') ?? undefined, body })),
+            ),
+          ),
+        ),
+    }
+  })
+
+const initialize = {
+  jsonrpc: '2.0' as const,
+  id: 1,
+  method: 'initialize',
+  params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'maocode', version: '0' } },
+}
+
+const initialized = { jsonrpc: '2.0' as const, method: 'notifications/initialized' }
+
+const listTools = (id: number) => ({ jsonrpc: '2.0' as const, id, method: 'tools/list' })
+
+/** The decoded list of tool names in one `tools/list` answer. */
+const namesOf = (body: string) => {
+  const reply = Effect.runSync(Schema.decodeUnknownEffect(JsonReply)(JSON.parse(body)))
+  const result = Effect.runSync(Schema.decodeUnknownEffect(ToolNames)(reply.result))
+  return result.tools.map(tool => tool.name)
+}
+
+describe('MCP over Streamable HTTP', () => {
+  it.live('a session keeps its Mcp-Session-Id across a reload and lists the tool the reload installed', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), notesPlugin])
+        const server = yield* serving(kernel)
+        const opened = yield* server.post(initialize, undefined)
+        assert.strictEqual(opened.status, 200)
+        const session = opened.session
+        assert.isDefined(session)
+        if (session === undefined) return
+        yield* server.post(initialized, session)
+        assert.deepStrictEqual(namesOf((yield* server.post(listTools(2), session)).body), ['notes.add', 'notes.list'])
+
+        yield* kernel.reload([mcpPlugin({ defaultExposures: false }), notesPlugin, extraPlugin])
+
+        // Same session, no second initialize: the app is built once, so its session table outlives the generation.
+        const listed = yield* server.post(listTools(3), session)
+        assert.strictEqual(listed.session, undefined)
+        assert.deepStrictEqual(namesOf(listed.body), ['notes.add', 'notes.list', 'notes.count'])
+        const called = yield* server.post({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'notes.count', arguments: {} } }, session)
+        const result = Effect.runSync(Schema.decodeUnknownEffect(CountResult)(JSON.parse(called.body)))
+        assert.isNotTrue(result.result.isError)
+        assert.deepStrictEqual(result.result.content, [{ type: 'text', text: '0' }])
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live('a request without the session id is refused, so a session is what carries the catalog', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), notesPlugin])
+        const server = yield* serving(kernel)
+        yield* server.post(initialize, undefined)
+        const refused = yield* server.post(listTools(2), undefined)
+        assert.strictEqual(refused.status, 400)
+        assert.match(refused.body, /MCP-Session-Id header is required/)
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+})
