@@ -321,6 +321,8 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
               yield* checkPhone('drawer')
             }
             yield* click(page, 'button', 'Settings')
+            // A phone opens Settings on its section list: General is the panel this walk screenshots and measures.
+            yield* settingsTab(page, 'General')
             yield* seeAttached(page, '#config')
             yield* shoot('11-settings-general')
             yield* checkPhone('settings')

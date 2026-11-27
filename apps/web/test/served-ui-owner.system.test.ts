@@ -136,7 +136,8 @@ const shoot = (page: Page, name: string) =>
     )
   })
 
-const seen = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).waitFor({ state: 'attached', timeout: 0 }))
+/** A bounded wait that names the selector: an open-ended one only stalls until the test's own deadline. */
+const seen = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().waitFor({ state: 'attached', timeout: 30_000 }))
 const count = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).count())
 
 /** The palette action that opens Settings on a section, or a registered island's panel. */
@@ -144,7 +145,8 @@ const palette = (page: Page, query: string) =>
   Effect.promise(async () => {
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
     await page.fill('#palette-input', query)
-    await page.locator('#palette', { hasText: query }).waitFor({ timeout: 0 })
+    // The active row, not the palette: the unfiltered list also holds the row, and Enter runs whichever row is active.
+    await page.locator('#palette [role="option"][aria-selected="true"]', { hasText: new RegExp(`^${query}$`, 'iu') }).waitFor({ timeout: 0 })
     await page.press('#palette-input', 'Enter')
   })
 
@@ -204,8 +206,9 @@ describe('web: the owner’s browser on `mao serve`', () => {
 
             // The thread list: a phone shows it from the switcher's Threads tab.
             if (viewport.touch) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
-            yield* seen(page, '#threads li')
-            yield* Effect.promise(() => page.locator('#threads li', { hasText: title }).click())
+            // The thread's own row: the project group that now holds it carries `#threads li` too.
+            yield* seen(page, '#threads li[data-thread]')
+            yield* Effect.promise(() => page.locator('#threads li[data-thread]', { hasText: title }).click())
 
             // The header: the preset list loaded (no red "!"), and the plan chip read the thread's (empty) plan.
             yield* seen(page, '[data-agent-preset]')

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { click, count, fill, openSession, openSettings, platform, seeAttached, seeText, text, type Viewport } from './dev-session.ts'
+import { click, count, fill, openSession, openSettings, platform, seeAttached, seeText, settingsTab, text, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -12,6 +12,31 @@ const row = (key: string) => `li[data-key="${key}"]`
 
 /** Leaves the field, so the browser fires `change` and the view commits the value. */
 const commit = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).blur())
+
+interface Box {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+/** A control is drawn whole when its box stays inside the box that holds it: none clipped by a scroll container. */
+const seeInside = (inner: Box | null, outer: Box | null, label: string) => {
+  assert.isNotNull(inner, `${label} is drawn before it is measured`)
+  assert.isNotNull(outer, `${label} is measured against a drawn dialog`)
+  assert.isAtLeast(inner.x, outer.x - 1, `${label} starts inside the dialog (left ${inner.x}, dialog ${outer.x})`)
+  assert.isAtMost(
+    inner.x + inner.width,
+    outer.x + outer.width + 1,
+    `${label} ends inside the dialog (right ${inner.x + inner.width}, dialog ${outer.x + outer.width})`,
+  )
+  assert.isAtLeast(inner.y, outer.y - 1, `${label} starts inside the dialog (top ${inner.y}, dialog ${outer.y})`)
+  assert.isAtMost(
+    inner.y + inner.height,
+    outer.y + outer.height + 1,
+    `${label} ends inside the dialog (bottom ${inner.y + inner.height}, dialog ${outer.y + outer.height})`,
+  )
+}
 
 describe('Settings > General', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -24,6 +49,8 @@ describe('Settings > General', () => {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `config-${viewport.name}-${name}.png`)
             yield* openSettings(page, viewport)
+            // A phone opens Settings on its full-screen section list; General is the section this test edits.
+            yield* settingsTab(page, 'General')
             yield* seeText(page, '#config-count', 'settings')
             yield* seeAttached(page, `${row('runs.pollIntervalMillis')}[data-modified="false"]`)
             yield* shoot('01-general')
@@ -75,8 +102,137 @@ describe('Settings > General', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
       // One dev process (runtime + SQLite + Vite) and one Chromium; every wait is a DOM signal, so this deadline only
-      // bounds a hung run.
-      30_000,
+      // bounds a hung run. Measured 26.6 s with a warm machine; the first Settings open now also fetches the section
+      // list's chunk, so a loaded machine (parallel agents, screenshot writes) needs headroom above 30 s.
+      60_000,
+    )
+
+    // The section list, not a horizontal tab strip: with the built-ins, the Settings islands and one tab per plugin
+    // section, the strip hid 2 of 11 sections at 1280 px and 7 of 11 on a phone (QA 2026-11-26, B-fresh-settings-00 and
+    // E-phone-05). Every section is reachable, whole inside the dialog, and its panel opens; a phone pushes the panel
+    // behind a Back control with 44 px targets.
+    const sectionViewports: ReadonlyArray<Viewport> = [
+      { name: 'desktop', width: 1280, height: 800 },
+      { name: 'phone', width: 390, height: 844, touch: true },
+    ]
+
+    it.effect(
+      'lists every Settings section in a vertical list, whole inside the dialog, at 1280 and 390 px',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession('[]')
+          for (const viewport of sectionViewports) {
+            const page = yield* open(viewport)
+            const phone = viewport.touch === true
+            const shoot = (name: string) => paths.shoot(page, `settings-sections-${viewport.name}-${name}.png`)
+            yield* openSettings(page, viewport)
+            const dialog = page.getByRole('dialog')
+            const sheet = dialog.locator('[data-settings-expanded]')
+            const tablist = dialog.getByRole('tablist', { name: 'Settings sections' })
+            yield* seeAttached(page, '[role="tablist"][aria-label="Settings sections"]')
+            yield* Effect.promise(() => sheet.waitFor())
+
+            // The list is vertical and grouped. The registered islands and the plugins' sections arrive with the page's
+            // plugin UI: once one of them is listed the list is past the filter threshold, and the box filters it.
+            assert.strictEqual(yield* Effect.promise(() => tablist.getAttribute('aria-orientation')), 'vertical')
+            const tabs = tablist.getByRole('tab')
+            const settled = yield* Effect.promise(() =>
+              page
+                .waitForFunction(() => document.querySelectorAll('[aria-label="Settings sections"] [role="tab"]').length > 8, undefined, {
+                  timeout: 20_000,
+                })
+                .then(
+                  () => true,
+                  () => false,
+                ),
+            )
+            const total = yield* Effect.promise(() => tabs.count())
+            assert.isAtLeast(total, 7, `the Settings sections are listed (${total})`)
+            const groups = yield* Effect.promise(() => dialog.locator('[data-settings-group] h3').allTextContents())
+            assert.include(groups, 'General')
+            assert.include(groups, 'Plugins')
+            if (settled) {
+              // More than the threshold: the filter narrows the list by label, and clearing it brings every section back.
+              const filter = page.locator('#settings-filter')
+              yield* Effect.promise(() => filter.waitFor())
+              yield* Effect.promise(() => filter.fill('plug'))
+              yield* Effect.promise(() => page.waitForFunction(() => document.querySelectorAll('[aria-label="Settings sections"] [role="tab"]').length < 8))
+              yield* Effect.promise(() => filter.fill(''))
+              yield* Effect.promise(() =>
+                page.waitForFunction(count => document.querySelectorAll('[aria-label="Settings sections"] [role="tab"]').length === count, total),
+              )
+            }
+            yield* shoot('01-list')
+
+            // Keyboard: the arrows move the focus, Enter opens the focused section (the APG's vertical tabs).
+            if (!phone) {
+              const first = tabs.first()
+              yield* Effect.promise(() => first.focus())
+              const secondLabel = yield* Effect.promise(() => tabs.nth(1).innerText())
+              yield* Effect.promise(() => page.keyboard.press('ArrowDown'))
+              // The focus Command runs after the render: wait for the DOM signal instead of reading at once.
+              yield* Effect.promise(() => page.waitForFunction(label => document.activeElement?.textContent === label, secondLabel))
+              const focusedOn = yield* Effect.promise(() => page.evaluate(() => document.activeElement?.textContent ?? ''))
+              assert.include(focusedOn, secondLabel, 'ArrowDown moves the focus to the next section')
+              yield* Effect.promise(() => page.keyboard.press('Enter'))
+              yield* Effect.promise(() =>
+                page.waitForFunction(
+                  () => document.querySelector('[aria-label="Settings sections"] [aria-selected="true"]')?.getAttribute('data-settings-section') === 'profile',
+                ),
+              )
+              assert.strictEqual(yield* Effect.promise(() => tabs.nth(1).getAttribute('aria-selected')), 'true')
+            }
+
+            // Every section: whole inside the dialog, its own panel when opened, 44 px on a phone. The dialog's panel
+            // follows the shown section (a short body shrinks it), and a phone's sheet is the dialog itself, so measure
+            // the current box for each section instead of one captured box.
+            const frame = phone ? sheet : sheet.locator('..')
+            // A screenshot's write takes long enough for the plugins' own sections to arrive, so the rows are read
+            // again here rather than trusting the count taken before it.
+            const labels = yield* Effect.promise(() => tabs.allTextContents())
+            const rows = labels.length
+            assert.isAtLeast(rows, total, `the listed sections are still there (${rows} of ${total})`)
+            for (let index = 0; index < rows; index += 1) {
+              const tab = tabs.nth(index)
+              yield* Effect.promise(() => tab.scrollIntoViewIfNeeded())
+              assert.isTrue(yield* Effect.promise(() => tab.isVisible()), `${labels[index]} is visible`)
+              const box = yield* Effect.promise(() => tab.boundingBox())
+              seeInside(box, yield* Effect.promise(() => frame.boundingBox()), `the ${labels[index]} section`)
+              if (phone) assert.isAtLeast(box?.height ?? 0, 44, `the ${labels[index]} section keeps a 44 px target`)
+
+              const value = yield* Effect.promise(() => tab.getAttribute('data-settings-section'))
+              yield* Effect.promise(() => tab.click())
+              // The panel names the section it draws once the update landed: the selection assertion below then sees it.
+              const panel = dialog.locator(`#settings-section-panel[data-settings-section-panel="${value}"]`)
+              yield* Effect.promise(() => panel.waitFor())
+              assert.strictEqual(yield* Effect.promise(() => panel.getAttribute('aria-label')), labels[index], `${labels[index]} opens`)
+              // A phone replaces the list with the panel, so its row is gone by now; a wide screen keeps it selected.
+              if (!phone) assert.strictEqual(yield* Effect.promise(() => tab.getAttribute('aria-selected')), 'true', `${labels[index]} stays selected`)
+              seeInside(yield* Effect.promise(() => panel.boundingBox()), yield* Effect.promise(() => frame.boundingBox()), `the ${labels[index]} panel`)
+
+              if (phone) {
+                const back = page.locator('#settings-section-back')
+                yield* Effect.promise(() => back.waitFor())
+                const backBox = yield* Effect.promise(() => back.boundingBox())
+                assert.isAtLeast(backBox?.height ?? 0, 44, 'Back keeps a 44 px target')
+                assert.isAtLeast(backBox?.width ?? 0, 44, 'Back keeps a 44 px target')
+                yield* Effect.promise(() => back.click())
+                yield* Effect.promise(() => tablist.waitFor())
+              }
+            }
+
+            if (phone) {
+              yield* Effect.promise(() => tabs.first().click())
+              yield* Effect.promise(() => page.locator('#settings-section-panel').waitFor())
+              yield* shoot('02-section')
+            }
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }),
+      // One dev process, Chromium, and two viewports of 11+ sections opened one by one (the phone pushing each panel
+      // and coming back), with screenshots: measured 50.7 s alone and 85 s on a loaded machine.
+      120_000,
     )
   })
 })

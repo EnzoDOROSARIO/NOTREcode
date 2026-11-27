@@ -4,6 +4,7 @@ import type { IslandEntry } from './effect-ui/islands.ts'
 import { islands } from './effect-ui/islands.ts'
 import { registry, shellKinds } from './layout.ts'
 import type { ShellMessage, ShellMessages, ShellModel } from './main.ts'
+import { Message as SettingsSectionsMessage } from './views/settings-sections.ts'
 import { themeModes, themeNames } from './theme.ts'
 import { ThreadPanelMessage, type ThreadPanelModel } from './thread-panel.ts'
 import type { PaletteContext } from './views/palette.ts'
@@ -152,7 +153,10 @@ export const islandActions = (entries: ReadonlyArray<IslandEntry>): ReadonlyArra
           title: `Settings: ${entry.label}`,
           description: `Opens Settings on its ${entry.label} section.`,
           input: noInput,
-          run: call => [call.m.OpenedSettings(), call.m.GotSettingsTabsMessage({ message: { _tag: 'SelectedTab', index: 0, value: `island:${entry.id}` } })],
+          run: call => [
+            call.m.OpenedSettings(),
+            call.m.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Opened({ value: `island:${entry.id}`, push: call.model.panels.phone }) }),
+          ],
           palette: () => [{ label: `Settings: ${entry.label}`, keywords: `${entry.id} settings preferences`, input: empty, onQuery: true }],
         }),
   )
@@ -395,7 +399,11 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     title: 'Switch profile',
     description: 'Opens Settings on its Profile tab: the active profile, where it came from, and the others to switch to.',
     input: noInput,
-    run: call => [call.m.PaletteRan({ action: { _tag: 'OpenProfiles' } })],
+    // A phone pushes the Profile panel past the section list: the row names the section, the list is a step not asked for.
+    run: call => [
+      call.m.PaletteRan({ action: { _tag: 'OpenProfiles' } }),
+      call.m.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Opened({ value: 'profile', push: call.model.panels.phone }) }),
+    ],
     palette: () => [{ label: 'Switch profile', keywords: 'user person minimal full', input: empty, onQuery: true }],
   }),
   action({

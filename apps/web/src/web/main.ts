@@ -9,7 +9,7 @@ import { Command, Subscription } from 'foldkit'
 import * as Dom from 'foldkit/dom'
 import type { Document, Html, HtmlBuilder } from 'foldkit/html'
 import { Bundle } from 'foldkit-bundle'
-import { Bundles, Button, Dialog, Recipes, Tabs } from 'foldkit-mixins-ui'
+import { Bundles, Button, Dialog, Recipes } from 'foldkit-mixins-ui'
 import { Module, Surface } from 'foldkit-surface'
 import { classes, phoneTargets, settingsNote, settingsPanel, srOnly } from './design/common.ts'
 import { css } from './design/css.ts'
@@ -18,6 +18,7 @@ import { islands } from './effect-ui/islands.ts'
 import { icon } from './icons.ts'
 import { KernelClient } from './kernel-client.ts'
 import { IslandHost } from './views/island-host.ts'
+import { loadSettingsSectionsAtBoot, SettingsSections } from './views/settings-sections.ts'
 import { loadShellActions, PaletteAction, paletteInitial, PaletteState, paletteView } from './views/palette.ts'
 import { loadedPaletteTools, loadPaletteTools, PaletteTool, toolFormFor, ToolResult } from './views/palette-tools.ts'
 import { Picker, pickerInitial, PickerState, pickerView } from './views/picker.ts'
@@ -36,7 +37,7 @@ import { ButtonStyles } from './ui/button.ts'
 import { scopedId, withIdScope } from './id-scope.ts'
 import { installEvents, promptInstall } from './install.ts'
 import { showThread, ThreadPanel, type ThreadPanelModel } from './thread-panel.ts'
-import { type Layout, LayoutStore, Message as LayoutMessage, orderContributions, Params } from '@maocode/docklayout'
+import { type Layout, LayoutStore, Message as LayoutMessage, Params } from '@maocode/docklayout'
 import type { Panel } from '@maocode/docklayout'
 import { openPluginInstall, startThreadPage, ThreadPanelRequest } from './empty-actions.ts'
 import { placeable } from './views/lazy-bundle.ts'
@@ -210,8 +211,9 @@ const ShellBase = Bundle.compose({
     Bundle.withServices<LayoutStore | KernelClient>(),
     Bundle.withChild('panels', placeable(Panels)),
     Bundle.withChild('islandHost', IslandHost),
-    Bundle.withChild('settingsTabs', Bundles.Tabs, {
-      args: { id: 'settings-tabs' },
+    // The vertical section list of the Settings dialog and panel: its grouping, filter and phone push load with the
+    // settings chunk, so the page pays for them only when Settings opens.
+    Bundle.withChild('settingsSections', SettingsSections, {
       onOut: out => model => ({ model: { ...model, settingsTab: out.value } }),
     }),
   )
@@ -341,8 +343,8 @@ const ThemeSurface = App.surface('Theme', {
 })
 
 const SettingsSurface = App.surface('Settings', {
-  model: ({ model }) => ({ settings: model.settings, settingsTabs: model.settingsTabs }),
-  messages: [Shell.Message.GotSettingsMessage, Shell.Message.GotSettingsTabsMessage],
+  model: ({ model }) => ({ settings: model.settings }),
+  messages: [Shell.Message.GotSettingsMessage, Shell.Message.GotSettingsSectionsMessage],
 })
 
 /** Every contribution's Surface, in one module: `Module.validate` refuses a Surface that names an unknown path or Message. */
@@ -796,7 +798,6 @@ const IconStyle = ButtonStyles.icon
 const SettingsButtonStyle = ButtonStyles.ghost
 const DialogStyle = Recipes.Dialog.style({ size: 'lg' })
 const ExpandedDialogStyle = Recipes.Dialog.style({ size: 'full' })
-const TabsStyle = Recipes.Tabs.style({})
 
 const dotBase = { flex: 'none', width: '8px', height: '8px', marginInline: 1, borderRadius: 'round' } as const
 
@@ -912,14 +913,30 @@ const styles = {
   }),
   chipLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   headerButton: css.class({ width: '30px', minWidth: '30px', height: '30px', minHeight: '30px', padding: 0 }),
-  // More sections than fit (plugins add theirs): the tab strip scrolls on its own, the sheet never pans sideways.
+  // The dialog's content: a vertical section list beside the shown section on a wide screen, one full-screen list or
+  // section on a phone. Capped to the dialog's own height, so the section panel scrolls inside instead of growing the
+  // dialog past the viewport (a Settings body is thousands of pixels tall). A phone's sheet breaks out of the dialog
+  // panel's padding to fill the screen, as the phone design asks.
   settingsSheet: css.class({
     display: 'flex',
     flexDirection: 'column',
     gap: 1.5,
     minWidth: 0,
-    '& [role="tablist"]': { minWidth: 0, maxWidth: '100%', overflowX: 'auto', scrollbarWidth: 'none' },
-    '& [role="tablist"] > [role="tab"]': { flex: '0 0 auto' },
+    maxHeight: 'calc(100dvh - 48px)',
+    overflow: 'hidden',
+    phone: {
+      position: 'fixed',
+      inset: 0,
+      boxSizing: 'border-box',
+      width: '100vw',
+      height: '100dvh',
+      maxHeight: '100dvh',
+      paddingInline: 2,
+      $raw: { paddingTop: 'max(16px, env(safe-area-inset-top))', paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
+      gap: 1,
+      backgroundColor: 'bg-raised',
+      borderRadius: 0,
+    },
   }),
   settingsHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }),
   settingsSubhead: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
@@ -1138,61 +1155,42 @@ const threadInputs = (model: Model, h: HtmlBuilder<Message>, item: ThreadPanelMo
   }
 }
 
-/** Settings' sections as tabs: the same in the dialog and in the Settings panel (only one of them is ever drawn). */
-const settingsSections = (model: Model, h: HtmlBuilder<Message>): Html => {
-  const { settingsTabs } = Surface.read(SettingsSurface, model)
-  const titles = Object.fromEntries(model.threadList.threads.map(thread => [thread.id, thread.title]))
-  return Tabs.view(
-    {
-      model: settingsTabs,
-      onMessage: message => Shell.Message.GotSettingsTabsMessage({ message }),
-      label: 'Settings sections',
-      value: model.settingsTab,
-      style: TabsStyle,
-      tabs: [
-        { value: 'general', label: 'General', panel: children.config.view(model, h) },
-        {
-          value: 'plugins',
-          label: 'Plugins',
-          // The manager first; the hot-plugin versions (history and revert) below it.
-          panel: h.div(
-            [h.Class(settingsPanel)],
-            [children.pluginManager.view(model, h), h.h3([h.Class(styles.settingsSubhead)], ['Plugin file versions']), children.plugins.view(model, h)],
-          ),
-        },
-        { value: 'usage', label: 'Usage', panel: children.usage.view(model, h, { titles }) },
-        { value: 'traces', label: 'Traces', panel: children.traces.view(model, h) },
-        { value: 'budgets', label: 'Budgets', panel: children.budgets.view(model, h) },
-        { value: 'profile', label: 'Profile', panel: children.profiles.view(model, h) },
-        { value: 'accounts', label: 'Accounts', panel: children.accounts.view(model, h) },
-        // A registered Settings island: one tab per entry, its body loads when the tab is first drawn (`effect-ui/islands.ts`).
-        // Keyed by the entry: two islands are the same `div` shape, so an unkeyed one is patched in place instead of
-        // mounted, and the second tab showed the first island (its host element reused, its mount never run).
-        ...islands
-          .filter(entry => entry.place === 'settings')
-          .map(entry => ({
-            value: `island:${entry.id}`,
-            label: entry.label,
-            panel: h.keyed('div')(
-              `island:${entry.id}`,
-              [h.Class(settingsPanel)],
-              [children.islandHost.viewIn(`island:${entry.id}`)(model, h, { id: entry.id, params: {} })],
-            ),
-          })),
-        // One tab per plugin section (`settings.sections`), in their declared order.
-        ...orderContributions(registry.slotItems(shellSlots.settings)).ordered.map(item => ({
-          value: `plugin:${item.id}`,
-          label: item.title ?? item.id,
-          panel: h.div(
-            [h.Class(settingsPanel), h.DataAttribute('settings-section', item.id)],
-            [slotIn(`settings-sections-slot:${item.id}`)(model, h, { slot: { name: shellSlots.settings, input: {}, key: 'settings', item: item.id } })],
-          ),
-        })),
-      ],
-    },
-    h,
+/** One Settings section's panel, by its value in the list: a built-in view, a registered island (`island:<id>`) or a
+ * plugin's `settings.sections` contribution (`plugin:<id>`). */
+const settingsSectionPanel = (model: Model, h: HtmlBuilder<Message>, value: string): Html => {
+  if (value === 'general') return children.config.view(model, h)
+  // The manager first; the hot-plugin versions (history and revert) below it.
+  if (value === 'plugins')
+    return h.div(
+      [h.Class(settingsPanel)],
+      [children.pluginManager.view(model, h), h.h3([h.Class(styles.settingsSubhead)], ['Plugin file versions']), children.plugins.view(model, h)],
+    )
+  if (value === 'usage') return children.usage.view(model, h, { titles: Object.fromEntries(model.threadList.threads.map(thread => [thread.id, thread.title])) })
+  if (value === 'traces') return children.traces.view(model, h)
+  if (value === 'budgets') return children.budgets.view(model, h)
+  if (value === 'profile') return children.profiles.view(model, h)
+  if (value === 'accounts') return children.accounts.view(model, h)
+  const id = value.slice(7)
+  // Keyed by the entry: two islands are the same `div` shape, so an unkeyed one is patched in place instead of mounted,
+  // and the second section showed the first island (its host element reused, its mount never run).
+  if (value.startsWith('island:')) return h.keyed('div')(value, [h.Class(settingsPanel)], [children.islandHost.viewIn(value)(model, h, { id, params: {} })])
+  return h.div(
+    [h.Class(settingsPanel), h.DataAttribute('settings-section', id)],
+    [slotIn(`settings-sections-slot:${id}`)(model, h, { slot: { name: shellSlots.settings, input: {}, key: 'settings', item: id } })],
   )
 }
+
+/**
+ * Settings' sections, built for the vertical list (`views/settings-sections.ts`): the same in the dialog and in the
+ * Settings panel (only one of them is ever drawn). `draw` runs for the shown section only, so opening Settings touches
+ * one body, not eleven.
+ */
+const settingsSections = (model: Model, h: HtmlBuilder<Message>): Html =>
+  children.settingsSections.view(model, h, {
+    selected: model.settingsTab,
+    phone: model.panels.phone,
+    draw: value => settingsSectionPanel(model, h, value),
+  })
 
 const settingsAction = (h: HtmlBuilder<Message>, options: { readonly id: string; readonly label: string; readonly icon: Html; readonly onClick: Message }) =>
   Button.view(
@@ -1632,6 +1630,6 @@ export const threadsApplication = placements.runtime({
       },
     }),
   ),
-  subscriptions: ownSubscriptions,
+  subscriptions: Subscription.aggregate(ownSubscriptions, loadSettingsSectionsAtBoot<Model, Message, KernelClient>()),
   view,
 })

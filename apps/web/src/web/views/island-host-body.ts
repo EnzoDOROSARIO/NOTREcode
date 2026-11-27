@@ -45,7 +45,7 @@ const islandMountWithParams = (name: string, entry: IslandEntry) =>
     args: { params: Params },
     messages: [Message.OpenPanel],
     execute: ({ element, params }) =>
-      Stream.callback<Message>(queue =>
+      Stream.callback<typeof Message.OpenPanel.Type>(queue =>
         Effect.gen(function* () {
           yield* mountEntry({
             load: entry.load,
@@ -72,6 +72,7 @@ const mountFor = (entry: IslandEntry) => {
 const update = (model: Model, message: Message) =>
   Message.match<Update.ReturnWithOutMessage<Model, Message, IslandHostOut, KernelClient>>(message, {
     OpenPanel: ({ kind, params }) => ({ model, outMessage: OpenedPanel.make({ kind, params }) }),
+    Loaded: () => ({ model }),
   })
 
 const view = defineView<Model, Message, IslandPanelInputs>((_model, inputs, h: HtmlBuilder<Message>) => {

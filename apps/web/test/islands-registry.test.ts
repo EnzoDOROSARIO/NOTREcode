@@ -91,7 +91,7 @@ describe('islands registry', () => {
     )
     assert.deepStrictEqual(settingsRow.run({ m: App.Message, model: withThread('t1'), correlationId: '', input: {} }), [
       App.Message.OpenedSettings(),
-      App.Message.GotSettingsTabsMessage({ message: { _tag: 'SelectedTab', index: 0, value: 'island:fake-settings' } }),
+      App.Message.GotSettingsSectionsMessage({ message: { _tag: 'Opened', value: 'island:fake-settings', push: false } }),
     ])
   })
 

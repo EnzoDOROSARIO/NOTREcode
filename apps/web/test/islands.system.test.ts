@@ -129,7 +129,8 @@ const openFromPalette = (page: Page, query: string) =>
 const openThread = (page: Page, viewport: Viewport) =>
   Effect.gen(function* () {
     yield* openThreads(page, viewport)
-    yield* seeText(page, '#threads li', title)
+    // The row's own title, not the project group holding it: their texts both contain it.
+    yield* Effect.promise(() => page.locator('#threads li[data-thread]', { hasText: title }).first().waitFor({ timeout: 0 }))
     yield* Effect.promise(() => page.locator('#threads li button', { hasText: title }).first().click())
     yield* seeText(page, '#thread-title', title)
   })
@@ -449,8 +450,15 @@ const read = (page: Page, selector: string, text: string) =>
 
 const detach = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().waitFor({ state: 'detached', timeout: settleFor }))
 
-/** One Settings tab of the dialog already open: each island is its own section of the one dialog. */
-const sectionTab = (page: Page, label: string) => Effect.promise(() => page.getByRole('dialog').getByRole('tab', { name: label, exact: true }).click())
+/** One Settings section of the dialog already open: each island is its own section of the one dialog. A phone pushes the
+ * chosen section past the full-screen list, so Back returns to the list before the next one is chosen. */
+const sectionTab = (page: Page, label: string) =>
+  Effect.promise(async () => {
+    const dialog = page.getByRole('dialog')
+    const back = dialog.locator('#settings-section-back')
+    if (await back.isVisible()) await back.click()
+    await dialog.getByRole('tab', { name: label, exact: true }).click()
+  })
 
 /** The actions the Skills section draws, measured at 44 px on a phone. */
 const skillsActions = ['[data-action="find-importable"]', '[data-skill="tdd"] [data-skill-action="show"]', '[data-skill="tdd"] [data-skill-action="remove"]']

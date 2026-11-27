@@ -173,7 +173,8 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
 
             // Settings › Members is a shared island now: the empty state, in the app's own styles, never a blank frame.
             yield* openSettings(page, viewport)
-            yield* seeAttached(page, '#config')
+            // A phone opens on the section list, so only a wide screen draws General before the switch.
+            if (!isPhone(viewport)) yield* seeAttached(page, '#config')
             yield* settingsTab(page, 'Members')
             yield* seeAttached(page, '#members-panel')
             yield* seeText(page, '#members-panel', 'No organization yet')

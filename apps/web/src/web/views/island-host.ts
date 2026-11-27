@@ -1,4 +1,5 @@
-import { Schema } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
+import { Subscription } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
@@ -13,8 +14,11 @@ import { placeable } from './lazy-bundle.ts'
 export const Model = Schema.Struct({})
 export type Model = typeof Model.Type
 
-/** What an island tells the shell: open the panel it names, with those params. */
-export const Message = defineMessageUnion({ OpenPanel: { kind: Schema.String, params: Params } })
+/**
+ * What an island tells the shell: open the panel it names, with those params. `Loaded` is the host's own: sent once after
+ * the first island is drawn, so the body replaces the placeholder (see `drawn` below).
+ */
+export const Message = defineMessageUnion({ OpenPanel: { kind: Schema.String, params: Params }, Loaded: {} })
 export type Message = typeof Message.Type
 
 /** What the host tells the shell: the panel an island asked for, which only the shell can hand to the layout. */
@@ -32,10 +36,12 @@ export interface IslandPanelInputs {
 }
 
 /**
- * The host's chunk loads the first time the shell draws an island (a panel or its Settings tab), never at boot:
- * `Bundle.lazy` otherwise waits for a Message inside the bundle, and this bundle sends none before its island exists.
+ * Resolved by the first draw of the placeholder, so the host's chunk loads the first time the shell draws an island (a
+ * panel or its Settings section), never at boot. The Subscription then sends `Loaded`: `Bundle.lazy` loads its body on a
+ * Message and hands the shell a new Model, and Foldkit redraws only on a new Model. A bare `load()` from the view drew
+ * nothing until some unrelated Message arrived (an island opened from the Settings list stayed an empty `div`).
  */
-let loadIslandHost: () => void = () => {}
+const drawn = Promise.withResolvers<void>()
 
 export const islandHost = Bundle.lazy(
   {
@@ -43,8 +49,12 @@ export const islandHost = Bundle.lazy(
     Model,
     Message,
     init: () => ({ model: {}, commands: [] }),
+    subscriptions: () =>
+      Subscription.make<Model, Message>()(_entry => ({
+        islandHostLoaded: Subscription.persistentEntry(Stream.fromEffect(Effect.promise(() => drawn.promise).pipe(Effect.as(Message.Loaded())))),
+      })),
     while: defineView<Model, Message, IslandPanelInputs>((_model, _inputs, h) => {
-      loadIslandHost()
+      drawn.resolve()
       return h.div([], [])
     }),
   },
@@ -52,5 +62,3 @@ export const islandHost = Bundle.lazy(
 )
 
 export const IslandHost = placeable(islandHost)
-
-loadIslandHost = islandHost.load

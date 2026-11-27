@@ -184,4 +184,14 @@ export const openSettings = (page: Page, viewport: Viewport) =>
   })
 
 /** A Settings section, scoped to the dialog: `Usage` and `Traces` also name the rail's tabs behind it. */
-export const settingsTab = (page: Page, name: string) => Effect.promise(() => page.getByRole('dialog').getByRole('tab', { name, exact: true }).click())
+export const settingsTab = (page: Page, name: string) =>
+  Effect.promise(async () => {
+    const dialog = page.getByRole('dialog')
+    // A phone shows the list and the section one at a time: Back returns to the list before the next section is chosen.
+    const back = dialog.locator('#settings-section-back')
+    if (await back.isVisible()) await back.click()
+    // The list grows as each plugin island and plugin section arrives: click once the row is drawn, not before.
+    const row = dialog.getByRole('tab', { name, exact: true })
+    await row.waitFor({ state: 'visible', timeout: 30_000 })
+    await row.click()
+  })
