@@ -17,7 +17,8 @@ const fixtureParticipant: Participant = { id: 'local', kind: 'human' }
 export class SceneRefusal extends Schema.TaggedError<SceneRefusal>()('SceneRefusal', {
   scene: Schema.String,
   operation: Schema.String,
-  input: Schema.Unknown,
+  /** The call the UI sent, as JSON: `{ key }`, `{ includeRecovered: true }`, … */
+  input: Schema.Json,
   reason: Schema.String,
   hint: Schema.String,
 }) {}
@@ -45,6 +46,7 @@ const unanswered = (operationId: string, scene: string, reason: string): InvokeE
 /**
  * A surface a scene has no live kernel behind: streaming, generations and the connection status belong to the connection.
  * A scene hands back an empty stream, so a caller gets no made-up event instead of a hang or invented data.
+ * SAFETY: `Stream.empty` holds no element, so it is a `Stream<A>` for every `A`: the cast adds no value.
  */
 const emptyStream = <A>(): Stream.Stream<A> => Stream.empty as Stream.Stream<A>
 
@@ -97,8 +99,8 @@ export class SceneKernel {
   static readonly make = Effect.fn('ui scenes kernel')(function* (input: SceneKernelInput) {
     const log = yield* Queue.unbounded<SceneRefusal>()
 
-    // The logged input is what the UI sent, kept as it arrived so its hint can show the call to add.
-    const logRefusal = (operation: string, callInput: unknown, reason: string) =>
+    // The logged input is what the UI sent, typed as the JSON a scene's fixtures hold.
+    const logRefusal = (operation: string, callInput: SceneRefusal['input'], reason: string) =>
       Queue.offer(
         log,
         new SceneRefusal({
@@ -119,7 +121,9 @@ export class SceneKernel {
       const reply = resolve(operation.id)
       if (reply === undefined) {
         const reason = `${operation.id} is not in this scene's fixtures`
-        return Effect.andThen(logRefusal(operation.id, callInput, reason), Effect.fail(unanswered(operation.id, input.scene, reason)))
+        // SAFETY: every operation input crosses the transport as JSON (the wire encodes it with its input Schema), and
+        // `SceneRefusal.input` only logs it: nothing reads it back as a domain type.
+        return Effect.andThen(logRefusal(operation.id, callInput as SceneRefusal['input'], reason), Effect.fail(unanswered(operation.id, input.scene, reason)))
       }
       // The fixture is the whole answer: a failure fixture fails where the caller waits, as the server's own error would.
       if (!reply.ok) return Effect.fail(unanswered(operation.id, input.scene, reply.error))

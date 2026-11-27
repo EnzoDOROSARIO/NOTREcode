@@ -22,7 +22,7 @@ const failure = (input: {
   readonly count: number
   readonly notifiedAt: number | null
   readonly lastError: string | null
-}): object => ({
+}) => ({
   key: input.key,
   source: input.source,
   problem: input.problem,
@@ -67,7 +67,7 @@ const doctor = {
   ],
 }
 
-const list = (entries: ReadonlyArray<object>) => ({ ok: true as const, output: { entries } })
+const list = (entries: ReadonlyArray<ReturnType<typeof failure>>) => ({ ok: true as const, output: { entries } })
 
 export default defineScenes({
   plugin: 'health',

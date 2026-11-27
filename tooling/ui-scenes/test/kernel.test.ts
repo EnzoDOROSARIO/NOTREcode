@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { defineOperation, type InvokeError, localParticipant } from '@maocode/kernel'
+import { defineOperation, localParticipant } from '@maocode/kernel'
 import { Effect, Exit, Fiber, Option, Schema, Stream } from 'effect'
 import type { SceneFixtureEntry } from '../contracts.ts'
 import { SceneKernel } from '../kernel.ts'
@@ -120,6 +120,7 @@ describe('scene fake kernel', () => {
   it('names the operation a caller cannot answer by contract too, through invokeById', () => {
     const kernel = kernelOf([])
     const failure = failureOf(kernel.client.invokeById('health.list', { includeRecovered: true }))
-    assert.include((failure as InvokeError).message, 'health.list has no answer in scene health-populated')
+    assert.isTrue('message' in failure)
+    assert.include(failure.message, 'health.list has no answer in scene health-populated')
   })
 })
