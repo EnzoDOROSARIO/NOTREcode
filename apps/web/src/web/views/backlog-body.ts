@@ -23,6 +23,10 @@ const update = (model: Model, message: Message) =>
     Closed: () => ({ model }),
   })
 
-const view = defineView<Model, Message>((_model, h: HtmlBuilder<Message>) => h.div([h.Id('backlog-island'), h.OnMount(BacklogIsland({}))], []))
+/**
+ * The board covers the page, so its host waits for the board's first read: the island draws nothing until then, and the
+ * host's `hidden` keeps that empty drawing out of the layout (`display: none`, the UA rule, before any style).
+ */
+const view = defineView<Model, Message>((_model, h: HtmlBuilder<Message>) => h.div([h.Id('backlog-island'), h.Hidden(true), h.OnMount(BacklogIsland({}))], []))
 
 export const body: Bundle.Body<Model, Message, void, never, KernelClient, void> = { update, view }

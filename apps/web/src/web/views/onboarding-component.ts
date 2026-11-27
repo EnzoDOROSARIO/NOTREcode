@@ -2,7 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { OnboardingReport, type OnboardingStepStatus, onboardingSkip, onboardingStatus } from '@maocode/plugin-manager/contracts'
-import { Context, Effect, Schema, Stream } from 'effect'
+import { Context, Effect, Option, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
@@ -65,6 +65,9 @@ const OnboardingModel = Schema.Struct({
   dismissed: Schema.Boolean,
   error: Schema.String,
 })
+
+export const OnboardingEvents = UiSchema.TaggedEnum({ Dismissed: {} })
+type OnboardingEvents = typeof OnboardingEvents.Type
 
 export const OnboardingMessage = UiSchema.TaggedEnum({
   Loaded: { report: OnboardingReport },
@@ -256,10 +259,24 @@ const styles = {
   inline: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
 }
 
+/**
+ * What the page hands the card: the checklist it read, as the JSON the operation answered with. The shell holds it as
+ * `Schema.Json`, so the plugin-manager contract loads with the card and never with the page
+ * (`bundle-budget.test.ts` pins that); the card decodes it here, once, and draws the report.
+ */
+const OnboardingProps = Schema.Struct({ report: Schema.String })
+
+/** The card's props, decoded: the JSON the page handed over, once, into the report the card draws. */
+const decodeProps = (props: typeof OnboardingProps.Type) => ({
+  report: Schema.decodeUnknownOption(Schema.fromJsonString(Schema.NullOr(OnboardingReport)))(props.report).pipe(Option.getOrNull),
+})
+
 const OnboardingDef = Html.component({
   name: 'Onboarding',
+  props: OnboardingProps,
   model: OnboardingModel,
   message: OnboardingMessage,
+  events: OnboardingEvents,
 })
 
 type H = Html.H<OnboardingMessage>
@@ -455,7 +472,16 @@ const view = (h: H, model: Model) => {
 
 export const OnboardingNoDeps = OnboardingDef.make({
   init: $ =>
-    $.set({ report: null, answers: {}, running: '', expanded: '', showDone: false, showExtras: false, dismissed: false, error: '' }).run(LoadOnboarding.make()),
+    $.set({
+      report: decodeProps($.props).report,
+      answers: {},
+      running: '',
+      expanded: '',
+      showDone: false,
+      showExtras: false,
+      dismissed: false,
+      error: '',
+    }).run(LoadOnboarding.make()),
   update: {
     Loaded: ($, { report }) => $.evolve({ report, running: '', error: '' }),
     Failed: ($, { message }) => $.evolve({ running: '', error: message }),
@@ -472,7 +498,7 @@ export const OnboardingNoDeps = OnboardingDef.make({
     },
     Skipped: ($, { plugin, step, skipped }) => $.evolve({ running: `${plugin}/${step}`, error: '' }).run(SkipOnboardingStep.make({ plugin, step, skipped })),
     Done: $ => $.run(LoadOnboarding.make()),
-    Dismissed: $ => $.evolve({ dismissed: true }),
+    Dismissed: $ => $.evolve({ dismissed: true }).emit(OnboardingEvents.Dismissed()),
     Generation: $ => $.run(LoadOnboarding.make()),
     AccountsChanged: $ => $.run(LoadOnboarding.make()),
   },
@@ -488,9 +514,6 @@ export const OnboardingNoDeps = OnboardingDef.make({
   ],
   view: (h, model) => view(h, model),
 })
-
-/** The card reports nothing to the page: every action ends in its own DOM. */
-export const OnboardingEvents = Schema.Never
 
 /** The card on Effect UI: its Commands read and write through the page's connection, provided by the island. */
 export const Onboarding = OnboardingNoDeps.pipe(Component.provide([LoadOnboarding.layer, RunOnboardingAction.layer, SkipOnboardingStep.layer]))

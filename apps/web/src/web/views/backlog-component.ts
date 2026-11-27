@@ -710,7 +710,9 @@ export const BacklogNoDeps = BacklogDef.make({
       ),
     ),
   ],
-  view: (h, model) => board({ h, model }),
+  // Nothing until the first read answers: the board covers the page, so an empty one before the plugin answered would
+  // hide the page it opened over (and its modal would eat the clicks).
+  view: (h, model) => (model.available === 'loading' ? h.div.attr('id', 'backlog-island-empty').attr('hidden', '').children() : board({ h, model })),
 })
 
 /** The board on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */
