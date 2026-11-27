@@ -10,11 +10,16 @@ import {
 } from '@maocode/transport'
 import { Effect, Exit, Layer, Option, Path, Redacted, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, type HttpServerResponse } from 'effect/http'
+import { artifactsRoute } from './artifacts-mount.ts'
 import { invalidConfig, type MaocodeConfig } from './config.ts'
 import { adminOperations, exposureOf, toolsExposure } from './exposure.ts'
+import { mcpEndpoint } from './mcp-endpoint.ts'
 import { ownerAuthorityOf, type OwnerAuthority } from './owner-token.ts'
 import { withLocalParticipant } from './participant.ts'
 import { Secrets } from './secrets.ts'
+import { shareLinksRoute } from './share-links-mount.ts'
+import { TriggersRuntime } from './triggers-builtin.ts'
+import { webhookRoute } from './webhook-mount.ts'
 import type { WebAppMountShape } from './web-mount.ts'
 
 /** A peer-facing HTTP app (federation) mounted beside the transport on the same server. */
@@ -39,6 +44,19 @@ export interface ServerSettings {
    * transport accepts after `server.tokens` misses. Absent: the transport answers every path, as before.
    */
   readonly web?: WebAppMountShape | undefined
+}
+
+export const routesFor = (options: { readonly config: MaocodeConfig; readonly kernel: KernelShape; readonly federation: ReadonlyArray<MountedRoute> }) => {
+  const prefix = TriggersRuntime.webhookPrefix(options.config)
+  return {
+    mounts: [
+      ...options.federation,
+      ...(prefix === undefined ? [] : [webhookRoute({ kernel: options.kernel, prefix })]),
+      artifactsRoute({ kernel: options.kernel }),
+      shareLinksRoute({ kernel: options.kernel }),
+    ],
+    mcpPath: mcpEndpoint(options.config),
+  }
 }
 
 export interface StartServerOptions extends ServerSettings {

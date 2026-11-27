@@ -72,6 +72,10 @@ describe('narrowed query boot from the bundle', () => {
           )
           assert.lengthOf(holding, 1, 'one chunk holds the participants plugin; pick a new marker')
           const participants = holding[0] ?? ''
+          const shareRoutes = yield* Effect.filter(names, name =>
+            Effect.map(fs.readFileString(path.join(chunks, name)), text => text.includes('share links are GET pages')),
+          )
+          assert.lengthOf(shareRoutes, 1, 'one chunk holds the server share route; pick a new marker')
 
           yield* mao(['threads', 'list'])
           const created = yield* loadedBy(['threads', 'new', 'Narrowed boot', '--json'])
@@ -83,12 +87,16 @@ describe('narrowed query boot from the bundle', () => {
           const listed = yield* loadedBy(['threads', 'list'])
           assert.include(listed.ran.stdout, 'Narrowed boot')
           assert.isFalse(listed.chunks.has(participants), 'threads list booted the participants built-in')
+          assert.isFalse(listed.chunks.has(shareRoutes[0] ?? ''), 'threads list loaded server-only routes')
           assert.isBelow(listed.chunks.size, created.chunks.size)
           assert.strictEqual(yield* fs.readFileString(manifestFile), manifestBefore, 'a narrowed boot never rewrites the manifest')
 
           const accounts = yield* loadedBy(['accounts', 'list'])
           assert.include(accounts.ran.stdout, 'no accounts;')
-          assert.isFalse([...accounts.chunks].some(name => name.startsWith('context-env-')), 'accounts list loaded the CLI shell tools plugin')
+          assert.isFalse(
+            [...accounts.chunks].some(name => name.startsWith('context-env-')),
+            'accounts list loaded the CLI shell tools plugin',
+          )
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     // Bundles every plugin with rolldown, then starts four Node processes.

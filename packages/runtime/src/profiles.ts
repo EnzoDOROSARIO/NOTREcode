@@ -17,11 +17,7 @@ import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import { type BuiltinPlugin, builtinPlugins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
 import type { ResolvedProfile } from './user-profiles.ts'
-import { mcpEndpoint } from './mcp-endpoint.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
-import { webhookRoute } from './webhook-mount.ts'
-import { artifactsRoute } from './artifacts-mount.ts'
-import { shareLinksRoute } from './share-links-mount.ts'
 import {
   type InstallationDocument,
   type InvalidConfig,
@@ -238,6 +234,8 @@ export interface RuntimeShape {
 }
 
 export class Runtime extends Context.Service<Runtime, RuntimeShape>()('maocode/runtime/Runtime') {}
+
+const serverModule = Effect.promise(() => import('./server.ts'))
 
 const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 
@@ -698,8 +696,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                     .update({
                       config: next,
                       extraExpose: hosted.expose,
-                      mounts: [...(yield* federationRoutes), ...webhookRoutes(next), artifactsRoute({ kernel: shape }), shareLinksRoute({ kernel: shape })],
-                      mcpPath: mcpEndpoint(next),
+                      ...(yield* serverModule).routesFor({ config: next, kernel: shape, federation: yield* federationRoutes }),
                       web: webAppMount,
                     })
                     .pipe(
@@ -732,11 +729,6 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           Option.some((force: boolean) => applyLock.withPermit(applyConfig(force))),
         )
 
-        /** `POST /hooks/<trigger id>` beside the transport while the triggers built-in and its webhooks are on. */
-        const webhookRoutes = (current: MaocodeConfig) => {
-          const prefix = TriggersRuntime.webhookPrefix(current)
-          return prefix === undefined ? [] : [webhookRoute({ kernel: shape, prefix })]
-        }
         // After the first plugin load: runs pinned on hot plugins resume on the same plan identity.
         const operations = yield* shape.operations
         const recover = profile !== 'worker' && operations.some(operation => operation.id === runsRecover.id)
@@ -748,15 +740,14 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             )
           : undefined
         if (profile === 'server') {
-          const module = yield* Effect.promise(() => import('./server.ts'))
+          const module = yield* serverModule
           const hosted = yield* Ref.get(hostedRef)
           const control = yield* module.startServer({
             config,
             kernel: shape,
             connections,
             extraExpose: hosted.expose,
-            mounts: [...(yield* federationRoutes), ...webhookRoutes(config), artifactsRoute({ kernel: shape }), shareLinksRoute({ kernel: shape })],
-            mcpPath: mcpEndpoint(config),
+            ...module.routesFor({ config, kernel: shape, federation: yield* federationRoutes }),
             web: webAppMount,
           })
           yield* Ref.set(serverRef, Option.some(control))
