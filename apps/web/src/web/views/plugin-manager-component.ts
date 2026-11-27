@@ -25,6 +25,7 @@ import { Context, Effect, Option, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
+import { iconMasks } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { shapeControl } from './setting-controls.ts'
@@ -525,7 +526,7 @@ const styles = {
     backgroundColor: 'bg-raised',
   }),
   warning: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
-  back: css.class({ '& svg': { transform: 'rotate(180deg)' } }),
+  backIcon: css.class({ transform: 'rotate(180deg)' }),
   packText: css.class({ display: 'flex', flex: 1, flexDirection: 'column', gap: 0.25, minWidth: 0 }),
   planList: css.class({
     display: 'flex',
@@ -858,7 +859,7 @@ const listView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
       Button(h, { props: { type: 'button' }, onPress: PluginManagerMessage.OpenedInstall() })
         .attr('id', 'plugin-install-open')
         .class(buttonClasses.secondarySm)
-        .children('Install'),
+        .children(h.span.class(iconMasks.plus), 'Install'),
     ),
     installView(h, model),
     h.p
@@ -947,8 +948,8 @@ const sheetView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
   const detail = model.detail
   const back = Button(h, { props: { type: 'button' }, onPress: PluginManagerMessage.Closed() })
     .attr('id', 'plugin-back')
-    .class(buttonClasses.ghostSm, styles.back)
-    .children('Back to plugins')
+    .class(buttonClasses.ghostSm)
+    .children(h.span.class(classes(iconMasks.chevron, styles.backIcon)), 'Back to plugins')
   if (detail === null) return h.div.class(styles.sheetHead).children(back, h.span.class(settingsNote).children('Loading…'))
   const facts: ReadonlyArray<readonly [string, string]> = [
     ['Status', statusWords[detail.status]],

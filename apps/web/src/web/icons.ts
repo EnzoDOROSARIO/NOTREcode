@@ -68,6 +68,31 @@ export const icon = <Message>(name: IconName, h: HtmlBuilder<Message>, size: key
     outlines[name].map(d => h.path([h.D(d)])),
   )
 
+/**
+ * The same 24-unit stroked outlines as CSS masks, for Effect UI islands: `@effect/ui/html` has no SVG tags, so an island
+ * draws a glyph as a masked span filled by `currentColor` (`plugin-manager-component.ts`). The data URIs are written out
+ * rather than built from `outlines` because YumCSS folds each `css.class` call at build time, and keep the two in step.
+ */
+const maskBase = {
+  display: 'inline-flex',
+  flex: 'none',
+  width: '16px',
+  height: '16px',
+  backgroundColor: 'currentColor',
+  maskRepeat: 'no-repeat',
+  maskPosition: 'center',
+  maskSize: 'contain',
+} as const
+
+export const iconMasks = {
+  plus: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14'/%3E%3Cpath d='M5 12h14'/%3E%3C/svg%3E")`,
+  }),
+  chevron: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E")`,
+  }),
+}
+
 const isIconName = (name: string): name is IconName => Object.hasOwn(outlines, name)
 
 /** A plugin entry's `icon` by name, drawn from this set; an unknown name draws none rather than a broken glyph. */

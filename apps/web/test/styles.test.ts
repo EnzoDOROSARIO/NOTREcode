@@ -40,6 +40,9 @@ describe('web styles', () => {
           const sheet = stylesheets[0]?.text ?? ''
           // Atomic: one declaration per class rule, the preset's semantic tokens as variables, light and dark.
           assert.match(sheet, /\.[\w\\ ]+\{display:flex\}/)
+          // An island cannot draw the shell's inline SVG (`@effect/ui/html` has no SVG tags): its icon is a CSS mask, and
+          // the glyph ships in the same stylesheet as every other atom.
+          assert.match(sheet, /mask-image:url\("data:image\/svg\+xml,/)
           // Dark follows the OS until the page picks a scheme (`data-scheme`), then the attribute decides (themes too).
           assert.match(sheet, /@media \(prefers-color-scheme: dark\)\{:root:not\(\[data-scheme\]\) \{--/)
           assert.match(sheet, /:root\[data-scheme="dark"\] \{--/)
