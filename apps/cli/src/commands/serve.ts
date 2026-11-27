@@ -1,5 +1,5 @@
 import { contribute, definePlugin, type KernelShape, whenLoaded } from '@maocode/kernel'
-import { ConfigStores, OwnerTokens, ownerAuthorityOf, Runtime, type RuntimeShape, runtimePaths, uiExposure } from '@maocode/runtime'
+import { ConfigStores, OwnerTokens, maoCommandFor, ownerAuthorityOf, Runtime, type RuntimeShape, runtimePaths, uiExposure } from '@maocode/runtime'
 import { webLogin, webRequestAccess } from '@maocode/web-app/contracts'
 import { Effect, Option, Path, Schema, Stdio } from 'effect'
 import { cliErrors, type CliFailure } from '../errors.ts'
@@ -144,6 +144,8 @@ export const runServe = (options: ServeOptions) =>
   Effect.gen(function* () {
     // The token/config check runs before the runtime boots: a public bind with no tokens refuses at once.
     const prepared = yield* prepareServe(options)
+    // One server per home: a second one would run its triggers and schedules twice, so it refuses before booting.
+    yield* served.claim({ home: prepared.home, maoCommand: yield* maoCommandFor({ home: prepared.home }) })
     const announcer = accessRequestAnnouncer({ out: yield* Output })
     return yield* withCliRuntime(
       ({ kernel }) =>
@@ -172,4 +174,4 @@ export const runServe = (options: ServeOptions) =>
         server: { host: prepared.host, ...(options.port === undefined ? {} : { port: options.port }) },
       },
     )
-  })
+  }).pipe(Effect.scoped)

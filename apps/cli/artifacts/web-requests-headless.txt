@@ -19,3 +19,8 @@ $ mao web requests approve olive-ivory-valley-fern
 error: that sign-in request was already approved
 hint: Its browser receives the session on its next poll; a new sign-in needs a new request and a new match code.
 [exit code: 1]
+
+$ mao serve
+error: `mao serve` (pid <pid>) already serves <home> at http://127.0.0.1:<port>; two servers on one home would run its triggers and schedules twice
+hint: Open it with `MAOCODE_HOME=<home> mao web login`, stop it with `kill <pid>`, or serve another installation with `MAOCODE_HOME=<another directory> mao serve`.
+[exit code: 1]

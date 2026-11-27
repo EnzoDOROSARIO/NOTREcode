@@ -1,5 +1,5 @@
 import { Host } from '@maocode/host'
-import { Clock, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Clock, Config, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { cliErrors, type CliFailure } from './errors.ts'
 
@@ -116,5 +116,95 @@ const whereRequestsWait: Effect.Effect<string, CliFailure, FileSystem.FileSystem
   return `looked in ${home}, where no \`mao serve\` is running: a page asks the installation that serves it. On that machine run \`MAOCODE_HOME=<its home> mao web requests\`, or start one here with \`mao serve\`.`
 })
 
-/** The served address a one-shot command reads, as one namespace. */
-export const served = { requireOrigin, record, forget, whereRequestsWait }
+/** `<home>/servers/serve.lock`: the pid of the one `mao serve` this home runs. Liveness is checked, never a heartbeat. */
+const ServeLock = Schema.Struct({ pid: Schema.Int })
+
+const lockFile = (home: string) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    return path.join(home, 'servers', 'serve.lock')
+  })
+
+const alreadyExists = (error: PlatformError.PlatformError) => error.reason._tag === 'AlreadyExists'
+
+const writeLock = (file: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const host = yield* Host
+    return yield* fs.writeFileString(file, JSON.stringify({ pid: host.pid }), { flag: 'wx', mode: 0o600 }).pipe(
+      Effect.as(true),
+      Effect.catchIf(alreadyExists, () => Effect.succeed(false)),
+    )
+  })
+
+/** The refusal a second `mao serve` on one home prints: who holds it, where it answers, how to open or stop it. */
+const heldBy = (options: { readonly home: string; readonly pid: number; readonly file: string; readonly maoCommand: string }) =>
+  Effect.gen(function* () {
+    const live = yield* origin(options.home)
+    const elsewhere = 'or serve another installation with `MAOCODE_HOME=<another directory> mao serve`'
+    if (Option.isSome(live))
+      return cliErrors.failure(
+        `\`mao serve\` (pid ${String(options.pid)}) already serves ${options.home} at ${live.value}; two servers on one home would run its triggers and schedules twice`,
+        `Open it with \`${options.maoCommand} web login\`, stop it with \`kill ${String(options.pid)}\`, ${elsewhere}.`,
+      )
+    return cliErrors.failure(
+      `\`mao serve\` (pid ${String(options.pid)}) already holds ${options.home}, and has not recorded an address yet`,
+      `Wait for it to print its address, stop it with \`kill ${String(options.pid)}\`, ${elsewhere}. If pid ${String(options.pid)} is not a \`mao serve\`, remove ${options.file}.`,
+    )
+  })
+
+/**
+ * Claims the home for this `mao serve` until the scope closes: one server per installation, because two would both run
+ * the home's triggers, schedules and recorded address. `wx` on the lock decides a race; a lock whose pid died is removed
+ * and claimed once. A lock that cannot be read or decoded refuses (fail closed) and names the file.
+ */
+const claim = (options: { readonly home: string; readonly maoCommand: string }) =>
+  Effect.acquireRelease(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const host = yield* Host
+      const file = yield* lockFile(options.home)
+      yield* fs.makeDirectory(path.dirname(file), { recursive: true, mode: 0o700 })
+      if (yield* writeLock(file)) return
+      const text = yield* fs.readFileString(file).pipe(Effect.option)
+      const held = Option.flatMap(text, body => Schema.decodeUnknownOption(Schema.fromJsonString(ServeLock))(body))
+      if (Option.isNone(held))
+        return yield* cliErrors.failure(
+          `${file} names no \`mao serve\` this command can check, so another one may already serve ${options.home}`,
+          `If no \`mao serve\` runs for this home, remove ${file} and start again.`,
+        )
+      if (yield* host.isAlive(held.value.pid)) {
+        const refusal = yield* heldBy({ ...options, pid: held.value.pid, file })
+        return yield* refusal
+      }
+      yield* fs.remove(file, { force: true })
+      if (yield* writeLock(file)) return
+      return yield* cliErrors.failure(
+        `another \`mao serve\` started on ${options.home} at the same moment`,
+        `Run \`${options.maoCommand} web login\` to open the one that won, or stop it and start again.`,
+      )
+    }).pipe(
+      Effect.catchTag('PlatformError', error =>
+        Effect.fail(
+          cliErrors.failure(
+            `could not claim ${options.home} for this \`mao serve\`: ${error.message}`,
+            'Check that the home directory is writable by this user, then start again.',
+            'config_invalid',
+          ),
+        ),
+      ),
+    ),
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const host = yield* Host
+        const file = yield* lockFile(options.home)
+        const text = yield* fs.readFileString(file)
+        const held = Schema.decodeUnknownOption(Schema.fromJsonString(ServeLock))(text)
+        if (Option.isSome(held) && held.value.pid === host.pid) yield* fs.remove(file, { force: true })
+      }).pipe(Effect.catchCause(() => Effect.void)),
+  )
+
+/** The served address a one-shot command reads, and the one-server-per-home claim `mao serve` takes, as one namespace. */
+export const served = { requireOrigin, record, forget, whereRequestsWait, claim }
