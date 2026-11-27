@@ -366,6 +366,11 @@ describe('sign-in requests approved by the owner', () => {
             assert.strictEqual(pending.requests[0]?.matchCode, request.matchCode)
             assert.notInclude(listed.body, request.requestId, 'the browser’s request id never reaches the owner list')
 
+            const inbox = yield* postInvokeBody(running.url, 'inbox.list', ownerToken, { status: 'all' })
+            assert.strictEqual(inbox.status, 200, inbox.body)
+            assert.include(inbox.body, 'asks to sign in', 'the owner is notified in their inbox')
+            assert.include(inbox.body, request.matchCode, 'the notification carries the code to compare')
+
             const approvedAnswer = yield* postInvokeBody(running.url, 'web.approveAccess', ownerToken, { id: pending.requests[0]?.id ?? '', as: 'owner' })
             assert.strictEqual(approvedAnswer.status, 200, approvedAnswer.body)
 
