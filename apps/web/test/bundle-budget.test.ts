@@ -72,6 +72,13 @@ describe('web bundle budget', () => {
           [],
           'an island component module loads with the page: keep every registry `load` a dynamic import()',
         )
+        // A message's rich markdown (tables, links, diagram fences) is a dynamic import from the thread view, and the
+        // Mermaid frame is a second one: no table/link/diagram code, and no Mermaid, may ride along with the page.
+        assert.deepStrictEqual(
+          initialModules.filter(id => /\/web\/markdown-(rich|mermaid)\.ts$|\/node_modules\/mermaid\//u.test(id)),
+          [],
+          'the rich markdown renderer and the diagram frame load when the first message shows, not with the page',
+        )
         // The plain-HTTP path: a page that boots keeps its WebCrypto fingerprints, and only a boot failure or a missing
         // `crypto.subtle` fetches the failure screen and the pure SHA-256 fallback.
         assert.deepStrictEqual(

@@ -77,6 +77,8 @@ const Model = Schema.Struct({
   opened: Schema.Number,
   /** Rows the timeline draws: the last `shown` (`timeline.ts` `windowItems`), "Show earlier messages" raises it. */
   shown: Schema.Number,
+  /** The rich markdown renderer (tables, links, diagrams) loads after the page; until then the base renderer draws. */
+  rich: Schema.Literals(['idle', 'ready', 'failed']),
 })
 type Model = typeof Model.Type
 
@@ -97,6 +99,8 @@ const Message = defineMessageUnion({
   /** The thread's most recent run, read when the view opens (a reload shows the run state it ended in). */
   ReceivedLastRun: { runId: Schema.String },
   ToggledTool: { callId: Schema.String },
+  /** The rich markdown renderer loaded (or could not): the base renderer stays when it did not. */
+  RichMarkdownSettled: { loaded: Schema.Boolean },
   Interrupt: {},
   Interrupted: {},
   SteerFailed: { message: Schema.String },
@@ -345,6 +349,7 @@ const onAgentEvent = (model: Model, event: AgentEvent): Model => {
 const update = (model: Model, message: Message) =>
   Message.match<Update.ReturnWithOutMessage<Model, Message, ThreadViewOut, KernelClient>>(message, {
     UpdatedDraft: ({ value }) => ({ model: { ...model, draft: value } }),
+    RichMarkdownSettled: ({ loaded }) => ({ model: { ...model, rich: loaded ? 'ready' : 'failed' } }),
     ShowedEarlier: () => ({ model: { ...model, shown: model.shown + timelinePage } }),
     SubmittedNow: () => {
       const text = model.draft.trim()
@@ -398,7 +403,8 @@ const update = (model: Model, message: Message) =>
     ReceivedMessages: ({ event }) => {
       const arrived = event._tag === 'Snapshot' ? event.messages : [event.message]
       // A resumed watch snapshots only the messages after its cursor, so merge by id instead of replacing.
-      return withThumbs({ ...model, messages: arrived.reduce(upsert, model.messages), error: '' }, arrived)
+      const loaded = withThumbs({ ...model, messages: arrived.reduce(upsert, model.messages), error: '' }, arrived)
+      return { ...loaded, commands: [...loaded.commands, ...richMarkdownFor(loaded.model, textsOf(arrived))] }
     },
     ReceivedAgentEvent: ({ event }) => ({ model: onAgentEvent(model, event) }),
     ReceivedContext: ({ me, agentId, model: agentModel }) => ({
@@ -748,6 +754,35 @@ const shareView = (messageId: string, text: string, inputs: Inputs, h: HtmlBuild
         ),
       ]
 
+type RichMarkdown = typeof import('../markdown-rich.ts')
+
+/** The rich renderer once its chunk has loaded: `null` until then, so every view call stays synchronous. */
+let richMarkdown: RichMarkdown | null = null
+
+/** The base renderer keeps drawing when the chunk cannot load (offline, an old build): the message is still readable. */
+const LoadRichMarkdown = Command.define('LoadRichMarkdown', {
+  messages: [Message.RichMarkdownSettled],
+  execute: Effect.promise(() => import('../markdown-rich.ts')).pipe(
+    Effect.map(module => {
+      richMarkdown = module
+      return Message.RichMarkdownSettled({ loaded: true })
+    }),
+    Effect.catch(() => Effect.succeed(Message.RichMarkdownSettled({ loaded: false }))),
+  ),
+})
+
+/** Tables, links and diagram fences are what the base renderer leaves as plain text: only those load the rich chunk. */
+const hasRichMarkdown = (text: string) => /\n\s*\|[^\n]*\|/u.test(text) || /\]\([^)\s]+\)/u.test(text) || text.includes('```mermaid')
+
+const textsOf = (messages: ReadonlyArray<ThreadMessage>): ReadonlyArray<string> =>
+  messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
+
+const richMarkdownFor = (model: Model, texts: ReadonlyArray<string>) => (model.rich === 'idle' && texts.some(hasRichMarkdown) ? [LoadRichMarkdown()] : [])
+
+/** The rich renderer when its chunk loaded (tables, links, diagram frames), the base one until then. */
+const richView = (source: string, h: HtmlBuilder<Message>): ReadonlyArray<Html> =>
+  richMarkdown === null ? markdownView(source, h) : richMarkdown.markdownView(source, h)
+
 const itemView = (model: Model, item: Item, inputs: Inputs, h: HtmlBuilder<Message>): Html | null => {
   switch (item._tag) {
     case 'User':
@@ -772,7 +807,7 @@ const itemView = (model: Model, item: Item, inputs: Inputs, h: HtmlBuilder<Messa
         ],
         [
           ...(item.author === undefined ? [] : [h.p([h.Class(styles.author)], [item.author])]),
-          h.div([h.Class(classes(prose, item.live && styles.liveCaret))], markdownView(item.text, h)),
+          h.div([h.Class(classes(prose, item.live && styles.liveCaret))], richView(item.text, h)),
           ...(item.live ? [] : shareView(item.messageId, item.text, inputs, h)),
         ],
       )
@@ -983,6 +1018,7 @@ const emptyModel: Model = {
   recent: [],
   opened: 0,
   shown: timelinePage,
+  rich: 'idle',
 }
 
 /** The thread view as a UI contribution: `messages.watch` (resumed by the transport) plus live `agent.events`. */
