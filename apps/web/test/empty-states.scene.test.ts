@@ -1,5 +1,4 @@
 import { describe, it } from '@effect/vitest'
-import type { Column } from '@maocode/backlog/contracts'
 import type { HtmlBuilder } from 'foldkit/html'
 import { Effect, Option, Stream } from 'effect'
 import { Command, Mount } from 'foldkit'
@@ -27,7 +26,6 @@ import { OpenedInstall as PluginsOpenedInstall } from '../src/web/views/plugins.
  * Same-name stand-ins for the Commands a body builds: Scene matches a pending Command by name, so the handler is
  * exercised without exporting anything from the app or running an Effect.
  */
-const focusNewItem = Command.define('FocusNewItem', { messages: [BacklogMessage.AddFocused], execute: Effect.die('scene') })
 const loadBudgets = Command.define('LoadBudgets', { messages: [BudgetsMessage.Loaded, BudgetsMessage.Off], execute: Effect.die('scene') })
 const createDraft = Command.define('CreateDraft', { messages: [DraftPanelMessage.Failed], execute: Effect.die('scene') })
 /** The Usage island's Mount, by name: its own definition lives in a module the island loads lazily. */
@@ -38,6 +36,8 @@ const pluginsIsland = Mount.defineStream('PluginsIsland', { messages: [PluginsMe
 const budgetsIsland = Mount.defineStream('BudgetsIsland', { messages: [BudgetsMessage.Changed], execute: () => Stream.never })
 /** The Traces island's Mount, by name: its own definition lives in a module the island loads lazily. */
 const tracesIsland = Mount.defineStream('TracesIsland', { messages: [TracesMessage.StartThread], execute: () => Stream.never })
+/** The Backlog island's Mount, by name: its own definition lives in a module the island loads lazily. */
+const backlogIsland = Mount.defineStream('BacklogIsland', { messages: [BacklogMessage.Opened, BacklogMessage.Closed], execute: () => Stream.never })
 
 /** A body's view, refused when a body that must have one lost it: Scene renders through it. */
 const viewOf = <View>(body: { readonly view?: View }): View => {
@@ -45,24 +45,8 @@ const viewOf = <View>(body: { readonly view?: View }): View => {
   return body.view
 }
 
-const column = (id: string, name: string, category: Column['category']): Column => ({ id, name, category })
-
 const budgetsModel = (fields: Partial<BudgetsModel> = {}): BudgetsModel => ({ statuses: [], ...fields })
-const backlogModel = (fields: Partial<BacklogModel> = {}): BacklogModel => ({
-  open: true,
-  available: 'on',
-  columns: [column('todo', 'Todo', 'todo')],
-  items: [],
-  selected: '',
-  detail: null,
-  dragging: '',
-  draft: '',
-  comment: '',
-  busy: false,
-  error: '',
-  confirming: null,
-  ...fields,
-})
+const backlogModel: BacklogModel = {}
 
 type DraftState = Parameters<typeof draftBody.update>[0]
 type DraftMessage = Parameters<typeof draftBody.update>[1]
@@ -140,14 +124,16 @@ describe('web: every empty view offers one next action (Scene)', () => {
     )
   })
 
-  it('an empty backlog board offers Add an item, which focuses its title field', () => {
+  // The board's own next action (Add an item, which focuses its title field) lives inside the island now:
+  // `backlog.effect.test.ts` clicks it. The page keeps the host and its Mount.
+  it('the backlog board is an island, whose Mount the page draws', () => {
     Scene.scene(
       { update: backlogBody.update, view: backlogView },
-      Scene.given(backlogModel()),
-      Scene.expect(Scene.role('button', { name: 'Add an item' })).toExist(),
-      Scene.click(Scene.role('button', { name: 'Add an item' })),
-      Scene.Command.expectExact(focusNewItem),
-      Scene.Command.resolve(focusNewItem, BacklogMessage.AddFocused()),
+      Scene.given(backlogModel),
+      Scene.expect(Scene.selector('#backlog-island')).toExist(),
+      Scene.Mount.expectHas(backlogIsland),
+      // The board's own body is an Effect UI root: the page's half ends where the mount begins.
+      Scene.Mount.resolve(backlogIsland, BacklogMessage.Closed()),
     )
   })
 

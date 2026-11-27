@@ -468,8 +468,7 @@ const OpenThreadPanel = Command.define('OpenThreadPanel', {
     ),
 })
 
-/**
- * Settings reads its sections when it opens, not at boot: a page that never opens it fetches neither their bodies nor
+/** Settings reads its sections when it opens, not at boot: a page that never opens it fetches neither their bodies nor
  * their contracts, and an open always shows fresh values.
  */
 const LoadSettings = Command.define('LoadSettings', {
@@ -1483,6 +1482,7 @@ export const threadsApplication = placements.runtime({
       ClosedSidebar: () => (model.sidebarOpen ? { model: { ...model, sidebarOpen: false }, commands: [MoveFocus({ selector: '#open-sidebar' })] } : { model }),
       MovedFocus: () => ({ model }),
       LoadedPluginUi: ({ enabled }) => ({ model: { ...model, enabledPlugins: enabled } }),
+      // The board mounts and unmounts through its own request: the launcher opens it, and its island closes it.
       RequestedThreadPanel: ({ request }) => ({
         model: { ...model, threadPanelRequest: null },
         commands: [OpenThreadPanel({ threadId: request.threadId, title: request.title, replace: !request.newTab, panel: request.panel })],
