@@ -62,7 +62,7 @@
         {
           "kind": "unit",
           "file": "plugins/agent-loop/test/steering.test.ts",
-          "test": "`now` cancels an interruptible tool in flight and skips the calls the step had not started"
+          "test": "`now` cancels a tool in flight and rides the message into the next step"
         },
         {
           "kind": "unit",
