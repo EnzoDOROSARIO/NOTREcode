@@ -1,0 +1,27 @@
+{
+  "name": "@maocode/carrier-lan",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./carrier": "./src/carrier.ts",
+    "./config": "./src/config.ts",
+    "./direct": "./src/direct.ts"
+  },
+  "dependencies": {
+    "@maocode/host": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/relay": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/federation": "workspace:*",
+    "@maocode/pairing": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "@maocode/transport": "workspace:*"
+  }
+}
