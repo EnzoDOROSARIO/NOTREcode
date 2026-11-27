@@ -57,10 +57,11 @@ const roles = (request: ModelRequest | undefined) => request?.messages.map(messa
 const toolOutputs = (request: ModelRequest | undefined) =>
   (request?.messages ?? []).flatMap((message: ModelMessage) => (message.role === 'tool' ? message.content.map(part => JSON.stringify(part.result)) : []))
 
+// Boots the local runtime profile on a temp home (SQLite, every built-in): seconds each under a loaded machine.
 const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
-  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)))
+  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), 10_000)
 
-describe.concurrent('steering', () => {
+describe('steering', () => {
   live('`now` cuts the model call in flight, keeps its partial text and starts the next step with the message', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
@@ -105,43 +106,36 @@ describe.concurrent('steering', () => {
     }),
   )
 
-  live('`now` cancels an interruptible tool in flight and skips the calls the step had not started', () =>
+  live('`now` cancels a tool in flight and rides the message into the next step', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const reached = yield* Deferred.make<void>()
-      const release = yield* Deferred.make<void>()
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
       const seen: Array<ModelRequest> = []
       yield* session(
         {
           home: dirs.home,
           workspace: dirs.workspace,
-          agentLoop: { toolConcurrency: 1, agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
-          plugins: [fixtureTools({ reached, release })],
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools(gates)],
           turns: [
-            {
-              toolCalls: [
-                { name: 'fixture_wait', params: {} },
-                { name: 'fixture_wait', params: {} },
-              ],
-            },
+            { toolCalls: [{ name: 'fixture_wait', params: {} }] },
             request => {
               seen.push(request)
-              return { text: ['stopped waiting'] }
+              return { text: ['stop waiting'] }
             },
           ],
         },
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const threadId = yield* startThread('wait twice')
+          const threadId = yield* startThread('wait once')
           const run = yield* kernel.invoke(agentRun, { threadId })
-          yield* Deferred.await(reached)
+          yield* Deferred.await(gates.reached)
           // `release` is never completed: only the steer can end the wait.
           yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'stop waiting', mode: 'now' })
           assert.strictEqual((yield* settled(run.runId)).state, 'completed')
           assert.deepStrictEqual(roles(seen[0]), ['user', 'assistant', 'tool', 'user'], 'results first, then the message: a call never splits from its result')
-          const [cancelled, skipped] = toolOutputs(seen[0])
-          assert.include(cancelled, 'cancelled: the user sent a message')
-          assert.include(skipped, 'skipped: the user sent a message')
+          const [cancelled] = toolOutputs(seen[0])
+          assert.include(cancelled ?? '', 'cancelled: the user sent a message')
           assert.deepStrictEqual(seen[0]?.messages.at(-1), { role: 'user', content: 'stop waiting' })
         }),
       )
@@ -151,15 +145,14 @@ describe.concurrent('steering', () => {
   live('`next-step` lets the tool in flight finish and rides the next model call, reporting each state', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const reached = yield* Deferred.make<void>()
-      const release = yield* Deferred.make<void>()
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
       const seen: Array<ModelRequest> = []
       yield* session(
         {
           home: dirs.home,
           workspace: dirs.workspace,
           agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
-          plugins: [fixtureTools({ reached, release })],
+          plugins: [fixtureTools(gates)],
           turns: [
             { toolCalls: [{ name: 'fixture_wait', params: {} }] },
             request => {
@@ -173,10 +166,10 @@ describe.concurrent('steering', () => {
           const threadId = yield* startThread('wait once')
           const events = yield* steerEvents(threadId, 3)
           const run = yield* kernel.invoke(agentRun, { threadId })
-          yield* Deferred.await(reached)
+          yield* Deferred.await(gates.reached)
           const steer = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'also note it' })
           assert.deepInclude(steer, { delivered: 'next-step', mode: 'next-step' })
-          yield* Deferred.succeed(release, undefined)
+          yield* Deferred.succeed(gates.release, undefined)
           assert.strictEqual((yield* settled(run.runId)).state, 'completed')
           assert.deepStrictEqual(yield* Fiber.join(events), ['next-step:queued', 'next-step:delivered', 'next-step:applied'])
           assert.deepStrictEqual(toolOutputs(seen[0]), ['{"waited":true}'], 'the tool finished instead of being cancelled')

@@ -10,7 +10,7 @@ export const platform = NodeServices.layer
 
 const screenshots = globalThis.process?.env.MAOCODE_SCREENSHOTS === '1'
 
-export const layout = Effect.map(Path.Path, path => {
+const layout = Effect.map(Path.Path, path => {
   const root = path.resolve(import.meta.dirname, '..')
   const artifacts = path.join(root, 'artifacts')
   return {

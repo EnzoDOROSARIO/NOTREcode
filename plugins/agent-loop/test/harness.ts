@@ -110,7 +110,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
 
-export const fixtureWait = defineOperation({
+const fixtureWait = defineOperation({
   id: 'fixture.wait',
   kind: 'query',
   description: 'Waits until the test releases it.',
@@ -118,7 +118,7 @@ export const fixtureWait = defineOperation({
   output: Schema.Struct({ waited: Schema.Boolean }),
 })
 
-export const fixtureBig = defineOperation({
+const fixtureBig = defineOperation({
   id: 'fixture.big',
   kind: 'query',
   description: 'Returns a large text.',
@@ -126,7 +126,22 @@ export const fixtureBig = defineOperation({
   output: Schema.Struct({ text: Schema.String }),
 })
 
-export const fixtureRecord = defineOperation({
+/** Tools a test controls: `fixture.wait` signals `reached` and blocks until `release`; `fixture.big` returns `size` characters. */
+export const fixtureTools = (gates: { readonly reached: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }) =>
+  definePlugin({
+    id: 'fixture-tools',
+    version: '1.0.0',
+    operations: [fixtureWait, fixtureBig],
+    setup: Effect.succeed([
+      contribute(fixtureWait).impl({
+        name: 'gate',
+        run: () => Effect.as(Effect.andThen(Deferred.succeed(gates.reached, undefined), Deferred.await(gates.release)), { waited: true }),
+      }),
+      contribute(fixtureBig).impl({ name: 'fill', run: input => Effect.succeed({ text: 'x'.repeat(input.size) }) }),
+    ]),
+  })
+
+const fixtureRecord = defineOperation({
   id: 'fixture.record',
   kind: 'mutation',
   description: 'Records the participant that called it.',
@@ -166,21 +181,6 @@ export const fixtureApproval = (calls: Ref.Ref<ReadonlyArray<RecordedCall>>) =>
             return call
           }),
       }),
-    ]),
-  })
-
-/** Tools a test controls: `fixture.wait` signals `reached` and blocks until `release`; `fixture.big` returns `size` characters. */
-export const fixtureTools = (gates: { readonly reached: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }) =>
-  definePlugin({
-    id: 'fixture-tools',
-    version: '1.0.0',
-    operations: [fixtureWait, fixtureBig],
-    setup: Effect.succeed([
-      contribute(fixtureWait).impl({
-        name: 'gate',
-        run: () => Effect.as(Effect.andThen(Deferred.succeed(gates.reached, undefined), Deferred.await(gates.release)), { waited: true }),
-      }),
-      contribute(fixtureBig).impl({ name: 'fill', run: input => Effect.succeed({ text: 'x'.repeat(input.size) }) }),
     ]),
   })
 

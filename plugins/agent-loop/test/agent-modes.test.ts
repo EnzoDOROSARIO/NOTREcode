@@ -302,7 +302,7 @@ describe.concurrent('agent modes, prompt prefix and context inspector', () => {
             plugins: [fixtureTools(gates)],
             agentLoop: {
               defaultModel: model,
-              agents: [{ id: 'default', tools: ['fs.read', 'fixture.big'] }],
+              agents: [{ id: 'default', tools: ['fixture.big'] }],
               compaction: { contextWindow: 10_000, keepRecentTurns: 1, pruneMinChars: 1_000 },
             },
             turns: [
