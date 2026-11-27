@@ -1,5 +1,5 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
-│/┌─ Plugins · enabled · 63 ─────────────────────────────────────────────────┐ │
+│/┌─ Plugins · enabled · 64 ─────────────────────────────────────────────────┐ │
 │ │   ● threads              builtin · 0.3.0 · 21 ops                        │ │
 │ │   ● runs                 builtin · 0.2.0 · 25 ops                        │ │
 │ │   ○ inbox                builtin · no version · 3 ops                    │ │
@@ -16,8 +16,8 @@
 │ │   ○ advisor              builtin · no version · 1 op                     │ │
 │ │   ● reviews              builtin · 0.1.0 · 16 ops                        │ │
 │ │   ○ Relay                builtin · no version · 3 ops                    │ │
-│ │   ○ iroh carrier         builtin · no version · 0 ops                    │ │
-│ │   ○ Backlog              builtin · no version · 1 op                     │─┘
+│ │   ○ LAN carrier          builtin · no version · 0 ops                    │ │
+│ │   ○ iroh carrier         builtin · no version · 0 ops                    │─┘
 │ │ press x again to run it · any other key cancels                          │─┐
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
