@@ -1,6 +1,8 @@
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from 'effect/cli'
 import { Cause, Config, ConfigProvider, Effect, Layer, Logger, Option, References, Stdio } from 'effect'
 import { commandEntry, commandGroups, describeCommand, visibleCommands } from './command-table.ts'
+import { contributedRoots } from './contributed-index.ts'
+import { contributedTree } from './contributed.ts'
 import { type Generated, generatedCommands } from './exposed/commands.ts'
 import { generatedFor, leadingSettings } from './exposed/load.ts'
 import { isKnownCommand, mistypedCommand } from './obvious-command.ts'
@@ -566,130 +568,6 @@ const decisions = Command.make(
       module => module.decisions.recent(Option.getOrUndefined(config.limit), targetOf(config)),
     ),
 ).pipe(described('decisions'))
-
-/** Mirrors the budgets contract literals; the operation schemas stay the source of truth. */
-const budgetScopes = ['installation', 'project', 'thread', 'agent', 'participant', 'trigger', 'run'] as const
-const budgetMetrics = ['costMicros', 'tokens', 'calls', 'wallMillis', 'quotaPercent'] as const
-const budgetWindows = ['run', 'day', 'week', 'month', 'rolling', 'total'] as const
-const budgetsModule = () => import('./commands/budgets.ts')
-const budgetArgument = Argument.String('id').pipe(Argument.withDescription('Budget id (`mao budgets list`).'))
-const budgetSubject = Flag.optional(Flag.String('subject')).pipe(
-  Flag.withDescription('The project, thread, agent, participant, trigger or root run id; omitted: the budget applies to each one on its own.'),
-)
-const budgetStatusFlags = {
-  id: Flag.optional(Flag.String('id')).pipe(Flag.withDescription('Only this budget.')),
-  thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Only the budgets a call on this thread counts against.')),
-  ...remoteFlags,
-}
-const budgetsStatusCommand = (config: {
-  readonly id: Option.Option<string>
-  readonly thread: Option.Option<string>
-  readonly remote: boolean
-  readonly remoteUrl: Option.Option<string>
-}) =>
-  run(budgetsModule, module => module.budgets.status({ id: Option.getOrUndefined(config.id), thread: Option.getOrUndefined(config.thread) }, targetOf(config)))
-
-// The handler comes before `withSubcommands` (same rule as `usage`): `mao budgets` and `mao budgets status` are one command.
-const budgets = (generated: Generated) =>
-  Command.make('budgets', budgetStatusFlags, budgetsStatusCommand).pipe(
-    described('budgets'),
-    generatedCommands.withGenerated(generated, 'budgets', [
-      Command.make('status', budgetStatusFlags, budgetsStatusCommand).pipe(described('budgets status')),
-      Command.make('list', { ...remoteFlags }, config => run(budgetsModule, module => module.budgets.list(targetOf(config)))).pipe(described('budgets list')),
-      Command.make('show', { id: budgetArgument, ...remoteFlags }, config =>
-        run(budgetsModule, module => module.budgets.show(config.id, targetOf(config))),
-      ).pipe(described('budgets show')),
-      Command.make(
-        'set',
-        {
-          id: budgetArgument,
-          scope: Flag.optional(Flag.Literals('scope', budgetScopes)).pipe(Flag.withDescription(`${budgetScopes.join(' | ')}.`)),
-          subject: budgetSubject,
-          metric: Flag.optional(Flag.Literals('metric', budgetMetrics)).pipe(Flag.withDescription(`${budgetMetrics.join(' | ')}.`)),
-          window: Flag.optional(Flag.Literals('window', budgetWindows)).pipe(Flag.withDescription(`${budgetWindows.join(' | ')} (calendar windows are UTC).`)),
-          rollingMinutes: Flag.optional(Flag.Int('rolling-minutes')).pipe(Flag.withDescription('Length of a rolling window.')),
-          limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('In the metric unit: micro-dollars, tokens, calls, milliseconds or percent.')),
-          alertPercent: Flag.optional(Flag.Int('alert')).pipe(Flag.withDescription('Percent of the limit that sends one inbox alert per window (default 80).')),
-          pausePercent: Flag.optional(Flag.Int('pause')).pipe(Flag.withDescription('Percent of the limit that pauses running runs in scope (default 100).')),
-          onExceed: Flag.optional(Flag.Literals('on-exceed', ['deny', 'ask'] as const)).pipe(
-            Flag.withDescription('A call over the limit is refused (deny, default) or held for approval (ask).'),
-          ),
-          account: Flag.optional(Flag.String('account')).pipe(Flag.withDescription('quotaPercent: the ai-accounts account whose quota counts.')),
-          quotaWindow: Flag.optional(Flag.String('quota-window')).pipe(
-            Flag.withDescription('quotaPercent: a window id (five_hour) or kind (session, weekly).'),
-          ),
-          notify: Flag.optional(Flag.String('notify')).pipe(Flag.withDescription('Who gets alerts (default: the person behind the call).')),
-          disable: Flag.Boolean('disable').pipe(Flag.withDefault(false), Flag.withDescription('Keep the budget but stop enforcing it.')),
-          enable: Flag.Boolean('enable').pipe(Flag.withDefault(false), Flag.withDescription('Enforce a disabled budget again.')),
-          noResume: Flag.Boolean('no-resume').pipe(Flag.withDefault(false), Flag.withDescription('Do not resume the runs the budget held.')),
-          ...remoteFlags,
-        },
-        config =>
-          run(budgetsModule, module =>
-            module.budgets.set(
-              {
-                id: config.id,
-                scope: Option.getOrUndefined(config.scope),
-                subject: Option.getOrUndefined(config.subject),
-                metric: Option.getOrUndefined(config.metric),
-                window: Option.getOrUndefined(config.window),
-                rollingMinutes: Option.getOrUndefined(config.rollingMinutes),
-                limit: Option.getOrUndefined(config.limit),
-                alertPercent: Option.getOrUndefined(config.alertPercent),
-                pausePercent: Option.getOrUndefined(config.pausePercent),
-                onExceed: Option.getOrUndefined(config.onExceed),
-                account: Option.getOrUndefined(config.account),
-                quotaWindow: Option.getOrUndefined(config.quotaWindow),
-                notify: Option.getOrUndefined(config.notify),
-                enabled: config.disable ? false : config.enable ? true : undefined,
-                resume: !config.noResume,
-              },
-              targetOf(config),
-            ),
-          ),
-      ).pipe(described('budgets set')),
-      Command.make(
-        'remove',
-        {
-          id: budgetArgument,
-          confirm: Flag.Boolean('confirm').pipe(Flag.withDefault(false), Flag.withDescription('Required: the definition is deleted.')),
-          ...remoteFlags,
-        },
-        config => run(budgetsModule, module => module.budgets.remove({ id: config.id, confirm: config.confirm }, targetOf(config))),
-      ).pipe(described('budgets remove')),
-      Command.make(
-        'override',
-        {
-          id: budgetArgument,
-          subject: budgetSubject,
-          scope: Flag.optional(Flag.Literals('scope', ['call', 'run'] as const)).pipe(
-            Flag.withDescription('call (default): let --calls calls through; run: let every call of a run tree through until it ends.'),
-          ),
-          calls: Flag.optional(Flag.Int('calls')).pipe(Flag.withDescription('How many refused calls to let through (default 1).')),
-          run: Flag.optional(Flag.String('run')).pipe(
-            Flag.withDescription('--scope run: the run whose tree goes through; omitted: each run the budget holds.'),
-          ),
-          ...remoteFlags,
-        },
-        config =>
-          run(budgetsModule, module =>
-            module.budgets.override(
-              {
-                id: config.id,
-                scope: Option.getOrUndefined(config.scope),
-                subject: Option.getOrUndefined(config.subject),
-                calls: Option.getOrUndefined(config.calls),
-                runId: Option.getOrUndefined(config.run),
-              },
-              targetOf(config),
-            ),
-          ),
-      ).pipe(described('budgets override')),
-      Command.make('resume', { id: budgetArgument, subject: budgetSubject, ...remoteFlags }, config =>
-        run(budgetsModule, module => module.budgets.resume({ id: config.id, subject: Option.getOrUndefined(config.subject) }, targetOf(config))),
-      ).pipe(described('budgets resume')),
-    ]),
-  )
 
 const serveInstall = Command.make(
   'install',
@@ -2739,7 +2617,6 @@ const builders = [
   ['inbox', (generated: Generated) => inbox(generated)],
   ['review', (generated: Generated) => review(generated)],
   ['envelopes', (generated: Generated) => envelopes(generated)],
-  ['budgets', (generated: Generated) => budgets(generated)],
   ['mcp', (generated: Generated) => mcp(generated)],
   ['acp', (generated: Generated) => generatedCommands.attach(generated, acp)],
   ['page', (generated: Generated) => page(generated)],
@@ -2765,7 +2642,7 @@ const builders = [
   ['sessions', (generated: Generated) => sessions(generated)],
 ] as const
 
-const handWrittenNames: ReadonlySet<string> = new Set(builders.map(([name]) => name))
+const handWrittenNames: ReadonlySet<string> = new Set([...builders.map(([name]) => name), ...contributedRoots])
 
 /**
  * The top-level command an argv names, after the leading boolean settings: a hand-written name (`op` is `ops`) or the
@@ -2785,15 +2662,16 @@ const rootWord = (args: ReadonlyArray<string>, generated: Generated): string | u
  * path, hand-written leaves without arguments take them as subcommands, and groups only exposure fills come last.
  * `only`: build just that top-level command (`rootWord`); its help and parse are the same as in the whole tree.
  */
-const makeCli = (generated: Generated, only?: string) => {
+const makeCli = (generated: Generated, only?: string, parsers?: Effect.Success<ReturnType<typeof contributedTree.parsers>>, coreOnly = false) => {
   const handWritten = builders.filter(([name]) => only === undefined || name === only).map(([, build]) => build(generated))
+  const declared = coreOnly ? handWritten : [...handWritten, ...contributedTree.build(generated, only, parsers)]
   const onlyGenerated = only !== undefined && handWrittenNames.has(only) ? [] : generatedCommands.topLevel(generated, handWrittenNames, only)
   // `withHandler` must come before `withSubcommands`: the later combinator owns parsing, and a handler added after the
   // subcommands would be the one that always runs (effect/cli 4.1.5).
   return Command.make('mao', root, rootHandler).pipe(
     Command.withDescription(describeCommand('')),
     Command.withGlobalFlags([jsonSetting, quietSetting, noColorSetting, safeSetting, verboseSetting]),
-    Command.withSubcommands(onlyGenerated.length === 0 ? handWritten : [...handWritten, { group: generatedCommands.heading, commands: onlyGenerated }]),
+    Command.withSubcommands(onlyGenerated.length === 0 ? declared : [...declared, { group: generatedCommands.heading, commands: onlyGenerated }]),
   )
 }
 
@@ -2801,7 +2679,12 @@ const makeCli = (generated: Generated, only?: string) => {
  * `make`: the tree for one set of generated commands; `handWritten`: the tree alone (tests, the table invariants), built
  * on call so importing this module builds no tree.
  */
-export const cliTree = { make: makeCli, handWritten: () => makeCli(generatedCommands.none), rootWord }
+export const cliTree = {
+  make: makeCli,
+  handWritten: () => makeCli(generatedCommands.none),
+  core: () => makeCli(generatedCommands.none, undefined, undefined, true),
+  rootWord,
+}
 
 const usageCodeOf = (tag: string): ErrorCode | undefined => {
   switch (tag) {
@@ -2960,12 +2843,16 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     const generated = yield* generatedFor.args(args, cached?.manifest)
     // The cache was cold or stale above; the boot (when it happened) built the current table, so judge the words again.
     yield* refuseMistypedCommand({ args, generated: Effect.succeed({ paths: generatedPathsOf(generated), current: true }) })
-    const command = makeCli(generated, rootWord(args, generated))
+    const only = rootWord(args, generated)
     if (args[0] === '__complete') {
       const words = args[1] === '--' ? args.slice(2) : args.slice(1)
+      const parsers = yield* contributedTree.parsers(words[0])
+      const command = makeCli(generated, undefined, parsers)
       const module = yield* Effect.promise(() => import('./commands/completions.ts'))
       return yield* module.completions.printCandidates({ command, words, generated })
     }
+    const parsers = yield* contributedTree.parsers(only)
+    const command = makeCli(generated, only, parsers)
     const out = yield* Output
     const formatter = CliOutput.defaultFormatter({ colors: settings.color })
     // A bare command whose required argument is missing prints its help first (golden rule 11): the reader sees what to

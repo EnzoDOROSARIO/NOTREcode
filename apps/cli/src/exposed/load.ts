@@ -1,5 +1,6 @@
 import { Effect } from 'effect'
 import { commandGroups, commandTable } from '../command-table.ts'
+import { contributedRoots } from '../contributed-index.ts'
 import { type Generated, generatedCommands } from './commands.ts'
 import type { ManifestInspection } from './manifest.ts'
 
@@ -36,7 +37,10 @@ const unknownPath = ([first, second]: ReadonlyArray<string>) => {
  */
 export const needsCurrent = (args: ReadonlyArray<string>) => {
   if (args[0] === '__complete') {
-    const before = commandWords((args[1] === '--' ? args.slice(2) : args.slice(1)).slice(0, -1))
+    const words = args[1] === '--' ? args.slice(2) : args.slice(1)
+    const word = words[0]
+    if (word !== undefined && word !== '' && contributedRoots.some(root => (words.length === 1 ? root.startsWith(word) : root === word))) return false
+    const before = commandWords(words.slice(0, -1))
     return (!before.flagged && before.words.length <= 1) || unknownPath(before.words)
   }
   // Help always reads the cached table (`generatedFor`), stale or not: it never needs a boot.

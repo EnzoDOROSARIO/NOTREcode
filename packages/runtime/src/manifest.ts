@@ -102,6 +102,37 @@ export const PluginAccess = Schema.Struct({
 })
 export type PluginAccess = typeof PluginAccess.Type
 
+const CommandWord = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/u, { message: 'a command word is lower-case letters, digits and "-", starting with a letter or digit' }),
+)
+const OperationIds = Schema.Array(Schema.NonEmptyString)
+const CliModule = Schema.String.check(
+  Schema.isPattern(/^\.\/cli\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/u, { message: 'a plugin command module is a "./cli/…" package export' }),
+)
+const TuiModule = Schema.String.check(
+  Schema.isPattern(/^\.\/tui\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/u, { message: 'a plugin screen module is a "./tui/…" package export' }),
+)
+
+export const PluginCliCommand = Schema.Struct({
+  path: Schema.NonEmptyArray(CommandWord),
+  summary: Schema.NonEmptyString,
+  module: CliModule,
+  export: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-zA-Z_$][a-zA-Z0-9_$]*$/u, { message: 'an export name is an identifier' }))),
+  operations: OperationIds,
+  capabilities: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  json: Schema.NonEmptyString,
+  replaces: Schema.optionalKey(OperationIds),
+})
+export type PluginCliCommand = typeof PluginCliCommand.Type
+
+const PluginTuiScreen = Schema.Struct({
+  screen: CommandWord,
+  title: Schema.NonEmptyString,
+  slash: Schema.optionalKey(CommandWord),
+  module: TuiModule,
+  operations: OperationIds,
+})
+
 /**
  * What a plugin says about itself. Built-ins carry it as data (`builtin({ manifest })`); an installed plugin ships it
  * as `maocode.plugin.json` (or the `maocode` field of its `package.json`); a hot plugin file may export `manifest`.
@@ -144,6 +175,9 @@ export const PluginManifest = Schema.Struct({
     }),
   ),
   onboarding: Schema.optionalKey(Schema.Array(OnboardingStep)),
+  /** Command and screen discovery never needs the plugin entry. */
+  cli: Schema.optionalKey(Schema.Array(PluginCliCommand)),
+  tui: Schema.optionalKey(Schema.Array(PluginTuiScreen)),
 })
 export type PluginManifest = typeof PluginManifest.Type
 

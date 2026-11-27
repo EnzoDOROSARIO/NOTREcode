@@ -21,6 +21,8 @@
         "tooling/ui-scenes/main.ts",
         "plugins/*/ui/scenes.ts",
         "tooling/plugin-islands/main.ts",
+        // `node tooling/plugin-surfaces/main.ts` regenerates the CLI command surface tables the CLI ships.
+        "tooling/plugin-surfaces/main.ts",
       ],
       "project": ["bench/**/*.{ts,mjs}", "tooling/**/*.{ts,mjs}", "*.ts"],
       // tooling/lint-ratchet spawns node_modules/.bin/oxlint by path.

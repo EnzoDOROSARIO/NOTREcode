@@ -4,14 +4,7 @@ import { cliErrors } from './errors.ts'
 import { Output } from './output.ts'
 import { CliSettings } from './settings.ts'
 
-export interface ConfirmOptions {
-  /** `--yes`: the person already said yes on the command line. */
-  readonly yes: boolean
-  /** The y/n question a terminal shows. */
-  readonly question: string
-  /** What fails when nobody can be asked (a pipe, `--json`): the message, and the hint that names `--yes`. */
-  readonly unattended: { readonly message: string; readonly hint: string }
-}
+import type { ConfirmOptions } from '@maocode/cli-plugin'
 
 /**
  * Asks once before a state change the user must agree to: `--yes` answers it, a terminal shows `y/n`, anything else

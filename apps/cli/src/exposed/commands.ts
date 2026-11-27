@@ -37,13 +37,17 @@ const scalarFlag = (field: FieldSpec): Flag.Flag<unknown> => {
 }
 
 /** Every flag is optional on the command line: `--input` may carry the value; the handler checks what is required. */
-const flagOf = (field: FieldSpec, aliases: ReadonlyArray<string>): Flag.Flag<unknown> => {
+export const flagOf = (field: FieldSpec, aliases: ReadonlyArray<string>, allowMissing = true): Flag.Flag<unknown> => {
   const described = (flag: Flag.Flag<unknown>) =>
     aliases.reduce(
       (named, alias) => Flag.withAlias(named, alias),
       Flag.withDescription(flag, `${field.required ? '(required) ' : ''}${field.description}`.trim()),
     )
-  if (field.repeated) return described(Flag.map(Flag.atLeast(scalarFlag(field), 0), (values): unknown => (values.length === 0 ? undefined : values)))
+  if (field.repeated)
+    return described(
+      Flag.map(Flag.atLeast(scalarFlag(field), field.required && !allowMissing ? 1 : 0), (values): unknown => (values.length === 0 ? undefined : values)),
+    )
+  if (field.required && !allowMissing) return described(scalarFlag(field))
   return described(Flag.map(Flag.optional(scalarFlag(field)), (value): unknown => Option.getOrUndefined(value)))
 }
 

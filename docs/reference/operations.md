@@ -1090,7 +1090,7 @@ Item changes from now on, for live boards. Read-only.
 
 ### `budgets.get`
 
-query · exposed · `mao budgets get` · `mao budgets set`
+query · exposed · `mao budgets set` · `mao budgets show`
 
 One budget with its current status per subject: spent, remaining, forecast, held runs and unused overrides.
 
@@ -1102,7 +1102,7 @@ Schemas: [input](schemas/budgets.get.input.json) · [output](schemas/budgets.get
 
 ### `budgets.list`
 
-query · exposed · `mao budgets list`
+query · exposed · `mao budgets` · `mao budgets list`
 
 Every budget definition (config and stored), with its scope, metric, window, limit and thresholds.
 
@@ -4599,7 +4599,7 @@ Schemas: [input](schemas/plugins.disable.input.json) · [output](schemas/plugins
 
 ### `plugins.enable`
 
-mutation · exposed · `mao plugins enable`
+mutation · exposed · `mao budgets set` · `mao plugins enable`
 
 Enable a plugin in the installation (default) or project config and load it live. Fails with the missing requirements and how to fix them, or with the permissions to grant. `grant` adds accepted permissions to an installed plugin. Runs only when the user asked.
 

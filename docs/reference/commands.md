@@ -134,15 +134,14 @@
 
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
-| `mao budgets` | Spent, remaining and forecast per budget and subject, fullest first; held runs and unused overrides. | `budgets.status` | BudgetStatus[] |
-| `mao budgets get` (generated) | One budget with its current status per subject: spent, remaining, forecast, held runs and unused overrides. | `budgets.get` | the operation's encoded output (`mao ops describe budgets.get` has its schema) |
+| `mao budgets` | Spent, remaining and forecast per budget and subject, fullest first; held runs and unused overrides. | `budgets.list` `budgets.status` | BudgetStatus[] |
 | `mao budgets list` | Every budget definition: scope, metric, window, limit, thresholds, config or stored. | `budgets.list` | BudgetEntry[] |
-| `mao budgets override` | Let one (or --calls n) refused call through a budget, then resume the runs it held. | `budgets.override` | {granted, resumed: string[]} |
-| `mao budgets remove` | Delete a stored budget (needs --confirm); its spend history stays. | `budgets.remove` | {removed: BudgetEntry} |
-| `mao budgets resume` | Resume the runs a budget held: paused ones continue, refused ones retry. | `budgets.resume` | {resumed: string[], released: string[]} |
-| `mao budgets set` | Create a budget, or change one (flags override its current fields); raising a limit resumes the runs it held. | `budgets.get` `budgets.set` | {entry: BudgetEntry, previous: BudgetEntry\|null, resumed: string[]} |
-| `mao budgets show` | One budget and its status per subject. | `budgets.get` | {entry: BudgetEntry, statuses: BudgetStatus[]} |
-| `mao budgets status` | Spent, remaining and forecast per budget and subject, fullest first; held runs and unused overrides. | `budgets.status` | BudgetStatus[] |
+| `mao budgets override` | Let one (or --calls n) refused call through a budget, then resume the runs it held. | `budgets.list` `budgets.override` `runs.get` | {granted, resumed: string[]} |
+| `mao budgets remove` | Delete a stored budget (needs --confirm); its spend history stays. | `budgets.list` `budgets.remove` `runs.get` | {removed: BudgetEntry} |
+| `mao budgets resume` | Resume the runs a budget held: paused ones continue, refused ones retry. | `budgets.list` `budgets.resume` `runs.get` | {resumed: string[], released: string[]} |
+| `mao budgets set` | Create a budget, or change one (flags override its current fields); raising a limit resumes the runs it held. | `budgets.list` `plugins.enable` `budgets.get` `budgets.set` `runs.get` | {entry: BudgetEntry, previous: BudgetEntry\|null, resumed: string[]} |
+| `mao budgets show` | One budget and its status per subject. | `budgets.list` `budgets.get` | {entry: BudgetEntry, statuses: BudgetStatus[]} |
+| `mao budgets status` | Spent, remaining and forecast per budget and subject, fullest first; held runs and unused overrides. | `budgets.list` `budgets.status` | BudgetStatus[] |
 
 ## chat
 

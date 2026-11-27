@@ -62,3 +62,64 @@ describe('requiredPlugins', () => {
     ])
   })
 })
+
+const budgetCommand = {
+  path: ['budgets', 'set'],
+  summary: 'Create a budget, or change one.',
+  module: './cli/budgets',
+  export: 'set',
+  operations: ['budgets.get', 'budgets.set'],
+  capabilities: [],
+  json: '{entry: BudgetEntry}',
+  replaces: ['budgets.set'],
+}
+
+const budgetScreen = { screen: 'budgets', title: 'Budgets', slash: 'budgets', module: './tui/budgets', operations: ['budgets.status'] }
+
+describe('PluginManifest command and screen declarations', () => {
+  it('accepts a cli command and a tui screen as data, so help never loads the plugin module', () => {
+    const exit = decode({ id: 'budgets', cli: [budgetCommand], tui: [budgetScreen] })
+    assert.isTrue(Exit.isSuccess(exit), Exit.isFailure(exit) ? Cause.pretty(exit.cause) : '')
+    if (!Exit.isSuccess(exit)) return
+    assert.strictEqual(exit.value.cli?.[0]?.module, './cli/budgets')
+    assert.strictEqual(exit.value.tui?.[0]?.screen, 'budgets')
+  })
+
+  it('accepts the minimal command entry: a path, a summary, a module, operations and the JSON shape', () => {
+    assert.isTrue(Exit.isSuccess(decode({ id: 'g', cli: [{ path: ['greet'], summary: 'Say hello.', module: './cli/greet', operations: [], json: 'null' }] })))
+  })
+
+  it("rejects a module outside the plugin's ./cli or ./tui exports, naming the expected path", () => {
+    assert.include(failureMessage({ id: 'g', cli: [{ ...budgetCommand, module: '../cli/budgets' }] }), './cli/')
+    assert.include(failureMessage({ id: 'g', tui: [{ ...budgetScreen, module: './screen' }] }), './tui/')
+  })
+
+  it('rejects a command path that is not lower-case words, so help and dispatch can index it', () => {
+    assert.include(failureMessage({ id: 'g', cli: [{ ...budgetCommand, path: ['Budgets'] }] }), 'lower-case letters')
+    assert.isTrue(Exit.isFailure(decode({ id: 'g', cli: [{ ...budgetCommand, path: [] }] })))
+  })
+
+  it('leaves capabilities absent when a command needs the full profile, and reads [] as the core profile', () => {
+    const minimal = { path: ['greet'], summary: 'Say hello.', module: './cli/greet', operations: [], json: 'null' }
+    const read = decode({ id: 'g', cli: [minimal] })
+    assert.isTrue(Exit.isSuccess(read))
+    if (!Exit.isSuccess(read)) return
+    assert.isUndefined(read.value.cli?.[0]?.capabilities, 'a write that a plugin file may decorate boots the full profile')
+    const narrowed = decode({ id: 'g', cli: [{ ...minimal, capabilities: [] }] })
+    assert.isTrue(Exit.isSuccess(narrowed))
+    if (!Exit.isSuccess(narrowed)) return
+    assert.deepStrictEqual(narrowed.value.cli?.[0]?.capabilities, [], 'a read that needs no capability turns them all off')
+  })
+
+  it('rejects a command with no JSON shape, so `--json` documents what a script reads', () => {
+    assert.isTrue(Exit.isFailure(decode({ id: 'g', cli: [{ ...budgetCommand, json: '' }] })))
+  })
+
+  it('rejects an off-state key: a disabled plugin answers from its own module, not from the manifest', () => {
+    assert.isTrue(Exit.isFailure(decode({ id: 'g', cli: [{ ...budgetCommand, whenOff: 'guide' }] })))
+  })
+
+  it('rejects an unknown key in a command entry instead of ignoring a typo', () => {
+    assert.isTrue(Exit.isFailure(decode({ id: 'g', cli: [{ ...budgetCommand, capabilites: [] }] })))
+  })
+})

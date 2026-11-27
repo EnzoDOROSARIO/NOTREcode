@@ -1,0 +1,87 @@
+import type { CliSyntax } from '@maocode/cli-plugin'
+import type { ContributedValues } from './contributed.ts'
+import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'
+import { Effect, Option, Schema } from 'effect'
+import { Argument, Flag } from 'effect/cli'
+import { cliErrors } from './errors.ts'
+import { flagOf } from './exposed/commands.ts'
+
+/** effect/cli hands over its parsed flag values; this names them as JSON at the boundary, so a command never sees `unknown`. */
+const jsonValue = <T>(value: T): Schema.Json | undefined => Schema.decodeUnknownSync(Schema.UndefinedOr(Schema.Json))(value)
+
+const scalarArgument = (field: FieldSpec): Argument.Argument<unknown> => {
+  switch (field.type) {
+    case 'integer':
+      return Argument.Int(field.flag)
+    case 'number':
+      return Argument.Finite(field.flag)
+    case 'choice': {
+      const [first, ...rest] = field.choices
+      return first === undefined ? Argument.String(field.flag) : Argument.Literals(field.flag, [first, ...rest])
+    }
+    case 'boolean':
+      return Argument.map(Argument.Literals(field.flag, ['true', 'false']), value => value === 'true')
+    case 'string':
+    case 'json':
+      return Argument.String(field.flag)
+  }
+}
+
+const argumentOf = (field: FieldSpec): Argument.Argument<Schema.Json | undefined> => {
+  const scalar = Argument.withDescription(scalarArgument(field), field.description)
+  if (field.repeated) return Argument.map(Argument.atLeast(scalar, field.required ? 1 : 0), values => jsonValue(values.length === 0 ? undefined : values))
+  return field.required ? Argument.map(scalar, jsonValue) : Argument.map(Argument.optional(scalar), value => jsonValue(Option.getOrUndefined(value)))
+}
+
+const JsonText = Schema.fromJsonString(Schema.Json)
+interface ParsedField {
+  readonly field: FieldSpec
+  readonly value: Schema.Json | undefined
+}
+
+/** Keeps the values effect/cli parsed: an absent flag is undefined, never a group member. */
+const present = (fields: ReadonlyArray<ParsedField>): ReadonlyArray<{ readonly field: FieldSpec; readonly value: Schema.Json }> =>
+  fields.filter((each): each is { readonly field: FieldSpec; readonly value: Schema.Json } => each.value !== undefined)
+
+const groupedInput = (all: ReadonlyArray<ParsedField>): Schema.Json => {
+  const fields = present(all)
+  const names = [...new Set(fields.map(({ field }) => field.key[0]))]
+  return Object.fromEntries(
+    names.flatMap(name => {
+      if (name === undefined) return []
+      const matching = fields.filter(({ field }) => field.key[0] === name)
+      const leaf = matching.find(({ field }) => field.key.length === 1)
+      return [
+        [
+          name,
+          leaf === undefined ? groupedInput(matching.map(each => ({ field: { ...each.field, key: each.field.key.slice(1) }, value: each.value }))) : leaf.value,
+        ],
+      ]
+    }),
+  )
+}
+
+const inputOf = (fields: ReadonlyArray<FieldSpec>, values: Readonly<Record<string, Schema.Json | undefined>>, usage: string) =>
+  Effect.forEach(
+    fields.filter(field => values[field.flag] !== undefined),
+    field => {
+      const value = values[field.flag]
+      if (field.type !== 'json' || typeof value !== 'string') return Effect.succeed({ field, value })
+      return Schema.decodeUnknownEffect(JsonText)(value).pipe(
+        Effect.map(parsed => ({ field, value: parsed })),
+        Effect.mapError(error =>
+          cliErrors.failure(`${field.flag} is not JSON: ${error.message}`, `Run \`${usage} --help\` for its arguments and flags.`, 'invalid_value'),
+        ),
+      )
+    },
+  ).pipe(Effect.map(groupedInput))
+
+export const parserFor = (syntax: CliSyntax) => {
+  const args = fieldsOf(syntax.args)
+  const flags = fieldsOf(syntax.flags)
+  return {
+    args: Object.fromEntries(args.map(field => [field.flag, argumentOf(field)])),
+    flags: Object.fromEntries(flags.map(field => [field.flag, Flag.map(flagOf(field, [], false), jsonValue)])),
+    input: (values: ContributedValues, usage: string) => Effect.all({ args: inputOf(args, values.args, usage), flags: inputOf(flags, values.flags, usage) }),
+  }
+}

@@ -6,9 +6,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./cli/budgets": "./src/cli/budgets.ts"
   },
   "dependencies": {
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -18,5 +20,151 @@
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "budgets",
+    "cli": [
+      {
+        "path": [
+          "budgets"
+        ],
+        "summary": "Spent, remaining and forecast per budget and subject, fullest first; held runs and unused overrides.",
+        "module": "./cli/budgets",
+        "export": "status",
+        "operations": [
+          "budgets.list",
+          "budgets.status"
+        ],
+        "json": "BudgetStatus[]",
+        "capabilities": []
+      },
+      {
+        "path": [
+          "budgets",
+          "status"
+        ],
+        "summary": "Spent, remaining and forecast per budget and subject, fullest first; held runs and unused overrides.",
+        "module": "./cli/budgets",
+        "export": "status",
+        "operations": [
+          "budgets.list",
+          "budgets.status"
+        ],
+        "json": "BudgetStatus[]",
+        "capabilities": [],
+        "replaces": [
+          "budgets.status"
+        ]
+      },
+      {
+        "path": [
+          "budgets",
+          "list"
+        ],
+        "summary": "Every budget definition: scope, metric, window, limit, thresholds, config or stored.",
+        "module": "./cli/budgets",
+        "export": "list",
+        "operations": [
+          "budgets.list"
+        ],
+        "json": "BudgetEntry[]",
+        "capabilities": [],
+        "replaces": [
+          "budgets.list"
+        ]
+      },
+      {
+        "path": [
+          "budgets",
+          "show"
+        ],
+        "summary": "One budget and its status per subject.",
+        "module": "./cli/budgets",
+        "export": "show",
+        "operations": [
+          "budgets.list",
+          "budgets.get"
+        ],
+        "json": "{entry: BudgetEntry, statuses: BudgetStatus[]}",
+        "capabilities": [],
+        "replaces": [
+          "budgets.get"
+        ]
+      },
+      {
+        "path": [
+          "budgets",
+          "set"
+        ],
+        "summary": "Create a budget, or change one (flags override its current fields); raising a limit resumes the runs it held.",
+        "module": "./cli/budgets",
+        "export": "set",
+        "operations": [
+          "budgets.list",
+          "plugins.enable",
+          "budgets.get",
+          "budgets.set",
+          "runs.get"
+        ],
+        "json": "{entry: BudgetEntry, previous: BudgetEntry|null, resumed: string[]}",
+        "replaces": [
+          "budgets.set"
+        ]
+      },
+      {
+        "path": [
+          "budgets",
+          "remove"
+        ],
+        "summary": "Delete a stored budget (needs --confirm); its spend history stays.",
+        "module": "./cli/budgets",
+        "export": "remove",
+        "operations": [
+          "budgets.list",
+          "budgets.remove",
+          "runs.get"
+        ],
+        "json": "{removed: BudgetEntry}",
+        "replaces": [
+          "budgets.remove"
+        ]
+      },
+      {
+        "path": [
+          "budgets",
+          "override"
+        ],
+        "summary": "Let one (or --calls n) refused call through a budget, then resume the runs it held.",
+        "module": "./cli/budgets",
+        "export": "override",
+        "operations": [
+          "budgets.list",
+          "budgets.override",
+          "runs.get"
+        ],
+        "json": "{granted, resumed: string[]}",
+        "replaces": [
+          "budgets.override"
+        ]
+      },
+      {
+        "path": [
+          "budgets",
+          "resume"
+        ],
+        "summary": "Resume the runs a budget held: paused ones continue, refused ones retry.",
+        "module": "./cli/budgets",
+        "export": "resume",
+        "operations": [
+          "budgets.list",
+          "budgets.resume",
+          "runs.get"
+        ],
+        "json": "{resumed: string[], released: string[]}",
+        "replaces": [
+          "budgets.resume"
+        ]
+      }
+    ]
   }
 }

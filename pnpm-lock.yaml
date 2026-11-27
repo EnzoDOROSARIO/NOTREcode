@@ -464,6 +464,9 @@ importers:
       '@maocode/checkpoints':
         specifier: workspace:*
         version: link:../../plugins/checkpoints
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/code-intel':
         specifier: workspace:*
         version: link:../../plugins/code-intel
@@ -1070,6 +1073,15 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+
+  packages/cli-plugin:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
 
   packages/conformance:
     dependencies:
@@ -2128,6 +2140,9 @@ importers:
 
   plugins/budgets:
     dependencies:
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/inbox':
         specifier: workspace:*
         version: link:../inbox

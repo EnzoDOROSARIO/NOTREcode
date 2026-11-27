@@ -1,3 +1,5 @@
+import { contributedEntries } from './contributed-index.ts'
+
 /**
  * The command table: every `mao` command, what it calls and what `--json` prints. Help text, slash commands in the REPL,
  * shell completion (`mao __complete`), `mao guide commands` and the invariant tests all read this one list, so they
@@ -36,6 +38,8 @@ export interface CommandEntry {
   readonly replaces?: ReadonlyArray<string>
   /** Generated from an exposed operation (`exposed/plan.ts`), never written in this file. */
   readonly generated?: true
+  /** The plugin owning this static command contribution. */
+  readonly plugin?: string
   /**
    * How this command reaches another installation, or why it cannot leave this process. A command that calls operations
    * without a field is a known gap, listed in `apps/cli/test/remote-coverage.test.ts`.
@@ -76,8 +80,6 @@ export const commandGroups: Readonly<Record<string, string>> = {
   invites: 'Invitations into a thread: a browser link for one person or anyone, as a viewer or a member; list who joined and revoke access.',
   layout: "The web panel layout: this device's arrangement, reset to the default, named presets.",
   ui: 'The UI plugins contribute: panel kinds and slot items, with their order and where their code loads from.',
-  budgets:
-    'Budgets: limits on cost, tokens, calls, wall time or subscription quota per installation, project, thread, agent, participant, trigger or run tree.',
   config: 'Settings: what differs from the defaults and where each value comes from; set, unset, search, export, import, edit.',
   secrets:
     'Stored keys: put a pasted credential on this machine behind a backend (OS keyring, plain 0600 file, a vault), delete one, and see every store with the one command that makes it usable.',
@@ -121,7 +123,7 @@ const turnOperations = [
   'runs.reject',
 ]
 
-export const commandTable: ReadonlyArray<CommandEntry> = [
+const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: '',
     summary: 'On a terminal: the interactive REPL. With -p/--print: one headless turn (prompt from the argument or stdin). Otherwise: this help.',
@@ -365,62 +367,6 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     // The one flag the generated command cannot carry: following by cursor (`activity.list` has none of its own).
     replaces: ['activity.list'],
     json: '{entries: ActivityEntry[], kinds: KindReport[]}',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'budgets',
-    summary: 'Spent, remaining and forecast per budget and subject, fullest first; held runs and unused overrides.',
-    target: ops('budgets.status'),
-    json: 'BudgetStatus[]',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'budgets status',
-    summary: 'Spent, remaining and forecast per budget and subject, fullest first; held runs and unused overrides.',
-    target: ops('budgets.status'),
-    json: 'BudgetStatus[]',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'budgets list',
-    summary: 'Every budget definition: scope, metric, window, limit, thresholds, config or stored.',
-    target: ops('budgets.list'),
-    json: 'BudgetEntry[]',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'budgets show',
-    summary: 'One budget and its status per subject.',
-    target: ops('budgets.get'),
-    json: '{entry: BudgetEntry, statuses: BudgetStatus[]}',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'budgets set',
-    summary: 'Create a budget, or change one (flags override its current fields); raising a limit resumes the runs it held.',
-    target: ops('budgets.get', 'budgets.set'),
-    json: '{entry: BudgetEntry, previous: BudgetEntry|null, resumed: string[]}',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'budgets remove',
-    summary: 'Delete a stored budget (needs --confirm); its spend history stays.',
-    target: ops('budgets.remove'),
-    json: '{removed: BudgetEntry}',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'budgets override',
-    summary: 'Let one (or --calls n) refused call through a budget, then resume the runs it held.',
-    target: ops('budgets.override'),
-    json: '{granted, resumed: string[]}',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'budgets resume',
-    summary: 'Resume the runs a budget held: paused ones continue, refused ones retry.',
-    target: ops('budgets.resume'),
-    json: '{resumed: string[], released: string[]}',
     remote: { via: 'remote' },
   },
   {
@@ -1291,6 +1237,8 @@ export const replCommands: ReadonlyArray<{ readonly name: string; readonly usage
   },
   { name: 'quit', usage: '/quit', summary: 'Same as /exit.', target: local('leave the REPL') },
 ]
+
+export const commandTable: ReadonlyArray<CommandEntry> = [...coreCommandTable, ...contributedEntries]
 
 export const visibleCommands = commandTable.filter(entry => entry.hidden !== true)
 

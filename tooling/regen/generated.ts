@@ -1,4 +1,5 @@
 import { pluginIslandsFile } from '../plugin-islands/generate.ts'
+import { surfaceFiles } from '../plugin-surfaces/generate.ts'
 
 /**
  * The generated files, as one list every tool reads. `regen` writes them from source, the land tool restores them from
@@ -50,6 +51,12 @@ export const generated: ReadonlyArray<Generated> = [
     paths: [pluginIslandsFile],
     regenerate: root => ['node', 'tooling/plugin-islands/main.ts', root],
     verify: root => ['node', 'tooling/plugin-islands/main.ts', root, '--check'],
+  },
+  {
+    name: 'plugin-surfaces',
+    paths: surfaceFiles,
+    regenerate: root => ['node', 'tooling/plugin-surfaces/main.ts', root],
+    verify: root => ['node', 'tooling/plugin-surfaces/main.ts', root, '--check'],
   },
 ]
 

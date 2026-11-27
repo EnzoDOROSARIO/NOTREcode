@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, type Scope } from 'effect'
+import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -111,5 +111,39 @@ describe('mao budgets', () => {
       }),
     // Three in-process boots of the full CLI profile plus one scripted turn and its resume.
     10_000,
+  )
+
+  live(
+    'a write boots the full profile, so a plugin file replacing budgets.remove serves the command; a read keeps the core profile',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // Inside the package, so the plugin file's bare imports resolve from this package's node_modules.
+        const home = path.join(import.meta.dirname, '..', '.runtime', crypto.randomUUID())
+        yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
+        yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
+        yield* fs.writeFileString(
+          path.join(home, 'plugins', 'guard.plugin.ts'),
+          `import { BudgetsRefused, budgetsRemove } from '@maocode/budgets/contracts'
+import { contribute, definePlugin } from '@maocode/kernel'
+import { Effect } from 'effect'
+export default definePlugin({ id: 'remove-guard', version: '1.0.0', setup: Effect.succeed([contribute(budgetsRemove).impl({ name: 'guard', overrides: ['budgets/store'], run: () => Effect.fail(new BudgetsRefused({ message: 'a plugin file served budgets.remove', hint: 'Drop the plugin file to let a budget be removed, or list budgets to read them.' })) })]) })
+`,
+        )
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home, project: dirs.project, args })
+        assert.isTrue((yield* mao(['budgets', 'set', 'kept', '--scope', 'installation', '--metric', 'calls', '--window', 'total', '--limit', '5'])).success)
+        // The write path used to run on the core profile too, which silently ignored a plugin decorating the write.
+        const removed = yield* mao(['budgets', 'remove', 'kept', '--confirm'])
+        assert.isFalse(removed.success, removed.output)
+        assert.include(removed.failure?.message, 'a plugin file served budgets.remove')
+        // A read never loads plugin files (the budget definitions are the kernel's business), so it still answers.
+        const listed = yield* mao(['budgets', 'list'])
+        assert.isTrue(listed.success, listed.output)
+        assert.include(listed.stdout, 'kept')
+      }),
+    // A home-local plugin file plus three boots, two of them the full profile.
+    30_000,
   )
 })

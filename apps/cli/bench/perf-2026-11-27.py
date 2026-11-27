@@ -26,6 +26,7 @@ import time
 COMMANDS = {
     'version': ['--version'], 'help': ['--help'], 'status': ['status'],
     'threads': ['threads', 'list'], 'accounts': ['accounts', 'list'], 'doctor': ['doctor'],
+    'budgets': ['budgets'],
     'config': ['config', 'get', 'x'], 'prompt': ['-p', 'hi', '--model', 'offline/default'],
     'repl': [], 'tui': ['tui'],
 }
@@ -97,7 +98,7 @@ def run(directory, name, mode, environment, node, project):
             begin = time.monotonic()
             result = subprocess.run(['/usr/bin/time', '-l', *arguments], env=env, cwd=project, capture_output=True, timeout=30)
             elapsed = time.monotonic() - begin
-            expected = 1 if name == 'config' else 0
+            expected = 1 if name in ('config', 'budgets') else 0
             if result.returncode != expected:
                 raise RuntimeError(f'{name}: exit {result.returncode}: {result.stderr.decode()}')
             report = result.stderr
