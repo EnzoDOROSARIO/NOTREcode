@@ -426,13 +426,6 @@ const resizeDock = (layout: Layout, options: { readonly side: DockSide; readonly
     ? withDock(layout, options.side, { width: Math.round(Math.min(Math.max(options.width, dockWidthBounds.minimum), dockWidthBounds.maximum)) })
     : layout
 
-/** Sets the instance title a panel shows on its tab (a thread's title once it is known). */
-const retitlePanel = (layout: Layout, options: { readonly panel: PanelId; readonly title: string }): Layout => {
-  const panel = layout.panels[options.panel]
-  if (panel === undefined || panel.title === options.title) return layout
-  return { ...layout, panels: { ...layout.panels, [panel.id]: { ...panel, title: options.title } } }
-}
-
 /** Points a panel at another instance of its kind (the thread a sidebar click shows in the focused thread tab). */
 const retargetPanel = (layout: Layout, options: { readonly panel: PanelId; readonly params: Panel['params']; readonly title?: string }): Layout => {
   const panel = layout.panels[options.panel]
@@ -442,13 +435,6 @@ const retargetPanel = (layout: Layout, options: { readonly panel: PanelId; reado
     ...layout,
     panels: { ...layout.panels, [panel.id]: { ...rest, params: options.params, ...(options.title === undefined ? {} : { title: options.title }) } },
   }
-}
-
-/** The path (child indexes from the root) of every branch, with its orientation: what the view draws handles for. */
-const branchPaths = (layout: Layout): ReadonlyArray<{ readonly path: ReadonlyArray<number>; readonly branch: Branch }> => {
-  const walk = (node: SplitNode, path: ReadonlyArray<number>): ReadonlyArray<{ readonly path: ReadonlyArray<number>; readonly branch: Branch }> =>
-    node._tag === 'Leaf' ? [] : [{ path, branch: node }, ...node.children.flatMap((child, index) => walk(child.node, [...path, index]))]
-  return layout.root === null ? [] : walk(layout.root, [])
 }
 
 /** The layout operations: pure, each returns a valid layout, the same object for a no-op. */
@@ -483,7 +469,5 @@ export const Layouts = {
   moveFloating,
   clampRect,
   toggleMaximize,
-  retitlePanel,
   retargetPanel,
-  branchPaths,
 }

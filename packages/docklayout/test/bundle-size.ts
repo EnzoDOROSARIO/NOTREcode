@@ -33,6 +33,14 @@ import { pureCalls } from './demo/vite.ts'
  * close-back 16 439 B gz, +zen mode 16 869 B gz (eager 4 871 B gz, still under its 5 000). The lazy-body budget moves
  * to 17 200: the measured 16 869 plus ~300 B of headroom, rounded up to 100.
  */
+
+/**
+ * 2026-11-27 (plugin-ui chunk D): `UiSource.Island` (a plugin's Effect UI view, loaded from its `./ui/*` export) and the
+ * `Body.panelRequest` seam (a hosted body turns its own event into layout navigation). Measured with
+ * `node packages/docklayout/test/print-bundle-size.ts`: base 17 187 B gz, with both 17 264 B gz (+77 B), over the
+ * 17 200 budget. The budget is not raised: the same change trimmed the body back to 17 106 B gz (before 17 264, after
+ * 17 106) and the cap stays 17 200, ~94 B of headroom. The eager part is unchanged at 4 860 B gz.
+ */
 export const layoutBudgets = { eagerGzipBytes: 5_000, bodyGzipBytes: 17_200 } as const
 
 const gzipBytes = (text: string) =>

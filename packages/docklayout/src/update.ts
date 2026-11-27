@@ -369,8 +369,8 @@ export const makeUpdate = <R>(options: {
         const activated = inDock ? { model } : commit(model, Layouts.activatePanel(model.layout, { panel }))
         return { model: { ...activated.model, gesture: stepGesture(model.gesture, { type: 'pressTab', panel, x, y }), menu: null } }
       },
-      ActivatedTab: ({ panel, focus }) =>
-        commit({ ...model, menu: null }, Layouts.activatePanel(model.layout, { panel }), focus ? [FocusSelector({ selector: tabSelector(panel) })] : []),
+      ActivatedTab: ({ panel }) =>
+        commit({ ...model, menu: null }, Layouts.activatePanel(model.layout, { panel }), [FocusSelector({ selector: tabSelector(panel) })]),
       ClosedTab: ({ panel }) => {
         const closed = Layouts.closePanel(model.layout, { panel })
         // On a phone, closing the shown panel goes back to the one shown before it, not to its group neighbour.
@@ -437,7 +437,7 @@ export const makeUpdate = <R>(options: {
               ? moveShown(model.layout, group, action)
               : action === 'dock'
                 ? Layouts.dockGroup(model.layout, { group })
-                : keyCommand(focused, action === 'splitRight' ? 'splitRight' : action === 'splitDown' ? 'splitDown' : action === 'float' ? 'float' : 'maximize')
+                : keyCommand(focused, action)
         return commit({ ...model, menu: null }, layout, focusActiveTab(layout))
       },
       ToggledMenu: ({ menu }) => {

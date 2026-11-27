@@ -80,7 +80,7 @@ export const layoutActions: ReadonlyArray<LayoutAction> = [
     title: 'Show a panel',
     description: 'Selects a panel in its group and focuses that group, as clicking its tab does.',
     input: Schema.Struct({ panel: PanelId }),
-    messages: input => [Message.ActivatedTab({ panel: input.panel, focus: true })],
+    messages: input => [Message.ActivatedTab({ panel: input.panel })],
   }),
   action({
     name: 'layout.focusGroup',
@@ -94,10 +94,7 @@ export const layoutActions: ReadonlyArray<LayoutAction> = [
     title: 'Run a layout command',
     description: `Runs a keyboard command on the focused group, or on \`panel\` (selected and focused first): ${commandList}.`,
     input: Schema.Struct({ command: KeyCommand, panel: Schema.optionalKey(PanelId) }),
-    messages: input => [
-      ...(input.panel === undefined ? [] : [Message.ActivatedTab({ panel: input.panel, focus: true })]),
-      Message.Pressed({ command: input.command }),
-    ],
+    messages: input => [...(input.panel === undefined ? [] : [Message.ActivatedTab({ panel: input.panel })]), Message.Pressed({ command: input.command })],
   }),
   action({
     name: 'layout.group',

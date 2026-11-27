@@ -581,9 +581,8 @@ export const makeView = <R>(registry: Registry<R>) => {
           if (modifiers.ctrlKey || modifiers.altKey || modifiers.metaKey) return Option.none()
           const index = group.panels.indexOf(panel.id)
           const neighbour = tabNeighbours[key]?.(group.panels, index)
-          if (neighbour !== undefined) return Option.some(Message.ActivatedTab({ panel: neighbour, focus: true }))
+          if (neighbour !== undefined) return Option.some(Message.ActivatedTab({ panel: neighbour }))
           if (key === 'Delete') return Option.some(Message.ClosedTab({ panel: panel.id }))
-          if (key === 'Enter' || key === ' ') return Option.some(Message.ActivatedTab({ panel: panel.id, focus: true }))
           return Option.none()
         }),
       ],
@@ -698,7 +697,7 @@ export const makeView = <R>(registry: Registry<R>) => {
                         h.Role('menuitem'),
                         h.Class(styles.menuItem),
                         h.AriaCurrent(group.active === id ? 'true' : 'false'),
-                        h.OnClick(Message.ActivatedTab({ panel: id, focus: true })),
+                        h.OnClick(Message.ActivatedTab({ panel: id })),
                       ],
                       [titleOf(panel, inputs)],
                     ),
@@ -907,7 +906,7 @@ export const makeView = <R>(registry: Registry<R>) => {
           const index = group.panels.indexOf(panel.id)
           const neighbour =
             key === 'ArrowDown' ? group.panels[index + 1] : key === 'ArrowUp' ? group.panels[index - 1] : tabNeighbours[key]?.(group.panels, index)
-          if (neighbour !== undefined) return Option.some(Message.ActivatedTab({ panel: neighbour, focus: true }))
+          if (neighbour !== undefined) return Option.some(Message.ActivatedTab({ panel: neighbour }))
           if (key === 'Delete') return Option.some(Message.ClosedTab({ panel: panel.id }))
           if (key === 'Enter' || key === ' ') return Option.some(Message.ClickedRail({ panel: panel.id }))
           return Option.none()
@@ -1125,7 +1124,7 @@ export const makeView = <R>(registry: Registry<R>) => {
                                 h.Class(styles.switch),
                                 h.DataAttribute('wb-switch', panel.id),
                                 h.AriaSelected(current?.id === panel.id),
-                                h.OnClick(Message.ActivatedTab({ panel: panel.id, focus: false })),
+                                h.OnClick(Message.ActivatedTab({ panel: panel.id })),
                               ],
                               [iconOf(panel, h), h.span([h.Class(styles.tabTitle)], [title])],
                             ),

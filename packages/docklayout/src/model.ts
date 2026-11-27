@@ -84,7 +84,8 @@ export const Message = defineMessageUnion({
   },
   PressedTab: { panel: Schema.String, ...point, button: Schema.Number },
   ClosedTab: { panel: Schema.String },
-  ActivatedTab: { panel: Schema.String, focus: Schema.Boolean },
+  /** Showing a tab focuses it: the click, the keyboard and the palette all land the caret on the tab. */
+  ActivatedTab: { panel: Schema.String },
   FocusedGroup: { group: Schema.String },
   /** A rail item clicked: shows its panel, or collapses the dock when it is the one already shown. */
   ClickedRail: { panel: Schema.String },

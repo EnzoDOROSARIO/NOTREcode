@@ -12,6 +12,13 @@ import {
   Documents,
 } from '../src/layout/index.ts'
 
+/** Every branch's path (child indexes from the root): what a resize's `path` addresses. */
+const branchPaths = (layout: Layout): ReadonlyArray<ReadonlyArray<number>> => {
+  const walk = (node: NonNullable<Layout['root']>, path: ReadonlyArray<number>): ReadonlyArray<ReadonlyArray<number>> =>
+    node._tag === 'Leaf' ? [] : [path, ...node.children.flatMap((child, index) => walk(child.node, [...path, index]))]
+  return layout.root === null ? [] : walk(layout.root, [])
+}
+
 const valid = (layout: Layout) => {
   expect(layoutProblem(layout)).toBeUndefined()
   expect(Schema.is(LayoutSchema)(layout)).toBe(true)
@@ -170,7 +177,7 @@ describe('layout operations', () => {
     const split = valid(Layouts.movePanel(threeTabs(), { panel: 'p0', to: { _tag: 'Edge', group: 'g1', edge: 'left' } }))
     expect(Layouts.groupOrder(split)).toEqual(['g4', 'g1'])
     expect(Layouts.panelOrder(split).map(panel => panel.id)).toEqual(['p0', 'p2', 'p3'])
-    expect(Layouts.branchPaths(split).map(entry => entry.path)).toEqual([[]])
+    expect(branchPaths(split)).toEqual([[]])
   })
 })
 
@@ -267,7 +274,7 @@ const randomStep = (layout: Layout, next: (max: number) => number): Layout => {
     () => Layouts.movePanel(layout, { panel, to: pick(next, targets) ?? { _tag: 'Center', group } }),
     () => Layouts.movePanel(layout, { panel, to: pick(next, targets) ?? { _tag: 'Center', group } }),
     () => Layouts.closePanel(layout, { panel }),
-    () => Layouts.resize(layout, { path: pick(next, Layouts.branchPaths(layout))?.path ?? [], index: next(3), delta: (next(9) - 4) / 10 }),
+    () => Layouts.resize(layout, { path: pick(next, branchPaths(layout)) ?? [], index: next(3), delta: (next(9) - 4) / 10 }),
     () => Layouts.floatGroup(layout, { group }),
     () => Layouts.dockGroup(layout, { group, to: { edge } }),
     () => Layouts.toggleMaximize(layout, { group }),

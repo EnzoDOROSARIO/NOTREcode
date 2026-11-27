@@ -234,8 +234,8 @@ describe('layout update', () => {
     send(Message.OpenedPanel({ kind: 'notes', params: { topic: 'c' } }))
     const [a, b, c] = Object.keys(current().layout.panels)
     expect(current().layout.groups.g1?.panels).toEqual([a, b, c])
-    send(Message.ActivatedTab({ panel: a ?? '', focus: false }))
-    send(Message.ActivatedTab({ panel: c ?? '', focus: false }))
+    send(Message.ActivatedTab({ panel: a ?? '' }))
+    send(Message.ActivatedTab({ panel: c ?? '' }))
     send(Message.ClosedTab({ panel: c ?? '' }))
     return { shown: Layouts.activePanel(current().layout)?.id, a, b, current, send }
   }

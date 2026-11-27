@@ -88,7 +88,11 @@ export const body: Bundle.Body<Model, Message, void, IslandHostOut, KernelClient
 const panelPadding = css.class({ boxSizing: 'border-box', height: '100%', overflowY: 'auto', padding: 3, phone: { padding: 2 } })
 const decodeMessage = Schema.decodeUnknownOption(Message)
 
-export const hostedIsland = (options: { readonly id: string; readonly panel: boolean; readonly island: IslandModule }) => {
+export const hostedIsland = (options: {
+  readonly id: string
+  readonly panel: boolean
+  readonly island: IslandModule<IslandEvents, KernelClient | IslandParams>
+}) => {
   const mount = islandMountWithParams(`PluginIsland:${options.id}`, () => Promise.resolve(options.island))
   const islandView = defineView<Model, Message, Params>((_model, params, h) =>
     h.div([h.OnMount(mount({ params })), ...(options.panel ? [h.Class(panelPadding)] : [])], []),
