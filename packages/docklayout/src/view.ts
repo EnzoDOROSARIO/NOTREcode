@@ -523,12 +523,7 @@ export const makeView = <R>(registry: Registry<R>) => {
       input: options.input,
       slotId: `wb-${options.instance}`,
       h,
-      wrap: message => {
-        const request = Schema.is(Schema.Json)(message) ? body.panelRequest?.(message) : undefined
-        return request === undefined
-          ? Message.GotBodyMessage({ instance: options.instance, body: options.key, input: options.input, message })
-          : Message.OpenedPanel(request)
-      },
+      wrap: message => Message.GotBodyMessage({ instance: options.instance, body: options.key, input: options.input, message }),
     })
     // A fresh instance (no State yet, none saved) starts once it is on the page: its init State is kept, its Commands run.
     // The wrapper is always drawn, so the body's own element is not recreated when its first State is kept.

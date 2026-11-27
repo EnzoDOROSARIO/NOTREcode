@@ -320,6 +320,12 @@ export const makeUpdate = <R>(options: {
   const bodyMessage = (model: Model, message: Extract<Message, { readonly _tag: 'GotBodyMessage' }>): Return => {
     const body = registry.loaded(message.body)
     if (body === undefined) return { model }
+    // A body's event may ask for layout navigation instead of a State update (an island opening a thread).
+    if (body.panelRequest !== undefined) {
+      const event = Schema.decodeUnknownOption(Schema.Json)(message.message)
+      const request = Option.isSome(event) ? body.panelRequest(event.value) : undefined
+      if (request !== undefined) return open(model, Message.OpenedPanel({ kind: request.kind, params: request.params }))
+    }
     const stored = model.stored[message.instance]
     const current =
       model.states[message.instance] ??

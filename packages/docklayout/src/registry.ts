@@ -22,7 +22,7 @@ export interface Body<R> {
     message: unknown,
     input: unknown,
   ) => Option.Option<{ readonly state: unknown; readonly commands: ReadonlyArray<Command.Command<unknown, never, R>> }>
-  /** A body may turn one of its validated events into layout navigation. */
+  /** A body may turn one of its validated events into layout navigation; every other message comes back unchanged. */
   readonly panelRequest?: (message: Schema.Json) => { readonly kind: string; readonly params: Params } | undefined
   readonly view: <ParentMessage>(options: {
     readonly state: unknown

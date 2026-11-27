@@ -105,8 +105,11 @@ export const hostedIsland = (options: { readonly id: string; readonly panel: boo
   return {
     ...adapter,
     panelRequest: (message: Schema.Json) =>
-      Option.map(decodeMessage(message), decoded => (decoded._tag === 'OpenPanel' ? { kind: decoded.kind, params: decoded.params } : undefined)).pipe(
-        Option.getOrUndefined,
-      ),
+      Schema.is(Schema.Json)(message)
+        ? Option.match(decodeMessage(message), {
+            onNone: () => undefined,
+            onSome: decoded => (decoded._tag === 'OpenPanel' ? { kind: decoded.kind, params: decoded.params } : undefined),
+          })
+        : undefined,
   }
 }
