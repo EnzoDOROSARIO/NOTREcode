@@ -356,17 +356,19 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
     manifest: { requires: { plugins: ['threads', 'runs'] }, capabilities: { operations: ['inbox.*', 'notifications.*', 'push.*'] } },
     load: async config => {
       const inbox = await import('@maocode/inbox')
+      const web = await import('@maocode/web-app/notification')
       const desktop = config.desktopNotifications
       const webPush = config.webPush
       const options = {
         directory: config.directory,
         terminalNotifications: config.terminalNotifications,
         categories: config.categories,
+        // The kinds the center accepts, each from its one in-process producer.
+        notificationKinds: [{ kind: web.webAccessRequestKind, owner: { ...web.webAccessProducer, installation: null } }],
       }
-      const configured = config.directory !== undefined || config.terminalNotifications !== undefined || config.categories !== undefined
       // Its rows are written by detached observe taps: a closing runtime lets them finish before storage closes.
       return [
-        drainObserversOnClose(configured ? inbox.makeInboxPlugin(options) : inbox.inboxPlugin, { timeout: '2 seconds' }),
+        drainObserversOnClose(inbox.makeInboxPlugin(options), { timeout: '2 seconds' }),
         ...(desktop?.enabled === true ? [inbox.desktopNotificationsPlugin(desktop)] : []),
         // Its own plugin (`web-push`), so the plan says which channels send; the key resolves server-side per send.
         ...(webPush === undefined

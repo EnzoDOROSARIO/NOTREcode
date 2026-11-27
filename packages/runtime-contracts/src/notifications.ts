@@ -309,7 +309,54 @@ export class NotificationKinds {
           Effect.catchCause(cause => Effect.succeed(invokeFailed(Cause.pretty(cause).split('\n')[0] ?? 'unknown cause'))),
         )
     })
+
+  /**
+   * Close the events of `kind` its producer published under `dedupeKey`, once the source decided them elsewhere. Like
+   * `publish`, a missing `notify.resolve` answers `NoAdapter` and a failed receiver `Failed`, never `Accepted`.
+   */
+  static readonly resolve = (input: {
+    readonly kind: NotificationKind<unknown>
+    readonly dedupeKey: string
+    readonly resolution: NotificationResolution
+    readonly resolvedAt: number
+  }): Effect.Effect<PublishReceipt, never, Kernel> =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const known = yield* Effect.option(kernel.operation(notifyResolve.id))
+      if (Option.isNone(known)) return NoAdapterReceipt
+      return yield* kernel
+        .invoke(notifyResolve, {
+          schemaVersion: 1,
+          producer: input.kind.producer,
+          kind: input.kind.id,
+          dedupeKey: input.dedupeKey,
+          resolution: input.resolution,
+          resolvedAt: input.resolvedAt,
+        })
+        .pipe(Effect.catchCause(cause => Effect.succeed(invokeFailed(Cause.pretty(cause).split('\n')[0] ?? 'unknown cause'))))
+    })
+
+  /**
+   * The input a surface sends an action's operation: `id` is the event's subject (the resource the action is about,
+   * fixed by the producer), plus only the values of the action's declared editable `fields`. Every other key a surface
+   * collected is dropped, so a click can never retarget the action or override its subject.
+   */
+  static readonly actionInput = (input: {
+    readonly subject: NotificationSubject
+    readonly action: NotificationAction
+    readonly values?: Schema.JsonObject | undefined
+  }): Schema.JsonObject => {
+    const collected: Record<string, Schema.Json> = {}
+    for (const field of input.action.fields) {
+      if (field === 'id' || reservedKeys.has(field)) continue
+      const value = input.values?.[field]
+      if (value !== undefined) collected[field] = value
+    }
+    return { ...collected, id: input.subject.id }
+  }
 }
+
+const reservedKeys = new Set(['__proto__', 'constructor', 'prototype'])
 
 export class NotificationKindConflict extends Schema.TaggedError<NotificationKindConflict>()('NotificationKindConflict', {
   kind: Schema.String,

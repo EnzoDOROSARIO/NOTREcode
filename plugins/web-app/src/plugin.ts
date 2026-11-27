@@ -1,5 +1,5 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
-import { notificationsSend } from '@maocode/inbox/contracts'
+import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Participant, whenLoaded, withInvocation } from '@maocode/kernel'
+import { NotificationKinds } from '@maocode/runtime-contracts/notifications'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { Clock, Effect, Option, Schema } from 'effect'
@@ -28,6 +28,7 @@ import {
 import { resolveWebAppOptions, WebAppOptions, type WebAppOptions as WebAppSettings } from './settings.ts'
 import { WebSessions } from './resolver.ts'
 import { matchWords } from './match-words.ts'
+import { webAccessActions, webAccessDedupeKey, webAccessProducer, webAccessRequestKind } from './notification.ts'
 import { makeWebStore, migrations } from './store.ts'
 
 /** `plugins.builtin.web-app.config` plus the seams the host (chunk B) and a test inject. */
@@ -69,7 +70,6 @@ const qrOptions = { ecc: 'M', border: 2 } as const
 const exposeHint = 'Run `mao config set server.expose \'["@default","@ui"]\'` so the served page can call the UI operations.'
 
 const failure = (message: string, hint: string) => new WebFailure({ message, hint })
-
 
 /** Crockford base32: the owner types the request id, so I/L and O/U never look like 1/0. */
 const accessAlphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
@@ -458,37 +458,64 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
       const revokeGuests = (input: { readonly prefix: string }) =>
         Effect.flatMap(now, at => store.revokeGuests({ prefix: input.prefix, at })).pipe(Effect.withSpan('web guest revoke'))
 
+      /** In-process, as the kind's registered producer: the center accepts `web.access-request` from nobody else. */
+      const asProducer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        effect.pipe(
+          withInvocation({ participant: webAccessProducer, scope: {}, correlationId: 'web-access-request' }),
+          Effect.provideService(CallerGrant, undefined),
+        )
+
       /**
-       * The inbox row the owner sees: who asks and the two-word match code, with the two commands. Never the browser's
-       * request id. Inbox delivery is the inbox plugin's job; when it is off nothing is recorded and the request still
-       * waits for `mao web requests`.
+       * The owner's `web.access-request` notification: who asks and the two-word match code, with Approve and Deny
+       * actions and the two commands in the body. Never the browser's request id. With no receiver (`NoAdapter`) nothing
+       * is recorded and the request still waits for `mao web requests`; a failed receiver is logged, never retried here.
        */
-      const notifyOwner = (input: { readonly host: string; readonly name: string | null; readonly matchCode: string }) =>
+      const notifyOwner = (input: {
+        readonly accessId: string
+        readonly host: string
+        readonly name: string | null
+        readonly matchCode: string
+        readonly at: number
+        readonly expiresAt: number
+      }) =>
         Effect.gen(function* () {
           const owner = options.ownerParticipant
           if (owner === undefined) {
             yield* Effect.logDebug('web-app: no owner participant configured, so the sign-in request is not notified', { host: input.host })
             return
           }
-          const kernel = yield* Kernel
-          const found = yield* Effect.option(kernel.operation(notificationsSend.id))
-          if (Option.isNone(found)) {
-            yield* Effect.logDebug('web-app: no inbox plugin, so the sign-in request is not notified', { host: input.host })
-            return
-          }
-          yield* kernel
-            .invoke(notificationsSend, {
-              participant: { id: owner.id, kind: owner.kind, installation: null },
+          const receipt = yield* asProducer(
+            NotificationKinds.publish({
+              kind: webAccessRequestKind,
+              payload: { matchCode: input.matchCode, host: input.host, name: input.name },
+              audience: { _tag: 'Participant', participant: owner.id },
+              eventId: webAccessDedupeKey(input.accessId),
+              dedupeKey: webAccessDedupeKey(input.accessId),
+              subject: { kind: webAccessRequestKind.id, id: input.accessId, label: input.matchCode },
               title: `Someone asks to sign in to ${input.host} · ${input.matchCode}`,
               body: `${input.name ?? 'A visitor'} asks to sign in. Match code ${input.matchCode}. Approve: \`${approveCommandOf(input.matchCode)}\` · deny: \`${maoCommand} deny ${input.matchCode}\`. The request expires in five minutes.`,
-              source: { kind: 'web-app', id: 'access-request' },
+              actions: webAccessActions,
+              occurredAt: input.at,
+              expiresAt: input.expiresAt,
+            }),
+          )
+          if (receipt._tag === 'Failed')
+            yield* Effect.logWarning('web-app: the sign-in request notification was not recorded; the request still waits in `mao web requests`', {
+              message: receipt.message,
             })
-            .pipe(
-              Effect.catchTag('InboxStorageFailure', cause =>
-                Effect.logWarning('web-app: the sign-in request notification could not be recorded; the request still waits', { message: cause.message }),
-              ),
-            )
         })
+
+      /** Closes the owner's notification once the request is decided, wherever it was decided. */
+      const closeNotification = (accessId: string, at: number) =>
+        asProducer(
+          NotificationKinds.resolve({ kind: webAccessRequestKind, dedupeKey: webAccessDedupeKey(accessId), resolution: 'resolved', resolvedAt: at }),
+        ).pipe(
+          Effect.flatMap(receipt =>
+            receipt._tag === 'Failed'
+              ? Effect.logWarning('web-app: the decided sign-in request stays in the inbox until it expires', { message: receipt.message })
+              : Effect.void,
+          ),
+        )
 
       /** One pre-auth request: a bounded pending row, its secret id for the browser only, and the owner's notification. */
       const askForAccess = (input: {
@@ -531,7 +558,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
               hint: 'Approve or deny one with `mao web requests`, or wait five minutes for them to expire, then ask again.',
             })
           }
-          yield* notifyOwner({ host, name, matchCode })
+          yield* notifyOwner({ accessId, host, name, matchCode, at, expiresAt })
           return { requestId, matchCode, host, expiresAt, ...pageHintOf(matchCode) }
         }).pipe(Effect.withSpan('web access request'))
 
@@ -632,14 +659,17 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
           const id = yield* requestIdOf({ id: input.id, at })
           const decided = yield* store.approveAccessRequest({ id, participant, sessionDays: settings.sessionDays, at })
           if (!decided.approved) return yield* decisionHints[decided.reason](input.id)
+          yield* closeNotification(id, at)
           return { request: decided.request, participant }
         }).pipe(Effect.withSpan('web access approve'))
 
       const denyAccess = (input: { readonly id: string }) =>
         Effect.gen(function* () {
           const at = yield* now
-          const decided = yield* store.denyAccessRequest({ id: yield* requestIdOf({ id: input.id, at }), at })
+          const id = yield* requestIdOf({ id: input.id, at })
+          const decided = yield* store.denyAccessRequest({ id, at })
           if (!decided.denied) return yield* decisionHints[decided.reason](input.id)
+          yield* closeNotification(id, at)
           return { request: decided.request }
         }).pipe(Effect.withSpan('web access deny'))
 

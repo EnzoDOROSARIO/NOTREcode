@@ -1,0 +1,31 @@
+import type { Participant } from '@maocode/kernel'
+import { type NotificationAction, NotificationKinds } from '@maocode/runtime-contracts/notifications'
+import { Schema } from 'effect'
+import { webApproveAccess, webDenyAccess } from './contracts.ts'
+
+/** The producer identity a sign-in request is published under; the center accepts the kind from this owner only. */
+export const webAccessProducer: Participant = { id: 'web-app', kind: 'service' }
+
+/**
+ * A browser waits for the owner to approve it. The payload is what an owner screen shows next to the buttons: the match
+ * code to compare, the host and the name the browser gave. Never the browser's request id, a token or a path.
+ */
+export const webAccessRequestKind = NotificationKinds.define({
+  id: 'web.access-request',
+  version: 1,
+  producer: 'web-app',
+  severity: 'blocking',
+  payload: Schema.Struct({ matchCode: Schema.String, host: Schema.String, name: Schema.NullOr(Schema.String) }),
+})
+
+/**
+ * Approve and Deny run `web.approveAccess` / `web.denyAccess` with the request's owner-facing id (the subject), under
+ * whoever clicks: the operation re-checks the caller's exposure and that the request is still pending when it runs.
+ */
+export const webAccessActions: ReadonlyArray<NotificationAction> = [
+  { id: 'approve', label: 'Approve', operation: webApproveAccess.id, fields: [], style: 'primary' },
+  { id: 'deny', label: 'Deny', operation: webDenyAccess.id, fields: [], style: 'danger' },
+]
+
+/** One request is one notification: approving, denying or expiring it closes the same row. */
+export const webAccessDedupeKey = (accessId: string): string => `web.access-request:${accessId}`

@@ -17,7 +17,7 @@ ever holding a `server.tokens` value.
   row on every call of the connection the session opened, so a revoke refuses its very next call.
 - **Ask the owner** (the sign-in page's Request access button, with an optional name): `web.requestAccess` creates a
   pending request that expires in five minutes and shows a two-word match code while the page polls
-  `web.requestStatus`. The owner gets an inbox notification, sees the request in `mao web requests` (or the Access
+  `web.requestStatus`. The owner gets a `web.access-request` notification (neutral contract, kind owned by this plugin, audience the configured owner) with Approve and Deny actions that run `web.approveAccess` / `web.denyAccess` with the request id as the clicker, re-checked when they run; deciding the request anywhere closes it. The owner also sees the request in `mao web requests` (or the Access
   requests panel), compares the code and approves (`web.approveAccess`) or denies (`web.denyAccess`). Approval hands the
   browser a session on its next poll, acting as the approving owner; denial and expiry say so and the page falls back to
   a login link. The browser's request id is stored only as a hash and never appears in a list, a notification or a span;

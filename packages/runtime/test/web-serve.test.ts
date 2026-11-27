@@ -426,9 +426,14 @@ describe('sign-in requests approved by the owner', () => {
             assert.include(inbox.body, 'asks to sign in', 'the owner is notified in their inbox')
             assert.include(inbox.body, request.matchCode, 'the notification carries the code to compare')
             assert.include(inbox.body, `MAOCODE_HOME=${dirs.home} mao approve ${request.matchCode}`, 'the owner’s notification names the home')
+            assert.include(inbox.body, '"kind":"web.access-request"', 'the center accepted the kind from its registered producer')
+            assert.include(inbox.body, '"operation":"web.approveAccess"', 'the row offers Approve as a typed operation call')
 
             const approvedAnswer = yield* postInvokeBody(running.url, 'web.approveAccess', ownerToken, { id: pending.requests[0]?.id ?? '', as: 'owner' })
             assert.strictEqual(approvedAnswer.status, 200, approvedAnswer.body)
+            const needsYou = yield* postInvokeBody(running.url, 'inbox.list', ownerToken, { view: 'needs-you' })
+            assert.strictEqual(needsYou.status, 200, needsYou.body)
+            assert.notInclude(needsYou.body, request.matchCode, 'approving closes the notification')
 
             const status = yield* requestStatus(running.url, request.requestId)
             assert.strictEqual(status.status, 200, status.body)
