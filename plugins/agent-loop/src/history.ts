@@ -114,6 +114,51 @@ const userText = (message: Message): string | undefined => {
 }
 
 /**
+ * The turns the prompt keeps verbatim when no compaction setting names a number. A marker never prunes a result of one of
+ * them, and `Conversation.windowResults` names them.
+ */
+export const keepRecentTurns = 2
+
+/** The tool result ids a message carries. */
+const resultsOf = (message: Message): ReadonlyArray<string> => message.parts.flatMap(part => (part._tag === 'ToolResult' ? [part.callId] : []))
+
+/** Where the live cached window starts in a transcript: the first entry of its oldest kept turn. */
+const windowCut = (entries: ReadonlyArray<Entry>): number => {
+  const starts = turnStarts(entries)
+  if (starts.length <= keepRecentTurns) return 0
+  // With one turn older than the kept ones, the oldest kept turn starts at index starts.length - keep.
+  return starts[starts.length - keepRecentTurns] ?? 0
+}
+
+/** The messages inside the live cached window never change once sent, so a marker may not prune their results. */
+const keptWindowFrom = (userSeqs: ReadonlyArray<number>): number =>
+  userSeqs.length <= keepRecentTurns ? Number.POSITIVE_INFINITY : (userSeqs[userSeqs.length - keepRecentTurns] ?? Number.POSITIVE_INFINITY)
+
+/**
+ * The prune set a marker may apply: only results of the turns it summarized, meaning stored before the live window.
+ * The live window starts at the oldest kept turn, and its results are the bytes a provider cache already holds, so
+ * pruning one of them would rewrite the prefix the cache is keyed on.
+ */
+const markerPrune = (input: {
+  readonly messages: ReadonlyArray<Message>
+  readonly marker: CompactionMarker
+  readonly selfId: string
+}): ReadonlyArray<string> => {
+  const own = input.messages.filter(message => isOwn(message, input.selfId))
+  const userSeqs = input.messages.flatMap(message => (isOwn(message, input.selfId) || userText(message) === undefined ? [] : [message.seq]))
+  const keptFrom = keptWindowFrom(userSeqs)
+  const through = input.marker.throughSeq
+  const before = new Set(own.flatMap(message => (message.seq < keptFrom && (through === null || message.seq <= through) ? resultsOf(message) : [])))
+  return input.marker.pruned.filter(id => before.has(id))
+}
+
+const isOwn = (message: Message, selfId: string) => message.author.kind === 'agent' && message.author.id === selfId
+
+/** The results inside the live cached window: those of the kept turns, which no marker ever prunes. */
+const windowResults = (entries: ReadonlyArray<Entry>): ReadonlyArray<string> =>
+  entries.slice(windowCut(entries)).flatMap(entry => (entry._tag === 'Self' ? resultsOf(entry.message) : []))
+
+/**
  * Reads a thread as one agent sees it. Messages the agent posted are its own turns; everything else is user input.
  * A user message posted while a step was running (seq after that step's `promptThrough`) is placed after the step's
  * output and tool results, so a steering message never splits a tool call from its result.
@@ -128,7 +173,7 @@ const historyOf = (messages: ReadonlyArray<Message>, selfId: string): ThreadHist
     if (!own(message)) continue
     const marker = markerOf(message)
     if (marker === undefined) continue
-    for (const id of marker.pruned) pruned.set(id, marker.kept ?? dropAll)
+    for (const id of markerPrune({ messages, marker, selfId })) pruned.set(id, marker.kept ?? dropAll)
     if (marker.summary !== null && marker.throughSeq !== null && (summary === undefined || marker.throughSeq >= summary.throughSeq))
       summary = { text: marker.summary, throughSeq: marker.throughSeq, skills: marker.skills ?? [] }
   }
@@ -319,6 +364,7 @@ export class Conversation {
   static readonly toModelMessages = toModelMessages
   static readonly estimateTokens = estimateTokens
   static readonly split = splitForCompaction
+  static readonly windowResults = windowResults
   static readonly largeResults = largeResults
   static readonly transcript = transcriptOf
   static readonly loadedSkills = loadedSkills

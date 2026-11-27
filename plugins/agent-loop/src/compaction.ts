@@ -81,7 +81,9 @@ export const compactThread = (input: CompactInput) =>
     const history = prompt.history
     const keep = { headChars: input.settings.pruneHeadChars, tailChars: input.settings.pruneTailChars }
     const { head } = Conversation.split(history.entries, input.settings.keepRecentTurns)
-    const newlyPruned = Conversation.largeResults(head, input.settings.pruneMinChars).filter(id => !history.pruned.has(id))
+    // Only results outside the live cached window: pruning one inside it would rewrite the bytes a provider cache holds.
+    const window = new Set(Conversation.windowResults(history.entries))
+    const newlyPruned = Conversation.largeResults(head, input.settings.pruneMinChars).filter(id => !history.pruned.has(id) && !window.has(id))
     const pruned = new Map([...history.pruned, ...newlyPruned.map(id => [id, keep] as const)])
     const estimate = (messagesAfter: ReadonlyArray<ModelMessage>) =>
       Math.ceil(JSON.stringify({ system: prompt.system, messages: messagesAfter, tools: prompt.tools }).length / 4)

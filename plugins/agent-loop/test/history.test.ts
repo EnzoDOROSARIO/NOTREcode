@@ -140,6 +140,45 @@ describe('history', () => {
     assert.deepStrictEqual(Conversation.loadedSkills(history.entries), ['tdd'])
   })
 
+  it('prunes only results of summarized turns: never one inside the live cached window', () => {
+    const history = Conversation.of(
+      [
+        // Turn one is older than the kept turns, so its result is prunable.
+        message(1, 'user', [text('old')]),
+        message(2, 'self', [step(1), call('old-call')]),
+        message(3, 'self', [step(1), result('old-call')]),
+        // Turn two and three are the kept turns; the marker below must not reach their results.
+        message(4, 'user', [text('kept one')]),
+        message(5, 'self', [step(4), call('kept-call')]),
+        message(6, 'self', [step(4), result('kept-call')]),
+        message(7, 'user', [text('kept two')]),
+        message(8, 'self', [step(7), call('live-call')]),
+        message(9, 'self', [step(7), result('live-call')]),
+        message(10, 'self', [
+          {
+            _tag: 'Extension',
+            kind: partKinds.compaction,
+            data: { summary: null, throughSeq: null, pruned: ['old-call', 'kept-call', 'live-call'], tokensBefore: 0, tokensAfter: 0 },
+          },
+        ]),
+      ],
+      self,
+    )
+    // The marker named every result; the live window keeps its own whole and only the oldest turn is pruned.
+    assert.deepStrictEqual([...history.pruned.keys()], ['old-call'])
+    assert.deepStrictEqual([...Conversation.windowResults(history.entries)], ['kept-call', 'live-call'])
+    const results = Conversation.toModelMessages(history).flatMap(message => (message.role === 'tool' ? message.content : []))
+    for (const id of ['kept-call', 'live-call'])
+      assert.deepInclude(
+        results.find(part => part.id === id),
+        { result: { content: 'x' } },
+      )
+    assert.deepInclude(
+      results.find(part => part.id === 'old-call'),
+      { result: { pruned: 'Output removed to save context; call the tool again if you need it.' } },
+    )
+  })
+
   it('moves the compaction cut to an earlier turn when a kept message has a lower seq than a summarized one', () => {
     // The steer (seq 5) is ordered after the step's result (seq 6): cutting before it would summarize seq 6 but keep seq 5.
     const history = Conversation.of(
