@@ -72,6 +72,12 @@ describe('plugin islands', () => {
       const rendered = yield* renderPluginIslands(scratch)
       assert.include(rendered, `'${fixtureModule}': () => import('${fixtureModule}')`)
       assert.notInclude(rendered, '@fixture/panels/contracts')
+      yield* fs.writeFileString(
+        path.join(plugin, 'package.json'),
+        JSON.stringify({ name: '@fixture/panels', exports: { './ui': './hello.ts', './ui/*': './*.ts', './ui/unused': null } }),
+      )
+      const unsupported = yield* renderPluginIslands(scratch)
+      assert.notInclude(unsupported, '@fixture/panels/ui/')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
