@@ -1,6 +1,4 @@
-# The full local gate on every push to main and every pull request: the static checks first, then the unit, system
-# and acceptance suites side by side. Each suite is its own job, so a failure names the suite that broke and the three
-# test suites never share a runner.
+# Run the static checks for every change. The test jobs run separately so a failure names the suite that broke.
 #
 # Toolchain pins: Node from `.node-version`, pnpm from `packageManager` (so pnpm 12 and the lockfile cannot drift apart),
 # Bun from `apps/cli/build.ts`'s compile target, jj from the release the `workspace-jj` and `checkpoints` tests drive.
@@ -21,8 +19,51 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    outputs:
+      docs-only: ${{ steps.paths.outputs.docs-only }}
+    steps:
+      - name: Check out the commit and its history
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify changes
+        id: paths
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=
+          case "$GITHUB_EVENT_NAME" in
+            push) base=$BEFORE ;;
+            pull_request) base=$(git rev-parse "$GITHUB_SHA^1") ;;
+          esac
+
+          # A new ref or a rewritten history may not have a usable previous commit. In doubt, skip no tests.
+          docs_only=false
+          if [[ -n "$base" ]] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+            changed="$RUNNER_TEMP/ci-changed-paths"
+            git diff --no-renames --name-only -z "$base" "$GITHUB_SHA" -- > "$changed"
+            if [[ -s "$changed" ]]; then
+              docs_only=true
+            fi
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                docs/*|plans/*|*.md|.agents/*) ;;
+                *) docs_only=false ;;
+              esac
+            done < "$changed"
+          fi
+          echo "docs-only=$docs_only" >> "$GITHUB_OUTPUT"
+
   checks:
     name: checks
+    needs: changes
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
@@ -42,25 +83,31 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Typecheck
+        if: needs.changes.outputs.docs-only != 'true'
         run: node --run typecheck
 
       - name: Lint (ratchet, workspace cycles, unused code)
+        if: needs.changes.outputs.docs-only != 'true'
         run: node --run lint
 
       - name: Check formatting
         run: node --run fmt:check
 
       - name: Check every generated file is current (docs reference, SDK operations, lockfile)
-        run: node --run regen -- --check
+        run: node --run docs:check
 
       - name: Check the feature map against the operation registry
+        if: needs.changes.outputs.docs-only != 'true'
         run: node verification/src/scratch/main.ts map --check
 
       - name: Check the feature map and its proof screenshots
+        if: needs.changes.outputs.docs-only != 'true'
         run: node --run features:check
 
   unit:
     name: unit
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
@@ -116,6 +163,8 @@ jobs:
 
   secret-service:
     name: secret-service
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
@@ -148,6 +197,8 @@ jobs:
 
   system:
     name: system
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
@@ -216,6 +267,8 @@ jobs:
 
   acceptance:
     name: acceptance
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
