@@ -34,8 +34,11 @@ It carries no body and no payload, so a routing answer cannot leak content to a 
 ## How a decision is made
 
 1. **Audience.** `Participant` and `Caller` resolve locally, with the installation the caller belongs to. `Owner`,
-   `Team` and `Thread` need a resolver composed from the members (or team) plugin; without one the answer is
-   `Unsupported` with the recovery path and a health report, never a broadcast or a guessed owner.
+   `Team` and `Thread` go to the composed resolver: the runtime built-in passes one that asks
+   `members.notificationAudience` (Owner, Thread, Participant, Caller) and then `team.notificationAudience` (Team,
+   from the signed roster), each by operation id, so a build that leaves either plugin off pays one lookup. Without a
+   resolver, or when none decides the audience, the answer is `Unsupported` with the recovery path, never a broadcast
+   or a guessed owner.
 2. **Precedence.** The most specific stored rule wins: subject, then device, then exact kind, namespace wildcard, exact
    channel, then the newest write. A `*` channel rule is about interruptions, so it never covers the in-app record.
 3. **Permission.** A channel a device reports as `unavailable` (OS or browser permission refused) suppresses whatever
@@ -49,6 +52,15 @@ It carries no body and no payload, so a routing answer cannot leak content to a 
 5. **Composition.** A dispatcher asks `notify.route` through the helper, which answers `NoAdapter` when no router is
    registered (one operation lookup, no storage, no render) and `Failed` when the rows could not be read. Delivering is
    the channel adapter's job, after this answer.
+
+## Composition
+
+The runtime loads this plugin as the `notification-routing` built-in (on by default, config `channels`,
+`breakthrough` and `maxRecipients`) and hands it the composed audience resolver described above; the inbox center
+takes the same resolver, through the neutral `AudienceResolver` in its storage contract, so a route and a publish
+answer one question about one event. Routing needs no center and no channel: `packages/runtime/test/notification-routing.test.ts`
+proves a route resolves with the inbox built-in off, that another receiver plugin can accept the same neutral event
+instead of the center, and that an audience nobody decides stays a typed refusal.
 
 ## Authorization
 

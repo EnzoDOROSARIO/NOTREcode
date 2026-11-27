@@ -57,6 +57,7 @@ import { layoutBuiltin } from './layout-builtin.ts'
 import { webBuiltin } from './web-builtin.ts'
 import { webAppBuiltin } from './web-app-builtin.ts'
 import { osNotificationsBuiltin } from './os-notifications-builtin.ts'
+import { resolveNotificationAudience } from './notification-audience.ts'
 import { draftsBuiltin } from './drafts-builtin.ts'
 import { invitesBuiltin } from './invites-builtin.ts'
 import { dropBuiltin } from './drop-builtin.ts'
@@ -288,6 +289,22 @@ const InboxConfig = Schema.Struct({
   }),
 })
 
+/** The routing adapter: which channels this installation can dispatch to, and what interrupts a quiet window. */
+const NotificationRoutingConfig = Schema.Struct({
+  /** The channels this installation dispatches to. Default `['in-app']`: the record a person reads, nothing external. */
+  channels: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
+    description: "The channels this installation dispatches to. Default ['in-app']: the record a person reads, nothing external.",
+  }),
+  /** The severities that interrupt a quiet window unless the person's own preference says otherwise. Default `['blocking']`. */
+  breakthrough: Schema.optionalKey(Schema.Array(Schema.Literals(['blocking', 'failed', 'ready', 'info']))).annotate({
+    description: "The severities that interrupt a quiet window unless the person's own preference says otherwise. Default ['blocking'].",
+  }),
+  /** How many recipients one event may fan out to. Default 200; a wider audience is refused, never truncated. */
+  maxRecipients: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))).annotate({
+    description: 'How many recipients one event may fan out to. Default 200; a wider audience is refused, never truncated.',
+  }),
+})
+
 /** Auto-archive: on unless turned off, because archiving is reversible and deletes nothing. */
 const ThreadsConfig = Schema.Struct({
   autoArchive: Schema.optionalKey(Schema.Boolean).annotate({
@@ -362,6 +379,8 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
       const webPush = config.webPush
       const options = {
         directory: config.directory,
+        // One composed resolver serves the center and the router: membership decides most audiences, the team roster the rest.
+        resolveAudience: resolveNotificationAudience,
         terminalNotifications: config.terminalNotifications,
         categories: config.categories,
         // The kinds the center accepts, each from its one in-process producer.
@@ -407,6 +426,29 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
             ]),
       ]
     },
+  }),
+  // After the inbox: the center is one receiver of the neutral event, the router answers who else hears about it.
+  builtin({
+    id: 'notification-routing',
+    description: 'Notification routing and per-person preferences: who one event reaches, and which channel may interrupt them now.',
+    enabledByDefault: true,
+    config: NotificationRoutingConfig,
+    manifest: {
+      requires: { plugins: ['threads'] },
+      capabilities: {
+        operations: [
+          'notify.route',
+          'notifications.preferences',
+          'notifications.setPreference',
+          'notifications.setQuietHours',
+          'notifications.mute',
+          'notifications.unmute',
+        ],
+      },
+    },
+    load: async config => [
+      (await import('@maocode/notification-routing')).notificationRoutingPlugin({ ...config, resolveAudience: resolveNotificationAudience }),
+    ],
   }),
   // Imported lazily; its MCP client and server modules load only when a server is configured or `mao mcp` runs.
   builtin({

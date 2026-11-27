@@ -550,8 +550,13 @@
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
 | `mao notifications categories` (generated) | The effective notification categories, in match order: each says which kinds and sources it covers, and which channels and sound a matching row gets. | `notifications.categories` | the operation's encoded output (`mao ops describe notifications.categories` has its schema) |
+| `mao notifications mute` (generated) | Mute one kind or one subject for the calling person: interruptions stop while the in-app record still arrives. | `notifications.mute` | the operation's encoded output (`mao ops describe notifications.mute` has its schema) |
+| `mao notifications preferences` (generated) | The caller's own notification preferences: one rule per kind, channel and device, plus every quiet window they own. | `notifications.preferences` | the operation's encoded output (`mao ops describe notifications.preferences` has its schema) |
 | `mao notifications route` (generated) | Which channels and sound a notification category uses for one kind and source: the route a recorded row would take. | `notifications.route` | the operation's encoded output (`mao ops describe notifications.route` has its schema) |
 | `mao notifications send` (generated) | Record a notification in a participant’s inbox and hand it to the delivery plugins. | `notifications.send` | the operation's encoded output (`mao ops describe notifications.send` has its schema) |
+| `mao notifications set-preference` (generated) | Set one notification rule for the calling person: a kind selector, a channel selector and a decision, optionally narrowed to one subject or one device. | `notifications.setPreference` | the operation's encoded output (`mao ops describe notifications.setPreference` has its schema) |
+| `mao notifications set-quiet-hours` (generated) | Set, replace or clear (with `quiet: null`) the calling person's quiet-hours window: an IANA zone, the weekdays it opens on, and its local start and end. | `notifications.setQuietHours` | the operation's encoded output (`mao ops describe notifications.setQuietHours` has its schema) |
+| `mao notifications unmute` (generated) | Undo a mute for the calling person, by the same kind or subject selector it was set with. | `notifications.unmute` | the operation's encoded output (`mao ops describe notifications.unmute` has its schema) |
 
 ## onboarding
 

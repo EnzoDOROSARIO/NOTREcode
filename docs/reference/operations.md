@@ -3936,6 +3936,29 @@ Internal to the inbox plugin: delivers one recorded item to the configured chann
 
 Schemas: [input](schemas/notifications.deliver.input.json) · [output](schemas/notifications.deliver.output.json)
 
+### `notifications.mute`
+
+mutation · exposed · `mao notifications mute`
+
+Mute one kind or one subject for the calling person: interruptions stop while the in-app record still arrives. Runs only when the user mutes a notification.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `kind` | `--kind` | string |  |  |
+| `subject.kind` | `--subject.kind` | string |  |  |
+| `subject.id` | `--subject.id` | string |  |  |
+| `device` | `--device` | string |  |  |
+
+Schemas: [input](schemas/notifications.mute.input.json) · [output](schemas/notifications.mute.output.json)
+
+### `notifications.preferences`
+
+query · exposed · `mao notifications preferences`
+
+The caller's own notification preferences: one rule per kind, channel and device, plus every quiet window they own. Runs only when the user asks what their notification settings are.
+
+Schemas: [input](schemas/notifications.preferences.input.json) · [output](schemas/notifications.preferences.output.json)
+
 ### `notifications.route`
 
 query · exposed · `mao notifications route`
@@ -3970,6 +3993,40 @@ Record a notification in a participant’s inbox and hand it to the delivery plu
 
 Schemas: [input](schemas/notifications.send.input.json) · [output](schemas/notifications.send.output.json)
 
+### `notifications.setPreference`
+
+mutation · exposed · `mao notifications set-preference`
+
+Set one notification rule for the calling person: a kind selector, a channel selector and a decision, optionally narrowed to one subject or one device. Runs only when the user changes a notification setting.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `kind` | `--kind` | string | yes |  |
+| `channel` | `--channel` | string | yes |  |
+| `decision` | `--decision` | enabled \| muted \| unavailable | yes |  |
+| `subject.kind` | `--subject.kind` | string |  |  |
+| `subject.id` | `--subject.id` | string |  |  |
+| `device` | `--device` | string |  |  |
+
+Schemas: [input](schemas/notifications.setPreference.input.json) · [output](schemas/notifications.setPreference.output.json)
+
+### `notifications.setQuietHours`
+
+mutation · exposed · `mao notifications set-quiet-hours`
+
+Set, replace or clear (with `quiet: null`) the calling person's quiet-hours window: an IANA zone, the weekdays it opens on, and its local start and end. Runs only when the user changes their quiet hours.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `quiet.zone` | `--quiet.zone` | string | yes |  |
+| `quiet.days` | `--quiet.days` | monday \| tuesday \| wednesday \| thursday \| friday \| saturday \| sunday | yes | Repeat the flag for each value. |
+| `quiet.start` | `--quiet.start` | string | yes |  |
+| `quiet.end` | `--quiet.end` | string | yes |  |
+| `quiet.breakthrough` | `--quiet.breakthrough` | boolean |  |  |
+| `device` | `--device` | string |  |  |
+
+Schemas: [input](schemas/notifications.setQuietHours.input.json) · [output](schemas/notifications.setQuietHours.output.json)
+
 ### `notifications.terminal`
 
 mutation · internal: tool and process output carries terminal notifications into it
@@ -3987,6 +4044,21 @@ Records the notifications a program asked for with terminal escapes (OSC 9, OSC 
 | `notifications` | `--notifications` | json | yes | JSON value. |
 
 Schemas: [input](schemas/notifications.terminal.input.json) · [output](schemas/notifications.terminal.output.json)
+
+### `notifications.unmute`
+
+mutation · exposed · `mao notifications unmute`
+
+Undo a mute for the calling person, by the same kind or subject selector it was set with. Runs only when the user unmutes a notification.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `kind` | `--kind` | string |  |  |
+| `subject.kind` | `--subject.kind` | string |  |  |
+| `subject.id` | `--subject.id` | string |  |  |
+| `device` | `--device` | string |  |  |
+
+Schemas: [input](schemas/notifications.unmute.input.json) · [output](schemas/notifications.unmute.output.json)
 
 ## notify
 
@@ -4060,6 +4132,24 @@ Withdraw or close the notifications one producer owns, by the stable keys it pub
 | `resolvedAt` | `--resolved-at` | integer | yes | (≥ 0) |
 
 Schemas: [input](schemas/notify.resolve.input.json) · [output](schemas/notify.resolve.output.json)
+
+### `notify.route`
+
+query · internal: The delivery coordinator asks it in-process for one event; a transport caller must not enumerate recipients or read their preference decisions.
+
+Resolve who receives one notification event and which channels each recipient actually gets, after their preferences, mutes, device permissions and quiet hours. Internal: a delivery coordinator calls it in-process.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `audience` | `--audience` | json | yes | JSON value. |
+| `kind` | `--kind` | string | yes |  |
+| `severity` | `--severity` | blocking \| failed \| ready \| info | yes |  |
+| `subject.kind` | `--subject.kind` | string | yes |  |
+| `subject.id` | `--subject.id` | string | yes |  |
+| `channels` | `--channels` | string[] |  | Repeat the flag for each value. |
+| `device` | `--device` | string |  |  |
+
+Schemas: [input](schemas/notify.route.input.json) · [output](schemas/notify.route.output.json)
 
 ## onboarding
 

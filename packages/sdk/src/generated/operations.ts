@@ -131,8 +131,13 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "models.list",
   "models.recommend",
   "notifications.categories",
+  "notifications.mute",
+  "notifications.preferences",
   "notifications.route",
   "notifications.send",
+  "notifications.setPreference",
+  "notifications.setQuietHours",
+  "notifications.unmute",
   "onboarding.skip",
   "onboarding.status",
   "operations.configure",
@@ -375,6 +380,11 @@ export type ToolResult = { readonly _tag: "ToolResult"; readonly callId: string;
 export type AttachmentRef = { readonly _tag: "AttachmentRef"; readonly uri: string; readonly mediaType: string; readonly name?: string; readonly size?: number }
 export type Extension = { readonly _tag: "Extension"; readonly kind: string; readonly data: unknown }
 export type MessagesItem = { readonly id: string; readonly thread: string; readonly seq: number; readonly parts: ReadonlyArray<Text | ToolCall | ToolResult | AttachmentRef | Extension>; readonly author: Participant; readonly onBehalfOf: Participant | null; readonly chain?: ReadonlyArray<Participant>; readonly correlationId: string; readonly at: number }
+export type NotificationsMuteInput = { readonly kind?: string; readonly subject?: { readonly kind: string; readonly id: string }; readonly device?: string }
+export type RulesItem = { readonly kind: string; readonly subject: { readonly kind: string; readonly id: string } | null; readonly channel: string; readonly decision: "enabled" | "muted" | "unavailable"; readonly device: string | null; readonly updatedAt: number }
+export type Quiet = { readonly zone: string; readonly days: ReadonlyArray<"monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday">; readonly start: string; readonly end: string; readonly breakthrough?: boolean }
+export type QuietWindowsItem = { readonly quiet: Quiet; readonly device: string | null; readonly updatedAt: number }
+export type NotificationsMuteOutput = { readonly rules: ReadonlyArray<RulesItem>; readonly quietWindows: ReadonlyArray<QuietWindowsItem> }
 export type Observed = { readonly operation: string; readonly path: string | null; readonly value: unknown }
 export type PromptsItem = { readonly key: string; readonly label: string; readonly default: string | null; readonly choices: ReadonlyArray<string> }
 export type Action = { readonly operation: string; readonly input: unknown; readonly label: string; readonly prompts: ReadonlyArray<PromptsItem> }
@@ -621,8 +631,13 @@ export interface ExposedOperations {
   readonly "models.list": { readonly kind: "query"; readonly input: { readonly provider?: string }; readonly output: ReadonlyArray<{ readonly id: string; readonly provider: string; readonly available: boolean; readonly price: { readonly inputPerMillion: number; readonly outputPerMillion: number; readonly cachedInputPerMillion?: number; readonly cacheWritePerMillion?: number } | null; readonly vision?: boolean; readonly contextWindow?: number; readonly maxOutputTokens?: number }> }
   readonly "models.recommend": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly recommended: string; readonly choices: ReadonlyArray<string>; readonly fallback: boolean; readonly usable: boolean; readonly reason: string; readonly agents?: ReadonlyArray<string>; readonly runtimesMissing?: ReadonlyArray<string> } }
   readonly "notifications.categories": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly categories: ReadonlyArray<{ readonly id: string; readonly title: string; readonly kinds: readonly ["needsApproval" | "failed" | "mentioned" | "finished" | "notification", ...ReadonlyArray<"needsApproval" | "failed" | "mentioned" | "finished" | "notification">]; readonly sources?: ReadonlyArray<string>; readonly channels: ReadonlyArray<"desktop" | "push" | "inApp">; readonly sound: string | null }> } }
+  readonly "notifications.mute": { readonly kind: "mutation"; readonly input: NotificationsMuteInput; readonly output: NotificationsMuteOutput }
+  readonly "notifications.preferences": { readonly kind: "query"; readonly input: unknown; readonly output: NotificationsMuteOutput }
   readonly "notifications.route": { readonly kind: "query"; readonly input: { readonly kind: "needsApproval" | "failed" | "mentioned" | "finished" | "notification"; readonly source?: { readonly kind: string; readonly id: string } }; readonly output: { readonly category: string; readonly channels: ReadonlyArray<"desktop" | "push" | "inApp">; readonly sound: string | null } }
   readonly "notifications.send": { readonly kind: "mutation"; readonly input: { readonly participant: Participant; readonly title: string; readonly body: string; readonly url?: string; readonly thread?: string; readonly source?: { readonly kind: string; readonly id: string } }; readonly output: { readonly id: string; readonly participant: Participant; readonly thread: string | null; readonly runId: string | null; readonly kind: "needsApproval" | "failed" | "mentioned" | "finished" | "notification"; readonly needsYou: boolean; readonly title: string; readonly body: string; readonly url: string | null; readonly source: { readonly kind: string; readonly id: string } | null; readonly status: "unread" | "read"; readonly createdAt: number; readonly updatedAt: number } }
+  readonly "notifications.setPreference": { readonly kind: "mutation"; readonly input: { readonly kind: string; readonly channel: string; readonly decision: "enabled" | "muted" | "unavailable"; readonly subject?: { readonly kind: string; readonly id: string }; readonly device?: string }; readonly output: NotificationsMuteOutput }
+  readonly "notifications.setQuietHours": { readonly kind: "mutation"; readonly input: { readonly quiet: Quiet | null; readonly device?: string }; readonly output: NotificationsMuteOutput }
+  readonly "notifications.unmute": { readonly kind: "mutation"; readonly input: NotificationsMuteInput; readonly output: NotificationsMuteOutput }
   readonly "onboarding.skip": { readonly kind: "mutation"; readonly input: { readonly plugin: string; readonly id: string; readonly skipped?: boolean }; readonly output: { readonly plugin: string; readonly id: string; readonly skipped: boolean } }
   readonly "onboarding.status": { readonly kind: "query"; readonly input: { readonly plugin?: string }; readonly output: { readonly complete: boolean; readonly steps: ReadonlyArray<StepsItem2> } }
   readonly "operations.configure": { readonly kind: "mutation"; readonly input: { readonly changes: ReadonlyArray<ChangesItem>; readonly message?: string; readonly dryRun?: boolean }; readonly output: { readonly version: number | null; readonly generation: number | null; readonly document: Document; readonly operations: ReadonlyArray<PreviewItem>; readonly changes: ReadonlyArray<DiffItem> } }

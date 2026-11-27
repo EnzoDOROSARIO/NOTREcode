@@ -85,6 +85,7 @@ describe('local profile', () => {
               'threads',
               'runs',
               'inbox',
+              'notification-routing',
               'mcp',
               'usage',
               'decisions',

@@ -27,6 +27,7 @@ describe.concurrent('W1 wiring', () => {
           'threads',
           'runs',
           'inbox',
+          'notification-routing',
           'mcp',
           'usage',
           'decisions',

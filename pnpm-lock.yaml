@@ -1424,6 +1424,9 @@ importers:
       '@maocode/notification-os':
         specifier: workspace:*
         version: link:../../plugins/notification-os
+      '@maocode/notification-routing':
+        specifier: workspace:*
+        version: link:../../plugins/notification-routing
       '@maocode/observability':
         specifier: workspace:*
         version: link:../../plugins/observability
@@ -3094,9 +3097,6 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@maocode/notification-routing':
-        specifier: workspace:*
-        version: link:../notification-routing
       '@maocode/observability':
         specifier: workspace:*
         version: link:../observability
@@ -3294,12 +3294,12 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
-      '@maocode/notification-routing':
-        specifier: workspace:*
-        version: link:../notification-routing
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -4393,9 +4393,6 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
-      '@maocode/notification-routing':
-        specifier: workspace:*
-        version: link:../notification-routing
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts

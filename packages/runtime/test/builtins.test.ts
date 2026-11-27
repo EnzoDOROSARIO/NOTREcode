@@ -87,6 +87,7 @@ describe('built-in plugins', () => {
             'threads',
             'runs',
             'inbox',
+            'notification-routing',
             'mcp',
             'usage',
             'decisions',

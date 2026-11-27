@@ -498,6 +498,17 @@ OS notifications with one-click Approve / Deny for sign-in requests, through not
 | `notification-os.enabled` | boolean | `false` | installation, project | live |  | Load the notification-os plugin. OS notifications with one-click Approve / Deny for sign-in requests, through notify-send (Linux) or terminal-notifier / osascript (macOS). |
 | `notification-os.kinds` | string[] |  | installation, project | live |  | The notification kinds that pop up. Default: `web.access-request`, a browser waiting for the owner to approve it. |
 
+## notification-routing
+
+Notification routing and per-person preferences: who one event reaches, and which channel may interrupt them now.
+
+| Key | Type | Default | Scopes | Applies | Env | Description |
+| --- | ---- | ------- | ------ | ------- | --- | ----------- |
+| `notification-routing.breakthrough` | string[] |  | installation, project | live |  | The severities that interrupt a quiet window unless the person's own preference says otherwise. Default ['blocking']. |
+| `notification-routing.channels` | string[] |  | installation, project | live |  | The channels this installation dispatches to. Default ['in-app']: the record a person reads, nothing external. |
+| `notification-routing.enabled` | boolean | `true` | installation, project | live |  | Load the notification-routing plugin. Notification routing and per-person preferences: who one event reaches, and which channel may interrupt them now. |
+| `notification-routing.maxRecipients` | integer |  | installation, project | live |  | How many recipients one event may fan out to. Default 200; a wider audience is refused, never truncated. |
+
 ## participants
 
 Display names, kind badges, colors and avatars for every participant, with a nickname each viewer picks.
