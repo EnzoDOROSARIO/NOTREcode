@@ -102,6 +102,7 @@ Load the matching project skill from `.agents/skills/` before the work it covers
 6. `animate`, `review-animations`, `remove-animations`, `animation-performance` — adding, reviewing or removing motion in the web UI.
 7. `verify-maocode` — proving a change on the running app: one scripted scratch instance (no tokens), CLI and browser evidence, the feature map of existing evidence.
 8. `plan-and-delegate` — large multi-agent work: a read-only planner, cheap executors in their own workspaces, one integrator per parallel batch, the landing checklist and a periodic audit.
+9. `traces-first` — something slow, failing or hanging: read `mao traces list` or `runs.inspect` before editing code; the span names the owner.
 
 Shared skills in `~/.agents/skills/` cover the harness-neutral work: `focused-validation`, `bug-investigation`, `antislop`, `verification-skill`, `complete-plan`, `jj-recover`.
 
