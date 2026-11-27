@@ -3,8 +3,8 @@ import { Effect, Fiber, Queue, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import type * as Commands from './app/commands.ts'
 import { Layout } from './app/layout.ts'
-import { type Model, type Msg, type Selection, TuiModel } from './app/model.ts'
-import { selectionText } from './app/selection.ts'
+import { type Model, type Msg, TuiModel } from './app/model.ts'
+import { type Copy, Selection } from './app/selection.ts'
 import { monoTheme, themeFor, type Theme } from './app/theme.ts'
 import { step } from './app/loop.ts'
 import { type Frame, type Hit, view } from './app/view.ts'
@@ -102,7 +102,7 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
       let previous: Screen | undefined
       let hits: ReadonlyArray<Hit> = []
       let previousCursor: Cursor = null
-      let pendingCopy: Selection | undefined
+      let pendingCopy: Copy | undefined
       const render = () =>
         Effect.gen(function* () {
           const frame = view(model, theme)
@@ -118,7 +118,7 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
           const drawn = yield* render()
           if (pendingCopy !== undefined) {
             const timeline = Layout.of(model).timeline
-            const text = selectionText(drawn.frame.screen, pendingCopy, {
+            const text = Selection.copied(drawn.frame.screen, pendingCopy, {
               x: timeline.x + 1,
               y: timeline.y + 1,
               width: timeline.width - 2,

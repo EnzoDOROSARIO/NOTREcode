@@ -5,11 +5,12 @@ import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
 import { Layout } from './layout.ts'
 import { Pastes } from './pastes.ts'
-import { selectionOrder } from './selection.ts'
+import { Selection } from './selection.ts'
 import { Lists, type Row } from './lists.ts'
 import { type Line, markdownLines, type Span } from './markdown.ts'
 import { KeyHelp } from './key-help.ts'
-import type { Field, Model, Target } from './model.ts'
+import type { Field, Model, Overlay, Target } from './model.ts'
+import { Results, type ResultRow } from './result-content.ts'
 import { screenOf } from './screens/index.ts'
 import { ScreenSpecs } from './screens/spec.ts'
 import { Slash } from './slash.ts'
@@ -262,7 +263,7 @@ const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
       Canvas.restyle(screen, { x: inner.x, y, width: inner.width, height: 1 }, style => ({ ...style, ...theme.selected }))
   })
   if (model.selection !== null) {
-    const order = selectionOrder(model.selection)
+    const order = Selection.order(model.selection)
     const right = inner.x + inner.width - 1
     const bottom = inner.y + inner.height - 1
     for (let y = Math.max(inner.y, order.from.y); y <= Math.min(bottom, order.to.y); y++) {
@@ -537,16 +538,56 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
     case 'OpResult': {
       const rect = overlayRect(model, { width: 90, height: model.height - 4 })
       overlayBox(screen, rect, theme, hits)
-      Canvas.box(screen, rect, overlay.isError ? theme.error : theme.focusBorder, `${overlay.operation}${overlay.isError ? ' failed' : ''}`)
-      const rows = overlay.text.split('\n').flatMap(row => Text.wrap(row, rect.width - 4))
-      const visible = rect.height - 2
-      const start = Math.min(overlay.scroll, Math.max(0, rows.length - visible))
+      const rows = Results.layout(model, overlay).rows
+      const width = rect.width - 4
+      const visible = rect.height - 3
+      // A following log shows its newest lines; anywhere else the scroll is what the reader moved to.
+      const start = overlay.follow ? Results.tail(rows.length, visible) : Math.min(Math.max(0, overlay.scroll), Math.max(0, rows.length - visible))
+      const title = `${overlay.operation}${overlay.isError ? ' failed' : ''}${overlay.pollMs > 0 ? (overlay.follow ? ' · following' : ' · paused') : ''}`
+      Canvas.box(screen, rect, overlay.isError ? theme.error : theme.focusBorder, title)
       rows
         .slice(start, start + visible)
-        .forEach((row, index) => Canvas.put(screen, rect.x + 2, rect.y + 1 + index, row, theme.overlay, rect.x + rect.width - 2))
+        .forEach((row, index) =>
+          Canvas.put(screen, rect.x + 2, rect.y + 1 + index, Text.fit(row.text, width), rowStyle(overlay.isError, row.kind, theme), rect.x + rect.width - 2),
+        )
+      Canvas.put(
+        screen,
+        rect.x + 2,
+        rect.y + rect.height - 2,
+        Text.fit(resultFooter(overlay), width),
+        { ...theme.overlay, ...theme.muted, bg: theme.overlay.bg },
+        rect.x + rect.width - 2,
+      )
       return null
     }
   }
+}
+
+/**
+ * A patch row's look: additions green and removals red, the same row also carrying its `+`/`-` glyph, so a monochrome
+ * terminal reads the diff from the signs. Anything else keeps the overlay's own text color.
+ */
+const rowStyle = (isError: boolean, kind: ResultRow['kind'], theme: Theme) => {
+  if (isError) return { ...theme.overlay, ...theme.error }
+  switch (kind) {
+    case 'add':
+      return { ...theme.overlay, ...theme.ok }
+    case 'remove':
+      return { ...theme.overlay, ...theme.error }
+    case 'hunk':
+      return { ...theme.overlay, ...theme.accent }
+    case 'file':
+      return { ...theme.overlay, ...theme.heading }
+    default:
+      return theme.overlay
+  }
+}
+
+/** What the result view's own keys do, and where a following or paused log stands: only the keys that apply. */
+const resultFooter = (overlay: Extract<Overlay, { _tag: 'OpResult' }>): string => {
+  const keys = ['↑↓ scroll', ...(overlay.patch ? ['n/N hunk'] : []), 'c copy', '[esc] close']
+  if (overlay.pollMs === 0) return keys.join(' · ')
+  return `${overlay.follow ? 'following' : 'paused'} · f ${overlay.follow ? 'pause' : 'follow'} · ${keys.join(' · ')}`
 }
 
 /** The slash completion list, drawn over the timeline's bottom edge right above the composer. */

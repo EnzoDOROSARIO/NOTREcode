@@ -23,6 +23,8 @@ import {
   TuiModel,
 } from './model.ts'
 import { type PasteBlock, Pastes } from './pastes.ts'
+import { Results } from './result-content.ts'
+import type { Copy } from './selection.ts'
 import { Slash, type SlashRow } from './slash.ts'
 import { screenOf } from './screens/index.ts'
 import { ScreenSpecs, type ScreenSpec } from './screens/spec.ts'
@@ -31,8 +33,8 @@ import { emptyLive, timelineItems } from './timeline.ts'
 export interface Next {
   readonly model: Model
   readonly commands: ReadonlyArray<Command>
-  /** A selection to copy after the frame that shows it is drawn (the runtime writes OSC 52). */
-  readonly copy?: Selection
+  /** A transcript selection, or a result's own text, to copy after the frame that shows it is drawn (the runtime writes OSC 52). */
+  readonly copy?: Copy
 }
 
 const stay = (model: Model): Next => ({ model, commands: [] })
@@ -473,10 +475,36 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
       return input === undefined ? stay(model) : stay({ ...model, overlay: { ...overlay, input, confirming: false, error: '' } })
     }
     case 'OpResult': {
-      if (key.id === 'up' || key.id === 'k') return stay({ ...model, overlay: { ...overlay, scroll: Math.max(0, overlay.scroll - 1) } })
-      if (key.id === 'down' || key.id === 'j') return stay({ ...model, overlay: { ...overlay, scroll: overlay.scroll + 1 } })
-      if (key.id === 'pageup') return stay({ ...model, overlay: { ...overlay, scroll: Math.max(0, overlay.scroll - 10) } })
-      if (key.id === 'pagedown') return stay({ ...model, overlay: { ...overlay, scroll: overlay.scroll + 10 } })
+      const viewed = Results.layout(model, overlay)
+      const page = Math.max(1, viewed.height - 2)
+      const move = (delta: number) =>
+        stay({ ...model, overlay: { ...overlay, scroll: Results.scrolled(viewed.rows.length, overlay.scroll, delta, viewed.height), follow: false } })
+      if (key.id === 'up' || key.id === 'k') return move(-1)
+      if (key.id === 'down' || key.id === 'j') return move(1)
+      if (key.id === 'pageup') return move(-page)
+      if (key.id === 'pagedown') return move(page)
+      if (key.id === 'home') return move(-viewed.rows.length)
+      if (key.id === 'end')
+        return stay({ ...model, overlay: { ...overlay, scroll: Results.scrolled(viewed.rows.length, 0, viewed.rows.length, viewed.height), follow: true } })
+      // `n`/`N`: next/previous hunk of a patch, wrapping, so a reader walks a diff without the mouse.
+      if (overlay.patch && key.id === 'char' && (key.text === 'n' || key.text === 'N')) {
+        const target = Results.hunkTarget(Results.hunks(viewed.rows), overlay.scroll, key.text === 'n' ? 1 : -1)
+        return stay({ ...model, overlay: { ...overlay, scroll: target ?? overlay.scroll } })
+      }
+      if (key.id === 'char' && key.text === 'f') {
+        const refusal = Results.followRefusal(overlay.pollMs)
+        if (refusal !== null) return stay({ ...model, notice: refusal })
+        return stay({
+          ...model,
+          notice: '',
+          overlay: { ...overlay, follow: !overlay.follow, scroll: overlay.follow ? Results.tail(viewed.rows.length, viewed.height) : overlay.scroll },
+        })
+      }
+      // `c`: the payload itself, not the cells the terminal shows: a wrapped command copies as the one line it is.
+      if (key.id === 'char' && key.text === 'c') {
+        const refusal = Results.copyRefusal(overlay.text)
+        return refusal !== null ? stay({ ...model, notice: refusal }) : { model, commands: [], copy: { _tag: 'Text', text: overlay.text } }
+      }
       return overlay.screen === '' ? stay({ ...model, overlay: { _tag: 'None' } }) : openScreen(model, overlay.screen, overlay.at ?? undefined)
     }
     case 'Screen': {
@@ -523,6 +551,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
           after: action.after,
           format: action.format,
           pollMs: action.pollMs,
+          patch: action.patch,
         },
       )
     }
@@ -667,12 +696,12 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
     case 'ctrl+q':
       return stay({ ...model, quit: true })
     case 'ctrl+c':
-      if (model.selection !== null) return { model, commands: [], copy: model.selection }
+      if (model.selection !== null) return { model, commands: [], copy: { _tag: 'Selection', selection: model.selection } }
       if (model.run !== null) return interrupt(model)
       if (model.composer.text !== '') return stay({ ...model, composer: emptyField })
       return stay({ ...model, quit: true })
     case 'super+c':
-      return model.selection === null ? undefined : { model, commands: [], copy: model.selection }
+      return model.selection === null ? undefined : { model, commands: [], copy: { _tag: 'Selection', selection: model.selection } }
     case 'ctrl+d':
       return model.composer.text === '' ? stay({ ...model, quit: true }) : undefined
     // Ctrl+K edits the composer (delete to the line end, as in readline); the palette keeps Ctrl+P there.
@@ -819,7 +848,7 @@ const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['
   }
   if (action === 'release') {
     if (model.selection === null || !moves(model.selection)) return stay(model)
-    return { model, commands: [], copy: model.selection }
+    return { model, commands: [], copy: { _tag: 'Selection', selection: model.selection } }
   }
   if (wheel !== 0) {
     if (inTimeline(target)) return stay(scrollBy(model, -wheel * 3))
@@ -1052,12 +1081,14 @@ const update = (model: Model, msg: Msg): Next => {
             operation: msg.operation,
             text: msg.text,
             isError: msg.isError,
-            // A refresh keeps where the reader scrolled; a first answer starts at the top.
-            scroll: open ? overlay.scroll : 0,
+            // A live log opens on its newest lines; a still result starts at the top. Neither drags a paused reader.
+            scroll: 0,
+            follow: open ? overlay.follow : msg.isError ? false : (msg.pollMs ?? 0) > 0,
             input: msg.input ?? {},
             // A failed read stops polling: it would repeat the same failure every tick.
             pollMs: msg.isError ? 0 : (msg.pollMs ?? 0),
             format: action?.format,
+            patch: action?.patch === true,
           },
         })
       }
@@ -1081,6 +1112,8 @@ const update = (model: Model, msg: Msg): Next => {
           scroll: 0,
           input: {},
           pollMs: 0,
+          follow: false,
+          patch: false,
         },
       })
     case 'Notice':

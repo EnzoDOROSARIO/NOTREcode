@@ -99,6 +99,7 @@ export const checkpointsScreen: ScreenSpec = {
       confirm: false,
       after: 'result',
       format: diffText,
+      patch: true,
     },
     {
       key: 'r',

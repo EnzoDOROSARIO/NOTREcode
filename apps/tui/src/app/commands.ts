@@ -326,6 +326,7 @@ export const subscriptionStream = (connection: Connection, subscription: Subscri
               after: 'result',
               input: subscription.input,
               pollMs: subscription.everyMs,
+              patch: subscription.patch,
             } satisfies Msg
           }),
         )

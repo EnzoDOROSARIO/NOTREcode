@@ -93,6 +93,7 @@ export const workspacesScreen: ScreenSpec = {
       confirm: false,
       after: 'result',
       format: diffText,
+      patch: true,
     },
     {
       key: 'i',

@@ -65,8 +65,12 @@ export type Overlay =
       readonly input: Schema.Json
       /** Read it again every this many ms while it stays open (0: a still result). */
       readonly pollMs: number
+      /** A live log shows its newest lines; scrolling back or `f` stops that until `f` or the end resumes it. */
+      readonly follow: boolean
       /** The result view's lines, from the operation's output; the JSON as it came when absent. */
       readonly format?: ((output: Schema.Json) => string) | undefined
+      /** The result is a unified patch: colored, with `n`/`N` hunk jumps. A plain result never gets them. */
+      readonly patch: boolean
     }
   /** One declarative screen (`screens/spec.ts`): its loaded rows, the selected row, the section Tab is in, and its state. */
   | {
@@ -257,6 +261,7 @@ export type Msg =
       readonly after: 'reload' | 'result'
       readonly input?: Schema.Json | undefined
       readonly pollMs?: number | undefined
+      readonly patch?: boolean | undefined
     }
   | { readonly _tag: 'Invoked'; readonly operation: string; readonly text: string; readonly isError: boolean }
   | { readonly _tag: 'Notice'; readonly text: string }
@@ -301,6 +306,7 @@ export type Command =
       readonly after: 'reload' | 'result'
       readonly format?: ((output: Schema.Json) => string) | undefined
       readonly pollMs?: number | undefined
+      readonly patch?: boolean | undefined
     }
   | { readonly _tag: 'Invoke'; readonly operation: string; readonly input: string; readonly render?: RenderSpec | undefined }
 
@@ -320,6 +326,7 @@ export type Subscription =
       readonly input: Schema.Json
       readonly everyMs: number
       readonly format?: ((output: Schema.Json) => string) | undefined
+      readonly patch: boolean
     }
 
 const activeRunStates: ReadonlyArray<RunState> = ['queued', 'running', 'waiting', 'waitingApproval', 'paused']
@@ -349,6 +356,7 @@ const subscriptions = (model: Model): ReadonlyArray<Subscription> => {
       input: overlay.input,
       everyMs: overlay.pollMs,
       format: overlay.format,
+      patch: overlay.patch,
     })
   return wanted
 }

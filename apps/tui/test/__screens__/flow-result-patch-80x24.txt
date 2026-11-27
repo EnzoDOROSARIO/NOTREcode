@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ workspaces.diff ────────────────────────────────────────────────────────┐ │
+│ │ diff against main                                                        │ │
+│ │ diff --git a/apps/tui/src/app/view.ts b/apps/tui/src/app/view.ts         │ │
+│ │ #--- a/apps/tui/src/app/view.ts                                          │ │
+│ │ #+++ b/apps/tui/src/app/view.ts                                          │ │
+│ │ @@ -1,2 +1,2 @@                                                          │ │
+│ │  const before = 1                                                        │ │
+│ │ -const answer = 41                                                       │ │
+│ │ +const answer = 42                                                       │ │
+│ │  context line 1                                                          │ │
+│ │  context line 2                                                          │ │
+│ │  context line 3                                                          │ │
+│ │  context line 4                                                          │ │
+│ │  context line 5                                                          │ │
+│ │  context line 6                                                          │ │
+│ │  context line 7                                                          │ │
+│ │  context line 8                                                          │ │
+│ │  context line 9                                                          │ │
+│ │ ↑↓ scroll · n/N hunk · c copy · [esc] close                              │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default                   esc back · ↑↓ scroll · pgup pgdn page

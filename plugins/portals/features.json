@@ -31,7 +31,7 @@
         {
           "kind": "unit",
           "file": "apps/tui/test/screen-portals.test.ts",
-          "test": "lists the open thread’s portals by status, extends one, closes one after a second press, and hands out its link"
+          "test": "reads the real portals plugin: the portal this thread opened, and nothing of another thread’s"
         },
         {
           "kind": "screenshot",
@@ -124,11 +124,6 @@
           "kind": "unit",
           "file": "apps/web/test/portals.effect.test.ts",
           "test": "scene: Cancel closes the confirmation without closing the portal"
-        },
-        {
-          "kind": "unit",
-          "file": "apps/tui/test/screen-portals.test.ts",
-          "test": "lists the open thread’s portals by status, extends one, closes one after a second press, and hands out its link"
         },
         {
           "kind": "screenshot",

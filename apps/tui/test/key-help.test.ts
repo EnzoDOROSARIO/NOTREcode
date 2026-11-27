@@ -221,7 +221,19 @@ describe('a hint only names a key its context takes', () => {
     [
       'overlay',
       base({
-        overlay: { _tag: 'OpResult', operation: 'runtime.info', text: 'a\nb', isError: false, scroll: 0, screen: '', at: null, input: {}, pollMs: 0 },
+        overlay: {
+          _tag: 'OpResult',
+          operation: 'runtime.info',
+          text: 'a\nb',
+          isError: false,
+          scroll: 0,
+          screen: '',
+          at: null,
+          input: {},
+          pollMs: 0,
+          follow: false,
+          patch: false,
+        },
       }),
     ],
     ['overlay', screen()],

@@ -38,6 +38,11 @@ interface ScreenAction {
   /** The result view's lines, read from the operation's output: JSON as it came when absent. */
   readonly format?: ((output: Schema.Json) => string) | undefined
   /**
+   * The result is a unified patch: the identify view colors its lines, types its hunks and gives `n`/`N` their jumps.
+   * Stating it, rather than sniffing for `@@` in the text, keeps a log that quotes a patch from being read as one.
+   */
+  readonly patch?: boolean | undefined
+  /**
    * Re-read the result every this many ms while it stays open: a log view follows what a process keeps appending. Only
    * meaningful with `after: 'result'`, where the answer is read again rather than the screen's rows.
    */
