@@ -462,6 +462,9 @@ describe('sign-in requests approved by the owner', () => {
             assert.deepStrictEqual(tagOnly((yield* requestStatus(running.url, request.requestId)).body), 'Expired')
             const late = yield* postInvokeBody(running.url, 'web.approveAccess', ownerToken, { id: pending.requests[0]?.id ?? '' })
             assert.strictEqual(late.status, 422, 'an expired request is never approved')
+            const byCode = yield* postInvokeBody(running.url, 'web.approveAccess', ownerToken, { id: request.matchCode })
+            assert.strictEqual(byCode.status, 422, byCode.body)
+            assert.include(byCode.body, 'expired', 'the match code of an expired request says it expired, not that it is unknown')
             assert.deepStrictEqual(pendingList((yield* postInvokeBody(running.url, 'web.accessRequests', ownerToken, {})).body).requests, [])
           }).pipe(Effect.provide(accessLayer(dirs.home, {})))
         }).pipe(Effect.scoped),
@@ -502,6 +505,32 @@ describe('sign-in requests approved by the owner', () => {
             const again = yield* postInvokeBody(running.url, 'web.approveAccess', ownerToken, { id })
             assert.strictEqual(again.status, 422, again.body)
             assert.include(again.body, 'already approved')
+          }).pipe(Effect.provide(accessLayer(dirs.home, {})))
+        }).pipe(Effect.scoped),
+      timeout,
+    )
+
+    it.effect(
+      'the owner approves or denies with the match code the waiting page shows',
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          yield* dirs.writeJson(dirs.installationFile, accessConfig())
+          yield* Effect.gen(function* () {
+            const running = Option.getOrThrow((yield* Runtime).server)
+            const request = created((yield* requestAccess(running.url, { name: 'By code' })).body)
+            const refused = created((yield* requestAccess(running.url, { name: 'Refused by code' })).body)
+            const approvedAnswer = yield* postInvokeBody(running.url, 'web.approveAccess', ownerToken, { id: request.matchCode.toUpperCase() })
+            assert.strictEqual(approvedAnswer.status, 200, approvedAnswer.body)
+            assert.deepStrictEqual(approved((yield* requestStatus(running.url, request.requestId)).body).participant, { id: 'owner', kind: 'human' })
+            const again = yield* postInvokeBody(running.url, 'web.approveAccess', ownerToken, { id: request.matchCode })
+            assert.strictEqual(again.status, 422, again.body)
+            assert.include(again.body, 'already signed a browser in', 'a match code approves one request once')
+            assert.strictEqual((yield* postInvokeBody(running.url, 'web.denyAccess', ownerToken, { id: refused.matchCode })).status, 200)
+            assert.deepStrictEqual(tagOnly((yield* requestStatus(running.url, refused.requestId)).body), 'Denied')
+            const unknown = yield* postInvokeBody(running.url, 'web.approveAccess', ownerToken, { id: 'amber-amber-amber-amber' })
+            assert.strictEqual(unknown.status, 422, unknown.body)
+            assert.include(unknown.body, 'no pending sign-in request')
           }).pipe(Effect.provide(accessLayer(dirs.home, {})))
         }).pipe(Effect.scoped),
       timeout,

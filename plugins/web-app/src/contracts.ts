@@ -163,7 +163,7 @@ export const webApproveAccess = defineOperation({
   id: 'web.approveAccess',
   kind: 'mutation',
   description:
-    'Approve one pending sign-in request: the browser’s next status poll receives a session token that acts as the approving owner. Takes the owner-facing request id after comparing the four-word match code. Refuses a denied or expired request, and a viewer role until a read-only exposure group exists. Runs only when the user asked.',
+    'Approve one pending sign-in request: the browser’s next status poll receives a session token that acts as the approving owner. Takes the owner-facing request id, or the four-word match code the waiting page shows, after comparing it with the browser. Refuses a denied or expired request, and a viewer role until a read-only exposure group exists. Runs only when the user asked.',
   input: Schema.Struct({ id: Bounded(100), as: Schema.optionalKey(AccessRequestRole) }),
   output: Schema.Struct({ request: AccessRequest, participant: WebParticipant }),
   error: WebFailure,
@@ -173,7 +173,7 @@ export const webDenyAccess = defineOperation({
   id: 'web.denyAccess',
   kind: 'mutation',
   description:
-    'Refuse one pending sign-in request: the browser’s next status poll says the owner refused, and the request can never be approved afterwards. Runs only when the user asked.',
+    'Refuse one pending sign-in request, by its id or its four-word match code: the browser’s next status poll says the owner refused, and the request can never be approved afterwards. Runs only when the user asked.',
   input: Schema.Struct({ id: Bounded(100) }),
   output: Schema.Struct({ request: AccessRequest }),
   error: WebFailure,

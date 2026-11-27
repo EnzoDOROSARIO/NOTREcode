@@ -634,7 +634,12 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
 
       const decisionHints = {
         missing: (id: string) =>
-          failure(`no pending sign-in request ${id}`, 'List them with `mao web requests`; an id expires five minutes after the request.'),
+          failure(
+            `no pending sign-in request ${id}`,
+            'List them with `mao web requests`, then pass the id or the four-word match code the waiting page shows; a request expires five minutes after it is made.',
+          ),
+        ambiguous: (id: string) =>
+          failure(`two pending sign-in requests show the match code ${id}`, 'List them with `mao web requests` and approve the one you mean by its id.'),
         denied: () => failure('that sign-in request was already refused', 'Ask the browser to request access again, then compare the new match code.'),
         expired: () => failure('that sign-in request expired', 'Ask the browser to request access again: a request only waits five minutes for its owner.'),
         approved: () =>
@@ -644,6 +649,14 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
           ),
         used: () => failure('that sign-in request already signed a browser in', 'Ask the browser to request access again for another session.'),
       } as const
+
+      /** The request the owner named by id or by match code; the decision itself stays one conditional UPDATE on that id. */
+      const requestIdOf = (input: { readonly id: string; readonly at: number }) =>
+        Effect.gen(function* () {
+          const resolved = yield* store.resolveAccessId({ idOrCode: input.id, at: input.at })
+          if (resolved._tag === 'Found') return resolved.id
+          return yield* decisionHints[resolved._tag === 'Ambiguous' ? 'ambiguous' : 'missing'](input.id)
+        })
 
       /** The owner's explicit approval: only a pending, unexpired request changes, and the session speaks for the approver. */
       const approveAccess = (input: { readonly id: string; readonly as?: 'owner' | 'viewer' | undefined }) =>
@@ -656,7 +669,8 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
           const invocation = yield* CurrentInvocation
           const at = yield* now
           const participant = participantOf(invocation.participant)
-          const decided = yield* store.approveAccessRequest({ id: input.id, participant, sessionDays: settings.sessionDays, at })
+          const id = yield* requestIdOf({ id: input.id, at })
+          const decided = yield* store.approveAccessRequest({ id, participant, sessionDays: settings.sessionDays, at })
           if (!decided.approved) return yield* decisionHints[decided.reason](input.id)
           return { request: decided.request, participant }
         }).pipe(Effect.withSpan('web access approve'))
@@ -664,7 +678,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
       const denyAccess = (input: { readonly id: string }) =>
         Effect.gen(function* () {
           const at = yield* now
-          const decided = yield* store.denyAccessRequest({ id: input.id, at })
+          const decided = yield* store.denyAccessRequest({ id: yield* requestIdOf({ id: input.id, at }), at })
           if (!decided.denied) return yield* decisionHints[decided.reason](input.id)
           return { request: decided.request }
         }).pipe(Effect.withSpan('web access deny'))

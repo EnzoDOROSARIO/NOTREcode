@@ -387,6 +387,29 @@ export const makeWebStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(storageFailure),
     )
 
+  /**
+   * The request an owner names: its id (`ADRCB-XHKK0`, any case) or the four-word match code the waiting page shows. A
+   * code picks the one pending, unexpired request carrying it, else its newest request so the refusal says why (expired,
+   * approved, used). Two pending requests with one code (one chance in 16.7 million) are refused as ambiguous.
+   */
+  const resolveAccessId = (input: { readonly idOrCode: string; readonly at: number }) =>
+    Effect.gen(function* () {
+      const trimmed = input.idOrCode.trim()
+      const byId = yield* sql<{ readonly id: string }>`SELECT id FROM web_access_requests WHERE id = ${trimmed.toUpperCase()}`
+      const direct = byId[0]
+      if (direct !== undefined) return { _tag: 'Found' as const, id: direct.id }
+      const code = trimmed.toLowerCase()
+      const pending = yield* sql<{ readonly id: string }>`SELECT id FROM web_access_requests
+        WHERE match_code = ${code} AND status = 'pending' AND expires_at > ${input.at} LIMIT 2`
+      if (pending.length > 1) return { _tag: 'Ambiguous' as const }
+      const only = pending[0]
+      if (only !== undefined) return { _tag: 'Found' as const, id: only.id }
+      const newest = yield* sql<{ readonly id: string }>`SELECT id FROM web_access_requests
+        WHERE match_code = ${code} ORDER BY created_at DESC, rowid DESC LIMIT 1`
+      const latest = newest[0]
+      return latest === undefined ? { _tag: 'Missing' as const } : { _tag: 'Found' as const, id: latest.id }
+    }).pipe(Effect.mapError(storageFailure))
+
   /** What one status poll reads: the derived status, and the participant/days an approved request will mint with. */
   const accessRequestByHash = (input: { readonly requestHash: string; readonly at: number }) =>
     sql`SELECT id, request_hash, name, user_agent, address, host, match_code, status, participant, session_days, created_at, expires_at, decided_at, claimed_at
@@ -489,6 +512,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient) => {
     insertAccessRequest,
     pruneAccessRequests,
     pendingAccessRequests,
+    resolveAccessId,
     accessRequestByHash,
     approveAccessRequest,
     denyAccessRequest,
