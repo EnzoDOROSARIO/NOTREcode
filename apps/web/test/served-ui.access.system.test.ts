@@ -86,8 +86,12 @@ const approveFromThePanel = (browser: Browser, url: string, match: string) =>
     yield* Effect.promise(() => page.goto(link))
     yield* connected(page)
     yield* Effect.promise(() => page.keyboard.press(globalThis.process.platform === 'darwin' ? 'Meta+k' : 'Control+k'))
-    yield* Effect.promise(() => page.locator('#palette-input').pressSequentially('access'))
-    yield* Effect.promise(() => page.locator('#palette-list').getByText('Access requests').first().click())
+    // The list re-renders as the filter applies: click only once the first row is the panel, never a row still moving.
+    yield* Effect.promise(() => page.locator('#palette-input').fill('Access requests'))
+    const row = page.locator('#palette-list [role="option"]').first().filter({ hasText: 'Access requests' })
+    yield* Effect.promise(() => row.waitFor({ timeout: 0 }))
+    yield* Effect.promise(() => row.click())
+    yield* Effect.promise(() => page.locator('#access-panel').waitFor({ timeout: 0 }))
     const shown = yield* Effect.promise(() => page.locator('#access-panel [data-access-match]').first().getAttribute('data-access-match'))
     assert.strictEqual(shown, match, 'the owner panel shows the code the browser shows')
     yield* Effect.promise(() => page.locator('#access-panel [data-access-action="approve"]').first().click())
@@ -122,16 +126,19 @@ const shoot = (page: Page, name: string) =>
 const connected = (page: Page) => Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 }))
 
 /** One request from the page, and the match code it shows; the owner approves it out-of-band afterward. */
-const askForAccess = (page: Page, name: string) =>
+const askForAccess = (page: Page, name: string, home: string) =>
   Effect.gen(function* () {
     yield* Effect.promise(() => page.locator('#login').waitFor({ timeout: 0 }))
     yield* Effect.promise(() => page.fill('#login-name', name))
     yield* Effect.promise(() => page.locator('#login-request').click())
     const match = yield* Effect.promise(() => page.locator('#login-waiting [data-access-match]').getAttribute('data-access-match'))
     assert.match(match ?? '', /^[a-z]+(-[a-z]+){3}$/u, 'the page shows the four-word match code')
-    // The default home (`$HOME/.maocode`) needs no MAOCODE_HOME: the page shows exactly what the owner types on the server.
+    // The server runs on a non-default home: the page shows the bare command and says so in words, never the path.
     const command = yield* Effect.promise(() => page.locator('#login-approve-command').textContent())
     assert.strictEqual(command, `mao approve ${match ?? ''}`)
+    yield* Effect.promise(() => page.locator('#login-other-home').waitFor({ state: 'visible', timeout: 0 }))
+    const html = yield* Effect.promise(() => page.content())
+    assert.notInclude(html, home, 'the unauthenticated page never shows the server home path')
     yield* Effect.promise(() => page.locator('#login-copy-command').click())
     yield* Effect.promise(() => page.locator('#login-copy-command', { hasText: 'Copied' }).waitFor({ timeout: 0 }))
     const copied = yield* Effect.promise(() => page.evaluate(() => navigator.clipboard.readText()))
@@ -167,7 +174,8 @@ describe('web: requesting access from the sign-in page', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-access-' })
-          const home = path.join(scratch, '.maocode')
+          // Not `$HOME/.maocode`: the waiting page must hint at the other home without naming it.
+          const home = path.join(scratch, 'server-home')
           yield* fs.makeDirectory(home, { recursive: true })
           yield* fs.writeFileString(
             path.join(home, 'config.json'),
@@ -200,7 +208,7 @@ describe('web: requesting access from the sign-in page', () => {
             })
 
             yield* Effect.promise(() => page.goto(serve.url))
-            const match = yield* askForAccess(page, 'Visitor')
+            const match = yield* askForAccess(page, 'Visitor', home)
             yield* shoot(page, `served-${viewport.name}-access-01-request.png`)
 
             const pending = firstRequest(yield* invoke(serve.url, 'web.accessRequests', {}))
@@ -224,7 +232,7 @@ describe('web: requesting access from the sign-in page', () => {
               }),
             )
             yield* Effect.promise(() => page.reload())
-            yield* askForAccess(page, 'Refused visitor')
+            yield* askForAccess(page, 'Refused visitor', home)
             const second = firstRequest(yield* invoke(serve.url, 'web.accessRequests', {}))
             yield* invoke(serve.url, 'web.denyAccess', { id: second?.id ?? '' })
             yield* Effect.promise(() => page.locator('#login-error', { hasText: 'refused' }).waitFor({ timeout: 0 }))

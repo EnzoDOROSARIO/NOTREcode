@@ -351,8 +351,9 @@ const CreatedRequest = Schema.Struct({
   host: Schema.String,
   expiresAt: Schema.Int,
   approveCommand: Schema.String,
+  otherHome: Schema.Boolean,
 })
-const PendingStatus = Schema.Struct({ _tag: Schema.Literal('Pending'), matchCode: Schema.String, approveCommand: Schema.String })
+const PendingStatus = Schema.Struct({ _tag: Schema.Literal('Pending'), matchCode: Schema.String, approveCommand: Schema.String, otherHome: Schema.Boolean })
 const ApprovedStatus = Schema.Struct({
   _tag: Schema.Literal('Approved'),
   token: Schema.String,
@@ -399,8 +400,10 @@ describe('sign-in requests approved by the owner', () => {
             const request = created(asked.body)
             assert.match(request.matchCode, /^[a-z]+(-[a-z]+){3}$/u, 'the owner compares four words')
             assert.isAbove(request.expiresAt, Date.now())
-            // A home that is not `$HOME/.maocode` is named, so the command reaches this installation from any shell.
-            assert.strictEqual(request.approveCommand, `MAOCODE_HOME=${dirs.home} mao approve ${request.matchCode}`)
+            // The page is unauthenticated: it gets the bare command and a flag for the non-default home, never the path.
+            assert.strictEqual(request.approveCommand, `mao approve ${request.matchCode}`)
+            assert.isTrue(request.otherHome)
+            assert.notInclude(asked.body, dirs.home, 'the unauthenticated answer never carries the home path')
             assert.notInclude(request.approveCommand, request.requestId, 'the page never shows its own secret request id')
             const polled = yield* requestStatus(running.url, request.requestId)
             assert.strictEqual(
@@ -408,6 +411,7 @@ describe('sign-in requests approved by the owner', () => {
               request.approveCommand,
               'a reloaded page gets the command back from its poll',
             )
+            assert.notInclude(polled.body, dirs.home, 'nor does the poll')
 
             const listed = yield* postInvokeBody(running.url, 'web.accessRequests', ownerToken, {})
             assert.strictEqual(listed.status, 200, listed.body)
@@ -421,7 +425,7 @@ describe('sign-in requests approved by the owner', () => {
             assert.strictEqual(inbox.status, 200, inbox.body)
             assert.include(inbox.body, 'asks to sign in', 'the owner is notified in their inbox')
             assert.include(inbox.body, request.matchCode, 'the notification carries the code to compare')
-            assert.include(inbox.body, request.approveCommand, 'the notification names the same command the page shows')
+            assert.include(inbox.body, `MAOCODE_HOME=${dirs.home} mao approve ${request.matchCode}`, 'the owner’s notification names the home')
 
             const approvedAnswer = yield* postInvokeBody(running.url, 'web.approveAccess', ownerToken, { id: pending.requests[0]?.id ?? '', as: 'owner' })
             assert.strictEqual(approvedAnswer.status, 200, approvedAnswer.body)

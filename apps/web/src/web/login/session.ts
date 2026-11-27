@@ -46,8 +46,10 @@ const AccessCreated = Schema.Struct({
   matchCode: Schema.String,
   host: Schema.String,
   expiresAt: Schema.Int,
-  /** `mao approve <match code>`, as the owner types it on the server; never a secret. */
+  /** `mao approve <match code>`; never a path or a secret. */
   approveCommand: Schema.String,
+  /** The server runs on a non-default home, so the owner runs it as that server's user and home. */
+  otherHome: Schema.Boolean,
 })
 
 /** Optional command: a tab that asked before this field existed still reads its request, and the next poll fills it in. */
@@ -57,11 +59,18 @@ const KeptRequest = Schema.Struct({
   host: Schema.String,
   expiresAt: Schema.Int,
   approveCommand: Schema.optionalKey(Schema.String),
+  otherHome: Schema.optionalKey(Schema.Boolean),
 })
 type KeptRequest = typeof KeptRequest.Type
 
 export const AccessStatus = Schema.Union([
-  Schema.TaggedStruct('Pending', { matchCode: Schema.String, host: Schema.String, expiresAt: Schema.Int, approveCommand: Schema.String }),
+  Schema.TaggedStruct('Pending', {
+    matchCode: Schema.String,
+    host: Schema.String,
+    expiresAt: Schema.Int,
+    approveCommand: Schema.String,
+    otherHome: Schema.Boolean,
+  }),
   Schema.TaggedStruct('Approved', { token: Schema.String, participant: LoginParticipant, expiresAt: Schema.Int }),
   Schema.TaggedStruct('Denied', {}),
   Schema.TaggedStruct('Expired', {}),

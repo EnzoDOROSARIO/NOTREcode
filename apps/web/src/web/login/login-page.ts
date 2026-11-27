@@ -40,8 +40,10 @@ const Model = Schema.Struct({
   matchCode: Schema.String,
   host: Schema.String,
   expiresAt: Schema.Int,
-  /** What the owner runs on the server, as the server spelled it (`mao approve <match code>`); empty until it answers. */
+  /** What the owner runs on the server (`mao approve <match code>`, never a path); empty until it answers. */
   approveCommand: Schema.String,
+  /** The server runs on a non-default home: say so in words, since this unauthenticated page never shows the path. */
+  otherHome: Schema.Boolean,
   copied: Schema.Boolean,
   outcome: RequestOutcome,
 })
@@ -52,7 +54,14 @@ const Message = UiSchema.TaggedEnum({
   TypedName: { value: Schema.String },
   Submitted: {},
   PressedRequest: {},
-  Requested: { requestId: Schema.String, matchCode: Schema.String, host: Schema.String, expiresAt: Schema.Int, approveCommand: Schema.String },
+  Requested: {
+    requestId: Schema.String,
+    matchCode: Schema.String,
+    host: Schema.String,
+    expiresAt: Schema.Int,
+    approveCommand: Schema.String,
+    otherHome: Schema.Boolean,
+  },
   PressedCopy: {},
   CopyDone: { copied: Schema.Boolean },
   RequestFailed: { message: Schema.String, hint: Schema.String },
@@ -254,6 +263,7 @@ const Login = LoginDef.make({
         host: '',
         expiresAt: 0,
         approveCommand: '',
+        otherHome: false,
         copied: false,
         outcome: 'idle' as const,
       }),
@@ -267,6 +277,7 @@ const Login = LoginDef.make({
         host: kept.host,
         expiresAt: kept.expiresAt,
         approveCommand: kept.approveCommand ?? '',
+        otherHome: kept.otherHome ?? false,
         copied: false,
         outcome: 'waiting' as const,
       }),
@@ -277,13 +288,14 @@ const Login = LoginDef.make({
       TypedName: ({ value }) => $.evolve({ name: value }),
       Submitted: () => $.run(SubmitCode.make({ code: codeOf($.model.code) })),
       PressedRequest: () => $.run(RequestAccessCommand.make({ name: $.model.name })),
-      Requested: ({ requestId, matchCode, host, expiresAt, approveCommand }) =>
+      Requested: ({ requestId, matchCode, host, expiresAt, approveCommand, otherHome }) =>
         $.evolve({
           requestId,
           matchCode,
           host,
           expiresAt,
           approveCommand,
+          otherHome,
           copied: false,
           outcome: 'waiting' as const,
           error: '',
@@ -301,6 +313,7 @@ const Login = LoginDef.make({
           host: '',
           expiresAt: 0,
           approveCommand: '',
+          otherHome: false,
           copied: false,
           outcome: 'idle' as const,
           error: '',
@@ -309,7 +322,13 @@ const Login = LoginDef.make({
       },
       Polled: ({ status }) => {
         if (status._tag === 'Pending')
-          return $.evolve({ matchCode: status.matchCode, host: status.host, expiresAt: status.expiresAt, approveCommand: status.approveCommand })
+          return $.evolve({
+            matchCode: status.matchCode,
+            host: status.host,
+            expiresAt: status.expiresAt,
+            approveCommand: status.approveCommand,
+            otherHome: status.otherHome,
+          })
         if (status._tag === 'Approved')
           return $.evolve({ outcome: 'waiting' as const }).run(AdoptSession.make({ token: status.token, participant: status.participant }))
         LoginSession.forgetRequest()
@@ -386,6 +405,12 @@ const Login = LoginDef.make({
                     .class(buttonClasses.secondarySm)
                     .children(model.copied ? 'Copied' : 'Copy'),
                 ),
+              model.approveCommand !== '' &&
+                model.otherHome &&
+                h.p
+                  .attr('id', 'login-other-home')
+                  .class(styles.lead)
+                  .children('This server uses its own maocode home: run the command as the user and home that run this server.'),
               Button(h, { props: { type: 'button' }, onPress: Message.Cancelled() })
                 .attr('id', 'login-cancel')
                 .class(buttonClasses.secondarySm)

@@ -82,10 +82,10 @@ const announce = (options: { readonly kernel: KernelShape; readonly runtime: Run
 
 /**
  * One stdout line per sign-in request: a headless server's owner reads its log (journald, launchd), not an inbox, and the
- * line names the match code and the exact command the waiting page shows. Never the browser's request id, which is that
- * browser's secret.
+ * line names the match code and the exact command, with MAOCODE_HOME for a non-default home (the page itself never shows
+ * the path). Never the browser's request id, which is that browser's secret.
  */
-const accessRequestAnnouncer = (options: { readonly out: OutputShape }) =>
+const accessRequestAnnouncer = (options: { readonly out: OutputShape; readonly maoCommand: string }) =>
   definePlugin({
     id: 'serve-access-announcer',
     version: '0.1.0',
@@ -96,7 +96,7 @@ const accessRequestAnnouncer = (options: { readonly out: OutputShape }) =>
           tap: event =>
             event._tag === 'Succeeded'
               ? options.out.line(
-                  `sign-in request from ${event.input.name ?? 'a visitor'} at ${event.input.address ?? 'an unknown address'}, match ${event.output.matchCode} (expires ${clockOf(event.output.expiresAt)}): approve with \`${event.output.approveCommand}\``,
+                  `sign-in request from ${event.input.name ?? 'a visitor'} at ${event.input.address ?? 'an unknown address'}, match ${event.output.matchCode} (expires ${clockOf(event.output.expiresAt)}): approve with \`${options.maoCommand} approve ${event.output.matchCode}\``,
                 )
               : Effect.void,
         }),
@@ -145,8 +145,9 @@ export const runServe = (options: ServeOptions) =>
     // The token/config check runs before the runtime boots: a public bind with no tokens refuses at once.
     const prepared = yield* prepareServe(options)
     // One server per home: a second one would run its triggers and schedules twice, so it refuses before booting.
-    yield* served.claim({ home: prepared.home, maoCommand: yield* maoCommandFor({ home: prepared.home }) })
-    const announcer = accessRequestAnnouncer({ out: yield* Output })
+    const maoCommand = yield* maoCommandFor({ home: prepared.home })
+    yield* served.claim({ home: prepared.home, maoCommand })
+    const announcer = accessRequestAnnouncer({ out: yield* Output, maoCommand })
     return yield* withCliRuntime(
       ({ kernel }) =>
         Effect.gen(function* () {

@@ -12,6 +12,7 @@ const Created = Schema.Struct({
   host: Schema.String,
   expiresAt: Schema.Int,
   approveCommand: Schema.String,
+  otherHome: Schema.Boolean,
 })
 const Approved = Schema.Struct({ _tag: Schema.Literal('Approved'), token: Schema.String, participant: Schema.Struct({ id: Schema.String }) })
 
@@ -105,7 +106,9 @@ describe('mao web requests across processes', () => {
         const line = announced._tag === 'Some' ? announced.value : ''
         assert.include(line, 'sign-in request from Laptop')
         assert.include(line, `MAOCODE_HOME=${home} mao approve ${request.matchCode}`)
-        assert.strictEqual(request.approveCommand, `MAOCODE_HOME=${home} mao approve ${request.matchCode}`, 'the page shows the command the log names')
+        assert.strictEqual(request.approveCommand, `mao approve ${request.matchCode}`, 'the page shows the bare command')
+        assert.isTrue(request.otherHome, 'and says the home differs')
+        assert.notInclude(asked.body, home, 'the unauthenticated page never learns the home path')
         assert.notInclude(line, request.requestId, 'the browser’s request id never reaches the log')
 
         const listed = yield* mao(home, ['web', 'requests'])

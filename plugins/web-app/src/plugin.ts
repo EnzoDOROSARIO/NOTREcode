@@ -54,7 +54,8 @@ export interface WebAppPluginOptions extends WebAppSettings {
   readonly ownerParticipant?: Participant | undefined
   /**
    * What a shell on the server types to reach this installation (`mao`, or `MAOCODE_HOME=<home> mao` for a non-default
-   * home): the waiting page shows `<it> approve <match code>`. Omitted: `mao`.
+   * home). The owner's inbox notification names it in full; the unauthenticated waiting page shows only
+   * `mao approve <match code>` and whether the home differs, never the path. Omitted: `mao`.
    */
   readonly maoCommand?: string | undefined
 }
@@ -369,6 +370,8 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
       const now = options.now ?? Clock.currentTimeMillis
       const maoCommand = options.maoCommand ?? 'mao'
       const approveCommandOf = (matchCode: string) => `${maoCommand} approve ${matchCode}`
+      /** What the pre-auth page may show: the bare command, and a flag instead of the home path. */
+      const pageHintOf = (matchCode: string) => ({ approveCommand: `mao approve ${matchCode}`, otherHome: maoCommand !== 'mao' })
 
       const hash = WebSessions.hash(digest)
       const randomToken = (bytes: number) => Effect.map(random.randomBytes(bytes), Base64Url.encode)
@@ -591,7 +594,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
             })
           }
           yield* notifyOwner({ host, name, matchCode })
-          return { requestId, matchCode, host, expiresAt, approveCommand: approveCommandOf(matchCode) }
+          return { requestId, matchCode, host, expiresAt, ...pageHintOf(matchCode) }
         }).pipe(Effect.withSpan('web access request'))
 
       /** The browser's poll: approved hands it the one session token, once; every other state is a plain answer. */
@@ -611,7 +614,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
               matchCode: found.row.match_code,
               host: found.row.host,
               expiresAt: found.row.expires_at,
-              approveCommand: approveCommandOf(found.row.match_code),
+              ...pageHintOf(found.row.match_code),
             }
           if (found.status === 'denied') return { _tag: 'Denied' as const }
           if (found.status === 'expired') return { _tag: 'Expired' as const }

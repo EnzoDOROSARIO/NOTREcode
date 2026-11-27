@@ -3,19 +3,19 @@ nobody is waiting to sign in.
 looked in <home>, whose `mao serve` at http://127.0.0.1:<port> records every request its page sends.
 
 $ curl -X POST http://127.0.0.1:<port>/web/request -H "origin: http://127.0.0.1:<port>" -d '{"name":"Laptop"}'
-{"requestId":"<kept by the browser>","matchCode":"olive-ivory-valley-fern","host":"127.0.0.1:<port>","expiresAt":1795797266858,"approveCommand":"MAOCODE_HOME=<home> mao approve olive-ivory-valley-fern"}
+{"requestId":"<kept by the browser>","matchCode":"flint-lunar-lemon-garden","host":"127.0.0.1:<port>","expiresAt":1795798056189,"approveCommand":"mao approve flint-lunar-lemon-garden","otherHome":true}
 
 # mao serve stdout:
-sign-in request from Laptop at 127.0.0.1, match olive-ivory-valley-fern (expires 05:34 PM): approve with `MAOCODE_HOME=<home> mao approve olive-ivory-valley-fern`
+sign-in request from Laptop at 127.0.0.1, match flint-lunar-lemon-garden (expires 05:47 PM): approve with `MAOCODE_HOME=<home> mao approve flint-lunar-lemon-garden`
 
 $ mao web requests
-id           who     from       client       match                    expires
-MNA45-2H03X  Laptop  127.0.0.1  curl/8.22.0  olive-ivory-valley-fern  2026-11-27T16:34:26.858Z
+id           who     from       client       match                     expires
+RHEJ1-5Z8S8  Laptop  127.0.0.1  curl/8.22.0  flint-lunar-lemon-garden  2026-11-27T16:47:36.189Z
 
-$ mao approve olive-ivory-valley-fern
-approved MNA45-2H03X: the browser signs in as local on its next poll.
+$ mao approve flint-lunar-lemon-garden
+approved RHEJ1-5Z8S8: the browser signs in as local on its next poll.
 
-$ mao web requests approve olive-ivory-valley-fern
+$ mao web requests approve flint-lunar-lemon-garden
 error: that sign-in request was already approved
 hint: Its browser receives the session on its next poll; a new sign-in needs a new request and a new match code.
 [exit code: 1]
