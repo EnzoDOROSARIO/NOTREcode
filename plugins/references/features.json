@@ -1,0 +1,61 @@
+{
+  "plugin": "references",
+  "features": [
+    {
+      "id": "save-and-attach",
+      "title": "Save an outside directory or clone once, attach it to a thread",
+      "summary": "references.save records a named reference: a directory by absolute path or a git URL it shallow-clones under `references.clonesDirectory`, with `references.cloneTimeoutMs` bounding a clone. references.attach attaches it to the calling thread, and with `references.instructions` on, the thread's instructions name the path and its origin so the agent reads upstream source without working there. It survives a restart.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["references.save", "references.attach"],
+      "settings": ["references.clonesDirectory", "references.instructions", "references.cloneTimeoutMs"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/references/test/references.test.ts",
+          "test": "saves a directory, attaches it to the calling thread, adds it to that thread’s instructions only, and survives a restart"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/references-save.txt" }
+      ]
+    },
+    {
+      "id": "list-and-detach",
+      "title": "See what a thread can read, and detach it",
+      "summary": "references.list names each attached reference with its path and origin, and answers nothing when none is attached; references.detach drops it from a thread and references.remove deletes the saved reference so later attaches cannot reach it.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["references.list", "references.detach", "references.remove"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/references/test/references.test.ts",
+          "test": "names each attached reference with its path and origin, and nothing when none is attached"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/references-list.txt" }
+      ]
+    },
+    {
+      "id": "sources-and-refusals",
+      "title": "A git URL, an absolute directory; anything else is refused with the fix",
+      "summary": "A git URL and an absolute directory are told apart, a relative path is refused, and a bad source, an unknown reference name or a call outside a thread fails with a recovery hint rather than attaching nothing silently.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["references.save", "references.attach", "references.remove"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/references/test/references.test.ts",
+          "test": "tells a git URL from a directory and refuses a relative path"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/references/test/references.test.ts",
+          "test": "refuses bad sources, unknown names and calls with no thread, each with a recovery hint"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/references/test/references.test.ts",
+          "test": "keeps every input JSON-Schema encodable, so agents and MCP get the operations as tools"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/references-attach.txt" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "plugin": "compute-microvm",
+  "features": [
+    {
+      "id": "isolation-choice",
+      "title": "The strongest isolation this host can actually give",
+      "summary": "The `microvm` provider prefers a jailed Firecracker microVM on a complete Linux KVM host, picks smolvm on Apple Silicon (libkrun, no /dev/kvm) and microsandbox when smolvm is missing, and falls back to a gVisor container (`docker --runtime runsc`) with a warning saying why. Plain docker is refused by default with a hint naming gVisor and the opt-in, and runs only with `allowPlainDocker: true` and a WEAK ISOLATION warning; `isolation: microvm` refuses instead of silently using a container.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["compute.provision", "compute.microvm.probe"],
+      "settings": ["compute.microvm.engines", "compute.microvm.isolation", "compute.microvm.allowPlainDocker"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/compute-microvm/test/microvm.test.ts",
+          "test": "prefers a jailed Firecracker microVM on a complete Linux KVM host, and runs it unjailed with jailer: false"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/compute-microvm/test/microvm.test.ts",
+          "test": "on Apple Silicon picks smolvm (libkrun, no /dev/kvm), and microsandbox when smolvm is absent"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/compute-microvm/test/microvm.test.ts",
+          "test": "refuses plain docker by default with a hint naming gVisor and the opt-in, and runs it only with allowPlainDocker: true and a WEAK ISOLATION warning"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/compute-microvm-gvisor.txt" }
+      ]
+    },
+    {
+      "id": "probe",
+      "title": "Probe a host before paying to boot it",
+      "summary": "compute.microvm.probe asks each configured host over ssh (or locally) only read-only questions — uname, test, command -v, and docker info or sudo behind their conditions — and reports whether it is reachable, which engine and isolation a provision would choose there, and whether it can fork. A host without a usable engine says what is missing instead of failing later.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["compute.microvm.probe"],
+      "settings": ["compute.microvm.hosts", "compute.microvm.sshPath", "compute.microvm.connectTimeoutSeconds"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/compute-microvm/test/microvm.test.ts",
+          "test": "the probe only reads: uname, test and command -v, plus docker info and sudo -n true behind their conditions"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/compute-microvm/test/microvm.test.ts",
+          "test": "reads the probe lines, keeping only absolute paths as found binaries"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/compute/test/microvm-real.system.test.ts",
+          "test": "probes each host read-only and reports the isolation provisioning would choose there"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/compute-microvm-probe-real.txt" }
+      ]
+    },
+    {
+      "id": "token-handover",
+      "title": "The token reaches the guest once, never through argv or a log",
+      "summary": "Each engine hands the one-time enrollment token over differently and always out of argv: Firecracker through MMDS (the printf builtin and curl stdin) inside a jailer chroot, smolvm through `--secret-env` from the shell environment, microsandbox through `msb exec` stdin into a 0600 guest file the worker shell removes, and a container through the environment by name.",
+      "surfaces": ["agent"],
+      "operations": ["compute.provision"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/compute-microvm/test/microvm.test.ts",
+          "test": "Firecracker: the token reaches MMDS through the printf builtin and curl stdin only; the jailer chroots firecracker"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/compute-microvm/test/microvm.test.ts",
+          "test": "smolvm: the token goes through --secret-env from the shell environment; a fork stops the worker it inherited"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/compute-microvm/test/microvm.test.ts",
+          "test": "microsandbox: the token goes through msb exec stdin into a 0600 guest file the worker shell reads and removes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/compute-microvm/test/microvm.test.ts",
+          "test": "containers: the token is in docker’s environment, never its argv"
+        }
+      ]
+    },
+    {
+      "id": "fork",
+      "title": "Copy a microVM in the time it takes to restore a snapshot",
+      "summary": "compute.fork copies a Firecracker machine from one snapshot of the paused source: each copy hard-links the memory, loads paused on its own tap, gets its own MMDS document and resumes, while the source keeps running. smolvm copies from a warm pool slot without booting, the refill holds the slot under a mkdir lock, and a batch is one `--count`. Each copy enrolls its own worker.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["compute.fork"],
+      "settings": ["compute.microvm.warmPool", "compute.microvm.warmPoolRefills"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/compute-microvm/test/microvm.test.ts",
+          "test": "Firecracker fork: the source resumes whatever the snapshot did; a copy hard-links the memory, loads paused on its own tap, gets its MMDS document, then resumes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/compute-microvm/test/microvm.test.ts",
+          "test": "smolvm warm pool and batch: a fork claims a pool slot by atomic rename and boots nothing more; the refill is its own script under a mkdir lock with worker-stopped branches; a batch is one branch --count"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/compute/test/microvm.system.test.ts",
+          "test": "smolvm: a libkrun microVM gets its token through --secret-env, and compute.fork copies it into two machines that each enroll on their own"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/compute-microvm-fork.txt" }
+      ]
+    },
+    {
+      "id": "image",
+      "title": "Build the rootfs image the guest boots, once per content hash",
+      "summary": "compute.microvm.image.build builds a Firecracker rootfs with the worker, the guest init and the recipe files on the host that will boot it, finds it again by content hash and rebuilds it byte for byte, so a changed recipe is a new image and an unchanged one is reused.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["compute.microvm.image.build"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/compute-microvm/test/image.system.test.ts",
+          "test": "builds a rootfs with the worker, the guest init and the recipe files, finds it again by content hash, and rebuilds it byte for byte"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/compute-microvm/test/image-real.system.test.ts",
+          "test": "builds the Firecracker rootfs on the host over ssh and finds it again by content hash"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/compute-microvm-image.txt" }
+      ]
+    }
+  ]
+}
