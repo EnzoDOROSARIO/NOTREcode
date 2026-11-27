@@ -59,25 +59,23 @@ describe('LAN carrier', () => {
       const listening = yield* carriers.listen({ identity, rendezvous })
       const via = listening.reach.addresses[0]
       if (via === undefined) return yield* Effect.die(new Error('expected a loopback address'))
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const incomplete = yield* Effect.forEach(
-            Array.from({ length: 5 }),
-            () =>
-              Effect.gen(function* () {
-                const socket = yield* NodeSocket.makeNet({ host: '127.0.0.1', port: Number(via.slice(via.lastIndexOf(':') + 1)) })
-                const bytes = yield* openBytes(socket)
-                const writer = yield* socket.writer
-                yield* writer.write(Bytes.fromText('{'))
-                return bytes
-              }),
-            { concurrency: 'unbounded' },
-          )
-          yield* Effect.raceAll(incomplete.map(bytes => bytes.closed)).pipe(Effect.timeout('1 second'))
-        }),
-      )
-      const client = yield* carriers.dial({ installation: identity.did, rendezvous, reach: listening.reach })
-      assert.strictEqual(client.path.kind, 'lan', 'closing incomplete connections frees their slots')
+      const openIncomplete = Effect.gen(function* () {
+        const socket = yield* NodeSocket.makeNet({ host: '127.0.0.1', port: Number(via.slice(via.lastIndexOf(':') + 1)) })
+        const bytes = yield* openBytes(socket)
+        const writer = yield* socket.writer
+        yield* writer.write(Bytes.fromText('{'))
+        return { bytes, writer }
+      })
+      const first = yield* openIncomplete
+      yield* Effect.repeat(openIncomplete, { times: 2 })
+      const dial = carriers.dial({ installation: identity.did, rendezvous, reach: listening.reach })
+      const rejected = yield* Effect.flip(Effect.scoped(dial))
+      assert.include(rejected.message, 'closed during the preface', 'a fifth connection from this IP is refused')
+
+      yield* first.writer.write(Bytes.fromText('}\n'))
+      yield* first.bytes.closed
+      const client = yield* dial
+      assert.strictEqual(client.path.kind, 'lan', 'rejecting a malformed preface frees its slot')
     }).pipe(Effect.provide(environment)),
   )
 

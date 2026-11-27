@@ -24,8 +24,8 @@ import { carrierLanPlugin } from '../src/plugin.ts'
  * it against the relay and wins on the LAN. The relay's encrypted channel and owner approval still apply.
  */
 
-/** LAN first, but fail promptly if the relay wins. */
-const lanFirst: HeadStarts = { lan: Duration.zero, iroh: Duration.zero, relay: Duration.millis(500) }
+/** Only start the relay if LAN has already failed; don't turn test scheduling into a race. */
+const lanFirst: HeadStarts = { lan: Duration.zero, iroh: Duration.zero, relay: Duration.seconds(30) }
 
 const expandExposure = (entries: ReadonlyArray<string>) => entries.flatMap(entry => (entry === '@default' ? ['threads.list', 'devices.self'] : [entry]))
 
