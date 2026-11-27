@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, makeKernel, withInvocation } from '@maocode/kernel'
+import { CallerGrant, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
 import { runsPlugin } from '@maocode/runs'
 import { NotificationKinds, notifyPublish, notifyResolve } from '@maocode/runtime-contracts/notifications'
 import { threadsPlugin } from '@maocode/threads'
@@ -7,7 +7,7 @@ import { Effect, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { inboxArchive, inboxGet, inboxMarkRead, inboxMarkSeen, inboxSnooze } from '../src/contracts.ts'
 import { makeInboxPlugin } from '../src/index.ts'
-import { alice, aliceRef, bob, database, listInbox } from './harness.ts'
+import { alice, aliceRef, bob, claude, database, listInbox } from './harness.ts'
 
 const kind = NotificationKinds.define({ id: 'fixture.approval', version: 1, producer: 'fixture', severity: 'blocking', payload: Schema.String })
 const event = {
@@ -112,6 +112,20 @@ describe('notification center state', () => {
       assert.deepEqual((yield* listInbox(kernel, {}, bob)).items, [])
       yield* publish({ eventId: 'new', sourceRevision: 4 })
       assert.strictEqual((yield* listInbox(kernel)).items.length, 1)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('an Owner audience reaches only the configured human owner, never the publisher', () =>
+    Effect.gen(function* () {
+      const owned = (owner: Invocation['participant']) =>
+        makeKernel([threadsPlugin, runsPlugin(), makeInboxPlugin({ notificationKinds: [{ kind, owner: aliceRef }], notificationOwner: owner })])
+      const kernel = yield* owned(bob.participant)
+      const toOwner = { ...event, audience: { _tag: 'Owner' } } as const
+      assert.strictEqual((yield* kernel.invoke(notifyPublish, toOwner).pipe(withInvocation(alice)))._tag, 'Accepted')
+      assert.deepEqual((yield* listInbox(kernel)).items, [], 'the publisher is not the owner')
+      assert.strictEqual((yield* listInbox(kernel, {}, bob)).items[0]?.title, event.title)
+      const agentOwned = yield* owned(claude.participant)
+      assert.strictEqual((yield* agentOwned.invoke(notifyPublish, { ...toOwner, eventId: 'agent' }).pipe(withInvocation(alice)))._tag, 'Failed')
     }).pipe(Effect.provide(database)),
   )
 })

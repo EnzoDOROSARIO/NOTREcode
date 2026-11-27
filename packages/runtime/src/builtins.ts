@@ -366,9 +366,14 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
         // The kinds the center accepts, each from its one in-process producer.
         notificationKinds: [{ kind: web.webAccessRequestKind, owner: { ...web.webAccessProducer, installation: null } }],
       }
+      const center = inbox.makeInboxPlugin(options)
+      const ownedCenter = definePlugin({
+        ...center,
+        setup: RuntimeConfig.use(runtime => inbox.makeInboxPlugin({ ...options, notificationOwner: runtime.participant }).setup),
+      })
       // Its rows are written by detached observe taps: a closing runtime lets them finish before storage closes.
       return [
-        drainObserversOnClose(inbox.makeInboxPlugin(options), { timeout: '2 seconds' }),
+        drainObserversOnClose(ownedCenter, { timeout: '2 seconds' }),
         ...(desktop?.enabled === true ? [inbox.desktopNotificationsPlugin(desktop)] : []),
         // Its own plugin (`web-push`), so the plan says which channels send; the key resolves server-side per send.
         ...(webPush === undefined

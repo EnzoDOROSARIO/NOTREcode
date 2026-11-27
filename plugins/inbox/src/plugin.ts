@@ -63,7 +63,9 @@ export interface InboxOptions {
   readonly categories?: ReadonlyArray<NotificationCategory> | undefined
   /** Trusted construction-time allowlist; remote grants cannot act as a producer. */
   readonly notificationKinds?: ReadonlyArray<{ readonly kind: NotificationKind<unknown>; readonly owner: ParticipantRef }> | undefined
-  /** Optional trusted audience resolver. Without one, only Participant and Caller are supported. */
+  /** Installation owner for the default Owner audience; never inferred from the publisher. */
+  readonly notificationOwner?: Participant | undefined
+  /** Optional trusted audience resolver, replacing the default Participant, Caller and configured Owner support. */
   readonly resolveAudience?:
     | ((input: { readonly event: NotificationEvent; readonly invocation: Invocation }) => Effect.Effect<ReadonlyArray<ParticipantRef>, InboxStorageFailure>)
     | undefined
@@ -468,6 +470,10 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         recipientKey(owner) === recipientKey(toRef(invocation.participant))
 
       const defaultRecipients = (event: NotificationEvent, invocation: Invocation): ReadonlyArray<ParticipantRef> => {
+        if (event.audience._tag === 'Owner') {
+          const owner = options.notificationOwner
+          return owner?.kind === 'human' ? [toRef(owner)] : []
+        }
         if (event.audience._tag === 'Participant')
           return [{ id: event.audience.participant, kind: 'human', installation: invocation.participant.installation ?? null }]
         const caller = humanBehind(invocation.participant)

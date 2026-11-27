@@ -11,8 +11,10 @@ import { webAccessRequestKind } from '../src/notification.ts'
 const owner: Invocation = { participant: { id: 'owner', kind: 'human' }, scope: {}, correlationId: 'corr-owner' }
 const start = 1_000_000
 
+type Published = ReadonlyArray<{ readonly event: NotificationEvent; readonly by: string }>
+
 interface Received {
-  readonly published: Ref.Ref<ReadonlyArray<{ readonly event: NotificationEvent; readonly by: string }>>
+  readonly published: Ref.Ref<Published>
   readonly resolved: Ref.Ref<ReadonlyArray<ResolveEvent>>
 }
 
@@ -46,7 +48,7 @@ const scenario = (title: string, body: (kernel: KernelShape, received: Received)
       const path = yield* Path.Path
       const filename = path.join(yield* fs.makeTempDirectoryScoped(), 'web-app.db')
       yield* TestClock.setTime(start)
-      const received: Received = { published: yield* Ref.make([]), resolved: yield* Ref.make([]) }
+      const received: Received = { published: yield* Ref.make<Published>([]), resolved: yield* Ref.make<ReadonlyArray<ResolveEvent>>([]) }
       yield* Effect.gen(function* () {
         const kernel = yield* makeKernel([recordingReceiver(received), webAppPlugin({ ownerParticipant: owner.participant, ...options })])
         yield* body(kernel, received)
@@ -81,8 +83,8 @@ describe('web.access-request notification', () => {
       assert.strictEqual(by, 'web-app', 'published as the kind’s in-process producer, not the anonymous browser')
       assert.strictEqual(event.kind, webAccessRequestKind.id)
       assert.strictEqual(event.severity, 'blocking')
-      assert.deepStrictEqual(event.audience, { _tag: 'Participant', participant: 'owner' })
-      assert.deepStrictEqual(event.subject, { kind: 'web.access-request', id: pending?.id, label: created.matchCode })
+      assert.deepStrictEqual(event.audience, { _tag: 'Owner' })
+      assert.deepStrictEqual(event.subject, { kind: 'web.access-request', id: pending?.id ?? '', label: created.matchCode })
       assert.deepStrictEqual(event.payload, { matchCode: created.matchCode, host: '127.0.0.1:3000', name: 'Laptop' })
       assert.deepStrictEqual(
         event.actions.map(action => [action.id, action.operation, action.style]),

@@ -479,8 +479,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
         readonly expiresAt: number
       }) =>
         Effect.gen(function* () {
-          const owner = options.ownerParticipant
-          if (owner === undefined) {
+          if (options.ownerParticipant === undefined) {
             yield* Effect.logDebug('web-app: no owner participant configured, so the sign-in request is not notified', { host: input.host })
             return
           }
@@ -488,7 +487,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
             NotificationKinds.publish({
               kind: webAccessRequestKind,
               payload: { matchCode: input.matchCode, host: input.host, name: input.name },
-              audience: { _tag: 'Participant', participant: owner.id },
+              audience: { _tag: 'Owner' },
               eventId: webAccessDedupeKey(input.accessId),
               dedupeKey: webAccessDedupeKey(input.accessId),
               subject: { kind: webAccessRequestKind.id, id: input.accessId, label: input.matchCode },
