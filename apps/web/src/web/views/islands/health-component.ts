@@ -111,6 +111,12 @@ const styles = {
     overflowWrap: 'anywhere',
   }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
+  loading: css.class({ display: 'flex', alignItems: 'center', gap: 1, color: 'fg-muted', fontSize: 'sm' }),
+  loadingText: css.class({ overflowWrap: 'anywhere' }),
+  // Loading is the shape of what is coming (the shell's `Loading` primitive), never a spinner.
+  skeleton: css.class({ display: 'flex', flexDirection: 'column', gap: 1, width: '100%' }),
+  skeletonBar: css.class({ height: '12px', borderRadius: 'xs', backgroundColor: 'bg-muted', animation: 'pulse 1.6s ease-in-out infinite' }),
+  skeletonShort: css.class({ width: '54%' }),
   doctor: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
   worst: css.class({ margin: 0, fontWeight: 'medium', fontSize: 'md' }),
   checks: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 1 }),
@@ -130,6 +136,8 @@ const styles = {
 
 const HealthModel = Schema.Struct({
   entries: Schema.Array(HealthEntry),
+  /** The first `health.list` has not answered yet: the list is unknown, so the view says it is reading, not that it is empty. */
+  loading: Schema.Boolean,
   /** The doctor's last report: `null` until Run doctor ran once. */
   doctor: Schema.NullOr(DoctorReport),
   notice: Schema.String,
@@ -208,14 +216,14 @@ const doctorView = HealthDef.fragment((h, report: DoctorReport) =>
 )
 
 export const HealthNoDeps = HealthDef.make({
-  init: $ => $.set({ entries: [], doctor: null, notice: '', error: '', busy: false }).run(LoadHealth.make()),
+  init: $ => $.set({ entries: [], loading: true, doctor: null, notice: '', error: '', busy: false }).run(LoadHealth.make()),
   update: {
-    Loaded: ($, { entries }) => $.evolve({ entries, busy: false, error: '' }),
+    Loaded: ($, { entries }) => $.evolve({ entries, loading: false, busy: false, error: '' }),
     LoadedDoctor: ($, { report }) => $.evolve({ doctor: report, busy: false, error: '' }),
     ClickedDismiss: ($, { key }) => $.evolve({ busy: true, notice: '', error: '' }).run(Dismiss.make({ key })),
     Dismissed: ($, { key, removed }) => $.evolve({ busy: false, notice: removed ? `Dismissed ${key}.` : `${key} was already gone.` }).run(LoadHealth.make()),
     ClickedDoctor: $ => $.evolve({ busy: true, notice: '', error: '' }).run(RunDoctor.make({})),
-    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    Failed: ($, { message }) => $.evolve({ busy: false, loading: false, error: message }),
   },
   view: (h, model) =>
     h.section
@@ -226,13 +234,28 @@ export const HealthNoDeps = HealthDef.make({
         model.error === '' ? h.p.attr('id', 'health-error') : h.p.attr('id', 'health-error').attr('role', 'alert').class(inlineError).children(model.error),
         model.notice === '' ? [] : h.p.attr('id', 'health-notice').attr('role', 'status').class(settingsNote).children(model.notice),
         model.entries.length === 0
-          ? // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
-            model.error === ''
-            ? h.p
-                .attr('id', 'health-empty')
-                .class(settingsNote)
-                .children('No background failure reported: failed usage records, inbox observers and trace exports land here with what to do next.')
-            : []
+          ? model.loading
+            ? // The read is in flight: the list is unknown, so nothing claims there is no failure. Screen readers get the
+              // status too, and Enter/Refresh cannot dismiss it — only the answer replaces it.
+              h.div
+                .attr('id', 'health-loading')
+                .attr('data-health-loading', '')
+                .attr('role', 'status')
+                .class(styles.loading)
+                .children(
+                  h.span.class(styles.loadingText).children('Reading the background failures…'),
+                  h.div
+                    .attr('aria-hidden', 'true')
+                    .class(styles.skeleton)
+                    .children(h.div.class(styles.skeletonBar), h.div.class(styles.skeletonBar).class(styles.skeletonShort)),
+                )
+            : // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
+              model.error === ''
+              ? h.p
+                  .attr('id', 'health-empty')
+                  .class(settingsNote)
+                  .children('No background failure reported: failed usage records, inbox observers and trace exports land here with what to do next.')
+              : []
           : h.ul
               .attr('id', 'health-list')
               .class(styles.list)
