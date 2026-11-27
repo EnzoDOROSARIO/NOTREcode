@@ -48,7 +48,17 @@ describe('plugin manager', () => {
           home: dirs.home,
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            const installed = yield* kernel.invoke(pluginsInstall, { source })
+            // Trusted, as the other suites install their fixtures: the claim here is the install plumbing, not the isolation
+            // tier (which has its own tests). Untrusted, the plugin loads in an isolated child, and a GitHub runner cannot
+            // create the network namespace that child needs (`unshare` fails: unprivileged user namespaces are restricted),
+            // so the install fails there while passing on macOS and CachyOS.
+            const installed = yield* (
+              kernel
+                .invoke(pluginsInstall, { source, grant: ['trusted'] })
+                // Printed in full: the failure is the only text that says why (a shim that never got written, an isolated
+                // child that never started), and a bare rethrow buries it in the effect runtime's frames.
+                .pipe(Effect.catch(error => Effect.die(new Error(`plugins.install failed: ${error.message}\nhint: ${error.hint}`))))
+            )
             assert.strictEqual(installed.id, 'greeter')
             assert.strictEqual(installed.version, '1.0.0')
             assert.deepStrictEqual(installed.lock.source, { _tag: 'Local', path: source })
