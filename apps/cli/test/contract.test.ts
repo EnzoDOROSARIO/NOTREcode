@@ -164,7 +164,8 @@ describe.concurrent('json contract and exit codes', () => {
         assert.strictEqual(human.exitCode, 4)
         assert.match(human.stderr, /^error: ThreadNotFound \(thread nope\)$/m)
       }),
-    10_000,
+    // Four `main` runs; measured alone at load 37: 3.7 s, so the flat 10 s still timed out in a full run.
+    15_000,
   )
 
   live(
@@ -189,8 +190,8 @@ describe.concurrent('json contract and exit codes', () => {
         const info = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ profile: Schema.String, home: Schema.String })))(status.stdout)
         assert.strictEqual(info.home, dirs.home)
       }),
-    // Four in-process CLI boots (~0.7 s idle, 1.96 s in a green full run): the 2 s default had no headroom.
-    10_000,
+    // Four in-process CLI boots (~0.7 s idle, 1.96 s in a green full run): measured alone at load 37, 4.4 s.
+    15_000,
   )
 
   live('bare mao without a terminal prints the help and exits 0', () =>
@@ -235,28 +236,32 @@ describe.concurrent('ops', () => {
     }),
   )
 
-  live('list filters by kind; run reads its input from stdin with -', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const streams = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'list', '--kind', 'subscription', '--json'] })
-      const ids = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.Literal('subscription') }))))(
-        streams.stdout,
-      )
-      assert.include(
-        ids.map(each => each.id),
-        'agent.events',
-      )
-      const piped = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'run', 'threads.create', '-'], stdin: '{"title":"from stdin"}' })
-      assert.isTrue(piped.success, piped.output)
-      assert.include(piped.stdout, '"title": "from stdin"')
-      const flag = yield* runCliIn({
-        home: dirs.home,
-        project: dirs.project,
-        args: ['ops', 'run', 'threads.create', '--input', '-'],
-        stdin: '{"title":"flag stdin"}',
-      })
-      assert.include(flag.stdout, '"title": "flag stdin"')
-    }),
+  live(
+    'list filters by kind; run reads its input from stdin with -',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const streams = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'list', '--kind', 'subscription', '--json'] })
+        const ids = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.Literal('subscription') }))))(
+          streams.stdout,
+        )
+        assert.include(
+          ids.map(each => each.id),
+          'agent.events',
+        )
+        const piped = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'run', 'threads.create', '-'], stdin: '{"title":"from stdin"}' })
+        assert.isTrue(piped.success, piped.output)
+        assert.include(piped.stdout, '"title": "from stdin"')
+        const flag = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['ops', 'run', 'threads.create', '--input', '-'],
+          stdin: '{"title":"flag stdin"}',
+        })
+        assert.include(flag.stdout, '"title": "flag stdin"')
+      }),
+    // Three in-process registry runs, measured alone at load 37: 6.8 s.
+    25_000,
   )
 
   live(
@@ -274,49 +279,58 @@ describe.concurrent('ops', () => {
         const human = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'explain', 'threads.list'] })
         assert.match(human.stdout, /^impl {4}threads/m)
       }),
-    10_000,
+    // Two boots of the live profile; measured alone at load 37: 9.4 s, already at the flat 10 s timeout.
+    30_000,
   )
 })
 
 describe.concurrent('guide and context', () => {
-  live('guide prints chapters and the command table; an unknown chapter exits 4', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const overview = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide'] })
-      assert.include(overview.stdout, 'mao -p "<prompt>"')
-      const table = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide', 'commands', '--json'] })
-      const entries = Schema.decodeUnknownSync(
-        Schema.fromJsonString(Schema.Array(Schema.Struct({ path: Schema.String, json: Schema.String, generated: Schema.optionalKey(Schema.Boolean) }))),
-      )(table.stdout)
-      assert.deepStrictEqual(
-        entries.slice(0, visibleCommands.length).map(entry => entry.path),
-        visibleCommands.map(entry => entry.path),
-      )
-      // Then one row per generated command (exposed operations no hand-written command overrides).
-      assert.isTrue(entries.slice(visibleCommands.length).every(entry => entry.generated === true))
-      assert.include(
-        entries.map(entry => entry.path),
-        'triggers create',
-      )
-      const runs = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide', 'commands', 'runs'] })
-      assert.include(runs.stdout, 'mao runs reject')
-      assert.include(runs.stdout, 'calls: runs.reject')
-      const missing = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['guide', 'nope'] })
-      assert.strictEqual(missing.exitCode, 4)
-    }),
+  live(
+    'guide prints chapters and the command table; an unknown chapter exits 4',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const overview = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide'] })
+        assert.include(overview.stdout, 'mao -p "<prompt>"')
+        const table = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide', 'commands', '--json'] })
+        const entries = Schema.decodeUnknownSync(
+          Schema.fromJsonString(Schema.Array(Schema.Struct({ path: Schema.String, json: Schema.String, generated: Schema.optionalKey(Schema.Boolean) }))),
+        )(table.stdout)
+        assert.deepStrictEqual(
+          entries.slice(0, visibleCommands.length).map(entry => entry.path),
+          visibleCommands.map(entry => entry.path),
+        )
+        // Then one row per generated command (exposed operations no hand-written command overrides).
+        assert.isTrue(entries.slice(visibleCommands.length).every(entry => entry.generated === true))
+        assert.include(
+          entries.map(entry => entry.path),
+          'triggers create',
+        )
+        const runs = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide', 'commands', 'runs'] })
+        assert.include(runs.stdout, 'mao runs reject')
+        assert.include(runs.stdout, 'calls: runs.reject')
+        const missing = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['guide', 'nope'] })
+        assert.strictEqual(missing.exitCode, 4)
+      }),
+    // Three command-table runs, measured alone at load 37: 4.2 s.
+    15_000,
   )
 
-  live('MAO_THREAD_ID is the default thread and status shows the context variables', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const created = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'from the env', '--json'] })
-      const thread = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ id: Schema.String })))(created.stdout)
-      const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show'], env: { MAO_THREAD_ID: thread.id } })
-      assert.isTrue(shown.success, shown.output)
-      assert.include(shown.stdout, 'from the env')
-      const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status'], env: { MAO_THREAD_ID: thread.id } })
-      assert.include(status.stdout, `MAO_THREAD_ID ${thread.id}`)
-    }),
+  live(
+    'MAO_THREAD_ID is the default thread and status shows the context variables',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const created = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'from the env', '--json'] })
+        const thread = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ id: Schema.String })))(created.stdout)
+        const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show'], env: { MAO_THREAD_ID: thread.id } })
+        assert.isTrue(shown.success, shown.output)
+        assert.include(shown.stdout, 'from the env')
+        const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status'], env: { MAO_THREAD_ID: thread.id } })
+        assert.include(status.stdout, `MAO_THREAD_ID ${thread.id}`)
+      }),
+    // Three CLI runs, measured alone at load 37: 3.1 s.
+    15_000,
   )
 })
 
@@ -343,6 +357,7 @@ describe.concurrent('threads search, export, import, fork', () => {
         const bad = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'import', '-'], stdin: '{"nope":1}' })
         assert.strictEqual(bad.exitCode, 2)
       }),
-    10_000,
+    // Six CLI boots; measured alone at load 37: 7.2 s.
+    30_000,
   )
 })
