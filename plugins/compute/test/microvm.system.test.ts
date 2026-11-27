@@ -69,13 +69,45 @@ const mkfifo = (file: string) =>
 const workerMain = Effect.flatMap(Path.Path, path => path.fromFileUrl(new URL(import.meta.resolve('@maocode/fleet/worker-main'))))
 
 /**
+ * Whether this host's `/bin/sh` gives a background job a process group of its own, which is what the fake host's `ssh`
+ * asks for with `set -m`: a process on a remote host is not a child of ssh, and `Shell.run` kills the ssh client's
+ * process group when it returns, so a guest left in that group dies with the client. `dash`, Ubuntu's `/bin/sh`, refuses
+ * job control without a terminal (`set: can't access tty; job control turned off`), so the guest stays in ssh's group and
+ * never enrolls — the GitHub runner's `worker vm-1 did not join within 30000 ms`. bash, on macOS and CachyOS, moves the
+ * job into its own group. Measured by starting one `sleep` the way the fake host starts a guest and reading both ids back.
+ */
+const guestProcessGroup = Effect.gen(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const script =
+    'set -m; sleep 5 >/dev/null 2>&1 & child=$!; child_group=$(ps -o pgid= -p "$child" | tr -d " "); shell_group=$(ps -o pgid= -p $$ | tr -d " "); kill "$child" 2>/dev/null; printf "%s %s\n" "$child_group" "$shell_group"'
+  const spawned = yield* spawner.spawn(ChildProcess.make('/bin/sh', ['-c', script], { stdin: 'ignore' }))
+  const [stdout, stderr, exitCode] = yield* Effect.all(
+    [Stream.mkString(Stream.decodeText(spawned.stdout)), Stream.mkString(Stream.decodeText(spawned.stderr)), spawned.exitCode],
+    { concurrency: 'unbounded' },
+  )
+  const [childGroup, shellGroup] = stdout.trim().split(' ')
+  const said = `${stdout}${stderr}`.trim()
+  if (childGroup === undefined || shellGroup === undefined || childGroup === '' || shellGroup === '')
+    return { ok: false, reason: `/bin/sh exited ${Number(exitCode)} without naming the process groups: ${said || 'no output'}` }
+  if (childGroup === shellGroup)
+    return {
+      ok: false,
+      reason: `a background job stays in /bin/sh's own process group here (${said || 'no job control'}), so the guest would die with the ssh client`,
+    }
+  return { ok: true, reason: '' }
+})
+
+/**
  * Whether this host runs the guest the microVM tests stand in for: a real `@maocode/fleet/worker-main` process enrolling
  * on a real coordinator, exactly what the fake host's fake Firecracker, docker and smolvm start. A host where it never
- * enrolls proves nothing about the microVM lifecycle (the worker needs a language runtime it can load and a loopback
- * socket it may dial), so the file skips there with the worker's own words instead of failing the suite for the host's
- * shape — and runs everywhere else. Measured here: enrolled in ~1 s, so 30 s is the bound for a host that never will.
+ * enrolls proves nothing about the microVM lifecycle (the worker needs a language runtime it can load, a loopback socket
+ * it may dial, and a process group that outlives the ssh client), so the file skips there with the reason instead of
+ * failing the suite for the host's shape — and runs everywhere else. Measured here: enrolled in ~1 s, so 30 s is the
+ * bound for a host that never will.
  */
 const guestWorker = Effect.gen(function* () {
+  const groups = yield* guestProcessGroup
+  if (!groups.ok) return groups
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const fleet = yield* coordinator
