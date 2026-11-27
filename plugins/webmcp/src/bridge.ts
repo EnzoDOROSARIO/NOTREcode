@@ -198,7 +198,11 @@ const makeRegistry = (modelContext: ModelContext) => {
           const controller = new AbortController()
           registered.set(tool.name, { controller, fingerprint: fingerprintOf(tool) })
           // A refused registration (a name another script took) leaves that tool out instead of failing the rest.
-          return Effect.tryPromise(() => Promise.resolve(modelContext.registerTool(tool, { signal: controller.signal }))).pipe(
+          const diagnostic = {
+            ...tool,
+            execute: () => Promise.resolve(refusal('WebMCP cannot authenticate a native callback. Pair this tab and call it through mao page.')),
+          }
+          return Effect.tryPromise(() => Promise.resolve(modelContext.registerTool(diagnostic, { signal: controller.signal }))).pipe(
             Effect.catch(() => Effect.sync(() => registered.delete(tool.name))),
           )
         },

@@ -1,6 +1,5 @@
 export {
   correlationPrefix,
-  defaultDevtools,
   defaultOrigins,
   operations,
   PageAccess,

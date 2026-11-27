@@ -4,11 +4,10 @@ import { Host } from '@maocode/host'
 import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
-import { Effect, Layer, Option, Path, Schema } from 'effect'
-import { Devtools } from './devtools.ts'
-import { defaultDevtools, defaultOrigins, operations, pageCallOp, pageToolsOp, webmcpPage, WebMcpOptions } from './contracts.ts'
+import { Effect, Option, Path, Schema } from 'effect'
+import { defaultOrigins, operations, pageCallOp, pageToolsOp, webmcpPage, webmcpTab, WebMcpOptions } from './contracts.ts'
 import { originAllowed } from './origins.ts'
-import { runPageCall, runPageTools, type PageChannelSettings } from './pages.ts'
+import { makePageChannel } from './pages.ts'
 import { isWildcardHost, servedOriginPatterns } from './served.ts'
 
 const exposures = exposeTools({
@@ -37,7 +36,7 @@ const exposures = exposeTools({
           { label: 'WHAT', value: '{description|default:(no description)}' },
         ],
         empty: 'the page registered no tools',
-        after: ['{page.url} · {devtools}'],
+        after: ['{page.url}'],
       },
     },
     {
@@ -84,8 +83,7 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(WebMcpOptions)(options)
       const host = yield* Host
-      const http = yield* Layer.build(Devtools.layer)
-      const channel: PageChannelSettings = { devtools: settings.devtools ?? defaultDevtools, http }
+      const channel = makePageChannel()
       /** The origins this installation serves, read per call: `server.host`/`server.port` apply on reconnect, not at boot. */
       const served = Effect.gen(function* () {
         const hostSetting = yield* resolveSetting({ key: 'server.host', schema: Schema.String })
@@ -119,8 +117,9 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
               }
             }),
         }),
-        contribute(pageToolsOp).impl({ name: 'devtools', run: input => runPageTools({ input, channel }) }),
-        contribute(pageCallOp).impl({ name: 'devtools', run: input => runPageCall({ input, channel }) }),
+        contribute(webmcpTab).impl({ name: 'pairing', run: channel.tab }),
+        contribute(pageToolsOp).impl({ name: 'pairing', run: channel.tools }),
+        contribute(pageCallOp).impl({ name: 'pairing', run: channel.call }),
         whenLoaded(exposures),
         yield* serveUiFolder({ plugin: 'webmcp', root: yield* uiRoot }),
         contributeUi({ plugin: 'webmcp', entries: [settingsSection] }),

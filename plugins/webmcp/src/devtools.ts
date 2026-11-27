@@ -19,7 +19,8 @@ export interface DevtoolsTarget extends PageTarget {
   readonly webSocketDebuggerUrl: string
 }
 
-const timeoutHint = 'Start Chrome with --remote-debugging-port=9222, open the maocode web UI there, then pass --devtools http://127.0.0.1:9222.'
+const timeoutHint =
+  'Start Chrome with --remote-debugging-port=9222 and give this diagnostic adapter that endpoint from a dev script or a browser test; no CLI flag or setting reaches it.'
 
 const unreachable = (message: string, hint: string) => new PageUnavailable({ message, hint })
 
@@ -127,7 +128,7 @@ const makeSession = (webSocketDebuggerUrl: string) =>
                 if (sender.error !== undefined)
                   return yield* unreachable(
                     `the page's browser refused ${method}: ${sender.error.message ?? `code ${sender.error.code ?? 0}`}`,
-                    'The target may have closed, or not be the app: `page tools --page <url substring>` picks another open page.',
+                    'The target may have closed, or not be the app: read /json/list and pass the intended target id.',
                   )
                 return sender.result ?? null
               }

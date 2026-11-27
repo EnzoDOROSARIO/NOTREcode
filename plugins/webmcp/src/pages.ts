@@ -1,86 +1,302 @@
-import { Context, Effect, Schema } from 'effect'
-import type { HttpClient } from 'effect/http'
-import { defaultDevtools, type PageChannel, PageUnavailable } from './contracts.ts'
-import { Devtools } from './devtools.ts'
-import { pageTools } from './driver.ts'
+import { CallerGrant, CallerOwner, CallerSession, type CallerSessionShape, CurrentInvocation, Kernel } from '@maocode/kernel'
+import { toolsList } from '@maocode/mcp/contracts'
+import { Clock, Deferred, Effect, Schema } from 'effect'
+import { PageUnavailable, pageCallOp, pageToolsOp, type TabDispatch, type TabResult, webmcpPage, webmcpTab } from './contracts.ts'
 
-/**
- * What `page.tools` and `page.call` do, next to the contract: attach to an open page (`./devtools`), ask the page's
- * own `getTools`/`executeTool` through `./driver`, and turn a page that is not ready yet into a failure with a
- * recovery hint. The CLI command, the agent tool and the MCP tool run these two functions, so they cannot disagree.
- */
-
-/** What a plugin generation knows about the page channel: `webmcp.devtools` and an HTTP client for `/json/list`. */
-export interface PageChannelSettings {
-  readonly devtools: string
-  readonly http: Context.Context<HttpClient.HttpClient>
-}
-
-const unreachable = (action: string, error: unknown) =>
+const ttlMillis = 5 * 60_000
+const maxTabs = 32
+const unavailable = (message: string) =>
   new PageUnavailable({
-    message: `${action}: ${error instanceof Error ? error.message : String(error)}`,
-    hint: 'Fix what the page said and retry; `mao page tools` lists the exact tool names, their descriptions and input schemas.',
+    message,
+    hint: 'In the intended browser tab, click Pair WebMCP and use its exact pairing id from a session with the same identity and grant.',
   })
 
-/** A driver call (a Promise in the page) as an Effect, its rejection as a `PageUnavailable`. */
-const pageCall = <A>(action: string, run: () => Promise<A>): Effect.Effect<A, PageUnavailable> =>
-  Effect.tryPromise({ try: run, catch: error => unreachable(action, error) })
+/** Decisions on a parked gate the kernel does not flag `approval: true` yet: they still decide one. */
+const consentDecisions: ReadonlySet<string> = new Set(['runs.reject', 'reviews.reject', 'reviews.requestChanges', 'questions.answer'])
 
-const endpointOf = (input: PageChannel, settings: PageChannelSettings) => input.devtools ?? settings.devtools ?? defaultDevtools
+/** A decision a person takes: the kernel's `approval` family, plus the decisions yet to declare it. */
+const decision = (options: { readonly operation: string; readonly approvals: ReadonlySet<string> }) =>
+  options.approvals.has(options.operation) || consentDecisions.has(options.operation)
 
-export const runPageTools = (options: { readonly input: PageChannel; readonly channel: PageChannelSettings }) => {
-  const endpoint = endpointOf(options.input, options.channel)
-  return Devtools.withPage({ endpoint, page: options.input.page, action: 'page.tools' }, page =>
-    Effect.gen(function* () {
-      const driver = pageTools(page)
-      let tools = yield* pageCall('page.tools', () => driver.list())
-      // The page may still be booting (a `--launch` browser), and the bridge registers its tools in a burst of
-      // `toolchange` events: wait for the first tool, then for the burst to go quiet, before listing the whole set.
-      if (tools.length === 0) {
-        yield* pageCall('page.tools (waiting for the page to register tools)', () => driver.readyAny({ timeoutMillis: 10_000 }))
-      }
-      yield* pageCall('page.tools (waiting for the page to finish registering tools)', () => driver.settled({ quietMillis: 150, timeoutMillis: 10_000 }))
-      tools = yield* pageCall('page.tools', () => driver.list())
-      if (tools.length === 0)
-        return yield* new PageUnavailable({
-          message: `the maocode page at ${page.target.url} registered no tools`,
-          hint: 'Its origin must be allowed (`mao webmcp page <origin>`; loopback and this installation’s own origins are) and webmcp must be on there, with page actions or operations enabled.',
-        })
-      return { devtools: endpoint, page: page.target, tools }
-    }),
-  ).pipe(Effect.provideContext(options.channel.http), Effect.withSpan('page tools', { attributes: { devtools: endpoint } }))
+const internal = (operation: string) => /^(?:page\.|webmcp\.)/u.test(operation)
+
+/** What this bridge never offers: its own control plane, a person's decision, and the indirection tool that wraps both. */
+const control = (options: { readonly operation: string; readonly approvals: ReadonlySet<string> }) =>
+  internal(options.operation) || decision(options) || options.operation === 'tools.call'
+
+/** The operations the current generation declares as decisions (the kernel's `approval` flag). */
+const approvals = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  const operations = yield* kernel.operations
+  return new Set(operations.filter(operation => operation.approval === true).map(operation => operation.id))
+})
+const checkTool = Schema.decodeUnknownEffect(Schema.Struct({ operation: Schema.String, input: Schema.optionalKey(Schema.Json) }))
+
+const targetOf = (options: { readonly tool: string; readonly input: Schema.Json }) =>
+  options.tool === 'tools.call'
+    ? checkTool(options.input).pipe(
+        Effect.mapError(() => unavailable('tools.call needs the operation and its JSON input.')),
+        Effect.map(call => ({ operation: call.operation, input: call.input ?? {} })),
+      )
+    : Effect.succeed({ operation: options.tool, input: options.input })
+
+type Authority = Effect.Success<ReturnType<CallerSessionShape['check']>>
+const sameScope = (left: Authority['scope'], right: Authority['scope']) =>
+  Object.entries(left).length === Object.entries(right).length &&
+  Object.entries(left).every(([key, value]) => Object.entries(right).some(([other, id]) => other === key && id === value))
+const sameParticipant = (left: Authority['participant'] | undefined, right: Authority['participant'] | undefined): boolean => {
+  if (left === undefined || right === undefined) return left === right
+  return left.id === right.id && left.kind === right.kind && left.installation === right.installation && sameParticipant(left.onBehalfOf, right.onBehalfOf)
+}
+const sameGrant = (left: Authority['grant'], right: Authority['grant']) =>
+  left === undefined || right === undefined ? left === right : left.size === right.size && [...left].every(id => right.has(id))
+const sameAuthority = (left: Authority, right: Authority) =>
+  left.owner === right.owner && sameParticipant(left.participant, right.participant) && sameScope(left.scope, right.scope) && sameGrant(left.grant, right.grant)
+
+const currentSession = (operation: string) =>
+  Effect.gen(function* () {
+    const session = yield* CallerSession
+    const invocation = yield* CurrentInvocation
+    if (session === undefined) return yield* unavailable('Pairing requires a live authenticated transport session.')
+    const authority = yield* session.check(operation).pipe(Effect.mapError(() => unavailable('This credential no longer grants the requested operation.')))
+    if (!sameParticipant(invocation.participant, authority.participant) || !sameScope(invocation.scope, authority.scope))
+      return yield* unavailable('The caller is not the principal authenticated on this session.')
+    return { session, authority }
+  })
+
+interface Pending {
+  readonly ticket: string
+  readonly dispatch: TabDispatch
+  readonly operation: string
+  readonly caller: CallerSessionShape
+  readonly gate: Deferred.Deferred<TabResult, PageUnavailable>
+  claimed: boolean
 }
 
-export const runPageCall = (options: {
-  readonly input: PageChannel & { readonly tool: string; readonly input?: Readonly<Record<string, Schema.Json>> | undefined }
-  readonly channel: PageChannelSettings
-}) => {
-  const endpoint = endpointOf(options.input, options.channel)
-  const tool = options.input.tool
-  return Devtools.withPage({ endpoint, page: options.input.page, action: `page.call ${tool}` }, page =>
+interface Tab {
+  readonly id: string
+  readonly origin: string
+  readonly generation: number
+  readonly expiresAt: number
+  readonly session: CallerSessionShape
+  readonly authority: Authority
+  signal: Deferred.Deferred<void>
+  pending: Pending | undefined
+}
+
+export const makePageChannel = () => {
+  const tabs = new Map<string, Tab>()
+  const lookup = (id: string) =>
     Effect.gen(function* () {
-      const driver = pageTools(page)
-      const names = yield* pageCall(`page.call ${tool}`, () => driver.names())
-      if (!names.includes(tool)) {
-        // A tool the page has not registered yet (a page still booting, or a hot reload): wait on its `toolchange` events.
-        yield* pageCall(`page.call ${tool} (waiting for the page to register it)`, () => driver.ready([tool], { timeoutMillis: 10_000 }))
+      const tab = tabs.get(id)
+      const now = yield* Clock.currentTimeMillis
+      const kernel = yield* Kernel
+      const generation = yield* kernel.generation
+      if (tab === undefined || tab.expiresAt <= now || tab.generation !== generation.id || tabs.get(id) !== tab)
+        return yield* unavailable('This tab pairing is missing, revoked, expired or from an earlier kernel generation.')
+      return tab
+    })
+  const configOf = (tab: Pick<Tab, 'origin'>) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const config = yield* kernel
+        .invoke(webmcpPage, { origin: tab.origin })
+        .pipe(Effect.mapError(() => unavailable('The page policy is no longer available.')))
+      if (!config.allowed) return yield* unavailable('The paired tab’s origin is no longer allowed by WebMCP policy.')
+      return config
+    })
+  const checked = (options: { readonly tab: Tab; readonly caller: CallerSessionShape; readonly channel: string; readonly operation?: string }) =>
+    Effect.gen(function* () {
+      const tab = options.tab
+      if (tab.session.source !== options.caller.source) return yield* unavailable('The tab and caller must use the same authenticated transport.')
+      const page = yield* tab.session.check(webmcpTab.id).pipe(Effect.mapError(() => unavailable('The page session is no longer authenticated.')))
+      const caller = yield* options.caller.check(options.channel).pipe(Effect.mapError(() => unavailable('The caller session is no longer authorized.')))
+      if (!sameAuthority(tab.authority, page) || !sameAuthority(caller, page))
+        return yield* unavailable('The caller and tab do not have the same current principal, scope, and credential ceiling.')
+      if (options.operation !== undefined) {
+        const pageTarget = yield* tab.session
+          .check(options.operation)
+          .pipe(Effect.mapError(() => unavailable('The page does not grant the requested operation.')))
+        const callerTarget = yield* options.caller
+          .check(options.operation)
+          .pipe(Effect.mapError(() => unavailable('The caller does not grant the requested operation.')))
+        if (!sameAuthority(page, pageTarget) || !sameAuthority(caller, callerTarget)) return yield* unavailable('Authority changed during this request.')
       }
-      const answer = yield* pageCall(`page.call ${tool}`, () => driver.call(tool, options.input.input ?? {}))
-      const text = answer.content.map(part => part.text).join('\n')
-      if (answer.isError === true)
-        return yield* new PageUnavailable({
-          message: text,
-          hint: 'The page refused the call: fix its input (`mao page tools` shows the tool’s input schema) and retry; a destructive page action needs `confirm: true`.',
+      yield* lookup(tab.id)
+      return caller
+    })
+
+  const send = (options: { readonly tab: Tab; readonly caller: CallerSessionShape; readonly operation: string; readonly dispatch: TabDispatch }) =>
+    Effect.gen(function* () {
+      const tab = options.tab
+      const gate = yield* Deferred.make<TabResult, PageUnavailable>()
+      const pending: Pending = {
+        ticket: crypto.randomUUID(),
+        dispatch: options.dispatch,
+        operation: options.operation,
+        caller: options.caller,
+        gate,
+        claimed: false,
+      }
+      if (tab.pending !== undefined) return yield* unavailable('The paired tab already has a call in flight. Retry when it finishes.')
+      tab.pending = pending
+      yield* Deferred.succeed(tab.signal, undefined)
+      return yield* Deferred.await(gate).pipe(
+        Effect.timeout('10 seconds'),
+        Effect.catchTag('TimeoutError', () => unavailable('The paired tab did not answer in time. Check that it is open and not suspended.')),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (tab.pending === pending) tab.pending = undefined
+          }),
+        ),
+      )
+    })
+
+  const tab = (input: typeof webmcpTab.input.Type): Effect.Effect<typeof webmcpTab.output.Type, PageUnavailable, Kernel> =>
+    Effect.gen(function* () {
+      const caller = yield* currentSession(webmcpTab.id)
+      if (caller.session.connection === undefined || caller.authority.participant.kind !== 'human' || caller.authority.participant.onBehalfOf !== undefined)
+        return yield* unavailable('Only the browser’s authenticated human connection can manage its pairing.')
+      if (input._tag === 'Open') {
+        yield* configOf(input)
+        const kernel = yield* Kernel
+        const generation = yield* kernel.generation
+        const now = yield* Clock.currentTimeMillis
+        for (const [id, tab] of tabs) {
+          if (tab.generation !== generation.id || tab.expiresAt <= now || tab.session.connection === caller.session.connection) tabs.delete(id)
+        }
+        if (tabs.size >= maxTabs) return yield* unavailable('Too many paired tabs. Revoke one of the existing tab pairings or wait for it to expire.')
+        const signal = yield* Deferred.make<void>()
+        const id = crypto.randomUUID()
+        const expiresAt = now + ttlMillis
+        tabs.set(id, {
+          id,
+          origin: input.origin,
+          expiresAt,
+          generation: generation.id,
+          session: caller.session,
+          authority: caller.authority,
+          signal,
+          pending: undefined,
         })
-      const result: {
-        readonly devtools: string
-        readonly page: typeof page.target
-        readonly tool: string
-        readonly text: string
-        structuredContent?: Schema.Json
-      } = { devtools: endpoint, page: page.target, tool, text }
-      if (answer.structuredContent !== undefined) result.structuredContent = answer.structuredContent
-      return result
-    }),
-  ).pipe(Effect.provideContext(options.channel.http), Effect.withSpan('page call', { attributes: { devtools: endpoint, tool } }))
+        return { _tag: 'Opened', pairing: id, expiresAt, participant: caller.authority.participant.id }
+      }
+      const tab = yield* lookup(input.pairing)
+      if (tab.session.connection !== caller.session.connection || !sameAuthority(tab.authority, caller.authority))
+        return yield* unavailable('That pairing belongs to a different browser connection or its credential changed.')
+      if (input._tag === 'Close') {
+        tabs.delete(tab.id)
+        yield* Deferred.succeed(tab.signal, undefined)
+        if (tab.pending !== undefined) yield* Deferred.fail(tab.pending.gate, unavailable('The user revoked the tab pairing.'))
+        return { _tag: 'Done' }
+      }
+      yield* configOf(tab)
+      if (input._tag === 'Poll') {
+        if (tab.pending === undefined) {
+          const signal = yield* Deferred.make<void>()
+          if (tab.pending === undefined) {
+            tab.signal = signal
+            // No request within the window is the normal idle path, not an error to report.
+            yield* Deferred.await(signal).pipe(Effect.timeoutOption('12 seconds'))
+          }
+        }
+        yield* lookup(tab.id)
+        return tab.pending === undefined || tab.pending.claimed ? { _tag: 'Idle' } : { _tag: 'Offered', ticket: tab.pending.ticket }
+      }
+      const pending = tab.pending
+      if (pending === undefined || pending.ticket !== input.ticket)
+        return yield* unavailable('The request ticket is missing, expired or belongs to another tab.')
+      yield* checked({ tab, caller: pending.caller, channel: pending.operation })
+      if (tab.pending !== pending) return yield* unavailable('The caller cancelled this request.')
+      if (input._tag === 'Claim') {
+        if (pending.claimed) return yield* unavailable('This request ticket was already claimed.')
+        pending.claimed = true
+        return { _tag: 'Claimed', dispatch: pending.dispatch }
+      }
+      if (!pending.claimed || !(yield* Deferred.succeed(pending.gate, input.result)))
+        return yield* unavailable('This request ticket cannot be completed twice or without claiming it.')
+      return { _tag: 'Done' }
+    })
+
+  const tools = (input: typeof pageToolsOp.input.Type) =>
+    Effect.gen(function* () {
+      const caller = yield* currentSession(pageToolsOp.id)
+      const tab = yield* lookup(input.pairing)
+      yield* checked({ tab, caller: caller.session, channel: pageToolsOp.id })
+      const config = yield* configOf(tab)
+      const answer = yield* send({ tab, caller: caller.session, operation: pageToolsOp.id, dispatch: { _tag: 'List' } })
+      yield* checked({ tab, caller: caller.session, channel: pageToolsOp.id })
+      if (answer._tag !== 'Listed') return yield* unavailable('The paired tab did not provide a tool list.')
+      const declared = yield* approvals
+      const tools = yield* Effect.filter(answer.tools, tool => {
+        if (tool.name.startsWith('page.')) return Effect.succeed(config.pageActions && !/^page\.(?:approval|review)\./u.test(tool.name))
+        if (!config.operations || (control({ operation: tool.name, approvals: declared }) && tool.name !== 'tools.call')) return Effect.succeed(false)
+        return checked({ tab, caller: caller.session, channel: pageToolsOp.id, operation: tool.name }).pipe(
+          Effect.match({ onSuccess: () => true, onFailure: () => false }),
+        )
+      })
+      yield* checked({ tab, caller: caller.session, channel: pageToolsOp.id })
+      return { page: { id: tab.id, title: 'Paired maocode tab', url: tab.origin }, tools }
+    })
+
+  const call = (input: typeof pageCallOp.input.Type) =>
+    Effect.gen(function* () {
+      const caller = yield* currentSession(pageCallOp.id)
+      const tab = yield* lookup(input.pairing)
+      yield* checked({ tab, caller: caller.session, channel: pageCallOp.id })
+      const policy = yield* configOf(tab)
+      const declared = yield* approvals
+      const target = yield* targetOf({ tool: input.tool, input: input.input ?? {} })
+      const page = { id: tab.id, title: 'Paired maocode tab', url: tab.origin }
+      if (input.tool === target.operation && input.tool.startsWith('page.') && !['page.tools', 'page.call'].includes(input.tool)) {
+        if (!policy.pageActions) return yield* unavailable('Page actions are disabled for this tab.')
+        if (/^page\.(?:approval|review)\./u.test(input.tool))
+          return yield* unavailable('A person must decide the exact pending approval or review using its in-page controls.')
+        const answer = yield* send({ tab, caller: caller.session, operation: pageCallOp.id, dispatch: { _tag: 'Call', tool: input.tool, input: target.input } })
+        yield* checked({ tab, caller: caller.session, channel: pageCallOp.id })
+        if (answer._tag === 'Refused') return yield* unavailable(answer.message)
+        if (answer._tag !== 'Called') return yield* unavailable('The paired tab did not complete the action.')
+        return { page, tool: input.tool, text: answer.text, ...(answer.structuredContent === undefined ? {} : { structuredContent: answer.structuredContent }) }
+      }
+      if (!policy.operations) return yield* unavailable('Kernel operations are disabled for this tab.')
+      if (decision({ operation: target.operation, approvals: declared }))
+        return yield* unavailable('A person must decide the exact pending action using its in-page controls.')
+      if (control({ operation: target.operation, approvals: declared }))
+        return yield* unavailable('This bridge cannot call its own control plane or other page actions indirectly.')
+      if (input.tool !== target.operation) yield* checked({ tab, caller: caller.session, channel: pageCallOp.id, operation: input.tool })
+      yield* checked({ tab, caller: caller.session, channel: pageCallOp.id, operation: target.operation })
+      const answer = yield* send({ tab, caller: caller.session, operation: pageCallOp.id, dispatch: { _tag: 'Check' } })
+      if (answer._tag !== 'Checked') return yield* unavailable('The paired tab is no longer ready to run tools.')
+      const kernel = yield* Kernel
+      const catalog = yield* kernel
+        .invoke(toolsList, { operations: [target.operation] })
+        .pipe(Effect.mapError(() => unavailable('The current tool catalog is not available.')))
+      if (!catalog.tools.some(tool => tool.operation === target.operation)) return yield* unavailable('The requested operation is not exposed as a tool.')
+      const authority = yield* checked({ tab, caller: caller.session, channel: pageCallOp.id, operation: target.operation })
+      const grant = new Set<string>()
+      for (const operation of authority.grant ?? [target.operation]) {
+        if (!control({ operation, approvals: declared })) grant.add(operation)
+      }
+      const correlationId = `webmcp:${target.operation}:${crypto.randomUUID()}`
+      const raw = yield* kernel.invokeEncoded(target.operation, target.input).pipe(
+        Effect.provideService(CallerSession, undefined),
+        Effect.provideService(CallerGrant, grant),
+        Effect.provideService(CallerOwner, false),
+        Effect.provideService(CurrentInvocation, {
+          participant: { kind: 'agent', id: `webmcp:${authority.participant.id}`, onBehalfOf: authority.participant },
+          scope: authority.scope,
+          correlationId,
+        }),
+        Effect.mapError(error =>
+          unavailable(
+            error._tag === 'InvalidInput' ? 'The operation refused its input. Recheck its schema.' : `The operation refused the request (${error._tag}).`,
+          ),
+        ),
+      )
+      const value = yield* Schema.decodeUnknownEffect(Schema.Json)(raw).pipe(Effect.mapError(() => unavailable('The operation did not return bounded JSON.')))
+      const text = JSON.stringify(value)
+      if (text.length > 65_536) return yield* unavailable('The operation output exceeds the WebMCP response limit.')
+      return { page, tool: input.tool, text, structuredContent: value }
+    })
+  return { tab, tools, call }
 }

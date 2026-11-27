@@ -47,36 +47,14 @@ export const WebMcpOptions = Schema.Struct({
         'Which exposed operations the page registers as WebMCP tools: `mode` auto (default: all while they fit maxTools 40 and maxTokens 10000, else a core plus the open panels’ tools and tools.search/describe/call), flat or progressive; `core` lists ids or prefix.* always registered.',
     }),
   ),
-  /**
-   * The Chrome DevTools endpoint `page.tools` and `page.call` attach to when they get no `devtools` input: the port of a
-   * Chrome started with `--remote-debugging-port`, or its `ws://` page URL. Default `http://127.0.0.1:9222`.
-   */
-  devtools: Schema.optionalKey(
-    Schema.String.check(Schema.isPattern(/^(?:https?|wss?):\/\/[^\s]+$/u), Schema.isMaxLength(512)).annotate({
-      description:
-        'The Chrome DevTools endpoint the page channel attaches to: `http://127.0.0.1:9222` for a Chrome started with --remote-debugging-port=9222, or a ws:// page URL. Default `http://127.0.0.1:9222`.',
-    }),
-  ),
 })
 export type WebMcpOptions = typeof WebMcpOptions.Type
 
-/** The endpoint `page.tools` / `page.call` use when neither their input nor `webmcp.devtools` names one. */
-export const defaultDevtools = 'http://127.0.0.1:9222'
-
-/**
- * How the page channel finds the browser: the Chrome DevTools endpoint (`--devtools`; `webmcp.devtools` otherwise), and
- * which of its open pages to drive when several are attached (`--page`, a URL, title or target id substring).
- */
-export const PageChannel = Schema.Struct({
-  devtools: Schema.optionalKey(
-    Schema.String.check(Schema.isPattern(/^(?:https?|wss?):\/\/[^\s]+$/u), Schema.isMaxLength(512)).annotate({
-      description: 'Chrome DevTools endpoint: `http://127.0.0.1:9222` (a Chrome with --remote-debugging-port=9222) or a `ws://` page URL.',
-    }),
-  ),
-  page: Schema.optionalKey(
-    Schema.String.check(Schema.isMaxLength(512)).annotate({ description: 'Which open page to drive: a URL, title or target id substring.' }),
-  ),
+const PairingId = Schema.String.check(Schema.isPattern(/^[a-f0-9-]{36}$/u)).annotate({
+  description: 'Exact pairing id shown in the selected browser tab. Pair the tab first.',
 })
+
+export const PageChannel = Schema.Struct({ pairing: PairingId })
 export type PageChannel = typeof PageChannel.Type
 
 /** The page a call went through, for the answer. */
@@ -127,9 +105,9 @@ export const pageToolsOp = defineOperation({
   id: 'page.tools',
   kind: 'query',
   description:
-    'The tools an open maocode web page registered on `document.modelContext`: its page actions (`page.state`, `page.layout.open`, …) and the exposed operations. Attaches to a Chrome started with --remote-debugging-port over the DevTools protocol (`devtools`, default `webmcp.devtools`), as an agent next to the browser, the CLI and a test do. `page` picks one page when several are open. Read-only.',
+    'The tools an open maocode web page registered on `document.modelContext`: its page actions (`page.state`, `page.layout.open`, …) and the exposed operations. Requires the exact id shown in the paired tab, and an authenticated session with the same principal, scope and grant. Read-only.',
   input: PageChannel,
-  output: Schema.Struct({ devtools: Schema.String, page: PageTarget, tools: Schema.Array(PageTool) }),
+  output: Schema.Struct({ page: PageTarget, tools: Schema.Array(PageTool) }),
   error: PageUnavailable,
 })
 
@@ -137,14 +115,13 @@ export const pageCallOp = defineOperation({
   id: 'page.call',
   kind: 'mutation',
   description:
-    'Calls one tool an open maocode web page registered (`page.tools` lists them; `page.state`, `page.layout.*`, `page.palette.*` or an exposed operation id), driving that page over the Chrome DevTools protocol. `input` is the tool input: `{}` for `page.state` and most layout actions. A page action changes the UI exactly as a click or a key would; an operation runs through the page’s own connection, so its exposure, guards and approvals apply. Runs only when the user asked.',
+    'Calls one tool an open maocode web page registered (`page.tools` lists them; `page.state`, `page.layout.*`, `page.palette.*` or an exposed operation id), through its explicitly paired session. `input` is the tool input: `{}` for `page.state` and most layout actions. A page action changes the UI exactly as a click or a key would; an operation runs with the intersection of the authenticated grants. Human decisions stay in the UI. Runs only when the user asked.',
   input: Schema.Struct({
     ...PageChannel.fields,
     tool: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128)).annotate({ description: 'The tool name, as `page.tools` lists it.' }),
     input: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json).annotate({ description: 'The tool input as a JSON object; `{}` when omitted.' })),
   }),
   output: Schema.Struct({
-    devtools: Schema.String,
     page: PageTarget,
     tool: Schema.String,
     text: Schema.String,
@@ -153,7 +130,46 @@ export const pageCallOp = defineOperation({
   error: PageUnavailable,
 })
 
-export const operations = [webmcpPage, pageToolsOp, pageCallOp] as const
+const TicketId = Schema.String.check(Schema.isPattern(/^[a-f0-9-]{36}$/u))
+const Dispatch = Schema.Union([
+  Schema.TaggedStruct('List', {}),
+  Schema.TaggedStruct('Call', { tool: Schema.String, input: Schema.Json }),
+  Schema.TaggedStruct('Check', {}),
+])
+export type TabDispatch = typeof Dispatch.Type
+
+const TabResult = Schema.Union([
+  Schema.TaggedStruct('Listed', { tools: Schema.Array(PageTool).check(Schema.isMaxLength(512)) }),
+  Schema.TaggedStruct('Called', { text: Schema.String, structuredContent: Schema.optionalKey(Schema.Json) }),
+  Schema.TaggedStruct('Checked', {}),
+  Schema.TaggedStruct('Refused', { message: Schema.String }),
+])
+export type TabResult = typeof TabResult.Type
+
+/** Private tab control plane; never contributed to the tool or CLI catalog. */
+export const webmcpTab = defineOperation({
+  id: 'webmcp.tab',
+  kind: 'mutation',
+  description:
+    'Manages a short-lived WebMCP pairing on the authenticated browser connection. Only that exact connection can listen, claim, finish or revoke its pairing.',
+  input: Schema.Union([
+    Schema.TaggedStruct('Open', { origin: Schema.String.check(Schema.isMaxLength(512)) }),
+    Schema.TaggedStruct('Close', { pairing: PairingId }),
+    Schema.TaggedStruct('Poll', { pairing: PairingId }),
+    Schema.TaggedStruct('Claim', { pairing: PairingId, ticket: TicketId }),
+    Schema.TaggedStruct('Finish', { pairing: PairingId, ticket: TicketId, result: TabResult }),
+  ]),
+  output: Schema.Union([
+    Schema.TaggedStruct('Opened', { pairing: PairingId, expiresAt: Schema.Number, participant: Schema.String }),
+    Schema.TaggedStruct('Offered', { ticket: TicketId }),
+    Schema.TaggedStruct('Claimed', { dispatch: Dispatch }),
+    Schema.TaggedStruct('Idle', {}),
+    Schema.TaggedStruct('Done', {}),
+  ]),
+  error: PageUnavailable,
+})
+
+export const operations = [webmcpPage, pageToolsOp, pageCallOp, webmcpTab] as const
 
 /**
  * A UI-only action, declared once next to the Messages it sends: the bridge registers it as the tool `page.<name>`

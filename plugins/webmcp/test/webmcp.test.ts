@@ -2,14 +2,24 @@ import { assert, describe, it } from '@effect/vitest'
 import { layoutActions } from '@maocode/docklayout/actions'
 import { uiContributions } from '@maocode/docklayout/contracts'
 import { Host } from '@maocode/host'
-import { contribute, definePlugin, makeKernel as makeBareKernel } from '@maocode/kernel'
+import {
+  CallerSession,
+  type CallerSessionShape,
+  contribute,
+  CurrentInvocation,
+  defineOperation,
+  definePlugin,
+  makeKernel as makeBareKernel,
+  OperationDenied,
+} from '@maocode/kernel'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { ToolSurfaces } from '@maocode/mcp'
 import { configResolve } from '@maocode/runtime-contracts/config-resolve'
-import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { WebMcpBridge } from '../src/bridge.ts'
-import { defaultOrigins, pageAction, pageCallOp, pageToolsOp, webmcpPage, WebMcpOptions } from '../src/contracts.ts'
+import { Effect, FileSystem, Fiber, Layer, Path, Schema } from 'effect'
+import { TestClock } from 'effect/testing'
+import { type ModelContextTool, WebMcpBridge } from '../src/bridge.ts'
+import { defaultOrigins, pageAction, pageCallOp, pageToolsOp, webmcpPage, webmcpTab, WebMcpOptions } from '../src/contracts.ts'
 import { originAllowed } from '../src/origins.ts'
 import { makeWebMcpPlugin, settingsSection } from '../src/plugin.ts'
 import { Devtools } from '../src/devtools.ts'
@@ -171,8 +181,6 @@ describe('webmcp.page', () => {
     assert.isFalse(Schema.is(WebMcpOptions)({ origins: ['javascript:alert(1)'] }), 'a malformed pattern fails the config instead of matching nothing')
     assert.isFalse(Schema.is(WebMcpOptions)({ origins: ['http://a.test/path'] }), 'a path is not an origin')
     assert.isTrue(Schema.is(WebMcpOptions)({ origins: ['http://[::1]:*', 'https://mao.example.com'] }))
-    assert.isTrue(Schema.is(WebMcpOptions)({ devtools: 'http://127.0.0.1:9222' }))
-    assert.isFalse(Schema.is(WebMcpOptions)({ devtools: 'file:///tmp/x' }), 'only an http(s) or ws(s) DevTools endpoint')
   })
 })
 
@@ -188,6 +196,141 @@ const descriptor = (overrides: Partial<ToolDescriptor>): ToolDescriptor => ({
 })
 
 const noKernel = { invoke: () => Effect.die('not called') }
+
+describe('unpaired automation refusals', () => {
+  it.effect('takes only an exact pairing id: a DevTools endpoint or a tab selector is not an input', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([makeWebMcpPlugin()])
+      const listed = yield* Effect.flip(kernel.invokeEncoded(pageToolsOp.id, { devtools: 'https://elsewhere.invalid', page: 'Maocode' }))
+      assert.include(JSON.stringify(listed), 'pairing')
+      const called = yield* Effect.flip(kernel.invokeEncoded(pageCallOp.id, { tool: 'page.state', page: 'Maocode' }))
+      assert.include(JSON.stringify(called), 'pairing')
+    }).pipe(Effect.scoped),
+  )
+
+  it('does not treat a native callback as an authenticated caller of a page action or an operation', async () => {
+    const kernel = { invoke: () => Effect.succeed({ ran: true }) }
+    const forbidden = operationTool({ tool: descriptor({ operation: 'tools.call' }), kernel })
+    const registered = new Map<string, ModelContextTool>()
+    const registry = WebMcpBridge.makeRegistry({ registerTool: tool => registered.set(tool.name, tool) })
+    await Effect.runPromise(registry.sync([forbidden, WebMcpBridge.stateTool(() => ({ visible: true }))]))
+    assert.isTrue((await registered.get('tools.call')?.execute({ operation: 'secrets.list' }))?.isError)
+    assert.isTrue((await registered.get('page.state')?.execute({}))?.isError)
+  })
+})
+
+describe('current WebMCP authority', () => {
+  /** The kernel's own declaration: an operation that decides a parked gate carries `approval: true`. */
+  const decisionFixture = definePlugin({
+    id: 'webmcp-decision-fixture',
+    version: '1.0.0',
+    operations: [defineOperation({ id: 'runs.approve', kind: 'mutation', approval: true, input: Schema.Struct({}), output: Schema.Struct({}) })],
+    setup: Effect.succeed([]),
+  })
+  const owner = { id: 'owner', kind: 'human' } as const
+  const exact = new Set([webmcpTab.id, pageToolsOp.id, pageCallOp.id, 'tools.call', 'runs.approve', 'reviews.accept'])
+  /** One browser connection: the shape only matters for identity, never for authority. */
+  type Connection = { readonly pairedAt: number }
+  const source = {}
+  const authority = (options: { readonly participant?: typeof owner; readonly grant?: ReadonlySet<string> } = {}) => ({
+    participant: options.participant ?? owner,
+    scope: {},
+    owner: true,
+    grant: options.grant ?? exact,
+  })
+  const credential = (read: () => ReturnType<typeof authority>, connection?: Connection): CallerSessionShape => ({
+    source,
+    connection,
+    check: operation =>
+      Effect.suspend(() => {
+        const live = read()
+        return live.grant.has(operation)
+          ? Effect.succeed(live)
+          : Effect.fail(new OperationDenied({ operationId: operation, by: 'transport', reason: 'outside the current credential ceiling' }))
+      }),
+  })
+  const withSession = (session: CallerSessionShape, effect: Effect.Effect<unknown, unknown>) =>
+    effect.pipe(
+      Effect.provideService(CallerSession, session),
+      Effect.provideService(CurrentInvocation, { participant: owner, scope: {}, correlationId: 'test' }),
+    )
+
+  it.effect('rejects a narrower caller, indirect forbidden targets, synthetic approvals, and target substitution', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([makeWebMcpPlugin(), decisionFixture])
+      const browser = credential(() => authority(), { pairedAt: 0 })
+      const good = credential(() => authority())
+      const low = credential(() => authority({ grant: new Set([pageCallOp.id, pageToolsOp.id]) }))
+      const opened = yield* kernel
+        .invoke(webmcpTab, { _tag: 'Open', origin: 'http://127.0.0.1' })
+        .pipe(Effect.provideService(CallerSession, browser), Effect.provideService(CurrentInvocation, { participant: owner, scope: {}, correlationId: 'test' }))
+      if (opened._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
+      const pairing = opened.pairing
+      const refused = (session: CallerSessionShape, tool: string, input = {}, id = pairing) =>
+        Effect.flip(withSession(session, kernel.invoke(pageCallOp, { tool, input, pairing: id })))
+      assert.include(JSON.stringify(yield* refused(low, 'page.state')), 'credential ceiling')
+      assert.include(JSON.stringify(yield* refused(good, 'tools.call', { operation: 'secrets.get', input: {} })), 'grant the requested operation')
+      assert.include(JSON.stringify(yield* refused(good, 'tools.call', { operation: 'page.call' })), 'indirectly')
+      // A decision is refused whether the kernel declares it or the channel names it, and `confirm: true` never answers one.
+      for (const tool of [
+        'page.approval.approve',
+        'page.approval.reject',
+        'page.review.accept',
+        'runs.approve',
+        'runs.reject',
+        'reviews.reject',
+        'reviews.requestChanges',
+        'questions.answer',
+      ])
+        assert.include(JSON.stringify(yield* refused(good, tool, { confirm: true })), 'A person must decide')
+      assert.include(JSON.stringify(yield* refused(good, 'page.state', {}, crypto.randomUUID())), 'pairing')
+      const substitute = yield* Effect.flip(
+        withSession(
+          credential(() => authority(), { pairedAt: 0 }),
+          kernel.invoke(webmcpTab, { _tag: 'Poll', pairing }),
+        ),
+      )
+      assert.include(JSON.stringify(substitute), 'different browser connection')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('rechecks caller ceiling at claim after discovery and expires the exact tab lease', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([makeWebMcpPlugin()])
+      const session = (connection: Connection) => credential(() => authority(), connection)
+      const connection = { pairedAt: 0 }
+      const browser = session(connection)
+      let grant: ReadonlySet<string> = exact
+      const caller = credential(() => authority({ grant }))
+      const tab = (input: typeof webmcpTab.input.Type) =>
+        kernel
+          .invoke(webmcpTab, input)
+          .pipe(
+            Effect.provideService(CallerSession, browser),
+            Effect.provideService(CurrentInvocation, { participant: owner, scope: {}, correlationId: 'test' }),
+          )
+      const opened = yield* tab({ _tag: 'Open', origin: 'http://127.0.0.1' })
+      if (opened._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
+      const pairing = opened.pairing
+      const listing = yield* withSession(caller, kernel.invoke(pageToolsOp, { pairing })).pipe(Effect.forkScoped)
+      const listed = yield* tab({ _tag: 'Poll', pairing })
+      if (listed._tag !== 'Offered') return yield* Effect.die('fixture did not offer a list')
+      yield* tab({ _tag: 'Claim', pairing, ticket: listed.ticket })
+      yield* tab({ _tag: 'Finish', pairing, ticket: listed.ticket, result: { _tag: 'Listed', tools: [] } })
+      yield* Fiber.join(listing)
+      yield* withSession(caller, kernel.invoke(pageCallOp, { pairing, tool: 'page.state' })).pipe(Effect.forkScoped)
+      const offered = yield* tab({ _tag: 'Poll', pairing })
+      if (offered._tag !== 'Offered') return yield* Effect.die('fixture did not offer a call')
+      grant = new Set([pageToolsOp.id])
+      const revoked = yield* Effect.flip(tab({ _tag: 'Claim', pairing, ticket: offered.ticket }))
+      assert.include(JSON.stringify(revoked), 'caller session is no longer authorized')
+      grant = exact
+      yield* TestClock.adjust('5 minutes')
+      const expired = yield* Effect.flip(withSession(caller, kernel.invoke(pageCallOp, { pairing, tool: 'page.state' })))
+      assert.include(JSON.stringify(expired), 'revoked, expired or from an earlier kernel generation')
+    }).pipe(Effect.scoped),
+  )
+})
 
 describe('exposure', () => {
   it.effect('declares the page channel exactly once, for every channel: agents, MCP, the generated CLI and the palette', () =>
@@ -206,11 +349,11 @@ describe('exposure', () => {
     assert.strictEqual(pageToolsOp.kind, 'query')
     assert.strictEqual(pageCallOp.kind, 'mutation')
     assert.include(pageCallOp.description, 'Runs only when the user asked')
-    assert.include(pageToolsOp.description, 'DevTools')
+    assert.include(pageToolsOp.description, 'paired tab')
     const input = Schema.toJsonSchemaDocument(pageCallOp.input).schema
     assert.deepInclude(input, { type: 'object' })
     assert.include(JSON.stringify(input), 'tool')
-    assert.include(JSON.stringify(input), 'devtools')
+    assert.include(JSON.stringify(input), 'pairing')
   })
 })
 
