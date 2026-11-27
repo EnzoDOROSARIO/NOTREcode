@@ -19,7 +19,7 @@ is the one that needs `@ui`.
 3. **Sign into another machine**: list the servers this installation knows (`mao web servers`) and mint a link from the
    remote one (`mao web open cachyos`). The stored token never reaches the browser.
 4. **Ask the owner instead of copying a link**: on the sign-in page, Request access (optionally with a name) shows a
-   four-word match code and waits. The owner compares the code in `mao web requests` (or the inbox notification's
+   two-word match code and waits. The owner compares the code in `mao web requests` (or the inbox notification's
    command) and approves or denies; approval signs the browser in on its next poll. A request expires after five
    minutes, at most five wait per address and twenty per installation, and the browser's request id never reaches the
    owner.

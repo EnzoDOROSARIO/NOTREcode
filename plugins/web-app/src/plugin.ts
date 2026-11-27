@@ -27,6 +27,7 @@ import {
 } from './contracts.ts'
 import { resolveWebAppOptions, WebAppOptions, type WebAppOptions as WebAppSettings } from './settings.ts'
 import { WebSessions } from './resolver.ts'
+import { matchWords } from './match-words.ts'
 import { makeWebStore, migrations } from './store.ts'
 
 /** `plugins.builtin.web-app.config` plus the seams the host (chunk B) and a test inject. */
@@ -69,82 +70,19 @@ const exposeHint = 'Run `mao config set server.expose \'["@default","@ui"]\'` so
 
 const failure = (message: string, hint: string) => new WebFailure({ message, hint })
 
-/**
- * The words the owner and the browser compare before approving. Not a secret: the approval is the owner's explicit
- * act, and the browser's request id never leaves that browser. 64 words, so four random bytes pick four words without
- * modulo bias.
- */
-const matchWords = [
-  'amber',
-  'basil',
-  'birch',
-  'bloom',
-  'cedar',
-  'coral',
-  'creek',
-  'dawn',
-  'delta',
-  'dune',
-  'ember',
-  'fern',
-  'field',
-  'flint',
-  'frost',
-  'garden',
-  'glacier',
-  'gleam',
-  'grove',
-  'harbor',
-  'hazel',
-  'hill',
-  'indigo',
-  'iris',
-  'ivory',
-  'jade',
-  'jasper',
-  'juniper',
-  'kelp',
-  'lagoon',
-  'lemon',
-  'lilac',
-  'lunar',
-  'maple',
-  'meadow',
-  'mist',
-  'moon',
-  'moss',
-  'north',
-  'oasis',
-  'olive',
-  'onyx',
-  'opal',
-  'pearl',
-  'pine',
-  'plume',
-  'quartz',
-  'rain',
-  'reed',
-  'river',
-  'rose',
-  'slate',
-  'solar',
-  'spruce',
-  'stone',
-  'storm',
-  'teal',
-  'thyme',
-  'tulip',
-  'umber',
-  'valley',
-  'vapor',
-  'violet',
-  'willow',
-] as const
 
 /** Crockford base32: the owner types the request id, so I/L and O/U never look like 1/0. */
 const accessAlphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
-const wordCode = (bytes: Uint8Array): string => [...bytes].map(byte => matchWords[byte % matchWords.length] ?? 'amber').join('-')
+/**
+ * The two words the owner and the browser compare before approving. Not a secret: approval is the owner's explicit act,
+ * the browser's request id never leaves that browser, and a code two pending requests share is refused as ambiguous.
+ * Three random bytes give 24 bits; the top 22 pick two of the 2048 words without modulo bias.
+ */
+const wordCode = (bytes: Uint8Array): string => {
+  const bits = ((bytes[0] ?? 0) << 16) | ((bytes[1] ?? 0) << 8) | (bytes[2] ?? 0)
+  return [matchWords[(bits >>> 13) & 0x7ff], matchWords[(bits >>> 2) & 0x7ff]].join('-')
+}
 const accessCode = (bytes: Uint8Array): string => {
   const chars = [...bytes].map(byte => accessAlphabet[byte % accessAlphabet.length] ?? '0')
   return `${chars.slice(0, 5).join('')}-${chars.slice(5).join('')}`
@@ -521,7 +459,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
         Effect.flatMap(now, at => store.revokeGuests({ prefix: input.prefix, at })).pipe(Effect.withSpan('web guest revoke'))
 
       /**
-       * The inbox row the owner sees: who asks and the four-word match code, with the two commands. Never the browser's
+       * The inbox row the owner sees: who asks and the two-word match code, with the two commands. Never the browser's
        * request id. Inbox delivery is the inbox plugin's job; when it is off nothing is recorded and the request still
        * waits for `mao web requests`.
        */
@@ -567,7 +505,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
           const name = trimmed === '' ? null : trimmed
           const requestId = yield* randomToken(32)
           const accessId = accessCode(yield* random.randomBytes(10))
-          const matchCode = wordCode(yield* random.randomBytes(4))
+          const matchCode = wordCode(yield* random.randomBytes(3))
           const expiresAt = at + settings.requestTtlSeconds * 1000
           yield* store.pruneAccessRequests(at)
           const inserted = yield* store.insertAccessRequest({
@@ -658,7 +596,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
         missing: (id: string) =>
           failure(
             `no pending sign-in request ${id}`,
-            'List them with `mao web requests`, then pass the id or the four-word match code the waiting page shows; a request expires five minutes after it is made.',
+            'List them with `mao web requests`, then pass the id or the two-word match code the waiting page shows; a request expires five minutes after it is made.',
           ),
         ambiguous: (id: string) =>
           failure(`two pending sign-in requests show the match code ${id}`, 'List them with `mao web requests` and approve the one you mean by its id.'),

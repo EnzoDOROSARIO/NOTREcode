@@ -132,7 +132,7 @@ const askForAccess = (page: Page, name: string, home: string) =>
     yield* Effect.promise(() => page.fill('#login-name', name))
     yield* Effect.promise(() => page.locator('#login-request').click())
     const match = yield* Effect.promise(() => page.locator('#login-waiting [data-access-match]').getAttribute('data-access-match'))
-    assert.match(match ?? '', /^[a-z]+(-[a-z]+){3}$/u, 'the page shows the four-word match code')
+    assert.match(match ?? '', /^[a-z]+-[a-z]+$/u, 'the page shows the two-word match code')
     // The server runs on a non-default home: the page shows the bare command and says so in words, never the path.
     const command = yield* Effect.promise(() => page.locator('#login-approve-command').textContent())
     assert.strictEqual(command, `mao approve ${match ?? ''}`)

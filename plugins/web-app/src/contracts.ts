@@ -89,7 +89,7 @@ export const AccessRequest = Schema.Struct({
   address: Schema.NullOr(Schema.String.check(Schema.isMaxLength(100))),
   /** The host the browser is signing in to, as the request carried it. */
   host: Schema.String,
-  /** The four words both screens show, so the owner compares them with the browser before approving. */
+  /** The two words both screens show, so the owner compares them with the browser before approving. */
   matchCode: Schema.String,
   createdAt: Millis,
   expiresAt: Millis,
@@ -104,7 +104,7 @@ export const webRequestAccess = defineOperation({
   id: 'web.requestAccess',
   kind: 'mutation',
   description:
-    'Ask the installation owner to sign this browser in: creates one pending request that expires in five minutes, with a four-word match code the owner compares on their screen. The /web/request route calls it as a service, so it is not offered as a tool.',
+    'Ask the installation owner to sign this browser in: creates one pending request that expires in five minutes, with a two-word match code the owner compares on their screen. The /web/request route calls it as a service, so it is not offered as a tool.',
   input: Schema.Struct({
     /** What the visitor calls themselves; shown to the owner. */
     name: Schema.optionalKey(AccessRequesterName),
@@ -159,7 +159,7 @@ export const webAccessRequests = defineOperation({
   id: 'web.accessRequests',
   kind: 'query',
   description:
-    'The pending sign-in requests: who asks, from which client and address, the four-word match code and when they expire, plus the last request that expired unanswered. Never the browser’s request id. Read-only; the owner compares the match code before approving.',
+    'The pending sign-in requests: who asks, from which client and address, the two-word match code and when they expire, plus the last request that expired unanswered. Never the browser’s request id. Read-only; the owner compares the match code before approving.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     requests: Schema.Array(AccessRequest),
@@ -177,7 +177,7 @@ export const webApproveAccess = defineOperation({
   id: 'web.approveAccess',
   kind: 'mutation',
   description:
-    'Approve one pending sign-in request: the browser’s next status poll receives a session token that acts as the approving owner. Takes the owner-facing request id, or the four-word match code the waiting page shows, after comparing it with the browser. Refuses a denied or expired request, and a viewer role until a read-only exposure group exists. Runs only when the user asked.',
+    'Approve one pending sign-in request: the browser’s next status poll receives a session token that acts as the approving owner. Takes the owner-facing request id, or the two-word match code the waiting page shows, after comparing it with the browser. Refuses a denied or expired request, and a viewer role until a read-only exposure group exists. Runs only when the user asked.',
   input: Schema.Struct({ id: Bounded(100), as: Schema.optionalKey(AccessRequestRole) }),
   output: Schema.Struct({ request: AccessRequest, participant: WebParticipant }),
   error: WebFailure,
@@ -187,7 +187,7 @@ export const webDenyAccess = defineOperation({
   id: 'web.denyAccess',
   kind: 'mutation',
   description:
-    'Refuse one pending sign-in request, by its id or its four-word match code: the browser’s next status poll says the owner refused, and the request can never be approved afterwards. Runs only when the user asked.',
+    'Refuse one pending sign-in request, by its id or its two-word match code: the browser’s next status poll says the owner refused, and the request can never be approved afterwards. Runs only when the user asked.',
   input: Schema.Struct({ id: Bounded(100) }),
   output: Schema.Struct({ request: AccessRequest }),
   error: WebFailure,

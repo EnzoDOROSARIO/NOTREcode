@@ -16,7 +16,7 @@ ever holding a `server.tokens` value.
 - `web.sessions` lists sessions (never a token), `web.revoke { id, confirm: true }` ends one. The runtime re-reads the
   row on every call of the connection the session opened, so a revoke refuses its very next call.
 - **Ask the owner** (the sign-in page's Request access button, with an optional name): `web.requestAccess` creates a
-  pending request that expires in five minutes and shows a four-word match code while the page polls
+  pending request that expires in five minutes and shows a two-word match code while the page polls
   `web.requestStatus`. The owner gets an inbox notification, sees the request in `mao web requests` (or the Access
   requests panel), compares the code and approves (`web.approveAccess`) or denies (`web.denyAccess`). Approval hands the
   browser a session on its next poll, acting as the approving owner; denial and expiry say so and the page falls back to
@@ -57,7 +57,7 @@ mao config set server.expose '["@default","@ui"]'
 mao web login --origin https://cachyos.example.ts.net:3000
 mao web sessions
 mao web revoke <id> --confirm
-mao web requests                     # who asks; compare the four-word match code
+mao web requests                     # who asks; compare the two-word match code
 mao approve <match code>             # or mao deny <match code>; the waiting page shows the command
 ```
 

@@ -403,9 +403,9 @@ export const makeWebStore = (sql: SqlClient.SqlClient) => {
     )
 
   /**
-   * The request an owner names: its id (`ADRCB-XHKK0`, any case) or the four-word match code the waiting page shows. A
+   * The request an owner names: its id (`ADRCB-XHKK0`, any case) or the two-word match code the waiting page shows. A
    * code picks the one pending, unexpired request carrying it, else its newest request so the refusal says why (expired,
-   * approved, used). Two pending requests with one code (one chance in 16.7 million) are refused as ambiguous.
+   * approved, used). Two pending requests with one code (one chance in 4.2 million per pair) are refused as ambiguous.
    */
   const resolveAccessId = (input: { readonly idOrCode: string; readonly at: number }) =>
     Effect.gen(function* () {

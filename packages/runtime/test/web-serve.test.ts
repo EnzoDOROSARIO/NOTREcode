@@ -398,7 +398,7 @@ describe('sign-in requests approved by the owner', () => {
             const asked = yield* requestAccess(running.url, { name: 'Visitor' })
             assert.strictEqual(asked.status, 200, asked.body)
             const request = created(asked.body)
-            assert.match(request.matchCode, /^[a-z]+(-[a-z]+){3}$/u, 'the owner compares four words')
+            assert.match(request.matchCode, /^[a-z]+-[a-z]+$/u, 'the owner compares two words')
             assert.isAbove(request.expiresAt, Date.now())
             // The page is unauthenticated: it gets the bare command and a flag for the non-default home, never the path.
             assert.strictEqual(request.approveCommand, `mao approve ${request.matchCode}`)
@@ -556,7 +556,7 @@ describe('sign-in requests approved by the owner', () => {
             assert.include(again.body, 'already signed a browser in', 'a match code approves one request once')
             assert.strictEqual((yield* postInvokeBody(running.url, 'web.denyAccess', ownerToken, { id: refused.matchCode })).status, 200)
             assert.deepStrictEqual(tagOnly((yield* requestStatus(running.url, refused.requestId)).body), 'Denied')
-            const unknown = yield* postInvokeBody(running.url, 'web.approveAccess', ownerToken, { id: 'amber-amber-amber-amber' })
+            const unknown = yield* postInvokeBody(running.url, 'web.approveAccess', ownerToken, { id: 'abandon-abandon' })
             assert.strictEqual(unknown.status, 422, unknown.body)
             assert.include(unknown.body, 'no pending sign-in request')
           }).pipe(Effect.provide(accessLayer(dirs.home, {})))

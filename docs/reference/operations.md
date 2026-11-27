@@ -8168,7 +8168,7 @@ Schemas: [input](schemas/watchtower.sources.input.json) · [output](schemas/watc
 
 query · exposed · `mao web requests` · render: Table
 
-The pending sign-in requests: who asks, from which client and address, the four-word match code and when they expire, plus the last request that expired unanswered. Never the browser’s request id. Read-only; the owner compares the match code before approving.
+The pending sign-in requests: who asks, from which client and address, the two-word match code and when they expire, plus the last request that expired unanswered. Never the browser’s request id. Read-only; the owner compares the match code before approving.
 
 Schemas: [input](schemas/web.accessRequests.input.json) · [output](schemas/web.accessRequests.output.json)
 
@@ -8176,7 +8176,7 @@ Schemas: [input](schemas/web.accessRequests.input.json) · [output](schemas/web.
 
 mutation · exposed · `mao approve` · render: Text
 
-Approve one pending sign-in request: the browser’s next status poll receives a session token that acts as the approving owner. Takes the owner-facing request id, or the four-word match code the waiting page shows, after comparing it with the browser. Refuses a denied or expired request, and a viewer role until a read-only exposure group exists. Runs only when the user asked.
+Approve one pending sign-in request: the browser’s next status poll receives a session token that acts as the approving owner. Takes the owner-facing request id, or the two-word match code the waiting page shows, after comparing it with the browser. Refuses a denied or expired request, and a viewer role until a read-only exposure group exists. Runs only when the user asked.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
@@ -8189,7 +8189,7 @@ Schemas: [input](schemas/web.approveAccess.input.json) · [output](schemas/web.a
 
 mutation · exposed · `mao deny` · render: Text
 
-Refuse one pending sign-in request, by its id or its four-word match code: the browser’s next status poll says the owner refused, and the request can never be approved afterwards. Runs only when the user asked.
+Refuse one pending sign-in request, by its id or its two-word match code: the browser’s next status poll says the owner refused, and the request can never be approved afterwards. Runs only when the user asked.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
@@ -8305,7 +8305,7 @@ Schemas: [input](schemas/web.redeem.input.json) · [output](schemas/web.redeem.o
 
 mutation · internal: pre-auth: the /web/request route calls it as a service, so it is not offered as a tool
 
-Ask the installation owner to sign this browser in: creates one pending request that expires in five minutes, with a four-word match code the owner compares on their screen. The /web/request route calls it as a service, so it is not offered as a tool.
+Ask the installation owner to sign this browser in: creates one pending request that expires in five minutes, with a two-word match code the owner compares on their screen. The /web/request route calls it as a service, so it is not offered as a tool.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |

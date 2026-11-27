@@ -11,7 +11,7 @@ import { KernelClient } from '../../kernel-client.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
 
 /**
- * Sign-in requests waiting for the owner (`web.accessRequests`): who asks, from which client and address, the four-word
+ * Sign-in requests waiting for the owner (`web.accessRequests`): who asks, from which client and address, the two-word
  * match code the browser shows, and Approve (`web.approveAccess`) or Deny (`web.denyAccess`). The owner compares the
  * match code with the browser before approving; nothing is granted without pressing one of the two.
  *

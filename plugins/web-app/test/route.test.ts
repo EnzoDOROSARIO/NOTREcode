@@ -286,7 +286,7 @@ describe('web app route', () => {
       const created = Schema.decodeUnknownSync(
         Schema.fromJsonString(Schema.Struct({ requestId: Schema.String, matchCode: Schema.String, host: Schema.String })),
       )(made.body)
-      assert.match(created.matchCode, /^[a-z]+(-[a-z]+){3}$/u)
+      assert.match(created.matchCode, /^[a-z]+-[a-z]+$/u)
 
       const pending = yield* kernel.invoke(webAccessRequests, {}).pipe(withInvocation(alice))
       assert.strictEqual(pending.requests.length, 1)
