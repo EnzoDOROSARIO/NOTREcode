@@ -362,6 +362,152 @@ const runs = (generated: Generated) =>
     ]),
   )
 
+const drop = (generated: Generated) =>
+  Command.make('drop', { ...remoteFlags }, config =>
+    run(
+      () => import('./commands/drop.ts'),
+      module => module.drop.overview(targetOf(config)),
+    ),
+  ).pipe(
+    described('drop'),
+    generatedCommands.withGenerated(generated, 'drop', [
+      Command.make(
+        // The bare form sends: `mao drop <target> [file|-]`. It stands in for the generated `drop send`, so the entry is
+        // the group's own path, which the tree also holds.
+        'send',
+        {
+          target: Argument.String('target').pipe(
+            Argument.withDescription('A target from `mao drop targets`: a device, a person in a thread, or another installation.'),
+          ),
+          source: Argument.optional(Argument.String('file')).pipe(
+            Argument.withDescription('The file to send, or `-` for stdin. Omitted on a terminal, nothing is sent; omitted in a pipe, stdin is the text.'),
+          ),
+          secret: Flag.Boolean('secret').pipe(
+            Flag.withDefault(false),
+            Flag.withDescription('Send a secret: typed at a hidden prompt or piped on stdin, never as an argument, and sealed before it leaves this machine.'),
+          ),
+          note: Flag.optional(Flag.String('note')).pipe(Flag.withDescription('One line the recipient sees in the notification (never the payload).')),
+          ttl: Flag.optional(Flag.Int('ttl')).pipe(Flag.withDescription('Seconds before the drop expires (60 to 604800; default from `drop.ttlSeconds`).')),
+          thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Only look for the target in this thread.')),
+          ...remoteFlags,
+        },
+        config =>
+          run(
+            () => import('./commands/drop.ts'),
+            module =>
+              module.drop.send(targetOf(config), {
+                target: config.target,
+                source: Option.getOrUndefined(config.source),
+                secret: config.secret,
+                note: Option.getOrUndefined(config.note),
+                ttlSeconds: Option.getOrUndefined(config.ttl),
+                thread: Option.getOrUndefined(config.thread),
+              }),
+          ),
+      ).pipe(described('drop send')),
+      Command.make(
+        'targets',
+        {
+          query: Argument.optional(Argument.String('query')).pipe(Argument.withDescription('Filter by label or id.')),
+          thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Only the people of this thread.')),
+          limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('How many candidates at most (1 to 200).')),
+          ...remoteFlags,
+        },
+        config =>
+          run(
+            () => import('./commands/drop.ts'),
+            module =>
+              module.drop.targets(targetOf(config), {
+                query: Option.getOrUndefined(config.query),
+                thread: Option.getOrUndefined(config.thread),
+                limit: Option.getOrUndefined(config.limit),
+              }),
+          ),
+      ).pipe(described('drop targets')),
+      Command.make(
+        'list',
+        {
+          box: Flag.optional(Flag.Literals('box', ['inbox', 'outbox'] as const)).pipe(
+            Flag.withDescription('`inbox` (default) is what arrived, `outbox` what you sent.'),
+          ),
+          limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('How many rows at most (1 to 200).')),
+          ...remoteFlags,
+        },
+        config =>
+          run(
+            () => import('./commands/drop.ts'),
+            module =>
+              module.drop.list(targetOf(config), {
+                box: Option.getOrElse(config.box, () => 'inbox' as const),
+                limit: Option.getOrUndefined(config.limit),
+              }),
+          ),
+      ).pipe(described('drop list')),
+      Command.make(
+        'open',
+        {
+          id: Argument.String('id').pipe(Argument.withDescription('Drop id from `mao drop list`.')),
+          save: Flag.optional(Flag.String('save')).pipe(Flag.withDescription('Directory a file drop is written to (default: this one).')),
+          force: Flag.Boolean('force').pipe(Flag.withDefault(false), Flag.withDescription('Overwrite an existing file.')),
+          ...remoteFlags,
+        },
+        config =>
+          run(
+            () => import('./commands/drop.ts'),
+            module =>
+              module.drop.open(targetOf(config), {
+                id: config.id,
+                save: Option.getOrUndefined(config.save),
+                force: config.force,
+              }),
+          ),
+      ).pipe(described('drop open')),
+      Command.make('watch', { ...remoteFlags }, config =>
+        run(
+          () => import('./commands/drop.ts'),
+          module => module.drop.watch(targetOf(config)),
+        ),
+      ).pipe(described('drop watch')),
+      Command.make(
+        'accept',
+        {
+          id: Argument.String('id').pipe(Argument.withDescription('Drop id of the secret to store.')),
+          alias: Flag.optional(Flag.String('alias')).pipe(Flag.withDescription('Secret alias to store it under (letters, digits and underscore).')),
+          ...remoteFlags,
+        },
+        config =>
+          run(
+            () => import('./commands/drop.ts'),
+            module => module.drop.accept(targetOf(config), { id: config.id, alias: Option.getOrUndefined(config.alias) }),
+          ),
+      ).pipe(described('drop accept')),
+      Command.make(
+        'decline',
+        {
+          id: Argument.String('id').pipe(Argument.withDescription('Drop id to decline.')),
+          ...remoteFlags,
+        },
+        config =>
+          run(
+            () => import('./commands/drop.ts'),
+            module => module.drop.decline(targetOf(config), { id: config.id }),
+          ),
+      ).pipe(described('drop decline')),
+      Command.make(
+        'revoke',
+        {
+          id: Argument.String('id').pipe(Argument.withDescription('Drop id you sent, not yet opened.')),
+          ...remoteFlags,
+        },
+        config =>
+          run(
+            () => import('./commands/drop.ts'),
+            module => module.drop.revoke(targetOf(config), { id: config.id }),
+          ),
+      ).pipe(described('drop revoke')),
+    ]),
+  )
+
 const drafts = (generated: Generated) =>
   Command.make('drafts').pipe(
     described('drafts'),
@@ -2566,6 +2712,7 @@ const builders = [
   ['chat', (generated: Generated) => generatedCommands.attach(generated, chat)],
   ['runs', (generated: Generated) => runs(generated)],
   ['drafts', (generated: Generated) => drafts(generated)],
+  ['drop', (generated: Generated) => drop(generated)],
   ['wake', (generated: Generated) => generatedCommands.attach(generated, wake)],
   ['triggers', (generated: Generated) => triggers(generated)],
   ['usage', (generated: Generated) => usage(generated)],

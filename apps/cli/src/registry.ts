@@ -13,6 +13,7 @@ import { computeFork, computeGet, computeList, computeProviders, computeProvisio
 import { microvmImageBuild, microvmProbe } from '@maocode/compute-microvm/contracts'
 import { fleetEnroll, fleetRun, fleetWorkers, testsPlan, testsRun } from '@maocode/fleet/contracts'
 import { operations as draftsOperations } from '@maocode/drafts/contracts'
+import { operations as dropOperations } from '@maocode/drop/contracts'
 import { operations as inboxOperations } from '@maocode/inbox/contracts'
 import { instructionsList, instructionsResolve } from '@maocode/instructions/contracts'
 import { operations as integrationQueueOperations } from '@maocode/integration-queue/contracts'
@@ -113,6 +114,7 @@ const cliContracts = [
   ...integrationQueueOperations,
   ...inboxOperations,
   ...draftsOperations,
+  ...dropOperations,
   ...mcpOperations,
   ...checkpointOperations,
   ...processOperations,

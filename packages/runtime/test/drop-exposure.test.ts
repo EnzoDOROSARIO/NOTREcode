@@ -1,7 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { exposureOf } from '../src/exposure.ts'
 
-const dropExposure = (group: string) => exposureOf([group]).filter(id => id.startsWith('drop.')).sort()
+const dropExposure = (group: string) =>
+  exposureOf([group])
+    .filter(id => id.startsWith('drop.'))
+    .sort()
 
 const guest = ['drop.keys.get', 'drop.keys.register', 'drop.list', 'drop.open', 'drop.send', 'drop.watch']
 

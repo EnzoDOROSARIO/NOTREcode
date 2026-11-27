@@ -290,16 +290,18 @@
 
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
-| `mao drop accept` (generated) | Accept a secret into this installation's secret store with the person's consent (`confirm: true`): decrypt it with the installation key, store it through `secrets.set` and answer only the `secret:ALIAS` reference, never the value. | `drop.accept` | the operation's encoded output (`mao ops describe drop.accept` has its schema) |
+| `mao drop` | Drop: send one text, file or sealed secret, list or open what arrived; each verb takes `--remote`. | `drop.send` | {drop: Drop} |
+| `mao drop accept` | Accept a secret into this installation’s secret store: decrypt it, store it, print only the `secret:ALIAS` reference. | `drop.accept` | {drop, alias, reference, store, location} |
 | `mao drop audit` (generated) | The drop audit trail, newest first: sent, delivered, opened, accepted, declined, revoked, expired or refused, with the actor and the target kind, never the payload. | `drop.audit` | the operation's encoded output (`mao ops describe drop.audit` has its schema) |
-| `mao drop decline` (generated) | Decline a drop addressed to the caller: clears its payload, marks it declined and keeps only the metadata. | `drop.decline` | the operation's encoded output (`mao ops describe drop.decline` has its schema) |
+| `mao drop decline` | Decline a drop addressed to the caller: its payload is cleared, its metadata kept. | `drop.decline` | {drop: Drop} |
 | `mao drop keys get` (generated) | The public key to seal a secret for one target the caller may send to (checked with the same rules as `drop.send`). | `drop.keys.get` | the operation's encoded output (`mao ops describe drop.keys.get` has its schema) |
 | `mao drop keys register` (generated) | Register the caller's X25519 public key (base64url, 32 bytes), so senders can seal a secret only this participant can open. | `drop.keys.register` | the operation's encoded output (`mao ops describe drop.keys.register` has its schema) |
-| `mao drop list` (generated) | One page of the caller's drops, newest first: `inbox` is what arrived (any status), `outbox` what the caller sent. | `drop.list` | the operation's encoded output (`mao ops describe drop.list` has its schema) |
-| `mao drop open` (generated) | Open one drop addressed to the caller: the text, the artifact and its name, or the sealed secret envelope to decrypt on this device. | `drop.open` | the operation's encoded output (`mao ops describe drop.open` has its schema) |
-| `mao drop revoke` (generated) | Revoke a drop the caller sent, before the recipient opened it: clears its payload and marks it revoked. | `drop.revoke` | the operation's encoded output (`mao ops describe drop.revoke` has its schema) |
-| `mao drop send` (generated) | Send one text, file or sealed secret to one target: a paired device, a person in a thread the caller can queue on, or another installation. | `drop.send` | the operation's encoded output (`mao ops describe drop.send` has its schema) |
-| `mao drop targets` (generated) | Who the caller may drop to: paired relay devices, people in a thread, and federation peers, each with its label, whether it is online now and whether it holds a key for a secret. | `drop.targets` | the operation's encoded output (`mao ops describe drop.targets` has its schema) |
+| `mao drop list` | One page of the caller’s drops, newest first: `--box inbox` (default) or `--box outbox`. | `drop.list` | {drops: Drop[]} |
+| `mao drop open` | Open one drop addressed to the caller: the text, a file saved with `--save <dir>`, or a secret envelope to decrypt here. | `drop.open` | OpenedDrop {drop, payload} |
+| `mao drop revoke` | Revoke a drop the caller sent, before the recipient opened it. | `drop.revoke` | {drop: Drop} |
+| `mao drop send` | The same send, named as a verb (`mao drop send <target> <file>`). | `drop.send` `drop.targets` | {drop: Drop} |
+| `mao drop targets` | Who the caller may drop to, with whether each is online and can take a sealed secret. | `drop.targets` | {targets: TargetCandidate[]} |
+| `mao drop watch` | Follow the caller’s drops: the pending inbox, then one line per arrival. | `drop.watch` | JSONL: DropWatchEvent {kind, drops} |
 
 ## dsh
 

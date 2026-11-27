@@ -449,6 +449,9 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../../plugins/agent-loop
+      '@maocode/artifacts':
+        specifier: workspace:*
+        version: link:../../plugins/artifacts
       '@maocode/assist':
         specifier: workspace:*
         version: link:../../plugins/assist
@@ -479,6 +482,9 @@ importers:
       '@maocode/drafts':
         specifier: workspace:*
         version: link:../../plugins/drafts
+      '@maocode/drop':
+        specifier: workspace:*
+        version: link:../../plugins/drop
       '@maocode/federation':
         specifier: workspace:*
         version: link:../../plugins/federation
