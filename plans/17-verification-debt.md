@@ -217,6 +217,24 @@ Every row names ways to prove it; this table counts the **strongest** one per ro
 
 Run them with `pnpm exec vitest run <path>`. None touched files another workspace owned: all four are new files.
 
+## Tests added for this ledger (2026-11-27)
+
+| Test                                                       | Row | What it proves                                                                                                                                        |
+| ---------------------------------------------------------- | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plugins/codemode/test/sandbox.system.test.ts`             | E3  | A program killed at the time limit returns no logs it wrote before it (the behavior a streaming fix would change)                                     |
+| `plugins/codemode/test/agent-loop.system.test.ts`          | E4  | One approval covers one program run: the second approval-needing call in the same program reports "still not allowed after approval"                  |
+| `packages/plugin-host/test/isolation.system.test.ts`       | PI3 | A symlink inside a granted directory reads the file outside it: Node's permission model is a seatbelt, not a boundary                                 |
+| `apps/web/test/bundle-budget.test.ts`                      | W6  | A real in-memory Vite build has no `node:` specifier behind `from`, `import()` or `require()` in any chunk                                            |
+| `plugins/runs/test/timeline.system.test.ts`                | PS3 | A 500-activity run reads back every activity, oldest first, ordered by start, none dropped                                                            |
+| `plugins/tools-core/test/fs.test.ts`                       | R5  | A read receipt is per process: an edit legal in one kernel is `FileNotRead` in a second kernel on the same workspace, with the re-read hint           |
+| `packages/runtime/test/server.system.test.ts`              | EX2 | `server.expose: ['@tools']` serves the tools `tools.list` offers, refuses an unexposed operation and refuses an `@admin` operation                    |
+| `apps/web/test/bundle-budget.test.ts` (existing assertion) | WM3 | The WebMCP bridge and the MCP-B polyfill are not in the initial modules: the entry pays only the feature check (the row named this test as its proof) |
+
+The local test commands: `pnpm exec vitest run --project system plugins/codemode/test/sandbox.system.test.ts plugins/codemode/test/agent-loop.system.test.ts packages/plugin-host/test/isolation.system.test.ts plugins/runs/test/timeline.system.test.ts`,
+`pnpm exec vitest run --project unit plugins/tools-core/test/fs.test.ts apps/web/test/bundle-budget.test.ts`, and
+`pnpm exec vitest run --project system packages/runtime/test/server.system.test.ts` (one pre-existing failure in that file,
+"refuses to start without tokens, or with a token whose secret is not set", reproduces at `main@origin` without these edits).
+
 ## Findings recorded while building this ledger
 
 1. **The SDK's browser bundle was ~1.0 MB** (1025 kB unminified, one chunk, no `node:` builtin) because contract
