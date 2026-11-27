@@ -88,6 +88,8 @@ const ShellBase = Bundle.compose({
   enabledPlugins: Schema.Array(Schema.String),
   /** The Settings dialog fills the window (its Expand action), like VS Code's settings editor. */
   settingsExpanded: Schema.Boolean,
+  /** The thread whose tab should close (it was archived): a subscription hands it to the update once. */
+  closedThread: Schema.NullOr(Schema.String),
 })
   .pipe(
     Bundle.withMessages({
@@ -98,6 +100,8 @@ const ShellBase = Bundle.compose({
       /** Settings leaves its dialog and becomes a panel (a tab that splits, moves and docks). */
       OpenedSettingsTab: {},
       ToggledSettingsSize: {},
+      /** Close the tab showing the thread a subscription names (the archived one). */
+      ClosedThreadTab: { thread: Schema.String },
       ToggledPicker: {},
       ClosedPicker: {},
       PickerTyped: { value: Schema.String },
@@ -158,6 +162,8 @@ const ShellBase = Bundle.compose({
     }),
     Bundle.withChild('threadList', ThreadList, {
       onOut: out => model => {
+        // An archived thread's tab closes (QA #13): it is read-only now, so an open tab would only offer dead actions.
+        if (out._tag === 'ArchivedThread') return { model: { ...model, closedThread: out.threadId } }
         const threadId = out._tag === 'SelectedThread' ? out.threadId : ''
         const title = out._tag === 'SelectedThread' ? out.title : ''
         const { [newThreadChoiceKey]: _draft, ...choices } = model.agentChoices
@@ -491,6 +497,13 @@ const presetDue = (profile: string, layout: string): boolean => {
   return true
 }
 
+/** Closes one tab (its group keeps its other tabs, and the layout's own rule picks the next one). */
+const CloseThreadTab = Command.define('CloseThreadTab', {
+  args: { panel: Schema.String },
+  messages: [ShellBase.Message.GotPanelsMessage],
+  execute: ({ panel }: { readonly panel: string }) => Effect.succeed(ShellBase.Message.GotPanelsMessage({ message: LayoutMessage.ClosedTab({ panel }) })),
+})
+
 /** Opens the panel an island asked for: the shell's members are the only place that knows the layout. */
 const OpenedIslandPanel = Command.define('OpenedIslandPanel', {
   args: { kind: Schema.String, params: Params },
@@ -586,6 +599,14 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
     {
       modelToDependencies: model => ({ request: model.threadPanelRequest }),
       dependenciesToStream: ({ request }) => (request === null ? Stream.empty : Stream.make(Shell.Message.RequestedThreadPanel({ request }))),
+    },
+  ),
+  // An archived thread's tab closes once: the list asks, the update finds the tab showing it.
+  closedThread: entry(
+    { thread: Schema.NullOr(Schema.String) },
+    {
+      modelToDependencies: model => ({ thread: model.closedThread }),
+      dependenciesToStream: ({ thread }) => (thread === null ? Stream.empty : Stream.make(Shell.Message.ClosedThreadTab({ thread }))),
     },
   ),
   draftPanelRequest: entry(
@@ -1249,14 +1270,19 @@ const settingsView = (model: Model, h: HtmlBuilder<Message>): Html => {
 
 const panelPadding = css.class({ boxSizing: 'border-box', height: '100%', overflowY: 'auto', padding: 3, phone: { padding: 2 } })
 
-/** A thread tab's live title: its panel's thread, else the list's, else what the tab was opened with. */
+/**
+ * A thread tab's live title. The list comes first: a rename (`threads.rename`) changes it at once, while the live panel
+ * only learns the title when its own thread is reloaded (QA #14 kept the old title). Else the panel's, then the tab's.
+ */
 const panelTitle = (model: Model, panel: Panel): string | undefined => {
   if (panel.kind !== shellKinds.thread) return undefined
   const threadId = threadOf(panel)
   if (threadId === '') return 'New thread'
+  const listed = model.threadList.threads.find(thread => thread.id === threadId)?.title
+  if (listed !== undefined) return listed
   const shown = model.threads[panel.id]?.threadView
   if (shown !== undefined && shown.threadId === threadId && shown.title !== '') return shown.title
-  return model.threadList.threads.find(thread => thread.id === threadId)?.title ?? panel.title
+  return panel.title
 }
 
 /** Draws the shell's panel kinds; a plugin's kind with a hosted body never reaches here. */
@@ -1435,6 +1461,7 @@ export const threadsApplication = placements.runtime({
     picker: pickerInitial,
     threadPanelRequest: null,
     draftPanelRequest: null,
+    closedThread: null,
     threadSync: {},
     currentPanel: '',
     runFollow: {},
@@ -1457,6 +1484,12 @@ export const threadsApplication = placements.runtime({
         model: { ...model, threadPanelRequest: null },
         commands: [OpenThreadPanel({ threadId: request.threadId, title: request.title, replace: !request.newTab, panel: request.panel })],
       }),
+      ClosedThreadTab: ({ thread }) => {
+        const panel = Object.values(model.panels.layout.panels).find(candidate => candidate.kind === shellKinds.thread && threadOf(candidate) === thread)
+        return panel === undefined
+          ? { model: { ...model, closedThread: null } }
+          : { model: { ...model, closedThread: null }, commands: [CloseThreadTab({ panel: panel.id })] }
+      },
       SyncedThreadPanels: () => syncThreads(model),
       RequestedDraftPanel: ({ request }) => ({ model: { ...model, draftPanelRequest: null }, commands: [OpenDraftPanel(request)] }),
       ChangedInstall: ({ event }) => ({ model: { ...model, installable: event === 'available' } }),

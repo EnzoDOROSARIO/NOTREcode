@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { icon, iconByName } from './icons.ts'
 import { KernelClient } from './kernel-client.ts'
 import { registry } from './layout.ts'
+import { toasts } from './ui/toast.ts'
 
 let unregister: () => void = () => undefined
 let unregisterDraft: (() => void) | undefined
@@ -50,6 +51,8 @@ export const loadPluginUi = Effect.gen(function* () {
     invokeById: client.invokeById,
     icons: iconByName,
     grants: PluginUi.grantTable(plugins),
+    // `api.toast`: the thread list draws the page's one toast, from this same store.
+    toast: toasts.show,
   })
   const enabled = plugins.flatMap(plugin => (plugin.status === 'enabled' ? [plugin.id] : []))
   syncDraftKind(enabled.includes('drafts'))

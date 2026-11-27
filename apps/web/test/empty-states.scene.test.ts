@@ -11,6 +11,7 @@ import { Message as BudgetsMessage, type Model as BudgetsModel } from '../src/we
 import { body as draftBody, Message as DraftPanelMessage } from '../src/web/views/draft-body.ts'
 import { body as pluginsBody } from '../src/web/views/plugins-body.ts'
 import { Message as PluginsMessage } from '../src/web/views/plugins.ts'
+import { body as threadListBody } from '../src/web/views/thread-list-body.ts'
 import { ThreadList } from '../src/web/views/thread-list.ts'
 import { body as tracesBody } from '../src/web/views/traces-body.ts'
 import { type Model as TracesModel } from '../src/web/views/traces.ts'
@@ -92,7 +93,7 @@ const draftView = (state: DraftState, h: HtmlBuilder<DraftMessage>) => {
   return view({ state, input: {}, slotId: 'draft', h, wrap: message => message }) ?? h.div([], [])
 }
 
-const threadListView = viewOf(ThreadList)
+const threadListView = viewOf(threadListBody)
 const usageView = viewOf(usageBody)
 const pluginsView = viewOf(pluginsBody)
 const tracesView = viewOf(tracesBody)
@@ -176,7 +177,7 @@ describe('web: every empty view offers one next action (Scene)', () => {
   it('a thread search with no hit offers Clear search', () => {
     Scene.scene(
       {
-        update: (model: typeof ThreadList.Model.Type, message: typeof ThreadList.Message.Type) => ThreadList.update(model, message, undefined),
+        update: (model: typeof ThreadList.Model.Type, message: typeof ThreadList.Message.Type) => threadListBody.update(model, message, undefined),
         view: (model: typeof ThreadList.Model.Type, h) => threadListView(model, { activeId: '', openIds: [] }, h),
       },
       Scene.given({ ...ThreadList.init().model, query: 'nothing-matches' }),

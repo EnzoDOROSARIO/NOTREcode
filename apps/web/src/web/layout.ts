@@ -1,9 +1,21 @@
-import { browserStore, createRegistry, kernelStore, type Layout, makeLayout, LayoutStore, type LayoutStoreShape, type Params } from '@maocode/docklayout'
+import {
+  browserStore,
+  createRegistry,
+  kernelStore,
+  type Layout,
+  type LayoutDocument,
+  makeLayout,
+  LayoutStore,
+  type LayoutStoreShape,
+  type Params,
+} from '@maocode/docklayout'
 import { Effect, Layer } from 'effect'
 import type { IslandEntry } from './effect-ui/islands.ts'
 import { islands } from './effect-ui/islands.ts'
 import { icon } from './icons.ts'
+import { applyThreadUrl, threadUrlPatch } from './layout-url.ts'
 import { KernelClient } from './kernel-client.ts'
+import { PageUrl } from './ui/url.ts'
 
 /**
  * The shell's layout (`@maocode/docklayout`): the main area is a layout of panels instead of one fixed column. The
@@ -98,7 +110,9 @@ const upgrade = (layout: Layout): Layout => {
   }
 }
 
-export const { Panels } = makeLayout({ registry, defaultDocument: () => ({ version: 2, layout: defaultLayout, states: {} }), upgrade })
+const defaultDocument = (): LayoutDocument => ({ version: 2, layout: defaultLayout, states: {} })
+
+export const { Panels } = makeLayout({ registry, defaultDocument, upgrade })
 
 const deviceKey = 'maocode.device'
 const legacyKey = 'maocode.layout'
@@ -128,11 +142,33 @@ const withBrowserFallback = (kernel: LayoutStoreShape, storage: Storage): Layout
   }
 }
 
+/**
+ * The URL carries the open thread and its panel (`?thread=…&panel=…`, plans/plugin-ui.md K, QA #25): a load applies
+ * the link's state to the restored layout, and every save writes the focused thread back. The patch uses
+ * `replaceState`, so a tab click is not a back-button step; the search box patches its own `q` beside it.
+ */
+const withThreadUrl = (kernel: LayoutStoreShape): LayoutStoreShape => ({
+  ...kernel,
+  load: kernel.load.pipe(
+    Effect.map(document => {
+      if (typeof globalThis.location === 'undefined') return document
+      const search = globalThis.location.search
+      if (document !== null) return applyThreadUrl(document, search)
+      const fallback = defaultDocument()
+      const applied = applyThreadUrl(fallback, search)
+      return applied === fallback ? null : applied
+    }),
+  ),
+  save: document => kernel.save(document).pipe(Effect.tap(() => Effect.sync(() => PageUrl.writeParams(threadUrlPatch(document))))),
+})
+
 export const layoutStoreLayer = Layer.effect(
   LayoutStore,
   KernelClient.use(client =>
     Effect.sync(() =>
-      LayoutStore.of(withBrowserFallback(kernelStore({ device: deviceId(globalThis.localStorage), invoke: client.invoke }), globalThis.localStorage)),
+      LayoutStore.of(
+        withThreadUrl(withBrowserFallback(kernelStore({ device: deviceId(globalThis.localStorage), invoke: client.invoke }), globalThis.localStorage)),
+      ),
     ),
   ),
 )

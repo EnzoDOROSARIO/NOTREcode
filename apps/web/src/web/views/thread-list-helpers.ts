@@ -30,9 +30,20 @@ const creator = (thread: Pick<Thread, 'createdBy'>, viewer: Option.Option<string
       ? Option.none()
       : Option.some(thread.createdBy.id)
 
+/** The toast an archive shows: one line, the thread's own title, and Undo is the toast's action. */
+const archiveToast = (title: string): string => `Archived “${title}”`
+
+/** What a typed rename sends: the trimmed title, or `null` when the field is blank and the rename cancels. */
+const renameTitle = (title: string): string | null => {
+  const trimmed = title.trim()
+  return trimmed === '' ? null : trimmed.slice(0, 200)
+}
+
 /** What a thread row reads from its thread: when the list reloads, how many unread rows it wears, who started it. */
 export class ThreadRow {
   static readonly refreshesOn = refreshesOn
   static readonly unreadCount = unreadCount
   static readonly creator = creator
+  static readonly archiveToast = archiveToast
+  static readonly renameTitle = renameTitle
 }

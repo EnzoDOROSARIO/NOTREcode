@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { AttentionItem } from '@maocode/inbox/contracts'
 import type { Thread } from '@maocode/threads/contracts'
+import { body } from '../src/web/views/thread-list-body.ts'
 import { ThreadList } from '../src/web/views/thread-list.ts'
 
 const thread = (id: string, updatedAt: number): Thread => ({
@@ -15,7 +16,7 @@ const thread = (id: string, updatedAt: number): Thread => ({
   importedFrom: null,
 })
 
-const answered = (message: typeof ThreadList.Message.Type) => ThreadList.update(ThreadList.init().model, message, undefined)
+const answered = (message: typeof ThreadList.Message.Type) => body.update(ThreadList.init().model, message, undefined)
 
 describe('thread list pages and search', () => {
   it('replaces the first page and appends the next one without duplicates', () => {
@@ -26,7 +27,7 @@ describe('thread list pages and search', () => {
     )
     assert.strictEqual(first.model.next, 'cursor-1')
 
-    const second = ThreadList.update(first.model, { _tag: 'ReceivedPage', threads: [thread('b', 1), thread('c', 0)], next: null, append: true }, undefined)
+    const second = body.update(first.model, { _tag: 'ReceivedPage', threads: [thread('b', 1), thread('c', 0)], next: null, append: true }, undefined)
     assert.deepStrictEqual(
       second.model.threads.map(item => item.id),
       ['a', 'b', 'c'],
@@ -37,26 +38,26 @@ describe('thread list pages and search', () => {
 
   it('asks for the next page with the cursor only when one exists', () => {
     const model = { ...ThreadList.init().model, next: 'cursor-1' }
-    const more = ThreadList.update(model, { _tag: 'ReachedEnd' }, undefined)
+    const more = body.update(model, { _tag: 'ReachedEnd' }, undefined)
     assert.strictEqual(more.commands?.[0]?.name, 'LoadThreadsPage')
     assert.deepStrictEqual(more.commands?.[0]?.args, { cursor: 'cursor-1', append: true })
     assert.strictEqual(more.model.loadingMore, true)
 
-    const last = ThreadList.update({ ...model, next: null }, { _tag: 'ReachedEnd' }, undefined)
+    const last = body.update({ ...model, next: null }, { _tag: 'ReachedEnd' }, undefined)
     assert.strictEqual(last.commands, undefined)
 
-    const loaded = ThreadList.update({ ...model, loadingMore: true }, { _tag: 'ReachedEnd' }, undefined)
+    const loaded = body.update({ ...model, loadingMore: true }, { _tag: 'ReachedEnd' }, undefined)
     assert.strictEqual(loaded.commands, undefined)
   })
 
   it('replaces the list with search hits while the query is typed, and clears on Escape', () => {
-    const typed = ThreadList.update({ ...ThreadList.init().model, threads: [thread('a', 2)] }, { _tag: 'TypedQuery', value: 'Say hi' }, undefined)
+    const typed = body.update({ ...ThreadList.init().model, threads: [thread('a', 2)] }, { _tag: 'TypedQuery', value: 'Say hi' }, undefined)
     assert.strictEqual(typed.model.query, 'Say hi')
     assert.strictEqual(typed.model.searching, true)
-    const found = ThreadList.update(typed.model, { _tag: 'FoundHits', hits: [{ thread: thread('a', 2), snippet: 'Say hi', matches: 1 }] }, undefined)
+    const found = body.update(typed.model, { _tag: 'FoundHits', hits: [{ thread: thread('a', 2), snippet: 'Say hi', matches: 1 }] }, undefined)
     assert.strictEqual(found.model.hits.length, 1)
     assert.strictEqual(found.model.searching, false)
-    const cleared = ThreadList.update(found.model, { _tag: 'ClearedQuery' }, undefined)
+    const cleared = body.update(found.model, { _tag: 'ClearedQuery' }, undefined)
     assert.strictEqual(cleared.model.query, '')
     assert.deepStrictEqual(cleared.model.hits, [])
     assert.deepStrictEqual(
@@ -97,23 +98,15 @@ describe('thread list unread badges', () => {
       { id: 'i1', thread: 'a' },
       { id: 'i2', thread: 'a' },
     ])
-    const opened = ThreadList.update(snapshot.model, { _tag: 'Selected', threadId: 'a', title: 'a' }, undefined)
+    const opened = body.update(snapshot.model, { _tag: 'Selected', threadId: 'a', title: 'a' }, undefined)
     assert.strictEqual(opened.commands?.[0]?.name, 'MarkRead')
     assert.deepStrictEqual(opened.commands?.[0]?.args, { ids: ['i1', 'i2'] })
 
-    const removed = ThreadList.update(opened.model, { _tag: 'ReceivedInbox', event: { _tag: 'Removed', id: 'i1', cursor: 4 } }, undefined)
+    const removed = body.update(opened.model, { _tag: 'ReceivedInbox', event: { _tag: 'Removed', id: 'i1', cursor: 4 } }, undefined)
     assert.deepStrictEqual(removed.model.unread, [{ id: 'i2', thread: 'a' }])
-    const arrivedWhileOpen = ThreadList.update(
-      removed.model,
-      { _tag: 'ReceivedInbox', event: { _tag: 'Upserted', item: item('i4', 'a'), cursor: 5 } },
-      undefined,
-    )
+    const arrivedWhileOpen = body.update(removed.model, { _tag: 'ReceivedInbox', event: { _tag: 'Upserted', item: item('i4', 'a'), cursor: 5 } }, undefined)
     assert.deepStrictEqual(arrivedWhileOpen.commands?.[0]?.args, { ids: ['i4'] }, 'rows of the open thread are read as they arrive')
-    const elsewhere = ThreadList.update(
-      arrivedWhileOpen.model,
-      { _tag: 'ReceivedInbox', event: { _tag: 'Upserted', item: item('i5', 'b'), cursor: 6 } },
-      undefined,
-    )
+    const elsewhere = body.update(arrivedWhileOpen.model, { _tag: 'ReceivedInbox', event: { _tag: 'Upserted', item: item('i5', 'b'), cursor: 6 } }, undefined)
     assert.deepStrictEqual(elsewhere.commands ?? [], [], 'another thread keeps its badge')
     assert.deepInclude(elsewhere.model.unread, { id: 'i5', thread: 'b' })
   })

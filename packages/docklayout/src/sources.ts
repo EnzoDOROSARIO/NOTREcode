@@ -18,6 +18,11 @@ import type { Invoke } from './store.ts'
  * the kernel only through `postMessage`, for the operations it was granted.
  */
 
+/** What `api.toast` shows: one line the page keeps on screen for a few seconds (one toast at a time). */
+export interface PluginToastInput {
+  readonly message: string
+}
+
 export interface PluginUiApi {
   readonly Schema: typeof Schema
   readonly Effect: typeof Effect
@@ -31,6 +36,8 @@ export interface PluginUiApi {
   readonly hosted: <State, Message, Input>(body: HostedBody<State, Message, Input>) => Body<never>
   /** Calls a kernel operation by id; the server decodes the input and checks exposure and grants as for any client. */
   readonly invoke: (operation: string, input: Schema.Json) => Effect.Effect<Schema.Json, unknown>
+  /** Says something happened, without opening a panel: the shell's one toast (`role=status`, five seconds). */
+  readonly toast: (input: PluginToastInput) => void
 }
 
 /** A call by operation id with encoded JSON: what plugin code holding no contract module uses. */
@@ -47,7 +54,7 @@ const invokeById = (invoke: Invoke, byId?: InvokeById) => (operation: string, in
     ? invoke(defineOperation({ id: operation, kind: 'query', input: Schema.Json, output: Schema.Json }), input)
     : Effect.flatMap(byId(operation, input), decodeJson)
 
-const pluginUiApi = (invoke: Invoke, byId?: InvokeById): PluginUiApi => ({
+const pluginUiApi = (invoke: Invoke, byId?: InvokeById, toast: (input: PluginToastInput) => void = () => undefined): PluginUiApi => ({
   Schema,
   Effect,
   Option,
@@ -57,6 +64,7 @@ const pluginUiApi = (invoke: Invoke, byId?: InvokeById): PluginUiApi => ({
   Mount,
   hosted: body => hosted(body),
   invoke: invokeById(invoke, byId),
+  toast,
 })
 
 const isBody = (value: unknown): value is Body<never> =>
@@ -275,8 +283,10 @@ const registerContributions = <R>(options: {
   readonly icons?: (name: string) => (<Message>(h: HtmlBuilder<Message>) => Html) | undefined
   /** Operation grants per plugin, for frames (`plugins.info` capabilities). Default: none. */
   readonly grants?: Readonly<Record<string, ReadonlyArray<string>>>
+  /** Where `api.toast` goes (the page's one toast); a page without a toast sink drops it. */
+  readonly toast?: (input: PluginToastInput) => void
 }): (() => void) => {
-  const api = pluginUiApi(options.invoke, options.invokeById)
+  const api = pluginUiApi(options.invoke, options.invokeById, options.toast)
   const read = (plugin: string, path: string) => Effect.runPromise(options.invoke(uiModule, { plugin, path }).pipe(Effect.map(file => file.source)))
   const loader = (entry: UiContribution) => (): Promise<Body<never>> => {
     const source = entry.source

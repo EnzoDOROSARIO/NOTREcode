@@ -29,8 +29,8 @@ const handlers: ReadonlyArray<{ readonly file: string; readonly binding: string;
   { file: 'views/palette.ts', binding: 'ArrowUp', source: "key === 'ArrowUp'" },
   { file: 'views/palette.ts', binding: 'Enter', source: "key === 'Enter'" },
   { file: 'views/palette.ts', binding: 'Escape', source: "key === 'Escape'" },
-  { file: 'views/thread-list.ts', binding: 'Mod+Enter', source: 'modifiers.metaKey || modifiers.ctrlKey' },
-  { file: 'views/thread-list.ts', binding: 'Escape', source: "key === 'Escape'" },
+  { file: 'views/thread-list-body.ts', binding: 'Mod+Enter', source: 'modifiers.metaKey || modifiers.ctrlKey' },
+  { file: 'views/thread-list-body.ts', binding: 'Escape', source: "key === 'Escape'" },
 ]
 
 describe('the shortcut sheet', () => {
