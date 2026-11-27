@@ -152,7 +152,8 @@ export const notifyPublish = defineOperation({
   id: 'notify.publish',
   kind: 'mutation',
   version: '1',
-  description: 'Accept one validated notification event. Implemented by a notification receiver; absent, nothing stores it.',
+  description:
+    'Accept one validated notification event. Implemented by a notification receiver; absent, nothing stores it. Runs only when a producer plugin raises a notification.',
   input: NotificationEvent,
   output: PublishReceipt,
 })
@@ -161,7 +162,7 @@ export const notifyResolve = defineOperation({
   id: 'notify.resolve',
   kind: 'mutation',
   version: '1',
-  description: 'Withdraw or close the notifications one producer owns, by the stable keys it published them with.',
+  description: 'Withdraw or close the notifications one producer owns, by the stable keys it published them with. Runs only when that producer closes them.',
   input: ResolveEvent,
   output: PublishReceipt,
 })
@@ -170,7 +171,8 @@ export const notifyReconcile = defineOperation({
   id: 'notify.reconcile',
   kind: 'mutation',
   version: '1',
-  description: 'Page a producer-owned snapshot of the notifications still open; only the final page of the newest generation closes absent ones.',
+  description:
+    'Page a producer-owned snapshot of the notifications still open; only the final page of the newest generation closes absent ones. Runs only when that producer reconciles.',
   input: ReconcileEvent,
   output: PublishReceipt,
 })
