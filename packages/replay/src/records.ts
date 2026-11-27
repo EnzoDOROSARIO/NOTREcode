@@ -1,8 +1,8 @@
 import { Schema } from 'effect'
 
 /**
- * The `.maoreplay` v1 data contract: a manifest line, sequenced records, a footer line. Data only — never code, never a
- * remote URL — so importing an archive cannot execute anything. Every field a projector may fill is `Schema.Json`, and
+ * The `.maoreplay` v1 data contract: a manifest line, sequenced records, a footer line. Data only -- never code, never a
+ * remote URL -- so importing an archive cannot execute anything. Every field a projector may fill is `Schema.Json`, and
  * the types discriminate on `kind`/`_tag` in one place so a reader rejects an unknown variant instead of ignoring it.
  */
 

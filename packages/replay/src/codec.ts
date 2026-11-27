@@ -5,7 +5,7 @@ import { replayFormatVersion, ReplayFooter, ReplayLine, ReplayManifest, type Rep
  * The canonical NDJSON codec: one JSON object per line, keys in the order the encoder emits, no whitespace. Two runs of
  * the same records produce the same bytes, so a fixture's digest means something. Reading is strict: the first line is
  * the manifest, the last is the footer, sequence numbers are contiguous from 0, and anything else fails with a typed
- * error naming the line — an archive is data, and a truncated or reordered one must never be silently half-played.
+ * error naming the line -- an archive is data, and a truncated or reordered one must never be silently half-played.
  */
 
 export class ReplayMalformed extends Schema.TaggedError<ReplayMalformed>()('ReplayMalformed', {
@@ -22,8 +22,8 @@ export class ReplayUnsupported extends Schema.TaggedError<ReplayUnsupported>()('
 
 const encodeLine = Schema.encodeSync(ReplayLine)
 
-/** One validated line, as the bytes it is written as. */
-export const encodeReplayLine = (line: ReplayLine): string => `${JSON.stringify(encodeLine(line))}\n`
+/** One validated line as JSON, without its newline: a writer adds the terminator, a test can build a file by hand. */
+export const encodeReplayLine = (line: ReplayLine): string => JSON.stringify(encodeLine(line))
 
 /** The three line kinds, for a writer that holds one at a time. */
 export const encodeReplayManifest = (manifest: ReplayManifest): string => encodeReplayLine(manifest)
@@ -31,7 +31,7 @@ export const encodeReplayRecord = (record: ReplayRecord): string => encodeReplay
 export const encodeReplayFooter = (footer: ReplayFooter): string => encodeReplayLine(footer)
 
 /** The archive as NDJSON, for a reader, a fixture or a digest. */
-export const encodeArchive = (archive: ReadonlyArray<ReplayLine>): string => archive.map(encodeReplayLine).join('')
+export const encodeArchive = (archive: ReadonlyArray<ReplayLine>): string => `${archive.map(encodeReplayLine).join('\n')}\n`
 
 const malformed = (line: number, reason: string) =>
   new ReplayMalformed({
@@ -129,6 +129,7 @@ export const decodeArchive = (source: string): Effect.Effect<ReadonlyArray<Repla
     const lines = source.endsWith('\n') ? source.slice(0, -1).split('\n') : source.split('\n')
     if (lines.length === 1 && lines[0] === '') return yield* emptyArchive()
     const firstRaw = yield* parseLine(lines[0] ?? '', 0)
+    if (!isJsonObject(firstRaw) || firstRaw.kind !== 'manifest') return yield* malformed(0, 'the first line is not a manifest')
     yield* supportedVersions(firstRaw)
     const archive = yield* Effect.forEach(lines, (text, line) => decodeLineAt(text, line))
     yield* archiveShape(archive)

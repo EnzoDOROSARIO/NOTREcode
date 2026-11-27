@@ -60,7 +60,8 @@ interface CaptureState {
 
 const encoder = new TextEncoder()
 
-const lineBytes = (line: ReplayLine): number => encoder.encode(encodeReplayLine(line)).length
+// A written line costs its JSON plus the NDJSON terminator.
+const lineBytes = (line: ReplayLine): number => encoder.encode(`${encodeReplayLine(line)}\n`).length
 
 const reasonOf = (gaps: ReadonlyArray<CaptureGap>): string => {
   const [first] = gaps
