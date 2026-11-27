@@ -57,15 +57,20 @@ export const mountIsland = <Props, Events, R>(options: MountIslandOptions<Props,
 }
 
 /** What a component module exports for its island: the component and its events schema, side by side. */
-export interface IslandModule<Events, R = KernelClient> {
-  readonly component: Component.Mountable<{}, Events, R, never>
+export interface IslandModule<Events, R = KernelClient, Props = {}> {
+  readonly component: Component.Mountable<Props, Events, R, never>
   readonly events: Schema.Codec<Events>
 }
 
-interface IslandMountOptions<Messages extends readonly [Schema.Top, ...ReadonlyArray<Schema.Top>], Events> {
+interface IslandMountOptions<Fields extends Schema.Struct.Fields, Messages extends readonly [Schema.Top, ...ReadonlyArray<Schema.Top>], Events> {
+  /**
+   * What the component reads at mount, as the Mount's args: a root's props are fixed at mount, so a value the page
+   * changes later reaches the island only by a new mount (the element that declares the mount takes a `Key` for that).
+   */
+  readonly args?: Fields
   /** The page messages an island event becomes: the Mount's own message list. */
   readonly messages: ResultMessageSchemas<Messages>
-  readonly load: () => Promise<IslandModule<Events>>
+  readonly load: () => Promise<IslandModule<Events, KernelClient, Schema.Schema.Type<Schema.Struct<Fields>>>>
   readonly toMessage: (event: Events) => Schema.Schema.Type<Messages[number]>
 }
 
@@ -73,29 +78,54 @@ interface IslandMountOptions<Messages extends readonly [Schema.Top, ...ReadonlyA
 const islandLayer = (client: Context.Service.Shape<typeof KernelClient>) => Layer.succeed(KernelClient, KernelClient.of(client))
 
 /**
- * A Foldkit Mount that hosts an Effect UI island: the component module (Effect UI, lazily) and the page's connection
- * load here, on the first render of the element that declares the mount, and its events reach the page's update.
+ * What an island's Mount runs: the page's connection and the component module load, the component mounts with the args
+ * as its props, and each event it emits becomes the page's message.
  */
-export const islandMount = <const Name extends string, Messages extends readonly [Schema.Top, ...ReadonlyArray<Schema.Top>], Events>(
+const islandStream = <Fields extends Schema.Struct.Fields, Messages extends readonly [Schema.Top, ...ReadonlyArray<Schema.Top>], Events>(
+  options: IslandMountOptions<Fields, Messages, Events>,
+  props: Schema.Schema.Type<Schema.Struct<Fields>>,
+  element: Element,
+) =>
+  Stream.callback<Schema.Schema.Type<Messages[number]>>(queue =>
+    Effect.gen(function* () {
+      const client = yield* Deferred.await(pageClient)
+      const { component, events } = yield* Effect.promise(options.load)
+      yield* mountIsland({
+        component,
+        events,
+        props,
+        element,
+        layer: islandLayer(client),
+        onEvent: event => Queue.offerUnsafe(queue, options.toMessage(event)),
+      })
+      return yield* Effect.never
+    }),
+  )
+
+/**
+ * A Foldkit Mount that hosts an Effect UI island: the component module (Effect UI, lazily) and the page's connection
+ * load here, on the first render of the element that declares the mount, and its events reach the page's update. An
+ * island whose component reads props declares them as `args`; the Mount's runtime keys (`element`, `viewStateChanges`)
+ * are not props, so the args Schema is what decides what reaches the component.
+ */
+export const islandMount = <
+  const Name extends string,
+  Fields extends Schema.Struct.Fields = {},
+  Messages extends readonly [Schema.Top, ...ReadonlyArray<Schema.Top>] = readonly [Schema.Top],
+  Events = never,
+>(
   name: Name,
-  options: IslandMountOptions<Messages, Events>,
+  options: IslandMountOptions<Fields, Messages, Events>,
 ) =>
   Mount.defineStream(name, {
+    args: options.args ?? {},
     messages: options.messages,
-    execute: ({ element }) =>
-      Stream.callback<Schema.Schema.Type<Messages[number]>>(queue =>
-        Effect.gen(function* () {
-          const client = yield* Deferred.await(pageClient)
-          const { component, events } = yield* Effect.promise(options.load)
-          yield* mountIsland({
-            component,
-            events,
-            props: {},
-            element,
-            layer: islandLayer(client),
-            onEvent: event => Queue.offerUnsafe(queue, options.toMessage(event)),
-          })
-          return yield* Effect.never
-        }),
+    execute: input =>
+      islandStream(
+        options,
+        // SAFETY: the Mount's input is the declared args plus `element` and the view-state Stream, which TypeScript
+        // cannot subtract on a generic `Fields`; the component reads the declared args only.
+        input as Schema.Schema.Type<Schema.Struct<Fields>>,
+        input.element,
       ),
   })

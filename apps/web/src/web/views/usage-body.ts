@@ -18,6 +18,6 @@ const update = (model: Model, message: Message) =>
     StartThread: () => ({ model, outMessage: StartedThread.make({}) }),
   })
 
-const view = defineView<Model, Message, Inputs>((_model, _inputs, h: HtmlBuilder<Message>) => h.div([h.Id('usage-island'), h.OnMount(UsageIsland())], []))
+const view = defineView<Model, Message, Inputs>((_model, _inputs, h: HtmlBuilder<Message>) => h.div([h.Id('usage-island'), h.OnMount(UsageIsland({}))], []))
 
 export const body: Bundle.Body<Model, Message, void, UsageOut, KernelClient, Inputs> = { update, view }

@@ -18,6 +18,6 @@ const update = (model: Model, message: Message) =>
     Install: () => ({ model, outMessage: OpenedInstall.make({}) }),
   })
 
-const view = defineView<Model, Message>((_model, h: HtmlBuilder<Message>) => h.div([h.Id('plugins-island'), h.OnMount(PluginsIsland())], []))
+const view = defineView<Model, Message>((_model, h: HtmlBuilder<Message>) => h.div([h.Id('plugins-island'), h.OnMount(PluginsIsland({}))], []))
 
 export const body: Bundle.Body<Model, Message, void, PluginsOut, KernelClient, void> = { update, view }

@@ -22,6 +22,6 @@ const update = (model: Model, message: Message) =>
     Off: () => ({ model: { statuses: [] } }),
   })
 
-const view = defineView<Model, Message>((_model, h: HtmlBuilder<Message>) => h.div([h.Id('budgets-island'), h.OnMount(BudgetsIsland())], []))
+const view = defineView<Model, Message>((_model, h: HtmlBuilder<Message>) => h.div([h.Id('budgets-island'), h.OnMount(BudgetsIsland({}))], []))
 
 export const body: Bundle.Body<Model, Message, void, never, KernelClient, void> = { update, view }

@@ -20,7 +20,7 @@ const update = (model: Model, message: Message) =>
   })
 
 const view = defineView<Model, Message>((model, h) =>
-  model.open ? h.div([h.Id('shortcuts-island'), h.OnMount(ShortcutsIsland())], []) : h.div([h.Id('shortcuts-island'), h.Hidden(true)], []),
+  model.open ? h.div([h.Id('shortcuts-island'), h.OnMount(ShortcutsIsland({}))], []) : h.div([h.Id('shortcuts-island'), h.Hidden(true)], []),
 )
 
 export const body: Bundle.Body<Model, Message, void, never, KernelClient, void> = { update, view }

@@ -18,6 +18,6 @@ const update = (model: Model, message: Message) =>
     StartThread: () => ({ model, outMessage: StartedThread.make({}) }),
   })
 
-const view = defineView<Model, Message>((_model, h: HtmlBuilder<Message>) => h.div([h.Id('traces-island'), h.OnMount(TracesIsland())], []))
+const view = defineView<Model, Message>((_model, h: HtmlBuilder<Message>) => h.div([h.Id('traces-island'), h.OnMount(TracesIsland({}))], []))
 
 export const body: Bundle.Body<Model, Message, void, TracesOut, KernelClient, void> = { update, view }

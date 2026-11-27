@@ -1,0 +1,1162 @@
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
+import {
+  type FileChange,
+  type GenerationChange,
+  PackPlan,
+  PackSummary,
+  PluginDetail,
+  PluginSummary,
+  packsInstall,
+  packsList,
+  packsPreview,
+  packsRemove,
+  packsUpdate,
+  pluginsConfigure,
+  pluginsDisable,
+  pluginsEnable,
+  pluginsInfo,
+  pluginsInstall,
+  pluginsList,
+  pluginsRemove,
+} from '@maocode/plugin-manager/contracts'
+import { Context, Effect, Option, Schema, Stream } from 'effect'
+import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
+import { css } from '../design/css.ts'
+import { describeError } from '../errors.ts'
+import { KernelClient } from '../kernel-client.ts'
+import { buttonClasses } from '../ui/button-classes.ts'
+import { shapeControl } from './setting-controls.ts'
+import { type Shape, SettingShape } from './setting-shape.ts'
+
+/**
+ * Settings › Plugins as an Effect UI island (`effect-ui/island.ts`): every plugin with its switch, a search, an info
+ * sheet with the config form its Schema generates, install from a directory, git URL or npm package, and packs. Every
+ * change is a plugin-manager operation, read and written through the page's connection; the shell hands it no props and
+ * it tells the page nothing — the shell reloads plugin UI on the new generation itself (`plans/30-effect-ui.md`, phase 1).
+ */
+export const PluginManagerMessage = UiSchema.TaggedEnum({
+  Loaded: { plugins: Schema.Array(PluginSummary), packs: Schema.Array(PackSummary) },
+  Typed: { value: Schema.String },
+  Toggled: { id: Schema.String, enabled: Schema.Boolean },
+  Opened: { id: Schema.String },
+  ReceivedDetail: { detail: PluginDetail },
+  Closed: {},
+  /** Text typed into the field at `path` of the config (a property, a list item, a record entry). */
+  EditedAt: { path: Schema.Array(Schema.String), text: Schema.String },
+  /** The field at `path` left or Enter pressed: its text becomes the value its Schema takes. */
+  CommittedAt: { path: Schema.Array(Schema.String), text: Schema.String },
+  /** A switch, select, add or remove: the value at `path` is replaced. */
+  SetAt: { path: Schema.Array(Schema.String), value: Schema.Json },
+  /** A field's `(default)` entry: the value at `path` is taken back out. */
+  UnsetAt: { path: Schema.Array(Schema.String) },
+  SavedConfig: {},
+  ResetConfig: {},
+  Refused: { fieldErrors: Schema.Record(Schema.String, Schema.String), message: Schema.String },
+  OpenedInstall: {},
+  ClosedInstall: {},
+  SourceTyped: { value: Schema.String },
+  PathTyped: { value: Schema.String },
+  Install: {},
+  AskedGrant: { missing: Schema.Array(Schema.String) },
+  GrantInstall: {},
+  AskedConfirm: { what: Schema.String },
+  CancelledConfirm: {},
+  Remove: {},
+  PreviewPack: { name: Schema.String, source: Schema.String, update: Schema.Boolean },
+  ReceivedPlan: { plan: PackPlan, name: Schema.String, source: Schema.String, update: Schema.Boolean },
+  ClosedPlan: {},
+  PackSourceTyped: { value: Schema.String },
+  ApplyPack: {},
+  RemovePack: { name: Schema.String },
+  Changed: { notice: Schema.String, open: Schema.String },
+  /** Another client changed plugins: the list and the packs are read again. */
+  Reload: {},
+  Failed: { message: Schema.String },
+})
+export type PluginManagerMessage = typeof PluginManagerMessage.Type
+
+type PackTarget = { readonly name: string; readonly source: string; readonly update: boolean }
+
+const fileName = (file: string) => file.split('/').slice(-2).join('/')
+
+/** One line saying what a change wrote and which plugins the new generation added, removed or changed. */
+const changeNotice = (verb: string, files: ReadonlyArray<FileChange>, generation: GenerationChange | null) => {
+  const plugins =
+    generation === null ? [] : [...generation.added.map(id => `+${id}`), ...generation.removed.map(id => `−${id}`), ...generation.changed.map(id => `~${id}`)]
+  return [
+    verb,
+    ...files.map(file => `${fileName(file.file)}: ${file.change}`),
+    ...(generation === null ? [] : [`generation ${generation.generation}${plugins.length === 0 ? '' : ` ${plugins.join(' ')}`}`]),
+  ].join(' · ')
+}
+
+const failed = (error: unknown) => Effect.succeed(PluginManagerMessage.Failed({ message: describeError(error) }))
+
+export class LoadPlugins extends Command.Service<LoadPlugins>()('plugin-manager-island/LoadPlugins', {
+  args: {},
+  success: PluginManagerMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        Effect.all([client.invoke(pluginsList, {}), client.invoke(packsList, {})], { concurrency: 'unbounded' }).pipe(
+          Effect.map(([plugins, packs]) => PluginManagerMessage.Loaded({ plugins, packs })),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+export class LoadPluginDetail extends Command.Service<LoadPluginDetail>()('plugin-manager-island/LoadPluginDetail', {
+  args: { id: Schema.String },
+  success: PluginManagerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id }: { readonly id: string }) =>
+        client.invoke(pluginsInfo, { id }).pipe(
+          Effect.map(detail => PluginManagerMessage.ReceivedDetail({ detail })),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+export class SetPluginEnabled extends Command.Service<SetPluginEnabled>()('plugin-manager-island/SetPluginEnabled', {
+  args: { id: Schema.String, enabled: Schema.Boolean, open: Schema.String },
+  success: PluginManagerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return (args: { readonly id: string; readonly enabled: boolean; readonly open: string }) =>
+        client.invoke(args.enabled ? pluginsEnable : pluginsDisable, { id: args.id }).pipe(
+          Effect.map(result =>
+            PluginManagerMessage.Changed({
+              notice: changeNotice(`${args.enabled ? 'Enabled' : 'Disabled'} ${result.id}`, result.files, result.generation),
+              open: args.open,
+            }),
+          ),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+export class ConfigurePlugin extends Command.Service<ConfigurePlugin>()('plugin-manager-island/ConfigurePlugin', {
+  args: { id: Schema.String, config: Schema.NullOr(Schema.Json) },
+  success: PluginManagerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return (args: { readonly id: string; readonly config: Schema.Json | null }) =>
+        client.invoke(pluginsConfigure, { id: args.id, config: args.config }).pipe(
+          Effect.map(result => PluginManagerMessage.Changed({ notice: changeNotice(`Saved ${result.id}`, result.files, result.generation), open: args.id })),
+          Effect.catchTag('PluginConfigInvalid', error =>
+            Effect.succeed(
+              PluginManagerMessage.Refused({
+                fieldErrors: Object.fromEntries(error.issues.map(issue => [issue.path.split('.')[0] ?? '', issue.message])),
+                message: `${error.message} — ${error.hint}`,
+              }),
+            ),
+          ),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+/** The page's connection, as a service body reads it. */
+type KernelClientShape = Context.Service.Shape<typeof KernelClient>
+
+/** `plugins.install` args: the optional `path` and `grant` appear only when they have a value (exact optional keys). */
+const installInput = (args: { readonly source: string; readonly path: string; readonly grant: ReadonlyArray<string> }) => {
+  if (args.path !== '') {
+    const withPath = { source: args.source, path: args.path }
+    return args.grant.length === 0 ? withPath : { ...withPath, grant: args.grant }
+  }
+  const plain = { source: args.source }
+  return args.grant.length === 0 ? plain : { ...plain, grant: args.grant }
+}
+
+export class InstallPlugin extends Command.Service<InstallPlugin>()('plugin-manager-island/InstallPlugin', {
+  args: { source: Schema.String, path: Schema.String, grant: Schema.Array(Schema.String) },
+  success: PluginManagerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return (args: { readonly source: string; readonly path: string; readonly grant: ReadonlyArray<string> }) =>
+        client.invoke(pluginsInstall, installInput(args)).pipe(
+          Effect.map(result =>
+            PluginManagerMessage.Changed({
+              notice: changeNotice(`Installed ${result.id} ${result.version}`, result.files, result.generation),
+              open: result.id,
+            }),
+          ),
+          // The plugin asks for permissions: list them in the dialog and install only once the user grants them.
+          Effect.catchTag('PluginPermissionsMissing', error => Effect.succeed(PluginManagerMessage.AskedGrant({ missing: [...args.grant, ...error.missing] }))),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+export class RemovePlugin extends Command.Service<RemovePlugin>()('plugin-manager-island/RemovePlugin', {
+  args: { id: Schema.String },
+  success: PluginManagerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id }: { readonly id: string }) =>
+        client.invoke(pluginsRemove, { id, confirm: true }).pipe(
+          Effect.map(result => PluginManagerMessage.Changed({ notice: changeNotice(`Removed ${result.id}`, result.files, result.generation), open: '' })),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+/** A typed source wins over a name: a directory, a Claude Code plugin folder or marketplace, a git URL. */
+const selectorOf = (target: PackTarget) => (target.source === '' ? { name: target.name } : { source: target.source })
+
+class PreviewPack extends Command.Service<PreviewPack>()('plugin-manager-island/PreviewPack', {
+  args: { name: Schema.String, source: Schema.String, update: Schema.Boolean },
+  success: PluginManagerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return (target: PackTarget) =>
+        client.invoke(packsPreview, selectorOf(target)).pipe(
+          Effect.map(plan => PluginManagerMessage.ReceivedPlan({ plan, name: target.name, source: target.source, update: target.update })),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+/** The call a pack apply makes: an update of the installed pack, or an install from its selector. */
+const applyCall = (client: KernelClientShape, target: PackTarget) => {
+  if (!target.update) return client.invoke(packsInstall, { ...selectorOf(target), confirm: true })
+  if (target.source === '') return client.invoke(packsUpdate, { name: target.name, confirm: true })
+  return client.invoke(packsUpdate, { name: target.name, source: target.source, confirm: true })
+}
+
+class ApplyPack extends Command.Service<ApplyPack>()('plugin-manager-island/ApplyPack', {
+  args: { name: Schema.String, source: Schema.String, update: Schema.Boolean },
+  success: PluginManagerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return (target: PackTarget) =>
+        applyCall(client, target).pipe(
+          Effect.map(result =>
+            PluginManagerMessage.Changed({
+              notice: changeNotice(
+                `${target.update ? 'Updated' : 'Installed'} pack ${result.pack} (${result.items.filter(item => item.action !== 'unchanged' && item.action !== 'skip').length} items)`,
+                result.files,
+                result.generation,
+              ),
+              open: '',
+            }),
+          ),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+class RemovePack extends Command.Service<RemovePack>()('plugin-manager-island/RemovePack', {
+  args: { name: Schema.String },
+  success: PluginManagerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ name }: { readonly name: string }) =>
+        client.invoke(packsRemove, { name, confirm: true }).pipe(
+          Effect.map(result =>
+            PluginManagerMessage.Changed({
+              notice: changeNotice(`Removed pack ${result.pack} (${result.items.length} items reverted)`, result.files, result.generation),
+              open: '',
+            }),
+          ),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+/** The Commands the panel runs, and the services their layers provide at mount. */
+type ManagerService = LoadPlugins | LoadPluginDetail | SetPluginEnabled | ConfigurePlugin | InstallPlugin | RemovePlugin | PreviewPack | ApplyPack | RemovePack
+
+const PluginManagerModel = Schema.Struct({
+  plugins: Schema.Array(PluginSummary),
+  packs: Schema.Array(PackSummary),
+  query: Schema.String,
+  /** The plugin whose info sheet is open; `''` shows the list. */
+  selected: Schema.String,
+  detail: Schema.NullOr(PluginDetail),
+  /** The config as the form has edited it, until it is saved: a second edit builds on the first. */
+  pending: Schema.NullOr(Schema.Json),
+  /** Field text by path (`a/0/b`) while it is edited. */
+  drafts: Schema.Record(Schema.String, Schema.String),
+  /** A refused config's issues, by property (`''` for the whole value). */
+  fieldErrors: Schema.Record(Schema.String, Schema.String),
+  installOpen: Schema.Boolean,
+  installSource: Schema.String,
+  installPath: Schema.String,
+  /** The permissions the plugin being installed asks for, waiting for the user to grant them; empty when none are pending. */
+  installGrant: Schema.Array(Schema.String),
+  /** A destructive action waiting for its second click: `remove`, or `pack-remove:<name>`. */
+  confirming: Schema.String,
+  /** What installing or updating a pack would do, shown before it is applied. */
+  packPlan: Schema.NullOr(PackPlan),
+  /** How the plan was asked for: a pack name, or a source (a directory, a Claude Code plugin, a git URL) typed in. */
+  packTarget: Schema.Struct({ name: Schema.String, source: Schema.String, update: Schema.Boolean }),
+  packSource: Schema.String,
+  busy: Schema.Boolean,
+  /** What the last change wrote and loaded. */
+  notice: Schema.String,
+  error: Schema.String,
+})
+type PluginManagerModel = typeof PluginManagerModel.Type
+
+/** A step the panel takes: the Model it holds, and the Commands it runs. */
+interface ManagerStep {
+  readonly model: PluginManagerModel
+  readonly commands: ReadonlyArray<Command.Command<PluginManagerMessage, ManagerService>>
+}
+
+/** What an update handler changes: the step a decision becomes, with its Commands when the decision writes. */
+interface ManagerSetter {
+  set(model: PluginManagerModel): Component.Step<PluginManagerModel, PluginManagerMessage, never, any, any>
+}
+
+const step = (apply: ManagerSetter, next: ManagerStep): Component.Step<PluginManagerModel, PluginManagerMessage, never, any, any> =>
+  apply.set(next.model).run(...next.commands)
+
+/** A plugin's config as the shared controls read it, cached per info sheet: the Schema does not change while it is open. */
+const shapes = new WeakMap<PluginDetail, Shape>()
+
+const formShape = (detail: PluginDetail): Shape => {
+  const known = shapes.get(detail)
+  if (known !== undefined) return known
+  const shape = SettingShape.of(detail.configSchema ?? {})
+  shapes.set(detail, shape)
+  return shape
+}
+
+/** The config the form shows: the last edit until it is saved, else what the plugin runs with. */
+const formRoot = (model: PluginManagerModel, detail: PluginDetail): Schema.Json => model.pending ?? detail.config ?? {}
+
+/** A top-level field the plugin may leave out, so an empty value means its default. */
+const optionalField = (shape: Shape, name: string): boolean => shape.kind === 'object' && shape.fields.some(field => field.name === name && !field.required)
+
+/** The config a save sends: the Schema's own fields, in its order, without an optional field left empty. */
+const savedConfig = (shape: Shape, root: Schema.Json): Schema.Json => {
+  if (shape.kind !== 'object') return root
+  return Object.fromEntries(
+    shape.fields.flatMap(field => {
+      const entry = SettingShape.recordEntries(root).find(([name]) => name === field.name)?.[1]
+      if (entry === undefined || entry === null) return []
+      return field.required || entry !== '' ? [[field.name, entry] as const] : []
+    }),
+  )
+}
+
+const withoutField = (errors: Readonly<Record<string, string>>, name: string) => Object.fromEntries(Object.entries(errors).filter(([field]) => field !== name))
+
+const editedConfig = (model: PluginManagerModel, path: ReadonlyArray<string>, pending: Schema.Json): ManagerStep => ({
+  model: { ...model, pending, drafts: {}, fieldErrors: withoutField(model.fieldErrors, path[0] ?? '') },
+  commands: [],
+})
+
+const setAt = (model: PluginManagerModel, path: ReadonlyArray<string>, value: Schema.Json): ManagerStep => {
+  if (model.detail === null) return { model, commands: [] }
+  const root = SettingShape.applyAt({ shape: formShape(model.detail), root: formRoot(model, model.detail), path, value })
+  return editedConfig(model, path, root)
+}
+
+const unsetAt = (model: PluginManagerModel, path: ReadonlyArray<string>): ManagerStep => {
+  if (model.detail === null) return { model, commands: [] }
+  return editedConfig(model, path, SettingShape.omitIn(formRoot(model, model.detail), path))
+}
+
+const committedAt = (model: PluginManagerModel, path: ReadonlyArray<string>, text: string): ManagerStep => {
+  if (model.detail === null) return { model, commands: [] }
+  const shape = formShape(model.detail)
+  const name = path[0] ?? ''
+  if (text.trim() === '' && path.length === 1 && optionalField(shape, name)) return unsetAt(model, path)
+  const at = SettingShape.at(shape, path, formRoot(model, model.detail))
+  if (at === undefined) return { model, commands: [] }
+  return Option.match(SettingShape.parseText(at, text), {
+    onNone: () => ({
+      model: {
+        ...model,
+        drafts: { ...model.drafts, [path.join('/')]: text },
+        fieldErrors: { ...model.fieldErrors, [name]: SettingShape.invalidText(at, path) },
+      },
+      commands: [],
+    }),
+    onSome: value => setAt(model, path, value),
+  })
+}
+
+const fieldBase = {
+  boxSizing: 'border-box',
+  width: '100%',
+  minHeight: '32px',
+  paddingBlock: 0.5,
+  paddingInline: 1,
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'border',
+  borderRadius: 'md',
+  backgroundColor: 'bg-raised',
+  color: 'fg',
+  font: 'inherit',
+  fontSize: 'md',
+  _focus: { borderColor: 'border-strong' },
+  phone: { minHeight: '44px' },
+} as const
+
+const dotBase = { flex: 'none', width: '8px', height: '8px', borderRadius: 'round' } as const
+
+const dots = {
+  enabled: css.class(dotBase, { backgroundColor: 'success' }),
+  'settings-only': css.class(dotBase, { backgroundColor: 'border-strong' }),
+  disabled: css.class(dotBase, { backgroundColor: 'border-strong' }),
+  failed: css.class(dotBase, { backgroundColor: 'danger' }),
+  pending: css.class(dotBase, { backgroundColor: 'warning' }),
+}
+
+const stepMarks = {
+  done: css.class({ color: 'success-ink' }),
+  todo: css.class({ color: 'fg-muted' }),
+  unavailable: css.class({ color: 'fg-subtle' }),
+  skipped: css.class({ color: 'fg-subtle' }),
+}
+
+const styles = {
+  toolbar: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
+  search: css.class(fieldBase, { flex: 1, width: 'auto', minWidth: '160px' }),
+  field: css.class(fieldBase),
+  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
+  row: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.5,
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+  }),
+  open: css.class({
+    display: 'flex',
+    flex: 1,
+    alignItems: 'center',
+    gap: 1.25,
+    minWidth: 0,
+    minHeight: '32px',
+    padding: 0,
+    border: 'none',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    textAlign: 'left',
+    cursor: 'pointer',
+    phone: { minHeight: '44px' },
+  }),
+  text: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, gap: 0.25 }),
+  name: css.class({ fontSize: 'md', fontWeight: 'medium' }),
+  meta: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  switch: css.class({
+    flex: 'none',
+    width: '18px',
+    height: '18px',
+    margin: 0,
+    accentColor: 'accent',
+    cursor: 'pointer',
+    phone: { width: '24px', height: '24px' },
+  }),
+  sheet: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
+  sheetHead: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
+  sheetTitle: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold' }),
+  facts: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'max-content minmax(0, 1fr)',
+    columnGap: 2,
+    rowGap: 0.5,
+    margin: 0,
+    fontSize: 'sm',
+    '& dt': { color: 'fg-muted' },
+    '& dd': { margin: 0, overflowWrap: 'anywhere' },
+  }),
+  mono: css.class({ fontFamily: 'mono', fontSize: 'xs' }),
+  section: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0 }),
+  sectionTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
+  steps: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, margin: 0, padding: 0, listStyle: 'none', fontSize: 'sm' }),
+  form: css.class({ display: 'flex', flexDirection: 'column', gap: 1.25 }),
+  formRow: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
+  label: css.class({ fontFamily: 'mono', fontSize: 'sm' }),
+  installPanel: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    padding: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+  }),
+  warning: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
+  back: css.class({ '& svg': { transform: 'rotate(180deg)' } }),
+  packText: css.class({ display: 'flex', flex: 1, flexDirection: 'column', gap: 0.25, minWidth: 0 }),
+  planList: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.75,
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+    fontSize: 'sm',
+    overflowWrap: 'anywhere',
+  }),
+}
+
+const statusWords: Readonly<Record<PluginSummary['status'], string>> = {
+  enabled: 'On',
+  'settings-only': 'Settings only',
+  disabled: 'Off',
+  failed: 'Failed',
+  pending: 'Pending',
+}
+
+/** Hot plugins are files, and the manager cannot turn itself off: their switch is read-only. */
+const canToggle = (plugin: PluginSummary) => plugin.kind !== 'hot' && plugin.id !== 'plugin-manager'
+
+const matches = (model: PluginManagerModel, plugin: PluginSummary) => {
+  const haystack = `${plugin.id} ${plugin.name} ${plugin.description} ${plugin.kind}`.toLowerCase()
+  return model.query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(word => word !== '')
+    .every(word => haystack.includes(word))
+}
+
+/** `3 plugins · 1 agent · 2 skills`: what a pack holds, by kind. */
+const contentsLine = (pack: PackSummary) =>
+  (
+    [
+      [pack.contents.plugins.length, 'plugin'],
+      [pack.contents.agents.length, 'agent'],
+      [pack.contents.skills.length, 'skill'],
+      [pack.contents.triggers.length, 'trigger'],
+      [pack.contents.mcpServers.length, 'MCP server'],
+      [pack.contents.prompts.length, 'prompt'],
+    ] as const
+  )
+    .filter(([count]) => count > 0)
+    .map(([count, word]) => `${count} ${word}${count === 1 ? '' : 's'}`)
+    .join(' · ')
+
+const planMarks: Readonly<Record<PackPlan['items'][number]['action'], string>> = { add: '+', change: '~', unchanged: '=', remove: '−', skip: '!' }
+
+const pluginFieldId = (path: ReadonlyArray<string>) => `plugin-config-${path.join('--').replace(/[^A-Za-z0-9_-]/g, '-')}`
+
+/** The page's request, read at mount: the Plugins panel's empty list asks the install form to open (`plugin-manager.ts`). */
+const PluginManagerProps = Schema.Struct({ openInstall: Schema.optionalKey(Schema.Boolean) })
+type PluginManagerProps = typeof PluginManagerProps.Type
+
+const PluginManagerDef = Html.component({ name: 'PluginManager', props: PluginManagerProps, model: PluginManagerModel, message: PluginManagerMessage })
+
+const switchView = PluginManagerDef.fragment((h, model: PluginManagerModel, plugin: PluginSummary) =>
+  h.input
+    .attr('type', 'checkbox')
+    .attr('role', 'switch')
+    .attr('id', `plugin-toggle-${plugin.id}`)
+    .attr('aria-label', `${plugin.status === 'disabled' ? 'Enable' : 'Disable'} ${plugin.name}`)
+    .class(styles.switch)
+    .checked(plugin.status !== 'disabled')
+    .disabled(model.busy || !canToggle(plugin))
+    .on('click', () => PluginManagerMessage.Toggled({ id: plugin.id, enabled: plugin.status === 'disabled' })),
+)
+
+const rowView = PluginManagerDef.fragment((h, model: PluginManagerModel, plugin: PluginSummary) =>
+  h.li
+    .key(plugin.id)
+    .class(styles.row)
+    .attr('data-plugin', plugin.id)
+    .attr('data-status', plugin.status)
+    .children(
+      h.button
+        .attr('type', 'button')
+        .class(styles.open)
+        .attr('aria-label', `${plugin.name} details`)
+        .on('click', () => PluginManagerMessage.Opened({ id: plugin.id }))
+        .children(
+          h.span.class(dots[plugin.status]).attr('title', statusWords[plugin.status]),
+          h.span
+            .class(styles.text)
+            .children(
+              h.span.class(styles.name).children(plugin.name),
+              h.span
+                .class(classes(styles.meta, truncate))
+                .children(
+                  [
+                    plugin.kind,
+                    plugin.version ?? '',
+                    statusWords[plugin.status],
+                    plugin.missing.length > 0 ? `needs ${plugin.missing.map(each => each.id).join(', ')}` : '',
+                    plugin.status === 'failed' ? (plugin.diagnostics[0] ?? 'not serving') : '',
+                    plugin.onboarding > 0 ? 'setup pending' : '',
+                    plugin.description,
+                  ]
+                    .filter(part => part !== '')
+                    .join(' · '),
+                ),
+            ),
+        ),
+      switchView(h, model, plugin),
+    ),
+)
+
+const installView = PluginManagerDef.fragment((h, model: PluginManagerModel) =>
+  model.installOpen
+    ? h.div
+        .attr('id', 'plugin-install')
+        .class(styles.installPanel)
+        .attr('role', 'group')
+        .attr('aria-label', 'Install a plugin')
+        .children(
+          h.input
+            .attr('type', 'text')
+            .attr('id', 'plugin-install-source')
+            .attr('aria-label', 'Plugin source')
+            .attr('placeholder', 'Directory, git URL (#ref) or npm:package')
+            .class(styles.field)
+            .value(model.installSource)
+            .on('input', ({ value }) => PluginManagerMessage.SourceTyped({ value })),
+          h.input
+            .attr('type', 'text')
+            .attr('id', 'plugin-install-path')
+            .attr('aria-label', 'Subdirectory')
+            .attr('placeholder', 'Subdirectory (optional)')
+            .class(styles.field)
+            .value(model.installPath)
+            .on('input', ({ value }) => PluginManagerMessage.PathTyped({ value })),
+          model.installGrant.length === 0
+            ? []
+            : h.div
+                .attr('id', 'plugin-install-permissions')
+                .class(styles.formRow)
+                .children(
+                  h.p.class(styles.sectionTitle).children('It asks for'),
+                  h.ul.class(styles.steps).children(model.installGrant.map(token => h.li.class(styles.label).attr('data-permission', token).children(token))),
+                ),
+          h.div.class(styles.toolbar).children(
+            model.installGrant.length === 0
+              ? Button(h, {
+                  props: { type: 'button', disabled: model.busy || model.installSource.trim() === '' },
+                  onPress: PluginManagerMessage.Install(),
+                })
+                  .attr('id', 'plugin-install-submit')
+                  .class(buttonClasses.primarySm)
+                  .children(model.busy ? 'Installing…' : 'Install')
+              : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.GrantInstall() })
+                  .attr('id', 'plugin-install-grant')
+                  .class(buttonClasses.primarySm)
+                  .children(model.busy ? 'Installing…' : 'Grant and install'),
+            Button(h, { props: { type: 'button' }, onPress: PluginManagerMessage.ClosedInstall() })
+              .class(buttonClasses.secondarySm)
+              .children('Cancel'),
+          ),
+        )
+    : h.div.attr('id', 'plugin-install').attr('hidden', ''),
+)
+
+const planView = PluginManagerDef.fragment((h, model: PluginManagerModel, plan: PackPlan) =>
+  h.div
+    .attr('id', 'pack-plan')
+    .class(styles.installPanel)
+    .attr('role', 'group')
+    .attr('aria-label', `Preview of pack ${plan.pack}`)
+    .attr('data-pack', plan.pack)
+    .children(
+      h.p
+        .class(styles.sectionTitle)
+        .children(
+          `${plan.installed ? 'Update' : 'Install'} ${plan.origin === 'claude-code' ? 'Claude Code plugin' : 'pack'} ${plan.pack}${plan.version === null ? '' : `@${plan.version}`}`,
+        ),
+      h.ul.class(styles.planList).children(
+        plan.items.map(item =>
+          h.li
+            .attr('data-item', `${item.kind}:${item.id}`)
+            .attr('data-action', item.action)
+            .children(
+              h.span
+                .class(item.action === 'skip' ? styles.warning : item.action === 'unchanged' ? stepMarks.unavailable : stepMarks.done)
+                .children(`${planMarks[item.action]} `),
+              item.detail,
+              item.reason === null ? [] : h.span.class(styles.meta).children(` — ${item.reason}`),
+            ),
+        ),
+      ),
+      plan.unmapped.length === 0 ? [] : h.p.class(styles.sectionTitle).children(`Not mapped (${plan.unmapped.length})`),
+      plan.unmapped.length === 0
+        ? []
+        : h.ul
+            .attr('id', 'pack-unmapped')
+            .class(styles.planList)
+            .children(
+              plan.unmapped.map(each =>
+                h.li
+                  .attr('data-part', each.part)
+                  .children(h.span.class(styles.mono).children(each.part), h.span.class(styles.meta).children(` — ${each.reason}`)),
+              ),
+            ),
+      plan.warnings.map(warning => h.p.class(styles.warning).children(warning)),
+      h.div.class(styles.toolbar).children(
+        Button(h, {
+          props: { type: 'button', disabled: model.busy || plan.items.every(item => item.action === 'unchanged' || item.action === 'skip') },
+          onPress: PluginManagerMessage.ApplyPack(),
+        })
+          .attr('id', 'pack-apply')
+          .class(buttonClasses.primarySm)
+          .children(model.busy ? 'Applying…' : plan.installed ? 'Update' : 'Install'),
+        Button(h, { props: { type: 'button' }, onPress: PluginManagerMessage.ClosedPlan() })
+          .attr('id', 'pack-plan-cancel')
+          .class(buttonClasses.secondarySm)
+          .children('Cancel'),
+      ),
+    ),
+)
+
+const packActions = PluginManagerDef.fragment((h, model: PluginManagerModel, pack: PackSummary) =>
+  model.confirming === `pack-remove:${pack.name}`
+    ? h.div.class(styles.toolbar).children(
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.RemovePack({ name: pack.name }) })
+          .attr('id', `pack-remove-confirm-${pack.name}`)
+          .class(buttonClasses.primarySm)
+          .children('Remove'),
+        Button(h, { props: { type: 'button' }, onPress: PluginManagerMessage.CancelledConfirm() })
+          .class(buttonClasses.secondarySm)
+          .children('Cancel'),
+      )
+    : h.div.class(styles.toolbar).children(
+        pack.installed === null
+          ? Button(h, {
+              props: { type: 'button', disabled: model.busy || pack.applied },
+              onPress: PluginManagerMessage.PreviewPack({ name: pack.name, source: '', update: false }),
+            })
+              .attr('id', `pack-preview-${pack.name}`)
+              .attr('aria-label', `Preview pack ${pack.name}`)
+              .class(buttonClasses.secondarySm)
+              .children(pack.applied ? 'Applied' : 'Preview')
+          : [
+              Button(h, {
+                props: { type: 'button', disabled: model.busy },
+                onPress: PluginManagerMessage.PreviewPack({ name: pack.name, source: '', update: true }),
+              })
+                .attr('id', `pack-update-${pack.name}`)
+                .attr('aria-label', `Check pack ${pack.name} for updates`)
+                .class(buttonClasses.secondarySm)
+                .children('Update'),
+              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.AskedConfirm({ what: `pack-remove:${pack.name}` }) })
+                .attr('id', `pack-remove-${pack.name}`)
+                .attr('aria-label', `Remove pack ${pack.name}`)
+                .class(buttonClasses.secondarySm)
+                .children('Remove'),
+            ],
+      ),
+)
+
+const packsView = PluginManagerDef.fragment((h, model: PluginManagerModel) =>
+  h.section
+    .attr('id', 'plugin-packs')
+    .class(styles.section)
+    .children(
+      h.h3.class(styles.sectionTitle).children('Packs'),
+      h.div.class(styles.toolbar).children(
+        h.input
+          .attr('type', 'text')
+          .attr('id', 'pack-source')
+          .attr('aria-label', 'Pack source')
+          .attr('placeholder', 'Pack folder, Claude Code plugin or git URL')
+          .class(styles.search)
+          .value(model.packSource)
+          .on('input', ({ value }) => PluginManagerMessage.PackSourceTyped({ value })),
+        Button(h, {
+          props: { type: 'button', disabled: model.busy || model.packSource.trim() === '' },
+          onPress: PluginManagerMessage.PreviewPack({ name: '', source: model.packSource.trim(), update: false }),
+        })
+          .attr('id', 'pack-source-preview')
+          .class(buttonClasses.secondarySm)
+          .children('Preview'),
+      ),
+      model.packPlan === null ? [] : planView(h, model, model.packPlan),
+      h.ul.class(styles.list).children(
+        model.packs.map(pack =>
+          h.li
+            .key(pack.name)
+            .class(styles.row)
+            .attr('data-pack', pack.name)
+            .attr('data-installed', String(pack.installed !== null))
+            .children(
+              h.span
+                .class(styles.packText)
+                .children(
+                  h.span.class(styles.name).children(pack.name, pack.version === null ? '' : `@${pack.version}`, pack.applied ? ' ✓' : ''),
+                  h.span
+                    .class(classes(styles.meta, truncate))
+                    .children([contentsLine(pack), pack.origin, pack.description].filter(part => part !== '').join(' · ')),
+                ),
+              packActions(h, model, pack),
+            ),
+        ),
+      ),
+      model.confirming.startsWith('pack-remove:')
+        ? h.p.class(settingsNote).children('Removing a pack takes out what it added and puts back what it changed.')
+        : [],
+    ),
+)
+
+const listView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
+  const visible = model.plugins.filter(plugin => matches(model, plugin))
+  return [
+    h.div.class(styles.toolbar).children(
+      h.input
+        .attr('type', 'search')
+        .attr('id', 'plugin-search')
+        .attr('aria-label', 'Search plugins')
+        .attr('placeholder', 'Search plugins')
+        .class(styles.search)
+        .value(model.query)
+        .on('input', ({ value }) => PluginManagerMessage.Typed({ value })),
+      Button(h, { props: { type: 'button' }, onPress: PluginManagerMessage.OpenedInstall() })
+        .attr('id', 'plugin-install-open')
+        .class(buttonClasses.secondarySm)
+        .children('Install'),
+    ),
+    installView(h, model),
+    h.p
+      .attr('id', 'plugin-count')
+      .class(settingsNote)
+      .attr('aria-live', 'polite')
+      .children(
+        `${model.plugins.filter(plugin => plugin.status === 'enabled' || plugin.status === 'settings-only').length} of ${model.plugins.length} enabled${visible.length === model.plugins.length ? '' : ` · ${visible.length} shown`}`,
+      ),
+    visible.length === 0 && model.plugins.length > 0
+      ? h.p.attr('id', 'plugin-empty').class(settingsNote).children('No plugin matches.')
+      : h.ul
+          .attr('id', 'plugin-list')
+          .class(styles.list)
+          .children(visible.map(plugin => rowView(h, model, plugin))),
+    packsView(h, model),
+  ]
+})
+
+const configView = PluginManagerDef.fragment((h, model: PluginManagerModel, detail: PluginDetail) => {
+  const shape = formShape(detail)
+  if (shape.kind !== 'object') return []
+  const root = formRoot(model, detail)
+  return [
+    h.section
+      .attr('id', 'plugin-config')
+      .class(styles.section)
+      .children(
+        h.h3.class(styles.sectionTitle).children('Configuration'),
+        h.div.class(styles.form).children(
+          shape.fields.map(field =>
+            h.div
+              .attr('data-field', field.name)
+              .class(styles.formRow)
+              .children(
+                h.label
+                  .class(styles.label)
+                  .attr('for', pluginFieldId([field.name]))
+                  .children(field.name),
+                shapeControl({
+                  h,
+                  shape: field.shape,
+                  root,
+                  path: [field.name],
+                  key: detail.id,
+                  label: field.name,
+                  invalid: model.fieldErrors[field.name] !== undefined,
+                  optional: !field.required,
+                  idOf: pluginFieldId,
+                  draftOf: path => model.drafts[path.join('/')],
+                  events: {
+                    edited: (path, text) => PluginManagerMessage.EditedAt({ path, text }),
+                    committed: (path, text) => PluginManagerMessage.CommittedAt({ path, text }),
+                    set: (path, value) => PluginManagerMessage.SetAt({ path, value }),
+                    unset: path => PluginManagerMessage.UnsetAt({ path }),
+                  },
+                }),
+                field.description === '' ? [] : h.span.class(styles.meta).children(field.description),
+                model.fieldErrors[field.name] === undefined
+                  ? []
+                  : h.span
+                      .class(inlineError)
+                      .attr('role', 'alert')
+                      .children(model.fieldErrors[field.name] ?? ''),
+              ),
+          ),
+        ),
+        h.div.class(styles.toolbar).children(
+          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.SavedConfig() })
+            .attr('id', 'plugin-config-save')
+            .class(buttonClasses.primarySm)
+            .children('Save'),
+          Button(h, {
+            props: { type: 'button', disabled: model.busy || detail.config === null },
+            onPress: PluginManagerMessage.ResetConfig(),
+          })
+            .attr('id', 'plugin-config-reset')
+            .class(buttonClasses.secondarySm)
+            .children('Reset to defaults'),
+        ),
+      ),
+  ]
+})
+
+const sheetView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
+  const detail = model.detail
+  const back = Button(h, { props: { type: 'button' }, onPress: PluginManagerMessage.Closed() })
+    .attr('id', 'plugin-back')
+    .class(buttonClasses.ghostSm, styles.back)
+    .children('Back to plugins')
+  if (detail === null) return h.div.class(styles.sheetHead).children(back, h.span.class(settingsNote).children('Loading…'))
+  const facts: ReadonlyArray<readonly [string, string]> = [
+    ['Status', statusWords[detail.status]],
+    ['Kind', detail.kind],
+    ['Version', detail.version ?? '—'],
+    ['Source', detail.source],
+    ...(detail.lock === null ? [] : [['Integrity', detail.lock.integrity.slice(0, 23)] as const]),
+    ...(detail.exposes.length === 0 ? [] : [['Exposes', detail.exposes.join(', ')] as const]),
+    ...(detail.calls.length === 0 ? [] : [['Calls', detail.calls.join(', ')] as const]),
+    ...(detail.permissions.length === 0 ? [] : [['Uses', detail.permissions.join(', ')] as const]),
+    ...(detail.requires.length === 0 ? [] : [['Requires', detail.requires.join(', ')] as const]),
+  ]
+  return h.div
+    .attr('id', 'plugin-sheet')
+    .class(styles.sheet)
+    .attr('data-plugin', detail.id)
+    .children(
+      h.div
+        .class(styles.sheetHead)
+        .children(
+          back,
+          h.span.class(dots[detail.status]),
+          h.h3.attr('id', 'plugin-sheet-title').class(styles.sheetTitle).children(detail.name),
+          h.span.class(styles.toolbar).children(switchView(h, model, detail)),
+        ),
+      detail.description === '' ? [] : h.p.class(settingsNote).children(detail.description),
+      h.dl
+        .class(styles.facts)
+        .children(
+          facts.flatMap(([term, value]) => [
+            h.dt.children(term),
+            h.dd.class(term === 'Exposes' || term === 'Calls' || term === 'Integrity' ? styles.mono : '').children(value),
+          ]),
+        ),
+      detail.missing.map(requirement => h.p.class(styles.warning).attr('role', 'alert').children(`Needs ${requirement.id}: ${requirement.fix}`)),
+      detail.diagnostics.map(line => h.p.class(styles.warning).children(line)),
+      detail.steps.length === 0
+        ? []
+        : h.section
+            .attr('id', 'plugin-steps')
+            .class(styles.section)
+            .children(
+              h.h3.class(styles.sectionTitle).children('Setup'),
+              h.ul.class(styles.steps).children(
+                detail.steps.map(step =>
+                  h.li
+                    .attr('data-step', step.id)
+                    .attr('data-status', step.status)
+                    .children(
+                      h.span.class(stepMarks[step.status]).children(step.status === 'done' ? '✓ ' : '○ '),
+                      step.title,
+                      step.status === 'done' ? '' : ` — ${step.hint}`,
+                    ),
+                ),
+              ),
+            ),
+      configView(h, model, detail),
+      detail.kind === 'installed'
+        ? h.div.class(styles.toolbar).children(
+            model.confirming === 'remove'
+              ? [
+                  h.span.class(styles.warning).children(`Remove ${detail.name}? Its files, lock entry and settings are deleted.`),
+                  Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.Remove() })
+                    .attr('id', 'plugin-remove-confirm')
+                    .class(buttonClasses.primarySm)
+                    .children('Remove'),
+                  Button(h, { props: { type: 'button' }, onPress: PluginManagerMessage.CancelledConfirm() })
+                    .class(buttonClasses.secondarySm)
+                    .children('Cancel'),
+                ]
+              : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.AskedConfirm({ what: 'remove' }) })
+                  .attr('id', 'plugin-remove')
+                  .class(buttonClasses.secondarySm)
+                  .children('Remove plugin'),
+          )
+        : [],
+    )
+})
+
+export const PluginManagerNoDeps = PluginManagerDef.make({
+  init: $ =>
+    $.set({
+      plugins: [],
+      packs: [],
+      query: '',
+      selected: '',
+      detail: null,
+      pending: null,
+      drafts: {},
+      fieldErrors: {},
+      installOpen: $.props.openInstall ?? false,
+      installSource: '',
+      installPath: '',
+      installGrant: [],
+      confirming: '',
+      packPlan: null,
+      packTarget: { name: '', source: '', update: false },
+      packSource: '',
+      busy: true,
+      notice: '',
+      error: '',
+    }).run(LoadPlugins.make()),
+  update: {
+    Loaded: ($, { plugins, packs }) => $.evolve({ plugins, packs, busy: false }),
+    Typed: ($, { value }) => $.evolve({ query: value }),
+    Toggled: ($, { id, enabled }) => $.evolve({ busy: true, error: '' }).run(SetPluginEnabled.make({ id, enabled, open: $.model.selected })),
+    Opened: ($, { id }) =>
+      $.evolve({ selected: id, detail: null, pending: null, drafts: {}, fieldErrors: {}, confirming: '', error: '' }).run(LoadPluginDetail.make({ id })),
+    ReceivedDetail: ($, { detail }) => ($.model.selected === detail.id ? $.evolve({ detail, busy: false }) : $),
+    Closed: $ => $.evolve({ selected: '', detail: null, pending: null, drafts: {}, fieldErrors: {}, confirming: '' }),
+    EditedAt: ($, { path, text }) => $.evolve({ drafts: { ...$.model.drafts, [path.join('/')]: text } }),
+    CommittedAt: ($, { path, text }) => step($, committedAt($.model, path, text)),
+    SetAt: ($, { path, value }) => step($, setAt($.model, path, value)),
+    UnsetAt: ($, { path }) => step($, unsetAt($.model, path)),
+    SavedConfig: $ => {
+      if ($.model.detail === null) return $
+      const shape = formShape($.model.detail)
+      const config = savedConfig(shape, formRoot($.model, $.model.detail))
+      const issue = SettingShape.issueOf(shape, config)
+      if (issue !== undefined) return $.evolve({ fieldErrors: { ...$.model.fieldErrors, [issue.path[0] ?? '']: issue.message } })
+      return $.evolve({ busy: true, fieldErrors: {}, error: '' }).run(ConfigurePlugin.make({ id: $.model.detail.id, config }))
+    },
+    ResetConfig: $ =>
+      $.model.detail === null
+        ? $
+        : $.evolve({ busy: true, pending: null, drafts: {}, fieldErrors: {} }).run(ConfigurePlugin.make({ id: $.model.detail.id, config: null })),
+    Refused: ($, { fieldErrors, message }) => $.evolve({ busy: false, fieldErrors, error: message }),
+    OpenedInstall: $ => $.evolve({ installOpen: true, error: '' }),
+    ClosedInstall: $ => $.evolve({ installOpen: false, installGrant: [] }),
+    SourceTyped: ($, { value }) => $.evolve({ installSource: value, installGrant: [] }),
+    PathTyped: ($, { value }) => $.evolve({ installPath: value, installGrant: [] }),
+    Install: $ =>
+      $.model.installSource.trim() === ''
+        ? $
+        : $.evolve({ busy: true, error: '' }).run(InstallPlugin.make({ source: $.model.installSource.trim(), path: $.model.installPath.trim(), grant: [] })),
+    AskedGrant: ($, { missing }) => $.evolve({ busy: false, installGrant: missing }),
+    GrantInstall: $ =>
+      $.evolve({ busy: true, error: '' }).run(
+        InstallPlugin.make({ source: $.model.installSource.trim(), path: $.model.installPath.trim(), grant: $.model.installGrant }),
+      ),
+    AskedConfirm: ($, { what }) => $.evolve({ confirming: what }),
+    CancelledConfirm: $ => $.evolve({ confirming: '' }),
+    Remove: $ => ($.model.detail === null ? $ : $.evolve({ busy: true, confirming: '' }).run(RemovePlugin.make({ id: $.model.detail.id }))),
+    PreviewPack: ($, { name, source, update }) => $.evolve({ busy: true, confirming: '', error: '' }).run(PreviewPack.make({ name, source, update })),
+    ReceivedPlan: ($, { plan, name, source, update }) => $.evolve({ busy: false, packPlan: plan, packTarget: { name, source, update } }),
+    ClosedPlan: $ => $.evolve({ packPlan: null }),
+    PackSourceTyped: ($, { value }) => $.evolve({ packSource: value }),
+    ApplyPack: $ =>
+      $.evolve({ busy: true }).run(
+        ApplyPack.make({
+          name: $.model.packTarget.name || ($.model.packPlan?.pack ?? ''),
+          source: $.model.packTarget.source,
+          update: $.model.packTarget.update,
+        }),
+      ),
+    RemovePack: ($, { name }) => $.evolve({ busy: true, confirming: '' }).run(RemovePack.make({ name })),
+    Changed: ($, { notice, open }) => {
+      // An open sheet stays open on its plugin; an install opens the new plugin's sheet (its setup steps); a list toggle stays on the list.
+      const sheet = open !== '' && ($.model.selected !== '' || $.model.installOpen) ? open : ''
+      return step($, {
+        model: {
+          ...$.model,
+          notice,
+          error: '',
+          pending: null,
+          drafts: {},
+          fieldErrors: {},
+          installOpen: false,
+          installSource: '',
+          installPath: '',
+          installGrant: [],
+          packPlan: null,
+          packSource: '',
+          selected: sheet,
+          detail: sheet === '' ? null : $.model.detail,
+        },
+        commands: [LoadPlugins.make(), ...(sheet === '' ? [] : [LoadPluginDetail.make({ id: sheet })])],
+      })
+    },
+    Reload: $ => $.run(LoadPlugins.make()),
+    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+  },
+  subscriptions: () => [
+    // Another client (the CLI, an agent, a file edit picked up by the host) changing plugins is a new generation.
+    Subscription.make(
+      'generations',
+      Stream.unwrap(KernelClient.use(client => Effect.succeed(client.generations))).pipe(
+        Stream.drop(1),
+        Stream.map(() => PluginManagerMessage.Reload()),
+        Stream.catch(() => Stream.empty),
+      ),
+    ),
+  ],
+  view: (h, model) =>
+    h.section
+      .attr('id', 'plugin-manager')
+      .class(settingsPanel)
+      .attr('aria-busy', String(model.busy))
+      .children(
+        model.selected === '' ? listView(h, model) : sheetView(h, model),
+        model.notice === ''
+          ? h.p.attr('id', 'plugin-notice').attr('hidden', '')
+          : h.p.attr('id', 'plugin-notice').class(classes(settingsNote, styles.mono)).attr('role', 'status').children(model.notice),
+        model.error === ''
+          ? h.p.attr('id', 'plugin-error').attr('hidden', '')
+          : h.p.attr('id', 'plugin-error').class(inlineError).attr('role', 'alert').children(model.error),
+      ),
+})
+
+/** Settings › Plugins on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */
+export const PluginManager = PluginManagerNoDeps.pipe(
+  Component.provide([
+    LoadPlugins.layer,
+    LoadPluginDetail.layer,
+    SetPluginEnabled.layer,
+    ConfigurePlugin.layer,
+    InstallPlugin.layer,
+    RemovePlugin.layer,
+    PreviewPack.layer,
+    ApplyPack.layer,
+    RemovePack.layer,
+  ]),
+)

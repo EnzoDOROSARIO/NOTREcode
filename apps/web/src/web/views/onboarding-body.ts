@@ -17,6 +17,6 @@ const update = (model: Model, message: Message) =>
     Mounted: () => ({ model }),
   })
 
-const view = defineView<Model, Message>((_model, h) => h.div([h.Id('onboarding-island'), h.OnMount(OnboardingIsland())], []))
+const view = defineView<Model, Message>((_model, h) => h.div([h.Id('onboarding-island'), h.OnMount(OnboardingIsland({}))], []))
 
 export const body: Bundle.Body<Model, Message, void, never, KernelClient, void> = { update, view }

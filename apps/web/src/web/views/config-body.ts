@@ -20,6 +20,6 @@ const ConfigIsland = islandMount('ConfigIsland', {
 
 const update = (model: Model, message: Message) => Message.match<Update.Return<Model, Message, KernelClient>>(message, { Load: () => ({ model }) })
 
-const view = defineView<Model, Message>((_model, h: HtmlBuilder<Message>) => h.div([h.Id('config-island'), h.OnMount(ConfigIsland())], []))
+const view = defineView<Model, Message>((_model, h: HtmlBuilder<Message>) => h.div([h.Id('config-island'), h.OnMount(ConfigIsland({}))], []))
 
 export const body: Bundle.Body<Model, Message, void, never, KernelClient, void> = { update, view }
