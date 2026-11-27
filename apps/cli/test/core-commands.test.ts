@@ -39,7 +39,6 @@ const coreCommands = {
   'processes.ts': 'moves to plugins/processes (plugin-first-cli streams batch)',
   'relay.ts': 'moves to plugins/relay (plugin-first-cli relay/assist/pairing batch)',
   'repl.ts': 'keep: the REPL entry',
-  'review.ts': 'deletes with the C4 delete batch: reviews and envelopes become exposure renders',
   'runs.ts': 'moves to plugins/runs (plugin-first-cli streams batch)',
   'secrets.ts': 'keep `mao secrets set` (runtime operation, hidden stdin); `secrets` and `secrets remove` delete in C4',
   'serve-install.ts': 'keep: `mao serve install` writes the service unit',

@@ -3901,6 +3901,9 @@ importers:
 
   plugins/reviews:
     dependencies:
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

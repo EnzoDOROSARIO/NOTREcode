@@ -1243,70 +1243,6 @@ const processes = (generated: Generated) =>
     ]),
   )
 
-/** Mirrors `ReviewStatus` in `@maocode/reviews`; the contract stays the source of truth. */
-const reviewStatuses = ['reviewing', 'pending', 'accepted', 'changes-requested', 'rejected'] as const
-const reviewArgument = Argument.String('review').pipe(Argument.withDescription('Review id from `mao review list`.'))
-
-const review = (generated: Generated) =>
-  Command.make('review').pipe(
-    described('review'),
-    generatedCommands.withGenerated(generated, 'review', [
-      Command.make(
-        'list',
-        {
-          status: Flag.optional(Flag.Literals('status', reviewStatuses)).pipe(Flag.withDescription('Only reviews in this status (default pending).')),
-          thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Only this thread.')),
-          all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Every status, decided ones included.')),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/review.ts'),
-            module =>
-              module.review.list(
-                { status: Option.getOrUndefined(config.status), threadId: Option.getOrUndefined(config.thread), all: config.all },
-                targetOf(config),
-              ),
-          ),
-      ).pipe(described('review list')),
-      Command.make(
-        'comment',
-        {
-          id: reviewArgument,
-          at: Argument.String('file:line').pipe(Argument.withDescription('The line, as path:line of the reviewed diff.')),
-          body: Argument.String('text').pipe(Argument.withDescription('The comment.')),
-          old: Flag.Boolean('old').pipe(Flag.withDefault(false), Flag.withDescription('The line number is on the old side (a deleted line).')),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/review.ts'),
-            module => module.review.comment(targetOf(config), { reviewId: config.id, at: config.at, body: config.body, old: config.old }),
-          ),
-      ).pipe(described('review comment')),
-    ]),
-  )
-
-const envelopes = (generated: Generated) =>
-  Command.make('envelopes').pipe(
-    described('envelopes'),
-    generatedCommands.withGenerated(generated, 'envelopes', [
-      Command.make(
-        'list',
-        {
-          thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Only this thread.')),
-          all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Expired and revoked ones too.')),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/review.ts'),
-            module => module.envelopes.list({ threadId: Option.getOrUndefined(config.thread), all: config.all }, targetOf(config)),
-          ),
-      ).pipe(described('envelopes list')),
-    ]),
-  )
-
 const pair = Command.make(
   'pair',
   {
@@ -2506,8 +2442,6 @@ const builders = [
   ['portals', (generated: Generated) => portals(generated)],
   ['processes', (generated: Generated) => processes(generated)],
   ['logs', () => logs],
-  ['review', (generated: Generated) => review(generated)],
-  ['envelopes', (generated: Generated) => envelopes(generated)],
   ['mcp', (generated: Generated) => mcp(generated)],
   ['acp', (generated: Generated) => generatedCommands.attach(generated, acp)],
   ['page', (generated: Generated) => page(generated)],
