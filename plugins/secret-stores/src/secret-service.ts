@@ -92,7 +92,11 @@ export const secretServiceBackend = (
         // report nothing stored while the key is still there.
         if (answer.exitCode !== 0 && !(answer.exitCode === noMatch && answer.stderr.trim() === ''))
           return yield* Effect.fail(fail(`could not list the aliases the Secret Service holds (${binary} exited ${String(answer.exitCode)})`))
-        const names = [...answer.stdout.matchAll(/^attribute\.account = (.+)$/gmu)].flatMap(match => (match[1] === undefined ? [] : [match[1].trim()]))
+        // `secret-tool search` prints an item's path, label, secret and schema on stdout, but every `attribute.<key> = <value>`
+        // line through `g_printerr` (libsecret `tool/secret-tool.c`, `on_retrieve_secret`): on stderr. Reading one stream
+        // alone reports every keyring as empty however many items it holds, so both are searched.
+        const listing = `${answer.stdout}\n${answer.stderr}`
+        const names = [...listing.matchAll(/^attribute\.account = (.+)$/gmu)].flatMap(match => (match[1] === undefined ? [] : [match[1].trim()]))
         return [...new Set(names)]
       }),
       set: input =>
