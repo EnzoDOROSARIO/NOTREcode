@@ -12,7 +12,7 @@ import { type Line, markdownLines, type Span } from './markdown.ts'
 import { KeyHelp } from './key-help.ts'
 import type { Field, Model, Overlay, Target } from './model.ts'
 import { Results, type ResultRow } from './result-content.ts'
-import { screenOf } from './screens/index.ts'
+import { ScreenRegistry } from './screens/index.ts'
 import { ScreenSpecs } from './screens/spec.ts'
 import { Slash } from './slash.ts'
 import type { Theme, ThemeRole } from './theme.ts'
@@ -520,7 +520,7 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       return cursor
     }
     case 'Screen': {
-      const spec = screenOf(overlay.id)
+      const spec = ScreenRegistry.of(overlay.id)
       const sections = ScreenSpecs.sections(overlay.rows)
       const section = sections[overlay.section] ?? sections[0] ?? ''
       const rect = overlayRect(model, { width: 90, height: Math.min(22, Math.max(7, overlay.rows.length + 4)) })

@@ -1,0 +1,134 @@
+import { Result, Schema } from 'effect'
+
+/**
+ * A whole TUI screen, declared by the plugin that owns the operations it works on. `@maocode/cli-plugin/tui` is the
+ * contract a plugin's `./tui/<screen>` module implements; the TUI lists the screen in its palette from the plugin
+ * manifest and loads this module only when the screen first opens.
+ */
+
+/** What a screen's `when` may read: the channel it runs on and the operations the connection offers. */
+export interface ScreenAvailability {
+  readonly channel: 'local' | 'remote'
+  /** The thread Enter opens, for a screen whose keys act on one; `null` when no thread is open. */
+  readonly selected: string | null
+  /** The operations the connection exposes, or `null` before `tools.list` answered. */
+  readonly tools: ReadonlyArray<{ readonly operation: string }> | null
+}
+
+/** What a screen's load receives: the open thread id, for the operations scoped to a thread. */
+interface ScreenContext {
+  readonly thread: string | null
+}
+
+/** One operation a screen loads: its id, and the input the open thread fills. */
+interface ScreenLoad {
+  readonly operation: string
+  readonly input: (context: ScreenContext) => Schema.Json
+  /** The second read runs only when this holds of the first's output (`team.feed` needs a team to list). */
+  readonly when?: ((primary: Schema.Json) => boolean) | undefined
+}
+
+/** One row of a screen: what it shows, the section Tab moves through, and the output its actions read. */
+export interface ScreenRow {
+  readonly key: string
+  readonly label: string
+  readonly detail: string
+  /** The section title the row belongs to; Tab moves through them in the order the rows first name one. */
+  readonly section?: string | undefined
+  /** The decoded operation output the row's actions take their input from; never rendered. */
+  readonly data: Schema.Json
+}
+
+/** What a row's key does: one operation, an optional second press, and what follows its answer. */
+interface ScreenAction {
+  readonly key: string
+  readonly label: string
+  readonly operation: string
+  readonly input: (row: ScreenRow) => Schema.Json
+  /** The key must be pressed twice, once to ask and once to run: for operations that change something. */
+  readonly confirm: boolean
+  /** After the operation answers: reload the screen, show its result, or open its input form. */
+  readonly after: 'reload' | 'result' | 'form'
+  /** The result view's lines, read from the operation's output: JSON as it came when absent. */
+  readonly format?: ((output: Schema.Json) => string) | undefined
+  /**
+   * The result is a unified patch: the identify view colors its lines, types its hunks and gives `n`/`N` their jumps.
+   * Stating it, rather than sniffing for `@@` in the text, keeps a log that quotes a patch from being read as one.
+   */
+  readonly patch?: boolean | undefined
+  /**
+   * Re-read the result every this many ms while it stays open: a log view follows what a process keeps appending. Only
+   * meaningful with `after: 'result'`, where the answer is read again rather than the screen's rows.
+   */
+  readonly pollMs?: number | undefined
+}
+
+/** One declarative screen: the operation it loads, how the output becomes rows, and the keys that act on a row. */
+export interface ScreenSpec {
+  readonly id: string
+  readonly title: string
+  /** The `/slash` name and the palette row that open the screen. */
+  readonly slash: string
+  readonly load: ScreenLoad
+  /**
+   * A second read whose rows join the first's, in the order its rows name their sections: `team.list` gives the roster
+   * and `team.feed` the threads of a teammate (`plans/team-space.md`, chunk F).
+   */
+  readonly also?: ScreenLoad | undefined
+  /** The screen shows only while this holds: one whose operation this installation does not expose stays out of the palette. */
+  readonly when?: ((model: ScreenAvailability) => boolean) | undefined
+  /** Decodes the operation's output with Effect Schema; a shape mismatch becomes the screen's error line. */
+  readonly rows: (output: Schema.Json, also?: Schema.Json) => ReadonlyArray<ScreenRow>
+  readonly actions: ReadonlyArray<ScreenAction>
+  /** The thread a row names, which Enter opens; `null` on a row that names none, such as a roster row. */
+  readonly open?: ((row: ScreenRow) => string | null) | undefined
+}
+
+/**
+ * A screen a plugin declares in its manifest (`maocode.tui`), with the module that implements it. The declaration is
+ * data, so the palette, its `/slash` name and the remote gating never load a plugin's screen code.
+ */
+export interface ContributedScreen {
+  readonly screen: string
+  readonly title: string
+  readonly slash: string
+  /** The operations the screen works on, first the one its load reads. */
+  readonly operations: ReadonlyArray<string>
+  /** The screen module, imported the first time the screen opens. */
+  readonly load: () => Promise<ScreenSpec>
+}
+
+const sectionOf = (row: ScreenRow | undefined) => row?.section ?? ''
+
+/** Decoding a screen's operation output once, and moving through its rows' sections. */
+export class ScreenSpecs {
+  /** Decodes an operation's output at the screen boundary into the shape the screen declares. */
+  static readonly decode = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, output: Schema.Json): S['Type'] => {
+    const decoded = Schema.decodeUnknownResult(schema)(output)
+    if (Result.isFailure(decoded)) throw new Error(`the operation output does not match the screen: ${String(decoded.failure)}`)
+    return decoded.success
+  }
+
+  /** The section titles in the order the rows first name them; one unnamed section for a flat list. */
+  static readonly sections = (rows: ReadonlyArray<ScreenRow>): ReadonlyArray<string> => {
+    const titles: Array<string> = []
+    for (const row of rows) {
+      const title = sectionOf(row)
+      if (!titles.includes(title)) titles.push(title)
+    }
+    return titles
+  }
+
+  /** The section index of the row at `index`, 0 for a flat list. */
+  static readonly sectionIndex = (rows: ReadonlyArray<ScreenRow>, index: number): number =>
+    Math.max(0, ScreenSpecs.sections(rows).indexOf(sectionOf(rows[index])))
+
+  /** The first row of the section `delta` sections away, wrapping; a flat list just moves `delta` rows. */
+  static readonly moveSection = (rows: ReadonlyArray<ScreenRow>, index: number, delta: number) => {
+    const titles = ScreenSpecs.sections(rows)
+    if (titles.length <= 1) return { index: rows.length === 0 ? 0 : (index + delta + rows.length) % rows.length, section: 0 }
+    const section = (ScreenSpecs.sectionIndex(rows, index) + delta + titles.length) % titles.length
+    const start = rows.findIndex(row => sectionOf(row) === titles[section])
+    return { index: start === -1 ? index : start, section }
+  }
+}

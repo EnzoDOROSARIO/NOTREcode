@@ -1,5 +1,5 @@
 import type { Model } from './model.ts'
-import { screenOf } from './screens/index.ts'
+import { ScreenRegistry } from './screens/index.ts'
 import { ScreenSpecs } from './screens/spec.ts'
 import { Text } from '../render/text.ts'
 import { Slash } from './slash.ts'
@@ -89,7 +89,7 @@ const sidebarHints = (model: Model): ReadonlyArray<KeyHint> =>
 const screenActionHints = (model: Model, id: string): ReadonlyArray<KeyHint> => {
   const overlay = model.overlay
   if (overlay._tag !== 'Screen' || overlay.id !== id || overlay.rows.length === 0) return []
-  const spec = screenOf(id)
+  const spec = ScreenRegistry.of(id)
   return (spec?.actions ?? []).map(action => hint(action.key, action.confirm ? `${action.label} twice` : action.label))
 }
 
@@ -97,7 +97,7 @@ const screenHints = (model: Model): ReadonlyArray<KeyHint> => {
   const overlay = model.overlay
   if (overlay._tag !== 'Screen') return []
   if (overlay.confirming !== null) return [hint('any key', 'cancels'), hint(overlay.confirming, 'again to run it')]
-  const spec = screenOf(overlay.id)
+  const spec = ScreenRegistry.of(overlay.id)
   const navigation: ReadonlyArray<KeyHint> =
     overlay.rows.length === 0
       ? []

@@ -9,19 +9,31 @@ const syntax = {
   flags: { not: { type: 'null' }, $defs: {} },
 }
 const module = `const command = { syntax: () => (${JSON.stringify(syntax)}) }\nexport default command\nexport const status = command\n`
+/** A screen as a plugin ships it: its own title and slash, which the manifest row must repeat. */
+const screenModule = (identity: { readonly id: string; readonly title: string; readonly slash: string; readonly operation: string }) =>
+  `const spec = { id: ${JSON.stringify(identity.id)}, title: ${JSON.stringify(identity.title)}, slash: ${JSON.stringify(identity.slash)}, load: { operation: ${JSON.stringify(identity.operation)}, input: () => ({}) }, rows: () => [], actions: [] }\nexport default spec\n`
 
 /** A plugin package under `plugins/<name>`, as an installed workspace plugin ships it: a manifest field and its exports. */
-const writePlugin = (root: string, name: string, value: Schema.Json) =>
+const writePlugin = (root: string, name: string, value: Schema.Json, screen?: { readonly title: string; readonly slash: string; readonly operation: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const folder = path.join(root, 'plugins', name)
     yield* fs.makeDirectory(path.join(folder, 'src', 'cli'), { recursive: true })
     yield* fs.writeFileString(path.join(folder, 'src', 'cli', 'hello.ts'), module)
-    yield* fs.writeFileString(
-      path.join(folder, 'package.json'),
-      JSON.stringify({ name: `@fixture/${name}`, exports: { './cli/hello': './src/cli/hello.ts' }, maocode: value }),
-    )
+    if (screen !== undefined) {
+      yield* fs.makeDirectory(path.join(folder, 'src', 'tui'), { recursive: true })
+      yield* fs.writeFileString(path.join(folder, 'src', 'tui', 'health.ts'), screenModule({ id: name, ...screen }))
+    }
+    const manifest =
+      screen === undefined
+        ? { name: `@fixture/${name}`, exports: { './cli/hello': './src/cli/hello.ts' }, maocode: value }
+        : {
+            name: `@fixture/${name}`,
+            exports: { './cli/hello': './src/cli/hello.ts', './tui/health': './src/tui/health.ts' },
+            maocode: value,
+          }
+    yield* fs.writeFileString(path.join(folder, 'package.json'), JSON.stringify(manifest))
     return folder
   })
 
@@ -87,6 +99,55 @@ describe('the plugin surface tables', () => {
       const third = yield* Effect.exit(renderPluginSurfaces(duplicate))
       assert.isTrue(Exit.isFailure(third))
       assert.include(Exit.isFailure(third) ? Cause.pretty(third.cause) : '', 'More than one plugin declares mao hello')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('collect a declared screen into the palette index with a lazy loader, never the module itself', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const scratch = yield* fs.makeTempDirectoryScoped()
+      yield* writePlugin(
+        scratch,
+        'health',
+        { id: 'health', tui: [{ screen: 'health', title: 'Health', slash: 'health', module: './tui/health', operations: ['health.list'] }] },
+        { title: 'Health', slash: 'health', operation: 'health.list' },
+      )
+      const generated = yield* renderPluginSurfaces(scratch)
+      const declared = generated[3]
+      assert.include(declared, 'title: "Health"', 'the palette reads the title from the manifest row')
+      assert.include(declared, 'operations: ["health.list"]')
+      assert.include(
+        declared,
+        `load: () => import('@fixture/health/tui/health').then(module => module.default)`,
+        'the screen module loads when the screen first opens',
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('refuse a screen row that disagrees with its module, naming the field to fix', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const scratch = yield* fs.makeTempDirectoryScoped()
+      const mismatch = yield* fs.makeTempDirectoryScoped({ dir: scratch })
+      yield* writePlugin(
+        mismatch,
+        'health',
+        { id: 'health', tui: [{ screen: 'health', title: 'Health', slash: 'health', module: './tui/health', operations: ['health.list'] }] },
+        { title: 'Vitals', slash: 'health', operation: 'health.list' },
+      )
+      const first = yield* Effect.exit(renderPluginSurfaces(mismatch))
+      assert.isTrue(Exit.isFailure(first))
+      assert.include(Exit.isFailure(first) ? Cause.pretty(first.cause) : '', 'title is "Vitals" but its manifest row says "Health"')
+      const wrongOperation = yield* fs.makeTempDirectoryScoped({ dir: scratch })
+      yield* writePlugin(
+        wrongOperation,
+        'health',
+        { id: 'health', tui: [{ screen: 'health', title: 'Health', slash: 'health', module: './tui/health', operations: ['health.get'] }] },
+        { title: 'Health', slash: 'health', operation: 'health.list' },
+      )
+      const second = yield* Effect.exit(renderPluginSurfaces(wrongOperation))
+      assert.isTrue(Exit.isFailure(second))
+      assert.include(Exit.isFailure(second) ? Cause.pretty(second.cause) : '', 'List health.list first')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

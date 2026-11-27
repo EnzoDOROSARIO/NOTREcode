@@ -11,7 +11,6 @@ import { Effect, FileSystem, Path } from 'effect'
  */
 const coreScreens = {
   'accounts.ts': 'moves to plugins/ai-accounts (plugin-first-cli TUI batch)',
-  'budgets.ts': 'moves to plugins/budgets (plugin-first-cli TUI pilot, chunk C3)',
   'checkpoints.ts': 'moves to plugins/checkpoints (plugin-first-cli TUI batch)',
   'health.ts': 'moves to plugins/observability (plugin-first-cli TUI batch)',
   'index.ts': 'keep: the screen registry, core screens plus every plugin’s declared one',

@@ -12,6 +12,7 @@ import { type Connection, errorHint, OperationDenied, ResolutionError } from '@m
 import { messagesSend, messagesWatch, threadsCreate, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
 import { Cause, Effect, Option, Schema, Stream } from 'effect'
 import { type Command, type Feature, type Msg, type QuestionCard, type Subscription, TuiModel } from './model.ts'
+import { ScreenRegistry } from './screens/index.ts'
 
 /** The pending question the card shows, decoded from `questions.list`'s output at the TUI boundary. */
 const PendingQuestion = Schema.Struct({
@@ -22,6 +23,12 @@ const PendingQuestion = Schema.Struct({
   allowCustom: Schema.Boolean,
 })
 const PendingQuestions = Schema.Array(PendingQuestion)
+
+/** A plugin screen whose module did not load: the banner names what failed and the fix, never a bare stack. */
+class ScreenLoadFailed extends Schema.TaggedError<ScreenLoadFailed>()('ScreenLoadFailed', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
 
 type Emit = (msg: Msg) => Effect.Effect<void>
 
@@ -191,6 +198,22 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
         const answer = { id: command.id, selected: [...command.selected] }
         yield* connection.invokeEncoded('questions.answer', command.custom === '' ? answer : { ...answer, custom: command.custom })
         yield* emit({ _tag: 'QuestionAnswered', thread: command.thread })
+      })
+    case 'LoadScreenSpec':
+      return Effect.gen(function* () {
+        const load = ScreenRegistry.loader(command.id)
+        if (load === undefined)
+          return yield* emit({ _tag: 'ScreenFailed', id: command.id, message: `unknown screen ${command.id} → open the palette to list every screen` })
+        const loaded = yield* Effect.tryPromise({
+          try: () => load(),
+          catch: error =>
+            new ScreenLoadFailed({
+              message: `the ${command.id} screen did not load: ${error instanceof Error ? error.message : String(error)}`,
+              hint: 'Run `mao plugins update`, or disable the plugin that declares it (`mao plugins disable <id>`).',
+            }),
+        }).pipe(Effect.result)
+        if (loaded._tag === 'Failure') return yield* emit({ _tag: 'ScreenFailed', id: command.id, message: describe(loaded.failure) })
+        yield* emit({ _tag: 'ScreenSpecLoaded', id: ScreenRegistry.remember(loaded.success).id })
       })
     case 'LoadScreen':
       return Effect.gen(function* () {

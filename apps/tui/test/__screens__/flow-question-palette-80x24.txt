@@ -13,9 +13,9 @@
 │ │   Open Workspaces       /workspaces · workspaces.list                    │ │
 │ │   Open Processes        /processes · processes.list                      │ │
 │ │   Open Usage            /usage · usage.report                            │ │
-│ │   Open Budgets          /budgets · budgets.status                        │ │
 │ │   Open Plugins          /plugins · plugins.list                          │ │
 │ │   Open Accounts         /accounts · accounts.list                        │ │
+│ │   Open Budgets          /budgets · budgets.status                        │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ steer · enter next step · meta+enter now ───────────┐

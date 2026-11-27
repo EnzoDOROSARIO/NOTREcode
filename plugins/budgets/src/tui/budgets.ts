@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 
 const BudgetStatus = Schema.Struct({
   id: Schema.String,
@@ -78,7 +78,7 @@ const resumeText = (output: Schema.Json): string => {
 }
 
 /** Every budget with its spend and what is left, fullest first: `u` resumes the runs one held. */
-export const budgetsScreen: ScreenSpec = {
+const budgetsScreen: ScreenSpec = {
   id: 'budgets',
   title: 'Budgets',
   slash: 'budgets',
@@ -99,3 +99,6 @@ export const budgetsScreen: ScreenSpec = {
     },
   ],
 }
+
+/** The `./tui/budgets` module `maocode.tui` declares: the TUI loads it the first time `/budgets` opens. */
+export default budgetsScreen

@@ -2,7 +2,7 @@ import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { rankByLabel } from './fuzzy.ts'
 import type { Row } from './lists.ts'
 import type { Model } from './model.ts'
-import { screens } from './screens/index.ts'
+import { ScreenRegistry } from './screens/index.ts'
 
 /** What a slash command does in the TUI. The names follow the REPL's (`apps/cli/src/command-table.ts` `replCommands`). */
 type SlashCommand =
@@ -113,16 +113,14 @@ const allRows = (model: Model): ReadonlyArray<SlashRow> => {
       },
     ]
   })
-  const screenRows: ReadonlyArray<SlashRow> = screens
-    .filter(spec => spec.when === undefined || spec.when(model))
-    .map(spec => ({
-      key: `slash:${spec.slash}`,
-      name: spec.slash,
-      label: `/${spec.slash}`,
-      detail: `${spec.title} · ${spec.load.operation}`,
-      argument: 'none',
-      action: { _tag: 'Screen', id: spec.id },
-    }))
+  const screenRows: ReadonlyArray<SlashRow> = ScreenRegistry.entries(model).map(screen => ({
+    key: `slash:${screen.slash}`,
+    name: screen.slash,
+    label: `/${screen.slash}`,
+    detail: `${screen.title} · ${screen.operation}`,
+    argument: 'none',
+    action: { _tag: 'Screen', id: screen.id },
+  }))
   const operations = tools.filter(usable).map((tool): SlashRow => ({
     key: `slash-op:${tool.operation}`,
     name: tool.operation,

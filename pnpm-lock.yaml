@@ -624,6 +624,9 @@ importers:
       '@maocode/budgets':
         specifier: workspace:*
         version: link:../../plugins/budgets
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design

@@ -8,7 +8,7 @@ import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { bundleTui } from '../bench/bundle.ts'
 import { Sandbox } from '../sandbox/model.ts'
 import { runSandbox } from '../sandbox/viewer.ts'
-import { screens } from '../src/app/screens/index.ts'
+import { ScreenRegistry } from '../src/app/screens/index.ts'
 import { makeFrames, makeTestTerminal } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -25,7 +25,7 @@ const root = new URL('../../../', import.meta.url).pathname
 /** The repository index as the viewer discovers it: one entry, the Health declaration, with its five scenes. */
 const index = [{ file: SceneIndex.fileOf('health'), scenes: healthScenes }]
 
-const listed = Sandbox.screens({ screens, index })
+const listed = Sandbox.screens({ screens: ScreenRegistry.core, index })
 
 /** Everything the terminal was asked to draw, joined: the picker writes its own text and the TUI writes frames. */
 const drawnText = (terminal: { readonly output: ReadonlyArray<string> }): string => terminal.output.join('')
@@ -39,8 +39,8 @@ describe('the TUI scene picker', () => {
   it('lists every registered screen, with the scenes its plugin declares and nothing else', () => {
     assert.deepStrictEqual(
       listed.map(group => group.screen.id),
-      screens.map(screen => screen.id),
-      'every screen the palette opens is listed, in registry order',
+      ScreenRegistry.core.map(screen => screen.id),
+      'every screen TUI core registers is listed, in registry order (plugin screens load on first open)',
     )
     const health = listed.find(group => group.screen.id === 'health')
     assert.deepStrictEqual(
@@ -50,7 +50,7 @@ describe('the TUI scene picker', () => {
     )
     assert.deepStrictEqual(
       listed.filter(group => group.screen.id !== 'health').map(group => group.scenes.length),
-      Array.from({ length: screens.length - 1 }, () => 0),
+      Array.from({ length: ScreenRegistry.core.length - 1 }, () => 0),
       'a screen no plugin declared scenes for stays listed and uncovered',
     )
   })
@@ -70,7 +70,7 @@ describe('the TUI scene picker', () => {
   it('draws one header per screen, the selected scene marked, and the keys', () => {
     const frame = picker({ selected: 3 })
     const drawn = lines(frame)
-    assert.strictEqual(drawn[0], 'maocode TUI scenes · 10 screens · 5 scenes')
+    assert.strictEqual(drawn[0], 'maocode TUI scenes · 9 screens · 5 scenes')
     assert.include(frame, '  Health  /health')
     assert.include(frame, '    › health-populated  populated  Background failures, one of them recovered')
     assert.include(frame, '    (no scenes declared)')
@@ -131,7 +131,7 @@ describe('the terminal scene browser', () => {
 
         // The first frame is the whole list: every screen, with the Health scenes under it and the first one selected.
         const first = yield* nextPicker(pickers)
-        assert.include(first, 'maocode TUI scenes · 10 screens · 5 scenes')
+        assert.include(first, 'maocode TUI scenes · 9 screens · 5 scenes')
         assert.include(first, '› health-empty', 'the first scene starts selected')
 
         // Three rows down: health-empty, loading, error, then populated. The arrows move scene rows, never screens.
@@ -155,7 +155,7 @@ describe('the terminal scene browser', () => {
         // Esc closes the screen; the picker takes the terminal back and draws the same list, still on that scene.
         yield* Queue.offerAll(chunks, ['\u001b'])
         const back = yield* nextPicker(pickers)
-        assert.include(back, 'maocode TUI scenes · 10 screens · 5 scenes')
+        assert.include(back, 'maocode TUI scenes · 9 screens · 5 scenes')
         assert.include(back, '› health-populated', 'the picker kept the selection across the preview')
 
         yield* Queue.offerAll(chunks, ['q'])

@@ -53,11 +53,12 @@ describe('isConflicted', () => {
 })
 
 describe('the generated list', () => {
-  it('owns the lockfile, SDK registry, plugin island and command surface tables and reference pages', () => {
+  it('owns the lockfile, SDK registry, plugin island, command surface and TUI screen tables and reference pages', () => {
     assert.deepStrictEqual([...generatedPaths].sort(), [
       'apps/cli/src/contributed-loaders.gen.ts',
       'apps/cli/src/contributed-syntax.gen.ts',
       'apps/cli/src/contributed.gen.ts',
+      'apps/tui/src/app/screens.gen.ts',
       'apps/web/src/web/plugin-islands.gen.ts',
       'docs/reference/commands.md',
       'docs/reference/config.md',

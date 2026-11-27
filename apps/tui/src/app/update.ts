@@ -27,7 +27,7 @@ import { type PasteBlock, Pastes } from './pastes.ts'
 import { Results } from './result-content.ts'
 import type { Copy } from './selection.ts'
 import { Slash, type SlashRow } from './slash.ts'
-import { screenOf } from './screens/index.ts'
+import { ScreenRegistry } from './screens/index.ts'
 import { ScreenSpecs, type ScreenSpec } from './screens/spec.ts'
 import { emptyLive, timelineItems } from './timeline.ts'
 
@@ -215,9 +215,13 @@ const screenLoad = (spec: ScreenSpec, model: Model): Command => {
 
 /** Opens a screen and loads the one operation it names, with the open thread when it takes one. */
 const openScreen = (model: Model, id: string, at?: { readonly index: number; readonly section: number }): Next => {
-  const spec = screenOf(id)
-  if (spec === undefined) return stay({ ...model, notice: `unknown screen ${id}` })
   const overlay: Overlay = { _tag: 'Screen', id, index: at?.index ?? 0, section: at?.section ?? 0, rows: [], confirming: null, error: '' }
+  const spec = ScreenRegistry.of(id)
+  // A plugin's screen opens on its declaration and loads its module first; the overlay is up, empty, meanwhile.
+  if (spec === undefined)
+    return ScreenRegistry.loader(id) === undefined
+      ? stay({ ...model, notice: `unknown screen ${id}` })
+      : run({ ...model, notice: '', overlay }, { _tag: 'LoadScreenSpec', id })
   return run({ ...model, notice: '', overlay }, screenLoad(spec, model))
 }
 
@@ -521,7 +525,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
         const moved = ScreenSpecs.moveSection(rows, overlay.index, key.id === 'tab' ? 1 : -1)
         return stay({ ...model, overlay: { ...overlay, index: moved.index, section: moved.section, confirming: null } })
       }
-      const spec = screenOf(overlay.id)
+      const spec = ScreenRegistry.of(overlay.id)
       const row = rows[overlay.index]
       // Enter opens the thread a row names, when the screen is a list of threads (`/team`'s feed).
       if (key.id === 'return' && spec?.open !== undefined && row !== undefined) {
@@ -1052,10 +1056,16 @@ const update = (model: Model, msg: Msg): Next => {
         { _tag: 'LoadQuestions', thread: msg.thread, attempts: 2 },
       )
     }
+    case 'ScreenSpecLoaded': {
+      const overlay = model.overlay
+      if (overlay._tag !== 'Screen' || overlay.id !== msg.id) return stay(model)
+      const spec = ScreenRegistry.of(msg.id)
+      return spec === undefined ? stay({ ...model, overlay: { ...overlay, error: `unknown screen ${msg.id}` } }) : run(model, screenLoad(spec, model))
+    }
     case 'ScreenLoaded': {
       const overlay = model.overlay
       if (overlay._tag !== 'Screen' || overlay.id !== msg.id) return stay(model)
-      const spec = screenOf(msg.id)
+      const spec = ScreenRegistry.of(msg.id)
       if (spec === undefined) return stay({ ...model, overlay: { ...overlay, error: `unknown screen ${msg.id}` } })
       try {
         const rows = spec.rows(msg.output, msg.extra)
@@ -1076,7 +1086,7 @@ const update = (model: Model, msg: Msg): Next => {
         // The answer belongs to the screen that asked: a poll that lands after Esc must not reopen a closed view.
         const open = overlay._tag === 'OpResult' && overlay.screen === msg.id && overlay.operation === msg.operation
         if (!open && (overlay._tag !== 'Screen' || overlay.id !== msg.id)) return stay(model)
-        const spec = screenOf(msg.id)
+        const spec = ScreenRegistry.of(msg.id)
         const action = spec?.actions.find(entry => entry.operation === msg.operation && entry.after === 'result')
         return stay({
           ...model,
@@ -1100,7 +1110,7 @@ const update = (model: Model, msg: Msg): Next => {
       }
       if (overlay._tag !== 'Screen' || overlay.id !== msg.id) return stay(model)
       if (msg.isError) return stay({ ...model, overlay: { ...overlay, confirming: null, error: msg.text } })
-      const spec = screenOf(msg.id)
+      const spec = ScreenRegistry.of(msg.id)
       if (spec === undefined) return stay({ ...model, overlay: { ...overlay, confirming: null, error: msg.text } })
       return run({ ...model, overlay: { ...overlay, confirming: null, error: '' } }, screenLoad(spec, model))
     }

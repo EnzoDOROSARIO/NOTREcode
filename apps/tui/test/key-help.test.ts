@@ -5,7 +5,7 @@ import type { Message, Thread } from '@maocode/threads/contracts'
 import { KeyHelp, type KeyContext } from '../src/app/key-help.ts'
 import type { Model, Overlay, QuestionCard } from '../src/app/model.ts'
 import { TuiModel } from '../src/app/model.ts'
-import { screenOf } from '../src/app/screens/index.ts'
+import { ScreenRegistry } from '../src/app/screens/index.ts'
 import { darkTheme } from '../src/app/theme.ts'
 import { Update } from '../src/app/update.ts'
 import { view } from '../src/app/view.ts'
@@ -256,7 +256,7 @@ describe('a hint only names a key its context takes', () => {
 
   it('a screen advertises only the actions it has a row for, and the key arms the action', () => {
     const model = screen()
-    const actions = screenOf('processes')?.actions ?? []
+    const actions = ScreenRegistry.of('processes')?.actions ?? []
     assert.isAbove(actions.length, 0)
     const hints = verbs(KeyHelp.footer(model, 140))
     for (const action of actions) assert.include(hints, action.confirm ? `${action.label} twice` : action.label)
@@ -273,7 +273,7 @@ describe('a hint only names a key its context takes', () => {
   it('an empty screen advertises no row action, only the way out', () => {
     const empty = screen({ rows: [] })
     const hints = verbs(KeyHelp.footer(empty, 140))
-    const actions = screenOf('processes')?.actions ?? []
+    const actions = ScreenRegistry.of('processes')?.actions ?? []
     for (const action of actions) assert.isFalse(hints.includes(action.label), `${action.label} needs a row`)
     assert.include(hints, 'close')
     assert.notInclude(keyText(KeyHelp.footer(empty, 140)), 'x', 'a bare x would arm Stop with no process under it')

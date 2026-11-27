@@ -4,7 +4,7 @@ import * as Terminal from 'effect/Terminal'
 import { SceneIndex, type SceneIndexEntry, type SceneIndexError } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import type { Model } from '../src/app/model.ts'
-import { screens as registeredScreens } from '../src/app/screens/index.ts'
+import { ScreenRegistry } from '../src/app/screens/index.ts'
 import type { Frame } from '../src/app/view.ts'
 import { makeRawDecoder } from '../src/input/raw.ts'
 import type { ColorDepth } from '../src/render/style.ts'
@@ -13,7 +13,7 @@ import { sceneConnection } from './connection.ts'
 import { Sandbox, type SandboxScene } from './model.ts'
 
 /**
- * The terminal scene browser (`plans/sandbox.md` §4.6, §5C): every registered TUI screen with the scenes its plugin
+ * The terminal scene browser (`plans/sandbox.md` §4.6, §5C): every TUI core screen with the scenes its plugin
  * declares, the arrows to pick one, and `enter` to open the real screen on the scene's fixtures through the same fake
  * kernel the web showcase and the `.effect` tests use. `esc` closes the screen and hands the terminal back to the picker,
  * `q` leaves the picker.
@@ -84,7 +84,7 @@ const openScene = (options: SandboxOptions & { readonly chunks: Queue.Queue<stri
 /** What the picker returns: the scene `enter` chose, or nothing when `q` left it. */
 const pick = (options: SandboxOptions & { readonly chunks: Queue.Queue<string, Cause.Done>; readonly index: ReadonlyArray<SceneIndexEntry> }) =>
   Effect.gen(function* () {
-    const screens = Sandbox.screens({ screens: registeredScreens, index: options.index })
+    const screens = Sandbox.screens({ screens: ScreenRegistry.core, index: options.index })
     const rows = Sandbox.rows(screens)
     const decode = makeRawDecoder()
     let selected = 0

@@ -2,7 +2,7 @@ import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import type { Thread } from '@maocode/threads/contracts'
 import { fuzzyRank, rankByLabel } from './fuzzy.ts'
 import type { Model } from './model.ts'
-import { screens } from './screens/index.ts'
+import { ScreenRegistry } from './screens/index.ts'
 
 /** What a palette row does: a TUI action, opening a thread, or invoking an exposed operation. */
 export type PaletteAction =
@@ -62,14 +62,12 @@ const paletteRows = (model: Model, query: string): ReadonlyArray<Row<PaletteActi
     })
   actions.push({ key: 'help', label: 'Keys', detail: 'f1', action: { _tag: 'Help' } })
   actions.push({ key: 'quit', label: 'Quit', detail: 'ctrl+q', action: { _tag: 'Quit' } })
-  const screenRows: ReadonlyArray<Row<PaletteAction>> = screens
-    .filter(spec => spec.when === undefined || spec.when(model))
-    .map(spec => ({
-      key: `screen:${spec.id}`,
-      label: `Open ${spec.title}`,
-      detail: `/${spec.slash} · ${spec.load.operation}`,
-      action: { _tag: 'Screen', id: spec.id },
-    }))
+  const screenRows: ReadonlyArray<Row<PaletteAction>> = ScreenRegistry.entries(model).map(screen => ({
+    key: `screen:${screen.id}`,
+    label: `Open ${screen.title}`,
+    detail: `/${screen.slash} · ${screen.operation}`,
+    action: { _tag: 'Screen', id: screen.id },
+  }))
 
   const operations: ReadonlyArray<Row<PaletteAction>> = (model.tools ?? []).map(tool => ({
     key: `op:${tool.operation}`,
