@@ -335,6 +335,10 @@ export const subscriptionStream = (connection: Connection, subscription: Subscri
         })
       case 'Inbox':
         return Stream.map(connection.stream(inboxWatch, { status: 'unread' }), (): Msg => ({ _tag: 'InboxChanged' }))
+      case 'Generations':
+        return connection.generations === undefined
+          ? Stream.empty
+          : Stream.map(connection.generations, generation => ({ _tag: 'Generation', id: generation.id }) as const)
       case 'Poll':
         // One read after each interval, sequentially: the action already read once, a slow operation never overlaps its
         // next read, and closing the view interrupts the stream.

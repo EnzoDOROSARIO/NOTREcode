@@ -241,6 +241,8 @@ export type Msg =
   | { readonly _tag: 'AgentsLoaded'; readonly agents: ReadonlyArray<AgentInfo> }
   | { readonly _tag: 'ModelsLoaded'; readonly models: ReadonlyArray<ModelInfo> }
   | { readonly _tag: 'ToolsLoaded'; readonly tools: ReadonlyArray<ToolDescriptor> }
+  /** The kernel swapped a plugin generation: what this TUI reads from the catalog may have changed. */
+  | { readonly _tag: 'Generation'; readonly id: number }
   | { readonly _tag: 'InboxChanged' }
   | { readonly _tag: 'InboxLoaded'; readonly counts: InboxCounts }
   | { readonly _tag: 'InboxItems'; readonly items: ReadonlyArray<InboxItem> }
@@ -320,6 +322,8 @@ export type Subscription =
   | { readonly _tag: 'AgentEvents'; readonly key: string; readonly thread: string }
   | { readonly _tag: 'Run'; readonly key: string; readonly runId: string }
   | { readonly _tag: 'Inbox'; readonly key: 'inbox' }
+  /** The kernel's plugin generations: absent from a connection that cannot see them, and then the stream ends at once. */
+  | { readonly _tag: 'Generations'; readonly key: 'generations' }
   /** One open result that re-reads its operation every `everyMs`: the log view a screen's action opened. */
   | {
       readonly _tag: 'Poll'
@@ -342,7 +346,10 @@ const isActive = (state: RunState) => activeRunStates.includes(state)
  */
 const subscriptions = (model: Model): ReadonlyArray<Subscription> => {
   if (model.connection !== 'ready') return []
-  const wanted: Array<Subscription> = [{ _tag: 'Threads', key: 'threads' }]
+  const wanted: Array<Subscription> = [
+    { _tag: 'Threads', key: 'threads' },
+    { _tag: 'Generations', key: 'generations' },
+  ]
   if (!model.unavailable.includes('inbox')) wanted.push({ _tag: 'Inbox', key: 'inbox' })
   if (model.selected !== null) {
     wanted.push({ _tag: 'Messages', key: `messages:${model.selected}`, thread: model.selected })

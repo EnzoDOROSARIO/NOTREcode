@@ -141,6 +141,7 @@ export const localConnection = (options: LocalOptions = {}): Connection => {
     stream: (operation, input) => streamInSession(session => session.kernel.stream(operation, input)),
     invokeEncoded: (operationId, input) => inSession(session => session.kernel.invokeEncoded(operationId, input)),
     streamEncoded: (operationId, input) => streamInSession(session => session.kernel.streamEncoded(operationId, input)),
+    generations: streamInSession(session => session.kernel.generations),
     close: managed.disposeEffect,
   }
 }

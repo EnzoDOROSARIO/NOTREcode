@@ -1,4 +1,4 @@
-import { InvalidInput, type OperationDef, type Participant, type StreamKind, type UnaryKind } from '@maocode/kernel'
+import { InvalidInput, type GenerationInfo, type OperationDef, type Participant, type StreamKind, type UnaryKind } from '@maocode/kernel'
 import { connect as connectTransport, type ConnectOptions, encodedOperation } from '@maocode/transport/client'
 import { Effect, Schema, type Scope, Stream } from 'effect'
 import type { Socket } from 'effect/socket'
@@ -16,6 +16,11 @@ export interface Connection {
   readonly stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: NoInfer<I>) => Stream.Stream<O, E | SdkError>
   readonly invokeEncoded: (operationId: string, input: Schema.Json) => Effect.Effect<unknown, EncodedCallError>
   readonly streamEncoded: (operationId: string, input: Schema.Json) => Stream.Stream<unknown, EncodedCallError>
+  /**
+   * The plugin generations this channel can see, for a long-lived surface that re-reads its catalogs when plugins change
+   * (and keeps its own state). Absent when the channel has no generation stream to follow.
+   */
+  readonly generations?: Stream.Stream<GenerationInfo> | undefined
   readonly close: Effect.Effect<void>
 }
 
@@ -46,5 +51,6 @@ export const remoteConnection = (
     invokeEncoded: (operationId, input) => client.invoke(encodedOperation(operationId, 'query'), input).pipe(Effect.mapError(asEncodedCallError(operationId))),
     streamEncoded: (operationId, input) =>
       client.stream(encodedOperation(operationId, 'subscription'), input).pipe(Stream.mapError(asEncodedCallError(operationId))),
+    generations: client.generations,
     close: Effect.void,
   }))

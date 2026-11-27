@@ -923,6 +923,25 @@ const update = (model: Model, msg: Msg): Next => {
       return run({ ...model, connection: 'ready', me: msg.me, error: '' }, { _tag: 'LoadInbox' }, { _tag: 'LoadBudget', thread: model.selected })
     case 'ConnectFailed':
       return stay({ ...model, connection: 'failed', error: msg.message })
+    case 'Generation': {
+      /**
+       * A plugin generation changed: every catalog read is stale, nothing the user owns is. The draft, the timeline's
+       * scroll, the open palette and the selected thread stay as they are; the reads that were done run again.
+       */
+      const next: Model = { ...model, unavailable: [], tools: null }
+      const commands: Array<Command> = []
+      if (model.tools !== null || model.overlay._tag === 'Palette') commands.push({ _tag: 'LoadTools' })
+      if (model.agents.length > 0) commands.push({ _tag: 'LoadAgents' })
+      if (model.models.length > 0) commands.push({ _tag: 'LoadModels' })
+      const thread = model.selected
+      if (thread !== null) {
+        if (model.context !== null) commands.push({ _tag: 'LoadContext', thread })
+        if (model.goal !== null) commands.push({ _tag: 'LoadGoal', thread })
+        if (model.review !== null) commands.push({ _tag: 'LoadReview', thread })
+      }
+      if (model.overlay._tag === 'Screen') commands.push({ _tag: 'LoadScreenSpec', id: model.overlay.id })
+      return run(next, ...commands)
+    }
     case 'Threads': {
       const threads = applyThreads(model.threads, msg.event)
       const index = Math.min(model.sidebar.index, Math.max(0, threads.length - 1))

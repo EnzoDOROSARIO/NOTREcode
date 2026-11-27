@@ -20,5 +20,6 @@ export const kernelConnection = (options: {
   invokeEncoded: (operationId, input) => Effect.suspend(() => options.kernel.invokeEncoded(operationId, input).pipe(withInvocation(options.invocation()))),
   streamEncoded: (operationId, input) =>
     Stream.suspend(() => options.kernel.streamEncoded(operationId, input).pipe(Stream.provideService(CurrentInvocation, options.invocation()))),
+  generations: options.kernel.generations,
   close: options.close ?? Effect.void,
 })
