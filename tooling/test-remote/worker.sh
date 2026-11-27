@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+cache=${XDG_CACHE_HOME:-"$HOME/.cache"}/maocode/test-remote
+mkdir -p -- "$cache"
+export CI=1
+lock_hash=$(sha256sum pnpm-lock.yaml)
+lock_hash=${lock_hash%% *}
+# Reusing pnpm's linked layout is safe only for the same toolchain, lockfile and workspace manifests.
+fingerprint=$(
+  {
+    printf '%s\n' "$lock_hash" "$(node -p 'process.version + process.platform + process.arch')" "$(pnpm --version)"
+    sha256sum pnpm-workspace.yaml
+    find . -name node_modules -prune -o -type f -name package.json -print0 | sort -z | xargs -0 sha256sum
+  } | sha256sum
+)
+archive=$cache/modules-${fingerprint%% *}.tar
+exec 9>"$cache/dependencies.lock"
+flock 9
+if [[ -f "$archive" ]]; then
+  printf '[remote] node_modules cache hit (%s)\n' "${lock_hash:0:12}"
+  tar -xf "$archive"
+else
+  printf '[remote] node_modules cache miss (%s)\n' "${lock_hash:0:12}"
+  pnpm install --frozen-lockfile --prefer-offline --store-dir "$cache/store"
+  pending=$(mktemp -- "$cache/install.XXXXXXXX")
+  trap 'rm -f -- "$pending"' EXIT
+  find . -type d -name node_modules -prune -print0 | tar -cf "$pending" --null -T -
+  mv -- "$pending" "$archive"
+  trap - EXIT
+  # Keep just the newest complete linked tree. The pnpm store still deduplicates downloads across lockfiles.
+  for previous in "$cache"/modules-*.tar; do
+    if [[ "$previous" != "$archive" ]]; then rm -f -- "$previous"; fi
+  done
+fi
+exec 9>&-
+
+project=$1
+shift
+exec node node_modules/vitest/vitest.mjs run --project "$project" --maxWorkers=2 "$@"

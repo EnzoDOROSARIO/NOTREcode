@@ -27,6 +27,7 @@
     "tooling/agent-workspace",
     "tooling/land",
     "tooling/test-leaks",
+    "tooling/test-remote",
     "vitest.config.ts"
   ]
 }
