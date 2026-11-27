@@ -127,12 +127,13 @@ export interface RelayHttpClientOptions {
  * An `HttpClient` that sends requests to `relay://` / `relays://` peer URLs through the relay, as the paired
  * installation `identity`, and everything else through `underlying`. The response body streams as the peer answers,
  * so a federation watch (NDJSON) works too. A channel whose response was read to its end goes back to a per-installation
- * pool for the next request; one whose consumer stopped early closes. Closing the scope closes every pooled channel.
+ * pool for the next request; one whose consumer stopped early closes. The runtime scope owns every channel, idle or in use.
  */
 export const makeRelayHttpClient = Effect.fn('relay peer client')(function* (options: RelayHttpClientOptions) {
   const reuse = options.reuse ?? true
   const idleMillis = Duration.toMillis(Duration.fromInputUnsafe(options.idle ?? Duration.seconds(30)))
   const maxIdle = options.maxIdle ?? 4
+  const runtimeScope = yield* Effect.scope
   const pools = new Map<string, Array<Pooled>>()
   const environment = Layer.mergeAll(relayCryptoLayer, Layer.succeed(Socket.WebSocketConstructor, options.webSocket ?? (url => new globalThis.WebSocket(url))))
 
@@ -149,17 +150,12 @@ export const makeRelayHttpClient = Effect.fn('relay peer client')(function* (opt
     }
   })
   yield* sweep.pipe(Effect.repeat(Schedule.spaced(Duration.millis(Math.max(1_000, idleMillis / 2)))), Effect.forkScoped)
-  yield* Effect.addFinalizer(() =>
-    Effect.suspend(() => {
-      const all = [...pools.values()].flat()
-      pools.clear()
-      return Effect.forEach(all, close, { discard: true })
-    }),
-  )
+  yield* Effect.addFinalizer(() => Effect.sync(() => pools.clear()))
 
   const open = (target: PeerTarget) =>
     Effect.gen(function* () {
-      const scope = yield* Scope.make()
+      // Until the body is read, the channel has no idle pool entry for teardown to find.
+      const scope = yield* Scope.fork(runtimeScope, 'sequential')
       const channel = yield* openPeerChannel(target, options.identity).pipe(
         Scope.provide(scope),
         Effect.onError(cause => Scope.close(scope, Exit.failCause(cause))),

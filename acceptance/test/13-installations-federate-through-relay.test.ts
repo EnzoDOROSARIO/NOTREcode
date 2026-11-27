@@ -77,9 +77,14 @@ describe('criterion 13: two installations without a public URL federate through 
         const thread = (yield* maoOk(cli, b, ['threads', 'new', 'behind two NATs'], secretB)).stdout.trim().split('\n')[0] ?? ''
         const invitation = (yield* maoOk(cli, b, ['share', thread, '--with', alice.did], secretB)).stdout.trim().split('\n')[0] ?? ''
         assert.include(invitation, peerUrl, 'the invitation carries the relay URL, not an address')
-        yield* maoOk(cli, a, ['accept', invitation])
         const identityB = /did:key:(z[1-9A-HJ-NP-Za-km-z]+)$/u.exec(peerUrl)?.[1] ?? ''
         const resource = `mao://${identityB}/thread/${thread}`
+        const accept = yield* spawnLongRunning('node', [cli, 'accept', invitation], { cwd: a.project, env: a.env })
+        assert.strictEqual(yield* accept.waitFor(/^mao:\/\//u), resource)
+        const exitCode = yield* accept.exitCode.pipe(
+          Effect.timeoutOrElse({ duration: '5 seconds', orElse: () => Effect.fail(new Error('mao accept printed its answer but did not exit')) }),
+        )
+        assert.strictEqual(exitCode, 0)
 
         // A, with no route to B but the relay, writes to and reads B's thread; B is the single writer.
         const sent = yield* maoOk(cli, a, [
