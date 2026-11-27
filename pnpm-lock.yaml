@@ -317,6 +317,12 @@ importers:
       '@maocode/host':
         specifier: workspace:*
         version: link:packages/host
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:packages/kernel
+      '@maocode/transport':
+        specifier: workspace:*
+        version: link:packages/transport
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.1

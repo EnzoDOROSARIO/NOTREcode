@@ -1,0 +1,152 @@
+import { type InvokeError, type OperationDef, type Participant, ResolutionError, type UnaryKind } from '@maocode/kernel'
+import type { TransportClient } from '@maocode/transport/client'
+import { Effect, Option, Queue, Schema, Stream } from 'effect'
+import type { SceneFixtureEntry, SceneReply } from './contracts.ts'
+
+/**
+ * The fake kernel a scene answers with ([plans/sandbox.md] §4.3): every call is answered from the scene's fixture, decoded
+ * through the operation's real output Schema, and a call the scene does not answer is refused and logged. Nothing reaches
+ * a socket, a file or a process: the fake is a `TransportClient`, which is what `KernelClient` is
+ * (`apps/web/src/web/kernel-client.ts`), so a component that calls `KernelClient.invoke` runs unchanged on it.
+ */
+
+/** The person the fake kernel answers as: a client that reads `participant` reads a real value, not a made-up shape. */
+const fixtureParticipant: Participant = { id: 'local', kind: 'human' }
+
+/** What stops a faked call: the scene did not answer it, or its fixture does not decode as that operation's output. */
+export class SceneRefusal extends Schema.TaggedError<SceneRefusal>()('SceneRefusal', {
+  scene: Schema.String,
+  operation: Schema.String,
+  input: Schema.Unknown,
+  reason: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/**
+ * Why a faked call has no answer, as an operation the kernel could not resolve: a scene is not a live kernel, and this is
+ * the wire error type the client's contract carries (`OperationFailed` wraps a plugin's own error instead).
+ */
+const unresolved = (operationId: string, scene: string, message: string): InvokeError =>
+  new ResolutionError({
+    operationId,
+    kind: 'MissingImpl',
+    involved: [scene],
+    message,
+    hint: `Fix scene ${scene} in its plugin's ui/scenes.ts: a scene answers every operation its UI calls, and a scene never falls through to a live kernel.`,
+  })
+
+/**
+ * The refusal of a call the scene does not answer, which a caller sees fail. A scene is a stand-in for the client's
+ * `invoke`, so its failures stay in that set: the kernel's resolution error, which names the scene and the fix.
+ */
+const unanswered = (operationId: string, scene: string, reason: string): InvokeError =>
+  unresolved(operationId, scene, `${operationId} has no answer in scene ${scene}: ${reason}`)
+
+/**
+ * A surface a scene has no live kernel behind: streaming, generations and the connection status belong to the connection.
+ * A scene hands back an empty stream, so a caller gets no made-up event instead of a hang or invented data.
+ */
+const emptyStream = <A>(): Stream.Stream<A> => Stream.empty as Stream.Stream<A>
+
+/** What a caller wants answered: the fixtures of its scene, or a script for a call the fixture leaves open. */
+export interface SceneKernelInput {
+  readonly scene: string
+  readonly fixtures: ReadonlyArray<SceneFixtureEntry>
+  /** Answers a call the fixtures do not name; `undefined` leaves that call refused. */
+  readonly call?: ((operation: string) => SceneReply | undefined) | undefined
+  /**
+   * Keeps one call open until the test settles it: the scene's `loading` state is the real UI waiting on a real read. A
+   * parked call is never answered and never refused, so the test proves what the view shows while it waits.
+   */
+  readonly park?: ((operation: string) => boolean) | undefined
+}
+
+/**
+ * What a scene's kernel answers with, and the calls it refused: a test asserts the refusal, a browser scene renders it.
+ * `SceneKernel.make` builds one from a scene's fixtures.
+ */
+export class SceneKernel {
+  /** The fake kernel a component's `KernelClient` layer takes. */
+  readonly client: TransportClient
+  /** Every call the scene refused, in call order, for a caller inside an effect. */
+  readonly refusals: Effect.Effect<ReadonlyArray<SceneRefusal>>
+  readonly #log: Queue.Queue<SceneRefusal>
+
+  private constructor(client: TransportClient, log: Queue.Queue<SceneRefusal>) {
+    this.client = client
+    this.#log = log
+    this.refusals = Effect.map(Queue.takeAll(log), found => [...found])
+  }
+
+  /** Every call the scene refused so far, read without effect: a test that settled a call reads what it left behind. */
+  refusedCalls(): ReadonlyArray<SceneRefusal> {
+    const found: Array<SceneRefusal> = []
+    for (let next = Effect.runSync(Queue.poll(this.#log)); Option.isSome(next); next = Effect.runSync(Queue.poll(this.#log))) found.push(next.value)
+    return found
+  }
+
+  /** The message a faked call ended with, whatever kind of failure it is: the UI's `describeError` reads the same text. */
+  static textOf(error: { readonly message: string }): string {
+    return error.message
+  }
+
+  /**
+   * The fake kernel for one scene. Every answer goes through the operation's output Schema, so a fixture that drifted from
+   * its contract fails the scene with the field path instead of rendering a shape the real one never sends.
+   */
+  static readonly make = Effect.fn('ui scenes kernel')(function* (input: SceneKernelInput) {
+    const log = yield* Queue.unbounded<SceneRefusal>()
+
+    // The logged input is what the UI sent, kept as it arrived so its hint can show the call to add.
+    const logRefusal = (operation: string, callInput: unknown, reason: string) =>
+      Queue.offer(
+        log,
+        new SceneRefusal({
+          scene: input.scene,
+          operation,
+          input: callInput,
+          reason,
+          hint: `Add { operation: '${operation}' } to the fixtures of scene ${input.scene}, with the output this state should show, or use the scene that answers it.`,
+        }),
+      )
+
+    const resolve = (operation: string): SceneReply | undefined =>
+      input.fixtures.find(fixture => fixture.operation === operation)?.reply ?? input.call?.(operation)
+
+    // A fixture's answer is the operation's own value; a refusal is what a client can see fail (never the plugin's error).
+    const invoke = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, callInput: I): Effect.Effect<O, E | InvokeError> => {
+      if (input.park?.(operation.id) === true) return Effect.never
+      const reply = resolve(operation.id)
+      if (reply === undefined) {
+        const reason = `${operation.id} is not in this scene's fixtures`
+        return Effect.andThen(logRefusal(operation.id, callInput, reason), Effect.fail(unanswered(operation.id, input.scene, reason)))
+      }
+      // The fixture is the whole answer: a failure fixture fails where the caller waits, as the server's own error would.
+      if (!reply.ok) return Effect.fail(unanswered(operation.id, input.scene, reply.error))
+      return Schema.decodeUnknownEffect(operation.output)(reply.output).pipe(
+        Effect.mapError((error: Schema.SchemaError) => unanswered(operation.id, input.scene, `the fixture does not match its output: ${error.message}`)),
+      )
+    }
+
+    const client: TransportClient = {
+      participant: fixtureParticipant,
+      invoke,
+      invokeById: (operation, callInput) => {
+        const reply = resolve(operation)
+        if (reply === undefined) {
+          const reason = `${operation} is not in this scene's fixtures`
+          return Effect.andThen(logRefusal(operation, callInput, reason), Effect.fail(unanswered(operation, input.scene, reason)))
+        }
+        return reply.ok ? Effect.succeed(reply.output) : Effect.fail(unanswered(operation, input.scene, reply.error))
+      },
+      stream: () => emptyStream(),
+      generations: emptyStream(),
+      status: emptyStream(),
+      // A still kernel: the protocol and the backlog are the connection's, so a scene reports nothing rather than a number.
+      protocol: Effect.succeed(0),
+      backlog: Effect.succeed({ streams: 0, queued: 0 }),
+    }
+
+    return new SceneKernel(client, log)
+  })
+}
