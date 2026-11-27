@@ -4,10 +4,20 @@ Give an executor this file, its plan path, its chunk and its do-not-touch list. 
 
 ## Workspace and base
 
-1. Create your own workspace, then `jj new main@origin` right after creating it, unless the task names another base.
-   An older copy of the workspace tool bases on a stale revision.
-2. Run `pnpm install --offline --frozen-lockfile` inside it; packages new on main are not linked otherwise.
-3. Work only in your own `agent-<name>` directory, absolute paths. Never edit another session's working copy.
+Fetch main and create your workspace directly on the fetched revision. Use the clean checkout designated for
+workspace setup as `<repo>`, never another agent's live checkout. Replace the placeholders with absolute paths and
+your agent name; pass a different `--revision` only if the task names another base.
+
+```sh
+jj -R <repo> git fetch
+jj -R <repo> workspace add --name <agent> --revision main@origin <repo-parent>/agent-<agent>
+```
+
+1. These are the only setup writes allowed in the designated checkout. They do not select a different `@` there,
+   but jj can snapshot unsaved changes even during fetch or workspace creation. If there is no clean setup checkout,
+   ask the lead to create your workspace; do not run `jj new` there to pick a base.
+2. Run `pnpm install --offline --frozen-lockfile` inside your workspace; packages new on main are not linked otherwise.
+3. Work only in your own `agent-<name>` directory, using absolute paths. Never edit another session's working copy.
 
 ## Follow the plan
 
@@ -91,7 +101,8 @@ _Evidence:_ `ext === ext ? target.languageId : target.languageId` meant the feat
 
 NEVER run any jj command that changes state (`new`, `edit`, `rebase`, `describe`, `squash`, `abandon`, `restore`) with
 your shell in another session's working copy: it holds that session's uncommitted work. `cd` into your own workspace
-first, or pass `-R <your dir>`.
+first, or pass `-R <your dir>`. Only the two setup commands above may target the clean checkout designated for
+workspace creation.
 _Evidence:_ an agent ran `jj new` in the lead's working copy and moved its `@` and uncommitted work; the lead had to
 restore the revision, and the brief gained this rule.
 

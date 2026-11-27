@@ -47,9 +47,9 @@ Load them into every executor prompt; a rule the executor cannot read is a rule 
 
 ## 3. Workspaces (one per agent)
 
-1. Create your own: `jj workspace add --name <agent> --revision main@origin <parent>/agent-<agent>`, or the repo's
-   `node --run agent:workspace -- <agent>`. Verify the base is `main@origin` before working; an older copy of the tool
-   based workspaces on a stale revision.
+1. Fetch and create your own workspace on `main@origin` from the clean checkout designated for setup. Follow the
+   [executor brief](references/executor-brief.md#workspace-and-base) for the exact commands; never target a live agent
+   checkout, because jj can snapshot it while fetching or adding a workspace.
 2. `pnpm install --offline --frozen-lockfile` inside the new workspace: packages that are new on main are not linked
    otherwise. Reinstall whenever the base moves.
 3. Work only in your own directory, by absolute path.

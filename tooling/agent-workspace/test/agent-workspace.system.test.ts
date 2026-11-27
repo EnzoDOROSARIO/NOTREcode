@@ -108,6 +108,49 @@ describe('agent workspaces', () => {
   )
 
   it.effect(
+    'the executor brief fetches main and creates a workspace without moving the source working copy',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* scratchRepository({ remote: true })
+        const origin = path.join(repository.scratch, 'origin')
+        const sourceFile = path.join(repository.repo, 'src/value.ts')
+        yield* fs.writeFileString(path.join(origin, 'src/value.ts'), 'export const value = 2\n')
+        yield* repository.jj(['describe', '-m', 'new main'], origin)
+        yield* repository.jj(['bookmark', 'set', 'main', '-r', '@'], origin)
+        const setup = path.join(repository.scratch, 'setup')
+        yield* repository.jj(['workspace', 'add', '--name', 'setup', '--revision', 'main@origin', setup])
+        yield* fs.writeFileString(sourceFile, 'export const value = 9\n')
+        const commit = (cwd: string, revision: string) => repository.jj(['--ignore-working-copy', 'log', '-r', revision, '--no-graph', '-T', 'commit_id'], cwd)
+        const before = yield* commit(repository.repo, '@')
+        const setupBefore = yield* commit(setup, '@')
+        const docs = path.resolve(import.meta.dirname, '../../../.agents/skills/plan-and-delegate/references/executor-brief.md')
+        const recipe =
+          /^```sh\n(jj -R <repo> git fetch)\n(jj -R <repo> workspace add --name <agent> --revision main@origin <repo-parent>\/agent-<agent>)\n```$/mu.exec(
+            yield* fs.readFileString(docs),
+          )
+        if (recipe === null) return yield* Effect.die(new Error('The executor brief must provide the two safe workspace creation commands.'))
+        const created = path.join(repository.scratch, 'agent-alpha')
+        for (const command of recipe.slice(1)) {
+          yield* repository.jj(
+            command
+              .split(' ')
+              .slice(1)
+              .map(arg => arg.replaceAll('<repo>', setup).replaceAll('<repo-parent>', repository.scratch).replaceAll('<agent>', 'alpha')),
+            repository.scratch,
+          )
+          assert.strictEqual(yield* commit(repository.repo, '@'), before, command)
+          assert.strictEqual(yield* commit(setup, '@'), setupBefore, command)
+        }
+        assert.strictEqual(yield* fs.readFileString(sourceFile), 'export const value = 9\n')
+        assert.strictEqual(yield* commit(created, '@-'), yield* commit(origin, 'main'))
+        assert.strictEqual(yield* fs.readFileString(path.join(created, 'src/value.ts')), 'export const value = 2\n')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.effect(
     'two agents are isolated: an edit in one leaves the other’s files and @ untouched',
     () =>
       Effect.gen(function* () {
