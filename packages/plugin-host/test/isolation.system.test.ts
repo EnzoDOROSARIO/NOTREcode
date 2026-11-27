@@ -163,6 +163,25 @@ layer(platform, { excludeTestServices: true, timeout: '20 seconds' })('isolated 
     ),
   )
 
+  it.effect('a wrapper that exists but cannot run is refused like a missing one, with its own reason', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-nowrap-' })
+        // Named `unshare`, so the host probes it the way it probes Linux's real one: here the probe exits non-zero.
+        const refused = path.join(root, 'unshare')
+        yield* fs.writeFileString(refused, '#!/bin/sh\necho "unshare: write failed /proc/self/uid_map: Operation not permitted" >&2\nexit 1\n')
+        yield* fs.chmod(refused, 0o755)
+        const { host } = yield* isolatedWorkspace({ id: 'refused-wrap', grant: emptyGrant, isolation: { network: { denyWrapper: [refused] } } })
+        const outcome = yield* expectTag(yield* host.reload, 'Kept')
+        assert.include(outcome.reason, 'not granted network access')
+        assert.include(outcome.reason, 'unshare cannot create a user namespace here')
+        assert.include(outcome.reason, 'allowUnenforced', 'the reason carries the recovery hint')
+      }),
+    ),
+  )
+
   it.effect(
     'allowUnenforced runs it unwrapped, with the network, when no wrapper exists',
     () =>

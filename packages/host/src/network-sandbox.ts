@@ -9,6 +9,12 @@ export const denyNetworkProfile = '(version 1)(allow default)(deny network*)'
 /** Absolute paths only: a PATH lookup could pick a look-alike, and Nix PATH execs stall on some machines. */
 const unshareCandidates = ['/usr/bin/unshare', '/bin/unshare', '/run/current-system/sw/bin/unshare']
 
+/**
+ * What names the Linux wrapper's binary in a prefix: `unshare`, never its path. A caller that runs children probes it,
+ * since it can exist in every candidate directory and still be refused where user namespaces are restricted.
+ */
+export const unshareName = 'unshare'
+
 const candidatesFor = (platform: string): ReadonlyArray<ReadonlyArray<string>> => {
   if (platform === 'darwin') return [['/usr/bin/sandbox-exec', '-p', denyNetworkProfile]]
   // A new user namespace (so no privilege is needed) with a new network namespace: only a downed loopback inside.

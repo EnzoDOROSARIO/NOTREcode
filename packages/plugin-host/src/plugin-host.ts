@@ -16,8 +16,8 @@ import {
   Stream,
   SubscriptionRef,
 } from 'effect'
-import { denyNetworkWrapper, Host } from '@maocode/host'
-import { ChildProcessSpawner } from 'effect/process'
+import { denyNetworkWrapper, Host, unshareName } from '@maocode/host'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type PluginEvent, pluginsHistory, pluginsOutcomes, pluginsRevert, type ReloadOutcome, RevertUnavailable } from './contracts.ts'
 import { type IsolationSettings, makeIsolatedPlugin, type NetworkDenial } from './isolation/isolated-plugin.ts'
 import { BridgeFault, IsolatedSpec } from './isolation/protocol.ts'
@@ -236,6 +236,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
 
     const networkDenial = (network: IsolationNetwork) =>
       Effect.gen(function* () {
+        const spawnerHere = Option.getOrThrow(spawner)
         const allowUnenforced = network.allowUnenforced ?? false
         const configured = network.denyWrapper
         const prefix =
@@ -254,6 +255,22 @@ export const makePluginHost = (options: PluginHostOptions) =>
           } satisfies NetworkDenial
         if (path.isAbsolute(program) && !(yield* fs.exists(program).pipe(Effect.orElseSucceed(() => false))))
           return { _tag: 'Unavailable', reason: `the network-deny wrapper ${program} does not exist`, allowUnenforced } satisfies NetworkDenial
+        // Existing is not working: Linux's `unshare --user` exists everywhere and still fails with "unshare: write failed
+        // /proc/self/uid_map: Operation not permitted" wherever unprivileged user namespaces are restricted (Ubuntu 23.10+
+        // AppArmor, the GitHub Actions runner). Probing it here refuses honestly instead of failing every isolated plugin.
+        if (path.basename(program) === unshareName) {
+          const ran = Effect.scoped(
+            Effect.flatMap(spawnerHere.spawn(ChildProcess.make(program, [...rest, 'true'], { stdin: 'ignore' })), child => child.exitCode),
+          ).pipe(Effect.orElseSucceed(() => 'spawn failed'))
+          const outcome = yield* Effect.timeoutOption(ran, '5 seconds')
+          // Zero is the only answer that keeps the wrapper: a refusal writes why to stderr and exits 1.
+          if (!(Option.isSome(outcome) && Number(outcome.value) === 0))
+            return {
+              _tag: 'Unavailable',
+              reason: 'unshare cannot create a user namespace here (unprivileged user namespaces are restricted)',
+              allowUnenforced,
+            } satisfies NetworkDenial
+        }
         return { _tag: 'Wrapped', prefix: [program, ...rest] } satisfies NetworkDenial
       })
 
