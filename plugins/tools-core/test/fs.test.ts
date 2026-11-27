@@ -86,6 +86,27 @@ describe('fs.write and fs.edit', () => {
     }),
   )
 
+  it.live('a read receipt is per process: an edit legal in one process is still blind in another on the same workspace', () =>
+    Effect.gen(function* () {
+      // Process A: the thread reads the file and edits it, which is legal there.
+      const first = yield* workspace({ files: { 'notes.txt': 'one\n' } })
+      yield* first.kernel.invoke(fsRead, { path: 'notes.txt' }).pipe(withInvocation(threadA))
+      yield* first.kernel.invoke(fsWrite, { path: 'notes.txt', content: 'two\n' }).pipe(withInvocation(threadA))
+      assert.strictEqual(yield* first.fs.readFileString(`${first.root}/notes.txt`), 'two\n')
+
+      // Process B: same workspace, its own kernel and its own receipts, so the read there grants nothing here.
+      const second = yield* workspace({ root: first.root })
+      const blind = yield* Effect.flip(second.kernel.invoke(fsWrite, { path: 'notes.txt', content: 'three\n' }).pipe(withInvocation(threadA)))
+      assert.isTrue(blind._tag === 'FileNotRead' && blind.reason === 'never-read', 'a blind write is refused by design, not merged')
+      assert.isTrue(blind._tag === 'FileNotRead' && blind.hint.includes('fs.read'), 'the refusal carries the re-read hint')
+      assert.strictEqual(yield* second.fs.readFileString(`${second.root}/notes.txt`), 'two\n', 'nothing was written')
+
+      // Reading in that process is what makes its edit legal.
+      yield* second.kernel.invoke(fsRead, { path: 'notes.txt' }).pipe(withInvocation(threadA))
+      assert.strictEqual((yield* second.kernel.invoke(fsWrite, { path: 'notes.txt', content: 'three\n' }).pipe(withInvocation(threadA))).created, false)
+    }),
+  )
+
   it.live('edits apply in order and write once; a missing or ambiguous anchor writes nothing and names candidate lines', () =>
     Effect.gen(function* () {
       const { kernel, fs, path, root } = yield* workspace({ files: { 'app.ts': 'const a = 1\nconst b = 1\nexport const total = a + b\n' } })

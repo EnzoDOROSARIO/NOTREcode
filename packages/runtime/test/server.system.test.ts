@@ -2,6 +2,7 @@ import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { fleetEnroll } from '@maocode/fleet/contracts'
 import { Kernel } from '@maocode/kernel'
+import { toolsList } from '@maocode/mcp/contracts'
 import { installationInfo } from '@maocode/federation/contracts'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { connect } from '@maocode/transport/client'
@@ -106,6 +107,38 @@ describe('server profile over loopback', () => {
               { status: 200, body: { status: 'ok' } },
               'the server profile answers liveness without a token',
             )
+          }).pipe(
+            Effect.provide(
+              server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home, MAOCODE_SECRET_ALICE: token }))),
+            ),
+          )
+        }).pipe(Effect.scoped),
+      timeout,
+    )
+
+    it.effect(
+      '@tools serves what tools.list offers and refuses the rest, and an admin operation still needs @admin',
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          yield* dirs.writeJson(dirs.installationFile, {
+            server: { port: 0, expose: ['@tools'], tokens: [{ token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } }] },
+          })
+          yield* Effect.gen(function* () {
+            const runtime = yield* Runtime
+            const running = Option.getOrThrow(runtime.server)
+            const client = yield* connect(running.wsUrl, { token })
+            const offered = new Set((yield* client.invoke(toolsList, {})).tools.map(tool => tool.operation))
+            assert.includeMembers([...offered], ['tools.list'], 'the tool catalog itself is a tool')
+            assert.notInclude(offered, 'plugins.install', 'an @admin operation is never a tool')
+
+            // What tools.list offers is served...
+            assert.strictEqual(yield* post({ url: running.url, operation: 'tools.list', token }), 200)
+            assert.strictEqual(yield* post({ url: running.url, operation: 'threads.list', token }), 200)
+            // ...the rest is not, neither an unexposed operation nor an @admin one.
+            assert.notInclude(offered, 'runs.recover')
+            assert.strictEqual(yield* post({ url: running.url, operation: 'runs.recover', token }), 403)
+            assert.strictEqual(yield* post({ url: running.url, operation: 'plugins.install', token }), 403, '@tools never widens to @admin')
           }).pipe(
             Effect.provide(
               server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home, MAOCODE_SECRET_ALICE: token }))),

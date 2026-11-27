@@ -68,7 +68,8 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
    `force`, then `workspaces.create`); the tools never fall back to another directory.
 3. **Read receipts per thread.** `fs.read` records the file's mtime and size for the calling thread (or participant
    outside a thread). `fs.write` / `fs.edit` on an existing file need a receipt that still matches, else `FileNotRead`
-   (`never-read` / `changed-since-read`). Writes refresh the receipt. `fs.applyPatch` needs none: its context lines
+   (`never-read` / `changed-since-read`). A receipt is per process: a second process on the same workspace is blind until
+   it reads (`test/fs.test.ts`, plans/17 R5), which is deliberate — no blind write is merged from another process. Writes refresh the receipt. `fs.applyPatch` needs none: its context lines
    prove what it changes.
 4. **Shell output keeps the tail** (errors and summaries come last) and counts dropped bytes. The environment drops
    names that look like credentials (`TOKEN`, `SECRET`, `PASSW`, `API_KEY`, `AUTH`, `SESSION`, …) except

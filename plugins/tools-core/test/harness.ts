@@ -21,12 +21,14 @@ export const workspace = (
     readonly approvals?: ApprovalsOptions
     readonly files?: Readonly<Record<string, string>>
     readonly plugins?: ReadonlyArray<Plugin<never>>
+    /** An existing workspace root, so two kernels can model two processes on one repository. */
+    readonly root?: string
   } = {},
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'tools-core-' })
+    const root = options.root ?? (yield* fs.makeTempDirectoryScoped({ prefix: 'tools-core-' }))
     yield* Effect.forEach(
       Object.entries(options.files ?? {}),
       ([file, content]) =>
