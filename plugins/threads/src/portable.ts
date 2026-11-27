@@ -1,0 +1,466 @@
+import { contribute, CurrentInvocation, delegationChain, definePlugin, Kernel, KernelHandle, type Participant } from '@maocode/kernel'
+import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
+import { migrate } from '@maocode/storage-sqlite'
+import { Clock, Effect, Semaphore, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
+import {
+  Message,
+  MessageAttachmentFailed,
+  type MessagesEvent,
+  messagesList,
+  messagesSend,
+  messagesWatch,
+  operations,
+  type ParticipantRef,
+  presenceGet,
+  Thread,
+  threadExportFormat,
+  type ThreadProjectUnavailable,
+  threadsArchive,
+  threadsCreate,
+  threadsDiff,
+  threadsLink,
+  threadsTree,
+  type ThreadsEvent,
+  threadsExport,
+  threadsFork,
+  threadsGet,
+  threadsImport,
+  threadsList,
+  threadsPurge,
+  threadsPurgeable,
+  threadsHousekeeping,
+  threadsRename,
+  threadsSearch,
+  threadsUnarchive,
+  threadsWatch,
+  type ThreadsStorageFailure,
+} from './contracts.ts'
+import { ThreadLineage } from './lineage.ts'
+import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts'
+import { makePresence } from './presence.ts'
+import { ThreadSearch, ThreadSearchIndex } from './search.ts'
+import { makeStore, migrations } from './store.ts'
+
+const defaultPageSize = 50
+const defaultSearchLimit = 20
+const defaultPurgeDays = 30
+const defaultPurgeLimit = 200
+const dayMillis = 24 * 60 * 60 * 1000
+
+export interface ThreadsOptions {
+  /**
+   * `auto` (default) indexes threads and messages with SQLite FTS5 when the build has it and falls back to LIKE
+   * otherwise; `like` always takes the fallback, which tests use to prove both paths return the same result.
+   */
+  readonly search?: 'auto' | 'like'
+  /** Auto-archive settled threads; absent, no fiber runs and `threads.housekeeping` reports `enabled: false`. */
+  readonly housekeeping?: ThreadsHousekeepingOptions
+}
+
+const toRef = (participant: Participant): ParticipantRef => ({
+  id: participant.id,
+  kind: participant.kind,
+  installation: participant.installation ?? null,
+})
+
+/** A fork keeps the source title but must stay inside the 200-character contract. */
+const forkTitle = (title: string): string => `${title.slice(0, 190)} (fork)`
+
+/** The change feeds on the event bus: every process sharing the bus backend sees them. */
+const threadsTopic = EventTopic.make({ name: 'threads.threads', schema: Thread })
+const messagesTopic = EventTopic.make({ name: 'threads.messages', schema: Message })
+
+/** Live state of one database in this process: the bus, the write order and presence. */
+interface Live {
+  readonly bus: EventBusShape
+  /** Insert and publish happen under one permit, so the feed carries each thread's messages in seq order. */
+  readonly writes: Semaphore.Semaphore
+  readonly presence: ReturnType<typeof makePresence>
+}
+
+/**
+ * Keyed by the `SqlClient` the entry point provides once for every generation, so a reload of any plugin keeps the
+ * feeds: subscriptions opened before it still receive what mutations publish after it.
+ */
+const lives = new WeakMap<SqlClient.SqlClient, Live>()
+
+const liveFor = (sql: SqlClient.SqlClient) =>
+  Effect.gen(function* () {
+    const existing = lives.get(sql)
+    if (existing) return existing
+    const created: Live = { bus: yield* EventBuses.resolve(sql), writes: yield* Semaphore.make(1), presence: makePresence() }
+    const live = lives.get(sql) ?? created
+    lives.set(sql, live)
+    return live
+  })
+
+/**
+ * Threads, messages, search, fork and export/import over SQLite. Setup needs the `SqlClient` the entry point provides
+ * and applies this plugin's migrations. Live updates go through the `EventBus` the entry point provides (in process
+ * by default; the `sqlite` backend reaches every process on the same database).
+ */
+export const makePortableThreadsPlugin = (
+  options: ThreadsOptions & {
+    /** Local runtimes may validate a project label as a checkout path. */
+    readonly checkProject?: (project: string | undefined) => Effect.Effect<string | undefined, ThreadProjectUnavailable>
+  } = {},
+) =>
+  definePlugin({
+    id: 'threads',
+    version: '0.3.0',
+    operations,
+    setup: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* migrate({ plugin: 'threads', migrations })
+      yield* ThreadSearchIndex.backfill(sql)
+      const fullTextSearch = options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql)
+      const store = makeStore({ sql, fullTextSearch })
+      const live = yield* liveFor(sql)
+      // The sweeper reaches the kernel once it is live; `KernelHandle.ready` never resumes during generation 1.
+      const housekeeping = options.housekeeping
+      if (housekeeping !== undefined) {
+        const handle = yield* KernelHandle
+        yield* Effect.forkScoped(
+          Effect.flatMap(handle.ready, kernel => Effect.provideService(Housekeeping.loop({ ...housekeeping, store }), Kernel, kernel)).pipe(
+            Effect.catchCause(cause => Effect.logWarning('threads: the auto-archive fiber stopped; it sweeps again after a restart', cause)),
+          ),
+        )
+      }
+      const publishThread = (thread: Thread) => Effect.as(live.bus.publish(threadsTopic, thread), thread)
+      const changeThread = <E>(change: (at: number) => Effect.Effect<Thread, E>) =>
+        Clock.currentTimeMillis.pipe(Effect.flatMap(change), Effect.flatMap(publishThread), Semaphore.withPermit(live.writes))
+
+      return [
+        contribute(threadsCreate).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const project = options.checkProject === undefined ? input.project : yield* options.checkProject(input.project)
+              return yield* changeThread(at =>
+                store.createThread({
+                  id: crypto.randomUUID(),
+                  title: input.title,
+                  project: project ?? null,
+                  archivedAt: null,
+                  forkedFrom: null,
+                  importedFrom: null,
+                  createdBy: toRef(invocation.participant),
+                  createdAt: at,
+                  updatedAt: at,
+                }),
+              )
+            }),
+        }),
+        contribute(threadsGet).impl({ name: 'sqlite', strength: 'default', run: input => store.resolveThread(input.thread) }),
+        contribute(threadsList).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            store.listThreadsPage({
+              project: input.project,
+              includeArchived: input.includeArchived,
+              limit: input.limit ?? defaultPageSize,
+              cursor: input.cursor,
+            }),
+        }),
+        contribute(threadsSearch).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const terms = ThreadSearch.queryTerms(input.query)
+              if (terms.length === 0) return { hits: [] }
+              const scope = { project: input.project, includeArchived: input.includeArchived }
+              const limit = input.limit ?? defaultSearchLimit
+              if (!store.fullTextSearch) {
+                const rows = yield* store.searchLike({ terms, ...scope })
+                return { hits: ThreadSearch.rankHits({ rows, terms, limit }) }
+              }
+              const match = ThreadSearch.ftsMatchExpression(terms)
+              if (match === undefined) return { hits: [] }
+              const rows = yield* store.searchFullText({ match, ...scope })
+              return { hits: ThreadSearch.rankHits({ rows, terms, limit }) }
+            }),
+        }),
+        contribute(threadsWatch).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                // Subscribe before reading the snapshot so no change falls between the two; upserts are idempotent.
+                const changes = yield* live.bus.subscribe(threadsTopic)
+                const snapshot = yield* store.listThreads(input)
+                // A lagged watcher missed changes: a fresh snapshot replaces its list, as after a restart.
+                const deltas = changes.pipe(
+                  Stream.filter(delivery => delivery._tag === 'Lagged' || input.project === undefined || delivery.value.project === input.project),
+                  Stream.mapEffect((delivery): Effect.Effect<ThreadsEvent, ThreadsStorageFailure> => {
+                    if (delivery._tag === 'Lagged') return Effect.map(store.listThreads(input), threads => ({ _tag: 'Snapshot', threads }))
+                    const thread = delivery.value
+                    return Effect.succeed(
+                      thread.archivedAt !== null && input.includeArchived !== true ? { _tag: 'Removed', thread: thread.id } : { _tag: 'Upserted', thread },
+                    )
+                  }),
+                )
+                return Stream.concat(Stream.succeed<ThreadsEvent>({ _tag: 'Snapshot', threads: snapshot }), deltas)
+              }),
+            ),
+        }),
+        contribute(threadsExport).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const thread = yield* store.getThread(input.threadId)
+              const messages = yield* store.listMessages({ thread: thread.id, cursor: undefined, order: 'asc', limit: -1 })
+              return { format: threadExportFormat, version: 1, exportedAt: yield* Clock.currentTimeMillis, thread, messages }
+            }),
+        }),
+        contribute(threadsImport).impl({
+          name: 'sqlite',
+          strength: 'default',
+          // `asNew: true` in the input is the explicit opt-in: nothing is imported without it.
+          run: input =>
+            Effect.gen(function* () {
+              const document = input.document
+              const thread: Thread = {
+                id: crypto.randomUUID(),
+                title: document.thread.title,
+                project: document.thread.project,
+                createdBy: document.thread.createdBy,
+                createdAt: document.thread.createdAt,
+                updatedAt: document.thread.updatedAt,
+                archivedAt: document.thread.archivedAt,
+                // Lineage travels with the document; the source ids stay visible as provenance.
+                forkedFrom: document.thread.forkedFrom,
+                importedFrom: { threadId: document.thread.id, exportedAt: document.exportedAt, messageIds: document.messages.map(message => message.id) },
+              }
+              const created = yield* store.createThreadWithMessages({
+                thread,
+                messages: document.messages.map(message => ({
+                  id: crypto.randomUUID(),
+                  thread: thread.id,
+                  seq: message.seq,
+                  parts: message.parts,
+                  author: message.author,
+                  onBehalfOf: message.onBehalfOf,
+                  chain: message.chain ?? null,
+                  correlationId: message.correlationId,
+                  at: message.at,
+                })),
+              })
+              return yield* publishThread(created)
+            }).pipe(Semaphore.withPermit(live.writes)),
+        }),
+        contribute(threadsFork).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const source = yield* store.getThread(input.threadId)
+              const all = yield* store.listMessages({ thread: source.id, cursor: undefined, order: 'asc', limit: -1 })
+              const atSeq = input.atSeq
+              const kept = atSeq === undefined ? all : all.filter(message => message.seq <= atSeq)
+              const forkedAt = kept.at(-1)?.seq ?? 0
+              const at = yield* Clock.currentTimeMillis
+              const thread: Thread = {
+                id: crypto.randomUUID(),
+                title: forkTitle(source.title),
+                project: source.project,
+                createdBy: toRef(invocation.participant),
+                createdAt: at,
+                updatedAt: at,
+                archivedAt: null,
+                forkedFrom: { threadId: source.id, seq: forkedAt },
+                importedFrom: null,
+              }
+              const created = yield* store.createThreadWithMessages({
+                thread,
+                messages: kept.map(message => ({
+                  id: crypto.randomUUID(),
+                  thread: thread.id,
+                  seq: message.seq,
+                  parts: message.parts,
+                  author: message.author,
+                  onBehalfOf: message.onBehalfOf,
+                  chain: message.chain ?? null,
+                  correlationId: message.correlationId,
+                  at: message.at,
+                })),
+              })
+              return yield* publishThread(created)
+            }).pipe(Semaphore.withPermit(live.writes)),
+        }),
+        contribute(threadsLink).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const seq = input.seq ?? null
+              yield* ThreadLineage.refuseCycle(store, { thread: input.threadId, parent: input.parentId })
+              yield* store.link({ thread: input.threadId, parent: input.parentId, kind: input.kind, seq, at: yield* Clock.currentTimeMillis })
+              return { threadId: input.parentId, kind: input.kind, seq }
+            }),
+        }),
+        contribute(threadsTree).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.tree(store, input) }),
+        contribute(threadsDiff).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.diff(store, input) }),
+        contribute(threadsRename).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input => changeThread(at => store.renameThread({ thread: input.thread, title: input.title, at })),
+        }),
+        contribute(threadsArchive).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input => changeThread(at => store.setArchived({ thread: input.thread, archivedAt: at, at })),
+        }),
+        contribute(threadsUnarchive).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input => changeThread(at => store.setArchived({ thread: input.thread, archivedAt: null, at })),
+        }),
+        contribute(threadsPurgeable).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const olderThanDays = input.olderThanDays ?? defaultPurgeDays
+              const limit = input.limit ?? defaultPurgeLimit
+              const before = (yield* Clock.currentTimeMillis) - olderThanDays * dayMillis
+              // One extra row says whether another page exists without a COUNT.
+              const rows = yield* store.archivedBefore({ before, project: input.project, limit })
+              const page = rows.slice(0, limit)
+              const counts = yield* store.messageCounts(page.map((thread: Thread) => thread.id))
+              return {
+                threads: page.map(thread => ({ thread, messages: counts.get(thread.id)?.messages ?? 0 })),
+                more: rows.length > limit,
+              }
+            }),
+        }),
+        contribute(threadsPurge).impl({
+          name: 'sqlite',
+          strength: 'default',
+          // `confirm: true` in the input is the explicit opt-in: nothing is deleted without it.
+          run: input =>
+            Effect.gen(function* () {
+              // Sequential on purpose: each purge is one transaction, and a failure names the thread it stopped at.
+              const outcomes = yield* Effect.forEach(input.threads, thread => store.purge(thread).pipe(Effect.map(result => ({ thread, result }))), {
+                concurrency: 1,
+              })
+              const purged = outcomes.filter(outcome => outcome.result.purged).map(outcome => outcome.thread)
+              const skipped = outcomes
+                .filter(outcome => !outcome.result.purged)
+                .map(outcome => ({ thread: outcome.thread, reason: outcome.result.known ? ('not-archived' as const) : ('not-found' as const) }))
+              yield* Effect.annotateCurrentSpan({ purged: purged.length, skipped: skipped.length })
+              return { purged, skipped }
+            }).pipe(Effect.withSpan('threads purge'), Semaphore.withPermit(live.writes)),
+        }),
+        contribute(threadsHousekeeping).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input => Housekeeping.state({ store, config: options.housekeeping, project: input.project }),
+        }),
+
+        contribute(messagesSend).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              // A storing plugin (artifacts) turns attachments into AttachmentRef parts in `prepare`; left over, nothing can store them.
+              if ((input.attachments?.length ?? 0) > 0)
+                return yield* new MessageAttachmentFailed({
+                  message: `${input.attachments?.length} attachment(s) were not stored: no artifact store is loaded`,
+                  hint: 'Enable the artifacts plugin (mao plugins enable artifacts), or send the file content as text.',
+                })
+              // Provenance comes from the authenticated invocation; the input has no field for it.
+              const invocation = yield* CurrentInvocation
+              const onBehalfOf = invocation.participant.onBehalfOf
+              const appended = yield* store.appendMessage({
+                id: crypto.randomUUID(),
+                thread: input.thread,
+                parts: input.parts,
+                author: toRef(invocation.participant),
+                onBehalfOf: onBehalfOf === undefined ? null : toRef(onBehalfOf),
+                chain: onBehalfOf === undefined ? null : delegationChain(onBehalfOf).map(toRef),
+                correlationId: invocation.correlationId,
+                at: yield* Clock.currentTimeMillis,
+              })
+              yield* live.bus.publish(messagesTopic, appended.message)
+              yield* live.bus.publish(threadsTopic, appended.thread)
+              return appended.message
+            }).pipe(Semaphore.withPermit(live.writes)),
+        }),
+        contribute(messagesList).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              yield* store.getThread(input.thread)
+              const limit = input.limit ?? defaultPageSize
+              // One extra row says whether another page exists without a COUNT.
+              const rows = yield* store.listMessages({ thread: input.thread, cursor: input.cursor, order: input.order ?? 'asc', limit: limit + 1 })
+              const messages = rows.slice(0, limit)
+              const last = messages.at(-1)
+              return { messages, next: rows.length > limit && last ? last.seq : null }
+            }),
+        }),
+        contribute(messagesWatch).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                // Subscribe before reading the snapshot: a message committed before the read is in the snapshot and its
+                // delta is dropped by seq; one committed after is only a delta.
+                const changes = yield* live.bus.subscribe(messagesTopic)
+                yield* store.getThread(input.thread)
+                const after = input.cursor ?? 0
+                const messages = yield* store.listMessages({ thread: input.thread, cursor: after, order: 'asc', limit: -1 })
+                const cursor = Math.max(after, messages.at(-1)?.seq ?? 0)
+                const invocation = yield* CurrentInvocation
+                const watcherId = crypto.randomUUID()
+                yield* Effect.acquireRelease(
+                  Effect.sync(() => live.presence.watch(input.thread, { watcherId, participant: toRef(invocation.participant) })),
+                  () => Effect.sync(() => live.presence.unwatch(input.thread, watcherId)),
+                )
+                // A seq jump means messages this process never saw (another process wrote to the same database without a
+                // shared bus) and a `Lagged` means the bus dropped some for this slow watcher: either way, read them from
+                // the store after the last delivered seq, so deltas stay contiguous and a resume cursor never skips one.
+                const deltas = changes.pipe(
+                  Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value.thread === input.thread),
+                  Stream.mapAccumEffect(
+                    () => cursor,
+                    (last, delivery): Effect.Effect<readonly [number, ReadonlyArray<Message>], ThreadsStorageFailure> => {
+                      if (delivery._tag === 'Lagged')
+                        return Effect.map(store.listMessages({ thread: input.thread, cursor: last, order: 'asc', limit: -1 }), missed => [
+                          missed.at(-1)?.seq ?? last,
+                          missed,
+                        ])
+                      const message = delivery.value
+                      if (message.seq <= last) return Effect.succeed([last, []])
+                      if (message.seq === last + 1) return Effect.succeed([message.seq, [message]])
+                      return Effect.map(store.listMessages({ thread: input.thread, cursor: last, order: 'asc', limit: message.seq - last }), missed => [
+                        missed.at(-1)?.seq ?? last,
+                        missed,
+                      ])
+                    },
+                  ),
+                  Stream.map((message): MessagesEvent => ({ _tag: 'Delta', message, cursor: message.seq })),
+                )
+                return Stream.concat(Stream.succeed<MessagesEvent>({ _tag: 'Snapshot', thread: input.thread, messages, cursor }), deltas)
+              }),
+            ),
+        }),
+
+        contribute(presenceGet).impl({
+          name: 'actor',
+          strength: 'default',
+          run: input => Effect.map(store.getThread(input.thread), () => live.presence.read(input.thread)),
+        }),
+      ]
+    }),
+  })

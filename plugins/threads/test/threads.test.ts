@@ -5,6 +5,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { messagesList, threadsArchive, threadsGet, threadsList, threadsRename, threadsUnarchive } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
+import { makePortableThreadsPlugin } from '../src/portable.ts'
 import { alice, createThread, database, send, watchThreads } from './harness.ts'
 
 describe('threads', () => {
@@ -46,6 +47,17 @@ describe('threads', () => {
       assert.strictEqual(thread.project, link)
       const refused = yield* Effect.flip(createThread(kernel, { title: 'Nowhere', project: path.join(link, 'missing') }))
       assert.strictEqual(refused._tag, 'ThreadProjectUnavailable')
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('portable threads treat absolute projects as labels even when file services are available', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const project = path.join(yield* fs.makeTempDirectoryScoped(), 'not-a-host-checkout')
+      const kernel = yield* makeKernel([makePortableThreadsPlugin()])
+      const thread = yield* createThread(kernel, { title: 'Hosted project', project })
+      assert.strictEqual(thread.project, project)
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 
