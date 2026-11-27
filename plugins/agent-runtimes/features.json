@@ -1,0 +1,161 @@
+{
+  "plugin": "agent-runtimes",
+  "features": [
+    {
+      "id": "external-turn",
+      "title": "A turn that runs through Claude Code or Codex",
+      "summary": "claude-code and codex are agents like any other: agent.run starts a durable agent.external.<id> run in the thread's workspace, the CLI's output becomes thread messages, and the CLI session id is stored so the next turn resumes it instead of resending the history. Several runtimes load side by side, each with its own run kind, and resume: false always starts a fresh CLI session.",
+      "surfaces": ["agent", "server"],
+      "operations": ["agent.run", "runs.body", "runs.kinds", "agents.list", "agents.get"],
+      "settings": ["agent-runtimes.config"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/external.system.test.ts",
+          "test": "runs claude-code in the thread workspace: posts text and tool messages, records usage, stores the session"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/external.system.test.ts",
+          "test": "resumes the CLI session on the next turn and sends only the new messages"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/external.system.test.ts",
+          "test": "runs codex: shell tool calls and results are informational messages, usage is recorded"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/external.system.test.ts",
+          "test": "claude-code and codex load side by side: each turn runs on its own kind, and interrupt reaches the runtime that owns the run"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/external.system.test.ts",
+          "test": "resume: false always starts a fresh CLI session"
+        }
+      ]
+    },
+    {
+      "id": "interrupt-and-steer",
+      "title": "Interrupt a CLI turn, and steer it forward",
+      "summary": "agent.interrupt on an external run cancels the run and kills the CLI's process group, so a hung or runaway process does not outlive the turn. Steering follows the runtime: next-step posts the message and starts the follow-up turn on the same CLI session once this one settles, while now is refused with a hint saying the runtime only steers at the next step.",
+      "surfaces": ["agent", "server"],
+      "operations": ["agent.interrupt", "agent.steer"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/external.system.test.ts",
+          "test": "agent.interrupt kills the CLI process group and the run ends cancelled"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/external.system.test.ts",
+          "test": "agent.steer on an external run: next-step starts the follow-up turn on the same CLI session, now is refused with a way out"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/remote.system.test.ts",
+          "test": "agent.interrupt on a remote turn records the cancel and kills the worker process group"
+        }
+      ]
+    },
+    {
+      "id": "approval-mode",
+      "title": "The thread's approval mode picks the CLI's flags",
+      "summary": "Only a thread in full-access lets the CLI approve every tool (--allow-all-tools, --auto, --auto-approve); under ask or auto-edit the turn that needs a tool is refused, and the refusal names the approval-mode switch that would allow it. The mode is never loosened by the runtime.",
+      "surfaces": ["agent", "server"],
+      "operations": ["agent.run"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/copilot.system.test.ts",
+          "test": "allows every tool (--allow-all-tools) only when the thread approval mode is full-access"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/copilot.system.test.ts",
+          "test": "refuses a turn that needs a tool while the mode asks, and the reason names the approval-mode switch"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-runtimes/test/protocols-opencode.test.ts",
+          "test": "auto-approves permission asks only when the thread approval mode is full-access"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-runtimes/test/protocols-vibe.test.ts",
+          "test": "approves every tool (--auto-approve) only when the thread approval mode is full-access"
+        }
+      ]
+    },
+    {
+      "id": "accounts",
+      "title": "Each CLI turn runs as the account it leased",
+      "summary": "Before each CLI process the runtime asks which account and profile environment the turn runs as (agent.external.account); a quota or sign-in refusal before any output is reported with agent.external.accountFailed and retry: true moves the turn to the next account, in that account's own profile. Rate-limit windows the CLI reports are recorded through agent.external.rateLimits, so routing knows the account is spent.",
+      "surfaces": ["agent", "server"],
+      "operations": ["agent.external.account", "agent.external.accountFailed", "agent.external.rateLimits"],
+      "settings": ["ai-accounts.agents", "ai-accounts.remoteTurns"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/accounts.system.test.ts",
+          "test": "a quota refusal before any output moves the turn to the next account, in its own profile"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/accounts.system.test.ts",
+          "test": "when every account is refused, the run fails with the router message and its way out"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-runtimes/test/protocols.test.ts",
+          "test": "turns a rate_limit_event into the windows it names (recorded shape, claude 2.1.x)"
+        }
+      ]
+    },
+    {
+      "id": "any-cli",
+      "title": "Any CLI with a protocol, not just the two built in",
+      "summary": "The spawn/parse core is generic: externalAgentPlugin takes an id, one of the protocols (Claude Code, Codex, OpenCode, Copilot, Vibe), its binary and extra args, so another CLI becomes an agent without forking agent.run. Each protocol maps its own event stream onto text, reasoning, tool calls, tool results and usage, and ignores the lines it does not know.",
+      "surfaces": ["agent", "server"],
+      "operations": ["agent.run", "runs.kinds"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/opencode.system.test.ts",
+          "test": "runs in the thread workspace (PWD included), posts text, reasoning and tool messages, records usage and the session"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/copilot.system.test.ts",
+          "test": "runs in the thread workspace in the leased profile, posts text, reasoning and tool messages, records usage and the session"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-runtimes/test/protocols-opencode.test.ts",
+          "test": "keeps a failed tool as an error result, whether its error is text or a structured part"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-runtimes/test/protocols-copilot.test.ts",
+          "test": "keeps the CLI error type in the failure, so quota and sign-in stay recognizable"
+        }
+      ]
+    },
+    {
+      "id": "notifications",
+      "title": "A notification the CLI prints becomes an inbox row",
+      "summary": "Terminal notification escapes (OSC 9/99/777) on the CLI's stdout or stderr are stripped before parsing and recorded as a notification sourced to the agent and thread, so a CLI that says it needs attention reaches the inbox instead of the log.",
+      "surfaces": ["agent", "server"],
+      "operations": ["notifications.terminal"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/external.system.test.ts",
+          "test": "a terminal notification escape the CLI prints becomes an inbox row for the user, sourced to the agent and thread"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,239 @@
+{
+  "plugin": "plugin-manager",
+  "features": [
+    {
+      "id": "install-and-update",
+      "title": "Install, sync, update and remove a plugin from anywhere",
+      "summary": "plugins.install takes a local directory, a git URL at a ref or an npm spec, locks its integrity, loads it live and returns its onboarding; plugins.sync reinstalls exactly what the lockfile holds and refuses content that changed, and plugins.update refetches a branch or npm range. plugins.list shows every plugin with its status, version, source, operations, permissions and unmet requirements, plugins.info opens one, and plugins.remove deletes files, lock entry and settings only with an explicit confirm.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["plugins.install", "plugins.sync", "plugins.update", "plugins.remove", "plugins.list", "plugins.info", "plugins.permissions"],
+      "settings": ["plugin-manager.config"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/manager.test.ts",
+          "test": "installs a local directory: lockfile, shim, config, live operation, list and info"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/manager.test.ts",
+          "test": "sync reinstalls from the lockfile with the same integrity, and refuses changed content"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/manager.test.ts",
+          "test": "remove takes an explicit confirm, deletes files, lock entry and settings, and unloads the plugin"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/git.system.test.ts",
+          "test": "installs from a git repository at a ref, reproduces the locked commit with sync, and follows the branch with update"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/npm.system.test.ts",
+          "test": "installs a package directory through `npm pack` and `tar`, serves it live, and records the version it packed"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/plugins-install.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/plugins-list.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/plugins-desktop-02-plugins.png",
+          "phone": "apps/web/artifacts/plugins-phone-02-plugins.png"
+        }
+      ]
+    },
+    {
+      "id": "configure-and-toggle",
+      "title": "Configure, enable and disable a plugin live",
+      "summary": "plugins.configure validates the config against the plugin's own Schema and applies it live, with one path and message per issue; config: null restores the defaults. plugins.enable and plugins.disable work per scope (installation or project), refuse while another enabled plugin requires the one you would disable, refuse a plugin whose defaults are not a valid config until it is configured, and never disable the manager itself.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["plugins.configure", "plugins.enable", "plugins.disable"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/manager.test.ts",
+          "test": "configure validates against the plugin Schema with paths and hints, then applies live"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/manager.test.ts",
+          "test": "a plugin whose defaults are not a valid config needs one before it can be enabled"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/manager.test.ts",
+          "test": "enable and disable apply live, per scope, with requirement checks that say how to fix them"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/plugins-configure-invalid.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/plugins-desktop-04-config-refused.png",
+          "phone": "apps/web/artifacts/plugins-phone-04-config-refused.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/plugins-desktop-05-configured.png",
+          "phone": "apps/web/artifacts/plugins-phone-05-configured.png"
+        }
+      ]
+    },
+    {
+      "id": "permissions-and-isolation",
+      "title": "See what a plugin asks for, and grant only that",
+      "summary": "An installed plugin runs isolated with exactly the permissions its manifest requested and the user granted: an operation outside its grant is refused naming the manifest field, and a file read outside the granted paths fails in the child. An update that asks for more is refused until granted; plugins.permissions shows each plugin's trust tier, requested and granted permissions with the missing ones, and plugins.isolation and plugins.allowNetwork handle a plugin that needs the network when no sandbox can take it away.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["plugins.permissions", "plugins.isolation", "plugins.allowNetwork"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/grants.system.test.ts",
+          "test": "install needs every requested permission; the plugin then runs isolated with exactly its grant; an update asking for more is refused until granted; trusted runs it in-process"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/frame-grants.test.ts",
+          "test": "an in-process plugin calls what it declares, an isolated one only what the user granted"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/manager.test.ts",
+          "test": "network sandbox step: without a sandbox an installed plugin lacking net is refused; grant it net or allow unenforced"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/plugins-permissions.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/plugin-grants-desktop-01-permissions.png",
+          "phone": "apps/web/artifacts/plugin-grants-phone-01-permissions.png"
+        }
+      ]
+    },
+    {
+      "id": "packs",
+      "title": "A shareable setup in one document",
+      "summary": "A pack is one schema 2 document holding plugins with their lock entries and config, agents, skills, triggers, MCP servers and prompts, or a Claude Code plugin folder mapped onto them. packs.preview lists every item with its action and says what a Claude plugin leaves unmapped, packs.install applies it in one reload and puts back what already applied when an item fails, packs.remove restores what it changed, packs.update applies the diff, and packs.export writes the whole setup out.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["packs.list", "packs.preview", "packs.install", "packs.remove", "packs.update", "packs.export"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/packs.test.ts",
+          "test": "export → install on a fresh home reproduces agents, skills, triggers, MCP servers and prompts; preview lists each; remove reverts each"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/packs.test.ts",
+          "test": "a Claude Code plugin folder maps commands, agents, skills, MCP servers and hooks, and reports what has no equivalent"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/packs.test.ts",
+          "test": "update diffs against the installation: changed, added and dropped items; remove after update restores what was there before"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/packs.test.ts",
+          "test": "an unknown pack schema fails as a whole; a failed item puts back what the install already applied"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/packs-preview.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/packs-install.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/packs-desktop-02-preview.png",
+          "phone": "apps/web/artifacts/packs-phone-02-preview.png"
+        }
+      ]
+    },
+    {
+      "id": "create-and-conform",
+      "title": "Scaffold a plugin, test it, then activate it",
+      "summary": "plugins.create scaffolds a plugin outside the loaded directory with its contract, implementation, wiring and a real-kernel test, links the packages that maocode itself resolves, runs the test, and activates it through plugins.install only once the test passed and only when asked. plugins.conformance answers whether anything installed is a maocode plugin: a built-in loads in a scratch runtime on a temporary home, and an installed one is checked from what it serves and loaded again isolated with exactly what its manifest requests.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["plugins.create", "plugins.conformance"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/create.system.test.ts",
+          "test": "scaffolds a plugin into the project plugin directory, runs its test, activates it live and keeps it across a restart"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/create.system.test.ts",
+          "test": "without activate it only scaffolds and tests; a non-empty directory is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/conformance.test.ts",
+          "test": "a built-in with its requirements conforms; a breaching one reports exactly its failed checks; an unknown id is PluginNotFound"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/conformance.test.ts",
+          "test": "an installed plugin is checked from what it serves and loaded again isolated with what its manifest requests"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/plugins-create.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/plugins-conformance.txt" }
+      ]
+    },
+    {
+      "id": "onboarding",
+      "title": "A guided first run, step by step",
+      "summary": "onboarding.status lists the harness's first step, each enabled plugin's steps and the harness's tail (default model, approvals, network sandbox, an API key, a first thread), each done, todo, skipped or unavailable with a hint, the CLI command, the action that fulfils it and whether mao setup --yes can run it unattended. onboarding.skip stops offering a step, or offers it again.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["onboarding.status", "onboarding.skip"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/manager.test.ts",
+          "test": "onboarding.status: the harness steps around the plugins' own, each with its check and fix; skip and offer again"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/setup.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/setup-first-run.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/plugins-desktop-01-onboarding.png",
+          "phone": "apps/web/artifacts/plugins-phone-01-onboarding.png"
+        }
+      ]
+    },
+    {
+      "id": "versions-and-revert",
+      "title": "Go back to the version that worked",
+      "summary": "Every loaded plugin version is recorded by content hash, so plugins.history shows what served and plugins.revert goes back to an earlier entry, live and after a restart: the files on disk are written back and served, a revert that does not load keeps serving what it had, and a version that throws during probation is reverted alone without dragging plugins changed with it.",
+      "surfaces": ["web", "agent", "mcp"],
+      "operations": ["plugins.history", "plugins.revert"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "packages/plugin-host/test/revert.test.ts",
+          "test": "after a restart, restoreFiles writes an earlier version back and serves it"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/plugin-host/test/revert.test.ts",
+          "test": "a changed plugin that throws during probation is reverted alone; plugins changed with it keep their new version"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/plugin-host/test/revert.test.ts",
+          "test": "reverts in-process to a loaded version and refuses the edits still on disk until they change"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/plugin-host/test/history-retention.test.ts",
+          "test": "keeps the newest entries, the active one and every refusing entry; blobs only they use are removed"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/plugins.effect.test.ts",
+          "test": "scene: a version row names its status, a rejected reason, and Revert asks for that version"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/plugins-island-desktop-01-versions.png",
+          "phone": "apps/web/artifacts/plugins-island-phone-01-versions.png"
+        }
+      ]
+    }
+  ]
+}

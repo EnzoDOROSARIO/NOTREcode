@@ -1,0 +1,131 @@
+{
+  "plugin": "mcp",
+  "features": [
+    {
+      "id": "exposed-tools",
+      "title": "One declaration, a tool on every channel",
+      "summary": "Plugins mark an operation as an exposed tool (or live state as a resource); tools.list resolves the marks against the registry with input/output JSON Schema, and the built-in MCP server, the mao CLI, agents and the web palette all read that one list. tools.search ranks the catalog by what a tool does, tools.describe gives one contract and tools.call runs one as the caller; tools.surface says what a client sees now, flat or a core plus search/describe/call past the size thresholds.",
+      "surfaces": ["agent", "mcp", "cli", "server"],
+      "operations": ["tools.exposed", "tools.list", "tools.ids", "tools.search", "tools.describe", "tools.call", "tools.surface"],
+      "settings": ["mcp.defaultExposures", "mcp.surface"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/mcp/test/server.test.ts",
+          "test": "tools/list serves marked operations with the same input schema as `ops describe`"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/mcp/test/search.test.ts",
+          "test": "ranks tools by what they do; regex and select: pick by id; the scope fields narrow the catalog"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/mcp/test/surface.test.ts",
+          "test": "auto lists every tool while they fit, and the core plus search/describe/call past the thresholds"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/mcp/test/surface.test.ts",
+          "test": "stays flat when search, describe or call is not exposed: a hidden tool would be unreachable"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/mcp/test/surface.test.ts",
+          "test": "tools.describe and tools.call are operations too: the CLI, palette and plugins call them through the kernel"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/tools-surface.txt" }
+      ]
+    },
+    {
+      "id": "caller-writes",
+      "title": "A write from an MCP caller still asks a person",
+      "summary": "tools.call runs as the caller under the tool's own guards. By default (callerWrites: ask) every mutation from an MCP caller asks before it runs, unless the approval mode is full-access; guards leaves it to the other guards. A read runs without asking, and the refusal names the full-access switch instead of a dead end.",
+      "surfaces": ["mcp", "server"],
+      "operations": ["tools.call"],
+      "settings": ["mcp.callerWrites"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/mcp/test/search.test.ts",
+          "test": "ask by default, with the full-access hint; reads run"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/mcp/test/search.test.ts",
+          "test": "the approval mode decides: full-access (and its alias full-auto) lets them run, auto-edit still asks"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/mcp/test/search.test.ts",
+          "test": "without an approvals plugin, the effective approvals.mode from config.resolve decides"
+        }
+      ]
+    },
+    {
+      "id": "client-servers",
+      "title": "An MCP server's tools become operations",
+      "summary": "The same plugin is an MCP client: mcp.servers.add registers a stdio command or an HTTP URL (header and env values may be secret:ALIAS references), and each remote tool becomes mcp.<server>.<tool>, so agents and plugins call it like any operation. A server that cannot start is reported with a hint and does not block the others; refresh reconnects and re-lists, remove disconnects with an explicit confirm, and config shows credential-looking values only as secret references.",
+      "surfaces": ["agent", "mcp", "server"],
+      "operations": ["mcp.servers.add", "mcp.servers.list", "mcp.servers.config", "mcp.servers.refresh", "mcp.servers.remove"],
+      "settings": ["mcp.connectTimeoutSeconds", "mcp.enabled"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/mcp/test/client.system.test.ts",
+          "test": "registers a stdio server's tools as operations, follows tools/list_changed, and turns notifications into events"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/mcp/test/client.system.test.ts",
+          "test": "a server that cannot start is reported with a hint, and does not block the other operations"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/mcp/test/http.system.test.ts",
+          "test": "another installation registers the served tools through its MCP client, with the token from a secret reference"
+        }
+      ]
+    },
+    {
+      "id": "events",
+      "title": "Server notifications become events",
+      "summary": "events.watch streams live events filtered by source and type, and after: <seq> replays retained events first without a gap, so a watcher that reconnects misses nothing; events.recent reads the retained ones, and any plugin or user can events.publish. An MCP server's notifications become events, and a subscribed resource gets resources/updated as its watch emits.",
+      "surfaces": ["agent", "mcp", "server"],
+      "operations": ["events.publish", "events.recent", "events.watch"],
+      "settings": ["mcp.retainEvents"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/mcp/test/server.test.ts",
+          "test": "a subscribed resource gets resources/updated when its watch emits; a reload adds tools with tools/list_changed"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/mcp/test/client.system.test.ts",
+          "test": "registers a stdio server's tools as operations, follows tools/list_changed, and turns notifications into events"
+        }
+      ]
+    },
+    {
+      "id": "http-endpoint",
+      "title": "The installation serves MCP over HTTP",
+      "summary": "With mcp.http set, the server profile answers a Streamable HTTP MCP endpoint authenticated by server.tokens: a request without a known bearer token is refused before it reaches the MCP server, and a client holding the token registers the served tools as its own operations.",
+      "surfaces": ["server", "mcp"],
+      "operations": [],
+      "settings": ["mcp.http"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/mcp/test/http.system.test.ts",
+          "test": "refuses a request without a known bearer token before it reaches the MCP server"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/mcp/test/http.system.test.ts",
+          "test": "another installation registers the served tools through its MCP client, with the token from a secret reference"
+        }
+      ]
+    }
+  ]
+}
