@@ -9,10 +9,10 @@ import type { CatalogData, CatalogEntry, CatalogPlugin } from './catalog.ts'
  *
  * Bumping `version` means a consumer that decodes the old shape must be updated in the same change.
  */
-export const CatalogProjectionVersion = 1
+const CatalogProjectionVersion = 1
 
 /** Where a fact came from: the media kinds, the guidance kinds and the record kinds all name their own source. */
-export const MediaSource = Schema.Literals(['catalog-page', 'features-json'])
+const MediaSource = Schema.Literals(['catalog-page', 'features-json'])
 export type MediaSource = typeof MediaSource.Type
 
 /**
@@ -20,52 +20,52 @@ export type MediaSource = typeof MediaSource.Type
  * check (metadata, never code to run); `cli` is a recorded terminal session, `screenshot` a desktop/phone image pair;
  * `debt` names an entry of `plans/17-verification-debt.md` instead of proof.
  */
-export const ProofKind = Schema.Literals(['scene', 'system', 'unit', 'cli', 'screenshot', 'periodic', 'debt'])
-export type ProofKind = typeof ProofKind.Type
+const ProofKind = Schema.Literals(['scene', 'system', 'unit', 'cli', 'screenshot', 'periodic', 'debt'])
+type ProofKind = typeof ProofKind.Type
 
 /** What an installed third-party plugin's manifest may still be missing; every field here says what it means. */
-export const MissingMetadata = Schema.Literals(['catalog-page', 'features-json', 'description', 'version', 'operations', 'settings', 'features', 'evidence'])
-export type MissingMetadata = typeof MissingMetadata.Type
+const MissingMetadata = Schema.Literals(['catalog-page', 'features-json', 'description', 'version', 'operations', 'settings', 'features', 'evidence'])
+type MissingMetadata = typeof MissingMetadata.Type
 
 /**
  * One entry of the media inventory: a repository path some page or feature names, safe to serve as-is (relative, no
  * traversal, no backslash) and present on disk, with the byte size the generator measured and who named it.
  */
-export const CatalogMedia = Schema.Struct({
+const CatalogMedia = Schema.Struct({
   path: Schema.String,
   kind: Schema.Literals(['screenshot', 'recording']),
   bytes: Schema.Number,
   namedBy: Schema.Array(Schema.String),
 })
-export type CatalogMedia = typeof CatalogMedia.Type
+type CatalogMedia = typeof CatalogMedia.Type
 
 /** A screenshot is a desktop/phone pair: a half pair is reported, never silently rendered as a complete one. */
-export const CatalogScreenshot = Schema.Struct({
+const CatalogScreenshot = Schema.Struct({
   desktop: Schema.String,
   phone: Schema.NullOr(Schema.String),
   namedBy: Schema.Array(MediaSource),
 })
-export type CatalogScreenshot = typeof CatalogScreenshot.Type
+type CatalogScreenshot = typeof CatalogScreenshot.Type
 
 /**
  * One recorded CLI session. `ansi` marks output with terminal colour, which a renderer shows as sanitized text; `json`
  * marks a session recorded as JSON instead, which a renderer shows as formatted text, never replayed as a program.
  */
-export const CatalogRecording = Schema.Struct({ file: Schema.String, ansi: Schema.Boolean, json: Schema.Boolean })
-export type CatalogRecording = typeof CatalogRecording.Type
+const CatalogRecording = Schema.Struct({ file: Schema.String, ansi: Schema.Boolean, json: Schema.Boolean })
+type CatalogRecording = typeof CatalogRecording.Type
 
 /** Proof a feature cites: the file (or the debt id) and, for a test, the test name it points at. */
-export const CatalogProof = Schema.Struct({
+const CatalogProof = Schema.Struct({
   kind: ProofKind,
   file: Schema.NullOr(Schema.String),
   test: Schema.NullOr(Schema.String),
   debt: Schema.NullOr(Schema.String),
   recording: Schema.NullOr(Schema.String),
 })
-export type CatalogProof = typeof CatalogProof.Type
+type CatalogProof = typeof CatalogProof.Type
 
 /** One feature as its `features.json` declares it: the user-facing line, its channels, what it belongs to, its proof. */
-export const CatalogFeature = Schema.Struct({
+const CatalogFeature = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
   summary: Schema.String,
@@ -83,13 +83,13 @@ export const CatalogFeature = Schema.Struct({
   proof: Schema.Array(CatalogProof),
   missing: Schema.Array(MissingMetadata),
 })
-export type CatalogFeature = typeof CatalogFeature.Type
+type CatalogFeature = typeof CatalogFeature.Type
 
 /**
  * One projection entry: the built-in itself plus what its pages say. `description` and `pitch` are `null` when nothing
  * known describes it (a third-party manifest without a catalog page), never an empty string pretending to be one.
  */
-export const CatalogProjectionEntry = Schema.Struct({
+const CatalogProjectionEntry = Schema.Struct({
   id: Schema.String,
   source: Schema.Literal('builtin'),
   description: Schema.NullOr(Schema.String),
@@ -111,11 +111,13 @@ export const CatalogProjectionEntry = Schema.Struct({
   featuresSource: Schema.Literals(['declared', 'page-only', 'none']),
   missing: Schema.Array(MissingMetadata),
 })
-export type CatalogProjectionEntry = typeof CatalogProjectionEntry.Type
+type CatalogProjectionEntry = typeof CatalogProjectionEntry.Type
 
 /**
- * The generated manifest (`docs/site/src/generated/catalog-projection.json`, a static export for any renderer). Sorted by
- * id, media sorted by path, proof in the order its feature listed it: the same inputs write the same bytes.
+ * The generated manifest (`docs/site/src/generated/catalog-projection.json`, a static export for any renderer), decoded
+ * with excess properties refused: a consumer in `packages/` or `plugins/` reads this shape through these schemas, so
+ * nothing at runtime depends on `docs/`. Sorted by id, media by path, proof in the order its feature listed it: the same
+ * inputs write the same bytes.
  */
 export const CatalogProjection = Schema.Struct({
   version: Schema.Literal(CatalogProjectionVersion),
@@ -146,9 +148,7 @@ export interface FeatureInput {
   readonly proof: ReadonlyArray<ProofInput>
 }
 
-export type ProofInput = typeof FeatureProof.Type
-
-export class ProjectionInvalid extends Schema.TaggedError<ProjectionInvalid>()('ProjectionInvalid', { message: Schema.String, hint: Schema.String }) {}
+type ProofInput = typeof FeatureProof.Type
 
 const byString = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0)
 
@@ -217,7 +217,7 @@ const mergeScreenshots = (groups: ReadonlyArray<{ readonly files: ReadonlyArray<
 }
 
 /** The sources of a projection, and how it reaches the disk. Unknown ids, paths and citations are findings, never a throw. */
-export interface ProjectionSources {
+interface ProjectionSources {
   readonly catalog: CatalogData
   readonly entries: ReadonlyArray<CatalogEntry>
   /** Every plugin folder the registry knows, pages or not: an id outside it names no built-in. */
