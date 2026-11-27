@@ -4354,12 +4354,11 @@ Schemas: [input](schemas/packs.update.input.json) · [output](schemas/packs.upda
 
 mutation · exposed · `mao page call` · render: Text
 
-Calls one tool an open maocode web page registered (`page.tools` lists them; `page.state`, `page.layout.*`, `page.palette.*` or an exposed operation id), driving that page over the Chrome DevTools protocol. `input` is the tool input: `{}` for `page.state` and most layout actions. A page action changes the UI exactly as a click or a key would; an operation runs through the page’s own connection, so its exposure, guards and approvals apply. Runs only when the user asked.
+Calls one tool an open maocode web page registered (`page.tools` lists them; `page.state`, `page.layout.*`, `page.palette.*` or an exposed operation id), through its explicitly paired session. `input` is the tool input: `{}` for `page.state` and most layout actions. A page action changes the UI exactly as a click or a key would; an operation runs with the intersection of the authenticated grants. Human decisions stay in the UI. Runs only when the user asked.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `devtools` | `--devtools` | string |  | Chrome DevTools endpoint: `http://127.0.0.1:9222` (a Chrome with --remote-debugging-port=9222) or a `ws://` page URL. |
-| `page` | `--page` | string |  | Which open page to drive: a URL, title or target id substring. |
+| `pairing` | `--pairing` | string | yes | Exact pairing id shown in the selected browser tab. Pair the tab first. |
 | `tool` | `--tool` | string | yes | The tool name, as `page.tools` lists it. |
 | `input` | `--input` | json |  | The tool input as a JSON object; `{}` when omitted. JSON value. |
 
@@ -4369,12 +4368,11 @@ Schemas: [input](schemas/page.call.input.json) · [output](schemas/page.call.out
 
 query · exposed · `mao page tools` · render: Table
 
-The tools an open maocode web page registered on `document.modelContext`: its page actions (`page.state`, `page.layout.open`, …) and the exposed operations. Attaches to a Chrome started with --remote-debugging-port over the DevTools protocol (`devtools`, default `webmcp.devtools`), as an agent next to the browser, the CLI and a test do. `page` picks one page when several are open. Read-only.
+The tools an open maocode web page registered on `document.modelContext`: its page actions (`page.state`, `page.layout.open`, …) and the exposed operations. Requires the exact id shown in the paired tab, and an authenticated session with the same principal, scope and grant. Read-only.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `devtools` | `--devtools` | string |  | Chrome DevTools endpoint: `http://127.0.0.1:9222` (a Chrome with --remote-debugging-port=9222) or a `ws://` page URL. |
-| `page` | `--page` | string |  | Which open page to drive: a URL, title or target id substring. |
+| `pairing` | `--pairing` | string | yes | Exact pairing id shown in the selected browser tab. Pair the tab first. |
 
 Schemas: [input](schemas/page.tools.input.json) · [output](schemas/page.tools.output.json)
 
@@ -8423,6 +8421,14 @@ What the web UI served from `origin` registers as WebMCP tools: whether that ori
 | `origin` | `--origin` | string | yes |  |
 
 Schemas: [input](schemas/webmcp.page.input.json) · [output](schemas/webmcp.page.output.json)
+
+### `webmcp.tab`
+
+mutation · local
+
+Manages a short-lived WebMCP pairing on the authenticated browser connection. Only that exact connection can listen, claim, finish or revoke its pairing.
+
+Schemas: [input](schemas/webmcp.tab.input.json) · [output](schemas/webmcp.tab.output.json)
 
 ## workspace
 

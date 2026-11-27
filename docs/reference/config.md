@@ -950,7 +950,6 @@ WebMCP: agents in the browser call the exposed operations and the page actions (
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `webmcp.devtools` | string |  | installation, project | live |  | The Chrome DevTools endpoint the page channel attaches to: `http://127.0.0.1:9222` for a Chrome started with --remote-debugging-port=9222, or a ws:// page URL. Default `http://127.0.0.1:9222`. |
 | `webmcp.enabled` | boolean | `true` | installation, project | live |  | Load the webmcp plugin. WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page tools` drives an open page from outside the browser. |
 | `webmcp.operations` | boolean |  | installation, project | live |  | Register the exposed kernel operations as WebMCP tools for the page’s participant. Default true. |
 | `webmcp.origins` | string[] |  | installation, project | live |  | Origins whose page registers WebMCP tools, as `scheme://host[:port]` (`:*` matches any port). Replaces the defaults: loopback, and the origins this installation serves (server.host:server.port, a wildcard bind’s LAN addresses, federation.publicUrl). Add a hosted or foreign origin here. |

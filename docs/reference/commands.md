@@ -610,8 +610,8 @@
 
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
-| `mao page call` | Call one tool an open maocode page registered (page.state, a page.layout.* action or an exposed operation): --input <json>. | `page.call` | {devtools, page: {id, title, url}, tool, text, structuredContent?} |
-| `mao page tools` | The tools an open maocode page registered (WebMCP), listed over the Chrome DevTools protocol: --devtools <url\|port>, or --launch <url> to open Playwright's Chromium with WebMCP. | `page.tools` | {devtools, page: {id, title, url}, tools: {name, title, description, readOnly, consequential, inputSchema}[]} |
+| `mao page call` | Call a tool on a paired tab: --remote --pairing <id> --input <json>. | `page.call` | {page: {id, title, url}, tool, text, structuredContent?} |
+| `mao page tools` | List tools for a tab paired with this authenticated server: --remote --pairing <id>. | `page.tools` | {page: {id, title, url}, tools: {name, title, description, readOnly, consequential, inputSchema}[]} |
 
 ## pair
 

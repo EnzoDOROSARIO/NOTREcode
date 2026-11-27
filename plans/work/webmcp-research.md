@@ -1,8 +1,17 @@
-> Status (2026-11-27): **Research; candidate chunks**. Existing web surface (pvvmnyum, vpzszmwl) predates the research; none of the three proposed follow-ups is confirmed on main.
+> Status (2026-11-27): **Chunk 1 landed** (authority and consent hardening: pairing ids, per-call re-checks, human-only decisions, `--remote --pairing`, diagnostic-only dev adapters). Chunks 2 (page QA semantics) and 3 (browser bridge, no-Playwright verification) remain candidates.
 
 # WebMCP research for maocode QA
 
 Research date: 2026-11-27. Scope: actual-browser QA driven by page-provided tools, without Playwright. Findings and implementation proposals follow; WebMCP and bridge behavior are evolving and must be rechecked against the chosen browser version.
+
+## Chunk 1 decisions (landed 2026-11-27)
+
+1. `page.tools` and `page.call` go through a reverse channel the page opens on its own authenticated connection (`webmcp.tab`), identified by an exact random pairing id. No caller-controlled CDP endpoint, no substring tab selection, no trust in devtools targets or titles.
+2. Every list and call re-checks the current authenticated session, the exposure and the credential ceiling. A caller whose principal, scope, owner flag or grant differs from the paired tab's is refused; when both carry a grant, the target operation must be in both (the caller × page intersection). Pairings are visible in the shell strip, revocable, and expire after five minutes (also on a generation change).
+3. Decisions stay human: `page.approval.*`, `page.review.*` and `page.composer.send` are not page tools (`shell-actions.ts` marks what an agent may take), and an operation that decides a parked gate is refused by the channel — the kernel's `approval: true` family plus `runs.reject`, `reviews.reject`, `reviews.requestChanges`, `questions.answer`. A model-supplied `confirm: true` answers nothing.
+4. The CLI drives a paired tab: `--remote`/`--remote-url`/`--server` plus `--pairing <id>`; `--devtools`, `--launch` and `webmcp.devtools` are gone.
+5. `@maocode/webmcp/driver` and `@maocode/webmcp/devtools` remain diagnostic only: no operation, CLI flag or setting reaches them, they authorize nothing (every diagnostic callback refuses), and CDP attaches only to a browser the caller launched. `webmcp.tab`, `page.tools` and `page.call` need `@admin`.
+6. Permission changes are their own commits with refusal tests: the `@admin` exposure and the page-action consent filter.
 
 ## Current WebMCP shape and maturity
 
