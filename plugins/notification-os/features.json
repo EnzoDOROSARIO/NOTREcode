@@ -1,0 +1,34 @@
+{
+  "plugin": "notification-os",
+  "features": [
+    {
+      "id": "os-approve",
+      "title": "Approve a sign-in request from an OS notification",
+      "summary": "Off by default (`mao plugins enable notification-os`). A `web.access-request` notification addressed to the person at this machine pops up as an OS notification showing its title and match code, never its body, payload, request id or a command. On Linux, notify-send with --action shows Approve and Deny buttons and prints the one clicked; on macOS, terminal-notifier 3+ does the same; osascript or a notify-send without --action shows a plain notification whose click runs nothing. A click runs web.approveAccess / web.denyAccess through the kernel as that person, so the operation re-checks the request (already decided or expired refuses), then a follow-up notification says how it went. A request decided elsewhere stops the wait. A notifier that cannot reach the desktop session (no DBUS_SESSION_BUS_ADDRESS over ssh or as a system service) logs one warning with the recovery path and the request stays in the inbox.",
+      "surfaces": ["server"],
+      "operations": ["notify.publish", "notify.resolve", "web.approveAccess", "web.denyAccess"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/notification-os/test/notify-send.system.test.ts",
+          "test": "Approve on the notification approves the request as the owner, after the operation re-checks it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/notification-os/test/notify-send.system.test.ts",
+          "test": "a notify-send without --action shows a plain notification whose click runs nothing"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/notification-os/test/notify-send.system.test.ts",
+          "test": "a notifier that cannot reach the session bus degrades to the inbox"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-os/test/backends.test.ts",
+          "test": "terminal-notifier gets escaped values and comma-free buttons, and its stdout names the button"
+        }
+      ]
+    }
+  ]
+}

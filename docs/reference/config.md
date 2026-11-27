@@ -488,6 +488,16 @@ Language-model access and provider plugins; accounts come from plugins.builtin.m
 | `models.reasoningEfforts` | object |  | installation, project | live |  | Default reasoning effort per model id (or provider prefix) when a request names none; the exact id wins. |
 | `models.retry` | object |  | installation, project | live |  | Retry a rate-limited or overloaded call before giving up. On by default (2 retries, 1 s base, 30 s cap): a 429 that fails outright is worse, and a failed attempt costs no tokens. `retries: 0` turns it off. |
 
+## notification-os
+
+OS notifications with one-click Approve / Deny for sign-in requests, through notify-send (Linux) or terminal-notifier / osascript (macOS).
+
+| Key | Type | Default | Scopes | Applies | Env | Description |
+| --- | ---- | ------- | ------ | ------- | --- | ----------- |
+| `notification-os.commands` | object |  | installation, project | live |  | The notifier to run instead of the one on PATH: `notifySend` (Linux), `terminalNotifier` or `osascript` (macOS). |
+| `notification-os.enabled` | boolean | `false` | installation, project | live |  | Load the notification-os plugin. OS notifications with one-click Approve / Deny for sign-in requests, through notify-send (Linux) or terminal-notifier / osascript (macOS). |
+| `notification-os.kinds` | string[] |  | installation, project | live |  | The notification kinds that pop up. Default: `web.access-request`, a browser waiting for the owner to approve it. |
+
 ## participants
 
 Display names, kind badges, colors and avatars for every participant, with a nickname each viewer picks.

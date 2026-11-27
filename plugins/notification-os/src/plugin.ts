@@ -1,0 +1,206 @@
+import { Host } from '@maocode/host'
+import { CallerGrant, contribute, definePlugin, Kernel, type KernelShape, type Participant, withInvocation } from '@maocode/kernel'
+import { type NotificationEvent, NotificationKinds, notifyPublish, notifyResolve } from '@maocode/runtime-contracts/notifications'
+import { Clock, Effect, Fiber, Option, Ref, Scope, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { type Backend, clickedAction, invocationOf, type OsNotice } from './backends.ts'
+
+interface OsNotificationsOptions {
+  /** The person at this machine: only notifications addressed to them pop up, and a click acts as them. */
+  readonly recipient: Participant
+  /** The notification kinds that pop up. Default: `web.access-request`, a browser waiting for the owner. */
+  readonly kinds?: ReadonlyArray<string> | undefined
+  /** The programs to run, by name (looked up on PATH) or path. */
+  readonly commands?: { readonly notifySend?: string; readonly terminalNotifier?: string; readonly osascript?: string } | undefined
+  /** Test seam: what each delivery ended with. */
+  readonly onOutcome?: ((outcome: OsNotificationOutcome) => Effect.Effect<void>) | undefined
+}
+
+export type OsNotificationOutcome =
+  | { readonly _tag: 'Shown'; readonly backend: Backend['_tag'] }
+  | { readonly _tag: 'Acted'; readonly action: string; readonly operation: string }
+  | { readonly _tag: 'Refused'; readonly action: string; readonly operation: string; readonly message: string }
+  | { readonly _tag: 'Unavailable'; readonly reason: string }
+
+const defaultKinds: ReadonlyArray<string> = ['web.access-request']
+
+const linuxHint =
+  'notify-send (libnotify) must be installed and reach the desktop session: `mao serve` needs that session’s DBUS_SESSION_BUS_ADDRESS, which a systemd user service in a graphical login has and an ssh shell or a system service does not. Meanwhile approve from `mao web requests` or the web inbox.'
+const macHint =
+  'Notifications need a logged-in GUI session (not ssh or a root launchd daemon) and permission in System Settings → Notifications; install terminal-notifier 3 or later for Approve and Deny buttons. Meanwhile approve from `mao web requests` or the web inbox.'
+
+const keyOf = (input: { readonly producer: string; readonly kind: string; readonly dedupeKey?: string | undefined; readonly eventId?: string | undefined }) =>
+  JSON.stringify([input.producer, input.kind, input.dedupeKey ?? input.eventId ?? ''])
+
+/** Only the recipient's own events of an allowed kind; an action needing a typed confirmation is never offered as a button. */
+export const deliverable = (event: NotificationEvent, recipient: Participant, kinds: ReadonlySet<string>): boolean =>
+  kinds.has(event.kind) && (event.audience._tag === 'Owner' || (event.audience._tag === 'Participant' && event.audience.participant === recipient.id))
+
+/**
+ * OS notifications for the person at this machine, with one-click actions where the platform reports the clicked
+ * button: notify-send with `--action` on Linux, terminal-notifier 3+ on macOS; otherwise a plain notification whose
+ * click runs nothing (osascript, or notify-send without `--action`). It observes the neutral `notify.publish` and acts
+ * only on events the receiver accepted, so only a registered kind from its own producer reaches the screen.
+ *
+ * A click runs the action's operation through the kernel as `recipient`, with the input the contract builds (the subject
+ * id), so the operation re-checks its own rules (a request already decided or expired refuses). Nothing secret is shown:
+ * the title and the subject label only, never the body or the payload.
+ */
+export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
+  definePlugin({
+    id: 'notification-os',
+    version: '0.1.0',
+    setup: Effect.gen(function* () {
+      const host = yield* Host
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const scope = yield* Scope.Scope
+      const hostEnv = yield* host.env
+      const env = {
+        PATH: hostEnv.PATH,
+        HOME: hostEnv.HOME,
+        LANG: hostEnv.LANG,
+        DBUS_SESSION_BUS_ADDRESS: hostEnv.DBUS_SESSION_BUS_ADDRESS,
+        DISPLAY: hostEnv.DISPLAY,
+        WAYLAND_DISPLAY: hostEnv.WAYLAND_DISPLAY,
+        XDG_RUNTIME_DIR: hostEnv.XDG_RUNTIME_DIR,
+      }
+      const kinds = new Set(options.kinds ?? defaultKinds)
+      const commands = options.commands ?? {}
+      const report = options.onOutcome ?? (() => Effect.void)
+      const backend = yield* Ref.make(Option.none<Backend | null>())
+      const warned = yield* Ref.make(false)
+      const pending = new Map<string, Fiber.Fiber<void>>()
+
+      /** One run of a notifier: its exit code and stdout. The child dies with this scope. */
+      const run = (command: string, args: ReadonlyArray<string>) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const handle = yield* spawner.spawn(ChildProcess.make(command, [...args], { env, extendEnv: false, stdin: 'ignore' }))
+            const [stdout, code] = yield* Effect.all([Stream.decodeText(handle.stdout).pipe(Stream.mkString), handle.exitCode], { concurrency: 'unbounded' })
+            return { code: Number(code), stdout }
+          }),
+        ).pipe(Effect.withSpan('os notification run', { attributes: { command } }))
+
+      /** Which notifier this machine has, probed once: its help text says whether it can report a clicked button. */
+      const probe = Effect.gen(function* () {
+        const helpOf = (command: string, flag: string) =>
+          run(command, [flag]).pipe(
+            Effect.map(result => result.stdout),
+            Effect.catchTag('PlatformError', () => Effect.succeed(undefined)),
+          )
+        if (host.platform === 'linux') {
+          const command = commands.notifySend ?? 'notify-send'
+          const help = yield* helpOf(command, '--help')
+          return help === undefined ? null : { _tag: 'NotifySend' as const, command, actions: help.includes('--action') }
+        }
+        if (host.platform === 'darwin') {
+          const command = commands.terminalNotifier ?? 'terminal-notifier'
+          const help = yield* helpOf(command, '-help')
+          if (help?.includes('-action') === true) return { _tag: 'TerminalNotifier' as const, command }
+          return { _tag: 'Osascript' as const, command: commands.osascript ?? 'osascript' }
+        }
+        return null
+      })
+
+      const resolveBackend = Effect.gen(function* () {
+        const known = yield* Ref.get(backend)
+        if (Option.isSome(known)) return known.value
+        const found = yield* probe
+        yield* Ref.set(backend, Option.some(found))
+        return found
+      })
+
+      const unavailable = (reason: string) =>
+        Effect.gen(function* () {
+          if (!(yield* Ref.getAndSet(warned, true)))
+            yield* Effect.logWarning('OS notification not shown; the request still waits in the inbox', {
+              reason,
+              hint: host.platform === 'darwin' ? macHint : linuxHint,
+            })
+          yield* report({ _tag: 'Unavailable', reason })
+        })
+
+      const show = (chosen: Backend, notice: OsNotice) => {
+        const call = invocationOf(chosen, notice)
+        return run(call.command, call.args)
+      }
+
+      /** Runs the clicked action as the recipient, then says how it went in a plain follow-up notice. */
+      const act = (kernel: KernelShape, chosen: Backend, event: NotificationEvent, actionId: string) =>
+        Effect.gen(function* () {
+          const action = event.actions.find(candidate => candidate.id === actionId)
+          if (action === undefined) return
+          const outcome = yield* kernel.invokeEncoded(action.operation, NotificationKinds.actionInput({ subject: event.subject, action })).pipe(
+            withInvocation({ participant: options.recipient, scope: {}, correlationId: `os-notification:${event.eventId}` }),
+            Effect.provideService(CallerGrant, undefined),
+            Effect.as<OsNotificationOutcome>({ _tag: 'Acted', action: action.id, operation: action.operation }),
+            Effect.catch(error =>
+              Effect.succeed<OsNotificationOutcome>({ _tag: 'Refused', action: action.id, operation: action.operation, message: error.message }),
+            ),
+          )
+          const message = outcome._tag === 'Refused' ? 'Not applied. Check the inbox for the current request.' : 'Done.'
+          yield* show(chosen, { title: `${action.label}: ${event.title}`, message, actions: [] }).pipe(
+            Effect.catchTag('PlatformError', error => Effect.logDebug('the follow-up OS notification was not shown', { error: error.message })),
+          )
+          yield* report(outcome)
+        }).pipe(Effect.withSpan('os notification act', { attributes: { kind: event.kind, action: actionId } }))
+
+      const deliver = (kernel: KernelShape, event: NotificationEvent) =>
+        Effect.gen(function* () {
+          const chosen = yield* resolveBackend
+          if (chosen === null) return yield* unavailable(`no notifier for ${host.platform}`)
+          const now = yield* Clock.currentTimeMillis
+          const timeoutMillis = event.expiresAt === undefined ? 300_000 : event.expiresAt - now
+          if (timeoutMillis <= 0) return
+          const actions = event.actions.filter(action => action.confirmation === undefined && action.fields.length === 0)
+          const response = yield* show(chosen, { title: event.title, message: event.subject.label ?? event.title, actions, timeoutMillis }).pipe(
+            Effect.catchTag('PlatformError', () => Effect.succeed({ code: -1, stdout: '' })),
+            Effect.timeoutOption(timeoutMillis),
+          )
+          if (Option.isNone(response)) return yield* report({ _tag: 'Shown', backend: chosen._tag })
+          const result = response.value
+          // terminal-notifier exits 6 when its -timeout passed: the notice was shown and nobody clicked.
+          if (result.code !== 0 && !(chosen._tag === 'TerminalNotifier' && result.code === 6))
+            return yield* unavailable(`${chosen.command} exited with ${String(result.code)}`)
+          const clicked = clickedAction(chosen, result.stdout, actions)
+          if (clicked === undefined) return yield* report({ _tag: 'Shown', backend: chosen._tag })
+          // Clicked: the decision now runs to its end, even when it resolves this very notification.
+          pending.delete(keyOf(event))
+          yield* act(kernel, chosen, event, clicked.id)
+        }).pipe(Effect.withSpan('os notification show', { attributes: { kind: event.kind } }))
+
+      const track = (key: string, fiber: Fiber.Fiber<void>) =>
+        Effect.sync(() => {
+          pending.set(key, fiber)
+          fiber.addObserver(() => {
+            if (pending.get(key) === fiber) pending.delete(key)
+          })
+        })
+
+      return [
+        contribute(notifyPublish).observe({
+          name: 'os-notifications',
+          tap: observed => {
+            if (observed._tag !== 'Succeeded' || observed.output._tag !== 'Accepted') return Effect.void
+            const event = observed.input
+            if (!deliverable(event, options.recipient, kinds)) return Effect.void
+            // Waiting for a click can take minutes: the wait lives in this plugin's scope, never in the publisher's call.
+            return Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const fiber = yield* deliver(kernel, event).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner), Effect.forkIn(scope))
+              yield* track(keyOf(event), fiber)
+            })
+          },
+        }),
+        contribute(notifyResolve).observe({
+          name: 'os-notifications',
+          tap: observed => {
+            if (observed._tag !== 'Succeeded' || observed.output._tag !== 'Accepted') return Effect.void
+            const fiber = pending.get(keyOf(observed.input))
+            // Decided elsewhere: stop waiting, so a later click cannot act on a stale notice.
+            return fiber === undefined ? Effect.void : Fiber.interrupt(fiber)
+          },
+        }),
+      ]
+    }),
+  })

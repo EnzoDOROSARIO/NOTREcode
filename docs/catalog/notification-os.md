@@ -1,0 +1,23 @@
+---
+readme: plugins/notification-os/README.md
+---
+
+An OS notification for each sign-in request, with Approve and Deny buttons, for the person at the machine that runs
+`mao serve`. Off by default: a popup interrupts and spawns a process. It shows the title and the two-word match code
+only, never a command, a path or the browser's request id; a click runs `web.approveAccess` or `web.denyAccess` as that
+person, so the request is re-checked (already decided or expired refuses) before anything is granted.
+
+## Use cases
+
+1. **Approve from the desktop**: `mao plugins enable notification-os`; a browser that asks to sign in pops up a
+   notification. Compare the match code with the browser, then click Approve (notify-send with `--action` on Linux,
+   terminal-notifier 3+ on macOS) or Deny.
+2. **Headless server**: over ssh, as a system service or without a desktop session there is no notification bus; the
+   first request logs one warning with the recovery path and every request still waits in the web bell, the TUI inbox
+   (`a` / `d`) and `mao web requests`.
+
+## Key settings
+
+1. `notification-os.kinds` (default `web.access-request`): the notification kinds that pop up.
+2. `notification-os.commands`: `notifySend`, `terminalNotifier` or `osascript`, a path to use instead of the program on
+   PATH.

@@ -1403,6 +1403,9 @@ importers:
       '@maocode/members':
         specifier: workspace:*
         version: link:../../plugins/members
+      '@maocode/notification-os':
+        specifier: workspace:*
+        version: link:../../plugins/notification-os
       '@maocode/observability':
         specifier: workspace:*
         version: link:../../plugins/observability
@@ -3341,6 +3344,51 @@ importers:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)
+
+  plugins/notification-os:
+    dependencies:
+      '@maocode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/notification-os/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/host':
+        specifier: workspace:*
+        version: link:../../../packages/host
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/notification-os':
+        specifier: workspace:*
+        version: link:..
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
+      '@maocode/web-app':
+        specifier: workspace:*
+        version: link:../../web-app
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
 
   plugins/observability:
     dependencies:

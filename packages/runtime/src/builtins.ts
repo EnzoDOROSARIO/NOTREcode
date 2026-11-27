@@ -56,6 +56,7 @@ import { externalHooksBuiltin } from './external-hooks-builtin.ts'
 import { layoutBuiltin } from './layout-builtin.ts'
 import { webBuiltin } from './web-builtin.ts'
 import { webAppBuiltin } from './web-app-builtin.ts'
+import { osNotificationsBuiltin } from './os-notifications-builtin.ts'
 import { draftsBuiltin } from './drafts-builtin.ts'
 import { invitesBuiltin } from './invites-builtin.ts'
 import { dropBuiltin } from './drop-builtin.ts'
@@ -578,6 +579,8 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   // Not the theme's `web`: the served UI is its own built-in, so an installation can serve the page (`web-app`) without
   // changing the UI's theme, and `plugins.builtin.web-app.config` holds the link and server settings.
   webAppBuiltin(),
+  // Off by default: OS popups with one-click actions for the person at this machine, after the inbox that accepts them.
+  osNotificationsBuiltin(),
   // On by default: setup does no I/O and starts no fiber, and its tables appear with the first invitation. After the
   // grant, the browser link, the guest profile and the member rule it composes (invite-collab lead decision).
   invitesBuiltin(),

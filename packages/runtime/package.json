@@ -52,6 +52,7 @@
     "@maocode/leftovers": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/members": "workspace:*",
+    "@maocode/notification-os": "workspace:*",
     "@maocode/observability": "workspace:*",
     "@maocode/pairing": "workspace:*",
     "@maocode/participants": "workspace:*",

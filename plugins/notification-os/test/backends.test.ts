@@ -1,0 +1,58 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Participant } from '@maocode/kernel'
+import type { NotificationEvent } from '@maocode/runtime-contracts/notifications'
+import { clickedAction, deliverable, invocationOf } from '../src/index.ts'
+
+const owner: Participant = { id: 'owner', kind: 'human' }
+
+const event: NotificationEvent = {
+  schemaVersion: 1,
+  eventId: 'e1',
+  producer: 'web-app',
+  kind: 'web.access-request',
+  kindVersion: 1,
+  occurredAt: 1,
+  severity: 'blocking',
+  audience: { _tag: 'Participant', participant: 'owner' },
+  subject: { kind: 'web.access-request', id: 'RHEJ1-5Z8S8', label: 'work-jazz' },
+  title: '-rf "quoted", [list]',
+  body: 'never shown',
+  payload: null,
+  actions: [
+    { id: 'approve', label: 'Approve', operation: 'web.approveAccess', fields: [], style: 'primary' },
+    { id: 'deny', label: 'Deny, now', operation: 'web.denyAccess', fields: [], style: 'danger' },
+  ],
+  groupKey: 'g',
+}
+
+describe('OS notification adapters', () => {
+  it('only the recipient’s own events of an allowed kind pop up', () => {
+    const kinds = new Set(['web.access-request'])
+    assert.isTrue(deliverable(event, owner, kinds))
+    assert.isFalse(deliverable({ ...event, audience: { _tag: 'Participant', participant: 'bob' } }, owner, kinds))
+    assert.isFalse(deliverable({ ...event, kind: 'runs.approval' }, owner, kinds))
+  })
+
+  it('terminal-notifier gets escaped values and comma-free buttons, and its stdout names the button', () => {
+    const backend = { _tag: 'TerminalNotifier' as const, command: 'terminal-notifier' }
+    const call = invocationOf(backend, { title: event.title, message: '[x]', actions: event.actions, timeoutMillis: 120_000 })
+    assert.deepStrictEqual(call.args, ['-title', '\\-rf "quoted", [list]', '-message', '\\[x]', '-action', 'Approve,Deny  now', '-timeout', '120'])
+    assert.strictEqual(clickedAction(backend, 'Deny  now\n', event.actions)?.id, 'deny')
+    assert.isUndefined(clickedAction(backend, '@TIMEOUT', event.actions))
+    assert.isUndefined(clickedAction(backend, '@ACTIONCLICKED', event.actions), 'a body click is not a decision')
+  })
+
+  it('osascript shows a plain notification with escaped AppleScript strings', () => {
+    const call = invocationOf({ _tag: 'Osascript', command: 'osascript' }, { title: 'a "b"', message: 'c\\d\ne', actions: event.actions })
+    assert.deepStrictEqual(call.args, ['-e', 'display notification "c\\\\d e" with title "a \\"b\\""'])
+  })
+
+  it('notify-send ends options before the title and escapes body markup', () => {
+    const call = invocationOf(
+      { _tag: 'NotifySend', command: 'notify-send', actions: false },
+      { title: '--help', message: '<b>x</b> & y', actions: event.actions },
+    )
+    assert.deepStrictEqual(call.args, ['--app-name=maocode', '--urgency=critical', '--', '--help', '&lt;b&gt;x&lt;/b&gt; &amp; y'])
+    assert.isUndefined(clickedAction({ _tag: 'NotifySend', command: 'notify-send', actions: true }, 'unknown', event.actions))
+  })
+})
