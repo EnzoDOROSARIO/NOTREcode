@@ -10,6 +10,7 @@
   "leftovers": 0,
   "members": 0,
   "memory": 0,
+  "participants": 0,
   "portals": 0,
   "processes": 0,
   "project-checks": 0,
@@ -23,5 +24,6 @@
   "threads": 0,
   "tools-core": 0,
   "triggers": 0,
+  "web-app": 0,
   "workspace-jj": 0
 }
