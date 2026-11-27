@@ -217,6 +217,8 @@ Chunks and asks that are waiting on something, from `wave5-queue.md` (2026-11-26
 | Remote-cmds remote-B7 generation race                      | DEFERRED | A remote admin batch could read an older generation and act on it; defer until the remote admin batch has a recorded failing case.                    | 2026-11-27 thread                              | 2026-11-27 |
 | Nixfiles launcher for the global `mao`                     | DEFERRED | Wire the packaged CLI into the user's nixfiles `devClis` so every host runs the same build.                                                           | [CLI](../apps/cli/README.md)                   | 2026-11-27 |
 
+| Widen the production Worker allowlist beyond threads | CANDIDATE | The broader hosted app is a local test fixture only. Choose and review the public operation set before any separately authorized edge rollout. | [Adapters](work/adapters.md#lead-decisions) | 2026-11-27 |
+
 ## Already recorded in a topic plan
 
 | Topic                          | Where the rows are                                                                   | Rows |

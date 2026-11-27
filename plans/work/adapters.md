@@ -79,7 +79,7 @@ Each indented shape is the proposed public boundary, not a second API for an exi
 
 | Chunk | Files (only these; new names are provisional until lead accepts plan) |
 | --- | --- |
-| A hosted pilot | `packages/runtime/{package.json,src/hosted.ts (new)}`, `deploy/{package.json,src/worker-app.ts,test/worker.system.test.ts}`. |
+| A hosted pilot | `packages/runtime/{package.json,src/hosted.ts (new)}`, `deploy/{package.json,src/worker-app.ts,test/worker.system.test.ts,test/fixtures/hosted-worker.ts (new)}`; separate threads portability preparation. |
 | B agent loop headless | `plugins/agent-loop/src/{plugin.ts,questions.ts,turn-summary.ts}`, `plugins/agent-loop/test/headless.test.ts` (new). |
 | C artifact source | `plugins/artifacts/package.json` (pure `./local-source` export if needed), `plugins/artifacts/src/{plugin.ts,sources.ts,local-source.ts (new)}`, `plugins/artifacts/test/{source-guards.test.ts,headless.test.ts (new)}`. |
 | D usage producer | `packages/runtime-contracts/{package.json,src/usage.ts (new)}`, `plugins/observability/{package.json,src/contracts.ts,src/usage-plugin.ts,test/usage-port.test.ts (new)}`, `plugins/{models,agent-runtimes,budgets,pools}/package.json` and only `models/src/models-plugin.ts`, `agent-runtimes/src/turn.ts`, `budgets/src/plugin.ts`, `pools/src/plugin.ts` in those plugins. Coordinate health writer work first. |
@@ -193,3 +193,8 @@ workspace-jj        leftovers:c storage-sqlite:r threads:c tools-core:c
 
 1. User decision: notification operation contract neutral, notification center one adapter. User must: portable/lightweight on Workers/Durable Objects. Four chunks above proposed, not implemented.
 2. Historical context: `t:c5eaecb1` informed locating the old deploy proof; current `deploy` source/test supersedes the PoC. `t:d3d4d6e7#12379` corroborates the notification decision stated in the request.
+3. **DECIDED — Local hosted proof only.** `deploy/test/fixtures/hosted-worker.ts` uses `makeWorkerApp` with an explicit add-on allowlist. Keep the production Worker allowlist unchanged. Run only in local workerd; no deployment or cloud resources.
+
+| Item | Status | Before proceeding |
+| --- | --- | --- |
+| Widen the production Worker allowlist beyond threads | CANDIDATE | Choose the first operation set, review its authorization and recovery hints, and separately authorize and verify any live edge rollout. |

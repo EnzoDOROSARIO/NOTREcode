@@ -305,7 +305,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 12. ✓ A single compiled binary for releases.
 13. ○ Plan, apply and check a deployment from the CLI.
 14. ✗ Kubernetes, mandatory Postgres, Redis, VPN or cluster (rejected).
-15. ◐ Interface and adapter contracts let portable cores run on Workers and Durable Objects without importing desktop, Node-only or process providers. Local edge smoke tests and SQLite adapters exist. missing: remaining provider boundaries, cross-runtime conformance and a live edge deployment.
+15. ◐ Interface and adapter contracts let portable cores run on Workers and Durable Objects without importing desktop, Node-only or process providers. Local edge smoke tests and SQLite adapters exist. A broader composition is scoped to a local test fixture. missing: production operation-set review, remaining provider boundaries, cross-runtime conformance and a live edge deployment.
 
 ## 13. Security and trust
 
