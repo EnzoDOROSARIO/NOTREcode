@@ -12,7 +12,7 @@ import { sandboxViteConfig } from './vite-config.ts'
  */
 
 /** A viewer that could not be built: its own failure, named, instead of a script that dies with a stack. */
-export class SandboxBuildFailed extends Schema.TaggedError<SandboxBuildFailed>()('SandboxBuildFailed', {
+class SandboxBuildFailed extends Schema.TaggedError<SandboxBuildFailed>()('SandboxBuildFailed', {
   reason: Schema.String,
   hint: Schema.String,
 }) {

@@ -15,7 +15,7 @@ import { Scenes } from './model.ts'
  */
 
 /** How a mount ended, as the frame reports it: the island drew, or the viewer says why it could not. */
-export type MountOutcome = { readonly _tag: 'rendered' } | { readonly _tag: 'failed'; readonly reason: string }
+type MountOutcome = { readonly _tag: 'rendered' } | { readonly _tag: 'failed'; readonly reason: string }
 
 export interface MountedScene {
   readonly outcome: MountOutcome

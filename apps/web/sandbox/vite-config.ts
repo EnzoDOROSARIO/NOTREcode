@@ -15,7 +15,7 @@ import { cssExtractor } from '../src/vite-config.ts'
  * yields is not a plain one: the build turns an exported array into `array()`/`_export_sfc()` helper calls whose inner
  * literals are only built once the helper runs, so every reader sees rows without their contents.
  */
-export const sceneIndexModule = (index: ReadonlyArray<SceneIndexEntry>): string => [`export default ${JSON.stringify(index)};`, ''].join('\n')
+const sceneIndexModule = (index: ReadonlyArray<SceneIndexEntry>): string => [`export default ${JSON.stringify(index)};`, ''].join('\n')
 
 /**
  * Discovery walks the repository on Node (`plugins/<id>/ui/scenes.ts` by path): in a browser build that walk, its
