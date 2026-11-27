@@ -6,6 +6,7 @@ import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makeIgnoreCheck } from '../../tooling/agents-md/gitignore.ts'
 import { Catalog, type CatalogData, type CatalogEntry, CatalogInvalid } from './catalog.ts'
+import { type FeatureInput, FeatureProof, Media, Projection, ProjectionProblems } from './catalog-projection.ts'
 import { collectInstallation } from './collect.ts'
 import { CommandMentions } from './command-mentions.ts'
 import { ReferencePages } from './reference.ts'
@@ -109,6 +110,43 @@ const readEntries = (repo: string) =>
         return entry instanceof CatalogInvalid ? Effect.fail(entry) : Effect.succeed(entry)
       }),
     )
+  })
+
+/** The fields the projection reads from a `features.json`: the file also carries `vision`, `reach` and `evidenceVersion`. */
+const ProjectionFeatures = Schema.Struct({
+  plugin: Schema.String,
+  features: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      title: Schema.String,
+      summary: Schema.String,
+      surfaces: Schema.Array(Schema.String),
+      operations: Schema.Array(Schema.String),
+      settings: Schema.optionalKey(Schema.Array(Schema.String)),
+      proof: Schema.Array(FeatureProof),
+    }),
+  ),
+})
+
+/**
+ * `plugins/<id>/features.json`: the optional enrichment of the projection. Most built-ins ship none, and a malformed
+ * file fails the build instead of silently dropping its features.
+ */
+const readFeatures = (repo: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const found = new Map<string, ReadonlyArray<FeatureInput>>()
+    for (const name of (yield* fs.readDirectory(path.join(repo, 'plugins'))).sort()) {
+      const file = path.join(repo, 'plugins', name, 'features.json')
+      if (!(yield* fs.exists(file))) continue
+      const decoded = yield* Schema.decodeUnknownEffect(ProjectionFeatures)(JSON.parse(yield* fs.readFileString(file)))
+      found.set(
+        name,
+        decoded.features.map(feature => ({ ...feature, settings: feature.settings ?? [] })),
+      )
+    }
+    return found
   })
 
 /** The catalog pages: the front page and one per built-in, with its recordings read from disk. */
@@ -247,9 +285,11 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     const repo = path.resolve(yield* path.fromFileUrl(new URL('../..', import.meta.url)))
     const referenceDirectory = options.referenceDirectory ?? path.join(repo, 'docs', 'reference')
     if (options.mode === 'reference') return yield* refreshReference({ repo, directory: referenceDirectory })
-    const [installation, entries] = yield* Effect.all([collectInstallation(repo), readEntries(repo)], {
-      concurrency: 'unbounded',
-    })
+    const [installation, entries, features, pluginFolders] = yield* Effect.all(
+      [collectInstallation(repo), readEntries(repo), readFeatures(repo), (yield* FileSystem.FileSystem).readDirectory(path.join(repo, 'plugins'))],
+      { concurrency: 'unbounded' },
+    )
+    const pluginIds = new Set([...pluginFolders, ...installation.catalog.enabled.map(plugin => plugin.id)])
     const { registry, catalog: catalogRegistry } = installation
     const catalog = Catalog.data({ registry, catalog: catalogRegistry })
     const reference = ReferencePages.all(registry)
@@ -258,8 +298,10 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     const pages = [...(yield* sourcePages({ repo, reference })), ...(yield* catalogPages({ repo, catalog, entries }))]
     const schemas = ReferencePages.schemaFiles(registry)
     const served = new Map(schemas.map(([file]) => [`docs/reference/schemas/${file}`, `/reference/schemas/${file}`] as const))
-    // Two passes: learn every repository path the pages and entries mention, stat each once, then generate for real.
+    // Two passes: learn every repository path the pages, the entries and the feature declarations mention (the projection
+    // reports a missing proof artifact instead of dropping it), stat each once, then generate for real.
     const mentioned = new Set(entries.flatMap(entry => [entry.readme, ...entry.screenshots, ...entry.recordings]))
+    for (const feature of [...features.values()].flat()) for (const proof of feature.proof) for (const file of Media.proofFiles(proof)) mentioned.add(file)
     Starlight.generate({
       pages,
       served,
@@ -289,7 +331,25 @@ export const runDocs = (args: ReadonlyArray<string>) =>
       { concurrency: 32, discard: true },
     )
     const generated = Starlight.generate({ pages, served, kind: relative => kinds.get(relative) })
-    const catalogProblems = Catalog.validate({ catalog, entries, exists: file => kinds.get(file) !== undefined })
+    const stats = new Map<string, number>()
+    for (const [relative, kind] of kinds) if (kind === 'file') stats.set(relative, Number((yield* fs.stat(path.join(repo, relative))).size))
+    // A proof reference to a test or a check is metadata: it must exist, but it is never copied into the export.
+    const known = new Set([...kinds.keys(), ...generated.media.map(([from]) => from)])
+    const projection = Projection.of({
+      catalog,
+      entries,
+      registry: pluginIds,
+      features,
+      exists: file => known.has(file),
+      size: file => stats.get(file) ?? 0,
+    })
+    const findings = ProjectionProblems.all({ catalog, entries, registry: pluginIds, features, exists: file => known.has(file) })
+    const catalogProblems = [
+      ...Catalog.validate({ catalog, entries, exists: file => kinds.get(file) !== undefined }),
+      ...findings.filter(finding => finding.kind === 'broken').map(finding => finding.message),
+    ]
+    // A feature naming another plugin's operation is legitimate: these stay advisory, as `features:check` decides them.
+    for (const finding of findings) if (finding.kind === 'citation') yield* Console.warn(`catalog projection: ${finding.message}`)
     // Every `mao …` a Start, Guides or catalog page tells someone to run must be a command the registry publishes.
     const commandProblems = CommandMentions.validate({ pages, commands: installation.registry.commands })
 
@@ -324,6 +384,7 @@ export const runDocs = (args: ReadonlyArray<string>) =>
       files: [
         ['builder-data.json', builderData(catalog, entries)],
         ['catalog.json', Catalog.json(catalog)],
+        ['catalog-projection.json', `${JSON.stringify(projection, null, 2)}\n`],
       ],
     })
     const media = yield* Effect.forEach(generated.media, ([from, to]) => Effect.map(fs.readFile(path.join(repo, from)), bytes => [to, bytes] as const), {
@@ -332,8 +393,21 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     yield* writeTree({ root: path.join(site, 'public', 'media'), files: media })
     yield* writeTree({ root: path.join(site, 'public', 'reference'), files: schemas.map(([file, text]) => [`schemas/${file}`, text] as const) })
     yield* astroBuild(site)
+    // The projection's inventory lands after the build, which owns public/: a consumer reads the JSON and fetches each
+    // path it lists. Only paths the projection lists are copied, so a stray file cannot leak through the export.
+    const inventory = yield* Effect.forEach(
+      projection.media,
+      entry => Effect.map(fs.readFile(path.join(repo, entry.path)), bytes => [`catalog-media/${entry.path}`, bytes] as const),
+      { concurrency: 16 },
+    )
+    yield* Effect.forEach(
+      inventory,
+      ([file, bytes]) =>
+        Effect.andThen(fs.makeDirectory(path.dirname(path.join(site, 'dist', file)), { recursive: true }), fs.writeFile(path.join(site, 'dist', file), bytes)),
+      { concurrency: 16, discard: true },
+    )
     yield* Console.log(
-      `built docs/site/dist: ${generated.pages.length} pages (${catalog.plugins.length} catalog pages, ${media.length} images); docs/reference: ${stale.length === 0 ? 'unchanged' : `updated ${stale.map(([file]) => file).join(', ')}`}`,
+      `built docs/site/dist: ${generated.pages.length} pages (${catalog.plugins.length} catalog pages, ${media.length} images); projection: ${projection.entries.length} entries, ${inventory.length} artifacts at /catalog-media/; docs/reference: ${stale.length === 0 ? 'unchanged' : `updated ${stale.map(([file]) => file).join(', ')}`}`,
     )
   }).pipe(Effect.catchTag('DocsFailed', error => Console.error(`${error.message}\n${error.hint}`).pipe(Effect.andThen(Effect.fail(error)))))
 
