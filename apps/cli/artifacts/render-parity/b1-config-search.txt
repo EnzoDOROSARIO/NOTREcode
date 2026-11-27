@@ -9,6 +9,7 @@ $ mao config search port
   agent-plan.stepTiming = (plugin default)  [default]  Report how long each step took. Default on.
   ai-accounts.exhaustedCooldownMs = (plugin default)  [default]  How long a runtime-reported exhaustion lasts when the provider reported no reset. Default 15 minutes.
   ai-accounts.probeOnSelect = (plugin default)  [default]  Re-read stale auth status and quota on `accounts.select` through the CLIs (at most one process per stale account and TTL, no tokens), waiting at most `probeDeadlineMs`. Default true. False: routing uses only what `accounts.status`, `accounts.quota`, turn reports and runtime refusals recorded.
+  ai-accounts.versionProbeTimeoutMs = (plugin default)  [default]  Per executable or registry request time limit for harness versions. A Node-based launcher (GitHub Copilot CLI) measured 6.8 s cold on a machine under load, so a tighter limit reports a healthy CLI as `timeout`. Default: 10 seconds.
   artifacts.allowRemotePaths = (plugin default)  [default]  Let remote callers (MCP clients, transport tokens, relay devices: anyone but the installation's own participant and local agents) attach files by `path`, inside the workspace root only, like agents. Off by default.
   carrier-iroh.bindAddr = (plugin default)  [default]  Local address the endpoint binds. Default `0.0.0.0:0`: any interface, an ephemeral port.
   carrier-lan.bindAddr = (plugin default)  [default]  Local address the listener binds. Default `0.0.0.0:0`: every interface (what a LAN peer needs), an ephemeral port.
@@ -21,6 +22,7 @@ $ mao config search port
 * federation.publicUrl = http://127.0.0.1:7340  [installation]  The URL peers reach this installation at; derived from server.host and server.port when unset.
   goals.blockedAfterRounds = (plugin default)  [default]  Consecutive rounds an agent must report the same block before the goal blocks. Default 3.
   project-checks.afterTurn = (plugin default)  [default]  off (default), report (run when a turn stops) or verify (also keep a failing turn going once).
+  thread-notify.enabled = true  [default]  Load the thread-notify plugin. A thread an agent creates or asks to watch reports each finished turn back to the creating thread: status and a bounded answer.
   threads.settleAfterHours = 24  [default]  Hours without a write before a thread counts as settled (what `threads.housekeeping` reports). Default 24.
   tracing.enabled = false  [default]  Load the tracing plugin. One span per operation call, kept in a local trace store (traces.list, traces.get, runs.inspect) and optionally exported to an OpenTelemetry collector.
   tracing.otlp = (plugin default)  [default]  Export spans to an OpenTelemetry collector over OTLP/HTTP (JSON). Off unless an endpoint is set.
@@ -29,5 +31,5 @@ $ mao config search port
   web-app.allowInsecureOrigins = (plugin default)  [default]  Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway: loopback and tailnet origins need no entry. The page shows a warning bar for such an origin, since the session token then travels in the clear.
   webmcp.devtools = (plugin default)  [default]  The Chrome DevTools endpoint the page channel attaches to: `http://127.0.0.1:9222` for a Chrome started with --remote-debugging-port=9222, or a ws:// page URL. Default `http://127.0.0.1:9222`.
   webmcp.origins = (plugin default)  [default]  Origins whose page registers WebMCP tools, as `scheme://host[:port]` (`:*` matches any port). Replaces the defaults: loopback, and the origins this installation serves (server.host:server.port, a wildcard bind’s LAN addresses, federation.publicUrl). Add a hosted or foreign origin here.
-30 settings found
+32 settings found
 
