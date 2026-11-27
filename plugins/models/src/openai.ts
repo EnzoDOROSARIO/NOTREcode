@@ -1,5 +1,14 @@
 import { Effect } from 'effect'
+import type { PromptCache } from './contracts.ts'
 import { type CatalogEntry, defineProvider, dollarsPerMillion } from './provider.ts'
+
+/**
+ * OpenAI's request-level cache lifetime: `prompt_cache_retention` takes `24h` (or `in_memory`), and only newer models
+ * read it. A request that names no TTL keeps the automatic lifetime, so the field is left out. Adapted from opencode
+ * (`packages/ai/src/protocols/utils/cache.ts`, MIT).
+ */
+const promptCacheRetention = (cache: PromptCache | undefined): { readonly prompt_cache_retention?: '24h' } =>
+  cache?.ttl === '1h' ? { prompt_cache_retention: '24h' } : {}
 
 /** Defaults as published at the time of writing; override with `models.prices`. */
 const catalog: ReadonlyArray<CatalogEntry> = [
@@ -25,13 +34,11 @@ export const openAiProvider = (options: { readonly catalog?: ReadonlyArray<Catal
         const effort = call.request.reasoningEffort
         // OpenAI caches stable prefixes on its own; the key routes one conversation's calls to the same cache.
         const cacheKey = call.request.cache?.key
-        return yield* OpenAiLanguageModel.make({
-          model: call.model,
-          config: {
-            max_output_tokens: call.request.maxOutputTokens,
-            reasoning: effort === undefined ? undefined : { effort },
-            ...(cacheKey === undefined ? {} : { prompt_cache_key: cacheKey }),
-          },
-        }).pipe(Effect.provideService(OpenAiClient.OpenAiClient, client))
+        const make = (config: Parameters<typeof OpenAiLanguageModel.make>[0]['config']) =>
+          OpenAiLanguageModel.make({ model: call.model, config }).pipe(Effect.provideService(OpenAiClient.OpenAiClient, client))
+        const retention = promptCacheRetention(call.request.cache)
+        const settings = { max_output_tokens: call.request.maxOutputTokens, reasoning: effort === undefined ? undefined : { effort }, ...retention }
+        if (cacheKey === undefined) return yield* make(settings)
+        return yield* make({ ...settings, prompt_cache_key: cacheKey })
       }),
   })

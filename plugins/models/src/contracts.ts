@@ -73,9 +73,11 @@ export type Account = typeof Account.Type
 
 /**
  * The caller's promise that `system` and `tools` are a byte-stable prefix and that `messages` only grow by appending
- * (an agent loop). Providers with explicit cache breakpoints (Anthropic `cache_control`) mark the end of the system
- * prompt and the last message; providers that cache by prefix on their own (OpenAI, DeepSeek) get `key` as a routing
- * hint (`prompt_cache_key`) where they accept one. Omitted: no breakpoints, the provider's automatic caching only.
+ * (an agent loop). Providers with explicit cache breakpoints (Anthropic `cache_control`) spend four of them per request,
+ * in the order tools → system → messages: the end of the system prompt, then the message before the newest user turn,
+ * then the last message. Providers that cache by prefix on their own (OpenAI, DeepSeek) get `key` as a routing hint
+ * (`prompt_cache_key`) and `ttl` as a retention (`prompt_cache_retention`) where they accept one. Omitted: no
+ * breakpoints, the provider's automatic caching only.
  */
 export const PromptCache = Schema.Struct({
   /** Anthropic breakpoint lifetime. `1h` costs 2× base input per write instead of 1.25×; worth it only for long pauses. */
@@ -99,10 +101,12 @@ export const ModelRequest = Schema.Struct({
 export type ModelRequest = typeof ModelRequest.Type
 
 export const TokenUsage = Schema.Struct({
-  /** Every prompt token, cached or not. */
+  /** Every prompt token, cached or not: uncached + `cachedTokens` + `cacheWriteTokens` when the provider reports all three. */
   inputTokens: Count,
   /** The share of `inputTokens` served from the provider's prompt cache. */
   cachedTokens: Count,
+  /** The share of `inputTokens` the provider wrote into its prompt cache on this call (`cache_creation_input_tokens`). */
+  cacheWriteTokens: Count,
   outputTokens: Count,
   /** The share of `outputTokens` spent reasoning, when the provider reports it. */
   reasoningTokens: Count,
@@ -173,6 +177,11 @@ export const Price = Schema.Struct({
   outputPerMillion: Count,
   /** Defaults to `inputPerMillion` when the provider has no cache discount. */
   cachedInputPerMillion: Schema.optionalKey(Count),
+  /**
+   * Micro-dollars per million tokens a cache write costs. Defaults to 1.25× `inputPerMillion` (Anthropic's 5-minute
+   * lifetime; a 1-hour write costs 2×). Defaulting to the input price would price a warm turn as a cold one.
+   */
+  cacheWritePerMillion: Schema.optionalKey(Count),
 })
 export type Price = typeof Price.Type
 

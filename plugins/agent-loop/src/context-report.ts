@@ -34,6 +34,7 @@ const cacheOf = (threadId: string) =>
       calls: group.calls,
       inputTokens: group.inputTokens,
       cachedTokens: group.cachedTokens,
+      cacheWriteTokens: group.cacheWriteTokens,
       hitPercent: percentOf(group.cachedTokens, group.inputTokens),
     }
   }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('usage.report failed; agent.context reports no cache numbers', cause), null)))

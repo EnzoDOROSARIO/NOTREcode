@@ -15,6 +15,8 @@ export const UsageRecordInput = Schema.Struct({
   outputTokens: Count,
   /** The part of `inputTokens` the provider served from its prompt cache. */
   cachedTokens: Count,
+  /** The part of `inputTokens` the provider wrote into its prompt cache on this call. */
+  cacheWriteTokens: Count,
   costMicros: Count,
   /** False when tokens or cost were estimated instead of reported by the provider. */
   measured: Schema.Boolean,
@@ -29,6 +31,7 @@ export const UsageEntry = Schema.Struct({
   inputTokens: Count,
   outputTokens: Count,
   cachedTokens: Count,
+  cacheWriteTokens: Count,
   costMicros: Count,
   measured: Schema.Boolean,
   /** Epoch milliseconds, from the Effect `Clock`. */
@@ -58,6 +61,8 @@ export const UsageGroup = Schema.Struct({
   inputTokens: Count,
   outputTokens: Count,
   cachedTokens: Count,
+  /** The part of `inputTokens` written into the cache: what a later call in the same cache lifetime can read. */
+  cacheWriteTokens: Count,
   costMicros: Count,
   /** Calls whose numbers were estimated; their share of the totals is approximate. */
   estimatedCalls: Count,

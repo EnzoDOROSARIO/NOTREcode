@@ -333,7 +333,7 @@ describe.concurrent('agent modes, prompt prefix and context inspector', () => {
             assert.closeTo(context.window.percent, (context.estimatedTokens / 10_000) * 100, 0.1)
             assert.strictEqual(context.prefix.tokens, Math.ceil(context.system.length / 4) + (sections['tools']?.tokens ?? 0))
             assert.match(context.prefix.hash, /^[0-9a-f]{8}$/)
-            assert.deepStrictEqual(context.cache, { calls: 3, inputTokens: 4_000, cachedTokens: 2_400, hitPercent: 60 })
+            assert.deepStrictEqual(context.cache, { calls: 3, inputTokens: 4_000, cachedTokens: 2_400, cacheWriteTokens: 0, hitPercent: 60 })
             assert.deepInclude(context.compaction, { enabled: true, wouldRun: false })
             assert.strictEqual(context.compaction.prune.results, 1, 'the big result before the kept turn would be pruned')
             assert.isAbove(context.compaction.prune.tokens, 900)

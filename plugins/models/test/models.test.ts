@@ -29,7 +29,7 @@ describe('models.invoke over the scripted provider', () => {
       assert.strictEqual(textOf(parts), 'Hello')
       const finish = parts.at(-1)
       assert(finish?._tag === 'Finish')
-      assert.deepStrictEqual(finish.usage, { inputTokens: 1_000, cachedTokens: 200, outputTokens: 100, reasoningTokens: 20 })
+      assert.deepStrictEqual(finish.usage, { inputTokens: 1_000, cachedTokens: 200, cacheWriteTokens: 0, outputTokens: 100, reasoningTokens: 20 })
       // 800 uncached × $3 + 200 cached × $0.30 + 100 out × $15, per million tokens, in micro-dollars
       assert.strictEqual(finish.costMicros, 2_400 + 60 + 1_500)
       assert.isTrue(finish.measured)
@@ -119,6 +119,7 @@ describe('usage', () => {
           inputTokens: 1_000_000,
           outputTokens: 10_000,
           cachedTokens: 0,
+          cacheWriteTokens: 0,
           costMicros: 3_000_000 + 150_000,
           estimatedCalls: 0,
         },

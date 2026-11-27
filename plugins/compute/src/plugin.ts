@@ -94,6 +94,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
               inputTokens: 0,
               outputTokens: 0,
               cachedTokens: 0,
+              cacheWriteTokens: 0,
               costMicros: stored.machine.costMicros,
               measured: false,
             })

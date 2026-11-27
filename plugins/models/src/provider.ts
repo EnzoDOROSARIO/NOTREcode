@@ -157,23 +157,35 @@ const usageOf = (usage: Response.Usage, estimate: { readonly input: number; read
   const output = usage.outputTokens
   const measured = input.total !== undefined || output.total !== undefined
   const cachedTokens = input.cacheRead ?? 0
-  const inputTokens = input.total ?? (input.uncached === undefined ? undefined : input.uncached + cachedTokens + (input.cacheWrite ?? 0))
+  const cacheWriteTokens = input.cacheWrite ?? 0
+  const inputTokens = input.total ?? (input.uncached === undefined ? undefined : input.uncached + cachedTokens + cacheWriteTokens)
   return {
     measured,
     usage: {
       inputTokens: inputTokens ?? estimate.input,
       cachedTokens,
+      cacheWriteTokens,
       outputTokens: output.total ?? estimate.output,
       reasoningTokens: output.reasoning ?? 0,
     },
   }
 }
 
+/** Anthropic prices a 5-minute cache write at 1.25× base input; a provider that prices it differently sets the field. */
+const cacheWritePrice = (price: Price) => price.cacheWritePerMillion ?? Math.round(price.inputPerMillion * 1.25)
+
+/** A cache read costs the cached price; a cache write costs its own, above the uncached price. */
 const costMicros = (usage: TokenUsage, price: Price | undefined): number => {
   if (price === undefined) return 0
-  const uncached = Math.max(0, usage.inputTokens - usage.cachedTokens)
+  const uncached = Math.max(0, usage.inputTokens - usage.cachedTokens - usage.cacheWriteTokens)
   const cachedPrice = price.cachedInputPerMillion ?? price.inputPerMillion
-  return Math.round((uncached * price.inputPerMillion + usage.cachedTokens * cachedPrice + usage.outputTokens * price.outputPerMillion) / 1_000_000)
+  return Math.round(
+    (uncached * price.inputPerMillion +
+      usage.cachedTokens * cachedPrice +
+      usage.cacheWriteTokens * cacheWritePrice(price) +
+      usage.outputTokens * price.outputPerMillion) /
+      1_000_000,
+  )
 }
 
 const decodeJson = Schema.decodeUnknownEffect(Schema.Json)
@@ -323,6 +335,8 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
                   return Effect.as(
                     Effect.annotateCurrentSpan({
                       'usage.input_tokens': counted.usage.inputTokens,
+                      'usage.cached_tokens': counted.usage.cachedTokens,
+                      'usage.cache_write_tokens': counted.usage.cacheWriteTokens,
                       'usage.output_tokens': counted.usage.outputTokens,
                       'usage.cost_micros': finish.costMicros,
                       'finish.reason': finish.reason,

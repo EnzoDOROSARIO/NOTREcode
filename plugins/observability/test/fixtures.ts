@@ -37,6 +37,7 @@ export const chatPlugin = definePlugin({
               inputTokens: input.prompt.length,
               outputTokens: 3,
               cachedTokens: 0,
+              cacheWriteTokens: 0,
               costMicros: input.costMicros,
               measured: true,
             }).pipe(

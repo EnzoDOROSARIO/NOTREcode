@@ -26,6 +26,14 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`CREATE INDEX usage_entries_at ON usage_entries (at)`
     }),
   },
+  {
+    id: '002_usage_cache_writes',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // Rows already written keep 0: no provider recorded a write before this column existed.
+      yield* sql`ALTER TABLE usage_entries ADD COLUMN cache_write_tokens INTEGER NOT NULL DEFAULT 0`
+    }),
+  },
 ]
 
 const groupColumns = { participant: 'participant', thread: 'thread', model: 'model' } as const
@@ -49,6 +57,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
             SUM(input_tokens) AS "inputTokens",
             SUM(output_tokens) AS "outputTokens",
             SUM(cached_tokens) AS "cachedTokens",
+            SUM(cache_write_tokens) AS "cacheWriteTokens",
             SUM(cost_micros) AS "costMicros",
             SUM(1 - measured) AS "estimatedCalls"
           FROM usage_entries
@@ -63,9 +72,12 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
     })
     return {
       append: entry =>
-        sql`INSERT INTO usage_entries (provider, model, participant, thread, input_tokens, output_tokens, cached_tokens, cost_micros, measured, at)
+        sql`INSERT INTO usage_entries (provider, model, participant, thread, input_tokens, output_tokens, cached_tokens, cache_write_tokens, cost_micros, measured, at)
           VALUES (${entry.provider}, ${entry.model}, ${entry.participant}, ${entry.thread ?? null}, ${entry.inputTokens}, ${entry.outputTokens},
-            ${entry.cachedTokens}, ${entry.costMicros}, ${entry.measured ? 1 : 0}, ${entry.at})`.pipe(Effect.asVoid, Effect.mapError(toStoreError)),
+            ${entry.cachedTokens}, ${entry.cacheWriteTokens}, ${entry.costMicros}, ${entry.measured ? 1 : 0}, ${entry.at})`.pipe(
+          Effect.asVoid,
+          Effect.mapError(toStoreError),
+        ),
       report: query =>
         findGroups(query).pipe(
           Effect.map(groups => ({ groups })),

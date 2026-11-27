@@ -15,16 +15,40 @@ const requestConfig = (call: ProviderCall) => {
 }
 
 /**
- * Two `cache_control` breakpoints when the caller asks for caching: the end of the system prompt (Anthropic caches tools,
- * then system, so this one covers the frozen prefix) and the last message (the conversation so far, read back on the next
- * step). Two of the four allowed, one TTL for both so the longer-before-shorter rule always holds.
+ * Anthropic accepts at most four `cache_control` breakpoints per request; a fifth is an API error, not a drop.
+ * Adapted from opencode (`packages/ai/src/protocols/utils/cache.ts`, MIT): one shared budget per request, spent in bound
+ * order so a long conversation never overspends it.
+ */
+const breakpointBudget = 4
+
+/**
+ * The breakpoints the budget pays for, best first: the end of the system prompt (Anthropic caches tools, then system, so
+ * it covers the frozen prefix), the message before the newest user turn (what the previous turn already cached, so turns
+ * cache incrementally instead of rewriting the whole tail), then the last message (this turn's own tail). A message that
+ * already has a breakpoint is not paid twice.
+ */
+const breakpointOrder = (prompt: ReadonlyArray<Prompt.MessageEncoded>): ReadonlyArray<number> => {
+  const system = prompt.flatMap((message, index) => (message.role === 'system' ? [index] : []))
+  const newestUser = prompt.findLastIndex(message => message.role === 'user')
+  const consecutiveTurn = newestUser > 0 ? newestUser - 1 : -1
+  const last = prompt.length - 1
+  return [...system, ...(consecutiveTurn >= 0 ? [consecutiveTurn] : []), last]
+}
+
+/**
+ * Marks the breakpoints a cached request gets, within the four Anthropic allows: the budget is spent in
+ * tools → system → messages order, and one TTL covers every breakpoint so the longer-before-shorter rule always holds.
  */
 const markCacheBreakpoints = (prompt: Array<Prompt.MessageEncoded>, request: ModelRequest): Array<Prompt.MessageEncoded> => {
   if (request.cache === undefined) return prompt
   const cacheControl = request.cache.ttl === undefined ? { type: 'ephemeral' as const } : { type: 'ephemeral' as const, ttl: request.cache.ttl }
   const options = { anthropic: { cacheControl } }
-  const last = prompt.length - 1
-  return prompt.map((message, index) => (message.role === 'system' || index === last ? { ...message, options } : message))
+  const spent = new Set<number>()
+  for (const index of breakpointOrder(prompt)) {
+    if (spent.size >= breakpointBudget) break
+    spent.add(index)
+  }
+  return prompt.map((message, index) => (spent.has(index) ? { ...message, options } : message))
 }
 
 /** Defaults as published at the time of writing; override with `models.prices`. */

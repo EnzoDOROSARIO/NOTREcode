@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { LoadUsage, UsageEvents, UsageMessage, UsageNoDeps } from '../src/web/views/usage-component.ts'
 
-const group = { key: 't1', calls: 3, inputTokens: 1200, outputTokens: 300, cachedTokens: 0, costMicros: 42_000, estimatedCalls: 0 }
+const group = { key: 't1', calls: 3, inputTokens: 1200, outputTokens: 300, cachedTokens: 0, cacheWriteTokens: 0, costMicros: 42_000, estimatedCalls: 0 }
 const startThread = HtmlLocator.role('button', { name: 'Start a thread' })
 
 describe('Usage on Effect UI', () => {

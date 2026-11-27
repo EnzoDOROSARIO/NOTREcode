@@ -50,8 +50,11 @@ export const ContextReport = Schema.Struct({
   }),
   /** The frozen prefix: its estimated tokens and a hash of its bytes (equal hash, cache-served prefix). */
   prefix: Schema.Struct({ tokens: Count, hash: Schema.String }),
-  /** The thread's recorded model calls: how many prompt tokens the provider served from its cache. Null without usage records. */
-  cache: Schema.NullOr(Schema.Struct({ calls: Count, inputTokens: Count, cachedTokens: Count, hitPercent: Schema.Number })),
+  /**
+   * The thread's recorded model calls: how many prompt tokens the provider served from its cache, and how many it wrote
+   * into it for the next call to read. Null without usage records.
+   */
+  cache: Schema.NullOr(Schema.Struct({ calls: Count, inputTokens: Count, cachedTokens: Count, cacheWriteTokens: Count, hitPercent: Schema.Number })),
   /** What `context.compact` would do now: prune old large tool results, then summarize everything before the kept turns. */
   compaction: Schema.Struct({
     enabled: Schema.Boolean,

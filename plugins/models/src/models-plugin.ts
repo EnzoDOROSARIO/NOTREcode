@@ -35,6 +35,7 @@ const record = (part: ModelPart) =>
         inputTokens: part.usage.inputTokens,
         outputTokens: part.usage.outputTokens,
         cachedTokens: part.usage.cachedTokens,
+        cacheWriteTokens: part.usage.cacheWriteTokens,
         costMicros: part.costMicros,
         measured: part.measured,
       }).pipe(

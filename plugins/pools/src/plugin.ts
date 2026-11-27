@@ -299,7 +299,7 @@ const foldPart = (state: Folded, part: ModelPart): Folded => {
   }
 }
 
-const emptyUsage = { inputTokens: 0, cachedTokens: 0, outputTokens: 0, reasoningTokens: 0 }
+const emptyUsage = { inputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0, reasoningTokens: 0 }
 
 /** Collects a model stream on the owner: only the answer and its measured usage leave this installation. */
 const modelWork = (request: ModelRequest): Effect.Effect<Ran, InvokeError | ModelError, Kernel> =>

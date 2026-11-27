@@ -173,6 +173,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 inputTokens: event.inputTokens,
                 outputTokens: event.outputTokens,
                 cachedTokens: event.cachedTokens,
+                // A CLI runtime reports reads only; a write is its own cache's business.
+                cacheWriteTokens: 0,
                 costMicros: event.costMicros,
                 measured: true,
               })
