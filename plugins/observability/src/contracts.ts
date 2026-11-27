@@ -15,8 +15,12 @@ export const UsageRecordInput = Schema.Struct({
   outputTokens: Count,
   /** The part of `inputTokens` the provider served from its prompt cache. */
   cachedTokens: Count,
-  /** The part of `inputTokens` the provider wrote into its prompt cache on this call. */
-  cacheWriteTokens: Count,
+  /**
+   * The part of `inputTokens` the provider wrote into its prompt cache on this call. Optional and 0 when omitted: a
+   * provider without a prompt cache (or a recorder that never reported one) writes nothing, and every caller that
+   * predates the field meant exactly that.
+   */
+  cacheWriteTokens: Schema.optionalKey(Count),
   costMicros: Count,
   /** False when tokens or cost were estimated instead of reported by the provider. */
   measured: Schema.Boolean,

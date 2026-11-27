@@ -7632,7 +7632,7 @@ Record the tokens and cost one model call consumed. Runs only when a model call 
 | `inputTokens` | `--input-tokens` | integer | yes | (≥ 0) |
 | `outputTokens` | `--output-tokens` | integer | yes | (≥ 0) |
 | `cachedTokens` | `--cached-tokens` | integer | yes | (≥ 0) |
-| `cacheWriteTokens` | `--cache-write-tokens` | integer | yes | (≥ 0) |
+| `cacheWriteTokens` | `--cache-write-tokens` | integer |  | (≥ 0) |
 | `costMicros` | `--cost-micros` | integer | yes | (≥ 0) |
 | `measured` | `--measured` | boolean | yes |  |
 

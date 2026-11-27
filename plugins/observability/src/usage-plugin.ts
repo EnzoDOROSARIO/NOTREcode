@@ -27,7 +27,7 @@ export const usagePlugin = definePlugin({
               inputTokens: input.inputTokens,
               outputTokens: input.outputTokens,
               cachedTokens: input.cachedTokens,
-              cacheWriteTokens: input.cacheWriteTokens,
+              cacheWriteTokens: input.cacheWriteTokens ?? 0,
               costMicros: input.costMicros,
               measured: input.measured,
               at: yield* Clock.currentTimeMillis,
