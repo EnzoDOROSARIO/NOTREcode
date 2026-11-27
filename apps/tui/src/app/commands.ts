@@ -139,6 +139,11 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       return Effect.flatMap(connection.invoke(inboxList, { status: 'unread', limit: 50 }), result => emit({ _tag: 'InboxItems', items: result.items }))
     case 'MarkRead':
       return Effect.asVoid(connection.invoke(inboxMarkRead, { ids: [command.id] }))
+    case 'DecideInbox':
+      return Effect.andThen(
+        connection.invokeEncoded(command.operation, command.input),
+        emit({ _tag: 'Notice', text: command.action === 'approve' ? 'Sign-in approved' : 'Sign-in denied' }),
+      )
     case 'LoadBudget':
       return Effect.flatMap(connection.invoke(budgetsStatus, command.thread === null ? {} : { thread: command.thread }), statuses =>
         emit({ _tag: 'BudgetLoaded', budget: statuses[0] ?? null }),

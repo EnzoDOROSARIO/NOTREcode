@@ -1,7 +1,7 @@
 import { defineOperation } from '@maocode/kernel'
 import { ParticipantRef } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
-import { NotificationSeverity, notifyPublish, notifyResolve } from '@maocode/runtime-contracts/notifications'
+import { type NotificationAction, NotificationKinds, NotificationSeverity, notifyPublish, notifyResolve } from '@maocode/runtime-contracts/notifications'
 import { CenterFields, InboxSnooze, InboxView } from './center/storage-contract.ts'
 
 const Millis = Schema.Int
@@ -93,6 +93,24 @@ export type AttentionItem = typeof AttentionItem.Type
 
 export const InboxItem = Schema.Struct({ ...AttentionItem.fields, ...CenterFields })
 export type InboxItem = typeof InboxItem.Type
+
+/** Client affordances only. The transport and target operation still authorize and validate the invocation. */
+export class InboxActions {
+  /** The actions a surface may offer as one press: no typed confirmation, no field to fill, on an open item. */
+  static readonly oneClick = (item: InboxItem, now: number): ReadonlyArray<NotificationAction> =>
+    item.resolvedAt !== null || (item.expiresAt !== null && now >= item.expiresAt)
+      ? []
+      : (item.notification?.actions.filter(action => action.confirmation === undefined && action.fields.length === 0) ?? [])
+
+  /** The operation and input one press of `actionId` sends, or undefined when the item no longer offers it. */
+  static readonly call = (item: InboxItem, actionId: string, now: number) => {
+    const notice = item.notification
+    if (notice === null) return undefined
+    const action = InboxActions.oneClick(item, now).find(candidate => candidate.id === actionId)
+    if (action === undefined) return undefined
+    return { operation: action.operation, input: NotificationKinds.actionInput({ subject: notice.subject, action }) }
+  }
+}
 
 /** A subscription element. `cursor` is the position in the item-change log, so a resume never repeats a change. */
 const WatchedItem = Schema.Struct({

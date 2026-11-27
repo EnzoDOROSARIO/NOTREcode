@@ -78,24 +78,21 @@ const firstRequest = (body: Schema.Json) => Schema.decodeUnknownSync(PendingList
 const OwnedLink = Schema.Struct({ link: Schema.String })
 const mintLink = (url: string) => Effect.map(invoke(url, 'web.login', { origin: url }), body => Schema.decodeUnknownSync(OwnedLink)(body).link)
 
-/** The owner's own page: signs in from a link, then approves through the Access requests panel, not through the API. */
-const approveFromThePanel = (browser: Browser, url: string, match: string) =>
+/** The owner's own page: signs in from a link and decides through the notification bell, not the API. */
+const decideFromTheBell = (browser: Browser, url: string, match: string, viewport: (typeof viewports)[number], action: 'Approve' | 'Deny') =>
   Effect.gen(function* () {
-    const page = yield* open(browser, viewports[0])
+    const page = yield* open(browser, viewport)
     const link = yield* mintLink(url)
     yield* Effect.promise(() => page.goto(link))
     yield* connected(page)
-    yield* Effect.promise(() => page.keyboard.press(globalThis.process.platform === 'darwin' ? 'Meta+k' : 'Control+k'))
-    // The list re-renders as the filter applies: click only once the first row is the panel, never a row still moving.
-    yield* Effect.promise(() => page.locator('#palette-input').fill('Access requests'))
-    const row = page.locator('#palette-list [role="option"]').first().filter({ hasText: 'Access requests' })
-    yield* Effect.promise(() => row.waitFor({ timeout: 0 }))
-    yield* Effect.promise(() => row.click())
-    yield* Effect.promise(() => page.locator('#access-panel').waitFor({ timeout: 0 }))
-    const shown = yield* Effect.promise(() => page.locator('#access-panel [data-access-match]').first().getAttribute('data-access-match'))
-    assert.strictEqual(shown, match, 'the owner panel shows the code the browser shows')
-    yield* Effect.promise(() => page.locator('#access-panel [data-access-action="approve"]').first().click())
-    yield* Effect.promise(() => page.locator('#access-panel [role="status"]', { hasText: 'Approved' }).waitFor({ timeout: 0 }))
+    if (viewport.touch) yield* Effect.promise(() => page.locator('#open-sidebar').click())
+    yield* Effect.promise(() => page.getByRole('button', { name: 'Notifications', exact: true }).click({ timeout: 5000 }))
+    const row = page.locator('#notification-inbox li', { hasText: match })
+    const decision = row.getByRole('button', { name: action, exact: true })
+    yield* Effect.promise(() => decision.waitFor({ timeout: 5000 }))
+    if (action === 'Approve') yield* shoot(page, `served-${viewport.name}-access-04-inbox.png`)
+    yield* Effect.promise(() => decision.click())
+    yield* Effect.promise(() => decision.waitFor({ state: 'detached', timeout: 5000 }))
     yield* Effect.promise(() => page.close())
   })
 
@@ -213,10 +210,7 @@ describe('web: requesting access from the sign-in page', () => {
 
             const pending = firstRequest(yield* invoke(serve.url, 'web.accessRequests', {}))
             assert.strictEqual(pending?.matchCode, match, 'the owner sees the code the browser shows')
-            // Desktop approves from the owner's own page through the Access requests panel; the phone path proves the
-            // out-of-band approval the inbox notification names still signs it in.
-            if (viewport.touch) yield* invoke(serve.url, 'web.approveAccess', { id: pending?.id ?? '', as: 'owner' })
-            else yield* approveFromThePanel(browser, serve.url, match ?? '')
+            yield* decideFromTheBell(browser, serve.url, match ?? '', viewport, 'Approve')
 
             yield* connected(page)
             assert.isFalse(page.url().includes('#login'), 'the code is out of the URL once the page signs in')
@@ -232,9 +226,8 @@ describe('web: requesting access from the sign-in page', () => {
               }),
             )
             yield* Effect.promise(() => page.reload())
-            yield* askForAccess(page, 'Refused visitor', home)
-            const second = firstRequest(yield* invoke(serve.url, 'web.accessRequests', {}))
-            yield* invoke(serve.url, 'web.denyAccess', { id: second?.id ?? '' })
+            const second = yield* askForAccess(page, 'Refused visitor', home)
+            yield* decideFromTheBell(browser, serve.url, second ?? '', viewport, 'Deny')
             yield* Effect.promise(() => page.locator('#login-error', { hasText: 'refused' }).waitFor({ timeout: 0 }))
             yield* Effect.promise(() => page.locator('#login-code').waitFor({ state: 'visible', timeout: 0 }))
             const again = yield* Effect.promise(() => page.locator('#login-request').isVisible())

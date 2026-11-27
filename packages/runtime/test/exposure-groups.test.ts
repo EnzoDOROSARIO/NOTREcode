@@ -162,7 +162,9 @@ const runtimeDispatch = (file: string, argument: string) =>
   // onboarding-body.ts to onboarding-component.ts when the Effect UI view landed.
   (file === 'apps/web/src/web/views/onboarding-component.ts' && argument === 'operation') ||
   // The palette's tool forms: `tools.list` names the operation each form runs, by id and JSON in/out.
-  (file === 'apps/web/src/web/views/palette-tools-body.ts' && argument === 'operation')
+  (file === 'apps/web/src/web/views/palette-tools-body.ts' && argument === 'operation') ||
+  // The notification bell: `inbox.list` carries each notification's action descriptors, which name the operation.
+  (file === 'apps/web/src/web/views/islands/notification-inbox.ts' && argument === 'input.operation')
 
 const workspaceSources = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

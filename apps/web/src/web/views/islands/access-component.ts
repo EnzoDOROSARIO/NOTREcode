@@ -15,8 +15,7 @@ import { buttonClasses } from '../../ui/button-classes.ts'
  * match code the browser shows, and Approve (`web.approveAccess`) or Deny (`web.denyAccess`). The owner compares the
  * match code with the browser before approving; nothing is granted without pressing one of the two.
  *
- * An Effect UI island (`effect-ui/island.ts`) opened from the palette. The inbox notifies the owner when a request
- * arrives; the inbox has no per-row actions, so this panel is the owner's one screen for the decision.
+ * Opened from the palette for request details. The notification bell is the quicker path to the same decision.
  */
 
 const AccessMessage = UiSchema.TaggedEnum({

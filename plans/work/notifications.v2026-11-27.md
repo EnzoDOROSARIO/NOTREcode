@@ -299,7 +299,7 @@ durable accepted row. Receipt semantics, exactly-once limits and failure cases a
 | `runs.approval` | inbox `syncRun` → moves to runs (`plugins/runs`) or its optional event adapter | blocking | authorized Caller + thread creator | approve/reject (`runs.approve/reject`), open | runId / thread; reconcile pending on startup |
 | `runs.failed`, `runs.finished` | same | failed / info | same / creator if not watching | retry, open | runId |
 | `threads.mention` | inbox `observeMessage` | blocking | mentioned | reply (open), open | messageId / thread |
-| `web.access-request` | web-app (x-web-ask-access) | blocking | Owner | approve (confirm with match code), deny | requestId; expiresAt = request TTL |
+| `web.access-request` | web-app (x-web-ask-access) | blocking | Owner | compare the two-word match code, then one-click Approve or Deny; the source operation rechecks the request (DECIDED, user feedback 2026-11-27) | owner-facing id; expiresAt = request TTL |
 | `invites.joined` | invites | ready | invite creator | open thread, revoke | invite:participant |
 | `team.comment`, `team.steer` | team (`team.comment`, steering) | ready / blocking | Thread − author | reply, open | commentId / thread |
 | `portals.expiring` | portals | ready | portal owner | extend, revoke | portalId; expiresAt = portal expiry |

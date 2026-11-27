@@ -1,4 +1,5 @@
 import type { AgentEvent } from '@maocode/agent-loop/contracts'
+import { InboxActions } from '@maocode/inbox/contracts'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'
 import type { Message, Thread, ThreadsEvent } from '@maocode/threads/contracts'
@@ -455,9 +456,14 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
     case 'Inbox': {
       const delta = listKey(key)
       if (delta !== 0) return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, delta, model.inboxItems.length) } })
+      const item = model.inboxItems[overlay.index]
+      if (item === undefined) return stay(model)
+      if (item.notification?.kind === 'web.access-request' && key.id === 'char' && (key.text === 'a' || key.text === 'd')) {
+        const action = key.text === 'a' ? 'approve' : 'deny'
+        const call = InboxActions.call(item, action, Date.now())
+        return call === undefined ? stay(model) : run(model, { _tag: 'DecideInbox', ...call, action })
+      }
       if (key.id === 'return') {
-        const item = model.inboxItems[overlay.index]
-        if (item === undefined) return stay(model)
         const opened = item.thread === null ? stay({ ...model, overlay: { _tag: 'None' } }) : openThread(model, item.thread)
         return run(opened.model, ...opened.commands, { _tag: 'MarkRead', id: item.id })
       }

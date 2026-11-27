@@ -2,7 +2,7 @@ import type { RenderSpec } from '@maocode/mcp/render'
 import type { AgentEvent, AgentInfo } from '@maocode/agent-loop/contracts'
 import type { BudgetStatus } from '@maocode/budgets/contracts'
 import type { Goal } from '@maocode/goals/contracts'
-import type { AttentionItem, InboxCounts } from '@maocode/inbox/contracts'
+import type { InboxCounts, InboxItem } from '@maocode/inbox/contracts'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import type { ModelInfo } from '@maocode/models/contracts'
 import type { ReviewSummary } from '@maocode/reviews/contracts'
@@ -157,7 +157,7 @@ export interface Model {
   readonly choice: { readonly agent: string | null; readonly model: string | null }
   readonly tools: ReadonlyArray<ToolDescriptor> | null
   readonly inbox: InboxCounts | null
-  readonly inboxItems: ReadonlyArray<AttentionItem>
+  readonly inboxItems: ReadonlyArray<InboxItem>
   readonly budget: BudgetStatus | null
   /** The selected thread's window use and mode (`agent.context`), for the status line. */
   readonly context: { readonly through: number; readonly percent: number; readonly mode: 'build' | 'plan'; readonly hitPercent: number | null } | null
@@ -243,7 +243,7 @@ export type Msg =
   | { readonly _tag: 'ToolsLoaded'; readonly tools: ReadonlyArray<ToolDescriptor> }
   | { readonly _tag: 'InboxChanged' }
   | { readonly _tag: 'InboxLoaded'; readonly counts: InboxCounts }
-  | { readonly _tag: 'InboxItems'; readonly items: ReadonlyArray<AttentionItem> }
+  | { readonly _tag: 'InboxItems'; readonly items: ReadonlyArray<InboxItem> }
   | { readonly _tag: 'BudgetLoaded'; readonly budget: BudgetStatus | null }
   | { readonly _tag: 'ContextLoaded'; readonly thread: string; readonly context: NonNullable<Model['context']> }
   | { readonly _tag: 'GoalLoaded'; readonly thread: string; readonly goal: Goal | null }
@@ -284,6 +284,7 @@ export type Command =
   | { readonly _tag: 'LoadInbox' }
   | { readonly _tag: 'LoadInboxItems' }
   | { readonly _tag: 'MarkRead'; readonly id: string }
+  | { readonly _tag: 'DecideInbox'; readonly operation: string; readonly input: Schema.Json; readonly action: 'approve' | 'deny' }
   | { readonly _tag: 'LoadBudget'; readonly thread: string | null }
   | { readonly _tag: 'LoadContext'; readonly thread: string }
   | { readonly _tag: 'LoadGoal'; readonly thread: string }

@@ -97,6 +97,7 @@ const ShellBase = Bundle.compose({
       ReceivedStatus: { status: Schema.String },
       ToggledSidebar: {},
       ClosedSidebar: {},
+      OpenedNotificationInbox: {},
       OpenedSettings: {},
       /** Settings leaves its dialog and becomes a panel (a tab that splits, moves and docks). */
       OpenedSettingsTab: {},
@@ -991,6 +992,18 @@ const appControls = (model: Model, h: HtmlBuilder<Message>, compact: boolean): R
           h,
         )
       : null,
+    shell.enabledPlugins.includes('inbox')
+      ? Button.view(
+          {
+            label: 'Notifications',
+            icon: icon('bell', h),
+            style: button,
+            onClick: Shell.Message.OpenedNotificationInbox(),
+            attributes: { button: [h.Class(width), h.Title('Notifications')] },
+          },
+          h,
+        )
+      : null,
     themeButton(model, h, { id: 'theme-switch', compact }),
     Button.view(
       {
@@ -1496,6 +1509,10 @@ export const threadsApplication = placements.runtime({
       ChangedInstall: ({ event }) => ({ model: { ...model, installable: event === 'available' } }),
       PressedInstall: () => ({ model: { ...model, installable: false }, commands: [PromptInstall()] }),
       AnsweredInstall: ({ outcome }) => ({ model: { ...model, installable: outcome === 'unavailable' ? false : model.installable } }),
+      OpenedNotificationInbox: () => ({
+        model: { ...model, sidebarOpen: false },
+        commands: [OpenedIslandPanel({ kind: 'notification-inbox', params: {} })],
+      }),
       OpenedSettings: () => openSettings({ ...model, sidebarOpen: false }),
       OpenedSettingsTab: () => {
         const closed = children.settings.helpers.close()(model)

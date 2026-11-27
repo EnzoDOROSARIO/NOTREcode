@@ -58,6 +58,7 @@ describe('command palette rows', () => {
         'action:island.checkpoints',
         'action:island.portals',
         'action:island.team',
+        'action:island.notification-inbox',
         'action:island.access-requests',
       ],
     )
@@ -113,6 +114,7 @@ describe('command palette rows', () => {
         ['action:island.checkpoints', 'Open Checkpoints', { _tag: 'Page', name: 'island.checkpoints', input: {} }],
         ['action:island.portals', 'Open Portals', { _tag: 'Page', name: 'island.portals', input: {} }],
         ['action:island.team', 'Open Team', { _tag: 'Page', name: 'island.team', input: {} }],
+        ['action:island.notification-inbox', 'Open Notifications', { _tag: 'Page', name: 'island.notification-inbox', input: {} }],
         ['action:island.access-requests', 'Open Access requests', { _tag: 'Page', name: 'island.access-requests', input: {} }],
       ],
     )
@@ -139,7 +141,8 @@ describe('command palette rows', () => {
     const rows = rowsOf({ query: 'stop', hits: [], context })
     assert.deepStrictEqual(
       rows.map(row => row.key),
-      ['action:run.interrupt'],
+      // A subsequence match: "noTificatiOns … Panel" is the weaker row, after the word-start hit.
+      ['action:run.interrupt', 'action:island.notification-inbox'],
     )
     const settings = rowsOf({ query: 'sett', hits: [], context })
     assert.deepStrictEqual(
@@ -193,7 +196,8 @@ describe('command palette rows', () => {
     assert.strictEqual(Palette.nextKey(rows, 'action:island.invite', 1), 'action:island.checkpoints')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.checkpoints', 1), 'action:island.portals')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.portals', 1), 'action:island.team')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.team', 1), 'action:island.access-requests')
+    assert.strictEqual(Palette.nextKey(rows, 'action:island.team', 1), 'action:island.notification-inbox')
+    assert.strictEqual(Palette.nextKey(rows, 'action:island.notification-inbox', 1), 'action:island.access-requests')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.access-requests', 1), 'action:thread.new')
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', -1), 'action:island.access-requests')
   })

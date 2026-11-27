@@ -127,6 +127,14 @@ export const islands: ReadonlyArray<IslandEntry> = [
     load: () => import('../views/islands/instructions-component.ts').then(module => ({ component: module.Instructions, events: module.InstructionsEvents })),
   },
   {
+    id: 'notification-inbox',
+    label: 'Notifications',
+    icon: h => icon('bell', h, 'sm'),
+    place: 'panel',
+    load: () =>
+      import('../views/islands/notification-inbox.ts').then(module => ({ component: module.NotificationInbox, events: module.NotificationInboxEvents })),
+  },
+  {
     id: 'access-requests',
     label: 'Access requests',
     icon: h => icon('users', h, 'sm'),

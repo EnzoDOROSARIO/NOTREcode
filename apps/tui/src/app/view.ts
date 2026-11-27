@@ -1,3 +1,4 @@
+import { InboxActions } from '@maocode/inbox/contracts'
 import type { Schema } from 'effect'
 import { type Cursor } from '../render/paint.ts'
 import { Canvas, type Rect, type Screen } from '../render/screen.ts'
@@ -470,7 +471,18 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         detail: item.body.replace(/\s+/gu, ' '),
         action: item.id,
       }))
-      drawList(screen, { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 2 }, rows, overlay.index, theme, hits)
+      const selected = model.inboxItems[overlay.index]
+      const actions = selected?.notification?.kind === 'web.access-request' ? InboxActions.oneClick(selected, Date.now()) : []
+      const keys = actions.flatMap(action => (action.id === 'approve' ? [`a ${action.label}`] : action.id === 'deny' ? [`d ${action.label}`] : []))
+      const inner = { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 2 }
+      if (keys.length === 0) {
+        drawList(screen, inner, rows, overlay.index, theme, hits)
+        return null
+      }
+      drawList(screen, { ...inner, height: inner.height - 2 }, rows, overlay.index, theme, hits)
+      const code = selected?.notification?.subject.label ?? ''
+      Canvas.put(screen, inner.x, inner.y + inner.height - 2, `Match code: ${code}`, { ...theme.overlay, bold: true }, inner.x + inner.width)
+      Canvas.put(screen, inner.x, inner.y + inner.height - 1, keys.join('   '), theme.overlay, inner.x + inner.width)
       return null
     }
     case 'Help': {
