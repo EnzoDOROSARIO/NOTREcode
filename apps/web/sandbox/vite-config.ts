@@ -61,5 +61,8 @@ export const sandboxViteConfig = (options: {
     emptyOutDir: true,
     cssCodeSplit: false,
     target: 'esnext',
+    // The viewer runs in a current browser, next to the app it shows: it needs no modulepreload polyfill, and no second
+    // copy of the tooling, whose discovery only a Node script runs (`browserSceneTooling`).
+    modulePreload: { polyfill: false },
   },
 })

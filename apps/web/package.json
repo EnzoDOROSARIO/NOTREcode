@@ -11,7 +11,8 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "dev": "node src/dev.ts"
+    "dev": "node src/dev.ts",
+    "sandbox": "node sandbox/main.ts"
   },
   "dependencies": {
     "@effect/platform-browser": "catalog:",

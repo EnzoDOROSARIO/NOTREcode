@@ -16,6 +16,16 @@ import { styles } from './styles.ts'
  * and the operation, with Replay to try again — never a blank frame, and never a page that stops working.
  */
 
+/**
+ * The page's own grid, on the two elements it lays out: the viewer's root class and the list beside the stage. The class
+ * strings come from `styles.ts`, which the extractor folds; a `<style>` here keeps the two columns in the page itself,
+ * so a scene is drawn where the viewer says it is even when the atomic stylesheet has not loaded yet.
+ */
+const layout = `<style>
+  #viewer { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 100dvh; background: var(--mao-color-bg, #fafafa); color: var(--mao-color-fg, #171717); }
+  @media (max-width: 767px) { #viewer { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } }
+</style>`
+
 interface State {
   /** The query the URL carries, as written. */
   readonly query: string
@@ -28,6 +38,7 @@ let current: State = { query: globalThis.location.search, search: '' }
 
 const viewer = document.querySelector('#viewer')
 if (viewer === null) throw new Error('the viewer needs a #viewer element')
+document.head.insertAdjacentHTML('beforeend', layout)
 
 const element = <Tag extends keyof HTMLElementTagNameMap>(
   tag: Tag,

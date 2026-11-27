@@ -1,4 +1,5 @@
 import { Effect, Path, Schema } from 'effect'
+import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { build } from 'vite'
 import type { SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
@@ -80,15 +81,13 @@ const contentType = (fileName: string): string => {
 
 /** Builds the viewer and serves it on a free loopback port; closing the scope stops the server. */
 export const serveSandbox = Effect.fn('sandbox serve')(function* () {
-  // Imported here, not at module scope: the discovery and the build are a script's, and a test imports `serveSandbox`
-  // through the same module a person runs.
-  const [{ makeNodeHttpServer }, { HttpServer, HttpServerRequest, HttpServerResponse }] = yield* Effect.tryPromise({
-    try: () => Promise.all([import('@maocode/transport'), import('effect/http')]),
-    catch: buildFailed,
-  })
+  const { makeNodeHttpServer } = yield* Effect.tryPromise({ try: () => import('@maocode/transport'), catch: buildFailed })
   const index = yield* sandboxIndex()
   const files = yield* buildSandbox(index)
-  const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', websocket: { clientTracking: false } })
+  // No `websocket` factory: the viewer serves files, and the transport's WebSocketServer kept its listener open for
+  // requests nothing answers (the transport lesson: without client tracking it closes at once, with tracking it waits).
+  const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+  const url = HttpServer.formatAddress(server.address)
   yield* server.serve(
     Effect.flatMap(HttpServerRequest.HttpServerRequest, request => {
       const found = fileFor(files, request.url)
@@ -96,6 +95,5 @@ export const serveSandbox = Effect.fn('sandbox serve')(function* () {
       return Effect.succeed(HttpServerResponse.text(found.text, { headers: { 'content-type': contentType(found.fileName), 'cache-control': 'no-store' } }))
     }),
   )
-  const url = HttpServer.formatAddress(server.address)
   return { url, port: Number(new URL(url).port), files }
 })
