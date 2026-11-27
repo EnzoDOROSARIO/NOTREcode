@@ -268,8 +268,10 @@ const mcpInputSchema = (kernel: KernelShape, tool: ToolDescriptor) =>
 
 /**
  * Registers the exposed operations as MCP tools and the exposed resources, and keeps both in step with kernel
- * generations: new operations appear (with `tools/list_changed`), removed ones disappear from lists and answer as not
- * found. Each watched resource sends `notifications/resources/updated` to the sessions that subscribed to it.
+ * generations: a new, changed or removed tool sends `notifications/tools/list_changed` (additions through `addTool`,
+ * removals and surface moves by the sync itself), a removed resource sends `notifications/resources/list_changed`, and
+ * a removed tool answers as not found. Each watched resource sends `notifications/resources/updated` to the sessions
+ * that subscribed to it.
  */
 export const registrations = (options: McpServeOptions) =>
   Layer.effectDiscard(
@@ -342,7 +344,8 @@ export const registrations = (options: McpServeOptions) =>
             flatClients: chosen.flatClients,
           }),
         })
-        for (const key of tools.keys()) if (!next.has(key)) tools.delete(key)
+        const removedTools = [...tools.keys()].filter(key => !next.has(key))
+        for (const key of removedTools) tools.delete(key)
         const changedTools = [...next.values()].filter(tool => {
           const known = tools.get(tool.operation)
           tools.set(tool.operation, tool)
@@ -350,7 +353,10 @@ export const registrations = (options: McpServeOptions) =>
         })
         const surfaceMoved = nextListed.all !== listed.all || nextListed.ids.size !== listed.ids.size || [...nextListed.ids].some(id => !listed.ids.has(id))
         listed = nextListed
-        if (surfaceMoved && changedTools.length === 0) yield* server.notifications['notifications/tools/list_changed']({}).pipe(Effect.ignore)
+        // `addTool` announces each tool it registers; a removal or a surface move that registered nothing announces
+        // itself, so a client that caches `tools/list` never keeps a list the server no longer serves.
+        if (changedTools.length === 0 && (removedTools.length > 0 || surfaceMoved))
+          yield* server.notifications['notifications/tools/list_changed']({}).pipe(Effect.ignore)
         yield* Effect.forEach(changedTools, tool =>
           server.addTool({
             tool: new McpSchema.Tool({
@@ -370,12 +376,16 @@ export const registrations = (options: McpServeOptions) =>
           }),
         )
         const nextResources = new Map(catalog.resources.map(resource => [resource.uri, resource]))
-        for (const key of resources.keys()) if (!nextResources.has(key)) resources.delete(key)
+        const removedResources = [...resources.keys()].filter(key => !nextResources.has(key))
+        for (const key of removedResources) resources.delete(key)
         const changedResources = [...nextResources.values()].filter(resource => {
           const known = resources.get(resource.uri)
           resources.set(resource.uri, resource)
           return known === undefined || JSON.stringify(known) !== JSON.stringify(resource)
         })
+        // `addResource` announces each resource it registers; a removal has to say so itself.
+        if (changedResources.length === 0 && removedResources.length > 0)
+          yield* server.notifications['notifications/resources/list_changed']({}).pipe(Effect.ignore)
         yield* Effect.forEach(nextResources.values(), watch)
         yield* Effect.forEach(changedResources, resource =>
           server.addResource({

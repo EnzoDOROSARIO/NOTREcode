@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { type KernelShape, makeKernel } from '@maocode/kernel'
-import { Effect, Queue } from 'effect'
+import { Effect, Option, Queue } from 'effect'
 import { McpProtocol, McpSchema, McpTest } from 'effect/ai'
 import { toolsList } from '../src/contracts.ts'
 import { mcpPlugin, mcpRegistrations } from '../src/index.ts'
@@ -16,6 +16,13 @@ const textOf = (result: McpSchema.CallToolResult) => result.content.flatMap(bloc
 
 const nextNotification = (client: McpTest.Client, method: string) =>
   Queue.take(client.notifications).pipe(Effect.repeat({ until: notification => notification.method === method }))
+
+/** Drops the notifications already queued, so a strict wait afterwards can only see a new one. */
+const settle = (client: McpTest.Client) =>
+  Effect.gen(function* () {
+    let next = yield* Queue.take(client.notifications).pipe(Effect.timeoutOption('50 millis'))
+    while (Option.isSome(next)) next = yield* Queue.take(client.notifications).pipe(Effect.timeoutOption('50 millis'))
+  })
 
 describe('MCP server', () => {
   it.live('tools/list serves marked operations with the same input schema as `ops describe`', () =>
@@ -88,7 +95,8 @@ describe('MCP server', () => {
         const names = (yield* client.listTools()).tools.map(tool => tool.name)
         assert.include(names, 'notes.count')
         yield* kernel.reload(plugins)
-        yield* nextNotification(client, 'notifications/tools/list_changed').pipe(Effect.timeoutOption('200 millis'))
+        // A removal must be announced too, not only an addition (`addTool` always sends this one).
+        yield* nextNotification(client, 'notifications/tools/list_changed')
         assert.notInclude(
           (yield* client.listTools()).tools.map(tool => tool.name),
           'notes.count',
@@ -96,6 +104,56 @@ describe('MCP server', () => {
         const gone = yield* Effect.flip(client.callTool({ name: 'notes.count', arguments: {} }))
         assert.strictEqual(gone.code, McpSchema.INVALID_PARAMS_ERROR_CODE)
         assert.match(gone.message, /not found/)
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live('a reload that drops a plugin announces the tools and the resource it took away', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const plugins = [mcpPlugin({ defaultExposures: false }), notesPlugin]
+        const kernel = yield* makeKernel(plugins)
+        const client = yield* connect(kernel)
+        assert.lengthOf((yield* client.listResources()).resources, 1)
+        yield* settle(client)
+        yield* kernel.reload([mcpPlugin({ defaultExposures: false }), extraPlugin])
+        // Both catalogs changed; each sends its own notification, and neither waits on a client request.
+        yield* nextNotification(client, 'notifications/tools/list_changed')
+        yield* nextNotification(client, 'notifications/resources/list_changed')
+        assert.deepStrictEqual((yield* client.listResources()).resources, [])
+        assert.deepStrictEqual(
+          (yield* client.listTools()).tools.map(tool => tool.name),
+          ['notes.count'],
+        )
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live('a flat client sees the tool a reload takes away leave its list', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const plugins = [mcpPlugin({ defaultExposures: false }), notesPlugin]
+        const kernel = yield* makeKernel(plugins)
+        // `maocode` is a flat client: it lists every tool, so every catalog delta reaches its `tools/list`.
+        const client = yield* McpTest.makeClient(mcpRegistrations({ kernel, onBehalfOf: local }), {
+          protocols: [McpProtocol.v2025_11_25],
+          clientInfo: { name: 'maocode', version: '0' },
+        })
+        yield* client.listTools()
+        yield* settle(client)
+        yield* kernel.reload([...plugins, extraPlugin])
+        yield* nextNotification(client, 'notifications/tools/list_changed')
+        assert.include(
+          (yield* client.listTools()).tools.map(tool => tool.name),
+          'notes.count',
+        )
+        yield* settle(client)
+        yield* kernel.reload(plugins)
+        yield* nextNotification(client, 'notifications/tools/list_changed')
+        assert.deepStrictEqual(
+          (yield* client.listTools()).tools.map(tool => tool.name),
+          ['notes.add', 'notes.list'],
+        )
       }),
     ).pipe(Effect.provide(services())),
   )
