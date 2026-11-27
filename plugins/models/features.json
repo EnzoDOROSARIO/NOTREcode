@@ -1,0 +1,181 @@
+{
+  "plugin": "models",
+  "features": [
+    {
+      "id": "invoke",
+      "title": "One streaming call to any provider",
+      "summary": "models.invoke takes a model id, the messages, an optional system prompt and tool specs, and streams text, reasoning and tool-call parts back through one contract, whichever provider answers. The same shape crosses processes, so the agent loop can offer any operation's input schema as a tool and never learns which vendor served the answer. Every Finish carries the model that answered, its account, its token usage and its cost.",
+      "surfaces": ["agent", "server"],
+      "operations": ["models.invoke"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/models.test.ts",
+          "test": "streams reasoning and text deltas, then a Finish with usage and cost"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/models.test.ts",
+          "test": "returns tool calls as parts with JSON params instead of running them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/models.test.ts",
+          "test": "the encoded transport path decodes the request and encodes parts"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/http-providers.test.ts",
+          "test": "sends the bearer key, the tools as JSON Schema and the token limit, and streams the answer back"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/models.test.ts",
+          "test": "records each call through usage.record with measured tokens and cost"
+        }
+      ]
+    },
+    {
+      "id": "catalog",
+      "title": "What a model costs, how much it holds, and which one to pick",
+      "summary": "models.list shows every known model with its provider, availability, price, vision support and context window; models.limits answers one id; models.recommend names the cheapest usable model for a setup, with the reason. The web composer's picker lists agents before models and sets the thread's model; configured prices override the provider default, and the catalog fills what a provider leaves out.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["models.list", "models.limits", "models.recommend"],
+      "settings": ["models.prices", "models.catalog"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/catalog.test.ts",
+          "test": "models.list fills context window and max output, and keeps the hand price over the catalog one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/catalog.test.ts",
+          "test": "models.limits answers for a model the snapshot knows and null for one it does not"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/models.test.ts",
+          "test": "picks the cheapest available real model; fallbacks come last"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/picker.test.ts",
+          "test": "lists agents before models, and filters both fuzzily"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/thread-view.test.ts",
+          "test": "the next run uses the model the picker set for the thread"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/models-providers.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-07-picker.png",
+          "phone": "apps/web/artifacts/phone-07-picker.png"
+        }
+      ]
+    },
+    {
+      "id": "catalog-refresh",
+      "title": "Refresh the catalog from models.dev",
+      "summary": "models.catalog.refresh fetches the catalog document (models.dev by default), keeps each known provider's context window, maximum output and price, and reports how many entries it read, skipped and when. It is admin-only because it fetches the network and writes installation-wide rows; with no SQLite database it keeps the rows in memory and says so.",
+      "surfaces": ["agent", "server"],
+      "operations": ["models.catalog.refresh"],
+      "settings": ["models.catalog"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/catalog.test.ts",
+          "test": "reads the configured URL, stores it and keeps it for the next kernel; a broken URL keeps what is known"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/catalog.test.ts",
+          "test": "keeps the models it can read, skips the others and converts dollars per million to micro-dollars"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/catalog.test.ts",
+          "test": "boot creates no catalog table: the first read or refresh does"
+        }
+      ]
+    },
+    {
+      "id": "fallback-and-retry",
+      "title": "A rate limit falls over to the next model, not to the user",
+      "summary": "A configured fallback chain starts with the model the caller asked for: a rate-limited, overloaded, server or network failure retries after the wait it asked for, then moves to the next model of the chain, and the span records where it came from and why. A stream that already emitted parts is never replayed, and a non-retryable failure does not fall back; retries: 0 restores one attempt per call.",
+      "surfaces": ["agent", "server"],
+      "operations": ["models.invoke"],
+      "settings": ["models.fallbacks", "models.retry", "models.attemptsPerModel", "models.reasoningEfforts"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/models.test.ts",
+          "test": "a retryable failure moves to the next model; the span says from where and why"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/models.test.ts",
+          "test": "a stream that already emitted parts fails instead of mixing two answers"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/models.test.ts",
+          "test": "a non-retryable failure does not fall back"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/retry.test.ts",
+          "test": "waits the retry-after the provider asked, on by default, and answers on the next attempt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/retry.test.ts",
+          "test": "a stream that already emitted parts is never replayed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/secrets.test.ts",
+          "test": "a real provider rate limit falls back to the next model in the chain"
+        }
+      ]
+    },
+    {
+      "id": "accounts-and-errors",
+      "title": "Who pays for a call, and what a failure says",
+      "summary": "models.account answers which account pays for a provider's call: the pinned one, else the first configured for that provider, with ai-accounts replacing it with a strategy that skips exhausted keys. An account's key is a secret:ALIAS reference, never a literal, so a missing secret fails before any request with the way to set it; a model failure names the reason and the next step.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": ["models.account"],
+      "settings": ["models.accounts"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/models.test.ts",
+          "test": "the settings choose the first account for the provider; a request can pin another one by id"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/models.test.ts",
+          "test": "a call pinned to an unknown account fails with missing-account and the way to configure one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/secrets.test.ts",
+          "test": "an account whose secret is unset fails with a recovery path, before any request"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/secrets.test.ts",
+          "test": "settings reject a literal key where a reference belongs"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/errors.test.ts",
+          "test": "a tool the turn did not offer is named, with the tool to enable"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/models-bad-key.txt" }
+      ]
+    }
+  ]
+}

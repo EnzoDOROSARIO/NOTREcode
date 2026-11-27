@@ -1,0 +1,205 @@
+{
+  "plugin": "ai-accounts",
+  "features": [
+    {
+      "id": "detect-and-adopt",
+      "title": "Use the logins already on this machine",
+      "summary": "accounts.detect finds the official CLI profiles that exist (Claude, Codex, OpenCode, Copilot, Vibe) without opening a file, and accounts.adopt takes one over as an account on the CLI's own profile, never owned by maocode. A profile may declare the accounts a person expects and accounts.declare creates or adopts them once; the first-run checklist offers the detection inline, so nobody retypes a login in a new install.",
+      "surfaces": ["web", "agent", "mcp"],
+      "operations": ["accounts.detect", "accounts.adopt", "accounts.declare", "accounts.list"],
+      "settings": ["ai-accounts.profilesRoot"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/detect.test.ts",
+          "test": "finds the default CLI profiles in HOME, adopts them once, and runs the CLI on its own profile"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/detect.test.ts",
+          "test": "honors the variables that move a profile; the gh copilot extension is reported, not adopted"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/detect.test.ts",
+          "test": "an empty HOME detects nothing and is settled"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/accounts.effect.test.ts",
+          "test": "scene: a detected login offers Use this login, and an account shows its chip, quota and exact command"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/first-view.system.test.ts",
+          "test": "adopts the login found on this machine from inside the first-run card, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/first-view-desktop-light-03-inline-accounts.png",
+          "phone": "apps/web/artifacts/first-view-phone-light-03-inline-accounts.png"
+        }
+      ]
+    },
+    {
+      "id": "subscription-profiles",
+      "title": "A subscription stays behind its official CLI",
+      "summary": "A subscription account is one private profile directory (mode 0700) selected by the CLI's own environment variables, which also drop inherited credentials that would win over it; maocode never reads, copies or prints the tokens inside. accounts.add, accounts.login and accounts.remove manage it: login prints one copyable shell line (or runs the official CLI on the terminal for a person), a remove needs an explicit confirm and deletes only a profile maocode created.",
+      "surfaces": ["web", "agent", "mcp"],
+      "operations": ["accounts.add", "accounts.login", "accounts.remove"],
+      "settings": ["ai-accounts.cli", "ai-accounts.loginTimeoutMs", "ai-accounts.remoteTurns"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "a subscription account gets its own 0700 profile directory under the profiles root"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "an interactive login is refused to a transport caller, while the instructions still answer"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "remove requires confirm: true and deletes only a profile maocode created"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/drivers.test.ts",
+          "test": "selects each CLI profile by its own variable and removes inherited credentials that would win over it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/drivers.test.ts",
+          "test": "renders one copyable shell line that unsets credentials and quotes paths"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/accounts-desktop-03-claude.png",
+          "phone": "apps/web/artifacts/accounts-phone-03-claude.png"
+        }
+      ]
+    },
+    {
+      "id": "routing",
+      "title": "Pick an account per turn and skip the ones that cannot serve it",
+      "summary": "Several accounts per provider: accounts.select filters by kind, provider, host, labels and already-tried accounts, skips disabled, signed-out and exhausted ones, then ranks the rest through a strategy (priority, most-remaining, round-robin, sticky, or a contributed one) and records the choice. accounts.status and accounts.quota read the CLI's own answer, and accounts.enable and accounts.disable take an account out of routing without touching its profile or history.",
+      "surfaces": ["web", "agent", "mcp"],
+      "operations": ["accounts.select", "accounts.rank", "accounts.status", "accounts.quota", "accounts.enable", "accounts.disable"],
+      "settings": ["ai-accounts.strategy", "ai-accounts.probeOnSelect", "ai-accounts.statusTtlMs", "ai-accounts.quotaTtlMs"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "priority picks the lowest priority and lists the rest as alternatives"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "sticky keeps a thread on its account while it stays usable, and moves it when it is exhausted"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "labels and hosts narrow the candidates; an unknown strategy says which ones exist"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "disable keeps the account listed and out of routing; enable reverses it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/drivers.test.ts",
+          "test": "copilot and vibe have no status command: the driver says so with a recovery path"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/accounts-desktop-02-signed-in.png",
+          "phone": "apps/web/artifacts/accounts-phone-02-signed-in.png"
+        }
+      ]
+    },
+    {
+      "id": "exhaustion",
+      "title": "A refused account is skipped, not retried forever",
+      "summary": "accounts.markRefused records a quota refusal until the fullest window resets (else a cool-down) or an auth refusal until a status check sees the account signed in again, and accounts.observeRateLimits merges the windows a CLI reported during a turn. accounts.refresh re-reads the stale accounts through their CLIs, concurrently and without holding a caller: a select re-reads only what is stale, and a refusal names every skipped account and where it lives.",
+      "surfaces": ["agent", "server"],
+      "operations": ["accounts.markRefused", "accounts.observeRateLimits", "accounts.refresh"],
+      "settings": ["ai-accounts.refreshIntervalMs", "ai-accounts.exhaustedCooldownMs", "ai-accounts.probeTimeoutMs"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "a quota refusal skips the account until the cool-down, then it is used again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "a sign-in refusal skips the account; exclude skips the ones a request already tried"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "a rejected plan window exhausts the account until its reset; an admitted turn lifts a runtime cool-down"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "select re-reads only stale accounts: never read, past the TTL, or past a window reset; never an exhausted one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "the background refresher is off by default; with refreshIntervalMs it re-reads stale accounts on its own"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "a refusal names every skipped account, from this machine and the workers"
+        }
+      ]
+    },
+    {
+      "id": "api-key-routing",
+      "title": "API keys fall back to the next key when a provider refuses one",
+      "summary": "API-key accounts store only a secret:ALIAS reference. aiAccountsModelsPlugin routes models.invoke through them: models.account selects among them, a quota or credential refusal before any output falls back to the next key and records the exhaustion, and models.list marks those providers available. A refusal that has no next key says which accounts were tried and how to add one, never a key.",
+      "surfaces": ["agent", "server"],
+      "operations": ["accounts.list", "accounts.select", "agent.external.account", "agent.external.accountFailed", "agent.external.rateLimits"],
+      "settings": ["ai-accounts.agents", "ai-accounts.strategy"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "an API-key account stores only the secret reference and needs a provider"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/models-routing.test.ts",
+          "test": "a quota refusal before any output falls back to the next account and records the exhaustion"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/models-routing.test.ts",
+          "test": "every account refused: one models error naming each account and the way out, never a key"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/models-routing.test.ts",
+          "test": "models.list marks a provider available once it has an enabled API-key account; a pinned account bypasses routing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "agent.external.account leases the selected profile as environment; a refusal moves the next lease"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "status checks the reference resolves; login, list, errors and spans never contain the value"
+        }
+      ]
+    }
+  ]
+}

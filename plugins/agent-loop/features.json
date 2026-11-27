@@ -1,0 +1,279 @@
+{
+  "plugin": "agent-loop",
+  "features": [
+    {
+      "id": "turn",
+      "title": "A turn is a durable run",
+      "summary": "agent.run builds the prompt from the thread, the workspace instructions and the agent's system prompt, streams the model, runs each tool call as a kernel operation and repeats until the model stops. Every model call and every tool call is a journaled activity, so a crash or a restart resumes the turn without re-running what was committed, and a message that arrives as the turn closes opens the next one instead of being lost.",
+      "surfaces": ["web", "agent", "server"],
+      "operations": ["agent.run", "agent.interrupt", "agent.events"],
+      "settings": ["agent-loop.defaultModel", "agent-loop.agents", "agent-loop.maxSteps"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/agent-loop.test.ts",
+          "test": "a restart on the same home resumes the turn without re-running the committed edit"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/agent-loop.test.ts",
+          "test": "interrupt cuts a model call in flight and cancels the run; a steer after it starts a new turn"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/agent-loop.test.ts",
+          "test": "an approval guard parks the turn; runs.approve runs the tool and the turn continues; agents cannot approve"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/agent-loop.test.ts",
+          "test": "a rejected call reaches the model as an error result and the turn continues"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/join.test.ts",
+          "test": "a message and agent.run after the turn body returned (run not settled yet) start a new turn instead of joining the ended one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/cross-process.test.ts",
+          "test": "two runtimes on one SQLite home with events.backend sqlite see each other"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-02-conversation.png",
+          "phone": "apps/web/artifacts/phone-02-conversation.png"
+        }
+      ]
+    },
+    {
+      "id": "steering",
+      "title": "Steer a running turn, and see the message land",
+      "summary": "agent.steer posts a message into the turn's thread: mode next-step (default) lets the tool and model call in flight finish and rides the next model call, while now cuts the model call at once, keeps its partial text and drops the calls the step had not started. Each message reports its delivery on agent.events as queued, delivered then applied. The web composer sends next-step on Enter and now on Cmd/Ctrl+Enter; the CLI has mao threads steer --now and the REPL /now.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["agent.steer"],
+      "settings": ["agent-loop.steering"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/steering.test.ts",
+          "test": "`now` cuts the model call in flight, keeps its partial text and starts the next step with the message"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/steering.test.ts",
+          "test": "`now` cancels an interruptible tool in flight and skips the calls the step had not started"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/steering.test.ts",
+          "test": "`next-step` lets the tool in flight finish and rides the next model call, reporting each state"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/agent-loop.test.ts",
+          "test": "a steering message posted while a tool runs reaches the next model call, after the tool result"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/repl-steer.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-10-steer-queued.png",
+          "phone": "apps/web/artifacts/phone-10-steer-queued.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-11-steer-applied.png",
+          "phone": "apps/web/artifacts/phone-11-steer-applied.png"
+        }
+      ]
+    },
+    {
+      "id": "context-and-compaction",
+      "title": "See what the prompt holds, and compact before it overflows",
+      "summary": "agent.context shows the exact prompt the next model call would send, broken down by section with its token estimate, the window and where compaction starts, the frozen prefix and its hash, the thread's cache hit rate and what context.compact would drop. When the estimated prompt passes the threshold, compaction prunes old large tool results (keeping their head and tail) and, if that is not enough, summarizes older turns with one model call; stored messages never change.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["agent.context", "context.compact"],
+      "settings": ["agent-loop.compaction", "agent-loop.promptCache"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/agent-modes.test.ts",
+          "test": "agent.context breaks the prompt down by section, reports the cache hit rate and what compaction would drop"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/compaction.test.ts",
+          "test": "summarizes older turns through a model call and keeps the recent turn verbatim"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/compaction.test.ts",
+          "test": "prunes large old tool results first and skips the summary when that is enough"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/agent-modes.test.ts",
+          "test": "the prompt prefix stays byte-identical across steps while a note is saved mid-turn, and requests ask for caching"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/context.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-context-01-breakdown.png",
+          "phone": "apps/web/artifacts/phone-context-01-breakdown.png"
+        }
+      ]
+    },
+    {
+      "id": "plan-mode",
+      "title": "Plan read-only, then approve the plan",
+      "summary": "A thread in plan mode offers the model its queries only: no edit, shell or delegation tool, and a mutation that still reaches a tool call is refused with a note telling the model to describe the change in its plan. agent.plan.approve switches the thread back to build, posts the agent's latest text as the approved instruction and starts the build turn; approving without a plan fails with a hint.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["agent.mode", "agent.plan.approve"],
+      "settings": ["agent-loop.mode"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/agent-modes.test.ts",
+          "test": "plan mode offers queries only and approving the plan switches to build, posts it and runs it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/agent-modes.test.ts",
+          "test": "a mutation waiting for approval is refused with a hint once the thread switched to plan mode"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/agent-modes.test.ts",
+          "test": "approving without a plan fails with a hint"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/repl-plan.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-context-02-plan-mode.png",
+          "phone": "apps/web/artifacts/phone-context-02-plan-mode.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-context-03-approved.png",
+          "phone": "apps/web/artifacts/phone-context-03-approved.png"
+        }
+      ]
+    },
+    {
+      "id": "tools",
+      "title": "The model only pays for the tools it needs",
+      "summary": "An agent has its always-loaded tools and an optional catalog of deferred ones. auto keeps a small catalog eager and defers past the thresholds, always sends a tools_search the model uses to load a match into the next call (the loaded set survives a restart, resume and compaction), and off sends everything. Edit format is picked per model or per agent, so GPT/Codex models get apply_patch only.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["agent.tools"],
+      "settings": ["agent-loop.deferred", "agent-loop.editFormats"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/tool-search.test.ts",
+          "test": "the model searches the catalog, the match is loaded into the next call and the agent calls it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/tool-search.test.ts",
+          "test": "deferring cuts the tools in the prompt: fewer schemas and bytes than eager for the same catalog; auto stays eager when small"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/agent-modes.test.ts",
+          "test": "the model edit format picks fs.applyPatch or fs.edit; an agent setting wins over the model pattern"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/agent-modes.test.ts",
+          "test": "goal tools stay deferred, except goals.complete and goals.block on a thread whose goal is active"
+        }
+      ]
+    },
+    {
+      "id": "agents",
+      "title": "Several agents, each with its own model and tools",
+      "summary": "agents.list and agents.get show the configured agents (the default one always exists) with the tools each may call and which of them are loaded and unary. A turn names its agent or uses the default; an agent's own model, approval mode, step limit and tool allowlist apply, and a missing model or agent fails with a hint naming the next step.",
+      "surfaces": ["agent"],
+      "operations": ["agents.list", "agents.get"],
+      "settings": ["agent-loop.agents", "agent-loop.defaultAgent"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/agent-loop.test.ts",
+          "test": "lists configured agents with their tools; a missing model or agent fails with a hint"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/agent-modes.test.ts",
+          "test": "a profile without the MCP plugin boots: the exposure marks apply only when tools.exposed exists"
+        }
+      ]
+    },
+    {
+      "id": "ask-the-user",
+      "title": "An agent asks a question and waits for the answer",
+      "summary": "questions.ask shows a question with choices (and an optional sandboxed HTML preview), becomes an inbox notification for the person behind the agent, and the waiting call resumes when a person answers: the choice, or a typed answer, or skip. An unanswered question expires after its timeout with a note the model can act on; the same call asked again by a resumed turn finds its question instead of asking twice; the CLI has mao questions list|get|answer and a subagent's question is relayed to the top thread of its chain.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["questions.ask", "questions.answer", "questions.get", "questions.list"],
+      "settings": ["agent-loop.questions"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/questions.test.ts",
+          "test": "an agent asks, the call waits, the user answers, and the agent gets the choice; the inbox shows the question"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/questions.test.ts",
+          "test": "an empty answer skips the question; an unanswered one expires with a note the model can act on"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/questions.test.ts",
+          "test": "a question id works by any unique prefix of at least 8 characters, and a short or shared one is refused with its candidates"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/questions-list.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/questions-ask-expired.txt"
+        }
+      ]
+    },
+    {
+      "id": "turn-summary",
+      "title": "One line per turn, and how long each tool call took",
+      "summary": "turns.summary folds a turn's tool calls into one line (ran 3 commands (1 failed) · edited 2 files · read 4 files · 41s) and turns.timing gives each tool call's start, end and duration from the run journal, so a restart or a replay still answers. A cheap summary model can write the line instead, falling back to the counts; the web timeline draws both under the turn and next to each tool row.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["turns.summary", "turns.timing"],
+      "settings": ["agent-loop.turnSummary"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/turn-summary.test.ts",
+          "test": "folds tool calls into one line: commands and failures, files edited and read, searches"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/turn-summary.test.ts",
+          "test": "reads each turn of a thread back from its messages and journal: the line, and when each tool call started and how long it took"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/turns-summary.txt"
+        }
+      ]
+    }
+  ]
+}
