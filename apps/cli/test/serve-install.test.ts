@@ -297,10 +297,22 @@ describe('linger', () => {
 })
 
 /** `darwin-arm64`, `linux-x64`: the asset naming of `build.ts --targets`, from this machine's own answers. */
-const releaseTargets = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64']
 const hostTarget = `${globalThis.process.platform}-${globalThis.process.arch === 'x64' ? 'x64' : globalThis.process.arch}`
-const hostIsReleaseTarget = releaseTargets.includes(hostTarget)
 const projectRoot = new URL('../../../', import.meta.url)
+
+/** The first directory on this process's own `PATH` that holds `binary`, never the `ConfigProvider`'s. */
+const onPath = (binary: string): Effect.Effect<string | undefined> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const directories = (globalThis.process.env.PATH ?? '').split(':').filter(directory => directory.length > 0)
+    const found = yield* Effect.forEach(directories, directory =>
+      fs.exists(`${directory}/${binary}`).pipe(
+        Effect.orElseSucceed(() => false),
+        Effect.map(exists => (exists ? `${directory}/${binary}` : undefined)),
+      ),
+    )
+    return found.find(candidate => candidate !== undefined)
+  }).pipe(Effect.provide(NodeServices.layer))
 
 /** Runs one command from this repository and collects its exit code and both streams. */
 const run = (command: string, args: ReadonlyArray<string>, options: { readonly cwd: string; readonly env?: Readonly<Record<string, string>> }) =>
@@ -343,7 +355,12 @@ const workingDirectoryOf = (text: string): string | undefined => /<key>WorkingDi
 const unitArguments = (text: string, flavor: 'systemd' | 'launchd'): ReadonlyArray<string> =>
   flavor === 'systemd' ? systemdArguments(text) : launchdArguments(text)
 
-describe.skipIf(!hostIsReleaseTarget)('the built release binary installs itself', () => {
+// `apps/cli/build.ts` compiles with Bun (`bun build --compile`), so the real binary this test installs and boots needs the
+// Bun toolchain: the unit job on a bare runner has none, and the skip says so instead of timing out in a compile.
+const bun = await Effect.runPromise(onPath('bun'))
+const withoutBun = bun === undefined ? 'the real release binary needs Bun (apps/cli/build.ts compiles with it) and no `bun` is on PATH' : false
+
+describe.skipIf(withoutBun)(`the built release binary installs itself (bun: ${bun ?? 'none on PATH'})`, () => {
   it.live(
     'writes a unit whose command is the named binary, and that binary answers --version',
     () =>
