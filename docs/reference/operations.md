@@ -3504,6 +3504,7 @@ Post a message to a thread as the calling participant, with optional `attachment
 | `thread` | `--thread` | string | yes |  |
 | `parts` | `--parts` | json | yes | JSON value. |
 | `attachments` | `--attachments` | json |  | JSON value. |
+| `watch` | `--watch` | boolean |  | Subscribe the calling agent’s thread to the thread posted to, so each of its turns reports back its status and a short answer. Off by default: a plain prompt starts no notice (the thread-notify plugin records the subscription). |
 
 Schemas: [input](schemas/messages.send.input.json) · [output](schemas/messages.send.output.json)
 
@@ -6913,6 +6914,7 @@ Create a thread, recorded as created by the calling participant. An absolute pro
 | ----- | ---- | ---- | -------- | ----------- |
 | `title` | `--title` | string | yes |  |
 | `project` | `--project` | string |  | The project to record: an absolute path on the machine that records the thread (it must exist there), or a label. Omit it for the server’s own project. |
+| `notifyCreator` | `--notify-creator` | boolean |  | Subscribe the calling agent’s thread to this thread’s turn ends, so each finished turn reports its status and a short answer there. Default true for an agent caller; false starts it silently. A thread a person creates notifies nobody (the thread-notify plugin records the subscription). |
 
 Schemas: [input](schemas/threads.create.input.json) · [output](schemas/threads.create.output.json)
 
@@ -7151,6 +7153,19 @@ Without `with`: makes a thread private: only its creator, owners, admins and exp
 | `with` | `--with` | string |  |  |
 
 Schemas: [input](schemas/threads.unshare.input.json) · [output](schemas/threads.unshare.output.json)
+
+### `threads.unsubscribe`
+
+mutation · exposed · `mao threads unsubscribe` · render: Text
+
+Stop the turn-end notices a thread receives from another thread: `threadId` is the thread it was hearing. Defaults the subscriber to the calling thread, so an agent cannot remove another thread’s subscription; a person passes `subscriberThreadId` for a thread with no call scope. Idempotent. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `threadId` | `--thread-id` | string | yes | The thread whose turn ends were being reported. |
+| `subscriberThreadId` | `--subscriber-thread-id` | string |  | The thread that heard the notices; defaults to the calling thread’s scope. |
+
+Schemas: [input](schemas/threads.unsubscribe.input.json) · [output](schemas/threads.unsubscribe.output.json)
 
 ### `threads.watch`
 

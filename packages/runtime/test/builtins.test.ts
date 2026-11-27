@@ -76,6 +76,7 @@ describe('built-in plugins', () => {
             'handoff',
             'reviews',
             'agent-mail',
+            'thread-notify',
             'skills',
             'web-tools',
             'artifacts',

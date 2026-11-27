@@ -804,6 +804,15 @@ Team space: a signed roster of installations on the same repository, commit trai
 | `team.enabled` | boolean | `false` | installation, project | live |  | Load the team plugin. Team space: a signed roster of installations on the same repository, commit trailers back to a thread, and resolving a commit or link to its thread. |
 | `team.grantTtlDays` | union |  | installation, project | live |  | How many days a capability issued to a teammate lasts before the team reconcile renews it; a downgrade or a removal revokes it at once. |
 
+## thread-notify
+
+A thread an agent creates or asks to watch reports each finished turn back to the creating thread: status and a bounded answer.
+
+| Key | Type | Default | Scopes | Applies | Env | Description |
+| --- | ---- | ------- | ------ | ------- | --- | ----------- |
+| `thread-notify.enabled` | boolean | `true` | installation, project | live |  | Load the thread-notify plugin. A thread an agent creates or asks to watch reports each finished turn back to the creating thread: status and a bounded answer. |
+| `thread-notify.previewChars` | integer | `320` | installation, project | live |  | How much of a finished turn’s last answer one turn-end notice quotes. Default 320 characters. |
+
 ## threads
 
 Threads, messages and presence.

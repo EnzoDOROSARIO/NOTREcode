@@ -1,0 +1,301 @@
+import { agentRun, turnRunKind } from '@maocode/agent-loop/contracts'
+import { contribute, CurrentInvocation, definePlugin, type Invocation, KernelHandle, type KernelShape, withInvocation, whenLoaded } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { runsGet, runsWatch } from '@maocode/runs/contracts'
+import { type Migration, migrate } from '@maocode/storage-sqlite'
+import { messagesList, messagesSend, threadsCreate, threadsGet } from '@maocode/threads/contracts'
+import { Cause, Clock, Effect, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { operations, ThreadWatchRefused, threadsUnsubscribe } from './contracts.ts'
+import { makeWatchStore } from './store.ts'
+import { defaultPreviewChars, isTurnEnd, type NotifyTurnData, notifyTurnExtension, WatchModel } from './watch-model.ts'
+
+export interface ThreadNotifyOptions {
+  /** How much of the turn's last answer a notice quotes, in characters. Default 320. */
+  readonly previewChars?: number
+}
+
+const migrations: ReadonlyArray<Migration> = [
+  {
+    id: '001-thread-notify',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`CREATE TABLE thread_turn_watches (
+          subscriber_thread TEXT NOT NULL,
+          target_thread TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          created_by TEXT NOT NULL,
+          source TEXT NOT NULL,
+          PRIMARY KEY (subscriber_thread, target_thread)
+        )`,
+        Effect.andThen(
+          sql`CREATE INDEX thread_turn_watches_target ON thread_turn_watches (target_thread, created_at)`,
+          Effect.andThen(
+            sql`CREATE TABLE thread_turn_notices (
+              run_id TEXT NOT NULL,
+              subscriber_thread TEXT NOT NULL,
+              target_thread TEXT NOT NULL,
+              claimed_at INTEGER NOT NULL,
+              message_id TEXT,
+              PRIMARY KEY (run_id, subscriber_thread)
+            )`,
+            Effect.andThen(
+              sql`CREATE INDEX thread_turn_notices_target ON thread_turn_notices (target_thread, claimed_at)`,
+              sql`CREATE TABLE thread_notify_state (id INTEGER PRIMARY KEY CHECK (id = 1), cursor INTEGER NOT NULL)`,
+            ),
+          ),
+        ),
+      ),
+    ),
+  },
+]
+
+/** A turn's messages are read newest first, bounded: the answer this turn posted is in the last few. */
+const answerScanLimit = 30
+
+/** Notice claims older than this are pruned at boot: the table is an idempotency key, not a history. */
+const noticeRetentionMillis = 30 * 24 * 3_600_000
+
+/** What a failure says in a log line, without leaking the whole cause into one sentence. */
+const failureMessage = (error: { readonly _tag: string; readonly message?: string }) =>
+  `${error._tag}${error.message === undefined ? '' : `: ${error.message}`}`
+
+/** The notice is posted and the turn woken as this installation's notifier, never as the person driving the process. */
+const notifierInvocation = (subscriber: string, runId: string): Invocation => ({
+  participant: { id: 'thread-notify', kind: 'automation' },
+  scope: { thread: subscriber },
+  correlationId: runId,
+})
+
+/**
+ * Turns of threads an agent created or asked to watch report back to the creator: each `agent.turn` run end sends one
+ * notice (status and a bounded answer) to every subscribed thread and wakes it. Delegation children are excluded by
+ * their creator passing `notifyCreator: false`, because `delegation.report` already wakes the coordinator with results.
+ *
+ * Delivery is the typed context-injection path, not `notify.publish`: the subscriber is an agent turn, so the notice is
+ * a thread message (a `Text` part plus the typed `Extension` part `thread-notify.turn`) that the agent loop reads as
+ * input, followed by `agent.run` on that thread. `notify.publish` reaches a person's inbox and would never wake it.
+ */
+export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
+  definePlugin({
+    id: 'thread-notify',
+    version: '0.1.0',
+    operations,
+    setup: Effect.gen(function* () {
+      const previewChars = Math.max(80, Math.min(2_000, options.previewChars ?? defaultPreviewChars))
+      yield* migrate({ plugin: 'thread-notify', migrations })
+      const sql = yield* SqlClient.SqlClient
+      const store = makeWatchStore(sql)
+      const handle = yield* KernelHandle
+
+      yield* store
+        .pruneNotices((yield* Clock.currentTimeMillis) - noticeRetentionMillis)
+        .pipe(
+          Effect.catchTag('ThreadNotifyStorageFailed', error =>
+            Effect.logWarning(`the stale turn-end notices were not pruned: ${failureMessage(error)}; ${error.hint}`),
+          ),
+        )
+
+      /** The thread a caller hears from: only an agent's own thread scope, never a person or an automation. */
+      const creatorThreadOf = (invocation: Invocation) => (invocation.participant.kind === 'agent' ? invocation.scope.thread : undefined)
+
+      /** Record the edge unless the pair would wake the two threads forever; a refusal is logged with its recovery hint. */
+      const recordEdge = (input: { readonly subscriber: string; readonly target: string; readonly by: string; readonly source: 'create' | 'prompt' }) =>
+        Effect.gen(function* () {
+          const refusal = WatchModel.refusalOf({ ...input, edges: yield* store.edges })
+          if (refusal !== undefined) {
+            yield* Effect.logWarning(`no turn-end notice was recorded: ${refusal.message}`, {
+              subscriber: input.subscriber,
+              target: input.target,
+              hint: refusal.hint,
+            })
+            return
+          }
+          yield* store.subscribe({ ...input, at: yield* Clock.currentTimeMillis })
+        }).pipe(
+          Effect.catchTag('ThreadNotifyStorageFailed', error =>
+            Effect.logWarning(`the turn-end subscription was not recorded: ${failureMessage(error)}; ${error.hint}`),
+          ),
+        )
+
+      const creatorEdge = whenLoaded(
+        contribute(threadsCreate).observe({
+          name: 'creator-turn-notices',
+          tap: event => {
+            if (event._tag !== 'Succeeded' || event.input.notifyCreator === false) return Effect.void
+            return Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const subscriber = creatorThreadOf(invocation)
+              if (subscriber === undefined || subscriber === event.output.id) return
+              yield* recordEdge({ subscriber, target: event.output.id, by: invocation.participant.id, source: 'create' })
+            })
+          },
+        }),
+      )
+
+      /**
+       * A prompt the caller asked to watch: the edge exists before the turn can end, so the first turn end is not missed.
+       * `messages.send` is how an agent prompts another thread; `agent.delegate` reports its children itself.
+       */
+      const promptEdge = whenLoaded(
+        contribute(messagesSend).observe({
+          name: 'watched-prompt-turn-notices',
+          tap: event => {
+            if (event._tag !== 'Succeeded' || event.input.watch !== true) return Effect.void
+            return Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const subscriber = creatorThreadOf(invocation)
+              if (subscriber === undefined || subscriber === event.output.thread) return
+              yield* recordEdge({ subscriber, target: event.output.thread, by: invocation.participant.id, source: 'prompt' })
+            })
+          },
+        }),
+      )
+
+      const unsubscribe = contribute(threadsUnsubscribe).impl({
+        name: 'thread-notify',
+        run: input =>
+          Effect.gen(function* () {
+            const invocation = yield* CurrentInvocation
+            const subscriber = invocation.scope.thread ?? input.subscriberThreadId
+            if (subscriber === undefined)
+              return yield* new ThreadWatchRefused({
+                message: 'threads.unsubscribe has no subscriber thread',
+                hint: 'Call it inside a thread, or pass subscriberThreadId (the thread that was hearing the notices).',
+              })
+            return { removed: yield* store.unsubscribe({ subscriber, target: input.threadId }) }
+          }),
+      })
+
+      const exposures = exposeTools({
+        name: 'thread-notify',
+        entries: [
+          {
+            _tag: 'Tool',
+            operation: threadsUnsubscribe.id,
+            render: { _tag: 'Text', lines: ['{removed|yes:stopped the turn-end notices for that thread}{removed|no:that thread was not watching it}'] },
+          },
+        ],
+      })
+
+      /** The title, status, reason and bounded answer one turn end reports; read once per target, not per subscriber. */
+      const noticeOf = (kernel: KernelShape, runId: string) =>
+        Effect.gen(function* () {
+          const run = yield* kernel.invoke(runsGet, { runId }).pipe(Effect.catchTag('RunNotFound', () => Effect.succeed(null)))
+          if (run === null || run.kind !== turnRunKind || run.threadId === null || !isTurnEnd(run.state)) return null
+          const target = run.threadId
+          const subscribers = yield* store.subscribersOf(target)
+          if (subscribers.length === 0) return null
+          const targetThread = yield* kernel.invoke(threadsGet, { thread: target }).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)))
+          if (targetThread === null || targetThread.archivedAt !== null) return null
+          const answer = WatchModel.answerOf((yield* kernel.invoke(messagesList, { thread: target, order: 'desc', limit: answerScanLimit })).messages, runId)
+          return { run, target, subscribers, title: targetThread.title, answer }
+        })
+
+      /** Post the one notice a subscriber gets for this turn, then wake its thread so the creator reads it. */
+      const notifySubscriber = (
+        kernel: KernelShape,
+        input: {
+          readonly runId: string
+          readonly target: string
+          readonly subscriber: string
+          readonly title: string
+          readonly status: string
+          readonly reason: string | null
+          readonly answer: string | undefined
+        },
+      ) =>
+        Effect.gen(function* () {
+          const claimed = yield* store.claimNotice({
+            runId: input.runId,
+            subscriber: input.subscriber,
+            target: input.target,
+            at: yield* Clock.currentTimeMillis,
+          })
+          if (!claimed) return
+          const subscriberThread = yield* kernel
+            .invoke(threadsGet, { thread: input.subscriber })
+            .pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)))
+          if (subscriberThread === null || subscriberThread.archivedAt !== null) return
+          const data: NotifyTurnData = { runId: input.runId, target: input.target, subscriber: input.subscriber, status: input.status }
+          const message = yield* kernel
+            .invoke(messagesSend, {
+              thread: input.subscriber,
+              parts: [
+                {
+                  _tag: 'Text',
+                  text: WatchModel.textOf({
+                    title: input.title,
+                    target: input.target,
+                    status: input.status,
+                    reason: input.reason,
+                    answer: input.answer,
+                    previewChars,
+                  }),
+                },
+                { _tag: 'Extension', kind: notifyTurnExtension, data: { ...data } },
+              ],
+            })
+            .pipe(
+              withInvocation(notifierInvocation(input.subscriber, input.runId)),
+              Effect.catchTag('ThreadArchived', () => Effect.succeed(null)),
+              Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)),
+            )
+          if (message === null) return
+          yield* store.noticeSent({ runId: input.runId, subscriber: input.subscriber, messageId: message.id })
+          yield* kernel.invoke(agentRun, { threadId: input.subscriber }).pipe(
+            withInvocation(notifierInvocation(input.subscriber, input.runId)),
+            Effect.catchTag('ThreadArchived', error => Effect.logDebug(`the notice was posted but the creator thread was archived: ${failureMessage(error)}`)),
+            Effect.catchTag('ThreadNotFound', error => Effect.logDebug(`the notice was posted but the creator thread is gone: ${failureMessage(error)}`)),
+            Effect.catchTag('NothingToRun', error =>
+              Effect.logDebug(`the notice was posted but the creator thread has nothing to run: ${failureMessage(error)}`),
+            ),
+            Effect.catchTag('AgentNotFound', error =>
+              Effect.logWarning(`the notice was posted but no agent turn started: ${failureMessage(error)}; ${error.hint}`),
+            ),
+            Effect.catchTag('AgentModelMissing', error =>
+              Effect.logWarning(`the notice was posted but no agent turn started: ${failureMessage(error)}; ${error.hint}`),
+            ),
+          )
+        })
+
+      const reportRun = (kernel: KernelShape, runId: string) =>
+        Effect.gen(function* () {
+          const notice = yield* noticeOf(kernel, runId)
+          if (notice === null) return
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notice per subscriber, in recorded order
+          for (const subscriber of notice.subscribers) {
+            yield* notifySubscriber(kernel, {
+              runId,
+              target: notice.target,
+              subscriber,
+              title: notice.title,
+              status: notice.run.state,
+              reason: notice.run.reason,
+              answer: notice.answer,
+            }).pipe(Effect.catchCause(cause => Effect.logWarning(`the turn-end notice for thread ${subscriber} failed: ${Cause.pretty(cause)}`)))
+          }
+        })
+
+      /**
+       * The run-settle observer: one `runs.watch` subscription for the process, resumed from the stored cursor so a
+       * restart catches up on turns that ended meanwhile; the claim table makes a replay (or a second process) send one.
+       */
+      const followSettles = Effect.gen(function* () {
+        const kernel = yield* handle.ready
+        const cursor = yield* store.cursor
+        yield* kernel.stream(runsWatch, cursor === undefined ? { fromNow: true } : { after: cursor }).pipe(
+          Stream.filter(event => event.event._tag === 'Lifecycle'),
+          Stream.runForEach(event =>
+            reportRun(kernel, event.runId).pipe(
+              Effect.andThen(store.saveCursor(event.cursor)),
+              Effect.catchCause(cause => Effect.logWarning(`a turn-end notice pass failed: ${Cause.pretty(cause)}`)),
+            ),
+          ),
+        )
+      })
+      yield* Effect.forkScoped(followSettles)
+
+      return [creatorEdge, promptEdge, unsubscribe, exposures]
+    }),
+  })

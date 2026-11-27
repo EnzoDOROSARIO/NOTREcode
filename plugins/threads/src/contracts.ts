@@ -144,6 +144,12 @@ export const threadsCreate = defineOperation({
           'The project to record: an absolute path on the machine that records the thread (it must exist there), or a label. Omit it for the server’s own project.',
       }),
     ),
+    notifyCreator: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          'Subscribe the calling agent’s thread to this thread’s turn ends, so each finished turn reports its status and a short answer there. Default true for an agent caller; false starts it silently. A thread a person creates notifies nobody (the thread-notify plugin records the subscription).',
+      }),
+    ),
   }),
   output: Thread,
   error: Schema.Union([ThreadsStorageFailure, ThreadProjectUnavailable]),
@@ -475,6 +481,12 @@ export const messagesSend = defineOperation({
     thread: Schema.String,
     parts: Schema.Array(MessagePart),
     attachments: Schema.optionalKey(Schema.Array(AttachmentInput).check(Schema.isMaxLength(maxAttachmentsPerMessage))),
+    watch: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          'Subscribe the calling agent’s thread to the thread posted to, so each of its turns reports back its status and a short answer. Off by default: a plain prompt starts no notice (the thread-notify plugin records the subscription).',
+      }),
+    ),
   }).check(Schema.makeFilter(input => input.parts.length > 0 || (input.attachments?.length ?? 0) > 0 || 'a message needs at least one part or attachment')),
   output: Message,
   error: Schema.Union([ThreadNotFound, ThreadArchived, ThreadsStorageFailure, MessageAttachmentFailed]),

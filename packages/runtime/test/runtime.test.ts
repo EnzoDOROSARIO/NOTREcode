@@ -95,6 +95,7 @@ describe('local profile', () => {
               'handoff',
               'reviews',
               'agent-mail',
+              'thread-notify',
               'skills',
               'web-tools',
               'artifacts',

@@ -1,0 +1,56 @@
+{
+  "plugin": "thread-notify",
+  "features": [
+    {
+      "id": "creator-turn-notices",
+      "title": "A thread an agent started or watches reports back to it",
+      "summary": "threads.create called by an agent subscribes the calling thread to the new thread's turn ends (notifyCreator: false opts out); messages.send { watch: true } subscribes to a thread the caller did not create; a thread a person creates records nothing. On every agent.turn run end, one compact notice with the status and a bounded answer (or \"ended without an answer\") is posted into each subscribed thread and its agent is woken. Claims are keyed by run and subscriber, so a replay or a second process sends it once; delegation children opt out because delegation.report already wakes the coordinator.",
+      "surfaces": ["agent"],
+      "operations": ["threads.create", "messages.send", "threads.unsubscribe"],
+      "settings": ["thread-notify.previewChars"],
+      "vision": ["5.27"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/notify.test.ts",
+          "test": "each turn end of a thread an agent created sends its creator exactly one notice"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/notify.test.ts",
+          "test": "notifyCreator: false starts the thread silently, while the thread beside it reports"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/notify.test.ts",
+          "test": "a thread a person creates notifies nobody"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/notify.test.ts",
+          "test": "messages.send { watch: true } subscribes to a thread the caller did not create"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/notify.test.ts",
+          "test": "unsubscribing stops the notices, and only that thread can remove its own subscription"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/notify.test.ts",
+          "test": "a delegated child reports through delegation alone, never a second creator notice"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/notify.test.ts",
+          "test": "refuses a self watch and a pair that would wake each other"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/notify.test.ts",
+          "test": "says a turn ended without an answer, and clips a long one"
+        }
+      ]
+    }
+  ]
+}

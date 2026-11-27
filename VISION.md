@@ -147,6 +147,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 24. ✗ A space: a titled tree of Markdown pages scoped to a thread, a project or the team, edited live by people and agents, every edit in a history with a rewind, pages pinned into a thread's context, bytes on local disk by default and buckets opt-in (deferred; the design keeps local storage first and one Markdown body per page).
 25. ✗ Copy-on-write workspace clones (APFS clonefile, Linux reflink) behind a measured before and after, falling back to today's copy (deferred).
 26. ✗ A `link` list in the workspace recipe, so shared ignored files are symlinked instead of copied (deferred).
+27. ◐ A thread an agent creates or asks to watch reports each finished turn back to the creating thread with its status and a bounded answer, and wakes it; subagents keep delegation's own report. missing: a web surface listing and stopping a thread's subscriptions, and a per-thread switch to mute one.
 
 ## 6. Multiplayer and collaboration
 

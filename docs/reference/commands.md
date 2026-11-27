@@ -992,6 +992,7 @@
 | `mao threads tree` (generated) | The lineage tree a thread belongs to: forks, imports, delegated subagent threads and handoffs as one tree from its root, in pre-order with depth, parent edge (kind and fork seq) and message counts. | `threads.tree` | the operation's encoded output (`mao ops describe threads.tree` has its schema) |
 | `mao threads unarchive` (generated) | Restore an archived thread. | `threads.unarchive` | the operation's encoded output (`mao ops describe threads.unarchive` has its schema) |
 | `mao threads unshare` (generated) | Without `with`: makes a thread private: only its creator, owners, admins and explicit grants keep access, and other members' live subscriptions end. | `threads.unshare` | the operation's encoded output (`mao ops describe threads.unshare` has its schema) |
+| `mao threads unsubscribe` (generated) | Stop the turn-end notices a thread receives from another thread: `threadId` is the thread it was hearing. | `threads.unsubscribe` | the operation's encoded output (`mao ops describe threads.unsubscribe` has its schema) |
 
 ## todos
 

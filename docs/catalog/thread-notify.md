@@ -1,0 +1,18 @@
+---
+readme: plugins/thread-notify/README.md
+---
+
+An agent that starts another thread does not have to poll it: when that thread finishes a turn, its creator hears the
+status and a short answer, and is woken to act on it. Delegated subagents keep delegation's own report.
+
+## Use cases
+
+1. **A lead agent splits the work and answers a person**: it calls `threads.create` per task, prompts each thread, and
+   ends its turn; every finished thread posts one notice back with `completed`, `failed` or `cancelled` and a bounded
+   answer, so a thread that stopped with a question is not forgotten for hours.
+2. **An agent watches a thread a person owns**: `messages.send { "watch": true }` subscribes its own thread before the
+   target's turn ends, and `threads.unsubscribe { "threadId": "<that thread>" }` stops the notices.
+
+## Key settings
+
+1. `thread-notify.previewChars`: how much of the finished turn's last answer one notice quotes (default 320).

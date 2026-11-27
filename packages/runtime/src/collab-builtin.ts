@@ -23,6 +23,14 @@ const AgentMailConfig = Schema.Struct({
   }),
 })
 
+const ThreadNotifyConfig = Schema.Struct({
+  /** How much of a finished turn's last answer one notice quotes. Default 320 characters. */
+  previewChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 80, maximum: 2_000 }))).annotate({
+    description: 'How much of a finished turn’s last answer one turn-end notice quotes. Default 320 characters.',
+    default: 320,
+  }),
+})
+
 const TaskCollabConfig = Schema.Struct({
   /** A contributor's claim length when tasks.claim names none. Default 120. */
   leaseMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 }))).annotate({
@@ -47,6 +55,14 @@ export const collabBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     config: AgentMailConfig,
     manifest: { requires: { plugins: ['threads', 'runs'] }, capabilities: { operations: ['agents.send', 'agents.read', 'agents.mail', 'agents.mail.watch'] } },
     load: async config => [(await import('@maocode/agent-mail')).agentMailPlugin(config)],
+  }),
+  builtin({
+    id: 'thread-notify',
+    description: 'A thread an agent creates or asks to watch reports each finished turn back to the creating thread: status and a bounded answer.',
+    enabledByDefault: true,
+    config: ThreadNotifyConfig,
+    manifest: { requires: { plugins: ['threads', 'runs', 'agent-loop'] }, capabilities: { operations: ['threads.unsubscribe'] } },
+    load: async config => [(await import('@maocode/thread-notify')).threadNotifyPlugin(config)],
   }),
   builtin({
     id: 'task-collab',

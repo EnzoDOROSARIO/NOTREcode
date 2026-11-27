@@ -165,9 +165,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ordered, fail-fast creation
           for (const [index, task] of input.tasks.entries()) {
             const title = task.title ?? `${parent.title.slice(0, 80)} · subtask ${index + 1}`
-            const child = yield* kernel
-              .invoke(threadsCreate, parent.project === null ? { title } : { title, project: parent.project })
-              .pipe(Effect.mapError(failure('threads.create')))
+            // Delegation reports its children itself (`delegation.report`), so the generic creator notice opts out here.
+            const create = parent.project === null ? { title, notifyCreator: false } : { title, notifyCreator: false, project: parent.project }
+            const child = yield* kernel.invoke(threadsCreate, create).pipe(Effect.mapError(failure('threads.create')))
             if (input.workspace === 'isolated') {
               if (parent.project === null)
                 return yield* new DelegationRefused({

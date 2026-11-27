@@ -238,6 +238,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "threads.tree",
   "threads.unarchive",
   "threads.unshare",
+  "threads.unsubscribe",
   "todos.get",
   "todos.write",
   "tools.call",
@@ -584,7 +585,7 @@ export interface ExposedOperations {
   readonly "memory.note": { readonly kind: "mutation"; readonly input: { readonly scope: "personal" | "project" | "team"; readonly kind: "user" | "feedback" | "project" | "reference"; readonly text: string; readonly tags?: ReadonlyArray<string> }; readonly output: MemoryListOutputItem }
   readonly "memory.search": { readonly kind: "query"; readonly input: { readonly query: string; readonly scope?: "personal" | "project" | "team"; readonly limit?: number }; readonly output: ReadonlyArray<{ readonly note: MemoryListOutputItem; readonly score: number | "Infinity" | "-Infinity" | "NaN" }> }
   readonly "messages.list": { readonly kind: "query"; readonly input: { readonly thread: string; readonly cursor?: number; readonly order?: "asc" | "desc"; readonly limit?: number }; readonly output: { readonly messages: ReadonlyArray<MessagesItem>; readonly next: number | null } }
-  readonly "messages.send": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly parts: ReadonlyArray<Text | ToolCall | ToolResult | AttachmentRef | Extension>; readonly attachments?: ReadonlyArray<{ readonly path?: string; readonly url?: string; readonly base64?: string; readonly text?: string; readonly name?: string; readonly mediaType?: string }> }; readonly output: MessagesItem }
+  readonly "messages.send": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly parts: ReadonlyArray<Text | ToolCall | ToolResult | AttachmentRef | Extension>; readonly attachments?: ReadonlyArray<{ readonly path?: string; readonly url?: string; readonly base64?: string; readonly text?: string; readonly name?: string; readonly mediaType?: string }>; readonly watch?: boolean }; readonly output: MessagesItem }
   readonly "models.catalog.refresh": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly models: number; readonly skipped: number; readonly fetchedAt: number; readonly source: string } }
   readonly "models.limits": { readonly kind: "query"; readonly input: { readonly model: string }; readonly output: { readonly contextWindow: number; readonly maxOutputTokens: number | null } | null }
   readonly "models.list": { readonly kind: "query"; readonly input: { readonly provider?: string }; readonly output: ReadonlyArray<{ readonly id: string; readonly provider: string; readonly available: boolean; readonly price: { readonly inputPerMillion: number; readonly outputPerMillion: number; readonly cachedInputPerMillion?: number; readonly cacheWritePerMillion?: number } | null; readonly vision?: boolean; readonly contextWindow?: number; readonly maxOutputTokens?: number }> }
@@ -689,7 +690,7 @@ export interface ExposedOperations {
   readonly "skills.remove": { readonly kind: "mutation"; readonly input: DocklayoutPresetsRemoveInput; readonly output: McpServersRemoveOutput }
   readonly "threads.access": { readonly kind: "query"; readonly input: { readonly thread: string }; readonly output: ThreadsAccessOutput }
   readonly "threads.archive": { readonly kind: "mutation"; readonly input: { readonly thread: string }; readonly output: ThreadsArchiveOutput }
-  readonly "threads.create": { readonly kind: "mutation"; readonly input: { readonly title: string; readonly project?: string }; readonly output: ThreadsArchiveOutput }
+  readonly "threads.create": { readonly kind: "mutation"; readonly input: { readonly title: string; readonly project?: string; readonly notifyCreator?: boolean }; readonly output: ThreadsArchiveOutput }
   readonly "threads.diff": { readonly kind: "query"; readonly input: { readonly threadId: string; readonly otherThreadId?: string; readonly limit?: number }; readonly output: { readonly left: Left2; readonly right: Left2; readonly relation: "same" | "ancestor" | "descendant" | "related" | "unrelated"; readonly common: number; readonly commonSeq: number } }
   readonly "threads.export": { readonly kind: "query"; readonly input: { readonly threadId: string }; readonly output: ThreadsExportOutput }
   readonly "threads.fork": { readonly kind: "mutation"; readonly input: { readonly threadId: string; readonly atSeq?: number }; readonly output: ThreadsArchiveOutput }
@@ -706,6 +707,7 @@ export interface ExposedOperations {
   readonly "threads.tree": { readonly kind: "query"; readonly input: { readonly threadId: string; readonly limit?: number }; readonly output: { readonly rootId: string; readonly focusId: string; readonly nodes: ReadonlyArray<{ readonly thread: ThreadsArchiveOutput; readonly parent: { readonly threadId: string; readonly kind: string; readonly seq: number | null } | null; readonly depth: number; readonly messages: number; readonly lastSeq: number }>; readonly truncated: boolean } }
   readonly "threads.unarchive": { readonly kind: "mutation"; readonly input: { readonly thread: string }; readonly output: ThreadsArchiveOutput }
   readonly "threads.unshare": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly with?: string }; readonly output: ThreadsAccessOutput }
+  readonly "threads.unsubscribe": { readonly kind: "mutation"; readonly input: { readonly threadId: string; readonly subscriberThreadId?: string }; readonly output: { readonly removed: boolean } }
   readonly "todos.get": { readonly kind: "query"; readonly input: { readonly threadId?: string }; readonly output: TodosGetOutput }
   readonly "todos.write": { readonly kind: "mutation"; readonly input: { readonly threadId?: string; readonly todos: ReadonlyArray<{ readonly content: string; readonly status: "pending" | "in_progress" | "completed" }> }; readonly output: TodosGetOutput }
   readonly "tools.call": { readonly kind: "mutation"; readonly input: OperationsExplainInput; readonly output: unknown }
