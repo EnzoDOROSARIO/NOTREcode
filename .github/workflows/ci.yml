@@ -29,6 +29,7 @@ jobs:
     outputs:
       docs-only: ${{ steps.paths.outputs.docs-only }}
       full-ci: ${{ steps.paths.outputs.full-ci }}
+      unit-base: ${{ steps.paths.outputs.unit-base }}
       system: ${{ steps.paths.outputs.system }}
       acceptance: ${{ steps.paths.outputs.acceptance }}
       secret-service: ${{ steps.paths.outputs.secret-service }}
@@ -57,12 +58,17 @@ jobs:
           system=true
           acceptance=true
           secret_service=true
+          unit_base=
           if [[ -n "$base" ]] && git cat-file -e "$base^{commit}" 2>/dev/null; then
             changed="$RUNNER_TEMP/ci-changed-paths"
             git diff --no-renames --name-only -z "$base" "$GITHUB_SHA" -- > "$changed"
             system=false
             acceptance=false
             secret_service=false
+            # Vitest diffs from the merge base; on a force-push that is not necessarily the previous tip.
+            if [[ "$FULL_CI" != true ]] && git merge-base --is-ancestor "$base" "$GITHUB_SHA"; then
+              unit_base=$base
+            fi
             if [[ -s "$changed" ]]; then
               docs_only=true
             fi
@@ -80,11 +86,17 @@ jobs:
               case "$path" in
                 plugins/secret-stores/*) secret_service=true ;;
               esac
+              case "$path" in
+                pnpm-lock.yaml|pnpm-workspace.yaml|.npmrc|.node-version|package.json|*/package.json|\
+                vitest.config.*|*/vitest.config.*|tsconfig*.json|*/tsconfig*.json|*vite.config.*|\
+                flake.nix|flake.lock|.github/workflows/ci.yml|tooling/test-leaks/*) unit_base= ;;
+              esac
             done < "$changed"
           fi
           {
             echo "docs-only=$docs_only"
             echo "full-ci=$FULL_CI"
+            echo "unit-base=$unit_base"
             echo "system=$system"
             echo "acceptance=$acceptance"
             echo "secret-service=$secret_service"
@@ -140,8 +152,11 @@ jobs:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
-      - name: Check out the commit
+      - name: Check out the commit and its history
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up pnpm from packageManager
         uses: pnpm/action-setup@v4
@@ -177,10 +192,17 @@ jobs:
       # measured 461 s against 112 s at 6 (2026-11-27), so a 2-core runner needs a few times that.
       - name: Run the unit suite
         timeout-minutes: 20
+        shell: bash
+        env:
+          UNIT_BASE: ${{ needs.changes.outputs.unit-base }}
         run: |
           set -o pipefail
           mkdir -p test-reports
-          node --run test:unit -- --maxWorkers=2 --reporter=default --reporter=junit --outputFile.junit=test-reports/unit.xml 2>&1 | tee test-reports/unit.log
+          args=()
+          if [[ -n "$UNIT_BASE" ]]; then
+            args+=(--changed="$UNIT_BASE" --passWithNoTests)
+          fi
+          node --run test:unit -- "${args[@]}" --maxWorkers=2 --reporter=default --reporter=junit --outputFile.junit=test-reports/unit.xml 2>&1 | tee test-reports/unit.log
 
       - name: Upload the unit report on failure
         if: failure()
