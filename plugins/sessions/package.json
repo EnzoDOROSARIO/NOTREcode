@@ -7,10 +7,12 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./settings-contracts": "./src/settings-contracts.ts"
+    "./settings-contracts": "./src/settings-contracts.ts",
+    "./cli/sessions": "./src/cli/sessions.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/memory": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
@@ -23,5 +25,29 @@
     "@maocode/mcp": "workspace:*",
     "@maocode/policies": "workspace:*",
     "@maocode/runtime": "workspace:*"
+  },
+  "maocode": {
+    "id": "sessions",
+    "cli": [
+      {
+        "path": [
+          "sessions",
+          "enable"
+        ],
+        "summary": "Enable a source (claude, codex, opencode, pi, maocode) so its local session files are indexed; --off disables it and drops its sessions.",
+        "module": "./cli/sessions",
+        "export": "enable",
+        "operations": [
+          "sessions.enable"
+        ],
+        "capabilities": [
+          "sessions"
+        ],
+        "json": "SourceStatus",
+        "replaces": [
+          "sessions.enable"
+        ]
+      }
+    ]
   }
 }

@@ -867,13 +867,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { localOnly: "who this machine's own calls run as; `mao status --remote` shows the server's runtime" },
   },
   {
-    path: 'sessions enable',
-    summary: 'Enable a source (claude, codex, opencode, pi, maocode) so its local session files are indexed; --off disables it and drops its sessions.',
-    target: ops('sessions.enable'),
-    json: 'SourceStatus',
-    remote: { via: 'remote' },
-  },
-  {
     path: 'federation id',
     summary: "This installation's did:key and the URL peers reach it at; creates the key on first use.",
     target: ops('installation.info'),

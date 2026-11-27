@@ -899,7 +899,7 @@
 
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
-| `mao sessions enable` | Enable a source (claude, codex, opencode, pi, maocode) so its local session files are indexed; --off disables it and drops its sessions. | `sessions.enable` | SourceStatus |
+| `mao sessions enable` (generated) | Enables (or with `enabled: false` disables and forgets) one archive source. | `sessions.enable` | the operation's encoded output (`mao ops describe sessions.enable` has its schema) |
 | `mao sessions import` (generated) | Imports an external session (Claude Code, Codex, opencode, pi) as a maocode thread through threads.import: user and assistant text, tool calls and results as typed parts, redacted, tool output clipped at 32 000 characters, the original timestamps. | `sessions.import` | the operation's encoded output (`mao ops describe sessions.import` has its schema) |
 | `mao sessions import-recent` (generated) | Imports the newest sessions of other tools that were never imported as threads, newest file first, reading only the files it needs (an indexed unchanged file is known from its row) instead of indexing the whole archive. | `sessions.importRecent` | the operation's encoded output (`mao ops describe sessions.importRecent` has its schema) |
 | `mao sessions index` (generated) | Brings the session search index up to date with the enabled sources: only files whose modification time or size changed are read again; `rebuild: true` drops the index and reads everything (the raw files are the source of truth). | `sessions.index` | the operation's encoded output (`mao ops describe sessions.index` has its schema) |

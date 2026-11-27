@@ -1926,26 +1926,6 @@ const identity = Command.make('identity', {}, () =>
   ),
 ).pipe(described('identity'))
 
-/** Mirrors the sessions contract's source literals; the operation schemas stay the source of truth. */
-const sessionSourceIds = ['claude', 'codex', 'opencode', 'pi', 'maocode'] as const
-const sessionsModule = () => import('./commands/sessions.ts')
-
-const sessions = (generated: Generated) =>
-  Command.make('sessions').pipe(
-    described('sessions'),
-    generatedCommands.withGenerated(generated, 'sessions', [
-      Command.make(
-        'enable',
-        {
-          source: Argument.Literals('source', sessionSourceIds).pipe(Argument.withDescription('claude | codex | opencode | pi | maocode.')),
-          off: Flag.Boolean('off').pipe(Flag.withDefault(false), Flag.withDescription('Disable the source and drop its sessions from the index.')),
-          ...remoteFlags,
-        },
-        config => run(sessionsModule, module => module.sessionsCommands.enable(targetOf(config), { source: config.source, enabled: !config.off })),
-      ).pipe(described('sessions enable')),
-    ]),
-  )
-
 const lkgModule = () => import('./commands/lkg.ts')
 
 const upgradeModule = () => import('./commands/upgrade.ts')
@@ -2581,7 +2561,6 @@ const builders = [
   ['identity', (generated: Generated) => generatedCommands.attach(generated, identity)],
   ['lkg', (generated: Generated) => lkg(generated)],
   ['upgrade', () => upgrade],
-  ['sessions', (generated: Generated) => sessions(generated)],
 ] as const
 
 const handWrittenNames: ReadonlySet<string> = new Set([...builders.map(([name]) => name), ...contributedRoots])

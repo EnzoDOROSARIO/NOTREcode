@@ -46,7 +46,6 @@ const coreCommands = {
   'serve-install.ts': 'keep: `mao serve install` writes the service unit',
   'serve.ts': 'keep: `mao serve` entry',
   'servers.ts': 'moves to plugins/server-clients (plugin-first-cli server-clients batch)',
-  'sessions.ts': 'deletes `sessions enable` in C4; the rest moves with the sessions batch',
   'setup-web.ts': 'keep: web setup runs before plugin loading',
   'setup.ts': 'keep: guided onboarding runs before any plugin',
   'status.ts': 'keep: runtime.info is the runtime core, not a plugin',
