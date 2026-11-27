@@ -99,28 +99,39 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
         message: `could not ${verb} ${file}: ${error.message}`,
         hint: `Check that ${file} is readable and writable and holds one JSON object; move it away to start from defaults.`,
       })
-    /** One directory's edits, mapped to the target they belong to. A missing directory is not watched. */
+    /**
+     * One directory's edits, mapped to the target they belong to. When the directory does not exist yet, its parent is
+     * watched instead and the directory is picked up once it appears: a boot of a fresh installation has no home until
+     * the first write creates it, so watching only an existing directory made that first edit wait for a restart. A
+     * directory whose parent is missing too stays unwatched, as before.
+     */
     const watchFiles = (directory: string, targetOf: (fileName: string) => Option.Option<ConfigTarget>) =>
       Stream.unwrap(
         Effect.map(
           Effect.orElseSucceed(fs.exists(directory), () => false),
-          exists =>
-            exists
-              ? fs.watch(directory).pipe(
-                  Stream.flatMap(event =>
-                    Option.match(targetOf(path.basename(event.path)), { onNone: () => Stream.empty, onSome: target => Stream.make(target) }),
-                  ),
+          exists => {
+            const parent = path.dirname(directory)
+            const name = path.basename(directory)
+            const watchable = exists || parent !== directory
+            return watchable
+              ? fs.watch(exists ? directory : parent).pipe(
+                  Stream.flatMap(event => {
+                    const changed = path.basename(event.path)
+                    if (!exists && changed !== name) return Stream.empty
+                    return Option.match(targetOf(changed), { onNone: () => Stream.empty, onSome: target => Stream.make(target) })
+                  }),
                   Stream.catchTag('PlatformError', error =>
                     Stream.drain(
                       Stream.fromEffect(
                         Effect.logWarning(
-                          `stopped watching ${directory} for config edits (${error.message}); edits apply at the next \`config.set\` or restart`,
+                          `stopped watching ${exists ? directory : parent} for config edits (${error.message}); edits apply at the next \`config.set\` or restart`,
                         ),
                       ),
                     ),
                   ),
                 )
-              : Stream.empty,
+              : Stream.empty
+          },
         ),
       )
     const watchConfig = (directory: string, target: ConfigTarget) =>
