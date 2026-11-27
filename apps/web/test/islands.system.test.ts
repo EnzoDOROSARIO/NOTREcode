@@ -235,7 +235,8 @@ describe('web: plugin islands', () => {
             })
             yield* pressKey(page, `${modKey}+k`)
             yield* fill(page, '#palette-input', 'Open Processes')
-            const row = page.getByRole('option', { name: 'Open Processes', exact: true })
+            // The plugin's own row, named by its contribution metadata (chunk B also lists a generic panel row).
+            const row = page.locator('#palette-list [role="option"][data-value="action:island.processes"]')
             yield* Effect.promise(() => row.waitFor({ timeout: 15_000 }))
             assert.isEmpty(islandRequests, 'the palette must not fetch the component')
             yield* Effect.promise(() => row.click())
@@ -247,7 +248,10 @@ describe('web: plugin islands', () => {
               yield* read(page, '[role="alert"]', 'No plugin provides "processes" panels any more')
               yield* pressKey(page, `${modKey}+k`)
               yield* fill(page, '#palette-input', 'Open Processes')
-              yield* Effect.promise(() => row.waitFor({ state: 'hidden', timeout: 15_000 }))
+              // A panel-kind row (chunk B) may still offer the kind; this plugin's own row must be gone.
+              yield* Effect.promise(() =>
+                page.locator('#palette-list [role="option"][data-value="action:island.processes"]').waitFor({ state: 'detached', timeout: 15_000 }),
+              )
             }
           }
           assert.deepStrictEqual(pageErrors, [])
