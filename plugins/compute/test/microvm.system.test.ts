@@ -262,7 +262,13 @@ describe('compute-microvm on a fake host', () => {
             [machine.state, machine.workerId, machine.isolation],
             ['ready', 'vm-1', { kind: 'microvm', via: 'firecracker', warning: null }],
           )
-          const ran = yield* kernel.invoke(fleetRun, { command: 'IFS= read -r line < hello.txt; printf "%s\\n" "$line"', labels: ['microvm'] })
+          const ran = yield* kernel.invoke(fleetRun, {
+            command: 'IFS= read -r line < hello.txt; printf "%s\\n" "$line"',
+            labels: ['microvm'],
+            workspace: dir.workspace,
+          })
+          // The run names the workspace: `fleet.run` ships no snapshot without one (the coordinator's cwd may hold the
+          // installation), so `hello.txt` would not be there to read and the shell would print an empty line.
           assert.deepStrictEqual([ran.result.ranOn, ran.result.stdout], ['vm-1', 'hello from the workspace\n'])
 
           const config = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(VmConfig))(
