@@ -158,8 +158,9 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const existing = yield* store.mailbox(address)
           if (Option.isSome(existing)) return existing.value
           const kernel = yield* Kernel
+          // Mail replies already wake the sender; subscribing to mailbox turns would wake it twice.
           const thread = yield* kernel
-            .invoke(threadsCreate, { title })
+            .invoke(threadsCreate, { title, notifyCreator: false })
             .pipe(Effect.mapError(failure('threads.create', 'Check the threads plugin, then send again.')))
           return yield* store.saveMailbox({ address, thread: thread.id, at: yield* Clock.currentTimeMillis })
         })
