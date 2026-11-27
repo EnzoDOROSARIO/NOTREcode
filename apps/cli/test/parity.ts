@@ -53,7 +53,10 @@ const normalize = (text: string, dirs: Scratch) =>
           // a command prints: a baseline that recorded them moved whenever any built-in's code changed.
           .replace(/(\d+\.\d+\.\d+)\+([0-9a-f]{8,})/gu, (_whole, version: string, hash: string) => `${version}+${maskedHash(hash)}`)
           .replace(/"identity":\s*"([0-9a-f]{8,})"/gu, (_whole, hash: string) => `"identity": "${maskedHash(hash)}"`)
-          .replace(/\b1\d{12}\b/gu, '<ms>'),
+          .replace(/\b1\d{12}\b/gu, '<ms>')
+          // A pack records when it was installed (`installedAt`, epoch ms) and `packs list` prints that day: a baseline
+          // recorded yesterday moved today, so the day is the harness's, not the pack's.
+          .replace(/\b(installed|installedAt:?)\s\d{4}-\d{2}-\d{2}\b/gu, (_whole, word: string) => `${word} <date>`),
       ),
     ),
   })
