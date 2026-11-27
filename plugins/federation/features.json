@@ -1,0 +1,171 @@
+{
+  "plugin": "federation",
+  "features": [
+    {
+      "id": "identities",
+      "title": "Every installation and participant has its own key",
+      "summary": "An installation keeps its own Ed25519 key in its own SQLite file and publishes the URL peers reach it at; identities.ensure creates or loads a participant's did:key and installation.info names this installation. A thread is addressed as mao://<owner key>/thread/<id>, so its id never depends on who currently hosts it: resources.announce stores an owner-signed host record and resources.resolve answers Local or Remote from the newest one.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": ["identities.ensure", "installation.info", "resources.announce", "resources.resolve"],
+      "settings": ["federation.enabled", "federation.publicUrl"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/identities.test.ts",
+          "test": "did:key identities sign, verify, restore from their seed, and reject a changed payload"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/identities.test.ts",
+          "test": "a resource id embeds its owner key and round-trips; malformed ids parse to nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/identities.test.ts",
+          "test": "an installation key and participant keys survive a restart of the same database"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/federation.test.ts",
+          "test": "installation.info names this installation; capabilities.list shows exactly what another one shared"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/identity.txt" }
+      ]
+    },
+    {
+      "id": "share-a-thread",
+      "title": "Share one thread with another installation",
+      "summary": "capabilities.grant signs a capability over one resource for a peer's did, and capabilities.accept verifies the invitation, requires the grantee's key to live here and stores the capability with the owner-signed host record. The host stays the single writer: a peer's participant posts to the owner-keyed thread id, both sides see the message and the databases never merge; capabilities.list shows what another installation shared, and revoking cuts the next call off before anything is written.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": ["capabilities.grant", "capabilities.accept", "capabilities.list", "capabilities.revoke"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/federation.test.ts",
+          "test": "B's participant posts to A's thread; both see it; A is the only writer; the databases never merge"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/federation.test.ts",
+          "test": "revoking the capability makes B's next call fail with a denial; nothing is written"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/security.test.ts",
+          "test": "a correctly signed request from B is accepted with B participant provenance"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/federation-shares-list.txt" }
+      ]
+    },
+    {
+      "id": "move-a-thread",
+      "title": "Move a thread to another host without breaking its id",
+      "summary": "hosting.export previews what leaves (messages, attachments and bytes, thread settings, what the target does not know) and moves nothing without confirm: true; then it fences, pushes an owner-signed bundle and commits the redirect, so the owner-keyed resource id stays valid for every peer and its live watch follows to the new host. hosting.import adopts the bundle with ids and sequence numbers intact, and a revocation issued after the move still reaches the new host.",
+      "surfaces": ["agent", "server"],
+      "operations": ["hosting.export", "hosting.import", "revocations.accept", "resources.announce"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/federation.test.ts",
+          "test": "moving the thread from A to C keeps the resource id valid for B, live watch included"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/federation.test.ts",
+          "test": "without confirm, hosting.export previews what leaves and moves nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/federation.test.ts",
+          "test": "replaying the exported bundle on the new host does not roll the thread back"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/federation.test.ts",
+          "test": "a revocation issued on the owner after a move reaches the new host"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/carry.test.ts",
+          "test": "the moved thread resolves its attachments and thread settings on the new host; a secret reference stays"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/carry.test.ts",
+          "test": "an unpinned attachment stays unpinned on the new host"
+        }
+      ]
+    },
+    {
+      "id": "trust",
+      "title": "A peer call is signed, scoped, versioned and redacted",
+      "summary": "No central authority: every peer request carries a signature over its body with the caller's did and an audience, its timestamp must be fresh and its nonce unused, and the capability must grant the exact operation and resource or the request is refused before it reaches the kernel. The allowlist is explicit (a thread grant cannot name hosting.export), the delegation chain keeps every hop and drops a forged one, mixed installation versions negotiate down with a hint, and redaction keeps a planted key, token, env value or home path from crossing in either direction.",
+      "surfaces": ["server", "agent"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/security.test.ts",
+          "test": "a request for another audience is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/security.test.ts",
+          "test": "a stale request is refused, and a reused nonce is refused even with a fresh timestamp"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/security.test.ts",
+          "test": "an expired, mis-granted or under-scoped capability is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/security.test.ts",
+          "test": "the allowlist admits messages.list but refuses capabilities.grant even with the same valid signature"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/security.test.ts",
+          "test": "a forged delegation chain from a peer is refused and writes nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/protocol.test.ts",
+          "test": "a host answers in the highest common version, accepts a version-1 sender, and refuses a range it lacks with a hint"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/sharing.test.ts",
+          "test": "redaction: a planted key, token, env value and home path never cross in either direction; with redaction off they do"
+        }
+      ]
+    },
+    {
+      "id": "sharing-and-discovery",
+      "title": "Discover what a peer shares, then use it",
+      "summary": "A peer's discover call answers what it shares with this caller, and accepting every offer stores the grants in one step; an agent or worker shared over federation runs on its owner, with the reply redacted and its approval staying with the owner. The recorded CLI sessions show the same exchange end to end: shares listed, a peer's offers discovered, and a shared agent run from the caller's installation.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/sharing.test.ts",
+          "test": "discovery: B lists what A shares with bob by url and accepts it in one call; a stranger sees nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/sharing.test.ts",
+          "test": "grants are checked against peers.operations: a thread grant cannot name hosting.export, an agent grant cannot name messages.send"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/agents.test.ts",
+          "test": "agents.share: alice on A discovers B's agent and runs it; the loop, the model and the reply stay on B; the reply is redacted; observe scope cannot run"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/federation-peers-discover.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/federation-agents-share.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/federation-agents-remote-run.txt" }
+      ]
+    }
+  ]
+}

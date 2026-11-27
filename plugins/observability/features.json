@@ -1,0 +1,189 @@
+{
+  "plugin": "observability",
+  "features": [
+    {
+      "id": "health",
+      "title": "See the failures nobody was looking at",
+      "summary": "health.list folds repeated background failures (a trigger that cannot fire, a sync that fails, an export that cannot post) into one entry per source and problem, with the recovery hint, the count, the last error and whether the inbox was told. The notifyAfter-th failure sends one inbox notification, a recovery closes the streak, and health.dismiss clears an entry that only comes back if the failure happens again.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["health.list", "health.report", "health.dismiss"],
+      "settings": ["health.notifyAfter", "health.maxEntries"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/health.test.ts",
+          "test": "folds repeated failures into one entry and tells the inbox once, at the threshold"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/health.test.ts",
+          "test": "a recovery closes the streak: it leaves the default list, and the next failures count and notify again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/health.test.ts",
+          "test": "reportHealth turns a swallowed failure into an entry, and never fails without a kernel or the plugin"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/health-list.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/health-inbox.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/health-01-panel-desktop.png",
+          "phone": "apps/web/artifacts/health-01-panel-phone.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/health-02-doctor-desktop.png",
+          "phone": "apps/web/artifacts/health-02-doctor-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "traces",
+      "title": "One span per call, a waterfall per trace",
+      "summary": "With tracing on, every operation call gets one span carrying the participant, correlation and scope but never a payload; a nested call nests inside its parent's trace, a stream gets one span for its whole life, and an operation that extends nothing compiles to its implementation when tracing is off. traces.list searches by run, thread, operation, correlation, errors and time, and traces.get returns the depth-first tree with offsets, durations and statuses.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["traces.list", "traces.get"],
+      "settings": ["tracing.enabled", "tracing.store", "tracing.otlp", "tracing.includeDatabase"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/tracing.test.ts",
+          "test": "wraps every operation, including nested ones, in a span with participant, scope and correlation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/tracing.test.ts",
+          "test": "is opt-in: without the plugin the operation compiles to its implementation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/trace-store.test.ts",
+          "test": "keeps each call as a trace whose span tree nests the calls it made, with identities and no payloads"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/trace-store.test.ts",
+          "test": "does not trace the reads that serve the trace store: watching traces never adds the watcher"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/trace-store.test.ts",
+          "test": "calls under a foreign long-lived span (a server connection) are separate traces; a propagated external parent is kept"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/otlp.test.ts",
+          "test": "a collector error is reported as a failed batch instead of only logged"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/traces-list.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/traces-get.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/traces-desktop-02-list.png",
+          "phone": "apps/web/artifacts/traces-phone-02-list.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/traces-desktop-03-waterfall.png",
+          "phone": "apps/web/artifacts/traces-phone-03-waterfall.png"
+        }
+      ]
+    },
+    {
+      "id": "usage",
+      "title": "What the agents cost, and who spent it",
+      "summary": "usage.record stores every model call's tokens, cache reads and micro-dollars against the participant and thread from the caller's scope, with measured false when a provider only estimated; usage.report groups by participant, thread or model, over a time range (from inclusive, to exclusive), counts the estimated calls and refuses negative or fractional counts at the boundary. Budgets read the same records.",
+      "surfaces": ["web", "agent", "mcp"],
+      "operations": ["usage.record", "usage.report"],
+      "settings": ["usage.config"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/usage.test.ts",
+          "test": "record defaults participant and thread from the caller and stamps the clock time"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/usage.test.ts",
+          "test": "report groups by participant, thread or model, filters, and counts estimated calls"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/usage.test.ts",
+          "test": "report covers a time range: from inclusive, to exclusive"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/usage.test.ts",
+          "test": "rejects negative or fractional counts at the boundary"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/usage.test.ts",
+          "test": "keeps usage across store rebuilds on the same database and migrates once"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/usage-island-desktop-02-settings-rows.png",
+          "phone": "apps/web/artifacts/usage-island-phone-02-settings-rows.png"
+        }
+      ]
+    },
+    {
+      "id": "decisions",
+      "title": "Why a call was refused",
+      "summary": "decisions.recent returns the newest guard verdicts, oldest first, each with the operation, the contribution that judged it and the correlation id; a gap in the sequence means entries were dropped. A refusal is always recorded and explains itself, while allowed verdicts are opt-in and sampled per call because every guarded call would write a row; the ring survives a restart through its SQLite writer.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["decisions.recent"],
+      "settings": ["decisions.allowed"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/decisions.test.ts",
+          "test": "persists verdicts, so a later process (a second layer on the same file) reads them through decisions.recent"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/decisions.test.ts",
+          "test": "is the DecisionLog and keeps only the newest entries, oldest first"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/decisions.test.ts",
+          "test": "are not recorded by default: decisions.recent explains refusals"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/decisions.test.ts",
+          "test": "are sampled per call, deterministically, and stop when the plugin unloads"
+        }
+      ]
+    },
+    {
+      "id": "run-inspector",
+      "title": "One view of a run: journal, spans, verdicts and spend",
+      "summary": "runs.inspect joins what a run did with the traces its calls produced, the guard verdicts recorded under those traces' correlation ids and the usage of its thread, and names any peer that is not loaded in missing instead of failing. A run nobody traced still answers, saying what is missing, and the web inspector draws the timeline, the span waterfall and the verdicts together.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["runs.inspect"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/inspector.test.ts",
+          "test": "joins the run journal, the span trees that drove it, the verdicts they met and the usage they recorded"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/inspector.test.ts",
+          "test": "a run nobody traced still answers, saying what is missing"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/runs-inspect.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/traces-desktop-04-inspector.png",
+          "phone": "apps/web/artifacts/traces-phone-04-inspector.png"
+        }
+      ]
+    }
+  ]
+}
