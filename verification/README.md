@@ -22,6 +22,49 @@ invokes each, `verification/test/cli.system.test.ts` the exit code and listing o
 Never part of `pnpm test`, `pnpm run test:system` or `pnpm run test:acceptance`: a run may spend tokens, a subscription
 or minutes of machine time.
 
+## Run heavy tests on CachyOS
+
+From the root of any maocode jj workspace with dependencies installed:
+
+```sh
+pnpm run test:remote -- system plugins/tools-core/test/shell.system.test.ts
+pnpm run test:remote -- acceptance 13
+```
+
+Omit the file filters to run the whole project. The command streams both output channels, shows the worker and exit
+status, and repeats up to five tail lines per channel on failure. It never falls back to running tests on the Mac.
+
+One-time setup (safe to rerun) uses the user's existing SSH config and the tools in the VPS's Nix profile:
+
+```sh
+ssh -o BatchMode=yes astahmer@cachyos-x8664-alex '
+  set -eu
+  export PATH="$HOME/.nix-profile/bin:$HOME/.local/bin:$PATH"
+  command -v node pnpm bash tar flock sha256sum
+  node --version
+  pnpm --version
+  install -d -m 700 "${XDG_CACHE_HOME:-$HOME/.cache}/maocode/test-remote"
+'
+```
+
+Use Node 24.11 or later in the 24.x line, a pnpm 12 launcher (the workspace pins its actual pnpm version), GNU userland,
+and OpenSSH with remote forwarding allowed. Set `MAOCODE_TEST_REMOTE_SSH` to another trusted Linux SSH alias or
+`user@host` if needed. Tests requiring a browser or other binaries need those tools on that host too. Only send trusted
+workspaces: tests run as the remote SSH user, not in a sandbox.
+
+Each run starts a private loopback coordinator and SSH reverse tunnel, enrolls one worker, and drains it at the end.
+`fleet.exec` sends the current jj workspace files, including local edits and new non-ignored files, not a GitHub clone.
+The fleet's exclusions still apply (including symlinks, `node_modules`, VCS internals, local databases and credentials).
+SSH bootstraps the worker, not the test process; the live `mao serve` and its home are not used or changed.
+
+On a cache miss, the worker runs a frozen install with a persistent pnpm store. It keeps one archive of the linked
+`node_modules` layout, keyed by the lockfile, workspace manifests and toolchain. A hit extracts a private copy before
+running the tests; test writes never change the cache. Run directories and the tunnel are temporary. The only retained
+state is the cache under `${XDG_CACHE_HOME:-$HOME/.cache}/maocode/test-remote` on the worker. If its archive becomes
+unreadable, remove the `modules-*.tar` archive in that directory while no run is active and retry.
+
+[Recorded CachyOS runs](artifacts/fleet-remote-tests.txt) show the cold system run, warm acceptance 13 run and teardown.
+
 ## How a check works
 
 1. **It declares what it requires** (`verification/src/check.ts`, `Requirement`): environment variables (named, never
