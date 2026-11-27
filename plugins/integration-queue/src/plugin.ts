@@ -440,7 +440,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
         )
 
       // A restart resumes the queue: first the entries a dead process left `running`, then every target that has work.
-      // Setup has no `Kernel`; the handle's `ready` yields the first generation, which is when the pump can run.
+      // Wait for this generation's runs and workspace operations, not the generation being replaced.
       if (!paused)
         yield* Effect.forkIn(
           Effect.flatMap(handle.ready, kernel =>

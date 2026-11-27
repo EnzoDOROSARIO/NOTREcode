@@ -83,17 +83,28 @@ describe('KernelHandle', () => {
         assert.deepStrictEqual(yield* Deferred.await(reached), yield* ids(kernel))
         // A later generation's setup sees the live kernel at once.
         const later = yield* Deferred.make<boolean>()
+        const reloaded = yield* Deferred.make<ReadonlyArray<string>>()
+        const added = toolOperation('reload')
         const second = definePlugin({
           id: 'second',
           version: '1.0.0',
+          operations: [added],
           setup: Effect.gen(function* () {
-            const exit = yield* Effect.exit((yield* KernelHandle).current)
+            const handle = yield* KernelHandle
+            const exit = yield* Effect.exit(handle.current)
             yield* Deferred.succeed(later, exit._tag === 'Success')
+            yield* Effect.forkScoped(
+              Effect.flatMap(handle.ready, kernel => Effect.flatMap(ids(kernel), operations => Deferred.succeed(reloaded, operations))),
+              {
+                startImmediately: true,
+              },
+            )
             return []
           }),
         })
         yield* kernel.reload([coreThreads, second])
         assert.isTrue(yield* Deferred.await(later))
+        assert.include(yield* Deferred.await(reloaded), added.id)
       }),
     ),
   )

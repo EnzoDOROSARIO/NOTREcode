@@ -405,10 +405,9 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
             )
           : Effect.succeed(live),
       ),
-      ready: Deferred.await(ready),
     }
     const settings: BuildSettings = {
-      services: Context.add(yield* Effect.context<ServicesOf<P[number]>>(), KernelHandle, handle),
+      services: yield* Effect.context<ServicesOf<P[number]>>(),
       planCache: () => makeCache(planCacheCapacity),
       scopes,
       approvals: { issuer, trusted: new Set(options?.approvalIssuers ?? []) },
@@ -417,7 +416,12 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
     // Reloads build one at a time, so `refresh` never swaps in a set that misses a concurrent reload's plugins.
     const reloadLock = yield* Semaphore.make(1)
     let nextId = 1
-    const first = yield* buildGeneration(nextId++, plugins, undefined, settings)
+    const build = (next: ReadonlyArray<Plugin<unknown>>, previous: GenerationInfo | undefined, activated: Deferred.Deferred<KernelShape>) =>
+      buildGeneration(nextId++, next, previous, {
+        ...settings,
+        services: Context.add(settings.services, KernelHandle, { ...handle, ready: Deferred.await(activated) }),
+      })
+    const first = yield* build(plugins, undefined, ready)
     if (first.errors.length > 0) {
       yield* closeGeneration(first.generation)
       return yield* new GenerationRejected({
@@ -533,7 +537,8 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
     /** Make-before-break: builds and validates the next generation, then swaps; the old one closes once drained. */
     const swap = (nextPlugins: ReadonlyArray<Plugin<unknown>>, options: ReloadOptions | undefined) =>
       Effect.gen(function* () {
-        const built = yield* buildGeneration(nextId++, nextPlugins, current.info, settings)
+        const activated = yield* Deferred.make<KernelShape>()
+        const built = yield* build(nextPlugins, current.info, activated)
         const failedSetups = options?.strict ? nextPlugins.filter(plugin => !built.generation.info.plugins.some(loaded => loaded.id === plugin.id)) : []
         for (const plugin of failedSetups) {
           built.errors.push(
@@ -559,6 +564,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
         retained.set(current.id, current)
         previous.retired = true
         yield* SubscriptionRef.set(infoRef, current.info)
+        yield* Deferred.succeed(activated, kernel)
         yield* maybeClose(previous)
         return current.info
       })

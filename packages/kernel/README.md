@@ -156,7 +156,7 @@ A file-based loader (discovery, content hashing, probation, revert) is [`package
 
 `refresh({ strict? })` rebuilds the current generation from the **same plugin objects**, with the same make-before-break rules. It is for a plugin whose `operations` or `version` are getters over state it learned at runtime (the tools a remote MCP server lists): the getters are read after setup, so a refresh publishes what the plugin learned since. Reloads and refreshes are serialized, so a refresh never swaps in a set that misses a concurrent reload's plugins ([test/refresh.test.ts](test/refresh.test.ts)).
 
-`KernelHandle` is provided to every plugin setup: `ready` resolves once the kernel is live, for fibers a setup forks (a notification watcher that calls `refresh`); `current` returns the kernel, or fails with `KernelNotReady` and a hint while generation 1 is still building. Contributions keep getting `Kernel` at call time.
+`KernelHandle` is provided to every plugin setup: `ready` resolves once that setup's generation is published, for fibers a setup forks (a notification watcher that calls `refresh`); `current` returns the live kernel even during a reload, or fails with `KernelNotReady` and a hint while generation 1 is still building. Contributions keep getting `Kernel` at call time.
 
 ## Pins, `PlanDrift` and `CurrentPin`
 

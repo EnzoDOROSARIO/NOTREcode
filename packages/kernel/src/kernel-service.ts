@@ -127,7 +127,7 @@ export class KernelNotReady extends Schema.TaggedError<KernelNotReady>()('Kernel
 export interface KernelHandleShape {
   /** The kernel, or `KernelNotReady` while `makeKernel` still builds generation 1. */
   readonly current: Effect.Effect<KernelShape, KernelNotReady>
-  /** Waits until the kernel is live. Only for fibers a setup forks: a setup awaiting it during generation 1 never resumes. */
+  /** Waits until the setup's generation is live. Use only from a fiber the setup forks, not the setup itself. */
   readonly ready: Effect.Effect<KernelShape>
 }
 

@@ -85,6 +85,7 @@ interface Entry {
   readonly status: string
   readonly startedAt: number | null
   readonly settledAt: number | null
+  readonly note: string | null
 }
 
 /** One thread with a workspace branched from `main`, a file changed and snapshotted under `message`. */
@@ -154,8 +155,8 @@ describe('mao integrations: one landing at a time, and queue control', () => {
         assert.lengthOf(entries, 2)
         const one = entries.find(entry => entry.thread === first.thread)
         const two = entries.find(entry => entry.thread === second.thread)
-        assert.strictEqual(one?.status, 'landed')
-        assert.strictEqual(two?.status, 'landed')
+        assert.strictEqual(one?.status, 'landed', one?.note ?? undefined)
+        assert.strictEqual(two?.status, 'landed', two?.note ?? undefined)
         assert.isAtLeast(two?.startedAt ?? 0, one?.settledAt ?? 0, 'the second landing started after the first settled')
         assert.isAtLeast(two?.settledAt ?? 0, one?.settledAt ?? 0)
 
