@@ -1,0 +1,116 @@
+{
+  "plugin": "instructions",
+  "features": [
+    {
+      "id": "order",
+      "title": "Which AGENTS.md and CLAUDE.md apply, in a fixed order",
+      "summary": "Global roots load first, then the workspace root down to the working directory, then the directories of the files touched, outermost first, with the reason each document loaded and its hash. One document per real path, so a CLAUDE.md symlinked to AGENTS.md loads once.",
+      "surfaces": ["web", "agent", "mcp"],
+      "operations": ["instructions.resolve", "instructions.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/instructions/test/discovery.test.ts",
+          "test": "loads global roots, then workspace root down to cwd, then nested directories of touched paths, outermost first"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/instructions/test/discovery.test.ts",
+          "test": "without a workspace marker the walk stays in cwd; an explicit workspaceRoot extends it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/instructions/test/discovery.test.ts",
+          "test": "a CLAUDE.md symlinked to AGENTS.md loads once"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/islands.system.test.ts",
+          "test": "draws the Skills, Memory and Instructions sections on real data: import a skill, save and search a note, resolve AGENTS.md"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/instructions-01-order-desktop.png",
+          "phone": "apps/web/artifacts/instructions-01-order-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "imports",
+      "title": "A document can import another one",
+      "summary": "`@path` imports load after the file that names them, depth first, each as its own document with its own reason. Cycles are cut, a missing import is reported with its fix, the depth limit says how to raise it, and a project file importing outside the workspace is skipped unless external imports are allowed, while a global file may import anything.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["instructions.resolve"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/instructions/test/discovery.test.ts",
+          "test": "expands @path imports after their importer, once each, cutting cycles and skipping code"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/instructions/test/discovery.test.ts",
+          "test": "stops at the import depth limit and says how to raise it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/instructions/test/discovery.test.ts",
+          "test": "a project file importing outside the workspace is skipped unless externalImports is allowed; global files may"
+        }
+      ]
+    },
+    {
+      "id": "rules",
+      "title": "Rules that apply only to the files touched",
+      "summary": "`applyTo` and `paths` front matter on a rule keep it to the files it matches, relative to the directory that owns it; a rule that matched nothing is listed NotApplicable instead of loading. An `alwaysApply` rule or an empty filter loads regardless, and front matter that does not decode is ignored so the body still loads.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["instructions.list", "instructions.resolve"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/instructions/test/discovery.test.ts",
+          "test": "filters rules to touched paths, relative to the directory owning the rule"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/instructions/test/discovery.test.ts",
+          "test": "list shows filtered rules as NotApplicable, with their frontmatter"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/instructions/test/parsing.test.ts",
+          "test": "follows gitignore-style anchoring"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/instructions/test/parsing.test.ts",
+          "test": "strips frontmatter and loads unfiltered when it does not decode"
+        }
+      ]
+    },
+    {
+      "id": "fresh",
+      "title": "An edit shows on the next turn, with no restart",
+      "summary": "Every call stats its candidates, so an edited, deleted or new instruction file appears on the next turn. A parsed file is reused only while its mtime and size hold and it was already old when read, so a same-size edit inside the racy window is never hidden.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["instructions.resolve"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/instructions/test/discovery.test.ts",
+          "test": "reuses a parse while mtime and size hold, and rereads after an edit"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/instructions/test/discovery.test.ts",
+          "test": "a same-size edit within the racy window of the read is not hidden by an unchanged mtime"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/instructions/test/discovery.test.ts",
+          "test": "a deleted file disappears and a new nested file appears without a restart"
+        }
+      ]
+    }
+  ]
+}

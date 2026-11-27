@@ -3,6 +3,8 @@
   "backlog": 0,
   "checkpoints": 0,
   "drop": 0,
+  "inbox": 0,
+  "instructions": 0,
   "integration-queue": 0,
   "leftovers": 0,
   "memory": 0,
@@ -14,6 +16,7 @@
   "secret-stores": 0,
   "server-clients": 0,
   "share-links": 0,
+  "skills": 0,
   "team": 0,
   "threads": 0,
   "workspace-jj": 0

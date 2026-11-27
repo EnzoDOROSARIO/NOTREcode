@@ -1,0 +1,205 @@
+{
+  "plugin": "inbox",
+  "features": [
+    {
+      "id": "attention-inbox",
+      "title": "One inbox for everything that needs you",
+      "summary": "Approvals waiting on you, failed and finished runs, mentions and notifications land in one per-participant queue, derived from real run and message events so it never polls. A run keeps one row per recipient and the row follows the run's state instead of piling up; leaving those states removes it.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["inbox.list", "inbox.watch", "inbox.counts", "notifications.send"],
+      "settings": ["inbox.directory"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/inbox.test.ts",
+          "test": "a parked approval lands in the thread creator’s inbox and follows the run when approved"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/inbox.test.ts",
+          "test": "a failed run creates a needs-you row for the thread creator with the failure reason"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/inbox.test.ts",
+          "test": "cancelling a parked run removes its row from the inbox"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/inbox.test.ts",
+          "test": "a message mentioning @id or @name creates a mentioned row for that participant only"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/inbox.test.ts",
+          "test": "list orders needs-you rows first, then newest; counts reports every kind"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/inbox.test.ts",
+          "test": "the delivery contribution point receives every row; presence keeps a finished popup quiet, not the row"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/mentions.test.ts",
+          "test": "resolves tokens by id or display name, case-insensitively, and ignores unknown tokens"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/health-inbox.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/notifications-desktop-01-badge.png",
+          "phone": "apps/web/artifacts/notifications-phone-01-badge.png"
+        }
+      ]
+    },
+    {
+      "id": "read-and-watch",
+      "title": "Clear rows and follow the inbox live",
+      "summary": "Mark rows read or mark every unread row read; marking another participant's row fails typed and changes nothing. `inbox.watch` sends a snapshot then one delta per change and resumes from its cursor without gaps or repeats, and a lagging subscriber gets a fresh snapshot rather than a hole.",
+      "surfaces": ["web", "agent", "mcp"],
+      "operations": ["inbox.markRead", "inbox.markAllRead", "inbox.watch"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/inbox.test.ts",
+          "test": "markRead and markAllRead move rows to read; marking another participant’s row fails typed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/inbox.test.ts",
+          "test": "inbox.watch resumes from its cursor: the snapshot replaces state, then deltas never repeat"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/lag.test.ts",
+          "test": "lags past the bus capacity and gets a fresh snapshot holding every row"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/notifications-desktop-02-read.png",
+          "phone": "apps/web/artifacts/notifications-phone-02-read.png"
+        }
+      ]
+    },
+    {
+      "id": "categories",
+      "title": "Decide which rows reach the desktop, the phone and the badge",
+      "summary": "Categories are data: an ordered list where the first match wins, each naming the channels a matching row takes (`desktop`, `push`, `inApp`) and the OS sound it plays. A configured entry with a default id replaces that default, and nothing matching means a silent in-app row.",
+      "surfaces": ["agent", "mcp", "server"],
+      "operations": ["notifications.categories", "notifications.route"],
+      "settings": ["inbox.categories"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/categories.test.ts",
+          "test": "routes a kind its default category picks, with the channels and sound that category names"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/categories.test.ts",
+          "test": "a configured entry with a default id replaces that default instead of adding a second one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/categories.test.ts",
+          "test": "config entries come first, so a narrower one wins over the default it overlaps"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/categories.test.ts",
+          "test": "nothing matches: a silent in-app row called `other`"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/inbox.test.ts",
+          "test": "notifications.categories and notifications.route answer the effective list and one route"
+        }
+      ]
+    },
+    {
+      "id": "terminal-notifications",
+      "title": "A program can ask for attention from its output",
+      "summary": "OSC 9, 99 and 777 in a program's output become an inbox row for the human behind the call, with the escape stripped from what is displayed. The parser handles sequences split across chunks, kitty chunks and unterminated sequences, and `terminalNotifications: false` records nothing while the escapes are still stripped.",
+      "surfaces": ["server"],
+      "operations": ["notifications.terminal"],
+      "settings": ["inbox.terminalNotifications"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/osc.test.ts",
+          "test": "records each notification with its source and thread for the human behind the caller"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/osc.test.ts",
+          "test": "records nothing when terminalNotifications is off"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/osc.test.ts",
+          "test": "reads OSC 9, OSC 777 and OSC 99 and strips them from the text"
+        }
+      ]
+    },
+    {
+      "id": "desktop-notifications",
+      "title": "An OS popup when a row arrives",
+      "summary": "Off by default. Turned on, each new inbox row for the configured kinds shows as a desktop notification: one osascript program quoted on a single line, and a routed category's sound becomes one AppleScript `sound name` while a silent category passes none.",
+      "surfaces": ["server"],
+      "operations": [],
+      "settings": ["inbox.desktopNotifications"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/inbox/test/desktop-notifications.system.test.ts",
+          "test": "runs the configured command with one osascript program, quoted on a single line"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/inbox/test/desktop-notifications.system.test.ts",
+          "test": "a routed sound becomes one AppleScript `sound name`, and a silent category passes none"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/desktop-notifications.system.test.ts",
+          "test": "is off by default and contributes a delivery tap only when enabled"
+        }
+      ]
+    },
+    {
+      "id": "push-notifications",
+      "title": "Push a row to a browser or an installed app",
+      "summary": "Off by default, because it needs a VAPID key pair. Once configured, a participant subscribes a browser or installed app; pushes are encrypted per RFC 8291, signed with a VAPID ES256 JWT, clipped to one aes128gcm record, and a subscription the service reports gone is deleted instead of retried.",
+      "surfaces": ["web"],
+      "operations": [],
+      "settings": ["inbox.webPush"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/web-push.test.ts",
+          "test": "a notification the route sends to push reaches the subscribed device with its category and silent flag"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/web-push.test.ts",
+          "test": "a category that leaves push out sends nothing, while the row is still recorded"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/web-push-crypto.test.ts",
+          "test": "encrypts the RFC 8291 Appendix A payload to the RFC’s exact aes128gcm body"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/web-push.test.ts",
+          "test": "a subscription the push service reports gone (410) is deleted by push.test and dropped from push.list"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/notifications-desktop-03-push.png",
+          "phone": "apps/web/artifacts/notifications-phone-03-push.png"
+        }
+      ]
+    }
+  ]
+}
