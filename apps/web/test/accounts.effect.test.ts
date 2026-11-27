@@ -92,6 +92,61 @@ describe('Accounts on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: reads both Mistral billing buckets and names any missing allowance', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccountsNoDeps, {})
+      const quota: NonNullable<View['quota']> = {
+        account: 'mistral',
+        state: 'known',
+        extraUsage: null,
+        exhausted: false,
+        exhaustedUntil: null,
+        reason: null,
+        checkedAt: 1,
+        remainingPercent: 19.8,
+        windows: [
+          {
+            id: 'api-credit',
+            label: 'API credit',
+            kind: 'monthly',
+            usedPercent: 80.2,
+            resetsAt: null,
+            windowMinutes: null,
+            used: 20.45,
+            limit: 25.5,
+            currency: 'EUR',
+          },
+          {
+            id: 'vibe-studio',
+            label: 'Vibe & Studio',
+            kind: 'other',
+            usedPercent: 0,
+            resetsAt: null,
+            windowMinutes: null,
+            used: 0,
+            limit: 255,
+            currency: 'EUR',
+          },
+        ],
+      }
+      const row = account('mistral', 'api')
+      const mistral = { ...row, account: { ...row.account, provider: 'mistral', secret: 'secret:MISTRAL_KEY' } }
+      s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: [], accounts: [{ ...mistral, quota }], instructions: [] }))
+        .expect(Locator.text('API credit · 20.45 / 25.50 EUR · 80% used'))
+        .toExist()
+        .expect(Locator.text('Vibe & Studio · 0.00 / 255.00 EUR · 0% used'))
+        .toExist()
+      const reason = 'Vibe & Studio is unavailable from this API key. Check both buckets at console.mistral.ai.'
+      s.click(byRole('button', 'Check again'))
+        .resolve(
+          CheckAccount,
+          AccountsMessage.Loaded({ logins: [], accounts: [{ ...mistral, quota: { ...quota, windows: quota.windows.slice(0, 1), reason } }], instructions: [] }),
+        )
+        .expect(Locator.text(reason))
+        .toExist()
+    }),
+  )
+
   it.effect('scene: nothing detected and nothing added offers one action, Add an account', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountsNoDeps, {})

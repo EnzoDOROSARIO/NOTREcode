@@ -59,6 +59,9 @@ const run = async () => {
     return
   }
   text(`prompt:${prompt} resume:${flag('--resume') ?? 'none'} model:${flag('--model') ?? 'none'}`)
+  text(
+    `oidc:${process.env.VIBE_CLI_OIDC_ENABLED === '1'} inheritedMistralKey:${Object.hasOwn(process.env, 'MISTRAL_API_KEY')} output:${flag('--output')} export:${outputDir !== null}`,
+  )
   text(`pwd:${process.env.PWD ?? 'none'} cwd:${process.cwd()} profile:${profile} autoApprove:${argv.includes('--auto-approve')}`)
   entry('reasoning', { text: 'weighing the request' })
   entry('effect', {

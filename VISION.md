@@ -217,6 +217,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 12. ○ Each model route has a default reasoning effort, so a turn does not pick one every time.
 13. ◐ Each account's sign-in state and quota are read through the provider's own CLI where it has one: Copilot reports the outcome of its last turn, OpenCode lists its sign-ins and reads its Go usage. missing: Mistral Vibe has no non-interactive status, and Copilot and Vibe promise one account each until a second real login is proven.
 
+14. ◐ Mistral Vibe runs use the CLI's browser sign-in and never spend API credit; Mistral account cards distinguish API credit from Vibe & Studio allowance. missing: measure the billing bucket of a consented live subscription turn.
+
 ## 10. Interfaces
 
 1. ✓ The `mao` CLI: an interactive REPL, and headless runs with JSON and streaming JSON output.

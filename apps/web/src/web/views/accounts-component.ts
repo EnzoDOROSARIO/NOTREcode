@@ -14,6 +14,7 @@ import {
   accountsStatus,
   DetectedLogin,
   LoginInstructions,
+  type QuotaWindow,
 } from '@maocode/ai-accounts/contracts'
 import { Context, Effect, Schema } from 'effect'
 import { copyText, CopyUnavailable } from '../clipboard.ts'
@@ -346,10 +347,10 @@ const isPending = (login: DetectedLogin) => login.adoptable && login.account ===
 
 type H = Html.Tags<AccountsMessage>
 
-/** One quota window: a bar of what is used, with its reset time. */
-const windowBar = (h: H, label: string, usedPercent: number, resetsAt: number | null) =>
-  h.div.class(styles.window).children(
-    h.span.children(`${label} · ${Math.round(usedPercent)}% used${resetsAt === null ? '' : ` · ${resetText(resetsAt)}`}`),
+const windowBar = (h: H, { label, usedPercent, resetsAt, used, limit, currency }: QuotaWindow) => {
+  const amounts = used === undefined || limit === undefined || currency === undefined ? '' : ` · ${used.toFixed(2)} / ${limit.toFixed(2)} ${currency}`
+  return h.div.class(styles.window).children(
+    h.span.children(`${label}${amounts} · ${Math.round(usedPercent)}% used${resetsAt === null ? '' : ` · ${resetText(resetsAt)}`}`),
     h.div.class(styles.meter).children(
       h.div
         .class(styles.fill)
@@ -357,6 +358,7 @@ const windowBar = (h: H, label: string, usedPercent: number, resetsAt: number | 
         .attr('style', `width: ${Math.min(100, Math.max(0, usedPercent))}%`),
     ),
   )
+}
 
 export const AccountsNoDeps = AccountsDef.make({
   init: $ =>
@@ -429,7 +431,10 @@ export const AccountsNoDeps = AccountsDef.make({
             : h.div
                 .attr('id', id(`quota-${account.id}`))
                 .class(styles.windows)
-                .children(...windows.map(window => windowBar(h, window.label, window.usedPercent, window.resetsAt))),
+                .children(
+                  ...windows.map(window => windowBar(h, window)),
+                  view.quota?.reason == null ? null : h.p.class(styles.note).children(view.quota.reason),
+                ),
           line === ''
             ? null
             : h.div

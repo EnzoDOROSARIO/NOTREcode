@@ -3,6 +3,7 @@ import { makeKernel, type Plugin } from '@maocode/kernel'
 import { envSecrets, type Secrets } from '@maocode/models'
 import { node } from '@maocode/storage-sqlite/node'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Tracer } from 'effect'
+import { HttpClient } from 'effect/http'
 import type { SqlClient } from 'effect/sql'
 import { type DeclaredAccount, RuntimeProfile } from '@maocode/runtime-contracts/profile'
 import { aiAccountsPlugin, type AiAccountsOptions } from '../src/plugin.ts'
@@ -91,6 +92,7 @@ export const withEnv =
 
 export interface KernelOptions {
   readonly accounts?: AiAccountsOptions
+  readonly httpClient?: HttpClient.HttpClient
   readonly plugins?: ReadonlyArray<Plugin<NodeServices.NodeServices | SqlClient.SqlClient | Secrets>>
   /** The active user profile's declared accounts: what the runtime hands ai-accounts through `RuntimeProfile`. */
   readonly profile?: ReadonlyArray<DeclaredAccount>
@@ -104,6 +106,7 @@ export const accountsKernel = (options: KernelOptions = {}) =>
     const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, node({ filename: where.database }), envSecrets))
     const build = makeKernel([aiAccountsPlugin({ profilesRoot: where.profilesRoot, cli: missingCli, ...options.accounts }), ...(options.plugins ?? [])])
     const resolved = options.profile === undefined ? build : build.pipe(Effect.provideService(RuntimeProfile, { accounts: options.profile }))
-    const kernel = yield* resolved.pipe(Effect.provideContext(services))
+    const setup = options.httpClient === undefined ? resolved : resolved.pipe(Effect.provideService(HttpClient.HttpClient, options.httpClient))
+    const kernel = yield* setup.pipe(Effect.provideContext(services))
     return { kernel, ...where }
   })

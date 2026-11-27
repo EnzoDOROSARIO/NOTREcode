@@ -1,3 +1,4 @@
+import { vibeSubscriptionEnvironment } from '@maocode/agent-runtimes'
 import { Option, Schema } from 'effect'
 import type { AccountKind, AuthState, ExtraUsage, QuotaWindow } from './contracts.ts'
 
@@ -495,15 +496,15 @@ const vibeDriver: Driver = {
   binary: 'vibe',
   environment: profileDir => ({
     VIBE_HOME: profileDir,
-    // An inherited key would win over the profile's sign-in and bill the API instead.
-    MISTRAL_API_KEY: null,
+    ...vibeSubscriptionEnvironment,
   }),
   status: null,
   statusUnknown: 'Mistral Vibe has no non-interactive status command; run accounts.login (vibe --setup) once, then /whoami in vibe shows the account.',
   login: ['--setup'],
-  loginNote: 'Opens the Vibe setup: sign in with the browser flow, or paste an API key (stored in the OS keyring).',
+  loginNote: 'Requires Vibe 3.1.5 or newer. Choose browser sign-in to use Vibe & Studio; register API keys separately as API-key accounts.',
   quota: null,
-  quotaUnknown: 'Mistral Vibe shows monthly usage only in its interactive footer; usage windows stay unknown.',
+  quotaUnknown:
+    'maocode cannot read Vibe & Studio or API credit from this CLI login. Check the interactive footer for Vibe usage or console.mistral.ai for both buckets.',
   turnWindows: {},
 }
 

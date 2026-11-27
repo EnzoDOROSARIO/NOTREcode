@@ -1,6 +1,7 @@
 import { CallerGrant, Kernel } from '@maocode/kernel'
 import { Secrets } from '@maocode/models'
 import { Clock, Deferred, Effect, FileSystem, Option, Path, type Duration, Schema, type Scope, Semaphore } from 'effect'
+import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type CliRunner, CliRunners } from './cli-runner.ts'
 import {
@@ -32,6 +33,7 @@ import {
 } from './contracts.ts'
 import { type CliKind, type DefaultProfiles, Logins } from './detect.ts'
 import { type Driver, drivers, type ProfileEnvironment, quotaProbeFailure, ShellCommands, TurnWindows } from './drivers.ts'
+import { isMistralApi, readMistralBilling, unreadMistral } from './mistral-billing.ts'
 import type { AccountState, Store, StoredAccount } from './store.ts'
 
 interface CliOverride {
@@ -92,6 +94,7 @@ export interface AccountsDeps {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly secrets: Option.Option<Secrets['Service']>
+  readonly http: Option.Option<HttpClient.HttpClient>
   /** The plugin's scope: refreshes that outlive a select's deadline finish in it and stop with the plugin. */
   readonly scope: Scope.Scope
 }
@@ -114,7 +117,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
   const environmentOf = (account: Account): ProfileEnvironment => {
     if (account.kind === 'api' || account.profileDir === null) return {}
     const environment = drivers[account.kind].environment(account.profileDir)
-    return account.host === localHost && account.profileDir === deps.settings.defaultProfiles[account.kind]
+    return account.kind !== 'vibe' && account.host === localHost && account.profileDir === deps.settings.defaultProfiles[account.kind]
       ? Logins.defaultEnvironment(environment)
       : environment
   }
@@ -456,6 +459,18 @@ export const makeAccounts = (deps: AccountsDeps) => {
     checkedAt: now,
   })
 
+  const mistralQuota = Effect.fn('accounts quota read')(function* (account: Account, now: number) {
+    if (account.host !== localHost) return unknownQuota(account, unreadMistral('billing reads use local API-key accounts only'), now)
+    if (account.secret === null || Option.isNone(deps.secrets)) return unknownQuota(account, unreadMistral('no API key is configured for this account'), now)
+    if (Option.isNone(deps.http)) return unknownQuota(account, unreadMistral('no HTTP client is available'), now)
+    const key = yield* Effect.result(deps.secrets.value.resolve(account.secret))
+    if (key._tag === 'Failure') return unknownQuota(account, unreadMistral('the configured secret could not be resolved; check `mao secrets list`'), now)
+    const reading = yield* readMistralBilling({ client: deps.http.value, key: key.success, timeout: deps.settings.probeTimeout })
+    if (reading.windows.length === 0) return unknownQuota(account, reading.reason ?? unreadMistral('billing returned no windows'), now)
+    const value = quotaFrom(account, reading, now, deps.settings.exhaustedCooldownMs)
+    return { ...value, reason: [value.reason, reading.reason].filter(reason => reason !== null).join('. ') || null }
+  })
+
   const quota = Effect.fn('accounts quota')(function* (id: string) {
     const stored = yield* require(id)
     const account = stored.account
@@ -466,6 +481,11 @@ export const makeAccounts = (deps: AccountsDeps) => {
         yield* deps.store.saveQuota(value)
         return effectiveQuota({ ...(yield* deps.store.state(account.id)), quota: value }, now) ?? value
       })
+    if (isMistralApi(account)) {
+      const value = yield* mistralQuota(account, now)
+      if (value.exhausted) yield* deps.store.markExhausted(account.id, value.exhaustedUntil, value.reason)
+      return yield* save(value)
+    }
     if (driver === null) return yield* save(unknownQuota(account, 'API keys have no plan windows; spend shows in usage.report.', now))
     if (driver.quota === null) return yield* save(unknownQuota(account, driver.quotaUnknown, now))
     if (account.host !== localHost)
@@ -695,8 +715,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const statusDue = stale(state.auth?.checkedAt, deps.settings.statusTtlMs, now)
     const signedOut = !statusDue && state.auth?.state === 'unauthenticated'
     const driver = driverOf(stored.account)
-    // Remote quota reads and kinds without a quota source run no process: there is nothing to refresh.
-    const readable = stored.account.host === localHost && driver !== null && driver.quota !== null
+    const readable = stored.account.host === localHost && (driver === null ? isMistralApi(stored.account) : driver.quota !== null)
     const quotaDue = readable && !exhausted && !signedOut && quotaStale(state.quota, now)
     return { status: statusDue && !exhausted, quota: quotaDue }
   }
@@ -704,9 +723,10 @@ export const makeAccounts = (deps: AccountsDeps) => {
   const permits = Semaphore.makeUnsafe(refreshConcurrency)
   const inFlight = new Map<string, Deferred.Deferred<void>>()
 
-  /** A known quota proves the profile is signed in, so the status read is skipped: one process instead of two. */
-  const readAccount = (id: string, due: { readonly status: boolean; readonly quota: boolean }) =>
+  /** A known quota proves the credential works, so the status read is skipped. */
+  const readAccount = (account: Account, due: { readonly status: boolean; readonly quota: boolean }) =>
     Effect.gen(function* () {
+      const id = account.id
       if (due.quota) {
         const read = yield* Effect.result(quota(id))
         if (read._tag === 'Success' && read.success.state === 'known') {
@@ -715,8 +735,13 @@ export const makeAccounts = (deps: AccountsDeps) => {
           yield* deps.store.saveAuth({
             account: id,
             state: 'authenticated',
-            method: state.auth?.method ?? null,
-            detail: state.auth?.state === 'authenticated' ? state.auth.detail : 'signed in (its CLI answered a usage read)',
+            method: account.kind === 'api' ? 'api-key' : (state.auth?.method ?? null),
+            detail:
+              state.auth?.state === 'authenticated'
+                ? state.auth.detail
+                : account.kind === 'api'
+                  ? 'Mistral billing accepted the account key'
+                  : 'signed in (its CLI answered a usage read)',
             checkedAt: read.success.checkedAt,
           })
           return
@@ -736,7 +761,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       if (running !== undefined) return running
       const done = Deferred.makeUnsafe<void>()
       inFlight.set(id, done)
-      yield* readAccount(id, due).pipe(
+      yield* readAccount(stored.account, due).pipe(
         permits.withPermit,
         Effect.catchCause(cause => Effect.logWarning('could not refresh the account readings; routing keeps the recorded ones', { account: id, cause })),
         Effect.ensuring(

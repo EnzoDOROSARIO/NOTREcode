@@ -20,9 +20,11 @@ import {
   ExternalProcessResult,
   type ExternalTurnInput,
   sessionMarkerKind,
+  vibeProtocolId,
 } from './contracts.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { runExternalProcess } from './process.ts'
+import { vibeSubscriptionEnvironment } from './protocol-vibe.ts'
 import { runRemoteExternalProcess } from './remote-process.ts'
 
 const participantIdOf = (agent: string) => `agent:${agent}`
@@ -285,7 +287,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               binary: deps.binary,
               extraArgs: deps.args,
               cwd: root.root,
-              environment: leased.environment,
+              environment: deps.protocol.id === vibeProtocolId ? { ...leased.environment, ...vibeSubscriptionEnvironment } : leased.environment,
               protocol: deps.protocol,
               prompt,
               sessionId: resumable,

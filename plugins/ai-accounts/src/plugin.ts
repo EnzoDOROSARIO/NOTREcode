@@ -11,6 +11,7 @@ import { Secrets } from '@maocode/models'
 import { RuntimeProfile } from '@maocode/runtime-contracts/profile'
 import { migrate } from '@maocode/storage-sqlite'
 import { Config, Effect, FileSystem, Option, Path, Ref, Schema, Scope } from 'effect'
+import { HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { type AccountsSettings, makeAccounts } from './accounts.ts'
@@ -106,6 +107,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         fs: yield* FileSystem.FileSystem,
         path: yield* Path.Path,
         secrets: yield* Effect.serviceOption(Secrets),
+        http: yield* Effect.serviceOption(HttpClient.HttpClient),
         scope: yield* Scope.Scope,
       })
       if (decoded.refreshIntervalMs !== undefined) {

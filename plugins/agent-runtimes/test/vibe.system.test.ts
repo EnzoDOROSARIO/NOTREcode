@@ -58,7 +58,8 @@ const accountIn = (profileDir: string) =>
       contribute(agentExternalAccount).impl({
         name: 'vibe-account',
         strength: 'normal',
-        run: () => Effect.succeed({ account: 'vibe-alex', environment: { VIBE_HOME: profileDir } }),
+        run: () =>
+          Effect.succeed({ account: 'vibe-alex', environment: { VIBE_HOME: profileDir, MISTRAL_API_KEY: 'synthetic-key', VIBE_CLI_OIDC_ENABLED: '0' } }),
       }),
     ]),
   })
@@ -121,6 +122,7 @@ describe.concurrent('vibe -p --output streaming', () => {
             assert.include(text, `pwd:${dirs.workspace}`)
             // The account's `VIBE_HOME`, not the server's own login.
             assert.include(text, `profile:${dirs.home}/vibe-alex`)
+            assert.include(text, 'oidc:true inheritedMistralKey:false output:streaming export:true')
             // The default approval mode asks, so Vibe never gets its blanket tool approval.
             assert.include(text, 'autoApprove:false')
             assert.include(text, 'done')

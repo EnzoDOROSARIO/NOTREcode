@@ -22,7 +22,7 @@ describe('profile environment', () => {
       XDG_CACHE_HOME: '/p/c/cache',
     })
     assert.deepStrictEqual(profileEnvironment('copilot', '/p/d'), { COPILOT_HOME: '/p/d', COPILOT_GITHUB_TOKEN: null, GH_TOKEN: null, GITHUB_TOKEN: null })
-    assert.deepStrictEqual(profileEnvironment('vibe', '/p/e'), { VIBE_HOME: '/p/e', MISTRAL_API_KEY: null })
+    assert.deepStrictEqual(profileEnvironment('vibe', '/p/e'), { VIBE_HOME: '/p/e', MISTRAL_API_KEY: null, VIBE_CLI_OIDC_ENABLED: '1' })
   })
 
   it('renders one copyable shell line that unsets credentials and quotes paths', () => {
@@ -213,7 +213,7 @@ describe('quota parsing', () => {
   it('Copilot and Vibe expose no sanctioned quota source and say so', () => {
     assert.isNull(drivers.copilot.quota)
     assert.isNull(drivers.vibe.quota)
-    assert.match(drivers.vibe.quotaUnknown, /interactive footer/)
+    assert.match(drivers.vibe.quotaUnknown, /cannot read Vibe & Studio or API credit.*interactive footer/)
   })
 })
 

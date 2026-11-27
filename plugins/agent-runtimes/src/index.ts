@@ -44,7 +44,7 @@ export {
 export type { ExternalProtocol } from './contracts.ts'
 export { externalAgentPlugin } from './plugin.ts'
 export { claudeCodeProtocol, codexProtocol, copilotProtocol, opencodeProtocol, vibeProtocol, protocolOf } from './protocols.ts'
-export { vibeDefaultModel } from './protocol-vibe.ts'
+export { vibeDefaultModel, vibeSubscriptionEnvironment } from './protocol-vibe.ts'
 export { harnessVersionTargets } from './version-targets.ts'
 
 /** Claude Code headless (`claude -p --output-format stream-json --input-format stream-json --verbose`). */

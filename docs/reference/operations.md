@@ -145,7 +145,7 @@ Schemas: [input](schemas/accounts.observeRateLimits.input.json) · [output](sche
 
 query · exposed · `mao accounts quota`
 
-Reads an account's usage windows (percent used, reset times, extra usage) through its official CLI where it exposes them (Claude Code `get_usage`, Codex app-server `account/rateLimits/read`), and records them. Bounded like `accounts.status`; a read that fails or times out reports `unknown` with the reason. Spends no tokens.
+Reads and records usage windows through the official CLI where available. For a Mistral API-key account, reads API credit and Vibe & Studio from Mistral billing. A read that fails or times out reports `unknown` with the reason. Spends no tokens.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
