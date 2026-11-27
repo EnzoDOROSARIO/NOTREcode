@@ -257,6 +257,8 @@ export const adminOperations: ReadonlyArray<string> = [
   // First-run actions that change what runs: adopting CLI logins, network for isolated plugins, trusting the project,
   // settings (approvals, the default model) and reading other tools' session archives.
   'accounts.adopt',
+  // Local executable paths and opt-in public registry requests belong to the installation owner.
+  'harness.versions',
   // Settings › Accounts' writes: adding one creates a profile directory on this machine, and signing in prints the
   // provider's command. An interactive login stays local (`accounts.login` refuses it to a transport caller).
   'accounts.add',

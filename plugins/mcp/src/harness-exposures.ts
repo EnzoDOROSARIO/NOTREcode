@@ -617,6 +617,23 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   // A profile's declared accounts reconciled into the store: the same decision as adopting a login, always on the user's call.
   { _tag: 'Tool', operation: 'accounts.declare' },
 
+  {
+    _tag: 'Tool',
+    operation: 'harness.versions',
+    cli: { capabilities: ['ai-accounts'] },
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'CLI', value: '{provider}' },
+        { label: 'INSTALLED', value: '{version|default:-} ({installedState})' },
+        { label: 'OWNER', value: '{installOwner}' },
+        { label: 'LATEST', value: '{latest|default:-} ({latestState}[[, {latestTrust}]][[, {latestCompatibility}]])' },
+        { label: 'PATH', value: '{resolvedPath|default:-}' },
+      ],
+      after: [{ status: 'Use --refresh for public registry metadata; --json shows path evidence, shadowed copies and recovery hints.' }],
+    },
+  },
+
   // Memory, prompts, instructions.
   { _tag: 'Tool', operation: 'memory.note' },
   {

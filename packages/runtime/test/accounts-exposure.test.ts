@@ -10,6 +10,14 @@ const reads = ['accounts.list', 'accounts.status', 'accounts.quota'] as const
 const writes = ['accounts.add', 'accounts.login'] as const
 
 describe('accounts exposure', () => {
+  it('serves harness inventory only through admin exposure and never serves runtime argv', () => {
+    assert.include(exposureOf(['@admin']), 'harness.versions')
+    for (const exposure of ['@default', '@ui', '@guest', '@tools']) {
+      assert.notInclude(exposureOf([exposure]), 'harness.versions')
+    }
+    assert.notInclude(exposureOf(['@default', '@ui', '@guest', '@admin', '@tools']), 'harness.versionTargets')
+  })
+
   it('serves the account reads to a UI client, and the writes only to the installation owner', () => {
     assert.includeMembers([...uiOperations], [...reads])
     assert.includeMembers([...adminOperations], [...writes])
