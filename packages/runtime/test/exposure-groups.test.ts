@@ -164,7 +164,11 @@ const runtimeDispatch = (file: string, argument: string) =>
   // The palette's tool forms: `tools.list` names the operation each form runs, by id and JSON in/out.
   (file === 'apps/web/src/web/views/palette-tools-body.ts' && argument === 'operation') ||
   // The notification bell: `inbox.list` carries each notification's action descriptors, which name the operation.
-  (file === 'apps/web/src/web/views/islands/notification-inbox.ts' && argument === 'input.operation')
+  (file === 'apps/web/src/web/views/islands/notification-inbox.ts' && argument === 'input.operation') ||
+  // The replay player's transport forwards whichever operation the page calls to the recording; it calls nothing itself.
+  (file === 'apps/web/src/web/replay/transport.ts' && argument === 'operation') ||
+  // `liveStreams` / `directStreams` key a thread's kept streams; `.stream(key, source)` is not an operation call.
+  (file === 'apps/web/src/web/views/thread-view.ts' && argument === 'key')
 
 const workspaceSources = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
