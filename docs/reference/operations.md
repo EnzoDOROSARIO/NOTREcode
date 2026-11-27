@@ -4,7 +4,7 @@
 
 Each one's full input and output JSON Schema: `mao ops describe <id>` (or the linked file in the built site).
 
-[accounts](#accounts) · [activity](#activity) · [advisor](#advisor) · [agent](#agent) · [agentPresets](#agentpresets) · [agents](#agents) · [approvals](#approvals) · [artifacts](#artifacts) · [assist](#assist) · [backlog](#backlog) · [budgets](#budgets) · [capabilities](#capabilities) · [checkpoints](#checkpoints) · [checks](#checks) · [code](#code) · [compositions](#compositions) · [compute](#compute) · [config](#config) · [context](#context) · [decisions](#decisions) · [delegation](#delegation) · [devices](#devices) · [discovery](#discovery) · [docklayout](#docklayout) · [drafts](#drafts) · [dsh](#dsh) · [envelopes](#envelopes) · [events](#events) · [fleet](#fleet) · [fs](#fs) · [goals](#goals) · [handoff](#handoff) · [health](#health) · [hooks](#hooks) · [hosting](#hosting) · [identities](#identities) · [improve](#improve) · [inbox](#inbox) · [installation](#installation) · [instructions](#instructions) · [integrations](#integrations) · [invites](#invites) · [leftovers](#leftovers) · [mcp](#mcp) · [members](#members) · [memory](#memory) · [messages](#messages) · [models](#models) · [notifications](#notifications) · [notify](#notify) · [onboarding](#onboarding) · [operations](#operations) · [orgs](#orgs) · [packs](#packs) · [page](#page) · [pairing](#pairing) · [participants](#participants) · [plugins](#plugins) · [policies](#policies) · [pools](#pools) · [portals](#portals) · [prSteward](#prsteward) · [presence](#presence) · [processes](#processes) · [profiles](#profiles) · [prompts](#prompts) · [questions](#questions) · [references](#references) · [relay](#relay) · [resources](#resources) · [reviews](#reviews) · [revocations](#revocations) · [runs](#runs) · [runtime](#runtime) · [secrets](#secrets) · [server](#server) · [sessions](#sessions) · [shareLinks](#sharelinks) · [shell](#shell) · [skills](#skills) · [spaces](#spaces) · [tasks](#tasks) · [team](#team) · [tests](#tests) · [threads](#threads) · [todos](#todos) · [tools](#tools) · [traces](#traces) · [triggers](#triggers) · [trust](#trust) · [turns](#turns) · [ui](#ui) · [usage](#usage) · [wake](#wake) · [watchtower](#watchtower) · [web](#web) · [webmcp](#webmcp) · [workspace](#workspace) · [workspaces](#workspaces)
+[accounts](#accounts) · [activity](#activity) · [advisor](#advisor) · [agent](#agent) · [agentPresets](#agentpresets) · [agents](#agents) · [approvals](#approvals) · [artifacts](#artifacts) · [assist](#assist) · [backlog](#backlog) · [budgets](#budgets) · [capabilities](#capabilities) · [checkpoints](#checkpoints) · [checks](#checks) · [code](#code) · [compositions](#compositions) · [compute](#compute) · [config](#config) · [context](#context) · [decisions](#decisions) · [delegation](#delegation) · [devices](#devices) · [discovery](#discovery) · [docklayout](#docklayout) · [drafts](#drafts) · [drop](#drop) · [dsh](#dsh) · [envelopes](#envelopes) · [events](#events) · [fleet](#fleet) · [fs](#fs) · [goals](#goals) · [handoff](#handoff) · [health](#health) · [hooks](#hooks) · [hosting](#hosting) · [identities](#identities) · [improve](#improve) · [inbox](#inbox) · [installation](#installation) · [instructions](#instructions) · [integrations](#integrations) · [invites](#invites) · [leftovers](#leftovers) · [mcp](#mcp) · [members](#members) · [memory](#memory) · [messages](#messages) · [models](#models) · [notifications](#notifications) · [notify](#notify) · [onboarding](#onboarding) · [operations](#operations) · [orgs](#orgs) · [packs](#packs) · [page](#page) · [pairing](#pairing) · [participants](#participants) · [plugins](#plugins) · [policies](#policies) · [pools](#pools) · [portals](#portals) · [prSteward](#prsteward) · [presence](#presence) · [processes](#processes) · [profiles](#profiles) · [prompts](#prompts) · [questions](#questions) · [references](#references) · [relay](#relay) · [resources](#resources) · [reviews](#reviews) · [revocations](#revocations) · [runs](#runs) · [runtime](#runtime) · [secrets](#secrets) · [server](#server) · [sessions](#sessions) · [shareLinks](#sharelinks) · [shell](#shell) · [skills](#skills) · [spaces](#spaces) · [tasks](#tasks) · [team](#team) · [tests](#tests) · [threads](#threads) · [todos](#todos) · [tools](#tools) · [traces](#traces) · [triggers](#triggers) · [trust](#trust) · [turns](#turns) · [ui](#ui) · [usage](#usage) · [wake](#wake) · [watchtower](#watchtower) · [web](#web) · [webmcp](#webmcp) · [workspace](#workspace) · [workspaces](#workspaces)
 
 ## accounts
 
@@ -2225,6 +2225,149 @@ Schemas: [input](schemas/drafts.update.input.json) · [output](schemas/drafts.up
 subscription · internal: subscription: the co-editing views and `mao drafts watch` follow it; drafts.get returns the same state once · `mao drafts watch`
 
 Follow one shared draft live: a snapshot (whole state, base64) first, then one delta per edit, in log order. The other participants' live carets arrive on the same stream as ephemeral `Cursor` elements; pass your own `session` so yours are not echoed back. Reconnect with the last `seq` you saw (`after`) to resume without gaps or duplicates; a watcher that fell past the retained log gets a fresh snapshot instead. Ends with `Removed` when the draft is deleted.
+
+## drop
+
+### `drop.accept`
+
+mutation · exposed · `mao drop accept`
+
+Accept a secret into this installation's secret store with the person's consent (`confirm: true`): decrypt it with the installation key, store it through `secrets.set` and answer only the `secret:ALIAS` reference, never the value. Deletes the envelope; keeps the row metadata as accepted. The recipient only, and an agent is refused unless `drop.agentSecrets` is on. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `id` | `--id` | string | yes |  |
+| `alias` | `--alias` | string |  |  |
+| `confirm` | `--yes` | boolean | yes | Set by --yes. |
+
+Schemas: [input](schemas/drop.accept.input.json) · [output](schemas/drop.accept.output.json)
+
+### `drop.audit`
+
+query · exposed · `mao drop audit`
+
+The drop audit trail, newest first: sent, delivered, opened, accepted, declined, revoked, expired or refused, with the actor and the target kind, never the payload. The installation owner only. Read-only. Reveals what was sent to whom, so it is @admin.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `drop` | `--drop` | string |  |  |
+| `limit` | `--limit` | integer |  | (1–200) |
+
+Schemas: [input](schemas/drop.audit.input.json) · [output](schemas/drop.audit.output.json)
+
+### `drop.decline`
+
+mutation · exposed · **destructive** · `mao drop decline`
+
+Decline a drop addressed to the caller: clears its payload, marks it declined and keeps only the metadata. The recipient only. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `id` | `--id` | string | yes |  |
+
+Schemas: [input](schemas/drop.decline.input.json) · [output](schemas/drop.decline.output.json)
+
+### `drop.keys.get`
+
+query · exposed · `mao drop keys get`
+
+The public key to seal a secret for one target the caller may send to (checked with the same rules as `drop.send`). `null` when the recipient never opened maocode with this feature; the hint is to open it once on that device. Read-only.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `target` | `--target` | json | yes | JSON value. |
+
+Schemas: [input](schemas/drop.keys.get.input.json) · [output](schemas/drop.keys.get.output.json)
+
+### `drop.keys.register`
+
+mutation · exposed · `mao drop keys register`
+
+Register the caller's X25519 public key (base64url, 32 bytes), so senders can seal a secret only this participant can open. The participant is the invocation's, never a field; the private key never leaves the device. Registers one key per participant, replacing the previous one. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `key` | `--key` | string | yes |  |
+
+Schemas: [input](schemas/drop.keys.register.input.json) · [output](schemas/drop.keys.register.output.json)
+
+### `drop.list`
+
+query · exposed · `mao drop list`
+
+One page of the caller's drops, newest first: `inbox` is what arrived (any status), `outbox` what the caller sent. Metadata only, never text, bytes or a secret. Expired drops are swept first and left out. Read-only.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `box` | `--box` | inbox \| outbox | yes |  |
+| `limit` | `--limit` | integer |  | (1–200) |
+
+Schemas: [input](schemas/drop.list.input.json) · [output](schemas/drop.list.output.json)
+
+### `drop.open`
+
+mutation · exposed · `mao drop open`
+
+Open one drop addressed to the caller: the text, the artifact and its name, or the sealed secret envelope to decrypt on this device. A one-time drop is deleted by the same statement that returns it, so a second call is `not-found`; a secret is never returned to an agent unless `drop.agentSecrets` is on. The recipient only, taken from the invocation. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `id` | `--id` | string | yes |  |
+
+Schemas: [input](schemas/drop.open.input.json) · [output](schemas/drop.open.output.json)
+
+### `drop.revoke`
+
+mutation · exposed · `mao drop revoke`
+
+Revoke a drop the caller sent, before the recipient opened it: clears its payload and marks it revoked. Destructive, so it needs `confirm: true`; the sender only. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `id` | `--id` | string | yes |  |
+| `confirm` | `--yes` | boolean | yes | Set by --yes. |
+
+Schemas: [input](schemas/drop.revoke.input.json) · [output](schemas/drop.revoke.output.json)
+
+### `drop.send`
+
+mutation · exposed · `mao drop` · `mao drop send`
+
+Send one text, file or sealed secret to one target: a paired device, a person in a thread the caller can queue on, or another installation. The recipient gets a notification and one inbox row; the payload never appears in either. Sending a secret needs the recipient’s key (`drop.keys.get`; a `secret:ALIAS` payload is sealed here and the value never leaves the server). An agent may send to the owner’s own devices and to thread participants, never a bare tailnet host, and a `secret:ALIAS` needs `approveSecret: true`. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `target` | `--target` | json | yes | JSON value. |
+| `payload` | `--payload` | json | yes | JSON value. |
+| `note` | `--note` | string |  |  |
+| `ttlSeconds` | `--ttl-seconds` | integer |  | (60–604800) |
+| `expiresAt` | `--expires-at` | integer |  |  |
+| `id` | `--id` | string |  |  |
+| `viewOnce` | `--view-once` | boolean |  |  |
+| `thread` | `--thread` | string |  |  |
+| `approveSecret` | `--yes` | boolean |  | Set by --yes. |
+
+Schemas: [input](schemas/drop.send.input.json) · [output](schemas/drop.send.output.json)
+
+### `drop.targets`
+
+query · exposed · `mao drop send` · `mao drop targets`
+
+Who the caller may drop to: paired relay devices, people in a thread, and federation peers, each with its label, whether it is online now and whether it holds a key for a secret. `query` filters by name or id; ambiguous names come back as the candidates. Only targets the caller may send to are listed. Read-only.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `query` | `--query` | string |  |  |
+| `thread` | `--thread` | string |  |  |
+| `limit` | `--limit` | integer |  | (1–200) |
+
+Schemas: [input](schemas/drop.targets.input.json) · [output](schemas/drop.targets.output.json)
+
+### `drop.watch`
+
+subscription · resource · `mao drop watch`
+
+Follow the caller's drops: the pending inbox first, then one event per arrival. Only the caller's own rows; keeps nothing running when nobody watches. Readers of their own drops only.
 
 ## dsh
 
