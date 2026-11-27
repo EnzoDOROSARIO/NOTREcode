@@ -44,3 +44,10 @@ Every remaining export and type sits in a directory another agent was editing at
 `pnpm exec vitest run tooling/knip` builds a one-package fixture repository, plants an unused export, and checks that the
 gate fails with `packages/a/src/used.ts:2 unused exports planted`, that `--write` does not raise a cap, and that removing
 the export passes again and drops the cap. Making the gate pass `--exclude exports` to knip fails that test.
+
+[knip-kinds.test.ts](test/knip-kinds.test.ts) plants the three kinds dshfiles fails on that nothing exercised here: a
+dependency a file imports without declaring it (`unlisted`), a script running a binary no package provides (`binaries`),
+and an import resolving to nothing (`unresolved`). Each fixture writes its own `knip.jsonc` (entry `[]`, the `packages/*`
+project glob) because knip skips a workspace whose `package.json` configures neither scripts nor dependencies and reports
+nothing for a file nothing imports. Dropping a kind from `itemTypes` in [findings.ts](findings.ts) makes it pass, so the
+test fails.
