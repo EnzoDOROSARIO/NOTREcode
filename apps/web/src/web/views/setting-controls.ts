@@ -1,0 +1,322 @@
+import type { View } from '@effect/ui'
+import type { Html } from '@effect/ui/html'
+import type { Schema } from 'effect'
+import { fieldId, styles } from './setting-styles.ts'
+import { type Shape, SettingShape } from './setting-shape.ts'
+
+const { defaultFor, display, getIn, isWide, listEntries, recordEntries, removeAt, renameKey, setIn, variantIndex } = SettingShape
+
+/**
+ * One control per setting value, drawn from its Schema's shape (`setting-shape.ts`), for an Effect UI island: a switch
+ * for a boolean, a select for literals and for a union of kinds, a number field with its bounds, a text or `secret:`
+ * reference field, a list editor, a record editor, a group of fields for a struct, an on/off switch in front of a value
+ * that may be `null`, and JSON only for a shape none of these draws. The same controls and ids as the Foldkit
+ * `setting-fields.ts`, so a setting looks and behaves the same in either form.
+ */
+
+/** What a control reports: text typed in a field, the value a switch, select, Add or Remove sent, or a field taken back out. */
+export interface FieldEvents<Msg> {
+  readonly edited: (path: ReadonlyArray<string>, text: string) => Msg
+  readonly committed: (path: ReadonlyArray<string>, text: string) => Msg
+  readonly set: (path: ReadonlyArray<string>, value: Schema.Json) => Msg
+  readonly unset: (path: ReadonlyArray<string>) => Msg
+}
+
+interface FieldContext<Msg> {
+  readonly key: string
+  /** The whole value the form shows: the last edit until it is read back, else the effective value. */
+  readonly root: Schema.Json
+  readonly invalid: boolean
+  readonly h: Html.Tags<Msg>
+  readonly idOf: (path: ReadonlyArray<string>) => string
+  readonly draftOf: (path: ReadonlyArray<string>) => string | undefined
+  readonly events: FieldEvents<Msg>
+}
+
+type Control<Msg> = View.ElementBuilder<Msg, never, any, any>
+
+const switchView = <Msg>(context: FieldContext<Msg>, path: ReadonlyArray<string>, checked: boolean, label: string, text: string): Control<Msg> => {
+  const h = context.h
+  return h.button
+    .attr('type', 'button')
+    .attr('role', 'switch')
+    .attr('id', context.idOf(path))
+    .class(styles.switchTarget)
+    .attr('aria-checked', String(checked))
+    .attr('aria-label', label)
+    .attr('data-setting-switch', context.key)
+    .on('click', () => context.events.set(path, !checked))
+    .children(h.span.class(styles.track).attr('aria-hidden', 'true'), text)
+}
+
+/** The bounds a number field states under it: `1–3`, `≥ 1`, `≤ 3`, or nothing when it has none. */
+const boundsText = (shape: Extract<Shape, { readonly kind: 'number' }>) => {
+  if (shape.minimum !== undefined && shape.maximum !== undefined) return `${shape.minimum}–${shape.maximum}`
+  if (shape.minimum !== undefined) return `≥ ${shape.minimum}`
+  if (shape.maximum !== undefined) return `≤ ${shape.maximum}`
+  return ''
+}
+
+/** An optional field's `(default)` row: picking it takes the value back out, so the plugin or the Schema decides again. */
+const unsetOption = <Msg>(h: Html.Tags<Msg>, selected: boolean) => h.option.attr('value', '').selected(selected).children('(default)')
+
+/** The attributes every text-like field carries: its id, its label, its refusal, its text, and the two events of an edit. */
+const textField = <Msg>(context: FieldContext<Msg>, path: ReadonlyArray<string>, value: string, label: string) => {
+  const h = context.h
+  return h.input
+    .attr('id', context.idOf(path))
+    .attr('aria-label', label)
+    .attr('aria-invalid', String(context.invalid))
+    .value(context.draftOf(path) ?? value)
+    .on('input', ({ value: text }) => context.events.edited(path, text))
+    .on('change', ({ value: text }) => context.events.committed(path, text))
+}
+
+const control = <Msg>(context: FieldContext<Msg>, shape: Shape, path: ReadonlyArray<string>, label: string, optional = false): Control<Msg> => {
+  const h = context.h
+  const value = getIn(context.root, path)
+  switch (shape.kind) {
+    case 'boolean':
+      return switchView(context, path, value === true, label, value === true ? 'On' : 'Off')
+    case 'enum': {
+      const shown = display(value)
+      const chosen = shape.options.some(option => display(option) === shown) ? shown : ''
+      return h.select
+        .attr('id', context.idOf(path))
+        .attr('aria-label', label)
+        .class(styles.field)
+        .value(chosen)
+        .on('change', ({ value: text }) => (text === '' ? context.events.unset(path) : context.events.committed(path, text)))
+        .children(
+          shape.options.map(option =>
+            h.option
+              .attr('value', display(option))
+              .selected(display(option) === chosen)
+              .children(display(option)),
+          ),
+          ...(optional ? [unsetOption(h, chosen === '')] : []),
+        )
+    }
+    case 'number': {
+      const range = boundsText(shape)
+      return h.div.class(styles.numberRow).children(
+        textField(context, path, value === null ? '' : display(value), label)
+          .attr('type', 'number')
+          .class(styles.number)
+          .attr('inputmode', shape.integer ? 'numeric' : 'decimal')
+          .attr('min', shape.minimum === undefined ? undefined : String(shape.minimum))
+          .attr('max', shape.maximum === undefined ? undefined : String(shape.maximum))
+          .attr('step', shape.integer ? '1' : 'any'),
+        range === '' ? [] : h.span.class(styles.hint).attr('data-setting-bounds', context.key).children(range),
+      )
+    }
+    case 'string':
+      if (shape.secret) {
+        const text = typeof value === 'string' ? value : ''
+        return h.div.class(styles.secret).children(
+          h.span.class(styles.secretPrefix).attr('aria-hidden', 'true').children('secret:'),
+          h.input
+            .attr('type', 'text')
+            .class(styles.secretInput)
+            .attr('placeholder', 'ALIAS')
+            .attr('autocomplete', 'off')
+            .attr('spellcheck', 'false')
+            .attr('id', context.idOf(path))
+            .attr('aria-label', `${label} (secret reference)`)
+            .attr('aria-invalid', String(context.invalid))
+            .value(context.draftOf(path) ?? text.replace(/^secret:/u, ''))
+            .on('input', ({ value: alias }) => context.events.edited(path, alias))
+            .on('change', ({ value: alias }) => context.events.committed(path, alias.trim() === '' ? '' : `secret:${alias.trim().replace(/^secret:/u, '')}`)),
+        )
+      }
+      return textField(context, path, typeof value === 'string' ? value : '', label)
+        .attr('type', 'text')
+        .class(styles.field)
+    case 'nullable': {
+      const on = value !== null
+      return h.div
+        .class(styles.nullable)
+        .children(switchView(context, [...path, '$on'], on, `${label} on`, on ? 'On' : 'Off'), on ? control(context, shape.inner, path, label, optional) : [])
+    }
+    case 'object':
+      return objectView(context, shape, path, label)
+    case 'union': {
+      const index = variantIndex(shape, value)
+      const chosen = shape.variants[index]
+      return h.div
+        .class(styles.nullable)
+        .attr('data-setting-union', context.key)
+        .children(
+          h.select
+            .attr('id', context.idOf([...path, '$kind']))
+            .attr('aria-label', `${label} kind`)
+            .class(styles.field)
+            .value(chosen?.label ?? '')
+            .on('change', ({ value: text }) => {
+              if (text === '') return context.events.unset(path)
+              const variant = shape.variants.find(entry => entry.label === text) ?? shape.variants[0]
+              return context.events.set(path, variant === undefined ? null : defaultFor(variant.shape))
+            })
+            .children(
+              ...(index === -1 ? [h.option.attr('value', '').selected(true).attr('disabled', '').children('Pick one')] : []),
+              shape.variants.map(variant =>
+                h.option
+                  .attr('value', variant.label)
+                  .selected(variant.label === chosen?.label)
+                  .children(variant.label),
+              ),
+              ...(optional && index !== -1 ? [unsetOption(h, false)] : []),
+            ),
+          chosen === undefined
+            ? []
+            : chosen.shape.kind === 'object'
+              ? objectView(context, chosen.shape, path, label, shape.tag)
+              : control(context, chosen.shape, path, label, optional),
+        )
+    }
+    case 'list': {
+      const items = listEntries(value)
+      const itemLabel = (index: number) => `${label} item ${index + 1}`
+      return h.div
+        .class(styles.nullable)
+        .attr('data-setting-list', context.key)
+        .children(
+          items.length === 0
+            ? h.p.class(styles.empty).children('None')
+            : h.ul.class(styles.list).children(
+                items.map((_item, index) =>
+                  h.li.class(styles.item).children(
+                    h.div.class(styles.grow).children(control(context, shape.item, [...path, String(index)], itemLabel(index), false)),
+                    h.button
+                      .attr('type', 'button')
+                      .class(styles.smallButton)
+                      .attr('aria-label', `Remove ${itemLabel(index)}`)
+                      .on('click', () => context.events.set(path, removeAt(value, String(index))))
+                      .children('Remove'),
+                  ),
+                ),
+              ),
+          h.button
+            .attr('type', 'button')
+            .class(styles.smallButton, styles.addButton)
+            .attr('data-setting-add', context.key)
+            .on('click', () => context.events.set(path, [...items, defaultFor(shape.item)]))
+            .children('Add'),
+        )
+    }
+    case 'record': {
+      const entries = recordEntries(value)
+      return h.div
+        .class(styles.nullable)
+        .attr('data-setting-record', context.key)
+        .children(
+          entries.length === 0
+            ? h.p.class(styles.empty).children('None')
+            : h.ul.class(styles.list).children(
+                entries.map(([name]) =>
+                  h.li
+                    .key(name)
+                    .class(styles.item)
+                    .children(
+                      h.input
+                        .attr('type', 'text')
+                        .class(styles.key)
+                        .attr('aria-label', `${label} entry name`)
+                        .value(name)
+                        .on('change', ({ value: next }) => context.events.set(path, renameKey(value, name, next))),
+                      h.div.class(styles.grow).children(control(context, shape.value, [...path, name], `${label} ${name}`, true)),
+                      h.button
+                        .attr('type', 'button')
+                        .class(styles.smallButton)
+                        .attr('aria-label', `Remove ${label} ${name}`)
+                        .on('click', () => context.events.set(path, removeAt(value, name)))
+                        .children('Remove'),
+                    ),
+                ),
+              ),
+          h.button
+            .attr('type', 'button')
+            .class(styles.smallButton, styles.addButton)
+            .on('click', () => context.events.set(path, setIn(value ?? {}, [`entry${entries.length + 1}`], defaultFor(shape.value))))
+            .children('Add'),
+        )
+    }
+    case 'json':
+      return h.textarea
+        .class(styles.json)
+        .attr('rows', '3')
+        .attr('id', context.idOf(path))
+        .attr('aria-label', `${label} (JSON)`)
+        .attr('aria-invalid', String(context.invalid))
+        .value(context.draftOf(path) ?? (value === null ? '' : JSON.stringify(value, null, 2)))
+        .on('input', ({ value: text }) => context.events.edited(path, text))
+        .on('change', ({ value: text }) => context.events.committed(path, text))
+  }
+}
+
+/** A struct's fields, each with its name, its description and its own control; `omit` leaves out the field a union uses as its tag. */
+const objectView = <Msg>(
+  context: FieldContext<Msg>,
+  shape: Extract<Shape, { readonly kind: 'object' }>,
+  path: ReadonlyArray<string>,
+  label: string,
+  omit?: string,
+): Control<Msg> => {
+  const h = context.h
+  return h.fieldset
+    .class(styles.group)
+    .attr('data-setting-group', context.key)
+    .children(
+      shape.fields.flatMap(field => {
+        if (field.name === omit) return []
+        return [
+          h.div
+            .key(field.name)
+            .class(styles.subfield)
+            .attr('data-wide', String(isWide(field.shape)))
+            .children(
+              h.label
+                .class(styles.subLabel)
+                .attr('for', context.idOf([...path, field.name]))
+                .children(
+                  h.span.class(styles.subName).children(field.name),
+                  field.description === '' ? [] : h.span.class(styles.subDescription).children(field.description),
+                ),
+              control(context, field.shape, [...path, field.name], `${label} ${field.name}`, !field.required),
+            ),
+        ]
+      }),
+    )
+}
+
+/** The control for one value, from its shape; `root` is the whole value the form shows and `path` where that value sits in it. */
+export const shapeControl = <Msg>(options: {
+  readonly h: Html.Tags<Msg>
+  readonly shape: Shape
+  readonly root: Schema.Json
+  readonly path?: ReadonlyArray<string>
+  readonly key: string
+  readonly label: string
+  readonly invalid: boolean
+  readonly optional?: boolean
+  readonly idOf: (path: ReadonlyArray<string>) => string
+  readonly draftOf: (path: ReadonlyArray<string>) => string | undefined
+  readonly events: FieldEvents<Msg>
+}): Control<Msg> =>
+  control(
+    {
+      h: options.h,
+      key: options.key,
+      root: options.root,
+      invalid: options.invalid,
+      idOf: options.idOf,
+      draftOf: options.draftOf,
+      events: options.events,
+    },
+    options.shape,
+    options.path ?? [],
+    options.label,
+    options.optional ?? false,
+  )
+
+export { fieldId }

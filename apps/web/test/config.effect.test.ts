@@ -1,0 +1,215 @@
+// @vitest-environment happy-dom
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { Locator, Story } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import type { EffectiveSetting, ImportResult, SettingInfo } from '@maocode/config/contracts'
+import { Effect, Schema } from 'effect'
+import { ConfigMessage, ConfigNoDeps, ExportConfig, ImportConfig, LoadConfig, SetConfigValue } from '../src/web/views/config-component.ts'
+
+/** The JSON Schema `config.schema` sends for an Effect Schema (the registry uses `toJsonSchemaDocument(...).schema`). */
+const jsonOf = (schema: Schema.Top): Schema.Json =>
+  Schema.decodeUnknownSync(Schema.Json)(JSON.parse(JSON.stringify(Schema.toJsonSchemaDocument(schema).schema)))
+
+const info = (fields: Omit<Partial<SettingInfo>, 'key' | 'jsonSchema'> & { readonly key: string; readonly jsonSchema: Schema.Json }): SettingInfo => ({
+  plugin: 'x',
+  description: '',
+  path: [fields.key],
+  scopes: ['installation'],
+  apply: 'live',
+  secret: false,
+  hasDefault: true,
+  default: null,
+  env: null,
+  ...fields,
+  jsonSchema: Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(fields.jsonSchema),
+})
+
+const setting = (fields: Omit<Partial<EffectiveSetting>, 'key' | 'value'> & { readonly key: string; readonly value: Schema.Json }): EffectiveSetting => ({
+  plugin: 'x',
+  source: 'default',
+  default: null,
+  hasDefault: true,
+  modified: false,
+  layers: [],
+  apply: 'live',
+  scopes: ['installation'],
+  secret: false,
+  description: '',
+  note: null,
+  ...fields,
+})
+
+const loaded = (given: { readonly infos: ReadonlyArray<SettingInfo>; readonly values: ReadonlyArray<EffectiveSetting> }) =>
+  ConfigMessage.Loaded({ plugins: [{ id: 'x', description: '', settings: given.infos }], settings: given.values })
+
+const preview: ImportResult = {
+  applied: false,
+  mode: 'merge',
+  changes: [
+    {
+      key: 'runs.pollIntervalMillis',
+      plugin: 'runs',
+      scope: 'installation',
+      action: 'set',
+      from: null,
+      to: 250,
+      apply: 'live',
+    },
+  ],
+  unknownPlugins: [],
+  missingSecrets: [],
+  restartRequired: false,
+  hint: 'Nothing was written: Apply writes the changes above.',
+  live: null,
+}
+
+const poll = info({ key: 'runs.pollIntervalMillis', description: 'How often a run checks its work.', jsonSchema: jsonOf(Schema.Int) })
+const pollValue = setting({ key: 'runs.pollIntervalMillis', value: 1000 })
+
+const row = (key: string) => Locator.attr('data-key', key)
+
+describe('Settings › Config on Effect UI', () => {
+  it.effect('scene: the panel counts the settings it draws and saves a changed number', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
+        .expect(Locator.attr('id', 'config-count'))
+        .toHaveText('1 of 1 settings')
+        .expect(row('runs.pollIntervalMillis'))
+        .toHaveAttribute('data-modified', 'false')
+        .change(Locator.attr('id', 'setting-runs-pollIntervalMillis'), '250')
+        .expectExact(SetConfigValue.make({ key: 'runs.pollIntervalMillis', value: 250 }))
+        .resolve(SetConfigValue, ConfigMessage.Saved({ key: 'runs.pollIntervalMillis', notice: 'Saved runs.pollIntervalMillis.' }))
+        .expect(Locator.attr('id', 'config-notice'))
+        .toHaveText('Saved runs.pollIntervalMillis.')
+        // A save reads the settings again, so the row shows what was written.
+        .resolve(
+          LoadConfig,
+          loaded({ infos: [poll], values: [setting({ key: 'runs.pollIntervalMillis', value: 250, modified: true, source: 'installation' })] }),
+        )
+    }),
+  )
+
+  it.effect('scene: a refused value says why under its row', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
+        .change(Locator.attr('id', 'setting-runs-pollIntervalMillis'), '1')
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'runs.pollIntervalMillis', message: 'Expected an integer ≥ 100' }))
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText('Expected an integer ≥ 100')
+    }),
+  )
+
+  it.effect('scene: the search and the Modified switch narrow the list', () =>
+    Effect.gen(function* () {
+      const other = info({ key: 'trust.reaskOnChange', jsonSchema: jsonOf(Schema.Boolean) })
+      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      s.resolve(
+        LoadConfig,
+        loaded({ infos: [poll, other], values: [pollValue, setting({ key: 'trust.reaskOnChange', value: false, modified: true, source: 'installation' })] }),
+      )
+        .type(Locator.attr('id', 'config-search'), 'poll')
+        .expect(Locator.attr('id', 'config-count'))
+        .toHaveText('1 of 2 settings')
+        .click(HtmlLocator.label('Modified'))
+        .expect(row('trust.reaskOnChange'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a list of objects gets a fieldset per row, Add and Remove, no JSON textarea', () =>
+    Effect.gen(function* () {
+      const columns = info({ key: 'x.columns', jsonSchema: jsonOf(Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String }))) })
+      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      s.resolve(LoadConfig, loaded({ infos: [columns], values: [setting({ key: 'x.columns', value: [{ id: 'todo', name: 'Todo' }] })] }))
+        .expect(Locator.inside(row('x.columns'), Locator.tag('fieldset')))
+        .toExist()
+        .expect(Locator.inside(row('x.columns'), Locator.tag('textarea')))
+        .toBeAbsent()
+        .click(Locator.inside(row('x.columns'), HtmlLocator.role('button', { name: 'Add' })))
+        .expectExact(
+          SetConfigValue.make({
+            key: 'x.columns',
+            value: [
+              { id: 'todo', name: 'Todo' },
+              { id: '', name: '' },
+            ],
+          }),
+        )
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.columns', message: 'scene' }))
+    }),
+  )
+
+  it.effect('scene: a tagged union picks its kind, draws only that kind and starts the new one from its defaults', () =>
+    Effect.gen(function* () {
+      const provider = info({
+        key: 'x.provider',
+        jsonSchema: jsonOf(
+          Schema.Union([
+            Schema.Struct({ id: Schema.Literal('brave'), key: Schema.String }),
+            Schema.Struct({ id: Schema.Literal('searxng'), url: Schema.String }),
+          ]),
+        ),
+      })
+      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      s.resolve(LoadConfig, loaded({ infos: [provider], values: [setting({ key: 'x.provider', value: { id: 'brave', key: 'secret:BRAVE' } })] }))
+        .expect(HtmlLocator.label('x.provider kind'))
+        .toHaveValue('brave')
+        .expect(HtmlLocator.label('x.provider id'))
+        .toBeAbsent()
+        .change(HtmlLocator.label('x.provider kind'), 'searxng')
+        .expectExact(SetConfigValue.make({ key: 'x.provider', value: { id: 'searxng', url: '' } }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.provider', message: 'scene' }))
+    }),
+  )
+
+  it.effect('scene: an optional choice keeps a (default) entry that takes the value back out', () =>
+    Effect.gen(function* () {
+      const prefs = info({ key: 'x.prefs', jsonSchema: jsonOf(Schema.Struct({ mode: Schema.optionalKey(Schema.Literals(['short', 'long'])) })) })
+      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      s.resolve(LoadConfig, loaded({ infos: [prefs], values: [setting({ key: 'x.prefs', value: { mode: 'long' } })] }))
+        .expect(HtmlLocator.label('x.prefs mode'))
+        .toHaveValue('long')
+        .change(HtmlLocator.label('x.prefs mode'), '')
+        // An emptied optional field is a value taken out of the setting, so the save carries the whole value.
+        .expectExact(SetConfigValue.make({ key: 'x.prefs', value: {} }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.prefs', message: 'scene' }))
+    }),
+  )
+
+  it.effect('scene: a deprecated setting says since when, what replaces it and why', () =>
+    Effect.gen(function* () {
+      const deprecated = info({
+        key: 'x.poll',
+        jsonSchema: jsonOf(Schema.Int),
+        deprecated: { since: '2026-11-01', removeAfter: '2027-03-01', replacement: 'runs.leaseMillis', reason: 'Leases replaced polling.' },
+      })
+      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      s.resolve(LoadConfig, loaded({ infos: [deprecated], values: [setting({ key: 'x.poll', value: 1000 })] }))
+        .expect(Locator.attr('data-setting-deprecated', 'x.poll'))
+        .toHaveText('Deprecated since 2026-11-01, removed after 2027-03-01. Leases replaced polling. Use runs.leaseMillis instead.')
+    }),
+  )
+
+  it.effect('story: export rides one Command, and an import is previewed before it is applied', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ConfigNoDeps, {})
+      assert.deepStrictEqual(s.subscriptions, ['configChanges'])
+      s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
+        .send(ConfigMessage.Export())
+        .expectExact(ExportConfig)
+        .resolve(ExportConfig, ConfigMessage.Exported({ text: 'mao1.abc' }))
+      assert.strictEqual(s.model.exported, 'mao1.abc')
+      s.send(ConfigMessage.ImportTyped({ value: 'mao1.abc' }))
+        .send(ConfigMessage.Preview())
+        .expectExact(ImportConfig.make({ text: 'mao1.abc', apply: false }))
+        .resolve(ImportConfig, ConfigMessage.Previewed({ result: preview }))
+        .send(ConfigMessage.Apply())
+        .expectExact(ImportConfig.make({ text: 'mao1.abc', apply: true }))
+        .resolve(ImportConfig, ConfigMessage.Previewed({ result: { ...preview, applied: true } }))
+        // An applied import reads the settings again, so the form shows what it wrote.
+        .resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
+    }),
+  )
+})
