@@ -1,11 +1,25 @@
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { FeatureMap } from '../scratch/feature-map.ts'
-import { type Caps, decodeCaps, decodeFile, type Feature, type FeaturesFile } from './schema.ts'
+import {
+  type Caps,
+  decodeCaps,
+  decodeFile,
+  evidenceGaps,
+  type Feature,
+  type FeaturesFile,
+  indexedScenes,
+  SceneIndex,
+  sceneIndexPath,
+  type Surface,
+  type SurfaceName,
+} from './schema.ts'
 
 /**
- * The findings of `node --run features:check`. `broken` is always a failure: a reference that resolves to nothing.
- * `missing`, `debt` and `uncovered` are advisory (the UI still churns): they say where proof is owed, and only a plugin
- * named in `verification/features/caps.json` fails when its count of `missing` goes above its cap.
+ * The findings of `node --run features:check`. `broken` is always a failure: a reference that resolves to nothing, or a
+ * surface a migrated plugin owes evidence for and does not have. `missing`, `debt` and `uncovered` are advisory (the UI
+ * still churns): they say where proof is owed, and only a plugin named in `verification/features/caps.json` fails when its
+ * count of `missing` goes above its cap. `uncovered` is also the migration advisory of plans/sandbox.md §4.7: a feature
+ * without `evidenceVersion: 1` gets one per declared surface still to migrate, and nothing fails on it.
  */
 
 type FindingKind = 'broken' | 'missing' | 'debt' | 'uncovered'
@@ -65,6 +79,13 @@ interface Catalog {
 const featureMapPath = ['.agents', 'skills', 'verify-maocode', 'references', 'feature-map.md']
 const capsPath = ['verification', 'features', 'caps.json']
 const visionPath = ['VISION.md']
+
+/** The surfaces that carry evidence (`evidenceGaps` only knows these three). */
+const evidenceSurfaceNames: ReadonlyArray<SurfaceName> = ['web', 'tui', 'cli']
+/** Every surface a feature declares, so an `evidence` block for one without captures is caught too. */
+const surfaceNames: ReadonlyArray<Surface> = ['web', 'tui', 'cli', 'agent', 'mcp', 'server']
+
+const isEvidenceSurface = (surface: Surface): surface is SurfaceName => evidenceSurfaceNames.some(each => each === surface)
 
 /** `docs/catalog/<id>.md` front matter: `readme:` is the package whose folder holds a `features.json`. */
 const readmeOf = (text: string): string | undefined => {
@@ -198,6 +219,27 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
   const contents = new Map<string, string | undefined>()
 
   const seenIds = new Map<string, string>()
+  // The scene declarations (chunk A) are the source of every scene id a feature names; a missing index fails below only
+  // when a migrated plugin actually references one, so a plugin with no scenes yet migrates on its unit and file proofs.
+  const sceneIndexFile = path.join(options.repoRoot, ...sceneIndexPath)
+  const sceneIndexText = yield* Effect.result(fs.readFileString(sceneIndexFile))
+  const sceneIndex = sceneIndexText._tag === 'Success' ? yield* Effect.result(Schema.decodeUnknownEffect(Schema.fromJsonString(SceneIndex))(sceneIndexText.success)) : undefined
+  if (sceneIndex?._tag === 'Failure')
+    broken(
+      '*',
+      '',
+      `${sceneIndexPath.join('/')} does not match the scene index schema: ${sceneIndex.failure.message}`,
+      'Regenerate it from the declarations: `node tooling/ui-scenes/main.ts --print > tooling/ui-scenes/index.json`.',
+    )
+  const indexed = sceneIndex?._tag === 'Success' ? indexedScenes(sceneIndex.success) : []
+  const sceneMissing = sceneIndex === undefined
+  const sceneMissingFinding = (): Finding => ({
+    plugin: '*',
+    feature: '',
+    kind: 'broken',
+    message: `no scene index at ${sceneIndexPath.join('/')}, so no scene reference can be checked`,
+    fix: 'Generate it: `node tooling/ui-scenes/main.ts --print > tooling/ui-scenes/index.json`.',
+  })
 
   for (const file of paths) {
     const relative = path.relative(options.repoRoot, file).split(path.sep).join('/')
@@ -229,6 +271,69 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
         )
       seenIds.set(globalId, relative)
       const at = (message: string, fix: string) => broken(featuresFile.plugin, feature.id, message, fix)
+
+      for (const surface of surfaceNames) {
+        const evidence = isEvidenceSurface(surface) ? feature.evidence?.[surface] : undefined
+        if (evidence !== undefined && !feature.surfaces.includes(surface))
+          at(`${surface} surface evidence has no matching surface`, `Declare ${surface} in the feature's \`surfaces\`, or remove evidence.${surface}.`)
+        // A feature owes only the surfaces it declares; the gap is an error for a migrated file and an advisory for one
+        // still to migrate, never a silent skip.
+        if (isEvidenceSurface(surface) && feature.surfaces.includes(surface))
+          for (const gap of evidenceGaps({ surface, evidence }))
+          findings.push({
+            plugin: featuresFile.plugin,
+            feature: feature.id,
+            kind: feature.evidenceVersion === 1 ? 'broken' : 'uncovered',
+            message: gap.message,
+            fix: gap.fix,
+          })
+        if (evidence === undefined) continue
+        for (const id of evidence.scenes) {
+          const scene = indexed.find(each => each.id === id)
+          if (scene === undefined) {
+            broken(
+              featuresFile.plugin,
+              feature.id,
+              `${surface} scene ${id} is in no declaration of ${sceneIndexPath.join('/')}`,
+              `Name a declared scene (\`node tooling/ui-scenes/main.ts\` lists them), or drop it from evidence.${surface}.scenes.`,
+            )
+            continue
+          }
+          // A scene belongs to the plugin folder whose `ui/scenes.ts` declares it: that folder's `features.json` names it,
+          // never a feature file standing in for another plugin's UI.
+          if (scene.folder !== featuresFile.plugin)
+            broken(
+              featuresFile.plugin,
+              feature.id,
+              `${surface} scene ${id} is declared by plugins/${scene.folder}, not plugins/${featuresFile.plugin}`,
+              `Name a scene plugins/${featuresFile.plugin}/ui/scenes.ts declares, or move the feature to the plugin that owns the UI.`,
+            )
+          // A web feature may name the phone scene: a phone is a viewport, never a second copy of the desktop fixture. The
+          // other surfaces never share one (`cli` paints none), so a scene of another surface is not evidence for it.
+          if (surface !== 'tui' && surface !== 'web' && scene.viewport !== 'desktop')
+            broken(
+              featuresFile.plugin,
+              feature.id,
+              `${surface} scene ${id} is a ${scene.viewport} scene`,
+              `Name a scene that paints ${surface} for evidence.${surface}.scenes.`,
+            )
+        }
+        for (const evidenceFile of [...evidence.screenshots, ...evidence.recordings]) {
+          const resolved = path.resolve(options.repoRoot, evidenceFile)
+          const relative = path.relative(options.repoRoot, resolved)
+          const inside = !path.isAbsolute(evidenceFile) && relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`)
+          const exists = inside && (yield* fs.exists(resolved))
+          const isFile = exists && (yield* fs.stat(resolved)).type === 'File'
+          if (!isFile)
+            broken(
+              featuresFile.plugin,
+              feature.id,
+              `${evidenceFile} does not exist in the repository`,
+              'Capture the evidence and use its repository-relative file path, never a folder or a path outside the repository.',
+            )
+        }
+      }
+      if (sceneMissing && feature.evidence !== undefined) findings.push(sceneMissingFinding())
 
       for (const proof of feature.proof) {
         if (proof.kind === 'cli') {

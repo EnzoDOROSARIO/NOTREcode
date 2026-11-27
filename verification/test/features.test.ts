@@ -83,16 +83,158 @@ const repository = (options: { readonly features: string; readonly files?: Reado
 
 const kinds = (report: { readonly findings: ReadonlyArray<{ readonly kind: string }> }) => report.findings.map(finding => finding.kind)
 
+/** `tooling/ui-scenes/index.json` as `SceneIndex.toJson` writes it: one entry per plugin declaration, every scene field. */
+const sceneIndex = (entries: ReadonlyArray<{ readonly plugin: string; readonly scenes: ReadonlyArray<{ readonly id: string; readonly viewport?: 'desktop' | 'phone' }> }>) =>
+  JSON.stringify(
+    entries.map(entry => ({
+      plugin: entry.plugin,
+      file: `plugins/${entry.plugin}/ui/scenes.ts`,
+      scenes: entry.scenes.map(scene => ({ id: scene.id, label: scene.id, state: 'populated', viewport: scene.viewport ?? 'desktop', fixtures: [] })),
+    })),
+  )
+
 describe('features:check', () => {
-  it.effect('a valid file whose proofs all resolve has no findings', () =>
+  it.effect('checks per-surface evidence and scene ownership for migrated features', () =>
+    Effect.gen(function* () {
+      const manifest = feature({ surfaces: ['web', 'cli'] })
+      manifest.features[0] = {
+        ...manifest.features[0],
+        evidenceVersion: 1,
+        evidence: {
+          web: { scenes: ['board-populated'], screenshots: ['apps/web/artifacts/board-desktop.png', 'apps/web/artifacts/board-phone.png'], recordings: [] },
+          cli: { scenes: [], screenshots: [], recordings: ['apps/cli/artifacts/board.txt'] },
+        },
+      }
+      const files = {
+        'tooling/ui-scenes/index.json': sceneIndex([{ plugin: 'backlog', scenes: [{ id: 'board-populated' }] }]),
+        'apps/cli/artifacts/board.txt': 'board',
+      }
+      const root = yield* repository({ features: JSON.stringify(manifest), files })
+      const report = yield* Features.run({ repoRoot: root })
+      expect(report.findings.filter(finding => finding.kind === 'broken')).toEqual([])
+      expect(Features.exitWorthy(report)).toBe(false)
+
+      const invalid = {
+        ...manifest,
+        features: [
+          {
+            ...manifest.features[0],
+            evidence: {
+              web: { scenes: ['board-missing', 'other-populated', 'board-phone'], screenshots: ['apps/web/artifacts/gone.png'], recordings: [] },
+              cli: { scenes: [], screenshots: [], recordings: ['apps/cli/artifacts/gone.txt'] },
+            },
+          },
+        ],
+      }
+      const badRoot = yield* repository({
+        features: JSON.stringify(invalid),
+        files: {
+          ...files,
+          'tooling/ui-scenes/index.json': sceneIndex([
+            { plugin: 'other', scenes: [{ id: 'other-populated' }] },
+            { plugin: 'backlog', scenes: [{ id: 'board-phone', viewport: 'phone' }] },
+          ]),
+        },
+      })
+      const bad = yield* Features.run({ repoRoot: badRoot })
+      const broken = bad.findings.filter(finding => finding.kind === 'broken').map(finding => finding.message)
+      // An unknown id, one another plugin owns (naming its owner), and two absent files; the phone scene is a Web scene,
+      // because a phone is the same feature's fixture at another viewport, never a second copy of it.
+      expect(broken).toContain('web scene board-missing is in no declaration of tooling/ui-scenes/index.json')
+      expect(broken).toContain('web scene other-populated is declared by plugins/other, not plugins/backlog')
+      expect(broken.join('\n')).not.toContain('board-phone')
+      expect(broken).toContain('apps/web/artifacts/gone.png does not exist in the repository')
+      expect(broken).toContain('apps/cli/artifacts/gone.txt does not exist in the repository')
+      expect(Features.exitWorthy(bad)).toBe(true)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('rejects directories, outside paths and evidence for a surface the feature does not declare', () =>
+    Effect.gen(function* () {
+      const manifest = feature({ surfaces: ['agent'] })
+      manifest.features[0] = {
+        ...manifest.features[0],
+        evidenceVersion: 1,
+        proof: [{ kind: 'unit', file: 'plugins/backlog/test/backlog.test.ts', test: 'lists the items of a board' }],
+        evidence: {
+          web: { scenes: [], screenshots: ['plugins/backlog', '../outside'], recordings: [] },
+          cli: { scenes: [], screenshots: [], recordings: [] },
+        },
+      }
+      const root = yield* repository({
+        features: JSON.stringify(manifest),
+        files: { 'tooling/ui-scenes/index.json': sceneIndex([{ plugin: 'backlog', scenes: [{ id: 'board-populated' }] }]) },
+      })
+      const report = yield* Features.run({ repoRoot: root })
+      // A block for a surface the feature never declares is broken, and so is a path that is a folder or leaves the
+      // repository; the order follows the surfaces, web before cli. An evidence list that is short is judged by its own
+      // surface's rule, which only the surfaces the feature declares reach.
+      expect(report.findings.filter(finding => finding.kind === 'broken').map(finding => finding.message)).toEqual([
+        'web surface evidence has no matching surface',
+        'plugins/backlog does not exist in the repository',
+        '../outside does not exist in the repository',
+        'cli surface evidence has no matching surface',
+      ])
+      expect(Features.exitWorthy(report)).toBe(true)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('warns for unmigrated coverage and fails missing migrated coverage', () =>
+    Effect.gen(function* () {
+      const legacy = yield* repository({ features: JSON.stringify(feature()) })
+      const warning = yield* Features.run({ repoRoot: legacy })
+      expect(warning.findings.filter(finding => finding.kind === 'uncovered').map(finding => finding.message)).toEqual(['web surface evidence is missing'])
+      expect(Features.exitWorthy(warning)).toBe(false)
+      // Migrated: the web surface the feature declares and never evidenced is an error, and the file exits 1 on it. A
+      // feature owes nothing for a surface it does not declare, so agent-only features stay clean once migrated.
+      const migrated = feature()
+      const migratedFile = { ...migrated, features: [{ ...migrated.features[0], evidenceVersion: 1 }] }
+      const error = yield* repository({ features: JSON.stringify(migratedFile) })
+      const errorReport = yield* Features.run({ repoRoot: error })
+      expect(errorReport.findings.filter(finding => finding.kind === 'broken').map(finding => finding.message)).toEqual(['web surface evidence is missing'])
+      expect(Features.exitWorthy(errorReport)).toBe(true)
+
+      // The marker is per feature: a pilot migrates while its siblings in the same file stay advisory, so a plugin does
+      // not have to grow every scene at once to turn its first one into an error.
+      const sibling = { ...migrated.features[0], id: 'sibling', surfaces: ['cli'], evidence: undefined }
+      const mixed = { ...migrated, features: [{ ...migrated.features[0], evidenceVersion: 1 }, sibling] }
+      const mixedReport = yield* Features.run({ repoRoot: yield* repository({ features: JSON.stringify(mixed) }) })
+      expect(mixedReport.findings.filter(finding => finding.kind !== 'missing').map(finding => [finding.kind, finding.feature, finding.message])).toEqual([
+        ['broken', 'board', 'web surface evidence is missing'],
+        ['uncovered', 'sibling', 'cli surface evidence is missing'],
+      ])
+      expect(mixedReport.findings.some(finding => finding.feature === 'sibling' && finding.kind === 'broken')).toBe(false)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a migrated scene reference with no scene index is broken, never silently skipped', () =>
+    Effect.gen(function* () {
+      const manifest = feature()
+      manifest.features[0] = {
+        ...manifest.features[0],
+        evidenceVersion: 1,
+        evidence: {
+          web: { scenes: ['board-populated'], screenshots: ['apps/web/artifacts/board-desktop.png', 'apps/web/artifacts/board-phone.png'], recordings: [] },
+        },
+      }
+      const root = yield* repository({ features: JSON.stringify(manifest) })
+      const report = yield* Features.run({ repoRoot: root })
+      const broken = report.findings.filter(finding => finding.kind === 'broken').map(finding => finding.message)
+      expect(broken).toContain('no scene index at tooling/ui-scenes/index.json, so no scene reference can be checked')
+      expect(broken).toContain('web scene board-populated is in no declaration of tooling/ui-scenes/index.json')
+      expect(Features.exitWorthy(report)).toBe(true)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a valid legacy file whose proofs all resolve warns only about migration', () =>
     Effect.gen(function* () {
       const root = yield* repository({ features: JSON.stringify(feature()) })
       const report = yield* Features.run({ repoRoot: root })
       expect(report.catalogs).toBe(1)
-      expect(report.findings).toEqual([])
+      expect(report.findings.map(finding => finding.kind)).toEqual(['uncovered'])
       expect(report.plugins.map(plugin => [plugin.plugin, plugin.features, plugin.missing, plugin.broken])).toEqual([['backlog', 1, 0, 0]])
       expect(Features.exitWorthy(report)).toBe(false)
-      expect(Features.render(report)).toBe('backlog: 1 feature, 0 missing, 0 broken')
+      expect(Features.render(report)).toContain('⚠ uncovered backlog/board: web surface evidence is missing')
       // An unknown key is a broken file, never silently dropped: that is how a misspelt `proof` loses a whole list.
       const misspelt = yield* Effect.result(decodeFile(JSON.stringify({ ...feature(), proofs: [] })))
       expect(misspelt._tag).toBe('Failure')
@@ -112,8 +254,10 @@ describe('features:check', () => {
         ),
       })
       const nameReport = yield* Features.run({ repoRoot: missingName })
-      expect(kinds(nameReport)).toEqual(['broken'])
-      expect(nameReport.findings[0]?.message).toContain('deletes the whole board is not in plugins/backlog/test/backlog.test.ts')
+      expect(kinds(nameReport)).toEqual(['uncovered', 'broken'])
+      expect(nameReport.findings.find(finding => finding.kind === 'broken')?.message).toContain(
+        'deletes the whole board is not in plugins/backlog/test/backlog.test.ts',
+      )
       expect(Features.exitWorthy(nameReport)).toBe(true)
 
       const missingFile = yield* repository({
@@ -127,8 +271,8 @@ describe('features:check', () => {
         ),
       })
       const fileReport = yield* Features.run({ repoRoot: missingFile })
-      expect(kinds(fileReport)).toEqual(['broken'])
-      expect(fileReport.findings[0]?.message).toContain('plugins/backlog/test/gone.test.ts does not exist')
+      expect(kinds(fileReport)).toEqual(['uncovered', 'broken'])
+      expect(fileReport.findings.find(finding => finding.kind === 'broken')?.message).toContain('plugins/backlog/test/gone.test.ts does not exist')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
@@ -145,7 +289,9 @@ describe('features:check', () => {
         ),
       })
       const report = yield* Features.run({ repoRoot: half })
-      expect(report.findings.map(finding => [finding.kind, finding.message])).toEqual([['missing', 'a web surface needs a desktop and phone screenshot pair']])
+      expect(report.findings.filter(finding => finding.kind === 'missing').map(finding => [finding.kind, finding.message])).toEqual([
+        ['missing', 'a web surface needs a desktop and phone screenshot pair'],
+      ])
       expect(report.plugins[0]?.missing).toBe(1)
       expect(report.plugins[0]?.broken).toBe(0)
       expect(Features.exitWorthy(report)).toBe(false)
@@ -161,7 +307,9 @@ describe('features:check', () => {
         ),
       })
       const absentReport = yield* Features.run({ repoRoot: absent })
-      expect(absentReport.findings.map(finding => [finding.kind, finding.message])).toEqual([['broken', 'apps/web/artifacts/gone-phone.png does not exist']])
+      expect(absentReport.findings.filter(finding => finding.kind === 'broken').map(finding => [finding.kind, finding.message])).toEqual([
+        ['broken', 'apps/web/artifacts/gone-phone.png does not exist'],
+      ])
       expect(Features.exitWorthy(absentReport)).toBe(true)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
@@ -173,7 +321,7 @@ describe('features:check', () => {
         caps: '{ "backlog": 0 }\n',
       })
       const report = yield* Features.run({ repoRoot: root })
-      expect(kinds(report)).toEqual(['debt'])
+      expect(kinds(report)).toEqual(['uncovered', 'debt'])
       expect(report.plugins[0]?.missing).toBe(0)
       expect(report.plugins[0]?.debt).toBe(1)
       expect(report.overCaps).toEqual([])
@@ -220,12 +368,12 @@ describe('features:check', () => {
         features: JSON.stringify(feature({ operations: ['backlog.list', 'backlog.teleport'], vision: ['1.1', '9.9'] })),
       })
       const report = yield* Features.run({ repoRoot: root })
-      expect(report.findings.map(finding => [finding.kind, finding.message])).toEqual([
+      expect(report.findings.filter(finding => !finding.message.includes('surface evidence')).map(finding => [finding.kind, finding.message])).toEqual([
         ['broken', 'operation backlog.teleport is in no feature-map row'],
         ['broken', 'VISION.md line 9.9 does not exist'],
         ['uncovered', '1 operation(s) of the backlog feature-map row belong to no feature: backlog.move'],
       ])
-      expect(report.findings[0]?.fix).toContain('feature-map.md')
+      expect(report.findings.find(finding => finding.message.includes('backlog.teleport'))?.fix).toContain('feature-map.md')
       expect(Features.exitWorthy(report)).toBe(true)
     }).pipe(Effect.provide(NodeServices.layer)),
   )

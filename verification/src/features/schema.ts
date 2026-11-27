@@ -14,6 +14,14 @@ const visionLine = Schema.String.check(Schema.isPattern(/^\d+\.\d+$/u, { message
 
 const file = Schema.String.check(Schema.isPattern(/^\S+$/u, { message: 'a repository path with no space' }))
 
+/**
+ * A scene id, as `tooling/ui-scenes` declares it: `<plugin>-<state>`. The check resolves it against the scene index, so
+ * the id never names a file path; the capture runner derives that path from the same declaration.
+ */
+const sceneId = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z\d]*(?:-[a-z\d]+)*$/u, { message: 'a scene id is kebab-case, like "health-populated" or "processes-logs"' }),
+)
+
 /** What proves a feature. A web feature needs the desktop + phone pair: the pair is the rule, so a half pair is a finding. */
 const Proof = Schema.Union([
   Schema.Struct({ kind: Schema.Literal('scene'), file, test: Schema.String }),
@@ -32,23 +40,133 @@ const Reach = Schema.Struct({
   phoneTap: Schema.optionalKey(Schema.String),
 })
 
-const Surface = Schema.Literals(['web', 'cli', 'agent', 'mcp', 'tui', 'server'])
+/** The surfaces that carry an `evidence` block: each one owes its scenes, its captures and its sessions. */
+export const SurfaceName = Schema.Literals(['web', 'tui', 'cli'])
+export type SurfaceName = typeof SurfaceName.Type
+
+/** Every surface a feature can declare, captures or not: `agent`, `mcp` and `server` are proven by tests, never a picture. */
+export const Surface = Schema.Literals(['web', 'cli', 'agent', 'mcp', 'tui', 'server'])
+export type Surface = typeof Surface.Type
+
+/**
+ * What a surface's scenes, captures and sessions are (plans/sandbox.md chunk D): `scenes` names declarations in the
+ * scene index, `screenshots` a desktop and a phone capture for Web (both snapshot sizes for TUI) and `recordings` the
+ * recorded CLI sessions. Every one is a repository path checked against the files on disk.
+ */
+const SurfaceEvidence = Schema.Struct({
+  scenes: Schema.Array(sceneId),
+  screenshots: Schema.Array(file),
+  recordings: Schema.Array(file),
+})
+type SurfaceEvidence = typeof SurfaceEvidence.Type
+
+const Evidence = Schema.Struct({
+  web: Schema.optionalKey(SurfaceEvidence),
+  tui: Schema.optionalKey(SurfaceEvidence),
+  cli: Schema.optionalKey(SurfaceEvidence),
+})
+
+/**
+ * The two halves a non-CLI surface owes once its plugin is migrated: a scene in the index and at least two captures
+ * (desktop + phone for Web, the two snapshot sizes for TUI). The CLI surface owes one recorded session.
+ */
+export const minimums = { scenes: 1, captures: 2, recordings: 1 } as const
+
+/** What a surface's evidence falls short of, each with the edit that resolves it: empty means the surface is covered. */
+export const evidenceGaps = (options: {
+  readonly surface: SurfaceName
+  readonly evidence: SurfaceEvidence | undefined
+}): ReadonlyArray<{ readonly message: string; readonly fix: string }> => {
+  const gaps: Array<{ readonly message: string; readonly fix: string }> = []
+  if (options.evidence === undefined)
+    gaps.push({
+      message: `${options.surface} surface evidence is missing`,
+      fix: `Add an evidence.${options.surface} block: its scene${options.surface === 'cli' ? '' : 's and captures'}.`,
+    })
+  else if (options.surface === 'cli') {
+    if (options.evidence.recordings.length < minimums.recordings)
+      gaps.push({
+        message: 'cli surface evidence needs a recording',
+        fix: 'Record a CLI session into apps/cli/artifacts/, then name it in evidence.cli.recordings.',
+      })
+  } else {
+    if (options.evidence.scenes.length < minimums.scenes)
+      gaps.push({
+        message: `${options.surface} surface evidence needs a scene`,
+        fix: `Name a scene this plugin declares in evidence.${options.surface}.scenes (\`node tooling/ui-scenes/main.ts\` lists them).`,
+      })
+    if (options.evidence.screenshots.length < minimums.captures)
+      gaps.push({
+        message: `${options.surface} surface evidence needs two screenshots or snapshots`,
+        fix:
+          options.surface === 'tui'
+            ? 'Capture the 80x24 and 120x40 snapshots and name both in evidence.tui.screenshots.'
+            : 'Capture the desktop and the phone screenshot and name both in evidence.web.screenshots.',
+      })
+  }
+  return gaps
+}
 
 export const Feature = Schema.Struct({
   id: featureId,
   title: Schema.String,
   summary: Schema.String,
   surfaces: Schema.Array(Surface),
+  evidence: Schema.optionalKey(Evidence),
   operations: Schema.Array(Schema.String),
   settings: Schema.optionalKey(Schema.Array(Schema.String)),
   vision: Schema.optionalKey(Schema.Array(visionLine)),
   reach: Schema.optionalKey(Reach),
+  /**
+   * The per-surface migration marker (plans/sandbox.md §4.7). A feature that declares `evidenceVersion: 1` owes its
+   * declared surfaces' evidence as an error; one without it gets the same gap as an advisory, so the rollout ratchets
+   * one feature at a time — the pilot scene lands before its siblings grow one — instead of failing on day one.
+   */
+  evidenceVersion: Schema.optionalKey(Schema.Literal(1)),
   proof: Schema.Array(Proof),
 })
 export type Feature = typeof Feature.Type
 
-export const FeaturesFile = Schema.Struct({ plugin: featureId, features: Schema.NonEmptyArray(Feature) })
+/** A plugin's list, in the user's terms: one entry per feature and its proofs. */
+export const FeaturesFile = Schema.Struct({
+  plugin: featureId,
+  features: Schema.NonEmptyArray(Feature),
+})
 export type FeaturesFile = typeof FeaturesFile.Type
+
+/** The surfaces whose evidence a migrated feature owes; the others (agent, mcp, server) carry no capture. */
+export const evidenceSurfaces: ReadonlyArray<SurfaceName> = ['web', 'tui', 'cli']
+
+/**
+ * The scene index's own shape, as `tooling/ui-scenes/discovery.ts` writes it: one entry per in-repo declaration, data
+ * only. A scene id is globally unique, so a feature names its scenes without restating a file path.
+ */
+export const SceneIndex = Schema.Array(
+  Schema.Struct({
+    plugin: featureId,
+    file: Schema.String,
+    scenes: Schema.Array(
+      Schema.Struct({
+        id: sceneId,
+        label: Schema.String,
+        state: Schema.Literals(['empty', 'loading', 'error', 'populated', 'phone']),
+        viewport: Schema.Literals(['desktop', 'phone']),
+        fixtures: Schema.Array(Schema.Unknown),
+      }),
+    ),
+  }),
+)
+
+export type SceneIndex = typeof SceneIndex.Type
+
+/**
+ * The index's scenes flattened, one per declaration, with the plugin folder that declares them: a scene id alone finds
+ * the scene, and its `folder` (the `plugins/<id>` whose `ui/scenes.ts` declares it) is the `features.json` that owes it.
+ */
+export const indexedScenes = (index: SceneIndex): ReadonlyArray<{ readonly folder: string; readonly id: string; readonly viewport: 'desktop' | 'phone' }> =>
+  index.flatMap(entry =>
+    entry.scenes.map(scene => ({ folder: /^plugins\/([^/]+)\/ui\/scenes\.ts$/u.exec(entry.file)?.[1] ?? entry.plugin, id: scene.id, viewport: scene.viewport })),
+  )
 
 /**
  * One `features.json`, decoded with excess properties refused: a misspelt key (`proofs`, `surfaces:` with a colon)
@@ -61,3 +179,6 @@ export const Caps = Schema.Record(Schema.String, Schema.Int.check(Schema.isGreat
 export type Caps = typeof Caps.Type
 
 export const decodeCaps = (text: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(Caps))(text)
+
+/** The index path, relative to the repository root: `SceneIndex` writes it with `node tooling/ui-scenes/main.ts --print`. */
+export const sceneIndexPath = ['tooling', 'ui-scenes', 'index.json'] as const
