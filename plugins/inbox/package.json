@@ -8,10 +8,13 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./osc": "./src/osc.ts",
-    "./web-push": "./src/web-push/contracts.ts"
+    "./web-push": "./src/web-push/contracts.ts",
+    "./lines": "./src/lines.ts",
+    "./cli/inbox": "./src/cli/inbox.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/events-bus": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/observability": "workspace:*",
@@ -20,5 +23,45 @@
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "inbox",
+    "cli": [
+      {
+        "path": [
+          "inbox"
+        ],
+        "summary": "What needs you: approvals, failures, mentions, finished runs and notifications, \"needs you\" first (--all: read ones too).",
+        "module": "./cli/inbox",
+        "export": "list",
+        "operations": [
+          "inbox.list"
+        ],
+        "capabilities": [],
+        "json": "{items: AttentionItem[]}",
+        "replaces": [
+          "inbox.list"
+        ]
+      },
+      {
+        "path": [
+          "inbox",
+          "read"
+        ],
+        "summary": "Mark inbox items read by id, or every unread item with --all.",
+        "module": "./cli/inbox",
+        "export": "read",
+        "operations": [
+          "inbox.markRead",
+          "inbox.markAllRead"
+        ],
+        "capabilities": [],
+        "json": "{marked: number}",
+        "replaces": [
+          "inbox.markRead",
+          "inbox.markAllRead"
+        ]
+      }
+    ]
   }
 }

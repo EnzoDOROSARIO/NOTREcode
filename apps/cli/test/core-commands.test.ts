@@ -27,7 +27,6 @@ const coreCommands = {
   'guide.ts': 'keep: the guide is help text (`mao guide`)',
   'headless.ts': 'keep: `-p/--print` one-shot turn entry',
   'identity.ts': 'moves to plugins/federation (plugin-first-cli federation batch)',
-  'inbox.ts': 'deletes with the C4 delete batch: one operation plus an exposure render',
   'join.ts': 'moves to plugins/pairing (plugin-first-cli relay/assist/pairing batch)',
   'lkg.ts': 'keep: last-known-good recovery must run without a kernel',
   'logs.ts': 'moves to plugins/processes (plugin-first-cli streams batch)',

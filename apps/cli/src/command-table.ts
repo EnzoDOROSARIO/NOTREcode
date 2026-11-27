@@ -664,14 +664,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
-    path: 'inbox',
-    summary: 'What needs you: approvals, failures, mentions, finished runs and notifications, "needs you" first (--all: read ones too).',
-    target: ops('inbox.list'),
-    replaces: ['inbox.list'],
-    json: '{items: AttentionItem[]}',
-    remote: { via: 'remote' },
-  },
-  {
     path: 'drop',
     summary: 'Drop: send one text, file or sealed secret, list or open what arrived; each verb takes `--remote`.',
     target: ops('drop.send'),
@@ -740,13 +732,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Revoke a drop the caller sent, before the recipient opened it.',
     target: ops('drop.revoke'),
     json: '{drop: Drop}',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'inbox read',
-    summary: 'Mark inbox items read by id, or every unread item with --all.',
-    target: ops('inbox.markRead', 'inbox.markAllRead'),
-    json: '{marked: number}',
     remote: { via: 'remote' },
   },
   {

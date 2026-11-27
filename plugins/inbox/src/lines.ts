@@ -1,5 +1,7 @@
-import type { AttentionItem } from '@maocode/inbox/contracts'
-import { formats } from './format.ts'
+import type { AttentionItem } from './contracts.ts'
+
+/** ISO time of epoch millis (`2026-11-27T19:00:00.000Z`), the one format a row prints. */
+const isoTime = (millis: number): string => new Date(millis).toISOString()
 
 /** The command that acts on a row (dogfooding F13: `Review: default finished (1 files)` named none). */
 const nextCommand = (item: AttentionItem): string | undefined => {
@@ -18,7 +20,7 @@ export const itemLine = (item: AttentionItem) => {
     item.needsYou ? '!' : ' ',
     item.status === 'unread' ? '*' : ' ',
     item.kind,
-    formats.isoTime(item.updatedAt),
+    isoTime(item.updatedAt),
     item.title,
     item.runId === null ? (item.thread ?? '') : `run ${item.runId}`,
     ...(next === undefined ? [] : [next]),

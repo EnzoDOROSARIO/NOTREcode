@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { AttentionItem } from '@maocode/inbox/contracts'
-import { itemLine } from '../src/commands/inbox.ts'
+import { itemLine } from '@maocode/inbox/lines'
 
 const item = (fields: Partial<AttentionItem>): AttentionItem => ({
   id: 'i1',

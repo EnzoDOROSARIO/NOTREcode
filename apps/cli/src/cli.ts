@@ -1243,37 +1243,6 @@ const processes = (generated: Generated) =>
     ]),
   )
 
-const inbox = (generated: Generated) =>
-  Command.make(
-    'inbox',
-    {
-      all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Include read items.')),
-      ...remoteFlags,
-    },
-    config =>
-      run(
-        () => import('./commands/inbox.ts'),
-        module => module.inbox.list(targetOf(config), { all: config.all }),
-      ),
-  ).pipe(
-    described('inbox'),
-    generatedCommands.withGenerated(generated, 'inbox', [
-      Command.make(
-        'read',
-        {
-          ids: Argument.variadic(Argument.String('id')).pipe(Argument.withDescription('Item ids from `mao inbox`.')),
-          all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Mark every unread item read.')),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/inbox.ts'),
-            module => module.inbox.read(targetOf(config), { ids: config.ids, all: config.all }),
-          ),
-      ).pipe(described('inbox read')),
-    ]),
-  )
-
 /** Mirrors `ReviewStatus` in `@maocode/reviews`; the contract stays the source of truth. */
 const reviewStatuses = ['reviewing', 'pending', 'accepted', 'changes-requested', 'rejected'] as const
 const reviewArgument = Argument.String('review').pipe(Argument.withDescription('Review id from `mao review list`.'))
@@ -2537,7 +2506,6 @@ const builders = [
   ['portals', (generated: Generated) => portals(generated)],
   ['processes', (generated: Generated) => processes(generated)],
   ['logs', () => logs],
-  ['inbox', (generated: Generated) => inbox(generated)],
   ['review', (generated: Generated) => review(generated)],
   ['envelopes', (generated: Generated) => envelopes(generated)],
   ['mcp', (generated: Generated) => mcp(generated)],

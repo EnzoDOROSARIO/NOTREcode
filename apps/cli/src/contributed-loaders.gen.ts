@@ -10,6 +10,8 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['budgets remove', () => import('@maocode/budgets/cli/budgets').then(module => module.remove)],
   ['budgets override', () => import('@maocode/budgets/cli/budgets').then(module => module.override)],
   ['budgets resume', () => import('@maocode/budgets/cli/budgets').then(module => module.resume)],
+  ['inbox', () => import('@maocode/inbox/cli/inbox').then(module => module.list)],
+  ['inbox read', () => import('@maocode/inbox/cli/inbox').then(module => module.read)],
   ['memory note', () => import('@maocode/memory/cli/memory').then(module => module.note)],
   ['sessions enable', () => import('@maocode/sessions/cli/sessions').then(module => module.enable)],
   ['skills show', () => import('@maocode/skills/cli/skills').then(module => module.show)],

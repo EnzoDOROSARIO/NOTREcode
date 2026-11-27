@@ -433,8 +433,6 @@
 | `mao inbox archive` (generated) | Archive selected items in your inbox. | `inbox.archive` | the operation's encoded output (`mao ops describe inbox.archive` has its schema) |
 | `mao inbox counts` (generated) | Badge counts for the calling participant’s inbox: unread rows, how many need the participant, and unread rows per kind. | `inbox.counts` | the operation's encoded output (`mao ops describe inbox.counts` has its schema) |
 | `mao inbox get` (generated) | Get one item owned by the calling participant. | `inbox.get` | the operation's encoded output (`mao ops describe inbox.get` has its schema) |
-| `mao inbox mark-all-read` (generated) | Mark every unread inbox row read, or only the rows of one `thread`. | `inbox.markAllRead` | the operation's encoded output (`mao ops describe inbox.markAllRead` has its schema) |
-| `mao inbox mark-read` (generated) | Mark inbox rows read. | `inbox.markRead` | the operation's encoded output (`mao ops describe inbox.markRead` has its schema) |
 | `mao inbox mark-seen` (generated) | Mark your inbox items seen without marking them read. | `inbox.markSeen` | the operation's encoded output (`mao ops describe inbox.markSeen` has its schema) |
 | `mao inbox mark-unread` (generated) | Mark your inbox items unread. | `inbox.markUnread` | the operation's encoded output (`mao ops describe inbox.markUnread` has its schema) |
 | `mao inbox read` | Mark inbox items read by id, or every unread item with --all. | `inbox.markRead` `inbox.markAllRead` | {marked: number} |
@@ -899,7 +897,7 @@
 
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
-| `mao sessions enable` (generated) | Enables (or with `enabled: false` disables and forgets) one archive source. | `sessions.enable` | the operation's encoded output (`mao ops describe sessions.enable` has its schema) |
+| `mao sessions enable` | Enable a source (claude, codex, opencode, pi, maocode) so its local session files are indexed; --off disables it and drops its sessions. | `sessions.enable` | SourceStatus |
 | `mao sessions import` (generated) | Imports an external session (Claude Code, Codex, opencode, pi) as a maocode thread through threads.import: user and assistant text, tool calls and results as typed parts, redacted, tool output clipped at 32 000 characters, the original timestamps. | `sessions.import` | the operation's encoded output (`mao ops describe sessions.import` has its schema) |
 | `mao sessions import-recent` (generated) | Imports the newest sessions of other tools that were never imported as threads, newest file first, reading only the files it needs (an indexed unchanged file is known from its row) instead of indexing the whole archive. | `sessions.importRecent` | the operation's encoded output (`mao ops describe sessions.importRecent` has its schema) |
 | `mao sessions index` (generated) | Brings the session search index up to date with the enabled sources: only files whose modification time or size changed are read again; `rebuild: true` drops the index and reads everything (the raw files are the source of truth). | `sessions.index` | the operation's encoded output (`mao ops describe sessions.index` has its schema) |

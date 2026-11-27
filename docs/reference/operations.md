@@ -3160,7 +3160,7 @@ Schemas: [input](schemas/inbox.list.input.json) · [output](schemas/inbox.list.o
 
 ### `inbox.markAllRead`
 
-mutation · exposed · `mao inbox mark-all-read` · `mao inbox read`
+mutation · exposed · `mao inbox read`
 
 Mark every unread inbox row read, or only the rows of one `thread`. Runs only when the user asked.
 
@@ -3172,7 +3172,7 @@ Schemas: [input](schemas/inbox.markAllRead.input.json) · [output](schemas/inbox
 
 ### `inbox.markRead`
 
-mutation · exposed · `mao inbox mark-read` · `mao inbox read`
+mutation · exposed · `mao inbox read`
 
 Mark inbox rows read. Unknown ids, or ids of another participant, fail with `InboxItemNotFound` and nothing changes. Runs only when the user asked.
 
