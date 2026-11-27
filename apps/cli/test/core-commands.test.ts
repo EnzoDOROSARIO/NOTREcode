@@ -19,7 +19,6 @@ const coreCommands = {
   'completions.ts': 'keep: shell completion needs the command tree it completes',
   'compute.ts': 'moves to plugins/compute (plugin-first-cli fleet/compute batch)',
   'config.ts': 'moves to plugins/config (plugin-first-cli config batch)',
-  'decisions.ts': 'deletes with the C4 delete batch: one operation plus an exposure render',
   'drafts.ts': 'moves to plugins/drafts (plugin-first-cli streams batch)',
   'drop.ts': 'moves to plugins/drop (plugin-first-cli artifacts batch)',
   'federation.ts': 'moves to plugins/federation (plugin-first-cli federation batch)',

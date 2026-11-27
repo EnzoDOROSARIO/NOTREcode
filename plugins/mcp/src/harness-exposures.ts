@@ -398,7 +398,21 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'plugins.outcomes' },
   { _tag: 'Tool', operation: 'plugins.revert' },
   { _tag: 'Tool', operation: 'usage.report' },
-  { _tag: 'Tool', operation: 'decisions.recent' },
+  {
+    _tag: 'Tool',
+    operation: 'decisions.recent',
+    cli: { capabilities: [], path: ['decisions'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'entries',
+          lines: ['{at|time}\t{verdict._tag}[[{verdict.reason|guard}: {verdict.reason}]]\t{operationId}\t{contribution}\t{correlationId}'],
+          empty: 'no guard verdicts yet; one is recorded whenever a call is asked, deferred or denied, by any mao process on this installation.',
+        },
+      ],
+    },
+  },
   // The local trace store (tracing plugin): list, one span tree, and a run joined with its spans, verdicts and usage.
   {
     _tag: 'Tool',

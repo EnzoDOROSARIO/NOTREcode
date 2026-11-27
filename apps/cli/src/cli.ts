@@ -556,19 +556,6 @@ const usage = (generated: Generated) =>
     generatedCommands.withGenerated(generated, 'usage', [Command.make('report', usageFlags, usageReport).pipe(described('usage report'))]),
   )
 
-const decisions = Command.make(
-  'decisions',
-  {
-    limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Most recent verdicts to show (default 20, at most the ring capacity).')),
-    ...remoteFlags,
-  },
-  config =>
-    run(
-      () => import('./commands/decisions.ts'),
-      module => module.decisions.recent(Option.getOrUndefined(config.limit), targetOf(config)),
-    ),
-).pipe(described('decisions'))
-
 const serveInstall = Command.make(
   'install',
   {
@@ -2594,7 +2581,6 @@ const builders = [
   ['wake', (generated: Generated) => generatedCommands.attach(generated, wake)],
   ['triggers', (generated: Generated) => triggers(generated)],
   ['usage', (generated: Generated) => usage(generated)],
-  ['decisions', (generated: Generated) => generatedCommands.attach(generated, decisions)],
   ['activity', () => activityCommand],
   ['repl', (generated: Generated) => generatedCommands.attach(generated, repl)],
   ['tui', () => tui],

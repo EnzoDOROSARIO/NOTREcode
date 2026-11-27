@@ -237,8 +237,7 @@
 
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
-| `mao decisions` | The guard verdicts this process recorded: which call was asked, deferred or denied, and by which contribution. | `decisions.recent` | {entries: DecisionEntry[]} |
-| `mao decisions recent` (generated) | The most recent guard verdicts (deny, ask, defer, and asks admitted by an approval with `approvedBy`), newest last, with the contribution that gave them. | `decisions.recent` | the operation's encoded output (`mao ops describe decisions.recent` has its schema) |
+| `mao decisions` (generated) | The most recent guard verdicts (deny, ask, defer, and asks admitted by an approval with `approvedBy`), newest last, with the contribution that gave them. | `decisions.recent` | the operation's encoded output (`mao ops describe decisions.recent` has its schema) |
 
 ## deny
 

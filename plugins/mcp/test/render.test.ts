@@ -116,6 +116,20 @@ describe('render specs', () => {
     ])
   })
 
+  it('decisions print the verdict label with its reason, and say so when nothing was recorded', () => {
+    const entry = harnessExposures.find(each => each._tag === 'Tool' && each.operation === 'decisions.recent')
+    const spec = entry?._tag === 'Tool' ? entry.render : undefined
+    if (spec === undefined) return assert.fail('decisions.recent declares a render spec')
+    const row = { sequence: 1, at: 0, operationId: 'fs.write', contribution: 'approvals', correlationId: 'c1' }
+    assert.deepStrictEqual(text(spec, { entries: [{ ...row, verdict: { _tag: 'Allow' } }] }), ['1970-01-01T00:00:00.000Z\tAllow\tfs.write\tapprovals\tc1'])
+    assert.deepStrictEqual(text(spec, { entries: [{ ...row, verdict: { _tag: 'Ask', reason: 'outside the envelope' } }] }), [
+      '1970-01-01T00:00:00.000Z\tAsk: outside the envelope\tfs.write\tapprovals\tc1',
+    ])
+    assert.deepStrictEqual(text(spec, { entries: [] }), [
+      'no guard verdicts yet; one is recorded whenever a call is asked, deferred or denied, by any mao process on this installation.',
+    ])
+  })
+
   it('every built-in exposure entry decodes, and an operation is never both a tool and internal', () => {
     for (const entry of harnessExposures) if (entry._tag === 'Tool') Schema.decodeUnknownSync(ToolExposure)(entry)
     const tools = new Set(harnessExposures.flatMap(entry => (entry._tag === 'Tool' ? [entry.operation] : [])))

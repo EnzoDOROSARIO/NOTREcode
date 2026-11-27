@@ -353,13 +353,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
-    path: 'decisions',
-    summary: 'The guard verdicts this process recorded: which call was asked, deferred or denied, and by which contribution.',
-    target: ops('decisions.recent'),
-    json: '{entries: DecisionEntry[]}',
-    remote: { via: 'remote' },
-  },
-  {
     path: 'activity',
     summary:
       'One timeline of what happened recently: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions, newest first, with the kinds that could not be read or that you may not read.',
