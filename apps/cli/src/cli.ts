@@ -916,24 +916,6 @@ const packs = (generated: Generated) =>
     ]),
   )
 
-const skillsModule = () => import('./commands/skills.ts')
-
-const skills = (generated: Generated) =>
-  Command.make('skills').pipe(
-    described('skills'),
-    generatedCommands.withGenerated(generated, 'skills', [
-      Command.make(
-        'show',
-        {
-          name: Argument.String('name').pipe(Argument.withDescription('A skill (`mao skills list`).')),
-          files: Flag.Boolean('files').pipe(Flag.withDefault(false), Flag.withDescription("Print every file's text too.")),
-          ...remoteFlags,
-        },
-        config => run(skillsModule, module => module.skills.show({ name: config.name, files: config.files }, targetOf(config))),
-      ).pipe(described('skills show')),
-    ]),
-  )
-
 const setup = Command.make(
   'setup',
   {
@@ -2590,7 +2572,6 @@ const builders = [
   ['server', (generated: Generated) => server(generated)],
   ['plugins', (generated: Generated) => plugins(generated)],
   ['packs', (generated: Generated) => packs(generated)],
-  ['skills', (generated: Generated) => skills(generated)],
   ['setup', (generated: Generated) => generatedCommands.attach(generated, setup)],
   ['workspaces', (generated: Generated) => workspaces(generated)],
   ['trust', (generated: Generated) => trust(generated)],

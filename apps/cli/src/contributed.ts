@@ -3,6 +3,7 @@ import { Command } from 'effect/cli'
 import { contributedRoots } from './contributed-index.ts'
 import { contributedIndex } from './contributed.gen.ts'
 import type { parserFor } from './contributed-parser.ts'
+import { describeCommand } from './command-table.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { type Generated, generatedCommands } from './exposed/commands.ts'
 import { type RemoteTarget, remoteFlags, targetOf } from './remote-flags.ts'
@@ -45,6 +46,12 @@ const invoke = (options: {
 
 const describe = (entry: Declaration) => `${entry.summary}\n\n--json: ${entry.json}`
 
+/**
+ * A group a plugin contributes keeps the summary the command table already gives it (`commandGroups`), so `mao --help`
+ * reads the same after the hand-written group moved into its plugin; a third-party root falls back to naming the plugin.
+ */
+const describeGroup = (route: string, plugin: string | undefined) => describeCommand(route) || `Commands contributed by ${plugin ?? 'plugins'}.`
+
 const buildAt = (options: {
   readonly entries: ReadonlyArray<Declaration>
   readonly prefix: ReadonlyArray<string>
@@ -72,8 +79,8 @@ const buildAt = (options: {
           )
     const subcommands = buildAt({ ...options, entries, prefix })
     return command.pipe(
-      Command.withDescription(exact === undefined ? `Commands contributed by ${entries[0]?.plugin ?? 'plugins'}.` : describe(exact)),
-      Command.withShortDescription(exact === undefined ? `Commands contributed by ${entries[0]?.plugin ?? 'plugins'}.` : exact.summary),
+      Command.withDescription(exact === undefined ? describeGroup(route, entries[0]?.plugin) : describe(exact)),
+      Command.withShortDescription(exact === undefined ? describeGroup(route, entries[0]?.plugin) : exact.summary),
       generatedCommands.withGenerated(options.generated, route, subcommands),
     )
   })

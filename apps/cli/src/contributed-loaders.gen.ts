@@ -10,4 +10,5 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['budgets remove', () => import('@maocode/budgets/cli/budgets').then(module => module.remove)],
   ['budgets override', () => import('@maocode/budgets/cli/budgets').then(module => module.override)],
   ['budgets resume', () => import('@maocode/budgets/cli/budgets').then(module => module.resume)],
+  ['skills show', () => import('@maocode/skills/cli/skills').then(module => module.show)],
 ])

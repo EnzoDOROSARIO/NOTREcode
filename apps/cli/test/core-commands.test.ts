@@ -50,7 +50,6 @@ const coreCommands = {
   'sessions.ts': 'deletes `sessions enable` in C4; the rest moves with the sessions batch',
   'setup-web.ts': 'keep: web setup runs before plugin loading',
   'setup.ts': 'keep: guided onboarding runs before any plugin',
-  'skills.ts': 'deletes `skills show` in C4: one operation plus an exposure render',
   'status.ts': 'keep: runtime.info is the runtime core, not a plugin',
   'tests.ts': 'moves to plugins/fleet (plugin-first-cli fleet/compute batch)',
   'thread-messages.ts': 'moves to plugins/threads (plugin-first-cli threads + agent-loop batch)',

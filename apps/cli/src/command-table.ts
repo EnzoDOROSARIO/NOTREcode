@@ -539,14 +539,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
-    path: 'skills show',
-    summary: "One skill's instructions (its SKILL.md body) and files.",
-    target: ops('skills.get'),
-    replaces: ['skills.get'],
-    json: 'SkillDetail {name, description, origin, path, files, pack, instructions, contents}',
-    remote: { via: 'remote' },
-  },
-  {
     path: 'setup',
     summary:
       "Guided setup: trust, a model account, a first thread and each plugin's onboarding; --json (or a pipe) prints the steps; --web serves the profile builder to pick, review and apply plugins and settings.",

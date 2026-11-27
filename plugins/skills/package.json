@@ -7,12 +7,35 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
+    "./cli/skills": "./src/cli/skills.ts",
     "./frontmatter": "./src/frontmatter.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "skills",
+    "cli": [
+      {
+        "path": [
+          "skills",
+          "show"
+        ],
+        "summary": "One skill's instructions (its SKILL.md body) and files.",
+        "module": "./cli/skills",
+        "export": "show",
+        "operations": [
+          "skills.get"
+        ],
+        "json": "SkillDetail {name, description, origin, path, files, pack, instructions, contents}",
+        "replaces": [
+          "skills.get"
+        ]
+      }
+    ]
   }
 }
