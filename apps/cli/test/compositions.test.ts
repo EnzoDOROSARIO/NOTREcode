@@ -9,6 +9,12 @@ const Explanation = Schema.fromJsonString(
     skipped: Schema.Array(Schema.Struct({ contribution: Schema.String, why: Schema.String })),
   }),
 )
+/** The step a composition contributed: `admit` and `around` steps that a plugin owns come before it in the plan. */
+const contributed = (
+  plan: { readonly steps: ReadonlyArray<{ readonly contribution: string; readonly placedBy: ReadonlyArray<string> }> },
+  contribution: string,
+) => plan.steps.find(step => step.contribution === contribution)
+
 const Proposal = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
 const Hooks = Schema.fromJsonString(Schema.Struct({ hooks: Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String, event: Schema.String })) }))
 
@@ -51,10 +57,11 @@ describe('mao operations configure and mao compositions: configuring operations 
         assert.include(configured.stdout, 'skipped  inbox/mentions: disabled by composition store v1: quiet week')
         yield* record('compositions-configure', configureArgs, configured)
 
-        // A new process reads the stored composition: the arrangement survives a restart.
+        // A new process reads the stored composition: the arrangement survives a restart. The plan lists its first step
+        // first, and an `admit` guard another plugin owns (`members/admit-messages.send`) is that step: the arranged one
+        // is found by name, not by position.
         const plan = yield* explain('messages.send')
-        assert.strictEqual(plan.steps[0]?.contribution, 'reviews/review-comments')
-        assert.strictEqual(plan.steps[0]?.placedBy[0], 'arranged:composition store v1')
+        assert.strictEqual(contributed(plan, 'reviews/review-comments')?.placedBy[0], 'arranged:composition store v1')
         assert.deepInclude(plan.skipped, { contribution: 'inbox/mentions', why: 'disabled by composition store v1: quiet week' })
 
         const history = yield* mao('compositions', 'history')
@@ -102,8 +109,10 @@ describe('mao operations configure and mao compositions: configuring operations 
         assert.isTrue(rolled.success, rolled.output)
         assert.include(rolled.stdout, 'restored v0 as v3')
         yield* record('compositions-rollback', rollbackArgs, rolled)
+        // Rolled back, the step the composition had arranged is back in its own place: prepare artifacts/store-attachments
+        // is listed again, and nothing is placed by the rolled-back composition.
         const restored = yield* explain('messages.send')
-        assert.strictEqual(restored.steps[0]?.contribution, 'artifacts/store-attachments')
+        assert.isDefined(contributed(restored, 'artifacts/store-attachments'))
         assert.isFalse(restored.steps.some(step => step.placedBy.some(reason => reason.startsWith('arranged:'))))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // About a dozen in-process boots of the full CLI profile, each building one generation after a configure.
