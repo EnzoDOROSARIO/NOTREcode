@@ -1,6 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, type Scope } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Path, Ref, type Scope } from 'effect'
+import { runMain } from '../src/cli.ts'
+import { bufferedOutput } from '../src/output.ts'
 import { runCliIn, scratch, type Scratch } from './harness.ts'
 
 /** The installation home as bytes: sorted `relative:hex`, so a help call either changed something or it did not. */
@@ -58,10 +60,33 @@ describe('mao --help boots nothing and writes nothing', () => {
       const afterWarm = yield* snapshot(dirs.home)
       assert.isNotEmpty(afterWarm, 'the warm command wrote the manifest')
 
-      const helped = yield* mao(dirs, ['health', 'list', '--help'])
-      assert.isTrue(helped.success, helped.output)
-      assert.include(helped.stdout, 'USAGE')
-      assert.include(helped.stdout, 'health list')
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const directory = path.join(dirs.home, 'cache', 'cli-commands')
+      const reads = yield* Ref.make(0)
+      const counted = FileSystem.FileSystem.of({
+        ...fs,
+        readFileString: (file, encoding) =>
+          fs.readFileString(file, encoding).pipe(Effect.tap(() => (path.dirname(file) === directory ? Ref.update(reads, n => n + 1) : Effect.void))),
+      })
+      const output = yield* bufferedOutput
+      const run = (args: ReadonlyArray<string>) =>
+        runMain(args).pipe(
+          Effect.provide(output.layer),
+          Effect.provideService(FileSystem.FileSystem, counted),
+          Effect.provideService(
+            ConfigProvider.ConfigProvider,
+            ConfigProvider.fromEnv({ env: { HOME: dirs.home, MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project } }),
+          ),
+        )
+      assert.strictEqual(yield* run(['threads', 'list', '--help']), 0)
+      assert.include(yield* output.stdout, 'USAGE')
+      assert.include(yield* output.stdout, 'threads list')
+      assert.strictEqual(yield* Ref.get(reads), 1, 'help and its typo check share one cached manifest read')
+      yield* Ref.set(reads, 0)
+      assert.strictEqual(yield* run(['threads', 'list', '--not-a-real-flag']), 2)
+      assert.include(yield* output.stderr, '--not-a-real-flag')
+      assert.strictEqual(yield* Ref.get(reads), 1, 'generated dispatch and its typo check share one fresh manifest read')
       assert.deepStrictEqual(yield* snapshot(dirs.home), afterWarm, 'help wrote nothing at all')
 
       const groupHelp = yield* mao(dirs, ['health', '--help'])

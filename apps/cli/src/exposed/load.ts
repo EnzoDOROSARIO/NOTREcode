@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 import { commandGroups, commandTable } from '../command-table.ts'
 import { type Generated, generatedCommands } from './commands.ts'
+import type { ManifestInspection } from './manifest.ts'
 
 const handWrittenPaths = new Set([...commandTable.map(entry => entry.path), ...Object.keys(commandGroups), 'op'])
 /**
@@ -50,19 +51,20 @@ const helpRequested = (args: ReadonlyArray<string>) => args.includes('--help') |
  * The generated commands for this invocation, from the per-project manifest. When it must be current and is stale (or
  * missing), the full runtime boots once to rebuild it (`tools.list`), then the command runs as usual.
  */
-const load = (current: boolean, group?: string) =>
+const load = (options: { readonly current: boolean; readonly group?: string | undefined; readonly inspected?: ManifestInspection | undefined }) =>
   Effect.gen(function* () {
     const { exposedManifest } = yield* Effect.promise(() => import('./manifest.ts'))
     const { exposedPlan } = yield* Effect.promise(() => import('./plan.ts'))
     const operations = yield* exposedManifest.load({
-      mode: current ? 'fresh' : 'cached',
+      mode: options.current ? 'fresh' : 'cached',
+      inspected: options.inspected,
       boot: refresh =>
         Effect.flatMap(
           Effect.promise(() => import('../runtime.ts')),
           module => module.withCliRuntime(({ kernel }) => refresh(kernel)),
         ),
     })
-    const grouped = group === undefined ? [] : exposedPlan.commands({ operations, group })
+    const grouped = options.group === undefined ? [] : exposedPlan.commands({ operations, group: options.group })
     return { commands: grouped.length > 0 ? grouped : exposedPlan.commands({ operations }) } satisfies Generated
   })
 
@@ -83,10 +85,12 @@ const groupOf = (args: ReadonlyArray<string>) => {
  * refreshing it: a help call boots no runtime and writes nothing (not even a missing manifest).
  */
 export const generatedFor = {
-  args: (args: ReadonlyArray<string>) => {
-    if (args[0] === '__complete') return needsCurrent(args) ? load(true, groupOf(args)) : load(false)
-    if (helpRequested(args)) return load(false, groupOf(args))
-    return needsCurrent(args) ? load(true, groupOf(args)) : Effect.succeed(generatedCommands.none)
+  args: (args: ReadonlyArray<string>, inspected?: ManifestInspection) => {
+    const current = needsCurrent(args)
+    const group = groupOf(args)
+    if (args[0] === '__complete') return load({ current, group: current ? group : undefined, inspected })
+    if (helpRequested(args) || current) return load({ current, group, inspected })
+    return Effect.succeed(generatedCommands.none)
   },
-  current: load(true),
+  current: load({ current: true }),
 }

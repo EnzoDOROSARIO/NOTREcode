@@ -2764,8 +2764,8 @@ const cachedGenerated = Effect.gen(function* () {
   const { exposedManifest } = yield* Effect.promise(() => import('./exposed/manifest.ts'))
   const { exposedPlan } = yield* Effect.promise(() => import('./exposed/plan.ts'))
   const manifest = yield* exposedManifest.inspect
-  return { paths: generatedPathsOf({ commands: exposedPlan.commands({ operations: manifest.operations }) }), current: manifest.fresh }
-}).pipe(Effect.orElseSucceed((): GeneratedCommandsKnown => ({ paths: [], current: false })))
+  return { paths: exposedPlan.paths(manifest.operations), current: manifest.fresh, manifest }
+}).pipe(Effect.orElseSucceed(() => ({ paths: [], current: false, manifest: undefined })))
 
 /**
  * A bare `mao` that names no command starts a thread with the word as its prompt; a typo must not cost a runtime boot.
@@ -2776,19 +2776,18 @@ const cachedGenerated = Effect.gen(function* () {
  * defer there and `runCli` asks again with the table its boot built. Refusing on a cold or stale cache made a real
  * generated command look like a typo (`export` → `import`).
  */
-const refuseMistypedCommand = <R>(options: {
+const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options: {
   readonly args: ReadonlyArray<string>
   /** Read only when the words are not all hand-written, so a known command never pays for the manifest. */
-  readonly generated: Effect.Effect<GeneratedCommandsKnown, never, R>
-}): Effect.Effect<void, CliFailure, R> =>
+  readonly generated: Effect.Effect<Known, never, R>
+}): Effect.Effect<Known | undefined, CliFailure, R> =>
   Effect.gen(function* () {
     const words = typedCommandWords(options.args)
     if (words === undefined || words.length === 0) return
     if (words[0] !== undefined && isKnownCommand(words, handWrittenPaths)) return
     const generated = yield* options.generated
     const mistyped = mistypedCommand({ words, paths: [...handWrittenPaths, ...generated.paths] })
-    if (mistyped === undefined) return
-    if (mistyped.index > 0 && !generated.current) return
+    if (mistyped === undefined || (mistyped.index > 0 && !generated.current)) return generated
     const asPrompt = `${words.join(' ')}`
     return yield* Effect.fail(
       cliErrors.failure(
@@ -2810,8 +2809,8 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
   // "help" as its first message and created a thread titled after it.
   const args = normalizeBareResume(leading.args.length === 1 && leading.args[0] === 'help' ? ['--help'] : leading.args)
   const command = Effect.gen(function* () {
-    yield* refuseMistypedCommand({ args, generated: cachedGenerated })
-    const generated = yield* generatedFor.args(args)
+    const cached = yield* refuseMistypedCommand({ args, generated: cachedGenerated })
+    const generated = yield* generatedFor.args(args, cached?.manifest)
     // The cache was cold or stale above; the boot (when it happened) built the current table, so judge the words again.
     yield* refuseMistypedCommand({ args, generated: Effect.succeed({ paths: generatedPathsOf(generated), current: true }) })
     const command = makeCli(generated, rootWord(args, generated))

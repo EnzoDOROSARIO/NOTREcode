@@ -285,6 +285,22 @@ const write = (kernel: KernelShape) =>
     return manifest.operations
   }).pipe(Effect.withSpan('cli manifest write'))
 
+const operationsOf = (cached: Option.Option<Manifest>): ReadonlyArray<ExposedOperation> =>
+  Option.match(cached, { onNone: () => [], onSome: manifest => manifest.operations })
+
+/** The manifest as it is on disk, and whether it is current: `mao ops exposed` and the pre-parse typo check. */
+const inspect = Effect.gen(function* () {
+  const where = yield* locate
+  const cached = yield* read(where.file)
+  const key = yield* signature(where)
+  return { file: where.file, fresh: Option.isSome(cached) && cached.value.key === key, operations: operationsOf(cached) }
+})
+
+export interface ManifestInspection {
+  readonly fresh: boolean
+  readonly operations: ReadonlyArray<ExposedOperation>
+}
+
 /** A list not known to be current names no boot set: its plans may have changed since, so the call boots everything. */
 const unnarrowed = (operations: ReadonlyArray<ExposedOperation>) => operations.map(({ builtins: _, ...operation }): ExposedOperation => operation)
 
@@ -296,28 +312,18 @@ const unnarrowed = (operations: ReadonlyArray<ExposedOperation>) => operations.m
 const load = <E, R>(options: {
   readonly mode: 'cached' | 'fresh'
   readonly boot: (refresh: typeof write) => Effect.Effect<ReadonlyArray<ExposedOperation>, E, R>
+  readonly inspected?: ManifestInspection | undefined
 }) =>
   Effect.gen(function* () {
-    const where = yield* locate
-    const cached = yield* read(where.file)
-    const operations = Option.match(cached, { onNone: (): ReadonlyArray<ExposedOperation> => [], onSome: manifest => manifest.operations })
-    if (options.mode === 'cached') return unnarrowed(operations)
-    const key = yield* signature(where)
-    if (Option.isSome(cached) && cached.value.key === key) return operations
-    return yield* options.boot(write).pipe(Effect.orElseSucceed(() => unnarrowed(operations)))
+    if (options.mode === 'cached') {
+      if (options.inspected !== undefined) return unnarrowed(options.inspected.operations)
+      const where = yield* locate
+      return unnarrowed(operationsOf(yield* read(where.file)))
+    }
+    const manifest = options.inspected ?? (yield* inspect)
+    if (manifest.fresh) return manifest.operations
+    return yield* options.boot(write).pipe(Effect.orElseSucceed(() => unnarrowed(manifest.operations)))
   }).pipe(Effect.orElseSucceed((): ReadonlyArray<ExposedOperation> => []))
-
-/** The manifest as it is on disk, and whether it is current: `mao ops exposed`. */
-const inspect = Effect.gen(function* () {
-  const where = yield* locate
-  const cached = yield* read(where.file)
-  const key = yield* signature(where)
-  return {
-    file: where.file,
-    fresh: Option.isSome(cached) && cached.value.key === key,
-    operations: Option.match(cached, { onNone: (): ReadonlyArray<ExposedOperation> => [], onSome: manifest => manifest.operations }),
-  }
-})
 
 /**
  * `write` unless the manifest on disk was written for this signature and this generation: a REPL boot then builds

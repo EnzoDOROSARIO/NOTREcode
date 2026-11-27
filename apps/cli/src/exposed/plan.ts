@@ -184,12 +184,10 @@ const commandOf = (options: {
  * 4. a third-party plugin (installed or hot) generates commands only under its own group, the first segment of its
  *    operation id, and never under a built-in group or a reserved word (`reservedRoots`).
  *
- * `group`: build only the commands with a path or alias under that first word. Every rule still runs over all the
- * operations (a clash elsewhere can drop an alias here), so the kept ones are exactly those of the whole plan.
+ * Every rule runs over all operations (a clash elsewhere can drop an alias here), even when only one group is built.
  */
-const planAll = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten; readonly group?: string }) => {
+const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) => {
   const written = options.handWritten ?? handWritten()
-  const exposed = new Set(options.operations.map(each => each.operation))
   const dropped: Array<DroppedCommand> = []
   const drop = (operation: ExposedOperation, path: ReadonlyArray<string>, reason: string, fallback?: string) =>
     dropped.push({
@@ -268,19 +266,24 @@ const planAll = (options: { readonly operations: ReadonlyArray<ExposedOperation>
       return reason === undefined
     }),
   }))
-  const under = (path: ReadonlyArray<string>) => options.group === undefined || path[0] === options.group
-  const commands = placed
-    .filter(each => under(each.path) || each.aliases.some(under))
-    .map(each => commandOf({ operation: each.operation, path: each.path, aliases: each.aliases, exposed }))
-  return { commands, dropped }
+  return { placed, dropped }
 }
 
-/** The generated commands the clash policy keeps (`planAll`). */
-const planCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten; readonly group?: string }) =>
-  planAll(options).commands
+/** The paths kept by the clash policy are enough for typo suggestions; no flag or positional schema needs compiling. */
+const commandPaths = (operations: ReadonlyArray<ExposedOperation>) => placeCommands({ operations }).placed.flatMap(each => [each.path, ...each.aliases])
 
-/** What the clash policy left out, each with its reason and the way to run it anyway (`planAll`). */
-const droppedCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) => planAll(options).dropped
+/** Build flags only for the placed commands in the requested group, or all commands when no group is named. */
+const planCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten; readonly group?: string }) => {
+  const exposed = new Set(options.operations.map(each => each.operation))
+  const under = (path: ReadonlyArray<string>) => options.group === undefined || path[0] === options.group
+  return placeCommands(options)
+    .placed.filter(each => under(each.path) || each.aliases.some(under))
+    .map(each => commandOf({ ...each, exposed }))
+}
+
+/** What the clash policy left out, each with its reason and the way to run it anyway. */
+const droppedCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) =>
+  placeCommands(options).dropped
 
 /** Table rows for the generated commands, so `mao guide commands`, completion and the REPL read them like the rest. */
 const generatedEntries = (commands: ReadonlyArray<GeneratedCommand>): ReadonlyArray<CommandEntry> =>
@@ -306,8 +309,8 @@ const generatedEntries = (commands: ReadonlyArray<GeneratedCommand>): ReadonlyAr
  */
 const overrides = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly table?: ReadonlyArray<CommandEntry> }) => {
   const table = options.table ?? commandTable
-  const plan = planAll({ operations: options.operations, handWritten: handWritten(table) })
-  const generated = new Set(plan.commands.map(command => command.exposed.operation))
+  const plan = placeCommands({ operations: options.operations, handWritten: handWritten(table) })
+  const generated = new Set(plan.placed.map(command => command.operation.operation))
   const refused = new Set(plan.dropped.filter(each => !each.alias).map(each => each.operation))
   return options.operations
     .filter(operation => !generated.has(operation.operation) && !refused.has(operation.operation))
@@ -319,4 +322,4 @@ const overrides = (options: { readonly operations: ReadonlyArray<ExposedOperatio
 }
 
 /** Exposed operations → command plan, and the table rows and help text that describe it. */
-export const exposedPlan = { pathOf, handWritten, commands: planCommands, dropped: droppedCommands, overrides, entries: generatedEntries }
+export const exposedPlan = { pathOf, handWritten, commands: planCommands, paths: commandPaths, dropped: droppedCommands, overrides, entries: generatedEntries }
