@@ -1,0 +1,68 @@
+{
+  "plugin": "tools-core",
+  "features": [
+    {
+      "id": "modes",
+      "title": "How much an agent may do without asking",
+      "summary": "`ask` waits on every change an agent makes and never on a read; `auto-edit` lets file changes run and asks for commands; `full-access` asks for nothing, tools, processes, code mode and MCP callers included. A thread setting wins over a project one, which wins over the installation default, and an agent's call is decided as the person it acts for.",
+      "surfaces": ["agent", "mcp", "server"],
+      "operations": ["approvals.getMode"],
+      "settings": ["approvals.mode"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/approvals.test.ts",
+          "test": "ask: every workspace change by an agent asks; reads never ask; a human caller is the approver"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/approvals.test.ts",
+          "test": "auto-edit lets file changes run and asks for commands; full-auto asks for nothing; the thread wins over the project"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/approvals.test.ts",
+          "test": "full-access lets every guarded call through: file edits, shell commands and processes; ask guards processes too"
+        }
+      ]
+    },
+    {
+      "id": "approval-prompts",
+      "title": "An approval says what the call would do",
+      "summary": "The question names the command line it would run or the edit it would write, never a generic \"changes the workspace\", so the person deciding reads the effect and not a category. Every mutating tool says in its own description that it runs only when the user asked, which is how an agent knows to ask first.",
+      "surfaces": ["agent", "server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/approvals.test.ts",
+          "test": "an approval names what the call would do: the command line or the edit, never \"changes the workspace\""
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/approvals.test.ts",
+          "test": "every mutating tool says in its description that it runs only when the user asked"
+        }
+      ]
+    },
+    {
+      "id": "humans-only",
+      "title": "Only a person can widen the rules",
+      "summary": "`approvals.setMode` refuses a caller that is not a human, so an agent can never widen its own permissions; clearing a mode falls back to the level under it. A mode configured on a thread sits under the stored per-thread setting and over the project one.",
+      "surfaces": ["agent", "mcp", "server"],
+      "operations": ["approvals.setMode"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/approvals.test.ts",
+          "test": "only a human changes a mode, so an agent cannot widen its own permissions; clearing falls back"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/approvals.test.ts",
+          "test": "a thread's configured mode (threadMode) sits under approvals.setMode for the thread and over the project"
+        }
+      ]
+    }
+  ]
+}

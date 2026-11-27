@@ -1,0 +1,175 @@
+{
+  "plugin": "members",
+  "features": [
+    {
+      "id": "organizations",
+      "title": "Organizations, projects and roles",
+      "summary": "With no organization nothing changes: anyone reads and sends, and no membership table exists until someone asks. An installation owner or an organization owner creates the first organization; projects belong to one organization, and a custom role is just a named set of operation patterns.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": [
+        "orgs.create",
+        "orgs.get",
+        "orgs.list",
+        "orgs.remove",
+        "orgs.projects.add",
+        "orgs.projects.remove",
+        "orgs.roles.list",
+        "orgs.roles.set",
+        "orgs.roles.remove"
+      ],
+      "settings": ["members.owners", "members.defaultVisibility"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/members.test.ts",
+          "test": "with no organization nothing changes: anyone reads and sends, and no table exists until someone asks"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/members.test.ts",
+          "test": "boot creates no membership table"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/members.test.ts",
+          "test": "a custom role is a set of operation patterns"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/members.test.ts",
+          "test": "only an installation owner or an organization owner creates organizations"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/members-session.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/served-frames-desktop-members.png",
+          "phone": "apps/web/artifacts/served-frames-phone-members.png"
+        }
+      ]
+    },
+    {
+      "id": "roles-and-threads",
+      "title": "Who reads, sends, steers and approves in a thread",
+      "summary": "A role decides each operation: a viewer reads a shared thread but cannot send to it, a member works in shared threads and unshares only the threads it created, and an agent acting for a viewer has the viewer's rights and never more. A non-member gets a refused watch and empty lists, and a thread made private disappears from other members' live lists.",
+      "surfaces": ["cli", "agent", "mcp", "server"],
+      "operations": ["members.list", "members.add", "members.update", "members.remove", "members.me", "threads.access", "threads.share", "threads.unshare"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/members.test.ts",
+          "test": "a viewer can read a shared thread but not send to it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/members.test.ts",
+          "test": "a member works in shared threads but makes private only the threads it created"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/members.test.ts",
+          "test": "an agent acting for a viewer has the viewer’s rights, never more"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/members.test.ts",
+          "test": "a non-member gets nothing: refused watch, empty lists, no upserts of threads it cannot read"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/policy.test.ts",
+          "test": "a project role overrides the organization role in that project only"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/policy.test.ts",
+          "test": "private by default keeps a thread to its creator, admins and grants"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/members-session.txt" }
+      ]
+    },
+    {
+      "id": "invitations",
+      "title": "Invite a teammate with a single-use code",
+      "summary": "An invitation stores only the SHA-256 of its code, shows the code once and expires (seven days unless the invitation names a lifetime). `members.accept` makes the caller a member as the participant it calls as, and `members.candidates` lists the identities this installation already knows so an invite names the right one.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["members.invite", "members.invitations", "members.uninvite", "members.accept", "members.me", "members.candidates"],
+      "settings": ["members.invitationTtlMs"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/members.test.ts",
+          "test": "an invitation code makes the caller a member once"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/members-session.txt" }
+      ]
+    },
+    {
+      "id": "guests",
+      "title": "A browser guest reaches one thread only",
+      "summary": "A participant whose id starts with `guest:` is decided before anything else, with or without an organization: it is allowed exactly what its invitation's grant holds on the thread the call names, and a call naming no thread is refused. Unsharing the invitation's pattern ends the guest's open watches at once.",
+      "surfaces": ["server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/guests.test.ts",
+          "test": "a guest reaches only the thread its invitation granted, with no organization"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/guests.test.ts",
+          "test": "a guest cannot use another invitation's grant"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/guests.test.ts",
+          "test": "a guest call without a thread is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/guests.test.ts",
+          "test": "unsharing the invitation pattern ends the guest’s open watch streams"
+        }
+      ]
+    },
+    {
+      "id": "revocation",
+      "title": "A removal reaches a live session at once",
+      "summary": "Removing a member cuts their live subscription, and a thread made private removes it from the other members' live lists; with the SQLite event bus every process sharing the installation re-reads at once instead of waiting for its cache window.",
+      "surfaces": ["server"],
+      "operations": ["members.remove", "members.update"],
+      "settings": ["members.cacheMillis"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/members.test.ts",
+          "test": "removing a member cuts their live subscription at once"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/members/test/cross-process.test.ts",
+          "test": "removing a member in one runtime ends their live subscription served by the other"
+        }
+      ]
+    },
+    {
+      "id": "last-owner",
+      "title": "The last owner cannot be removed or demoted",
+      "summary": "Demoting or deleting the last organization-wide owner is refused inside one conditional write, so two processes on one home cannot both pass. A second owner makes it possible again.",
+      "surfaces": ["server"],
+      "operations": ["members.update", "members.remove"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/members.test.ts",
+          "test": "the sole owner cannot be removed or demoted; with a second owner they can"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/members/test/cross-process.test.ts",
+          "test": "two runtimes removing the two last owners at once leave exactly one: the check is the write"
+        }
+      ]
+    }
+  ]
+}
