@@ -1,4 +1,4 @@
-import { Duration, Effect, FileSystem, Path, Result, Stream } from 'effect'
+import { Duration, Effect, Result, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ArtifactRejected } from './contracts.ts'
@@ -41,19 +41,26 @@ const fromBase64 = (value: string, max: number) => {
 }
 
 /**
- * Reads exactly one source. `resolvePath` decides whether the caller may read a path and where it points (see
- * plugin.ts); URLs must be http(s), every hop (redirects are followed by hand) passes `guardUrl`, and the body is read
+ * Reads exactly one source. Local reads go through the optional source adapter; URLs must be http(s),
+ * every hop (redirects are followed by hand) passes `guardUrl`, and the body is read
  * as a bounded stream under one deadline, so a huge or endless body stops at `maxBytes`.
  */
 export const loadSource = <R>(options: {
   readonly input: SourceInput
   readonly maxBytes: number
-  readonly resolvePath: (input: string) => Effect.Effect<string, ArtifactRejected, R>
+  readonly localSource:
+    | {
+        readonly read: (input: {
+          readonly path: string
+          readonly maxBytes: number
+        }) => Effect.Effect<{ readonly bytes: Uint8Array; readonly name: string }, ArtifactRejected, R>
+      }
+    | undefined
   readonly guardUrl: (url: URL) => Effect.Effect<void, ArtifactRejected>
   readonly http: HttpClient.HttpClient
   readonly maxRedirects: number
   readonly fetchTimeoutSeconds: number
-}): Effect.Effect<Loaded, ArtifactRejected, FileSystem.FileSystem | Path.Path | R> =>
+}): Effect.Effect<Loaded, ArtifactRejected, R> =>
   Effect.gen(function* () {
     const input = options.input
     const given = [input.path, input.url, input.base64, input.text].filter(value => value !== undefined)
@@ -74,15 +81,15 @@ export const loadSource = <R>(options: {
       return { bytes: decoded.bytes, name: input.name, declared: input.mediaType ?? decoded.declared }
     }
     if (input.path !== undefined) {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const file = yield* options.resolvePath(input.path)
-      const unreadable = (detail: string) => reject('unreadable', `${file} could not be read: ${detail}`, 'Check the path exists and is a readable file.')
-      const info = yield* fs.stat(file).pipe(Effect.mapError(error => unreadable(error.message)))
-      if (info.type !== 'File') return yield* unreadable(`it is a ${info.type.toLowerCase()}, not a file`)
-      if (Number(info.size) > options.maxBytes) return yield* tooLarge(Number(info.size), options.maxBytes)
-      const bytes = yield* fs.readFile(file).pipe(Effect.mapError(error => unreadable(error.message)))
-      return { bytes, name: input.name ?? path.basename(file), declared: input.mediaType }
+      if (options.localSource === undefined)
+        return yield* reject(
+          'blocked-path',
+          'local file sources are unavailable on this host',
+          'Send the file as base64 or text, or enable a local file source on the host.',
+        )
+      const loaded = yield* options.localSource.read({ path: input.path, maxBytes: options.maxBytes })
+      if (loaded.bytes.length > options.maxBytes) return yield* tooLarge(loaded.bytes.length, options.maxBytes)
+      return { bytes: loaded.bytes, name: input.name ?? loaded.name, declared: input.mediaType }
     }
     const raw = input.url ?? ''
     const url = URL.canParse(raw) ? new URL(raw) : undefined

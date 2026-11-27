@@ -14,16 +14,15 @@ export class BlobStoreFailure extends Schema.TaggedError<BlobStoreFailure>()('Bl
  * tables; only bytes go through this service, so a filesystem, a SQLite blob table, S3 or R2 differ by one layer.
  * Writes are idempotent: the same key always carries the same bytes.
  */
-export class ArtifactStore extends Context.Service<
-  ArtifactStore,
-  {
-    /** `filesystem`, `sqlite`, `r2`, …: shown by `artifacts.list` diagnostics and the README. */
-    readonly kind: string
-    readonly write: (key: string, bytes: Uint8Array) => Effect.Effect<void, BlobStoreFailure>
-    readonly read: (key: string) => Effect.Effect<Option.Option<Uint8Array>, BlobStoreFailure>
-    readonly remove: (key: string) => Effect.Effect<void, BlobStoreFailure>
-  }
->()('maocode/artifacts/ArtifactStore') {}
+export interface ArtifactStoreShape {
+  /** `filesystem`, `sqlite`, `r2`, …: shown by `artifacts.list` diagnostics and the README. */
+  readonly kind: string
+  readonly write: (key: string, bytes: Uint8Array) => Effect.Effect<void, BlobStoreFailure>
+  readonly read: (key: string) => Effect.Effect<Option.Option<Uint8Array>, BlobStoreFailure>
+  readonly remove: (key: string) => Effect.Effect<void, BlobStoreFailure>
+}
+
+export class ArtifactStore extends Context.Service<ArtifactStore, ArtifactStoreShape>()('maocode/artifacts/ArtifactStore') {}
 
 const failure = (operation: BlobStoreFailure['operation'], key: string) => (cause: { readonly message: string }) =>
   new BlobStoreFailure({ operation, key, message: cause.message })

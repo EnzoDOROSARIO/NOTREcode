@@ -1,20 +1,9 @@
-import {
-  contribute,
-  CurrentInvocation,
-  definePlugin,
-  invoke,
-  localParticipant,
-  minIdPrefix,
-  type Participant,
-  resolveIdPrefix,
-  whenLoaded,
-} from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, invoke, minIdPrefix, type Participant, resolveIdPrefix, whenLoaded } from '@maocode/kernel'
 import { contributeUi } from '@maocode/docklayout/contracts'
 import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsFork, runsPrune, runsStorage } from '@maocode/runs/contracts'
 import { migrate } from '@maocode/storage-sqlite'
-import { makeResolver } from '@maocode/tools-core/workspace'
 import { allowListOf, checkUrl } from '@maocode/web-tools/address-guard'
 import { Clock, Context, Effect, FileSystem, identity, Layer, Option, Path, Redacted, Result, Schema } from 'effect'
 import { Digest, Mac, SecureRandom } from 'effect/crypto'
@@ -43,8 +32,9 @@ import {
 } from './contracts.ts'
 import { makeHandles } from './handles.ts'
 import { artifactLeftovers } from './leftovers.ts'
+import { ArtifactLocalSource, makeLocalSource } from './local-source.ts'
 import { modelsAttachments } from './model-attachments.ts'
-import { ArtifactsOptions, type R2Options, resolveOptions } from './options.ts'
+import { ArtifactsOptions, type R2Options, resolveOptions, r2Endpoint } from './options.ts'
 import { r2ArtifactStore } from './r2-store.ts'
 import { isTextual, sniffMediaType } from './sniff.ts'
 import { loadSource } from './sources.ts'
@@ -81,7 +71,7 @@ const notFound = (id: string) =>
 
 /** Where a `store: 'r2'` installation writes its bucket and the credential variables, when setup cannot use it. */
 const r2ConfigHint =
-  'Set plugins.builtin.artifacts.config.r2: { "accountId": "<account id>", "bucket": "<bucket>", "accessKeyId": "secret:<ALIAS>", "secretAccessKey": "secret:<ALIAS>" } and export MAOCODE_SECRET_<ALIAS> on the server, then retry. The filesystem store stays the default.'
+  'Set plugins.builtin.artifacts.config.r2: { "accountId": "<account id>", "bucket": "<bucket>", "accessKeyId": "secret:<ALIAS>", "secretAccessKey": "secret:<ALIAS>" } (or "endpoint" for an S3-compatible store) and export MAOCODE_SECRET_<ALIAS> on the server, then retry. The filesystem store stays the default.'
 
 const aliasOf = (ref: string) => (ref.startsWith('secret:') ? ref.slice('secret:'.length) : ref).toUpperCase()
 
@@ -117,9 +107,15 @@ const r2LayerOf = (input: {
             }),
         ),
       )
+    const endpoint = r2Endpoint(r2)
+    if (endpoint === undefined)
+      return yield* new ArtifactStorageFailure({
+        message: 'the artifact store is r2 but neither r2.endpoint nor r2.accountId says where the bucket is',
+        hint: r2ConfigHint,
+      })
     const credentials = yield* Effect.all({ accessKeyId: resolve(r2.accessKeyId), secretAccessKey: resolve(r2.secretAccessKey) })
     return r2ArtifactStore({
-      endpoint: `https://${r2.accountId}.r2.cloudflarestorage.com`,
+      endpoint,
       bucket: r2.bucket,
       prefix: r2.prefix ?? 'artifacts/',
       credentials: Effect.succeed({ accessKeyId: Redacted.value(credentials.accessKeyId), secretAccessKey: Redacted.value(credentials.secretAccessKey) }),
@@ -213,8 +209,19 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
       const kind = config.store ?? (root === undefined ? 'sqlite' : 'filesystem')
       if (kind === 'sqlite') yield* migrate({ plugin: 'artifacts-blobs', migrations: blobMigrations })
       const provided = yield* Effect.serviceOption(ArtifactStore)
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
+      const fs = yield* Effect.serviceOption(FileSystem.FileSystem)
+      const path = yield* Effect.serviceOption(Path.Path)
+      const providedSource = yield* Effect.serviceOption(ArtifactLocalSource)
+      const localSource = Option.isSome(providedSource)
+        ? providedSource.value
+        : Option.isSome(fs) && Option.isSome(path)
+          ? yield* makeLocalSource({ baseDir: options.baseDir, localParticipant: options.localParticipant, allowRemotePaths: settings.allowRemotePaths }).pipe(
+              Effect.provideService(FileSystem.FileSystem, fs.value),
+              Effect.provideService(Path.Path, path.value),
+            )
+          : undefined
+      /** The plugin's own folder for its card module; undefined on a host without a path service. */
+      const cardsRoot = Option.isNone(path) ? undefined : path.value.resolve(yield* path.value.fromFileUrl(new URL('..', import.meta.url)))
       const providedHttp = yield* Effect.serviceOption(HttpClient.HttpClient)
       const http = Option.isSome(providedHttp) ? providedHttp.value : Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient)
       const crypto = yield* Layer.build(Layer.mergeAll(Digest.layerWebCrypto, Mac.layerWebCrypto).pipe(Layer.provideMerge(SecureRandom.layerWebCrypto)))
@@ -222,21 +229,26 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
       const mac = Context.get(crypto, Mac.Mac)
       const clock = yield* Clock.Clock
       const buildStore = Effect.fn('artifacts store')(function* () {
+        if (kind === 'filesystem' && root !== undefined && (Option.isNone(fs) || Option.isNone(path)))
+          return yield* new ArtifactStorageFailure({
+            message: 'the filesystem artifact store requires filesystem and path services',
+            hint: 'Provide filesystem and path services, or select the sqlite or r2 artifact store.',
+          })
         const layer: Layer.Layer<ArtifactStore> =
           kind === 'r2'
             ? (yield* r2LayerOf({ r2: options.r2, resolveSecret: options.resolveSecret, now: () => new Date(clock.currentTimeMillisUnsafe()) })).pipe(
                 Layer.provide(Layer.mergeAll(Layer.succeed(HttpClient.HttpClient, http), Layer.succeed(Digest.Digest, digest), Layer.succeed(Mac.Mac, mac))),
               )
-            : kind === 'filesystem' && root !== undefined
-              ? filesystemArtifactStore({ root }).pipe(Layer.provide(Layer.mergeAll(Layer.succeed(FileSystem.FileSystem, fs), Layer.succeed(Path.Path, path))))
+            : kind === 'filesystem' && root !== undefined && Option.isSome(fs) && Option.isSome(path)
+              ? filesystemArtifactStore({ root }).pipe(
+                  Layer.provide(Layer.mergeAll(Layer.succeed(FileSystem.FileSystem, fs.value), Layer.succeed(Path.Path, path.value))),
+                )
               : sqliteArtifactStore.pipe(Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)))
         return Context.get(yield* Layer.build(layer), ArtifactStore)
       })
       const store = Option.isSome(provided) ? provided.value : yield* buildStore()
       const keyBytes = yield* entries.handleKey(yield* Context.get(crypto, SecureRandom.SecureRandom).randomBytes(32))
       const handles = makeHandles({ key: yield* Effect.orDie(Mac.key(Mac.hmacSha256, keyBytes)), mac })
-      const platform = Effect.provideService(FileSystem.FileSystem, fs)
-      const withPath = Effect.provideService(Path.Path, path)
       const dns = options.dns === undefined ? yield* Effect.serviceOption(Dns.Dns) : Option.some(Context.get(yield* Layer.build(options.dns), Dns.Dns))
       const allow = allowListOf(settings.allowHosts)
       const guardUrl = (url: URL) =>
@@ -254,53 +266,19 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           : settings.allowPrivateUrls
             ? Effect.void
             : checkUrl({ url, allow }).pipe(
-              Option.isSome(dns) ? Effect.provideService(Dns.Dns, dns.value) : identity,
-              Effect.flatMap(verdict =>
-                verdict._tag === 'Allowed'
-                  ? Effect.void
-                  : Effect.fail(
-                      new ArtifactRejected({
-                        reason: 'blocked-url',
-                        message: `refused to fetch ${url.href}: ${verdict.reason}`,
-                        hint: `Download the file yourself and attach it by path, or add "${url.hostname}" (or its CIDR range) to plugins.builtin.artifacts.config.allowHosts.`,
-                      }),
-                    ),
-              ),
-            )
-      const resolveInWorkspace = yield* makeResolver.pipe(platform, withPath)
-      const local = options.localParticipant ?? localParticipant
-      const resolvePath = Effect.fn('artifacts resolve path')(function* (input: string) {
-        const caller = (yield* CurrentInvocation).participant
-        const isLocal = caller.id === local.id && caller.kind === local.kind
-        if (isLocal) return options.baseDir === undefined ? path.resolve(input) : path.resolve(options.baseDir, input)
-        // Agents, and remote callers once allowRemotePaths is on, read inside the workspace root only.
-        if (caller.kind === 'agent' || settings.allowRemotePaths)
-          return yield* resolveInWorkspace(input).pipe(
-            Effect.map(resolved => resolved.absolute),
-            Effect.mapError(error =>
-              error._tag === 'PathOutsideWorkspace'
-                ? new ArtifactRejected({
-                    reason: 'blocked-path',
-                    message: `${input} is outside the workspace ${error.root}`,
-                    hint:
-                      caller.kind === 'agent'
-                        ? 'Agents attach files inside the workspace only: copy the file into the workspace, or ask the user to attach it.'
-                        : 'Remote callers attach files inside the workspace root only: copy the file into the workspace, or send it as base64 or text.',
-                  })
-                : new ArtifactRejected({
-                    reason: 'blocked-path',
-                    message: `the workspace of this agent could not be resolved (${error._tag})`,
-                    hint: 'Enable the tools-core plugin (it serves workspace.root), or send the file as base64 or text.',
-                  }),
-            ),
-          )
-        return yield* new ArtifactRejected({
-          reason: 'blocked-path',
-          message: `${caller.kind} caller ${caller.id} may not read files on this machine by path`,
-          hint: 'Send the file as base64 or text instead, or set plugins.builtin.artifacts.config.allowRemotePaths to true to let remote callers attach local files.',
-        })
-      })
-
+                Option.isSome(dns) ? Effect.provideService(Dns.Dns, dns.value) : identity,
+                Effect.flatMap(verdict =>
+                  verdict._tag === 'Allowed'
+                    ? Effect.void
+                    : Effect.fail(
+                        new ArtifactRejected({
+                          reason: 'blocked-url',
+                          message: `refused to fetch ${url.href}: ${verdict.reason}`,
+                          hint: `Download the file yourself and attach it by path, or add "${url.hostname}" (or its CIDR range) to plugins.builtin.artifacts.config.allowHosts.`,
+                        }),
+                      ),
+                ),
+              )
       const readBytes = (artifact: Artifact) =>
         store.read(artifact.id).pipe(
           Effect.mapError(blobFailure),
@@ -372,12 +350,12 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         const loaded = yield* loadSource({
           input,
           maxBytes: settings.maxBytes,
-          resolvePath,
+          localSource,
           guardUrl,
           http,
           maxRedirects: settings.maxRedirects,
           fetchTimeoutSeconds: settings.fetchTimeoutSeconds,
-        }).pipe(platform, withPath)
+        })
         const id = `sha256:${yield* digest.digestHex(Digest.sha256, loaded.bytes)}`
         const now = yield* Clock.currentTimeMillis
         const pinned = input.pinned === true
@@ -431,7 +409,8 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         options.cards === false
           ? []
           : [
-              yield* serveUiFolder({ plugin: 'artifacts', root: path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url))) }),
+              // Reading the card module needs a filesystem: a host without one draws no card, and must still load.
+              ...(cardsRoot === undefined ? [] : [yield* serveUiFolder({ plugin: 'artifacts', root: cardsRoot })]),
               contributeUi({
                 plugin: 'artifacts',
                 entries: [

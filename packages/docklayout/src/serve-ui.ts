@@ -1,5 +1,5 @@
 import { contribute, whenLoaded } from '@maocode/kernel'
-import { Context, Effect, FileSystem, Layer, Path } from 'effect'
+import { Context, Effect, FileSystem, Layer, Option, Path } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { uiModule, UiModuleUnavailable } from './contracts.ts'
 import { embeddedUi } from './embedded-ui.ts'
@@ -29,8 +29,9 @@ const embeddedSource = (plugin: string, path: string): string | undefined => emb
  * runs inside any contribution.
  */
 export const makeUiReader = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
+  // Optional: a host without a filesystem (a Worker, a Durable Object) still serves the embedded modules.
+  const fs = yield* Effect.serviceOption(FileSystem.FileSystem)
+  const path = yield* Effect.serviceOption(Path.Path)
   const digest = Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
   return Effect.fn('ui module read')(function* (root: string | undefined, input: { readonly plugin: string; readonly path: string }) {
     const match = uiPath.exec(input.path)
@@ -42,12 +43,14 @@ export const makeUiReader = Effect.gen(function* () {
       return { source: embedded, sha256: yield* digest.digestHex(Digest.sha256, bytes), contentType: contentTypeOf(match[1] ?? 'js') }
     }
     if (root === undefined) return yield* unavailable(input.plugin, input.path, 'the plugin ships no UI folder')
-    const realRoot = yield* fs
-      .realPath(path.join(root, 'ui'))
+    if (Option.isNone(fs) || Option.isNone(path))
+      return yield* unavailable(input.plugin, input.path, "this host has no filesystem, so only the plugin's embedded UI is served")
+    const realRoot = yield* fs.value
+      .realPath(path.value.join(root, 'ui'))
       .pipe(Effect.mapError(() => unavailable(input.plugin, input.path, 'the plugin has no ui/ folder')))
-    const file = yield* fs.realPath(path.join(root, input.path)).pipe(Effect.mapError(() => unavailable(input.plugin, input.path, 'no such file')))
-    if (!file.startsWith(realRoot + path.sep)) return yield* unavailable(input.plugin, input.path, 'the path leaves the ui/ folder')
-    const bytes = yield* fs.readFile(file).pipe(Effect.mapError(error => unavailable(input.plugin, input.path, error.message)))
+    const file = yield* fs.value.realPath(path.value.join(root, input.path)).pipe(Effect.mapError(() => unavailable(input.plugin, input.path, 'no such file')))
+    if (!file.startsWith(realRoot + path.value.sep)) return yield* unavailable(input.plugin, input.path, 'the path leaves the ui/ folder')
+    const bytes = yield* fs.value.readFile(file).pipe(Effect.mapError(error => unavailable(input.plugin, input.path, error.message)))
     return { source: new TextDecoder().decode(bytes), sha256: yield* digest.digestHex(Digest.sha256, bytes), contentType: contentTypeOf(match[1] ?? 'js') }
   })
 })

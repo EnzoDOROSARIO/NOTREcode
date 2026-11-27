@@ -11,8 +11,10 @@ const SecretRef = Schema.String.check(
 
 /** Where R2 bytes live: `<endpoint>/<bucket>/<prefix><sha256 hex>`. */
 const R2Options = Schema.Struct({
-  /** The Cloudflare account id: the endpoint is `https://<accountId>.r2.cloudflarestorage.com`. */
-  accountId: Schema.NonEmptyString,
+  /** The Cloudflare account id: the endpoint is `https://<accountId>.r2.cloudflarestorage.com`. Omit it when `endpoint` is set. */
+  accountId: Schema.optionalKey(Schema.NonEmptyString),
+  /** The S3 API endpoint, when it is not Cloudflare: `http://127.0.0.1:9000`, MinIO, another S3-compatible store. Default `https://<accountId>.r2.cloudflarestorage.com`. */
+  endpoint: Schema.optionalKey(Schema.NonEmptyString),
   bucket: Schema.NonEmptyString,
   /** Key prefix inside the bucket. Default `artifacts/`. */
   prefix: Schema.optionalKey(Schema.NonEmptyString),
@@ -22,6 +24,10 @@ const R2Options = Schema.Struct({
   secretAccessKey: SecretRef,
 })
 export type R2Options = typeof R2Options.Type
+
+/** The endpoint an `r2` store talks to: the configured one, else the account's Cloudflare URL, else undefined (setup says what is missing). */
+export const r2Endpoint = (r2: R2Options): string | undefined =>
+  r2.endpoint ?? (r2.accountId === undefined ? undefined : `https://${r2.accountId}.r2.cloudflarestorage.com`)
 
 /** `plugins.builtin.artifacts.config`. Every bound has a default, so the plugin works with `{}`. */
 export const ArtifactsOptions = Schema.Struct({
