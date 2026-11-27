@@ -8,6 +8,7 @@ import { AppStyle } from 'foldkit-mixins/app'
 import { Theme } from 'foldkit-mixins/theme'
 import { Module } from 'foldkit-surface'
 import { kernelClientLayer, pageClient } from './kernel-client.ts'
+import { connectionOf } from './connection-choice.ts'
 import { threadsApplication, uiModule } from './main.ts'
 import { layoutStoreLayer } from './layout.ts'
 import { registerServiceWorker } from './install.ts'
@@ -48,11 +49,11 @@ if (container === null) throw new Error('the page has no #app element; restore i
 
 /**
  * Four ways in: the server's own build (the login link in the fragment, or a kept session, connects to this origin); a
- * pairing link in the fragment opens the pairing page; `?relay=1`, or a page served without the dev meta tags, connects
- * through the relay with the credentials this browser paired with; otherwise the dev transport. The pairing page and
- * the relay client (its X25519/AES-GCM handshake) load only on their paths.
+ * pairing link in the fragment opens the pairing page; `?relay=1`, or a page served without a transport of its own,
+ * connects through the relay with the credentials this browser paired with; otherwise the address the page was given.
+ * The pairing page and the relay client (its X25519/AES-GCM handshake) load only on their paths.
  */
-const viaRelay = new URLSearchParams(globalThis.location.search).has('relay') || (!served && meta('maocode-ws') === '')
+const connection = () => connectionOf({ served, search: globalThis.location.search, ws: meta('maocode-ws'), token: meta('maocode-token') })
 
 const relayConnection = async () => {
   const [{ Pairing }, { RelaySocket }] = await Promise.all([import('./pair.ts'), import('@maocode/relay/client')])
@@ -149,7 +150,7 @@ const start = async () => {
     const pairing = Pairing.linkOf(globalThis.location.hash)
     if (Option.isSome(pairing)) return Runtime.run(Runtime.makeApplication({ ...Pairing.application(pairing.value), container }))
   }
-  const relay = viaRelay ? await relayConnection() : Option.none()
+  const relay = connection() === 'relay' ? await relayConnection() : Option.none()
   const resources = Option.getOrElse(relay, devConnection)
   adoptViewer()
   return Runtime.run(Runtime.makeApplication({ ...threadsApplication, container, resources: Layer.provideMerge(layoutStoreLayer, resources) }))

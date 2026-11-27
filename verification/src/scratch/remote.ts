@@ -135,13 +135,20 @@ export class Remote {
   static readonly captureCacheDir = (options: { readonly directory: string; readonly tag: string }) => `${options.directory}/maocode-verify-vite-${options.tag}`
 
   /**
-   * A `mao serve` answer is not a page (404 JSON, or the transport's own body); a web app's is. A page that carries its
-   * own `maocode-ws`/`maocode-token` connects by itself; one that does not gets them injected from `--token`.
+   * A `mao serve` answer may be a page (its built-in web app) or the transport's own body (404 JSON); a separately
+   * served web app is a page too. A page that carries its own `maocode-ws`/`maocode-token` connects by itself; one that
+   * does not gets them injected from `--token`. A page carrying `maocode-served` is the installation's *own* build, which
+   * signs in through that origin at a login session a capture has none of: it is reached through its transport instead,
+   * so the repo's app can be served locally against it.
    */
   static readonly classify = (response: { readonly status: number; readonly contentType: string | undefined; readonly body: string }): RemoteProbe => {
     const html = response.status === 200 && (response.contentType ?? '').includes('text/html') && /<html[\s>]/iu.test(response.body)
     if (!html) return { kind: 'transport' }
     const connection = PageMeta.readConnectionMeta(response.body)
+    if (connection.wsUrl !== undefined && connection.token !== undefined) return { kind: 'page', ...connection }
+    // The installation's own build carries `maocode-served` and signs in at that origin; a capture has no session there,
+    // so it reaches the installation through the transport the caller gave.
+    if (/<meta[^>]*\bname=["']maocode-served["']/iu.test(response.body)) return { kind: 'transport' }
     return { kind: 'page', ...connection }
   }
 

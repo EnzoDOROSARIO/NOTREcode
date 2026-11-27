@@ -128,6 +128,27 @@ describe('what a --url serves', () => {
     expect(Remote.classify({ status: 404, contentType: 'application/json', body: '{"_tag":"NotFound"}' })).toEqual({ kind: 'transport' })
   })
 
+  it('takes the transport of a served page that declares none, instead of opening its sign-in screen', () => {
+    // `mao serve` answers `/` with the web app built in and the `maocode-served` marker, which sends the page to its own
+    // origin and a login session. A capture has no session: it must reach that installation through the transport it was
+    // given, so the served marker alone does not make a page one to open as its own app.
+    const served = Remote.classify({
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      body: '<html><head><meta name="maocode-served" content="1"><title>maocode</title></head><body><div id="app"></div></body></html>',
+    })
+    expect(served).toEqual({ kind: 'transport' })
+  })
+
+  it('still opens a page that carries its own transport, marker or not', () => {
+    const marked = Remote.classify({
+      status: 200,
+      contentType: 'text/html',
+      body: '<html><head><meta name="maocode-served" content="1"><meta name="maocode-ws" content="ws://10.0.0.5:3080"><meta name="maocode-token" content="page-tok"></head></html>',
+    })
+    expect(marked).toEqual({ kind: 'page', wsUrl: 'ws://10.0.0.5:3080', token: 'page-tok' })
+  })
+
   it('injects the three meta tags into a page that has none, and leaves a connected page alone', () => {
     const connection = { wsUrl: 'ws://10.0.0.5:3080', token: 'tok-123', serverUrl: 'http://10.0.0.5:3080' }
     const injected = PageMeta.injectConnectionMeta('<html><head><title>app</title></head><body></body></html>', connection)
