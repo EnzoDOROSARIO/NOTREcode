@@ -87,8 +87,11 @@ Claims about speed or memory need numbers from a command you ran, on named hardw
 ## Plans
 
 1. `plans/` holds the charter and topic plans with status tags (`MUST`, `DECIDED`, `PREFERRED`, `CANDIDATE`, `OPEN`, `DEFERRED`, `REJECTED`). Do not silently promote a candidate or weaken a `MUST`; ask.
-2. Long runs keep a progress table with a "Resume here" line in the relevant plan; commit after each milestone.
-3. `poc/` holds proofs of concept. Each has a README with what it proves, measured numbers and limitations. A PoC is evidence, not product code: port what survives into `packages/`.
+2. In the same session, before or with the first code, record every user-agreed feature request or change of intent as a plain, link-free [VISION.md](VISION.md) line with a `○`/`◐`/`✓`/`✗` status and a `missing:` clause.
+3. Record every decision in a status-tagged row in the matching `plans/*.md`; also record every deferral in [plans/31-deferred.md](plans/31-deferred.md).
+4. Version working plans written outside the repo in `plans/` before their chunks land. If no chunks land that day, version the plan by the end of the same day.
+5. Long runs keep a progress table with a "Resume here" line in the relevant plan; commit after each milestone.
+6. `poc/` holds proofs of concept. Each has a README with what it proves, measured numbers and limitations. A PoC is evidence, not product code: port what survives into `packages/`.
 
 ## Skills
 
