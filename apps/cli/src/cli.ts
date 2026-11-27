@@ -32,8 +32,6 @@ const described =
     command.pipe(Command.withDescription(describeCommand(path)), Command.withShortDescription(commandEntry(path)?.summary ?? describeCommand(path)))
 
 /** Mirrors the memory contract literals; the operation schemas stay the source of truth. */
-const memoryScopes = ['personal', 'project', 'team'] as const
-const memoryKinds = ['user', 'feedback', 'project', 'reference'] as const
 const operationKinds = ['query', 'mutation', 'stream', 'subscription'] as const
 const outputFormats = ['text', 'json', 'stream-json'] as const
 const permissionModes = ['ask', 'auto-edit', 'full-access', 'full-auto'] as const
@@ -1921,28 +1919,6 @@ const accept = Command.make(
     ),
 ).pipe(described('accept'))
 
-const memory = (generated: Generated) =>
-  Command.make('memory').pipe(
-    described('memory'),
-    generatedCommands.withGenerated(generated, 'memory', [
-      Command.make(
-        'note',
-        {
-          text: Argument.String('text').pipe(Argument.withDescription('The note; credential shapes are redacted before storage.')),
-          scope: Flag.Literals('scope', memoryScopes).pipe(Flag.withDefault('project'), Flag.withDescription('personal | project | team.')),
-          kind: Flag.Literals('kind', memoryKinds).pipe(Flag.withDefault('project'), Flag.withDescription('user | feedback | project | reference.')),
-          tags: Flag.String('tags').pipe(Flag.withDefault(''), Flag.withDescription('Comma-separated tags.')),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/memory.ts'),
-            module => module.memory.note(targetOf(config), { text: config.text, scope: config.scope, kind: config.kind, tags: commaList(config.tags) }),
-          ),
-      ).pipe(described('memory note')),
-    ]),
-  )
-
 const identity = Command.make('identity', {}, () =>
   run(
     () => import('./commands/identity.ts'),
@@ -2588,7 +2564,6 @@ const builders = [
   ['acp', (generated: Generated) => generatedCommands.attach(generated, acp)],
   ['page', (generated: Generated) => page(generated)],
   ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],
-  ['memory', (generated: Generated) => memory(generated)],
   ['fleet', (generated: Generated) => fleet(generated)],
   ['compute', (generated: Generated) => compute(generated)],
   ['worker', (generated: Generated) => worker(generated)],

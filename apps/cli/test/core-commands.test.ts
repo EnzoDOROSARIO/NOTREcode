@@ -32,7 +32,6 @@ const coreCommands = {
   'lkg.ts': 'keep: last-known-good recovery must run without a kernel',
   'logs.ts': 'moves to plugins/processes (plugin-first-cli streams batch)',
   'mcp.ts': 'moves to plugins/mcp (plugin-first-cli transports batch)',
-  'memory.ts': 'deletes with the C4 delete batch: one operation plus an exposure render',
   'ops.ts': 'keep: registry introspection (`mao ops *`)',
   'packs.ts': 'keep: pack management is plugin management',
   'page.ts': 'moves to plugins/webmcp (plugin-first-cli transports batch)',

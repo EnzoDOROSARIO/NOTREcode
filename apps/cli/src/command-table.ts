@@ -796,13 +796,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { localOnly: 'an editor spawns mao acp on its own machine and talks to it over stdio' },
   },
   {
-    path: 'memory note',
-    summary: 'Save a durable note.',
-    target: ops('memory.note'),
-    json: 'Note',
-    remote: { via: 'remote' },
-  },
-  {
     path: 'fleet enroll',
     summary: 'Issue a short-lived token and print the `mao worker join` command for the other machine.',
     target: ops('fleet.enroll'),
