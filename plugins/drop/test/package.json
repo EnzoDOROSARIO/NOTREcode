@@ -1,0 +1,21 @@
+{
+  "name": "@maocode/drop-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/artifacts": "workspace:*",
+    "@maocode/drop": "workspace:*",
+    "@maocode/inbox": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/members": "workspace:*",
+    "@maocode/participants": "workspace:*",
+    "@maocode/runs": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "effect": "catalog:"
+  }
+}
