@@ -16,11 +16,11 @@ import { runsFork, runsPrune, runsStorage } from '@maocode/runs/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { makeResolver } from '@maocode/tools-core/workspace'
 import { allowListOf, checkUrl } from '@maocode/web-tools/address-guard'
-import { Clock, Context, Effect, FileSystem, identity, Layer, Option, Path, Redacted, Schema } from 'effect'
+import { Clock, Context, Effect, FileSystem, identity, Layer, Option, Path, Redacted, Result, Schema } from 'effect'
 import { Digest, Mac, SecureRandom } from 'effect/crypto'
 import { Base64 } from 'effect/encoding'
 import { FetchHttpClient, HttpClient } from 'effect/http'
-import { Dns } from 'effect/net'
+import { Dns, NetAddress } from 'effect/net'
 import { SqlClient } from 'effect/sql'
 import { ArtifactStore, blobMigrations, type BlobStoreFailure, filesystemArtifactStore, sqliteArtifactStore } from './blob-store.ts'
 import { catalogMigrations, makeCatalog } from './catalog.ts'
@@ -62,7 +62,7 @@ export interface ArtifactsPluginOptions extends ArtifactsOptions {
   readonly expose?: boolean | undefined
   /** The installation's own identity: the one caller whose `path` sources are read anywhere. Default `{ id: 'local', kind: 'human' }`. */
   readonly localParticipant?: Participant | undefined
-  /** Name resolution for the URL address guard. Default: a `Dns` service from the context; without one only literals are checked. */
+  /** Name resolution for the URL address guard. Without DNS, non-allowlisted hostnames are refused. */
   readonly dns?: Layer.Layer<Dns.Dns> | undefined
   /** Resolves the `store: 'r2'` credential references. Given by the runtime's Secrets; `store: 'r2'` fails setup without it. */
   readonly resolveSecret?: ResolveSecret | undefined
@@ -240,9 +240,20 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
       const dns = options.dns === undefined ? yield* Effect.serviceOption(Dns.Dns) : Option.some(Context.get(yield* Layer.build(options.dns), Dns.Dns))
       const allow = allowListOf(settings.allowHosts)
       const guardUrl = (url: URL) =>
-        settings.allowPrivateUrls
-          ? Effect.void
-          : checkUrl({ url, allow }).pipe(
+        !settings.allowPrivateUrls &&
+        Option.isNone(dns) &&
+        !allow.hosts.has(url.hostname.toLowerCase()) &&
+        Result.isFailure(NetAddress.ipFromString(url.hostname.replace(/^\[|\]$/g, '')))
+          ? Effect.fail(
+              new ArtifactRejected({
+                reason: 'blocked-url',
+                message: `refused to fetch ${url.href}: DNS validation is unavailable`,
+                hint: 'Provide DNS validation, explicitly allow this host, or send the file as base64 or text.',
+              }),
+            )
+          : settings.allowPrivateUrls
+            ? Effect.void
+            : checkUrl({ url, allow }).pipe(
               Option.isSome(dns) ? Effect.provideService(Dns.Dns, dns.value) : identity,
               Effect.flatMap(verdict =>
                 verdict._tag === 'Allowed'

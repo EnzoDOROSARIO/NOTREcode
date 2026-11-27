@@ -143,6 +143,35 @@ describe('url sources', () => {
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.live('without a DNS service, an address the host could not validate is refused before any request', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      // No `dns` option and no `Dns.Dns` in the context: the guard cannot resolve `example.com`, so it refuses it.
+      const kernel = yield* artifactsKernel({ scratch: dir, artifacts: { fetchTimeoutSeconds: 1 } })
+      const refused = failureOf(yield* Effect.exit(kernel.invoke(artifactsPut, { url: 'http://example.com/x.png' })))
+      assert(refused._tag === 'ArtifactRejected')
+      assert.strictEqual(refused.reason, 'blocked-url')
+      assert.include(refused.message, 'DNS validation is unavailable')
+      assert.include(refused.hint, 'explicitly allow this host')
+      // A literal address needs no resolution, so it still reaches the address rules instead of the DNS refusal.
+      const literal = failureOf(yield* Effect.exit(kernel.invoke(artifactsPut, { url: 'http://169.254.169.254/latest/meta-data/' })))
+      assert(literal._tag === 'ArtifactRejected')
+      assert.strictEqual(literal.reason, 'blocked-url')
+      assert.include(literal.message, '169.254.169.254')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('an explicitly allowlisted hostname is fetched without DNS, so a listed host needs no resolver', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const server = yield* httpStub(() => Effect.succeed(HttpServerResponse.uint8Array(pngBytes(), { contentType: 'image/png' })))
+      const host = new URL(server.baseUrl).hostname
+      const kernel = yield* artifactsKernel({ scratch: dir, artifacts: { allowHosts: [host], fetchTimeoutSeconds: 1 } })
+      const stored = yield* kernel.invoke(artifactsPut, { url: `${server.baseUrl}/shots/dot.png` })
+      assert.deepInclude(stored, { name: 'dot.png', mediaType: 'image/png' })
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('every redirect hop passes the guard: an allowed host may not bounce the fetch to a private one', () =>
     Effect.gen(function* () {
       const dir = yield* scratch
