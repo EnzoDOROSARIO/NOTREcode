@@ -14,7 +14,9 @@ class KnipGateFailed extends Schema.TaggedError<KnipGateFailed>()('KnipGateFaile
 const runKnip = Effect.fn('knip run')(function* (input: { readonly root: string; readonly knip: string }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const handle = yield* spawner.spawn(
-    ChildProcess.make(input.knip, ['--reporter', 'json', '--no-progress', '--no-exit-code', '--no-config-hints', '--cache'], { cwd: input.root }),
+    ChildProcess.make(input.knip, ['--reporter', 'json', '--no-progress', '--no-exit-code', '--no-config-hints', '--include-entry-exports', '--cache'], {
+      cwd: input.root,
+    }),
   )
   const [stdout, stderr] = yield* Effect.all(
     [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],

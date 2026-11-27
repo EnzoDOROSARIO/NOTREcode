@@ -7,19 +7,22 @@ import { KnipGate } from '../gate.ts'
  * The issue kinds dshfiles fails on and maocode only plumbed: a dependency a file imports without declaring it, a binary
  * a script runs without a package providing it, and an import that resolves to nothing. Each fixture is planted in a
  * repository knip can scan (a root workspace, one package, one reached file), because knip reports nothing for a file
- * nothing imports and skips workspaces that configure none.
+ * nothing imports and skips workspaces that configure none. The config also sets `includeEntryExports`, as the
+ * repository's does: a fixture that left it off would report under other settings than the gate's and still pass.
  */
 
 const repositoryRoot = new URL('../../..', import.meta.url).pathname
 
 /**
- * `knip.jsonc`: knip's defaults as TypeScript callers see them (no `main`/`bin` entry, so a package's `index.ts` is
- * scanned like any other project file), plus the one setting a case exercises.
+ * `knip.jsonc`: the gate's settings (entry exports on, every kind in `findings.ts`) on knip's defaults as TypeScript
+ * callers see them (no `main`/`bin` entry, so a package's `index.ts` is scanned like any other project file), plus the
+ * one setting a case exercises.
  */
 const knipConfig = (extra: { readonly ignoreDependencies?: ReadonlyArray<string> }): string =>
   `${JSON.stringify(
     {
       include: ['files', 'dependencies', 'devDependencies', 'unlisted', 'binaries', 'unresolved', 'exports', 'types'],
+      includeEntryExports: true,
       workspaces: { '.': { entry: [], project: ['*.{ts,mjs}'] }, 'packages/*': { entry: [], project: ['**/*.{ts,mjs}'] } },
       ...extra,
     },
@@ -55,7 +58,7 @@ const fixtures: ReadonlyArray<Fixture> = [
       'package.json': JSON.stringify({ name: 'fixture', private: true, type: 'module', scripts: { check: 'missing-tool --color always' } }, null, 2),
       'pnpm-workspace.yaml': 'packages:\n  - packages/*\n',
       'packages/a/package.json': JSON.stringify(dependency, null, 2),
-      'packages/a/src/index.ts': 'export const a = 1\n',
+      'packages/a/src/index.ts': 'console.log(1)\n',
     },
     findings: ['over cap: . binaries 1 > 0', '  package.json:1 unused binaries missing-tool'],
   },
@@ -65,7 +68,7 @@ const fixtures: ReadonlyArray<Fixture> = [
       'package.json': JSON.stringify({ name: 'fixture', private: true, type: 'module' }, null, 2),
       'pnpm-workspace.yaml': 'packages:\n  - packages/*\n',
       'packages/a/package.json': JSON.stringify(dependency, null, 2),
-      'packages/a/src/index.ts': "export { a } from './missing.ts'\n",
+      'packages/a/src/index.ts': "import './missing.ts'\n",
     },
     findings: ['over cap: packages/a unresolved 1 > 0', '  packages/a/src/index.ts:1 unused unresolved ./missing.ts'],
   },

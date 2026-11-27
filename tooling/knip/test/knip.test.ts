@@ -45,8 +45,11 @@ const fixture = {
   'package.json': JSON.stringify({ name: 'fixture', private: true, type: 'module' }),
   'pnpm-workspace.yaml': 'packages:\n  - packages/*\n',
   'packages/a/package.json': JSON.stringify({ name: '@fixture/a', private: true, type: 'module', exports: { '.': './src/index.ts' } }),
-  'packages/a/src/index.ts': "export { used } from './used.ts'\n",
+  // The index uses its export rather than re-exporting it: with entry exports on, a re-export is reported as unused too.
+  'packages/a/src/index.ts': "import { used } from './used.ts'\n\nconsole.log(used)\n",
   'packages/a/src/used.ts': 'export const used = 1\n',
+  // The repository's knip.jsonc turns entry exports on; a fixture that leaves them off would report under other settings.
+  'knip.jsonc': `${JSON.stringify({ includeEntryExports: true })}\n`,
 }
 
 describe('knip gate', () => {

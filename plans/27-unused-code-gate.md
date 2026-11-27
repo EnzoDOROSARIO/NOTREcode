@@ -5,6 +5,17 @@ Status: `DECIDED` (row "Unused code gate" in [09-decisions.md](09-decisions.md))
 
 Resume here: apply the list below, then `node tooling/knip/main.ts --write` to lower the caps.
 
+## Entry exports (2026-11-27, wave 4)
+
+`knip.jsonc` now sets `includeEntryExports`, as dshfiles does through its `include` (tooling/knip/README.md, rule 6). On
+main that reported 976 exports and types no other file imports, against 47 under knip's default, and
+`tooling/knip/caps.json` records 887 of them across 67 workspaces. 729 sit in a plugin's `src/index.ts` re-exports and 138
+in its `contracts`, `settings-contracts` and `ports` modules; the 20 left are in the `evals`, `docs`, `deploy` and
+`apps` entry scripts. For the re-exports, the question a row answers is whether anything in maocode should import the
+name rather than reach it through the plugin's barrel: nothing here does today, and knip's string-reference heuristic
+(a literal naming an export) hides some of them from the report, measured on 153 of the 976. A cap that rises means a new
+declaration nothing imports; delete it, or import it from where it belongs.
+
 ## Not applied (2026-11-25)
 
 Each item is a knip finding in a directory another agent was editing when the gate landed. Exports and types: drop the

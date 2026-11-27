@@ -14,17 +14,36 @@ than its cap in [caps.json](caps.json).
 3. **Entry points are declared, not ignored.** [knip.jsonc](../../knip.jsonc) lists, per workspace glob, the files something
    launches by path: `bench/*.ts`, plugin `ui/*.js` modules registered as `{ _tag: 'Module', path }`, processes tests spawn
    (`test/fixtures/*`), opt-in `smoke.ts` checks, `apps/cli/build.ts`, the Alchemy deploy configs and the docs site. The only
-   ignores are lint-rule fixtures (data fed to oxlint) and the per-operation types `pnpm run sdk:gen` emits.
+   ignores are lint-rule fixtures (data fed to oxlint), the per-operation types `pnpm run sdk:gen` emits, and the
+   declarations of the globbed entries under 6.
 4. **Workspace edges belong to `lint:cycles`.** knip skips `@maocode/*` dependencies: [tooling/workspace-cycles/unused.ts](../workspace-cycles/unused.ts)
    checks them and knows that a test package links its parent.
 5. **A `declare module` augmentation target needs `@public`.** knip cannot see the augmentation as a use; the kernel's
    `ScopeLevelRegistry` and `ParticipantKindRegistry` carry the tag.
+6. **Entry files' own exports are reported too.** `includeEntryExports` is on in [knip.jsonc](../../knip.jsonc), as dshfiles
+   has it through its `include`, so an export only the entry file declares is a finding: 976 on main at wave 4, against 47
+   under knip's default. It is a config setting, not a `--include-entry-exports` flag in `gate.ts`: knip's own config wins
+   over the flag in the fixture repositories the tests write, and one switch the gate and its tests both read is one
+   switch to get wrong. Two kinds of declaration stay, for their own reasons:
+   1. **A path-launched entry's declarations are its API**, and `ignoreIssues` keeps them: a plugin `ui/*.js` module is
+      loaded by name, a probe in `apps/web/test/fixtures` by URL from a page, `apps/web/src/web/ui/parts.ts` by the scene
+      bundles. Nothing imports those files, so their declarations are data, like the lint fixtures.
+   2. **A declaration is capped, never tagged `@public`.** A body declaration above its cap is a finding, and 67
+      workspaces now record 887 of them: 729 in a plugin's `src/index.ts` re-exports, 138 in a plugin's `contracts`,
+      `settings-contracts` and `ports` modules, and 20 in the `evals`, `docs`, `deploy` and `apps` entry scripts. On main
+      at wave 4 only 138 of them had no importer inside `src` and only 5 were unreferenced even in their own file
+      (`BlobStoreFailure`, `sniffMediaType`, `RenamePreviewOutput`, `remoteThreadPeerOperations`, `PortalsStore`), so the
+      signal to act on is "a new one appears", which the caps give. The `@public` tag means "knip cannot see this use"
+      (declaration merging, a name a test writes to a file), not "public API": tagging a re-export to silence the gate
+      hides the one signal that asks whether anything should import it. Caps go down; the tag is not raised.
 
 ## Cost
 
 knip caches in `node_modules/.cache/knip`. Measured on this machine (Apple Silicon laptop, 2026-11-25, 12 agents running,
 load average 18–40), `node --run lint:unused`: 2.3–2.5 s CPU per run; wall 1.7–2.5 s at load 18 and 8–12 s at load 40;
-3.5 s with a cold cache.
+3.5 s with a cold cache. With entry exports on (2026-11-27, same machine, more agents): 5.6 s CPU and 22.6 s wall cold,
+about 8 s warm. One stronger machine would still fit; the next step for that is a fixture repository rather than the whole
+workspace per case.
 
 ## Numbers (2026-11-25)
 
@@ -45,9 +64,12 @@ Every remaining export and type sits in a directory another agent was editing at
 gate fails with `packages/a/src/used.ts:2 unused exports planted`, that `--write` does not raise a cap, and that removing
 the export passes again and drops the cap. Making the gate pass `--exclude exports` to knip fails that test.
 
+The knip.test.ts fixture writes the `knip.jsonc` the repository uses for entry exports (`includeEntryExports: true`):
+its one file imports its export, so only what the test plants is a finding.
+
 [knip-kinds.test.ts](test/knip-kinds.test.ts) plants the three kinds dshfiles fails on that nothing exercised here: a
 dependency a file imports without declaring it (`unlisted`), a script running a binary no package provides (`binaries`),
 and an import resolving to nothing (`unresolved`). Each fixture writes its own `knip.jsonc` (entry `[]`, the `packages/*`
 project glob) because knip skips a workspace whose `package.json` configures neither scripts nor dependencies and reports
-nothing for a file nothing imports. Dropping a kind from `itemTypes` in [findings.ts](findings.ts) makes it pass, so the
-test fails.
+nothing for a file nothing imports, and typeless strings an entry file exports are findings of their own under entry
+exports. Dropping a kind from `itemTypes` in [findings.ts](findings.ts) makes it pass, so the test fails.

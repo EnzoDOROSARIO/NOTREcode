@@ -4,6 +4,9 @@
   // README or a check, a module a plugin loads at runtime, a process a test spawns), never a blanket ignore: a file that
   // nothing launches and nothing imports is dead code and must fail the gate.
   "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  // Entry files' own exports are findings too (dshfiles sets this through `include`): 976 on main at wave 4 against 47
+  // under knip's default. tooling/knip/caps.json holds what is left; an export only an entry declares is the finding.
+  "includeEntryExports": true,
   "workspaces": {
     ".": {
       // `node bench/<experiment>/<script>.ts`; the experiment bundles each file under entries/ by path.
@@ -79,7 +82,19 @@
   // test-package convention (a test package links its parent) and the acceptance suite's exemption.
   "ignoreDependencies": ["^@maocode/"],
   // `pnpm run sdk:gen` emits one named type per operation shape for SDK callers; the operation Schema is the source.
-  "ignoreIssues": { "packages/sdk/src/generated/**": ["types"] },
+  // `includeEntryExports` (above) reports the declarations of every entry file, and a file something
+  // launches by path is imported by nothing: a plugin's `ui/*.js` module is loaded by name (`{ _tag: 'Module', path }`),
+  // a probe in `test/fixtures` by URL from a page, `ui/parts.ts` by the scene bundles. Those declarations are the entry's
+  // API, so they are data like the lint fixtures below.
+  "ignoreIssues": {
+    "packages/sdk/src/generated/**": ["types"],
+    "plugins/*/ui/*.js": ["exports"],
+    "packages/runtime/ui/*.js": ["exports"],
+    "docs/guide/*/ui/*.js": ["exports"],
+    "apps/web/test/fixtures/*.ts": ["exports"],
+    "plugins/*/test/fixtures/*.ts": ["exports", "types"],
+    "apps/web/src/web/ui/parts.ts": ["types"],
+  },
   // Lint rule fixtures are data: check-fixtures.ts feeds each file to oxlint and nothing imports them.
   "ignore": ["tooling/antislop/*/fixtures/**"],
 }
