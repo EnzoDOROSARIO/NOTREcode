@@ -1,5 +1,5 @@
 import { GenerationRejected, InvalidInput, WireError } from '@maocode/kernel'
-import { kebab } from '@maocode/mcp/schema-fields'
+import { kebab } from '@maocode/mcp/kebab'
 import { Option, Schema } from 'effect'
 import { commandTable } from './command-table.ts'
 

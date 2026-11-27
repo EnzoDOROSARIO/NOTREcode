@@ -105,6 +105,18 @@ describe('narrowed query boot from the bundle', () => {
           assert.isBelow(listed.chunks.size, created.chunks.size)
           assert.strictEqual(yield* fs.readFileString(manifestFile), manifestBefore, 'a narrowed boot never rewrites the manifest')
 
+          const status = yield* loadedBy(['status'])
+          assert.include(status.ran.stdout, 'maocode ')
+          const generatedMachinery = yield* Effect.filter(names, name =>
+            Effect.map(fs.readFileString(path.join(chunks, name)), text => text.includes('Set by --yes.') || text.includes('cli manifest refresh')),
+          )
+          assert.isNotEmpty(generatedMachinery, 'the bundle holds the generated schema and manifest modules')
+          assert.deepStrictEqual(
+            generatedMachinery.filter(name => status.chunks.has(name)),
+            [],
+            'status loaded generated-command machinery',
+          )
+
           const accounts = yield* loadedBy(['accounts', 'list'])
           assert.include(accounts.ran.stdout, 'no accounts;')
           assert.isFalse(
@@ -113,7 +125,7 @@ describe('narrowed query boot from the bundle', () => {
           )
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
-    // Bundles every plugin with rolldown, then starts four Node processes.
+    // Bundles every plugin with rolldown, then exercises real CLI processes.
     120_000,
   )
 })

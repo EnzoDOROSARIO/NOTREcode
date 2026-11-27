@@ -1,8 +1,6 @@
 import { Effect } from 'effect'
 import { commandGroups, commandTable } from '../command-table.ts'
 import { type Generated, generatedCommands } from './commands.ts'
-import { exposedManifest } from './manifest.ts'
-import { exposedPlan } from './plan.ts'
 
 const handWrittenPaths = new Set([...commandTable.map(entry => entry.path), ...Object.keys(commandGroups), 'op'])
 /**
@@ -54,6 +52,8 @@ const helpRequested = (args: ReadonlyArray<string>) => args.includes('--help') |
  */
 const load = (current: boolean, group?: string) =>
   Effect.gen(function* () {
+    const { exposedManifest } = yield* Effect.promise(() => import('./manifest.ts'))
+    const { exposedPlan } = yield* Effect.promise(() => import('./plan.ts'))
     const operations = yield* exposedManifest.load({
       mode: current ? 'fresh' : 'cached',
       boot: refresh =>

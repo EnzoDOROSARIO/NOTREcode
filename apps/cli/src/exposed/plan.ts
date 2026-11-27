@@ -1,6 +1,8 @@
 import { type CommandEntry, commandGroups, commandTable } from '../command-table.ts'
 import type { ExposedOperation } from './manifest.ts'
-import { type FieldSpec, fieldsOf, kebab } from '@maocode/mcp/schema-fields'
+import { jsonShape, summaryOf } from './description.ts'
+import { kebab } from '@maocode/mcp/kebab'
+import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'
 
 /** One positional argument of a generated command. */
 interface PositionalSpec {
@@ -280,15 +282,6 @@ const planCommands = (options: { readonly operations: ReadonlyArray<ExposedOpera
 /** What the clash policy left out, each with its reason and the way to run it anyway (`planAll`). */
 const droppedCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) => planAll(options).dropped
 
-/** The title, or the description's first sentence: the one line help and `mao guide commands` list. */
-const summaryOf = (command: GeneratedCommand) => {
-  const text = command.exposed.title ?? command.exposed.description
-  const end = text.search(/\.(?:\s|$)/u)
-  return end === -1 ? text : text.slice(0, end + 1)
-}
-
-const jsonShape = (operationId: string) => `the operation's encoded output (\`mao ops describe ${operationId}\` has its schema)`
-
 /** Table rows for the generated commands, so `mao guide commands`, completion and the REPL read them like the rest. */
 const generatedEntries = (commands: ReadonlyArray<GeneratedCommand>): ReadonlyArray<CommandEntry> =>
   commands.map(command => ({
@@ -326,4 +319,4 @@ const overrides = (options: { readonly operations: ReadonlyArray<ExposedOperatio
 }
 
 /** Exposed operations → command plan, and the table rows and help text that describe it. */
-export const exposedPlan = { pathOf, handWritten, commands: planCommands, dropped: droppedCommands, overrides, summaryOf, jsonShape, entries: generatedEntries }
+export const exposedPlan = { pathOf, handWritten, commands: planCommands, dropped: droppedCommands, overrides, entries: generatedEntries }

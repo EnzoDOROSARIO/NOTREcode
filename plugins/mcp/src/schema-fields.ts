@@ -1,4 +1,5 @@
 import { Option, Schema } from 'effect'
+import { kebab } from './kebab.ts'
 
 /**
  * How one input property becomes command-line syntax. Derived from the operation's input JSON Schema (the document
@@ -30,8 +31,6 @@ const StringList = Schema.Array(Schema.String)
 const asStrings = (value: unknown): ReadonlyArray<string> => Option.getOrElse(Schema.decodeUnknownOption(StringList)(value), () => [])
 const asList = (value: unknown): ReadonlyArray<unknown> => Option.getOrElse(Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))(value), () => [])
 const text = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
-
-export const kebab = (name: string) => name.replace(/([a-z0-9])([A-Z])/gu, '$1-$2').toLowerCase()
 
 /** `#/$defs/Name` against the document root; other references stay opaque (their flag takes JSON). */
 const resolve = (root: JsonObject, node: JsonObject): JsonObject => {

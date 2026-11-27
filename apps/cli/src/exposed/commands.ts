@@ -4,7 +4,8 @@ import { commandGroups } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { remoteFlags, targetOf } from '../remote-flags.ts'
 import type { CliRequirements } from '../runtime.ts'
-import { exposedPlan, type GeneratedCommand } from './plan.ts'
+import { jsonShape, summaryOf } from './description.ts'
+import type { GeneratedCommand } from './plan.ts'
 import type { FieldSpec } from '@maocode/mcp/schema-fields'
 
 /** The generated commands one `mao` invocation parses with (empty: only the hand-written tree). */
@@ -108,8 +109,8 @@ const leaf = (command: GeneratedCommand, name: string = command.path.at(-1) ?? c
     arguments: Object.fromEntries(command.positionals.map((positional, index) => [argumentKey(index), argumentOf(positional)])),
   }
   const kindLine = command.exposed.readOnly ? 'read-only' : command.destructive ? 'destructive: asks first, or pass --yes' : 'changes state'
-  const description = `${command.exposed.description}\n\nCalls ${operationId} (${kindLine}).\n\n--json: ${exposedPlan.jsonShape(operationId)}`
-  return Command.make(name, config, handle(command)).pipe(Command.withDescription(description), Command.withShortDescription(exposedPlan.summaryOf(command)))
+  const description = `${command.exposed.description}\n\nCalls ${operationId} (${kindLine}).\n\n--json: ${jsonShape(operationId)}`
+  return Command.make(name, config, handle(command)).pipe(Command.withDescription(description), Command.withShortDescription(summaryOf(command)))
 }
 
 /** Any generated command: its own input is private to it, so the tree only needs its errors and requirements. */
