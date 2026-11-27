@@ -1,0 +1,50 @@
+{
+  "plugin": "compute-hetzner",
+  "features": [
+    {
+      "id": "servers",
+      "title": "A Hetzner Cloud server that enrolls its worker and is deleted on release",
+      "summary": "The `hetzner` provider creates a server (`compute.hetzner.serverType`, location, image, optional ssh keys) whose cloud-init starts the worker, waits for it to join, and deletes it on release, recording the server's cost for budgets. Its API token is a `secret:ALIAS` reference resolved server-side, never the token itself.",
+      "surfaces": ["agent"],
+      "operations": ["compute.provision", "compute.release"],
+      "settings": ["compute.hetzner.token", "compute.hetzner.serverType", "compute.hetzner.location", "compute.hetzner.image"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/compute-hetzner/test/hetzner.test.ts",
+          "test": "provision creates a server whose cloud-init starts the worker, fleet.run runs on it, release deletes it and records the cost"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/compute-hetzner/test/hetzner-real.system.test.ts",
+          "test": "a cx23 server boots, its worker enrolls, runs a command and the server is deleted"
+        }
+      ]
+    },
+    {
+      "id": "failures",
+      "title": "A failed server is deleted, and destroy is idempotent",
+      "summary": "A server that never reaches `running` fails provisioning with a hint and the compensation deletes it, destroying every labelled server once and succeeding with none left or a null handle. A token that does not resolve, or that Hetzner refuses, fails as `ComputeNotConfigured` naming the secret to set.",
+      "surfaces": ["agent"],
+      "operations": ["compute.release", "compute.provision"],
+      "settings": ["compute.hetzner.token", "compute.hetzner.bootTimeoutMs"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/compute-hetzner/test/hetzner.test.ts",
+          "test": "destroy is idempotent: it deletes every labelled server, then succeeds with none left and with a null handle"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/compute-hetzner/test/hetzner.test.ts",
+          "test": "a server that never reaches running fails provisioning with a hint and is deleted by the compensation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/compute-hetzner/test/hetzner.test.ts",
+          "test": "a token that does not resolve or that Hetzner refuses is ComputeNotConfigured naming the secret"
+        }
+      ]
+    }
+  ]
+}

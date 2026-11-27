@@ -1,0 +1,35 @@
+{
+  "plugin": "compute-ssh",
+  "features": [
+    {
+      "id": "ssh-workers",
+      "title": "A worker on one of your own hosts, reached over ssh",
+      "summary": "The `ssh` provider picks a host from `compute.ssh.hosts` by the spec's region, quotes every word of the worker command, and reads the one-time token from stdin into the remote environment so it never appears on a command line. Release stops the worker by its pid file and removes only the machine directory, and `installCommand` runs once per machine to install `mao` or warm a cache.",
+      "surfaces": ["agent"],
+      "operations": ["compute.provision", "compute.release"],
+      "settings": ["compute.ssh.hosts", "compute.ssh.sshPath", "compute.ssh.connectTimeoutSeconds", "compute.ssh.tools"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/compute-ssh/test/ssh.test.ts",
+          "test": "reads the token from stdin into the environment and quotes every word of the worker command"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/compute-ssh/test/ssh.test.ts",
+          "test": "stops the worker by its pid file and removes only the machine directory"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/compute/test/ssh.system.test.ts",
+          "test": "a worker started over ssh joins from the host, runs a command there and is removed on release"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/compute/test/adapters.system.test.ts",
+          "test": "compute-ssh: a fake ssh runs the remote script here; the token travels on stdin and never on any command line"
+        }
+      ]
+    }
+  ]
+}
