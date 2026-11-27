@@ -11,17 +11,16 @@
     "./direct": "./src/direct.ts"
   },
   "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/federation": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/relay": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@effect/platform-node": "catalog:",
-    "@maocode/federation": "workspace:*",
     "@maocode/pairing": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/threads": "workspace:*",
-    "@maocode/transport": "workspace:*"
+    "@maocode/threads": "workspace:*"
   }
 }

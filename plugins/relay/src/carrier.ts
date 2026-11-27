@@ -88,11 +88,15 @@ export interface DirectListening {
  */
 export interface DirectCarrier {
   readonly kind: DirectReach['kind']
-  readonly listen: (options: { readonly identity: KeyIdentity }) => Effect.Effect<DirectListening, CarrierUnavailable | CarrierDialFailed, Scope.Scope>
+  readonly listen: (options: {
+    readonly identity: KeyIdentity
+    readonly rendezvous: string
+  }) => Effect.Effect<DirectListening, CarrierUnavailable | CarrierDialFailed, Scope.Scope>
   readonly dial: (options: {
     readonly identity: KeyIdentity
     /** The installation's did: the key an iroh endpoint id is. */
     readonly installation: string
+    readonly rendezvous: string
     readonly reach: DirectReach
   }) => Effect.Effect<Carrier, CarrierUnavailable | CarrierDialFailed, Scope.Scope>
 }

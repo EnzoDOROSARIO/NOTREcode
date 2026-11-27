@@ -1,4 +1,4 @@
-import { Effect, Queue } from 'effect'
+import { Deferred, Effect, Queue } from 'effect'
 import type { Socket } from 'effect/socket'
 
 /**
@@ -8,7 +8,8 @@ import type { Socket } from 'effect/socket'
  */
 export interface SocketBytes {
   /** The next bytes the peer sent, in arrival order. Fails once the connection ended. */
-  readonly pull: Effect.Effect<Uint8Array, Error>
+  readonly pull: Effect.Effect<Uint8Array, Socket.SocketError>
+  readonly closed: Effect.Effect<void>
 }
 
 /**
@@ -17,9 +18,8 @@ export interface SocketBytes {
  */
 export const openBytes = (socket: Socket.Socket) =>
   Effect.gen(function* () {
-    // The queue carries no error type of its own: a poll takes what arrived, and its ending is the transport's, reported
-    // by the fiber that drains it instead of on the channel.
-    const queue = yield* Queue.unbounded<Uint8Array, Socket.SocketError>()
+    const queue = yield* Queue.bounded<Uint8Array, Socket.SocketError>(16)
+    const closed = yield* Deferred.make<void>()
     const reader = yield* socket.reader
     const read: Effect.Effect<never, Socket.SocketError> = Effect.suspend(() =>
       reader.pull.pipe(
@@ -31,7 +31,8 @@ export const openBytes = (socket: Socket.Socket) =>
     )
     yield* read.pipe(
       Effect.onError(cause => Queue.failCause(queue, cause)),
+      Effect.ensuring(Deferred.succeed(closed, undefined)),
       Effect.forkScoped,
     )
-    return { pull: Queue.take(queue) } satisfies SocketBytes
+    return { pull: Queue.take(queue), closed: Deferred.await(closed) } satisfies SocketBytes
   })

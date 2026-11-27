@@ -4,7 +4,7 @@ import { KeyIdentities } from '@maocode/federation/identity'
 import { makeKernel } from '@maocode/kernel'
 import { pairingPlugin } from '@maocode/pairing'
 import { pairingAccept, pairingDecide, pairingOffer, pairingRequests } from '@maocode/pairing/contracts'
-import { relayPlugin } from '@maocode/relay'
+import { PairingDoors, relayPlugin } from '@maocode/relay'
 import { makeRelayCarriers, RelayCarriers } from '@maocode/relay/carrier'
 import { acceptClient, ChannelMessages, ClientAuth, HostAuth, relayCryptoLayer, sasOf } from '@maocode/relay/channel'
 import { openChannel, type HeadStarts } from '@maocode/relay/client'
@@ -13,7 +13,7 @@ import { relayServe, relayStatus } from '@maocode/relay/contracts'
 import { serveRelay } from '@maocode/relay/node'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
-import { Deferred, Duration, Effect, Fiber, FileSystem, Layer, Path, Schedule, Stream } from 'effect'
+import { Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Schedule, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { makeLanCarrier } from '../src/carrier.ts'
 import { carrierLanPlugin } from '../src/plugin.ts'
@@ -21,12 +21,11 @@ import { carrierLanPlugin } from '../src/plugin.ts'
 /**
  * Two installations on one machine's loopback, each its own kernel holding its own relay connection: the serving one
  * listens on a LAN port (loopback counts as a LAN address in a test), the joiner takes that address from the offer, races
- * it against the relay and wins on the LAN. Over that carrier the transport protocol runs unchanged, and so do portal
- * channels: the audit records the carrier the viewer came in on.
+ * it against the relay and wins on the LAN. The relay's encrypted channel and owner approval still apply.
  */
 
-/** LAN at once, the relay only after 30 s: only a LAN that answered can win in a test. */
-const lanFirst: HeadStarts = { lan: Duration.zero, iroh: Duration.zero, relay: Duration.seconds(30) }
+/** LAN first, but fail promptly if the relay wins. */
+const lanFirst: HeadStarts = { lan: Duration.zero, iroh: Duration.zero, relay: Duration.millis(500) }
 
 const expandExposure = (entries: ReadonlyArray<string>) => entries.flatMap(entry => (entry === '@default' ? ['threads.list', 'devices.self'] : [entry]))
 
@@ -38,13 +37,14 @@ const database = Layer.unwrap(
   }).pipe(Effect.provide(NodeServices.layer)),
 )
 
-const environment = Layer.mergeAll(database, NodeServices.layer, Socket.layerWebSocketConstructorGlobal, relayCryptoLayer)
+const environment = Layer.mergeAll(NodeServices.layer, Socket.layerWebSocketConstructorGlobal, relayCryptoLayer)
 
 /** One installation: a kernel with the relay, pairing and the LAN carrier, serving until the scope closes. */
 const installation = (options: { readonly relayUrl: string; readonly headStarts: HeadStarts }) =>
   Effect.gen(function* () {
     const carriers = yield* makeRelayCarriers
     const registry = yield* makeRelayPortals
+    const storage = yield* Layer.build(Layer.fresh(database))
     const kernel = yield* makeKernel([
       threadsPlugin,
       relayPlugin({
@@ -56,7 +56,7 @@ const installation = (options: { readonly relayUrl: string; readonly headStarts:
       }),
       pairingPlugin(),
       carrierLanPlugin({ bindAddr: '127.0.0.1:0' }),
-    ]).pipe(Effect.provideService(RelayCarriers, carriers), Effect.provideService(RelayPortals, registry))
+    ]).pipe(Effect.provide(storage), Effect.provideService(RelayCarriers, carriers), Effect.provideService(RelayPortals, registry))
     const connected = yield* Deferred.make<void>()
     yield* kernel.stream(relayServe, {}).pipe(
       Stream.runForEach(event => (event._tag === 'Connected' ? Deferred.succeed(connected, undefined) : Effect.void)),
@@ -111,12 +111,7 @@ describe('the LAN carrier between two loopback installations', () => {
     { timeout: 20_000 },
   )
 
-  /**
-   * BLOCKED, do not land: the joiner wins the LAN carrier and then the rekeyed channel handshake computes different keys
-   * on the two sides, so the channel never completes and the race settles on the relay (`path.kind === 'relay'`). The
-   * carrier pair below proves records, key proofs and the match code; what fails is the channel over a two-kernel join.
-   */
-  it.live.skip(
+  it.live(
     'pairs two installations over the LAN and reports that path on both sides',
     () =>
       Effect.gen(function* () {
@@ -140,14 +135,30 @@ describe('the LAN carrier between two loopback installations', () => {
         const accepting = yield* Effect.forkChild(joining.invoke(pairingAccept, { method: 'code', value: code, name: 'viewer' }))
         const decided = yield* approveNext(serving, offer.id)
         const accepted = yield* Fiber.join(accepting)
-        // BLOCKED: the joiner wins the LAN handshake but its rekeyed channel handshake computes different keys, so the
-        // channel never completes and the race settles on the relay. The carrier pair alone (test below) proves the
-        // records, the key proofs and the match code; the two-kernel path is what fails.
         assert.strictEqual(accepted.path.kind, 'lan', 'the joiner pairs over the LAN the offer listed')
-        const seen = (yield* serving.invoke(relayStatus, {})).devicePaths.find(each => each.deviceId === decided.deviceId)
-        assert.strictEqual(seen?.path.kind, 'lan', 'the installation reports the LAN path for that device')
+        const seen = yield* serving.invoke(relayStatus, {}).pipe(
+          Effect.map(status => status.devicePaths.find(each => each.deviceId === decided.deviceId)),
+          Effect.repeat({ until: path => path !== undefined, schedule: Schedule.spaced(Duration.millis(10)) }),
+        )
+        assert.strictEqual(seen?.path.kind, accepted.path.kind)
+        assert.strictEqual(seen?.path.via, accepted.path.via, 'the installation reports the same address for that device')
       }).pipe(Effect.scoped, Effect.provide(environment)),
     { timeout: 20_000 },
+  )
+
+  it.live('falls back to relay when the advertised LAN address is unreachable', () =>
+    Effect.gen(function* () {
+      const relay = yield* serveRelay({})
+      const serving = yield* installation({ relayUrl: relay.wsUrl, headStarts: lanFirst })
+      const joining = yield* installation({ relayUrl: relay.wsUrl, headStarts: lanFirst })
+      const { offer, code } = yield* offerOn(serving)
+      const parsed = PairingDoors.parse(code)
+      if (Option.isNone(parsed)) return yield* Effect.die(new Error('expected a pairing code'))
+      const unreachable = PairingDoors.format({ ...parsed.value, direct: [{ kind: 'lan', addresses: ['127.0.0.1:0'] }] })
+      const accepting = yield* Effect.forkChild(joining.invoke(pairingAccept, { method: 'code', value: unreachable, name: 'viewer' }))
+      yield* approveNext(serving, offer.id)
+      assert.strictEqual((yield* Fiber.join(accepting)).path.kind, 'relay')
+    }).pipe(Effect.scoped, Effect.provide(environment)),
   )
 
   it.live(
@@ -158,9 +169,10 @@ describe('the LAN carrier between two loopback installations', () => {
         const identities = yield* KeyIdentities
         const installation = yield* identities.generate
         const device = yield* identities.generate
-        const listening = yield* carriers.listen({ identity: installation })
+        const rendezvous = 'lan-test-0001'
+        const listening = yield* carriers.listen({ identity: installation, rendezvous })
         const acceptedPeer = yield* Effect.forkChild(listening.accept)
-        const client = yield* carriers.dial({ identity: installation, reach: listening.reach })
+        const client = yield* carriers.dial({ installation: installation.did, rendezvous, reach: listening.reach })
         const host = yield* Fiber.join(acceptedPeer)
         assert.strictEqual(client.path.kind, 'lan')
         assert.strictEqual(host.path.kind, 'lan')
@@ -170,7 +182,7 @@ describe('the LAN carrier between two loopback installations', () => {
           Effect.gen(function* () {
             const opened = yield* acceptClient({
               hello: yield* host.receive,
-              rendezvous: 'lan-test-0001',
+              rendezvous,
               identity: installation,
               pairingSecret: () => Effect.succeed(new Uint8Array(32).fill(7)),
             })
@@ -180,7 +192,7 @@ describe('the LAN carrier between two loopback installations', () => {
         )
         const channel = yield* openChannel({
           carrier: client,
-          rendezvous: 'lan-test-0001',
+          rendezvous,
           installation: installation.did,
           mode: 'pair',
           pairing: { id: 'p_lan', secret: new Uint8Array(32).fill(7) },

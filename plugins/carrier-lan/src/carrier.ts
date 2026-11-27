@@ -1,14 +1,16 @@
-import type { KeyIdentity } from '@maocode/federation/identity'
+import { KeyIdentities, type KeyIdentity } from '@maocode/federation/identity'
 import { Host } from '@maocode/host'
 import { CarrierDialFailed, CarrierMalformed, CarrierWriteFailed, type Carrier, type CarrierPath } from '@maocode/relay/carrier'
-import { Cause, Context, Deferred, Effect, Exit, Layer, Option, Ref, Schema, Scope } from 'effect'
-import { Mac, SecureRandom } from 'effect/crypto'
+import { Context, Effect, Exit, Layer, Option, Queue, Ref, Schema, Scope } from 'effect'
+import { SecureRandom, Signature } from 'effect/crypto'
+import { Base64Url } from 'effect/encoding'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { Socket } from 'effect/socket'
 import { openBytes, type SocketBytes } from './bytes.ts'
 import { bindAddressOf, dialTimeoutOf, hostnamesOf, type LanOptions } from './config.ts'
-import { frameRecord, framedLength, headerBytes, helloMaterial, maxRecordBytes, nonceSource, tagHolds, tagOf } from './framing.ts'
+import { frameRecord, framedLength, headerBytes, maxRecordBytes } from './framing.ts'
+import { Challenge, prefacePayload, Proof } from './preface.ts'
 
 /**
  * The LAN carrier of the path ladder: one TCP connection between two installations on the same local network, carrying the
@@ -19,52 +21,19 @@ import { frameRecord, framedLength, headerBytes, helloMaterial, maxRecordBytes, 
  * the local addresses of the machine; the relay's offer (or a portal link) carries those addresses to the paired other
  * side, which dials them, each with a short timeout, while the relay stays the fallback.
  *
- * Both ends prove their key before a single channel record moves. The listener sends a fresh nonce, the dialer answers
- * with an HMAC over the connection's own words keyed by the installation seed both sides already hold, and the listener
- * answers the same way: a peer that holds another key is refused at the socket, so the LAN listener never speaks to a
- * stranger, and the dialer never talks to an address that answered for another installation.
+ * The listener signs the dialer's fresh challenge with the installation identity pinned in the offer. The dialer needs
+ * only its public DID. The encrypted relay channel still authenticates the device and enforces the owner's approval.
  */
 
-/** What a peer sends to prove its key: its did, the listener's nonce, and the tag over the connection's words. */
-const LanProof = Schema.Struct({
-  v: Schema.Literal(1),
-  /** The prover's side of the handshake. */
-  role: Schema.Literals(['listener', 'dialer']),
-  /** The did whose seed proves it. */
-  prover: Schema.String.check(Schema.isStartingWith('did:key:z')),
-  /** The listener's fresh nonce; `''` in the listener's own lines. */
-  nonce: Schema.String,
-  /** The dialer's own candidate address, which both sides word the handshake with: `''` in the listener's lines. */
-  from: Schema.String,
-  /** The tag; `''` in the listener's first line, which only opens the handshake. */
-  proof: Schema.String,
-})
-type LanProof = typeof LanProof.Type
+const prefaceLimit = 1_024
+const perAddressPrefaceLimit = 4
+const encodeChallenge = Schema.encodeSync(Schema.fromJsonString(Challenge))
+const decodeChallenge = Schema.decodeUnknownOption(Schema.fromJsonString(Challenge))
+const encodeProof = Schema.encodeSync(Schema.fromJsonString(Proof))
+const decodeProof = Schema.decodeUnknownOption(Schema.fromJsonString(Proof))
 
-const encodeProof = Schema.encodeSync(Schema.fromJsonString(LanProof))
-const decodeProof = Schema.decodeUnknownOption(Schema.fromJsonString(LanProof))
-
-/** The line a peer writes: one JSON line, newline-terminated. */
-const line = (value: LanProof) => `${encodeProof(value)}\n`
-
-/** What a peer answers with: the same did, the nonce it was given, the tag both sides can recompute. */
-const prove = (options: {
-  readonly identity: KeyIdentity
-  readonly role: LanProof['role']
-  readonly nonce: string
-  readonly from: string
-  readonly hello: string
-}) =>
-  Effect.map(tagOf({ seed: options.identity.seed, hello: options.hello }), proof =>
-    line({ v: 1, role: options.role, prover: options.identity.did, nonce: options.nonce, from: options.from, proof }),
-  )
-
-/** Whether a peer's line carries the tag this installation's seed gives for the connection's words. */
-const proven = (options: { readonly identity: KeyIdentity; readonly proof: LanProof; readonly hello: string }) =>
-  tagHolds({ seed: options.identity.seed, hello: options.hello, tag: options.proof.proof })
-
-/** A LAN handshake is a few JSON lines: anything longer is not one, and ends the connection. */
-const handshakeLimit = 4_096
+type ListeningIdentity = { readonly identity: Pick<KeyIdentity, 'did' | 'sign'>; readonly rendezvous: string }
+type DialTarget = { readonly installation: string; readonly rendezvous: string; readonly reach: LanReach }
 
 const hint = 'Check that both machines are on the same network and that `carrier-lan.bindAddr` is reachable there; the path ladder falls back to the relay.'
 
@@ -78,10 +47,8 @@ const utf8 = new TextEncoder()
 const fromUtf8 = new TextDecoder()
 
 /** A fresh nonce per connection: the runtime's random source, encoded. */
-const nonceOf = Effect.flatMap(SecureRandom.SecureRandom, nonceSource)
-
-/** The crypto every proof needs, on WebCrypto, so the same code runs in Node and Bun. */
-export const lanCryptoLayer = Mac.layerWebCrypto.pipe(Layer.provideMerge(SecureRandom.layerWebCrypto))
+const nonceOf = Effect.flatMap(SecureRandom.SecureRandom, random => Effect.map(random.randomBytes(16), Base64Url.encode))
+const dialCrypto = KeyIdentities.layer.pipe(Layer.provide(Signature.layerWebCrypto), Layer.provideMerge(SecureRandom.layerWebCrypto))
 
 const concat = (left: Uint8Array, right: Uint8Array) => {
   if (left.length === 0) return right
@@ -102,12 +69,12 @@ const lineReader = (bytes: SocketBytes) =>
       while (true) {
         const buffered = yield* Ref.get(pending)
         const end = buffered.indexOf(0x0a)
+        if (end > prefaceLimit || (end === -1 && buffered.length > prefaceLimit)) return yield* refused('a LAN preface line was too long')
         if (end !== -1) {
           yield* Ref.set(pending, buffered.subarray(end + 1))
           return fromUtf8.decode(buffered.subarray(0, end))
         }
-        if (buffered.length > handshakeLimit) return yield* Effect.fail(refused('a LAN handshake line was too long'))
-        const chunk = yield* pull.pipe(Effect.mapError(cause => refused(`the LAN peer stopped answering: ${String(cause)} ${JSON.stringify(cause)}`)))
+        const chunk = yield* pull.pipe(Effect.mapError(() => refused('the LAN peer closed during the preface')))
         yield* Ref.set(pending, concat(buffered, chunk))
       }
     })
@@ -165,15 +132,12 @@ export interface LanListener<E> {
 export interface LanCarriers {
   readonly settings: { readonly bindAddr: string; readonly dialTimeoutMs: number }
   /** Binds the listener for the caller's scope and answers where a peer can reach it, before waiting for one. */
-  readonly listen: (options: {
-    readonly identity: KeyIdentity
-    readonly transient?: boolean | undefined
-  }) => Effect.Effect<LanListener<never>, CarrierDialFailed, Scope.Scope>
+  readonly listen: (options: ListeningIdentity) => Effect.Effect<LanListener<never>, CarrierDialFailed, Scope.Scope>
   /**
    * Dials one reach: every address at once, the first that answers and proves the installation's key wins, and no
    * candidate past `dialTimeoutMs`. Fails with the recovery path, never a socket error.
    */
-  readonly dial: (options: { readonly identity: KeyIdentity; readonly reach: LanReach }) => Effect.Effect<Carrier, CarrierDialFailed, Scope.Scope>
+  readonly dial: (options: DialTarget) => Effect.Effect<Carrier, CarrierDialFailed, Scope.Scope>
 }
 
 /** What a consumer reads to pick the LAN as a path; absent from the context when the opt-in plugin is off. */
@@ -196,7 +160,8 @@ export const LanReaches = {
     const named = !wildcard && (options.bound.startsWith('127.') || options.bound === '::1' || options.listing.some(entry => entry.address === options.bound))
     const ipv4 = options.listing.filter(entry => entry.family === 'IPv4' && !entry.internal).map(entry => dialable(entry.address))
     const ipv6 = options.hostnames ? options.listing.filter(entry => entry.family === 'IPv6' && entry.internal).map(entry => dialable(entry.address)) : []
-    return [...new Set([...(wildcard || named ? [dialable('127.0.0.1')] : []), ...ipv4, ...ipv6])]
+    if (!wildcard) return named ? [dialable(options.bound)] : []
+    return [...new Set([dialable('127.0.0.1'), ...ipv4, ...ipv6])]
   },
 }
 
@@ -220,9 +185,10 @@ const bound = (options: LanOptions) => {
  * scope. Each connection is served in a scope of its own: the serve loop asks for the next peer at once, while the one it
  * handed over keeps its socket until its channel ends.
  */
-const listenOn = (settings: ReturnType<typeof bound>) => (input: { readonly identity: KeyIdentity }) =>
+const listenOn = (settings: ReturnType<typeof bound>) => (input: ListeningIdentity) =>
   Effect.gen(function* () {
-    const accepted = yield* Deferred.make<Carrier>()
+    const accepted = yield* Queue.dropping<Carrier>(16)
+    const pendingByAddress = new Map<string, number>()
     const server = yield* NodeSocketServer.make({ host: settings.host, port: settings.port }).pipe(
       Effect.mapError(cause =>
         refused(
@@ -234,112 +200,133 @@ const listenOn = (settings: ReturnType<typeof bound>) => (input: { readonly iden
     const address = server.address
     if (address._tag !== 'InetAddressV4' && address._tag !== 'InetAddressV6')
       return yield* Effect.fail(refused('the LAN listener bound no internet address', 'Leave `carrier-lan.bindAddr` unset so it binds every interface.'))
-    const outer = yield* Effect.scope
-    yield* Effect.forkScoped(
-      server
-        .run((socket: Socket.Socket) =>
-          Effect.gen(function* () {
-            const connection = yield* Scope.fork(outer, 'sequential')
-            // The connection's probe and then its channel: a stranger is dropped, a proven peer stays open.
-            const exit = yield* Effect.exit(Scope.provide(handshakeOn(input)(socket).pipe(Effect.provide(lanCryptoLayer), Effect.orDie), connection))
-            if (Exit.isFailure(exit)) {
-              yield* Scope.close(connection, Exit.void)
-              yield* Effect.logDebug('lan carrier peer refused', { reason: Cause.pretty(exit.cause).split('\n')[0] ?? '' })
-              return
-            }
-            yield* Deferred.succeed(accepted, exit.value)
-          }),
-        )
-        .pipe(Effect.asVoid),
-    )
     const host = yield* Host
     const listing = yield* host.networkAddresses
     const reach = { addresses: reachAddresses({ bound: address.address.toString(), port: address.port, hostnames: settings.hostnames, listing }) }
-    return { reach, accept: Deferred.await(accepted) }
+    yield* server
+      .run(socket =>
+        Effect.gen(function* () {
+          const connection = yield* Effect.serviceOption(NodeSocket.NetSocket)
+          if (Option.isNone(connection)) return yield* Effect.die(refused('the LAN socket server did not provide its TCP connection'))
+          const net = connection.value
+          const source = net.remoteAddress
+          return yield* Effect.gen(function* () {
+            if (source === undefined) return yield* refused('the LAN peer has no source address')
+            const bytes = yield* Effect.acquireUseRelease(
+              Effect.sync(() => {
+                const count = pendingByAddress.get(source) ?? 0
+                if (count >= perAddressPrefaceLimit) return false
+                pendingByAddress.set(source, count + 1)
+                return true
+              }),
+              slot =>
+                slot
+                  ? acceptPreface({ socket, input, reach }).pipe(
+                      Effect.timeoutOrElse({ duration: settings.timeout, orElse: () => Effect.fail(refused('the LAN peer did not finish its preface')) }),
+                    )
+                  : Effect.fail(refused('too many LAN prefaces from one address')),
+              slot =>
+                Effect.sync(() => {
+                  if (!slot) return
+                  const count = pendingByAddress.get(source) ?? 0
+                  if (count <= 1) pendingByAddress.delete(source)
+                  else pendingByAddress.set(source, count - 1)
+                }),
+            )
+            if (!(yield* Queue.offer(accepted, bytes.carrier))) return yield* refused('the LAN listener is busy')
+            yield* bytes.closed
+          }).pipe(
+            Effect.scoped,
+            Effect.ensuring(
+              Effect.sync(() => {
+                net.destroy()
+              }),
+            ),
+            Effect.catchTags({
+              CarrierDialFailed: error => Effect.logDebug('lan carrier peer refused', error.message),
+              SocketError: error => Effect.logDebug('lan carrier socket closed', error.reason._tag),
+            }),
+          )
+        }),
+      )
+      .pipe(Effect.forkScoped)
+    return { reach, accept: Queue.take(accepted) }
   })
 
-/** One accepted connection: the listener's nonce, the dialer's proof checked against the installation seed, then records. */
-const handshakeOn =
-  (input: { readonly identity: KeyIdentity }) =>
-  // The socket errors a refused stranger produces (a reset read) are logged by the caller, never surfaced to a peer.
-  (socket: Socket.Socket) =>
-    Effect.gen(function* () {
-      const via = yield* describePeer
-      const nonce = yield* nonceOf
-      const lines = yield* lineReader(yield* openBytes(socket))
-      const writer = yield* socket.writer
-      yield* writer.write(utf8.encode(line({ v: 1, role: 'listener', prover: input.identity.did, nonce, from: '', proof: '' })))
-      const sent = decodeProof(yield* lines.read)
-      if (Option.isNone(sent)) return yield* Effect.fail(refused('the LAN dialer sent no valid proof line'))
-      // The dialer's own candidate words the proof, so both ends hash what that candidate means, not how the kernel
-      // labelled the source address on each side.
-      const hello = helloMaterial({ prover: sent.value.prover, address: sent.value.from, nonce })
-      if (sent.value.role !== 'dialer' || !(yield* proven({ identity: input.identity, proof: sent.value, hello })))
-        return yield* Effect.fail(refused(`${sent.value.prover} does not hold the key of this installation; it was not let in`))
-      const answer = yield* prove({ identity: input.identity, role: 'listener', nonce, from: '', hello })
-      yield* writer.write(utf8.encode(answer))
-      return yield* carrierOn({ path: { kind: 'lan', via }, socket, bytes: lines.bytes, pending: yield* Ref.get(lines.pending) })
-    })
+const acceptPreface = Effect.fn('lan preface accept')(function* (options: {
+  readonly socket: Socket.Socket
+  readonly input: ListeningIdentity
+  readonly reach: LanReach
+}) {
+  const bytes = yield* openBytes(options.socket)
+  const lines = yield* lineReader(bytes)
+  const challenge = decodeChallenge(yield* lines.read)
+  if (Option.isNone(challenge) || !options.reach.addresses.includes(challenge.value.address))
+    return yield* refused('the LAN peer asked for an address this listener did not advertise')
+  const signature = yield* options.input.identity.sign(
+    prefacePayload({ installation: options.input.identity.did, rendezvous: options.input.rendezvous, challenge: challenge.value }),
+  )
+  const writer = yield* options.socket.writer
+  yield* writer.write(utf8.encode(`${encodeProof({ signature })}\n`))
+  const carrier = yield* carrierOn({
+    path: { kind: 'lan', via: challenge.value.address },
+    socket: options.socket,
+    bytes,
+    pending: yield* Ref.get(lines.pending),
+  })
+  return { carrier, closed: bytes.closed }
+})
 
 /** Dials every candidate at once; the first that answers and proves the key wins, the rest are interrupted. */
-const dialOne = (options: { readonly identity: KeyIdentity; readonly timeout: number; readonly candidates: ReadonlyArray<string> }) => (address: string) =>
+const dialOne = (options: DialTarget & { readonly timeout: number }) => (address: string) =>
   Effect.gen(function* () {
     const socket = yield* NodeSocket.makeNet({ host: addressHost(address), port: addressPort(address), openTimeout: options.timeout }).pipe(
-      Effect.mapError(cause => refused(`no LAN address answered within ${options.timeout} ms: ${options.candidates.join(', ')} (${describe(cause)})`)),
+      Effect.mapError(cause => refused(`the LAN address ${address} did not answer: ${describe(cause)}`)),
     )
     const lines = yield* lineReader(yield* openBytes(socket))
-    const opened = decodeProof(yield* lines.read)
-    if (Option.isNone(opened) || opened.value.role !== 'listener') return yield* Effect.fail(refused(`${address} did not open a LAN handshake`))
-    const hello = helloMaterial({ prover: options.identity.did, address, nonce: opened.value.nonce })
+    const challenge = { nonce: yield* nonceOf, address }
     const writer = yield* socket.writer
-    yield* writer.write(utf8.encode(yield* prove({ identity: options.identity, role: 'dialer', nonce: '', from: address, hello })))
-    const back = decodeProof(yield* lines.read)
-    const expected = helloMaterial({ prover: opened.value.prover, address, nonce: opened.value.nonce })
-    if (Option.isNone(back) || back.value.role !== 'listener' || !(yield* proven({ identity: options.identity, proof: back.value, hello: expected })))
-      return yield* Effect.fail(refused(`${address} answered as ${opened.value.prover}, which does not hold this installation's key`))
+    yield* writer.write(utf8.encode(`${encodeChallenge(challenge)}\n`)).pipe(Effect.mapError(() => refused(`could not send the LAN challenge to ${address}`)))
+    const proof = decodeProof(yield* lines.read)
+    const identities = yield* KeyIdentities
+    const payload = prefacePayload({ installation: options.installation, rendezvous: options.rendezvous, challenge })
+    if (Option.isNone(proof) || !(yield* identities.verify({ did: options.installation, signature: proof.value.signature, payload })))
+      return yield* refused(`the LAN address ${address} did not prove the installation's key`)
     return yield* carrierOn({ path: { kind: 'lan', via: address }, socket, bytes: lines.bytes, pending: yield* Ref.get(lines.pending) })
-  })
+  }).pipe(Effect.catchTag('SocketError', () => Effect.fail(refused(`the LAN socket to ${address} closed during setup`))))
 
-/** Every dial failure but an interruption means "not this candidate": the caller reports them all once, with the reach. */
-const dialOn = (timeout: number) => (options: { readonly identity: KeyIdentity; readonly reach: LanReach }) =>
-  Effect.suspend(() => {
+/** Each address gets its own scope so its socket closes when the attempt fails or loses. */
+const dialOn = (timeout: number) => (options: DialTarget) =>
+  Effect.gen(function* () {
     const candidates = options.reach.addresses.slice(0, 8)
-    if (candidates.length === 0) return Effect.fail(refused('the LAN reach lists no address'))
-    return Effect.raceAll(candidates.map(dialOne({ identity: options.identity, timeout, candidates }))).pipe(
-      // One candidate off this network never answers: its budget is the timeout, and the others keep going.
-      Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(refused(`no LAN address answered within ${timeout} ms: ${candidates.join(', ')}`)) }),
-      Effect.catchCause(cause =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.failCause(cause)
-          : Effect.fail(refused(`no LAN candidate completed the handshake: ${Cause.pretty(cause).split('\n')[0] ?? ''}`)),
+    if (candidates.length === 0) return yield* refused('the LAN reach lists no address')
+    const outer = yield* Effect.scope
+    const dial = dialOne({ ...options, timeout })
+    return yield* Effect.raceAll(
+      candidates.map(address =>
+        Effect.uninterruptibleMask(restore =>
+          Effect.gen(function* () {
+            const scope = yield* Scope.fork(outer, 'sequential')
+            return yield* restore(Scope.provide(dial(address), scope)).pipe(
+              Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : Scope.close(scope, exit))),
+            )
+          }),
+        ),
       ),
+    ).pipe(
+      Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(refused(`no LAN address answered within ${timeout} ms`)) }),
+      Effect.provide(dialCrypto),
     )
   })
-
-/**
- * Provides the crypto a proof needs, keeping the effect's own scope and error: `Effect.provide` cannot say it leaves
- * those alone, so the two callers below state the types they know.
- */
-const make = (effect: Effect.Effect<unknown, unknown, Scope.Scope | Mac.Mac | SecureRandom.SecureRandom>) => Effect.provide(effect, lanCryptoLayer)
 
 export const makeLanCarrier = (options: LanOptions = {}): LanCarriers => {
   const settings = bound(options)
   return {
     settings: { bindAddr: settings.bindAddr, dialTimeoutMs: settings.timeout },
-    // SAFETY: the crypto services are exactly what `make` provides; the error union comes from `listenOn` and `dialOn`.
-    listen: (input: { readonly identity: KeyIdentity }) => make(listenOn(settings)(input)) as Effect.Effect<LanListener<never>, CarrierDialFailed, Scope.Scope>,
-    dial: (input: { readonly identity: KeyIdentity; readonly reach: LanReach }) =>
-      make(dialOn(settings.timeout)(input)) as Effect.Effect<Carrier, CarrierDialFailed, Scope.Scope>,
+    listen: listenOn(settings),
+    dial: dialOn(settings.timeout),
   }
 }
-
-/** The peer end of an accepted connection, as the path names it: the socket Node handed the server. */
-const describePeer = Effect.gen(function* () {
-  const net = yield* Effect.serviceOption(NodeSocket.NetSocket)
-  if (Option.isNone(net)) return 'lan'
-  const remote = net.value.remoteAddress
-  return remote === undefined ? 'lan' : `${remote}:${net.value.remotePort ?? 0}`
-})
 
 /** `host:port` split back for a dial: IPv6 arrives bracketed. */
 const addressHost = (address: string) => (address.startsWith('[') ? address.slice(1, address.indexOf(']')) : address.slice(0, address.lastIndexOf(':')))

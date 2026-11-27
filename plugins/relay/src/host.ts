@@ -491,7 +491,7 @@ export const listenDirect = (
   Effect.gen(function* () {
     const listened = yield* Effect.forEach(options.carriers, carrier =>
       Effect.gen(function* () {
-        const listening = yield* carrier.listen({ identity: options.identity }).pipe(
+        const listening = yield* carrier.listen({ identity: options.identity, rendezvous: options.rendezvous }).pipe(
           Effect.map(Option.some),
           Effect.catchTags({
             CarrierUnavailable: error =>

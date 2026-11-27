@@ -13,7 +13,7 @@ const blocked = (message: string, hint: string) => new CarrierDialFailed({ kind:
 export const lanDirectCarrier = (carriers: LanCarriers): DirectCarrier => ({
   kind: 'lan',
   listen: options =>
-    carriers.listen({ identity: options.identity }).pipe(
+    carriers.listen({ identity: options.identity, rendezvous: options.rendezvous }).pipe(
       Effect.mapError(error => blocked(error.message, error.hint)),
       Effect.map(listening => ({
         reach: { kind: 'lan', addresses: listening.reach.addresses } satisfies DirectReach,
@@ -29,6 +29,6 @@ export const lanDirectCarrier = (carriers: LanCarriers): DirectCarrier => ({
           ),
         )
       : carriers
-          .dial({ identity: options.identity, reach: { addresses: options.reach.addresses } })
+          .dial({ installation: options.installation, rendezvous: options.rendezvous, reach: { addresses: options.reach.addresses } })
           .pipe(Effect.mapError(error => blocked(error.message, error.hint))),
 })

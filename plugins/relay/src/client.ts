@@ -117,7 +117,7 @@ const reachInstallation = (options: {
           .map(carrier => ({
             kind,
             headStart: options.headStarts[kind],
-            dial: carrier.dial({ identity: options.identity, installation: options.installation, reach }),
+            dial: carrier.dial({ identity: options.identity, installation: options.installation, rendezvous: options.rendezvous, reach }),
           })),
       ),
   )

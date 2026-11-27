@@ -2174,6 +2174,12 @@ importers:
 
   plugins/carrier-lan:
     dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/federation':
+        specifier: workspace:*
+        version: link:../federation
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -2187,12 +2193,6 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
     devDependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
-      '@maocode/federation':
-        specifier: workspace:*
-        version: link:../federation
       '@maocode/pairing':
         specifier: workspace:*
         version: link:../pairing
@@ -2202,9 +2202,6 @@ importers:
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
-      '@maocode/transport':
-        specifier: workspace:*
-        version: link:../../packages/transport
 
   plugins/checkpoints:
     dependencies:
