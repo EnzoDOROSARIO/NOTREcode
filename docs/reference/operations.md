@@ -4,7 +4,7 @@
 
 Each one's full input and output JSON Schema: `mao ops describe <id>` (or the linked file in the built site).
 
-[accounts](#accounts) · [activity](#activity) · [advisor](#advisor) · [agent](#agent) · [agentPresets](#agentpresets) · [agents](#agents) · [approvals](#approvals) · [artifacts](#artifacts) · [assist](#assist) · [backlog](#backlog) · [budgets](#budgets) · [capabilities](#capabilities) · [checkpoints](#checkpoints) · [checks](#checks) · [code](#code) · [compositions](#compositions) · [compute](#compute) · [config](#config) · [context](#context) · [decisions](#decisions) · [delegation](#delegation) · [devices](#devices) · [discovery](#discovery) · [docklayout](#docklayout) · [drafts](#drafts) · [drop](#drop) · [dsh](#dsh) · [envelopes](#envelopes) · [events](#events) · [fleet](#fleet) · [fs](#fs) · [goals](#goals) · [handoff](#handoff) · [harness](#harness) · [health](#health) · [hooks](#hooks) · [hosting](#hosting) · [identities](#identities) · [improve](#improve) · [inbox](#inbox) · [installation](#installation) · [instructions](#instructions) · [integrations](#integrations) · [invites](#invites) · [leftovers](#leftovers) · [mcp](#mcp) · [members](#members) · [memory](#memory) · [messages](#messages) · [models](#models) · [notifications](#notifications) · [notify](#notify) · [onboarding](#onboarding) · [operations](#operations) · [orgs](#orgs) · [packs](#packs) · [page](#page) · [pairing](#pairing) · [participants](#participants) · [plugins](#plugins) · [policies](#policies) · [pools](#pools) · [portals](#portals) · [prSteward](#prsteward) · [presence](#presence) · [processes](#processes) · [profiles](#profiles) · [prompts](#prompts) · [questions](#questions) · [references](#references) · [relay](#relay) · [resources](#resources) · [reviews](#reviews) · [revocations](#revocations) · [runs](#runs) · [runtime](#runtime) · [secrets](#secrets) · [server](#server) · [sessions](#sessions) · [shareLinks](#sharelinks) · [shell](#shell) · [skills](#skills) · [spaces](#spaces) · [tasks](#tasks) · [team](#team) · [tests](#tests) · [threads](#threads) · [todos](#todos) · [tools](#tools) · [traces](#traces) · [triggers](#triggers) · [trust](#trust) · [turns](#turns) · [ui](#ui) · [usage](#usage) · [wake](#wake) · [watchtower](#watchtower) · [web](#web) · [webmcp](#webmcp) · [workspace](#workspace) · [workspaces](#workspaces)
+[accounts](#accounts) · [activity](#activity) · [advisor](#advisor) · [agent](#agent) · [agentPresets](#agentpresets) · [agents](#agents) · [approvals](#approvals) · [artifacts](#artifacts) · [assist](#assist) · [backlog](#backlog) · [budgets](#budgets) · [capabilities](#capabilities) · [checkpoints](#checkpoints) · [checks](#checks) · [code](#code) · [compositions](#compositions) · [compute](#compute) · [config](#config) · [context](#context) · [decisions](#decisions) · [delegation](#delegation) · [devices](#devices) · [discovery](#discovery) · [docklayout](#docklayout) · [drafts](#drafts) · [drop](#drop) · [dsh](#dsh) · [envelopes](#envelopes) · [events](#events) · [fleet](#fleet) · [fs](#fs) · [goals](#goals) · [handoff](#handoff) · [harness](#harness) · [health](#health) · [hooks](#hooks) · [hosting](#hosting) · [identities](#identities) · [improve](#improve) · [inbox](#inbox) · [installation](#installation) · [instructions](#instructions) · [integrations](#integrations) · [invites](#invites) · [leftovers](#leftovers) · [mcp](#mcp) · [members](#members) · [memory](#memory) · [messages](#messages) · [models](#models) · [notifications](#notifications) · [notify](#notify) · [onboarding](#onboarding) · [operations](#operations) · [orgs](#orgs) · [packs](#packs) · [page](#page) · [pairing](#pairing) · [participants](#participants) · [plugins](#plugins) · [policies](#policies) · [pools](#pools) · [portals](#portals) · [prSteward](#prsteward) · [presence](#presence) · [presets](#presets) · [processes](#processes) · [profiles](#profiles) · [prompts](#prompts) · [questions](#questions) · [references](#references) · [relay](#relay) · [resources](#resources) · [reviews](#reviews) · [revocations](#revocations) · [runs](#runs) · [runtime](#runtime) · [secrets](#secrets) · [server](#server) · [sessions](#sessions) · [shareLinks](#sharelinks) · [shell](#shell) · [skills](#skills) · [spaces](#spaces) · [tasks](#tasks) · [team](#team) · [tests](#tests) · [threads](#threads) · [todos](#todos) · [tools](#tools) · [traces](#traces) · [triggers](#triggers) · [trust](#trust) · [turns](#turns) · [ui](#ui) · [usage](#usage) · [wake](#wake) · [watchtower](#watchtower) · [web](#web) · [webmcp](#webmcp) · [workspace](#workspace) · [workspaces](#workspaces)
 
 ## accounts
 
@@ -508,7 +508,7 @@ Schemas: [input](schemas/agentPresets.create.input.json) · [output](schemas/age
 
 ### `agentPresets.list`
 
-query · exposed · `mao presets list` · render: Text
+query · exposed · render: Text
 
 Every agent preset (role prompt, model, tool policy, approvals) with its source: home files, then trusted project files, then plugin config, then the built-ins. Read-only.
 
@@ -4219,6 +4219,7 @@ Install a pack by name, document or source (a pack directory, a Claude Code plug
 | `path` | `--path` | string |  |  |
 | `scope` | `--scope` | installation \| project |  |  |
 | `grant` | `--grant` | string[] |  | Repeat the flag for each value. |
+| `expect` | `--expect` | string |  |  |
 | `confirm` | `--yes` | boolean | yes | Set by --yes. |
 
 Schemas: [input](schemas/packs.install.input.json) · [output](schemas/packs.install.output.json)
@@ -4252,11 +4253,13 @@ Schemas: [input](schemas/packs.preview.input.json) · [output](schemas/packs.pre
 
 mutation · exposed · **destructive** · `mao packs remove` · render: Text
 
-Undo an installed pack: remove each item it added and restore each item it changed (plugins, config, agents, skills, MCP servers, triggers, prompts), newest first, then delete its installation record. Destructive: requires confirm: true. Runs only when the user asked.
+Undo an installed pack: remove each item it added and restore each item it changed (plugins, config, agents, skills, MCP servers, triggers, prompts), newest first, then delete its installation record. `restore` says what puts an option back: `restored` writes the value from the installation record as it was before the pack (default, the whole option is the pack's); `patched` puts back only the option the pack changed and keeps what changed since, and a switch the pack turned on that the record shows was off is left as it is (`kept`: a preset never disables a plugin) unless `choices` names it as `restored`. Destructive: requires confirm: true. Runs only when the user asked.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
 | `name` | `--name` | string | yes |  |
+| `restore` | `--restore` | patched \| restored |  |  |
+| `choices` | `--choices` | json |  | JSON value. |
 | `confirm` | `--yes` | boolean | yes | Set by --yes. |
 
 Schemas: [input](schemas/packs.remove.input.json) · [output](schemas/packs.remove.output.json)
@@ -4275,6 +4278,7 @@ Bring an installed pack to a new version: read it again from where it was instal
 | `plugin` | `--plugin` | string |  |  |
 | `path` | `--path` | string |  |  |
 | `grant` | `--grant` | string[] |  | Repeat the flag for each value. |
+| `expect` | `--expect` | string |  |  |
 | `confirm` | `--yes` | boolean | yes | Set by --yes. |
 
 Schemas: [input](schemas/packs.update.input.json) · [output](schemas/packs.update.output.json)
@@ -5234,6 +5238,74 @@ Heartbeat: mark the caller as watching a thread for `ttlMillis`, then return who
 | `runId` | `--run-id` | string |  |  |
 
 Schemas: [input](schemas/presence.watch.input.json) · [output](schemas/presence.watch.output.json)
+
+## presets
+
+### `presets.apply`
+
+mutation · exposed · `mao presets apply`
+
+Apply a named preset (a pack: plugins, switches and config in one reload) after previewing it with presets.preview: `choices` answers who applies a write it would need to undo (`patched`: edit the live config in place, so the preset's other values survive; `restored`: remove the preset installation and restore the values it changed, whatever changed since). Default `patched`; a preset never disables a plugin. Refuses when what it previewed changed since (`token`): preview again. Idempotent: an unchanged preset applies nothing. Requires confirm: true. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `name` | `--name` | string | yes |  |
+| `scope` | `--scope` | installation \| project |  |  |
+| `choices` | `--choices` | json |  | JSON value. |
+| `token` | `--token` | string |  |  |
+| `confirm` | `--yes` | boolean | yes | Set by --yes. |
+
+Schemas: [input](schemas/presets.apply.input.json) · [output](schemas/presets.apply.output.json)
+
+### `presets.install`
+
+mutation · exposed · `mao presets install`
+
+Install a preset as a pack named after it: every plugin it switches, with its lock entry and config, applied in one reload. The installation record makes `packs.remove <preset>` undo it from live state rather than restoring a stale snapshot, so other changes made since stay. Refuses when what it previewed changed since (`token`); an installation of the preset is replaced. Requires confirm: true. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `name` | `--name` | string | yes |  |
+| `scope` | `--scope` | installation \| project |  |  |
+| `token` | `--token` | string |  |  |
+| `confirm` | `--yes` | boolean | yes | Set by --yes. |
+
+Schemas: [input](schemas/presets.install.input.json) · [output](schemas/presets.install.output.json)
+
+### `presets.installPreview`
+
+query · exposed · `mao presets install-preview`
+
+What installing a preset would add: its plugins as installation records with the locked content a restart reinstalls, and the config it applies. `apply: false` names what would be left out so a preview never writes. Changes nothing.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `name` | `--name` | string | yes |  |
+| `scope` | `--scope` | installation \| project |  |  |
+| `apply` | `--apply` | boolean |  |  |
+
+Schemas: [input](schemas/presets.installPreview.input.json) · [output](schemas/presets.installPreview.output.json)
+
+### `presets.list`
+
+query · exposed
+
+The named presets (essentials, daily, team) and the built-in packs they apply: one sentence each, their version, the plugins they switch and whether each one is applied. Changes nothing.
+
+Schemas: [input](schemas/presets.list.input.json) · [output](schemas/presets.list.output.json)
+
+### `presets.preview`
+
+query · exposed · `mao presets preview`
+
+What applying a preset would add, change, leave unchanged or skip, item by item; the unchanged switches are listed too, so the exact set is the answer. `token` is the one previews.apply and previews.install take. Changes nothing: no plugin is disabled and no switch is removed.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `name` | `--name` | string | yes |  |
+| `scope` | `--scope` | installation \| project |  |  |
+
+Schemas: [input](schemas/presets.preview.input.json) · [output](schemas/presets.preview.output.json)
 
 ## processes
 
