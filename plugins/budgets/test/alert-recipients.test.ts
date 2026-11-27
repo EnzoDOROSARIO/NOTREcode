@@ -22,7 +22,7 @@ const notificationTitles = (participant: Invocation) =>
     const kernel = yield* Kernel
     const page = yield* kernel.invoke(inboxList, { status: 'all' }).pipe(withInvocation(participant))
     return page.items
-      .filter(item => item.kind === 'notification')
+      .filter(item => item.notification?.producer === 'budgets')
       .map(item => item.title)
       .toReversed()
   })

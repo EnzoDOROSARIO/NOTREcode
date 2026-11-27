@@ -40,10 +40,10 @@ $ mao budgets
 daily-calls	installation	2 calls / 1 calls	200%	exhausted	forecast 4 calls
 
 $ mao inbox
-<id-3>	 	*	finished	<time>	Run finished: agent.turn	run <id-2>
-<id-4>	 	*	notification	<time>	Budget daily-calls refused a call	
+<id-3>	!	*	failed	<time>	Budget daily-calls refused a call	
+<id-4>	 	*	finished	<time>	Run finished: agent.turn	run <id-2>
 <id-5>	 	*	finished	<time>	Run finished: agent.turn	run <id-1>
-<id-6>	 	*	notification	<time>	Budget daily-calls at 100%	
+<id-6>	 	*	finished	<time>	Budget daily-calls at 100%	
 
 $ mao budgets set daily-calls --limit 10
 updated	daily-calls	on	installation	calls	day	10 calls	alert 80% pause 1000% deny	stored

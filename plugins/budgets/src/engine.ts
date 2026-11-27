@@ -1,11 +1,12 @@
-import { CurrentInvocation, type Invocation, Kernel, type Participant, Verdict } from '@maocode/kernel'
+import { CallerGrant, CurrentInvocation, type Invocation, Kernel, type Participant, Verdict, withInvocation } from '@maocode/kernel'
 import { ModelRequest, modelsList } from '@maocode/models/contracts'
-import { notificationsSend } from '@maocode/inbox/contracts'
+import { NotificationKinds } from '@maocode/runtime-contracts/notifications'
 import { runsGet, runsPause, runsResume, runsRetry } from '@maocode/runs'
 import type { UsageEntry } from '@maocode/observability'
 import { threadsGet } from '@maocode/threads/contracts'
 import { Clock, Effect, Option, Schema, type Scope } from 'effect'
 import type { AlertRecipients, Budget, BudgetEntry, BudgetStatus } from './contracts.ts'
+import { budgetAlertKey, budgetsExceededKind, budgetsProducer, budgetsThresholdKind } from './notification.ts'
 import { type RunLink, scopeColumn, type SpendColumn, type Store, type Totals } from './store.ts'
 import { BudgetWindows, type WindowSpan } from './windows.ts'
 
@@ -306,22 +307,57 @@ export const makeEngine = (options: EngineOptions) => {
     return [...new Set([caller ?? options.owner, options.owner])]
   }
 
-  const notify = (input: { readonly budget: Budget; readonly key: string; readonly title: string; readonly body: string; readonly invocation?: Invocation }) =>
+  /**
+   * Who an alert is published for: the budgets producer, in-process, so the center accepts its kinds from nobody else.
+   */
+  const asProducer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      withInvocation({ participant: budgetsProducer, scope: {}, correlationId: 'budgets-notification' }),
+      Effect.provideService(CallerGrant, undefined),
+    )
+
+  /**
+   * One neutral event per recipient, published under the budgets producer: the center stores it if one is loaded, and
+   * nothing happens if it is not. `level` and `window` make the event idempotent: the same crossing of the same window
+   * updates one row instead of stacking another.
+   */
+  const notify = (input: {
+    readonly budget: Budget
+    readonly key: string
+    readonly window: number
+    readonly level: 'alert' | 'pause' | 'refused'
+    readonly percent: number
+    readonly title: string
+    readonly body: string
+    readonly invocation?: Invocation
+  }) =>
     Effect.gen(function* () {
-      const kernel = yield* Kernel
+      const at = yield* Clock.currentTimeMillis
+      const dedupeKey = budgetAlertKey({ budgetId: input.budget.id, subject: input.key, window: input.window, level: input.level })
       yield* Effect.forEach(
         recipientsOf(input),
         recipient =>
-          kernel.invoke(notificationsSend, {
-            participant: { id: recipient, kind: 'human', installation: null },
-            title: input.title.slice(0, 200),
-            body: input.body.slice(0, 2_000),
-            ...(input.budget.scope === 'thread' && input.key !== installationKey ? { thread: input.key } : {}),
-            source: { kind: 'budget', id: `${input.budget.id}:${input.key}`.slice(0, 200) },
-          }),
+          asProducer(
+            NotificationKinds.publish({
+              kind: input.level === 'alert' ? budgetsThresholdKind : budgetsExceededKind,
+              payload: { budgetId: input.budget.id, scope: input.budget.scope, subject: input.key, percent: input.percent },
+              audience: { _tag: 'Participant', participant: recipient },
+              eventId: `${dedupeKey}:${recipient}`.slice(0, 200),
+              dedupeKey,
+              subject: {
+                kind: 'budget',
+                id: input.budget.id,
+                label: input.budget.id,
+                ...(input.budget.scope === 'thread' && input.key !== installationKey ? { thread: input.key } : {}),
+              },
+              title: input.title,
+              body: input.body,
+              occurredAt: at,
+            }),
+          ),
         { discard: true },
       )
-    }).pipe(Effect.catchCause(cause => Effect.logDebug('budget notification not delivered (is the inbox plugin enabled?)', cause)))
+    }).pipe(Effect.withSpan('budgets notify', { attributes: { budget: input.budget.id, level: input.level } }))
 
   /** Running runs the budget covers: the run tree, or the runs that spent under this subject in the window. */
   const runsInScope = (budget: Budget, key: string, span: WindowSpan, current: string | null) =>
@@ -378,6 +414,9 @@ export const makeEngine = (options: EngineOptions) => {
         yield* notify({
           budget,
           key,
+          window: span.bucket,
+          level: 'pause',
+          percent,
           title: `Budget ${budget.id} reached ${percent}%`,
           body: `${reason}. ${paused.length === 0 ? 'No run was running.' : `Paused ${paused.length} run${paused.length === 1 ? '' : 's'} at the next step: ${paused.join(', ')}.`} ${recovery(budget)}`,
           ...(input.invocation === undefined ? {} : { invocation: input.invocation }),
@@ -388,6 +427,9 @@ export const makeEngine = (options: EngineOptions) => {
         yield* notify({
           budget,
           key,
+          window: span.bucket,
+          level: 'alert',
+          percent,
           title: `Budget ${budget.id} at ${percent}%`,
           body: `${describeSpend(budget, key, spent)}. Work continues; at ${pauseAt}% running runs pause. ${recovery(budget)}`,
           ...(input.invocation === undefined ? {} : { invocation: input.invocation }),
@@ -467,7 +509,16 @@ export const makeEngine = (options: EngineOptions) => {
         if (attribution.runId !== null && operationId !== 'triggers.admit')
           yield* store.hold({ runId: attribution.runId, budgetId: budget.id, subject: key, mode: 'refused', reason, at: now })
         if (yield* store.claimAlert({ budgetId: budget.id, subject: key, windowStart: span.bucket, level: 'refused', at: now }))
-          yield* notify({ budget, key, title: `Budget ${budget.id} refused a call`, body: `${operationId}: ${reason}`, invocation })
+          yield* notify({
+            budget,
+            key,
+            window: span.bucket,
+            level: 'refused',
+            percent: budget.limit === 0 ? 100 : Math.floor((spent * 100) / budget.limit),
+            title: `Budget ${budget.id} refused a call`,
+            body: `${operationId}: ${reason}`,
+            invocation,
+          })
         verdict = budget.onExceed === 'ask' ? Verdict.ask(reason) : Verdict.deny(reason)
         if (verdict._tag === 'Deny') return verdict
       }

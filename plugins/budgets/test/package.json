@@ -10,6 +10,7 @@
     "@maocode/ai-accounts": "workspace:*",
     "@maocode/budgets": "workspace:*",
     "@maocode/delegation": "workspace:*",
+    "@maocode/inbox": "workspace:*",
     "@maocode/runtime": "workspace:*",
     "@maocode/triggers": "workspace:*"
   }

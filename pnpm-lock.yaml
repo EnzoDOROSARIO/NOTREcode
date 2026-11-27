@@ -2152,9 +2152,6 @@ importers:
       '@maocode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
-      '@maocode/inbox':
-        specifier: workspace:*
-        version: link:../inbox
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -2170,6 +2167,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -2197,6 +2197,9 @@ importers:
       '@maocode/delegation':
         specifier: workspace:*
         version: link:../../delegation
+      '@maocode/inbox':
+        specifier: workspace:*
+        version: link:../../inbox
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime

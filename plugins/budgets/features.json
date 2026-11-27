@@ -29,7 +29,10 @@
           "file": "plugins/budgets/test/kernel.test.ts",
           "test": "a subscription quota budget reads the windows ai-accounts observed and refuses once the plan window passes its limit"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/budgets-session.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/budgets-session.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/budgets-desktop-01-header.png",
@@ -78,13 +81,16 @@
           "file": "plugins/budgets/test/kernel.test.ts",
           "test": "onExceed ask holds the call for a person: it asks without a grant, and an issued grant admits it"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/budgets-session.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/budgets-session.txt"
+        }
       ]
     },
     {
       "id": "alerts",
       "title": "An alert at the threshold, to the right person",
-      "summary": "One inbox notification per window when a budget passes its alert percent. An installation or project budget alerts the person behind the call and the installation owner, which `alertRecipients` narrows; a budget scoped to one participant, agent, trigger, thread or run alerts that person only, and the caller who is the owner is filed once.",
+      "summary": "One neutral notification per window when a budget passes its alert percent (kind budgets.threshold, severity ready) and when it pauses or refuses a call (budgets.exceeded, failed), published to the participant it concerns. An installation or project budget alerts the person behind the call and the installation owner, which alertRecipients narrows; a budget scoped to one participant, agent, trigger, thread or run alerts that person only, and the caller who is the owner is filed once.",
       "surfaces": ["server"],
       "operations": [],
       "settings": ["budgets.alertRecipients"],
@@ -108,6 +114,16 @@
           "kind": "unit",
           "file": "plugins/budgets/test/alert-recipients.test.ts",
           "test": "a per-participant budget alerts that participant only, never the installation owner"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/notification.test.ts",
+          "test": "the two kinds are declared by the budgets producer, one ready and one failed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/notification.test.ts",
+          "test": "a crossing is published to the neutral receiver as it happens, with no inbox loaded: one event per recipient, deduped by window"
         }
       ]
     },
@@ -142,7 +158,10 @@
           "file": "plugins/budgets/test/kernel.test.ts",
           "test": "only a person changes budgets; a config budget is listed, shadowed by a stored one, and not removable"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/budgets-session.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/budgets-session.txt"
+        }
       ]
     }
   ]

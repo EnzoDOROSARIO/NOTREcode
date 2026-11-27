@@ -54,7 +54,7 @@ the CLI always waits, since its process ends with the command. The default resum
 1. `scope` + optional `subject`: without a subject each project, thread, agent, participant, trigger or root run gets its own limit; with one, only it.
 2. `metric`: `costMicros`, `tokens` (in + out), `calls`, `wallMillis` (a run tree's elapsed time, window `run` only), `quotaPercent` (with `account` and optional `quotaWindow`: an ai-accounts account's used percent).
 3. `window`: `run` (per run tree), `day`, `week` (Monday), `month` (all UTC), `rolling` (with `rollingMinutes`), `total`.
-4. `alertPercent` (80) sends one inbox notification per window; `pausePercent` (100) pauses running runs in scope at their next activity boundary, once per window; `onExceed` (`deny`) or `ask` decides what a call that would go over gets. An installation or project budget alerts both the person behind the call and the installation's owner; `config.alertRecipients` narrows that (`caller`, `owner` or `both`, default), and a budget scoped to one participant, agent, trigger, thread or run alerts only its person.
+4. `alertPercent` (80) publishes one neutral notification per window (`budgets.threshold` at severity `ready`, `budgets.exceeded` at `failed` for a pause or a refusal) addressed to one participant, so a producer never imports the inbox and nothing is stored without a receiver; `pausePercent` (100) pauses running runs in scope at their next activity boundary, once per window; `onExceed` (`deny`) or `ask` decides what a call that would go over gets. An installation or project budget alerts both the person behind the call and the installation's owner; `config.alertRecipients` narrows that (`caller`, `owner` or `both`, default), and a budget scoped to one participant, agent, trigger, thread or run alerts only its person.
 5. Incoherent combinations are refused at the boundary with what to change (`a rolling window needs rollingMinutes`, …).
 
 Config: `plugins.builtin.budgets` — `enabled` (unset: on as soon as `config.budgets` defines one; `false` keeps it off), `config.budgets` (definitions), `config.operations`
@@ -130,7 +130,8 @@ who gets an alert for an installation or project budget; a scoped budget always 
    stored budget shadows a config one; config budgets are not removable.
 8. Alert recipients: an installation budget crossed by a token participant (`me`) files the row in both `me`'s and the
    installation owner's (`local`) inbox, one row when they are the same person, only the caller with `alertRecipients:
-   'caller'`, and only its own participant for a participant-scoped budget.
+   'caller'`, and only its own participant for a participant-scoped budget. The pilot for the neutral notification contract (`test/notification.test.ts`) proves the events reach a capture
+   receiver with no inbox loaded, one per recipient, and that a second crossing in the same window publishes nothing new.
 
 Also `apps/cli/test/budgets.test.ts` (recorded session) and `apps/web/test/budgets.system.test.ts` (desktop and phone
 screenshots: `budgets-{desktop,phone}-{01-header,02-settings}.png`).

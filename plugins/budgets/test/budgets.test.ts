@@ -25,7 +25,7 @@ const notificationTitles = Effect.gen(function* () {
   const kernel = yield* Kernel
   const page = yield* kernel.invoke(inboxList, { status: 'all' })
   return page.items
-    .filter(item => item.kind === 'notification')
+    .filter(item => item.notification?.producer === 'budgets')
     .map(item => item.title)
     .toReversed()
 })
@@ -116,7 +116,7 @@ describe('budgets', () => {
             held?.held.map(entry => [entry.runId, entry.mode]),
             [[run.runId, 'paused']],
           )
-          const notifications = (yield* kernel.invoke(inboxList, { status: 'all' })).items.filter(item => item.kind === 'notification')
+          const notifications = (yield* kernel.invoke(inboxList, { status: 'all' })).items.filter(item => item.notification?.producer === 'budgets')
           assert.strictEqual(notifications[0]?.title, 'Budget thread-cap reached 100%')
           assert.include(notifications[0]?.body ?? '', `Paused 1 run at the next step: ${run.runId}`)
           assert.include(notifications[0]?.body ?? '', 'mao budgets set thread-cap')
