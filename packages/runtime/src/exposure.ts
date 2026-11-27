@@ -112,6 +112,7 @@ export const clientOperations: ReadonlyArray<string> = [
   'inbox.markRead',
   'inbox.markAllRead',
   'inbox.get',
+  'inbox.act',
   'inbox.markSeen',
   'inbox.markUnread',
   'inbox.archive',

@@ -82,6 +82,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "improve.review",
   "improve.signals",
   "improve.verdict",
+  "inbox.act",
   "inbox.archive",
   "inbox.counts",
   "inbox.get",
@@ -571,6 +572,7 @@ export interface ExposedOperations {
   readonly "improve.review": { readonly kind: "mutation"; readonly input: { readonly since?: number; readonly limit?: number }; readonly output: { readonly proposals: ReadonlyArray<ImproveApplyOutput>; readonly model: string | null; readonly warnings: ReadonlyArray<string> } }
   readonly "improve.signals": { readonly kind: "query"; readonly input: { readonly kind?: "failure" | "slow" | "approval-rejected" | "run-retried" | "correction" | "reported"; readonly since?: number; readonly recurring?: boolean; readonly limit?: number }; readonly output: { readonly signals: ReadonlyArray<{ readonly key: string; readonly kind: "failure" | "slow" | "approval-rejected" | "run-retried" | "correction" | "reported"; readonly operationId: string | null; readonly hits: number; readonly threads: number; readonly firstAt: number; readonly lastAt: number; readonly recurring: boolean; readonly samples: ReadonlyArray<string>; readonly evidence: ReadonlyArray<string> }>; readonly events: number } }
   readonly "improve.verdict": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly verdict: "helped" | "hurt" | "no-observed-effect" | "confounded" | "rejected"; readonly note?: string }; readonly output: { readonly proposal: ImproveApplyOutput; readonly warnings: ReadonlyArray<string> } }
+  readonly "inbox.act": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly eventId: string; readonly action: string; readonly fields?: unknown; readonly confirm?: boolean }; readonly output: null }
   readonly "inbox.archive": { readonly kind: "mutation"; readonly input: InboxArchiveInput; readonly output: { readonly marked: number } }
   readonly "inbox.counts": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly unseen?: number; readonly unread: number; readonly needsYou: number; readonly byKind: ReadonlyArray<{ readonly kind: "needsApproval" | "failed" | "mentioned" | "finished" | "notification"; readonly unread: number }> } }
   readonly "inbox.get": { readonly kind: "query"; readonly input: { readonly id: string }; readonly output: InboxGetOutput }

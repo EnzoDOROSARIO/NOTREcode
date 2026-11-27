@@ -3108,7 +3108,7 @@ Schemas: [input](schemas/improve.verdict.input.json) · [output](schemas/improve
 
 ### `inbox.act`
 
-mutation · local
+mutation · exposed · `mao inbox act` · render: Text
 
 Run an offered action on your current inbox item. Runs only when the user asked; refresh the item to get its eventId.
 
@@ -3974,7 +3974,7 @@ Schemas: [input](schemas/notifications.terminal.input.json) · [output](schemas/
 
 ### `notify.act`
 
-mutation · local
+mutation · internal: delivery seam: applies a notification action as the local event recipient
 
 Apply an action to the recipient’s matching event. Internal to delivery channels; runs only when the recipient clicks.
 

@@ -430,6 +430,7 @@
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
 | `mao inbox` | What needs you: approvals, failures, mentions, finished runs and notifications, "needs you" first (--all: read ones too). | `inbox.list` | {items: AttentionItem[]} |
+| `mao inbox act` (generated) | Run an offered action on your current inbox item. | `inbox.act` | the operation's encoded output (`mao ops describe inbox.act` has its schema) |
 | `mao inbox archive` (generated) | Archive selected items in your inbox. | `inbox.archive` | the operation's encoded output (`mao ops describe inbox.archive` has its schema) |
 | `mao inbox counts` (generated) | Badge counts for the calling participant’s inbox: unread rows, how many need the participant, and unread rows per kind. | `inbox.counts` | the operation's encoded output (`mao ops describe inbox.counts` has its schema) |
 | `mao inbox get` (generated) | Get one item owned by the calling participant. | `inbox.get` | the operation's encoded output (`mao ops describe inbox.get` has its schema) |

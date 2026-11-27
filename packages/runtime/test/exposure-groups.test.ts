@@ -103,10 +103,10 @@ describe('exposure groups the web UI depends on', () => {
 
   it('serves the inbox family to @default, since each call reaches only the caller’s own rows; the notify seams to no group', () => {
     const plain = exposureOf(['@default'])
-    const inbox = ['list', 'watch', 'counts', 'get', 'markRead', 'markAllRead', 'markSeen', 'markUnread', 'archive', 'unarchive', 'snooze']
+    const inbox = ['list', 'watch', 'counts', 'get', 'act', 'markRead', 'markAllRead', 'markSeen', 'markUnread', 'archive', 'unarchive', 'snooze']
     for (const operation of inbox.map(verb => `inbox.${verb}`)) assert.include(plain, operation, `a paired client reaches ${operation}`)
     const everyGroup = ['@default', '@ui', '@admin', toolsExposure, guestExposure]
-    for (const internal of ['notify.publish', 'notify.resolve', 'notify.reconcile'])
+    for (const internal of ['notify.publish', 'notify.resolve', 'notify.reconcile', 'notify.act'])
       assert.isFalse(mayCall(everyGroup, internal), `${internal} is a producer seam: no token reaches it`)
     for (const operation of inbox.map(verb => `inbox.${verb}`)) assert.isFalse(mayCall([guestExposure], operation), `a guest never reaches ${operation}`)
   })
