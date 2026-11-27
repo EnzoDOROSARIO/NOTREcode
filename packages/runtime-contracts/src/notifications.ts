@@ -257,6 +257,7 @@ export class NotificationKinds {
           kind: options.kind.id,
           version: options.kind.version,
           message: `${options.kind.id}@${options.kind.version} is already registered for ${options.owner} from another declaration; one owner declares a kind once`,
+          hint: `Import the existing ${options.kind.id} declaration instead of defining it again, or bump its version if the payload changed.`,
         }),
       )
     registry.set(key, options.kind.definition)
@@ -312,6 +313,7 @@ export class NotificationKindConflict extends Schema.TaggedError<NotificationKin
   kind: Schema.String,
   version: Schema.Int,
   message: Schema.String,
+  hint: Schema.String,
 }) {}
 
 /** Which declaration each `(owner, kind, version)` was registered from: a second, incompatible one is rejected. */
