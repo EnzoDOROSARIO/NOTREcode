@@ -59,7 +59,7 @@ const buildWorker = Effect.fn('worker build')(function* (options: { readonly min
       resolve: { conditionNames: ['workerd', 'worker', 'browser', 'import', 'default'] },
       external: [/^cloudflare:/, /^node:/],
       treeshake: { moduleSideEffects: keepSideEffects },
-      output: { file, format: 'esm', minify: options.minify },
+      output: { file, format: 'esm', minify: options.minify, codeSplitting: false },
       logLevel: 'warn',
     }),
   )
