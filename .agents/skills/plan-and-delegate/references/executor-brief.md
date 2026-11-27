@@ -23,8 +23,12 @@ jj -R <repo> workspace add --name <agent> --revision main@origin <repo-parent>/a
 
 1. Step by step. A step that is wrong, or a check failing in a way the plan did not foresee: stop that step, write what
    you saw, continue with the next independent step. Do not improvise a redesign.
-2. Touch only the files your chunk lists. Lead-owned files (docs, plans, the other session's edits) are not yours.
-3. jj: you may `jj describe -m "<conventional commit title>\n\n<why>"` your own working-copy commit. Never `jj new` on
+2. Implement the whole task in this run. Never end a turn while a plan step can still be implemented: a reply that says
+   "no implementation yet" or "please reassign" is a failed turn. Where the plan is illustrative, decide and state the
+   decision in the commit body. A `skill` call that returns nothing means the skill is not loaded: carry on from the
+   brief's inline text. Wait on long commands with the job tools instead of stopping.
+3. Touch only the files your chunk lists. Lead-owned files (docs, plans, the other session's edits) are not yours.
+4. jj: you may `jj describe -m "<conventional commit title>\n\n<why>"` your own working-copy commit. Never `jj new` on
    another revision, never rebase, never touch bookmarks, never push.
 
 ## Checks
