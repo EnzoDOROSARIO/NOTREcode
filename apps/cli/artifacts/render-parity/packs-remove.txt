@@ -1,7 +1,19 @@
 $ mao packs remove coding-default
 removed pack coding-default
+  restored plugin models
+  restored plugin tools
+  restored plugin instructions
+  restored plugin memory
+  restored plugin workspace
   restored plugin checkpoints
-  <root>/home/config.json: plugins.builtin.checkpoints.enabled removed
+  restored plugin agent-loop
+  <root>/home/config.json: plugins.builtin.models.enabled removed
+  <root>/home/config.json: plugins.builtin.tools.enabled removed
+  <root>/home/config.json: plugins.builtin.instructions.enabled removed
+  <root>/home/config.json: plugins.builtin.memory.enabled removed
+  <root>/home/config.json: plugins.builtin.workspace.enabled removed
   <root>/home/config.json: plugins.builtin.checkpoints.config removed
+  <root>/home/config.json: plugins.builtin.checkpoints.enabled removed
+  <root>/home/config.json: plugins.builtin.agent-loop.enabled removed
   <root>/home/packs/installed/coding-default.json: deleted
 
