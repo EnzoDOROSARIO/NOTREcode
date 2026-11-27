@@ -2,6 +2,30 @@
 
 These snapshots preserve agreed work, executor chunks and research verdicts. The body is historical, including machine-local references; use the status below for what was actually on `main@origin` at the time of the sweep. Chunk evidence is from the revision descriptions, not a fresh runtime check.
 
+## Roadmap: agreed work not yet done
+
+The live list of what remains, most important first. Whoever lands a chunk updates its row in the same push (landing checklist §5.2); a new agreed ask gets a row here and a VISION line in the same session.
+
+| #   | Work                                                                                                                | State                                                             | Plan                                    |
+| --- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------- |
+| 1   | CI green on the Sengi runner, failing fast                                                                          | In progress                                                       | `README.md`                             |
+| 2   | CLI under 150 ms for most commands: bytecode binary as the global `mao`, lazy one-shot graph, thin-client fast path | In progress                                                       | cli-fast (unversioned), `warm-start.md` |
+| 3   | CLI and TUI plugin-first: commands and screens contributed by plugins, a thin core                                  | Planning                                                          | plugin-first-cli (unversioned)          |
+| 4   | Local interactive setup app (before install) and in-app Discover                                                    | A/B in landing; C–H not started                                   | `discover.v2026-11-27.md`               |
+| 5   | Notifications: center adapter, actions, routing, audiences, writer migration                                        | A landed; B in landing; C–E not started                           | `notifications.v2026-11-27.md`          |
+| 6   | Deterministic replays, web and TUI                                                                                  | A landed; B–D not started                                         | `replay.v2026-11-27.md`                 |
+| 7   | Update harness CLIs and maocode on every machine                                                                    | A in progress; B–E not started                                    | `fleet-update.v2026-11-27.md`           |
+| 8   | TUI UX: viewport wiring, find, editor, inspect/copy; TUI MCP                                                        | B, D landed; A, F in progress; C, E, G, H and TUI MCP not started | `tui-ux.v2026-11-27.md`                 |
+| 9   | Self-improve loop for maocode                                                                                       | Planning                                                          | self-improve (unversioned)              |
+| 10  | Workers/DO cores: instructions headless, team repo contract, signing split, alarm adapter, multipart uploads        | Instructions in progress; rest not started                        | `adapters.md`                           |
+| 11  | Drop: wiring and CLI, web, peers, Taildrop channel                                                                  | D1 landed; D3/D4 in landing                                       | `share-drop.md`                         |
+| 12  | Context injections (KV A) and cache measurement on cheap models                                                     | A in landing; measurement not started                             | `kv-batch.v2026-11-27.md`               |
+| 13  | Effect UI migration: Backlog, Onboarding, then shell phases                                                         | In progress                                                       | `effect-ui.md`                          |
+| 14  | Mermaid via local `pele`                                                                                            | In landing                                                        | research-2026-11-27 (unversioned)       |
+| 15  | Multiplayer proofs: two-browser invite (C8), viewer role                                                            | Not started                                                       | `invite-collab.md`                      |
+| 16  | LAN carrier for portals and resume                                                                                  | Not started                                                       | `lan-carrier.v2026-11-27.md`            |
+| 17  | Sandbox: TUI viewer, scenes for more plugins                                                                        | Not started                                                       | `sandbox.v2026-11-27.md`                |
+
 A plan that was rewritten after the 2026-11-26 snapshot carries its date in the file name (`<name>.v2026-11-27.md` next to `<name>.v2026-11-26.md`): both versions stay indexed, and the row below says which one the status refers to. Plans that first arrived with the 2026-11-27 sweep keep their plain `<name>.md` name.
 
 The 2026-11-27 sweep (`kymuwvlw`) covers the wave-5 night: 82 plugin folders (80 with a feature list), the Effect UI islands and the scene viewer, the LAN carrier, drop's core, the thread-list and palette work, settings islands, the `land` tool, generated output under `regen`, and CI at two workers on the two-core runner.

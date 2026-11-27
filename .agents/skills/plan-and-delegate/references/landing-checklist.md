@@ -51,3 +51,5 @@ Run each from the repo root and require exit 0:
 
 1. Never push without authorization; say exactly what will be pushed and where.
 2. After the push, record what landed in the wave's queue or plan, with the commit ids.
+3. Update the chunk's row in the roadmap at `plans/work/README.md#roadmap-agreed-work-not-yet-done` in the same push:
+   its state, and remove the row when the whole item is done.
