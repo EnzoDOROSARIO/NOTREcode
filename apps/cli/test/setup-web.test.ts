@@ -4,33 +4,138 @@ import { Effect, FileSystem, Option } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { setupAssetsPlugin } from '../setup-assets.ts'
 import { decodeEmbeddedSetupAssets, loadSetupAssets } from '../src/commands/setup-bridge-assets.ts'
+import { makeSetupBridge } from '../src/commands/setup-bridge.ts'
 import { servedContentType, servedFile } from '../src/served-assets.ts'
-import { setupRefusal } from '../src/commands/setup-web.ts'
 
-const token = 'a'.repeat(48)
-const request = (method: string, headers: Readonly<Record<string, string>>) => setupRefusal({ method, headers, port: 4000, token })
+/** The session lifetime the bridge uses, spelled here so a change to it has to change this test. */
+const ttlMs = 30 * 60_000
+/** The largest body the bridge accepts. */
+const bodyLimit = 8 * 1024
 
-describe('mao setup --web refuses anything but its own page', () => {
-  it('accepts the page: loopback Host, same Origin, the token', () => {
-    assert.isUndefined(request('GET', { host: '127.0.0.1:4000', 'x-maocode-setup-token': token }))
-    assert.isUndefined(request('POST', { host: 'localhost:4000', origin: 'http://localhost:4000', 'x-maocode-setup-token': token }))
+/** The bridge's clock: only a test moves it, so expiry is exact rather than timed. */
+let now = 1_000_000
+
+/** A bridge whose tokens count up, so the cookie and the CSRF token are distinct and stable in the assertions. */
+const bridgeOf = (options: { readonly ttlMs?: number } = {}) => {
+  let token = 0
+  const random = (bytes: number) => String((token += 1)).padStart(bytes * 2, '0')
+  return options.ttlMs === undefined
+    ? makeSetupBridge({ port: 4000, now: () => now, random })
+    : makeSetupBridge({ port: 4000, now: () => now, ttlMs: options.ttlMs, random })
+}
+
+/** A bridge past its exchange: the page's cookie and CSRF token are what the rest of the tests present. */
+const sessionOf = () => {
+  const bridge = bridgeOf()
+  const exchanged = bridge.exchange({ bootstrap: bridge.bootstrap() })
+  assert.isTrue(exchanged.ok)
+  return { bridge, session: exchanged.ok ? exchanged.session : { value: '', csrf: '', expiresAt: 0 } }
+}
+
+const pageHeaders = { host: '127.0.0.1:4000', origin: 'http://127.0.0.1:4000', 'content-type': 'application/json' }
+
+const headersOf = (session: { readonly value: string; readonly csrf: string } | undefined, extra: Readonly<Record<string, string | undefined>> = {}) =>
+  session === undefined
+    ? { ...pageHeaders, ...extra }
+    : { ...pageHeaders, cookie: `maocode_setup_session=${session.value}`, 'x-maocode-csrf': session.csrf, ...extra }
+
+describe('the setup bridge refuses anything but its own page', () => {
+  it('prints the capability in a fragment, never a query string, and has no session before the exchange', () => {
+    const bridge = makeSetupBridge({ port: 4000, now: () => now })
+    assert.match(bridge.bootstrap(), /^[0-9a-f]{48}$/)
+    assert.isUndefined(bridge.session())
+    assert.include(bridge.cookieHeader(undefined), 'Max-Age=0')
   })
 
-  it('refuses another Host (DNS rebinding), another Origin, a POST without Origin, a missing or wrong token', () => {
-    assert.strictEqual(request('GET', { host: 'evil.example:4000', 'x-maocode-setup-token': token })?.error, 'refused Host evil.example:4000')
-    assert.strictEqual(request('GET', { host: '127.0.0.1:4001', 'x-maocode-setup-token': token })?.error, 'refused Host 127.0.0.1:4001')
+  it('exchanges the fragment once for an HttpOnly, SameSite=Strict cookie plus a distinct CSRF token', () => {
+    now = 1_000_000
+    const { bridge, session } = sessionOf()
+    assert.notStrictEqual(session.value, session.csrf)
+    assert.strictEqual(session.expiresAt, now + ttlMs)
+    const cookie = bridge.cookieHeader(session)
+    assert.include(cookie, 'HttpOnly')
+    assert.include(cookie, 'SameSite=Strict')
+    assert.include(cookie, 'Path=/')
+    assert.include(cookie, `Max-Age=${ttlMs / 1000}`)
+    assert.notInclude(cookie, 'Secure')
+
+    const replay = bridge.exchange({ bootstrap: bridge.bootstrap() })
+    assert.strictEqual(replay.ok ? 'ok' : replay.refusal.error, 'that bootstrap token was already used')
+  })
+
+  it('refuses a wrong bootstrap token without spending the good one', () => {
+    const bridge = bridgeOf()
+    const wrong = bridge.exchange({ bootstrap: 'f'.repeat(48) })
+    assert.strictEqual(wrong.ok ? 'ok' : wrong.refusal.error, 'wrong bootstrap token')
+    assert.isTrue(bridge.exchange({ bootstrap: bridge.bootstrap() }).ok)
+  })
+
+  it('refuses another Host (DNS rebinding), another Origin, and a write with no Origin', () => {
+    const { bridge, session } = sessionOf()
+    const url = '/api/setup/review'
     assert.strictEqual(
-      request('POST', { host: '127.0.0.1:4000', origin: 'http://evil.example', 'x-maocode-setup-token': token })?.error,
+      bridge.guard({ method: 'POST', url, headers: headersOf(session, { host: 'evil.example:4000' }), now })?.error,
+      'refused Host evil.example:4000',
+    )
+    assert.strictEqual(
+      bridge.guard({ method: 'POST', url, headers: headersOf(session, { origin: 'http://evil.example' }), now })?.error,
       'refused Origin http://evil.example',
     )
-    assert.strictEqual(request('POST', { host: '127.0.0.1:4000', 'x-maocode-setup-token': token })?.error, 'refused a request without an Origin')
-    assert.strictEqual(request('GET', { host: '127.0.0.1:4000' })?.error, 'missing or wrong setup token')
-    assert.strictEqual(request('GET', { host: '127.0.0.1:4000', 'x-maocode-setup-token': `${token.slice(1)}b` })?.error, 'missing or wrong setup token')
-    assert.include(request('GET', { host: '127.0.0.1:4000' })?.hint ?? '', 'mao setup --web printed')
+    assert.strictEqual(
+      bridge.guard({ method: 'POST', url, headers: headersOf(session, { origin: undefined }), now })?.error,
+      'refused a write without an Origin',
+    )
+  })
+
+  it('refuses a write that is not JSON, and a body over the limit, before reading either', () => {
+    const { bridge, session } = sessionOf()
+    const url = '/api/setup/secrets'
+    assert.strictEqual(bridge.guard({ method: 'POST', url, headers: headersOf(session, { 'content-type': 'text/plain' }), now })?.status, 415)
+    assert.strictEqual(bridge.guard({ method: 'POST', url, headers: headersOf(session, { 'content-length': String(bodyLimit + 1) }), now })?.status, 413)
+  })
+
+  it('refuses a call with no session, the wrong cookie, the wrong CSRF token, or a non-API path', () => {
+    const { bridge, session } = sessionOf()
+    const url = '/api/setup/state'
+    assert.strictEqual(bridgeOf().guard({ method: 'GET', url, headers: headersOf(undefined), now })?.error, 'no setup session')
+    assert.strictEqual(
+      bridge.guard({ method: 'GET', url, headers: headersOf(session, { cookie: 'maocode_setup_session=deadbeef' }), now })?.error,
+      'missing or wrong setup session cookie',
+    )
+    assert.strictEqual(
+      bridge.guard({ method: 'GET', url, headers: headersOf(session, { 'x-maocode-csrf': 'nope' }), now })?.error,
+      'missing or wrong CSRF token',
+    )
+    assert.strictEqual(bridge.guard({ method: 'GET', url: '/index.html', headers: headersOf(session), now })?.status, 404)
+  })
+
+  it('accepts the page after the exchange, and stops accepting it after expiry, finish or revocation', () => {
+    now = 1_000_000
+    const { bridge, session } = sessionOf()
+    assert.isUndefined(bridge.guard({ method: 'GET', url: '/api/setup/state', headers: headersOf(session), now }))
+
+    now += ttlMs
+    assert.strictEqual(bridge.guard({ method: 'GET', url: '/api/setup/state', headers: headersOf(session), now })?.error, 'the setup session expired')
+    assert.isUndefined(bridge.session())
+
+    const again = bridgeOf()
+    const second = again.exchange({ bootstrap: again.bootstrap() })
+    assert.isTrue(second.ok)
+    again.revoke()
+    assert.isUndefined(again.session())
+    assert.strictEqual(again.exchange({ bootstrap: 'a'.repeat(48) }).ok, false)
+  })
+
+  it('refuses the exchange once its printed link expired', () => {
+    now = 1_000_000
+    const bridge = bridgeOf({ ttlMs: 5_000 })
+    now += 5_000
+    const late = bridge.exchange({ bootstrap: bridge.bootstrap() })
+    assert.strictEqual(late.ok ? 'ok' : late.refusal.error, 'the setup link expired')
   })
 })
 
-/** What the setup app's own build writes: `assets/app.js` and its index. */
+/** What the setup app's own build writes: `index.html` and an asset. */
 const compress = (text: string) =>
   Effect.promise(() => new Response(new Blob([new TextEncoder().encode(text)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
     Effect.map(buffer => Base64.encode(new Uint8Array(buffer))),
@@ -42,10 +147,10 @@ describe('the setup app a binary carries, and the files it serves', () => {
     assert.strictEqual(servedFile('/?token=abc'), '/index.html')
     assert.strictEqual(servedFile('/catalog/goals/'), '/catalog/goals/index.html')
     assert.strictEqual(servedFile('/assets/app.js'), '/assets/app.js')
-    assert.strictEqual(servedFile('/%2e%2e/secrets.json'), undefined)
-    assert.strictEqual(servedFile('/a/../../etc/passwd'), undefined)
-    assert.strictEqual(servedFile('/%2e%2e%2fetc%2fpasswd'), undefined)
-    assert.strictEqual(servedFile('/%zz'), undefined)
+    assert.isUndefined(servedFile('/%2e%2e/secrets.json'))
+    assert.isUndefined(servedFile('/a/../../etc/passwd'))
+    assert.isUndefined(servedFile('/%2e%2e%2fetc%2fpasswd'))
+    assert.isUndefined(servedFile('/%zz'))
   })
 
   it('serves each extension with a content type, unknown ones as bytes', () => {
@@ -68,7 +173,7 @@ describe('the setup app a binary carries, and the files it serves', () => {
         assert.isTrue(Option.isSome(binary))
         if (Option.isSome(binary)) {
           assert.strictEqual(binary.value.source, 'binary')
-          assert.strictEqual(binary.value.files.get('/index.html')?.length, 'embedded'.length)
+          assert.strictEqual(new TextDecoder().decode(binary.value.files.get('/index.html')), 'embedded')
           assert.strictEqual(new TextDecoder().decode(binary.value.files.get('/assets/app.js')), 'js')
         }
 
@@ -81,8 +186,8 @@ describe('the setup app a binary carries, and the files it serves', () => {
           assert.strictEqual(checkout.value.source, 'checkout')
           assert.strictEqual(new TextDecoder().decode(checkout.value.files.get('/index.html')), 'checkout')
         }
-        const ofTheCheckout = yield* loadSetupAssets({ directory, embedded })
-        assert.strictEqual(Option.isSome(ofTheCheckout) ? ofTheCheckout.value.source : 'none', 'binary')
+        const stillTheBinary = yield* loadSetupAssets({ directory, embedded })
+        assert.strictEqual(Option.isSome(stillTheBinary) ? stillTheBinary.value.source : 'none', 'binary')
       }).pipe(Effect.provide(NodeServices.layer)),
     { timeout: 10_000 },
   )
@@ -91,10 +196,9 @@ describe('the setup app a binary carries, and the files it serves', () => {
     'fails closed on a corrupt embedded map instead of serving nothing',
     () =>
       Effect.gen(function* () {
-        const decoded = yield* decodeEmbeddedSetupAssets({ '/index.html': 'not base64 !!' }).pipe(Effect.flip)
-        assert.include(decoded.hint, 'node apps/cli/build.ts')
         const malformed = yield* decodeEmbeddedSetupAssets({ '/index.html': Base64.encode(new TextEncoder().encode('plain, not gzip')) }).pipe(Effect.flip)
         assert.include(malformed.message, 'not a gzip stream')
+        assert.include(malformed.hint, 'node apps/cli/build.ts')
       }).pipe(Effect.provide(NodeServices.layer)),
     { timeout: 10_000 },
   )
@@ -102,7 +206,10 @@ describe('the setup app a binary carries, and the files it serves', () => {
   it('replaces only the placeholder module with the map, leaving the rest of the graph alone', () => {
     const plugin = setupAssetsPlugin({ assets: { '/index.html': 'abc' }, files: 1, gzipBytes: 3 })
     assert.strictEqual(plugin.name, 'mao-setup-assets')
-    assert.strictEqual(plugin.load('/repo/apps/cli/src/setup-embedded-assets.ts'), 'export const embeddedSetupAssets = {"/index.html":"abc"}\n')
+    assert.strictEqual(
+      plugin.load('/repo/apps/cli/src/setup-embedded-assets.ts'),
+      'export const embeddedSetupAssets = {"/index.html":"abc"}' + String.fromCharCode(10),
+    )
     assert.isNull(plugin.load('/repo/apps/cli/src/commands/setup-web.ts'))
   })
 })

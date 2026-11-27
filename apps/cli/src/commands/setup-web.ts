@@ -1,7 +1,7 @@
 import type { KernelShape } from '@maocode/kernel'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { Host } from '@maocode/host'
-import { Config, Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
+import { Config, Deferred, Duration, Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { cliErrors } from '../errors.ts'
@@ -9,12 +9,17 @@ import { Output } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { servedContentType, servedFile } from '../served-assets.ts'
 import { loadSetupAssets } from './setup-bridge-assets.ts'
+import { makeSetupBridge, type SetupBridge, type SetupRefusal } from './setup-bridge.ts'
 
 /**
  * `mao setup --web`: the local setup app (`apps/setup/dist`, embedded in a release binary) served on 127.0.0.1, with the
  * docs profile builder (`docs/site/dist/builder/`) as the fallback while a checkout has no setup app. Only this server
  * answers `/api/setup/*`, through the kernel (`config.import`, `profiles.import`, `profiles.use`), so the page changes
  * exactly what the CLI and agents would.
+ *
+ * The URL it prints carries its one-use bootstrap token in the fragment, which the browser never sends in a request: the
+ * page trades it for an `HttpOnly; SameSite=Strict` session cookie plus a CSRF token (`./setup-bridge.ts`), and the
+ * server refuses every call without both, from another Host or Origin, or once the session expired.
  */
 
 const SetupTarget = Schema.Literals(['installation', 'profile'])
@@ -29,7 +34,7 @@ export const SetupReview = Schema.Struct({
 export type SetupReview = typeof SetupReview.Type
 
 export const SetupApply = Schema.Struct({ planId: Schema.String })
-
+const SetupExchange = Schema.Struct({ bootstrap: Schema.NonEmptyString })
 const ProfileName = Schema.Struct({ name: Schema.String })
 
 interface Plan {
@@ -38,65 +43,69 @@ interface Plan {
   readonly preview: string
 }
 
-const json = (status: number, body: unknown) => HttpServerResponse.text(JSON.stringify(body), { status, contentType: 'application/json; charset=utf-8' })
+/** Every answer carries the same origin policy: no remote or inline script, no form posting elsewhere, no referrer. */
+const setupHeaders = {
+  'cache-control': 'no-store',
+  'content-security-policy':
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff',
+}
+
+const answer = (response: HttpServerResponse.HttpServerResponse) => HttpServerResponse.setHeaders(response, setupHeaders)
+
+const json = (status: number, body: unknown) =>
+  answer(HttpServerResponse.text(JSON.stringify(body), { status, contentType: 'application/json; charset=utf-8' }))
+
 const refused = (status: number, error: string, hint: string) => json(status, { error, hint })
 
-/** Equal-time comparison, so the token cannot be guessed byte by byte from response times. */
-const sameToken = (left: string, right: string) => {
-  if (left.length !== right.length) return false
-  let difference = 0
-  for (let index = 0; index < left.length; index += 1) difference |= left.charCodeAt(index) ^ right.charCodeAt(index)
-  return difference === 0
-}
+const withCookie = (response: HttpServerResponse.HttpServerResponse, cookie: string) => HttpServerResponse.setHeader(response, 'set-cookie', cookie)
 
-const randomHex = (bytes: number) => [...crypto.getRandomValues(new Uint8Array(bytes))].map(byte => byte.toString(16).padStart(2, '0')).join('')
+const routeOf = (url: string) => (url.split('?')[0] ?? '').replace('/api/setup/', '')
 
-/**
- * Only this page may call the API: the Host is the loopback address the server bound (no DNS rebinding), a browser
- * request comes from the same origin (no other site posting to it), and every call carries the token printed once.
- * Returns why a request is refused, or `undefined` when it may proceed.
- */
-export const setupRefusal = (options: {
-  readonly method: string
-  readonly headers: Readonly<Record<string, string | undefined>>
-  readonly port: number
-  readonly token: string
-}): { readonly error: string; readonly hint: string } | undefined => {
-  const host = options.headers['host'] ?? ''
-  if (host !== `127.0.0.1:${options.port}` && host !== `localhost:${options.port}`)
-    return { error: `refused Host ${host === '' ? '(none)' : host}`, hint: `Open the URL mao setup --web printed (http://127.0.0.1:${options.port}/…).` }
-  const origin = options.headers['origin']
-  if (origin !== undefined && origin !== `http://${host}`)
-    return { error: `refused Origin ${origin}`, hint: 'Only the setup page this command serves may call it.' }
-  if (options.method !== 'GET' && origin === undefined) return { error: 'refused a request without an Origin', hint: 'Use the setup page in a browser.' }
-  if (!sameToken(options.headers['x-maocode-setup-token'] ?? '', options.token))
-    return { error: 'missing or wrong setup token', hint: 'Open the exact URL mao setup --web printed; restart it for a new token.' }
-  return undefined
-}
-
-const setupApi = (options: { readonly kernel: KernelShape; readonly port: number; readonly token: string; readonly plans: Map<string, Plan> }) => {
+const setupApi = (options: {
+  readonly kernel: KernelShape
+  readonly bridge: SetupBridge
+  readonly plans: Map<string, Plan>
+  readonly finish: Deferred.Deferred<void>
+}) => {
   const call = (operation: string, input: unknown) => options.kernel.invokeEncoded(operation, input).pipe(Effect.mapError(cliErrors.renderError))
   const preview = (review: SetupReview) =>
     review.target === 'installation'
       ? call('config.import', { document: review.document, mode: 'merge' })
       : call('profiles.import', { document: review.document, place: 'home' })
-  return (request: HttpServerRequest.HttpServerRequest, route: string) =>
-    Effect.gen(function* () {
-      const blocked = setupRefusal({ method: request.method, headers: request.headers, port: options.port, token: options.token })
-      if (blocked !== undefined) return refused(403, blocked.error, blocked.hint)
-      if (request.method === 'GET' && route === 'state') {
+  const refusal = (blocked: SetupRefusal) => refused(blocked.status, blocked.error, blocked.hint)
+  return (request: HttpServerRequest.HttpServerRequest) => {
+    const route = routeOf(request.url)
+    if (request.method === 'POST' && route === 'session')
+      return Effect.gen(function* () {
+        const input = yield* Effect.flatMap(request.json, Schema.decodeUnknownEffect(SetupExchange))
+        const exchanged = options.bridge.exchange({ bootstrap: input.bootstrap })
+        if (!exchanged.ok) return refusal(exchanged.refusal)
+        return withCookie(json(200, { csrf: exchanged.session.csrf, expiresAt: exchanged.session.expiresAt }), options.bridge.cookieHeader(exchanged.session))
+      })
+    if (request.method === 'DELETE' && route === 'session')
+      return Effect.gen(function* () {
+        options.bridge.revoke()
+        yield* Deferred.succeed(options.finish, undefined)
+        return withCookie(json(200, { finished: true }), options.bridge.cookieHeader(undefined))
+      })
+    if (request.method === 'GET' && route === 'state')
+      return Effect.gen(function* () {
         const diff = yield* call('config.diff', {})
         const profiles = yield* Effect.option(call('profiles.list', {}))
         return json(200, { diff, profiles: Option.getOrNull(profiles) })
-      }
-      if (request.method === 'POST' && route === 'review') {
+      })
+    if (request.method === 'POST' && route === 'review')
+      return Effect.gen(function* () {
         const review = yield* Effect.flatMap(request.json, Schema.decodeUnknownEffect(SetupReview))
         const shown = yield* preview(review)
-        const planId = randomHex(12)
+        const planId = crypto.randomUUID()
         options.plans.set(planId, { review, preview: JSON.stringify(shown) })
         return json(200, { planId, preview: shown })
-      }
-      if (request.method === 'POST' && route === 'apply') {
+      })
+    if (request.method === 'POST' && route === 'apply')
+      return Effect.gen(function* () {
         const input = yield* Effect.flatMap(request.json, Schema.decodeUnknownEffect(SetupApply))
         const plan = options.plans.get(input.planId)
         if (plan === undefined) return refused(404, 'this review is unknown or was already applied', 'Review the changes again, then apply.')
@@ -118,17 +127,9 @@ const setupApi = (options: { readonly kernel: KernelShape; readonly port: number
         const used =
           plan.review.target === 'profile' && plan.review.use === true && Option.isSome(name) ? yield* call('profiles.use', { name: name.value.name }) : null
         return json(200, { applied, used })
-      }
-      return refused(404, `no ${request.method} /api/setup/${route}`, 'The page calls GET state, POST review and POST apply.')
-    }).pipe(
-      Effect.catch(error =>
-        Effect.succeed(
-          cliErrors.isCliFailure(error)
-            ? refused(422, error.message, error.hint)
-            : refused(400, 'the request body is not what the setup page sends', 'Reload the setup page and try again.'),
-        ),
-      ),
-    )
+      })
+    return Effect.succeed(refused(404, `no ${request.method} /api/setup/${route}`, 'The page exchanges the fragment, reads state, reviews and applies.'))
+  }
 }
 
 /** The command that opens `url`: `BROWSER` when set (`none` skips it), else the platform opener by absolute path. */
@@ -160,7 +161,7 @@ const openBrowser = Effect.fn('setup web browser open')(function* (url: string) 
   return Option.isSome(code) && code.value === 0
 })
 
-/** Serve the builder with its API until interrupted (Ctrl+C). */
+/** Serve the setup page with its API until it finishes, expires or is interrupted (Ctrl+C). */
 export const setupWeb = (options: { readonly port: number }) =>
   withCliRuntime(({ kernel }) =>
     Effect.scoped(
@@ -173,30 +174,35 @@ export const setupWeb = (options: { readonly port: number }) =>
         const setupApp = yield* loadSetupAssets({
           directory: path.resolve(yield* path.fromFileUrl(new URL('../../../setup/dist', import.meta.url))),
         }).pipe(Effect.mapError(error => cliErrors.failure(error.message, error.hint)))
-        const token = randomHex(24)
         const plans = new Map<string, Plan>()
+        const finish = yield* Deferred.make<void>()
         const server = yield* makeNodeHttpServer({ port: options.port, host: '127.0.0.1' })
         const address = HttpServer.formatAddress(server.address)
         const port = Number(new URL(address).port)
-        const api = setupApi({ kernel, port, token, plans })
+        const bridge = makeSetupBridge({ port, now: () => Date.now() })
+        const api = setupApi({ kernel, bridge, plans, finish })
         yield* server.serve(
           Effect.gen(function* () {
             const request = yield* HttpServerRequest.HttpServerRequest
             const pathname = request.url.split('?')[0] ?? ''
-            if (pathname.startsWith('/api/setup/')) return yield* api(request, pathname.slice('/api/setup/'.length))
+            if (pathname.startsWith('/api/setup/')) {
+              const blocked = bridge.guard({ method: request.method, url: request.url, headers: request.headers, now: Date.now() })
+              if (blocked !== undefined) return refused(blocked.status, blocked.error, blocked.hint)
+              return yield* api(request)
+            }
             if (request.method !== 'GET') return refused(405, 'only GET', 'The setup page is static; its API lives under /api/setup/.')
             const file = servedFile(request.url)
             if (file === undefined) return refused(400, 'bad path', 'Open the URL mao setup --web printed.')
             if (Option.isSome(setupApp)) {
               const bytes = setupApp.value.files.get(file)
               if (bytes === undefined) return refused(404, `not found: ${file}`, 'Follow the links on the setup page.')
-              return HttpServerResponse.uint8Array(bytes, { contentType: servedContentType(file) })
+              return answer(HttpServerResponse.uint8Array(bytes, { contentType: servedContentType(file) }))
             }
-            if (pathname === '/' || pathname === '') return HttpServerResponse.redirect('/builder/', { status: 302 })
+            if (pathname === '/' || pathname === '') return answer(HttpServerResponse.redirect('/builder/', { status: 302 }))
             if (!built) return refused(404, 'the docs site is not built', 'Run `pnpm run docs:build` in the maocode checkout, then `mao setup --web` again.')
             const bytes = yield* Effect.option(fs.readFile(path.join(site, file.substring(1))))
             if (Option.isNone(bytes)) return refused(404, `not found: ${file}`, 'Follow the links on the setup page.')
-            return HttpServerResponse.uint8Array(bytes.value, { contentType: servedContentType(file) })
+            return answer(HttpServerResponse.uint8Array(bytes.value, { contentType: servedContentType(file) }))
           }).pipe(
             Effect.catchCause(cause =>
               Effect.as(
@@ -206,12 +212,17 @@ export const setupWeb = (options: { readonly port: number }) =>
             ),
           ),
         )
-        const url = Option.isSome(setupApp) ? `${address}/?token=${token}` : `${address}/builder/?token=${token}`
+        const url = `${address}/#${bridge.bootstrap()}`
         yield* out.line(`setup: ${url}`)
         if (!built && Option.isNone(setupApp)) yield* out.status('the docs site is not built yet: run `pnpm run docs:build`, then reload the page')
-        if (yield* openBrowser(url)) yield* out.status('opened it in your browser (MAOCODE_OPEN=0 skips that); Ctrl+C stops the server')
-        else yield* out.status('open it in a browser; Ctrl+C stops the server')
-        return yield* Effect.never
+        if (yield* openBrowser(address)) yield* out.status('opened it in your browser (MAOCODE_OPEN=0 skips that); Ctrl+C stops the server')
+        else yield* out.status('open the URL above in a browser; Ctrl+C stops the server')
+        const remaining = Math.max(0, bridge.expiresAt - Date.now())
+        yield* Effect.raceFirst(Deferred.await(finish), Effect.sleep(Duration.millis(remaining)))
+        if (Option.isNone(yield* Deferred.poll(finish))) {
+          bridge.revoke()
+          yield* out.status('setup expired and the server stopped; run `mao setup --web` again for a fresh link')
+        } else yield* out.status('setup finished; the server stopped')
       }),
     ),
   )
