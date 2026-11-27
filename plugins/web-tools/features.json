@@ -1,0 +1,83 @@
+{
+  "plugin": "web-tools",
+  "features": [
+    {
+      "id": "fetch",
+      "title": "A URL becomes readable markdown",
+      "summary": "web.fetch fetches a page and answers its main content as markdown: chrome, scripts and hidden nodes dropped and links resolved, plain text kept as words. It is cached, size-bounded and time-bounded by `web-tools.fetch` (`maxBytes`, `maxChars`, `timeoutMillis`, `maxRedirects`, `cacheEntries`, `cacheSeconds`), and web.providers lists which search providers are configured.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["web.fetch", "web.providers"],
+      "settings": ["web-tools.fetch"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/web-tools/test/web-tools.test.ts",
+          "test": "extracts the main content deterministically: chrome, scripts and hidden nodes dropped, links resolved"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-tools/test/web-tools.test.ts",
+          "test": "survives malformed and deeply nested HTML"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/web-fetch.txt" }
+      ]
+    },
+    {
+      "id": "ssrf-guard",
+      "title": "Loopback and private addresses are refused, with the reason",
+      "summary": "web.fetch refuses loopback, private, link-local and mapped addresses and checks every address a name resolves to, so a prompt-injected URL cannot read a local service. A host the guard would refuse can be allowed explicitly with `allowHosts`, and the refusal says why.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["web.fetch"],
+      "settings": ["web-tools.fetch"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/web-tools/test/web-tools.test.ts",
+          "test": "refuses loopback, private, link-local and mapped addresses; allows public ones and allow-listed ranges"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-tools/test/web-tools.test.ts",
+          "test": "checks every address a name resolves to"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/web-fetch-blocked.txt" }
+      ]
+    },
+    {
+      "id": "search",
+      "title": "Search without a browser, through the provider you configured",
+      "summary": "web.search asks the providers in `web-tools.search` order (Brave, Tavily, Exa, SearXNG, DuckDuckGo) and falls back past a failing one, honouring `maxResults` and an explicit provider. Provider keys are `secret:ALIAS` references, and with no provider configured the answer says how to add one.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["web.search"],
+      "settings": ["web-tools.search"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/web-tools/test/web-tools.test.ts",
+          "test": "uses a provider another plugin registers, falls back past a failing one, and honours limit and provider"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-tools/test/web-tools.test.ts",
+          "test": "with no provider configured, says how to add one"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/web-search.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/web-search-unconfigured.txt" }
+      ]
+    },
+    {
+      "id": "loads-alone",
+      "title": "Web access works without the MCP plugin",
+      "summary": "The plugin loads with its exposures in a generation that has no mcp plugin: agents get web.fetch and web.search as tools whether or not the MCP server is present.",
+      "surfaces": ["server"],
+      "operations": ["web.fetch", "web.search"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/web-tools/test/web-tools.test.ts",
+          "test": "loads with its exposures in a generation that has no mcp plugin"
+        }
+      ]
+    }
+  ]
+}

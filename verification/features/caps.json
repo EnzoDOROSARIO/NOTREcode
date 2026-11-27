@@ -8,6 +8,7 @@
   "assist": 0,
   "backlog": 0,
   "budgets": 0,
+  "carrier-iroh": 0,
   "checkpoints": 0,
   "code-intel": 0,
   "codemode": 0,
@@ -24,6 +25,7 @@
   "discovery": 0,
   "drafts": 0,
   "drop": 0,
+  "external-hooks": 0,
   "fleet": 0,
   "goals": 0,
   "handoff": 0,
@@ -61,5 +63,7 @@
   "triggers": 0,
   "watchtower": 0,
   "web-app": 0,
+  "web-tools": 0,
+  "webmcp": 0,
   "workspace-jj": 0
 }

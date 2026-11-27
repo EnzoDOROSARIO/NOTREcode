@@ -1,0 +1,92 @@
+{
+  "plugin": "carrier-iroh",
+  "features": [
+    {
+      "id": "direct-path",
+      "title": "Race iroh against the relay; the first path that connects carries the channel",
+      "summary": "Pairing and help sessions offer an iroh reach beside the relay: both sides dial, iroh (QUIC with hole punching) and the relay race, and the first that connects carries the same end-to-end encrypted channel. Both screens say `direct (iroh)` when iroh won, and the losing iroh dial is closed so nothing stays bound.",
+      "surfaces": ["agent", "server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-iroh/test/race.test.ts",
+          "test": "takes iroh-direct when the offer lists it, and both sides report that path"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-iroh/test/race.test.ts",
+          "test": "closes the iroh endpoint of a losing dial: nothing is left bound once the relay won"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-iroh/test/carrier.test.ts",
+          "test": "runs the handshake, the match code and an encrypted record over two offline endpoints"
+        }
+      ]
+    },
+    {
+      "id": "relays",
+      "title": "Choose whether n0's public relays help, or none at all",
+      "summary": "`carrier-iroh.relays` unset uses n0's public relays for hole punching; `[]` disables them so only LAN and address-known paths are used; a list names your own `iroh-relay`. A relay URL that is not http(s) is refused, so a typo cannot silently mean n0.",
+      "surfaces": ["agent", "server"],
+      "operations": [],
+      "settings": ["carrier-iroh.relays", "carrier-iroh.bindAddr"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-iroh/test/carrier.test.ts",
+          "test": "unset relays is n0, [] is none, and a list names a self-hosted relay"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-iroh/test/carrier.test.ts",
+          "test": "refuses a relay URL that is not http(s), so a typo cannot silently mean n0"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-iroh/test/carrier.test.ts",
+          "test": "never configures a relay, so it can never contact n0, when iroh.relays is []"
+        }
+      ]
+    },
+    {
+      "id": "fallback",
+      "title": "A machine without iroh says so and keeps pairing over the relay",
+      "summary": "Where no iroh binding is published (an Intel Mac, a host without the native module), the carrier reports itself unavailable instead of crashing: nothing listens and pairing falls back to the relay with no error. The carrier is absent from the context until a plugin provides it, and it loads without binding an endpoint when it contributes nothing.",
+      "surfaces": ["agent", "server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-iroh/test/carrier.test.ts",
+          "test": "reports the carrier unavailable instead of crashing where no binding is published"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-iroh/test/race.test.ts",
+          "test": "falls back to the relay when iroh is unavailable on either side"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-iroh/test/carrier.test.ts",
+          "test": "loads without binding an endpoint and contributes nothing"
+        }
+      ]
+    },
+    {
+      "id": "identity",
+      "title": "The peer is the key its did embeds",
+      "summary": "The carrier decodes the Ed25519 key a `did:key` embeds and refuses anything else, so a peer's path is bound to the identity the pairing already verified.",
+      "surfaces": ["server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-iroh/test/carrier.test.ts",
+          "test": "decodes the Ed25519 key a did:key embeds, and refuses anything else"
+        }
+      ]
+    }
+  ]
+}

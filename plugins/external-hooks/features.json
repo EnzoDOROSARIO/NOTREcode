@@ -1,0 +1,61 @@
+{
+  "plugin": "external-hooks",
+  "features": [
+    {
+      "id": "claude-hooks",
+      "title": "Your Claude Code and Codex hooks run in maocode as they are",
+      "summary": "A `.claude/settings.json` (or Codex `hooks.json`) handler runs unmodified as a typed contribution: PreToolUse, PostToolUse and Stop handlers keep their format, their exit codes and their JSON decisions. Project hooks need trust and a person's approval before they run; a composition wires a command hook to one operation with the `external-hooks/command` block.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["hooks.list"],
+      "settings": ["external-hooks.timeoutSeconds"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/external-hooks/test/external-hooks.test.ts",
+          "test": "a PreToolUse hook blocks a tool call with exit 2; PostToolUse sees the tool result; explain lists both"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/external-hooks/test/external-hooks.test.ts",
+          "test": "a composition wires a command hook to one operation with the external-hooks/command block"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/hooks-list-pending.txt" }
+      ]
+    },
+    {
+      "id": "tool-blocking",
+      "title": "A hook can block a call, rewrite it or ask",
+      "summary": "A PreToolUse hook that exits 2 blocks the tool call and the refusal carries the hook's message, PostToolUse's block reasons and additionalContext reach the agent loop's tool feedback, and a Stop hook can keep a turn going once. A JSON decision either rewrites the call (`updatedInput`, run once) or turns it into an approval request.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["hooks.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/external-hooks/test/external-hooks.test.ts",
+          "test": "PostToolUse block reasons and additionalContext go to the agent loop tool feedback; a Stop hook keeps a turn going once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/external-hooks/test/external-hooks.test.ts",
+          "test": "JSON decisions: updatedInput rewrites the call (the hook runs once), ask needs an approval"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/hooks-blocked.txt" }
+      ]
+    },
+    {
+      "id": "approval",
+      "title": "A new hook waits until a person approves it",
+      "summary": "A new or changed hook waits in `mao hooks list` as pending, with its command, its source file and what it runs, until a person runs `mao hooks approve`; hooks.revoke takes the approval back and hooks.history keeps what ran and what it decided.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["hooks.approve", "hooks.revoke", "hooks.history", "hooks.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/external-hooks/test/external-hooks.test.ts",
+          "test": "project hooks (.claude/settings.json) need trust and a person’s approval before they run"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/hooks-approve.txt" }
+      ]
+    }
+  ]
+}
