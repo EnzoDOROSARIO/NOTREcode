@@ -1,0 +1,48 @@
+{
+  "plugin": "pr-steward",
+  "features": [
+    {
+      "id": "wake-on-facts",
+      "title": "Wakes the agent once per new fact on a pull request",
+      "summary": "prSteward.watch starts a steward for a thread: it polls the PR every `pr-steward.every`, and wakes the thread once per new fact — failing checks for one head, new review feedback, a behind branch per head — then keeps a one-line status. prSteward.check reads the PR now, prSteward.list and prSteward.status show the watchers, and prSteward.stop ends one.",
+      "surfaces": ["agent"],
+      "operations": ["prSteward.watch", "prSteward.check", "prSteward.list", "prSteward.status", "prSteward.stop"],
+      "settings": ["pr-steward.every"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/pr-steward/test/pr-steward.test.ts",
+          "test": "wakes once per fact: failing checks per head, new feedback, a behind branch per head; merged stops; never merges"
+        }
+      ]
+    },
+    {
+      "id": "every-repository",
+      "title": "One watch covers every repository of a multi-repo project",
+      "summary": "A project with several repositories gets one steward per repository from a single watch call, so each PR is babysat without a call per repository.",
+      "surfaces": ["agent"],
+      "operations": ["prSteward.watch"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/pr-steward/test/pr-steward.test.ts",
+          "test": "one watch call starts a steward for every repository of a multi-repo project"
+        }
+      ]
+    },
+    {
+      "id": "never-merges-alone",
+      "title": "The steward updates the branch but never merges",
+      "summary": "A `github.pr` trigger wakes the agent on failing CI and on review feedback and runs `gh pr update-branch` when the base moved ahead. prSteward.merge refuses every caller but a person, so an agent can ask for a merge but only a person can merge.",
+      "surfaces": ["agent"],
+      "operations": ["prSteward.merge"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/pr-steward/test/pr-steward.test.ts",
+          "test": "watches a PR through a github.pr trigger: wakes the agent on failing CI and on review feedback, updates a behind branch, refuses an agent merge, a person merges, then it stops"
+        }
+      ]
+    }
+  ]
+}

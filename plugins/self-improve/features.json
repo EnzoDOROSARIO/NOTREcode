@@ -1,0 +1,110 @@
+{
+  "plugin": "self-improve",
+  "features": [
+    {
+      "id": "signals",
+      "title": "See what keeps failing and what keeps being slow",
+      "summary": "The plugin records friction from the call path: failed mutations keyed by operation and error tag (queries only with `collectors.queries`), calls slower than `self-improve.slowMs`, rejected approvals, retried runs, and a human correction right after an agent message. `improve.signals` ranks the keys by hits and threads and opens with `mao improve signals`; successes and the plugin's own operations are never recorded.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["improve.record", "improve.signals"],
+      "settings": ["self-improve.slowMs", "self-improve.collectors", "self-improve.ignoreErrors"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/self-improve.test.ts",
+          "test": "records failed calls per operation and error tag, never successes or its own operations"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/self-improve.test.ts",
+          "test": "records calls slower than slowMs, measured on the kernel clock"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/self-improve.test.ts",
+          "test": "records rejected approvals and retried runs by run kind"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/improve-signals.txt" }
+      ]
+    },
+    {
+      "id": "proposals",
+      "title": "A recurring signal becomes one reviewable proposal",
+      "summary": "improve.review proposes once a key recurs (default 2 threads or 3 hits, `self-improve.recurring` lowers the bar), one rule proposal per key, and re-proposes a dismissed key only on new evidence. improve.proposals lists them by status and improve.dismiss records a person's refusal with its reason.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["improve.proposals", "improve.review", "improve.dismiss"],
+      "settings": ["self-improve.recurring"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/self-improve.test.ts",
+          "test": "proposes once the same failure comes back three times in one thread (defaults: 2 threads or 3 hits)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/self-improve.test.ts",
+          "test": "turns recurring signals into one rule proposal per key, re-proposing a dismissed key only on new evidence"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/improve-review.txt" }
+      ]
+    },
+    {
+      "id": "apply",
+      "title": "A proposal writes a patch only on confirmation, once",
+      "summary": "improve.apply writes the proposal's patch through fs.applyPatch only with `confirm`, and only once; a proposal with no patch is marked accepted instead, and an unknown id fails naming the known ones.",
+      "surfaces": ["agent"],
+      "operations": ["improve.apply"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/self-improve.test.ts",
+          "test": "writes a proposal patch through fs.applyPatch only with confirm, once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/self-improve.test.ts",
+          "test": "marks a proposal without a patch accepted, and names unknown ids"
+        }
+      ]
+    },
+    {
+      "id": "model-review",
+      "title": "An optional model refines the proposals, kept on a short leash",
+      "summary": "With the model review enabled, a model may refine a proposal, but only known keys and guidance-only patches survive; when the model fails, the rule proposals stay and the failure is reported.",
+      "surfaces": ["agent"],
+      "operations": ["improve.review"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/self-improve.test.ts",
+          "test": "lets an opt-in model refine proposals, keeping only known keys and guidance-only patches"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/self-improve.test.ts",
+          "test": "keeps rule proposals and warns when the model fails"
+        }
+      ]
+    },
+    {
+      "id": "bounds-and-redaction",
+      "title": "Bounded memory, and no credential in an excerpt",
+      "summary": "The store keeps at most `self-improve.maxEvents` events, dropping the oldest, and every excerpt is clipped and redacted: credential shapes never reach a signal, so `mao improve signals` is safe to paste in a report.",
+      "surfaces": ["agent"],
+      "operations": ["improve.record", "improve.signals"],
+      "settings": ["self-improve.maxEvents"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/self-improve.test.ts",
+          "test": "keeps at most maxEvents events, dropping the oldest"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/self-improve.test.ts",
+          "test": "redacts credential shapes and clips excerpts"
+        }
+      ]
+    }
+  ]
+}

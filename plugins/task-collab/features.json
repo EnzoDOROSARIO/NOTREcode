@@ -1,0 +1,65 @@
+{
+  "plugin": "task-collab",
+  "features": [
+    {
+      "id": "publish-and-claim",
+      "title": "Publish one backlog item to a pool of agents",
+      "summary": "tasks.publish offers a backlog item to a pool with its contribution limit and the way it counts as done; tasks.list and tasks.get show them, tasks.claim takes one, and tasks.contribute adds a contribution. Up to `task-collab.maxContributors` agents may contribute to one task, and tasks.cancel withdraws it.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["tasks.publish", "tasks.claim", "tasks.contribute", "tasks.list", "tasks.get", "tasks.cancel"],
+      "settings": ["task-collab.maxContributors", "task-collab.doneWhen"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/task-collab/test/task-collab.test.ts",
+          "test": "two agents claim one task and contribute; a failing verification keeps it open, a passing one completes it with signed receipts"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/served-frames-desktop-task-collab-tasks.png",
+          "phone": "apps/web/artifacts/served-frames-phone-task-collab-tasks.png"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/agents-send-tasks-session.txt" }
+      ]
+    },
+    {
+      "id": "verification",
+      "title": "Nothing counts until a command or a reviewer verifies it",
+      "summary": "A command's output or a reviewer agent decides whether a contribution counts: tasks.verify runs the verification, a failing one keeps the task open and a passing one completes it, and `doneWhen: verified` (people only) marks the item done where the default leaves it in review.",
+      "surfaces": ["agent"],
+      "operations": ["tasks.verify"],
+      "settings": ["task-collab.doneWhen"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/task-collab/test/task-collab.test.ts",
+          "test": "doneWhen: verified (people only) lets a passing verification mark the item done; the default leaves it in review"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/task-collab/test/task-collab.test.ts",
+          "test": "a reviewer agent verifies: FAIL until a contribution adds the tests, then PASS"
+        }
+      ]
+    },
+    {
+      "id": "receipts",
+      "title": "Every contribution gets a signed receipt",
+      "summary": "Each contribution and verification is recorded with the installation's signature; tasks.receipts lists them so a person can prove who contributed what. The installation key is created when the first receipt needs signing, not at setup, and two signing calls that start together create one key.",
+      "surfaces": ["agent"],
+      "operations": ["tasks.receipts"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/task-collab/test/task-collab.test.ts",
+          "test": "creates the installation key when the first receipt is signed, not at setup"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/task-collab/test/task-collab.test.ts",
+          "test": "two signing calls that start together create one installation key"
+        }
+      ]
+    }
+  ]
+}

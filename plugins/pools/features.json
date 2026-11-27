@@ -1,0 +1,106 @@
+{
+  "plugin": "pools",
+  "features": [
+    {
+      "id": "offers",
+      "title": "Offer model quota or a machine to a pool",
+      "summary": "pools.create makes a pool, pools.offer publishes capacity (model quota or a compute machine) with its concurrency and price, pools.offers and pools.list show the open ones with their load, pools.invite and pools.join bring a member in, and pools.leave removes one. pools.withdraw stops new leases on an offer while the running ones finish.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["pools.create", "pools.offer", "pools.offers", "pools.list", "pools.invite", "pools.join", "pools.leave", "pools.withdraw"],
+      "settings": ["pools.grantTtlMs"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/pools/test/pools.test.ts",
+          "test": "a non-member is refused with how to join; policies rank cheapest, least-loaded and owner-first"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/pools-session.txt" }
+      ]
+    },
+    {
+      "id": "lease-and-use",
+      "title": "Lease bounded time, then run a call through the offer",
+      "summary": "pools.lease takes a bounded lease (its calls, units and expiry) and pools.use runs a `models.invoke` or a `fleet.run` through the offer, charging the lease and answering before anything is spent. pools.leases lists the live ones, pools.execute is the seam the lease runs through, and pools.release ends a lease early. Only the operations in `pools.boundedOperations` can be used under a lease, and `pools.maxLeaseMs` caps how long one may last.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["pools.lease", "pools.leases", "pools.use", "pools.execute", "pools.release"],
+      "settings": ["pools.maxLeaseMs", "pools.boundedOperations"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/pools/test/pools.test.ts",
+          "test": "offer → lease → use → receipt: the call runs on the offer, the owner signs what usage.record measured"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/pools/test/pools.test.ts",
+          "test": "a compute lease runs the command through the owner's fleet.run and charges its duration as slot time"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/pools-session.txt" }
+      ]
+    },
+    {
+      "id": "lease-bounds",
+      "title": "A lease stops at its calls, units or expiry",
+      "summary": "A call past the lease's call count, unit count or expiry is refused with a hint naming the next step, and an offer's quota limit refuses a call once the owner's recorded plan window passes it, before anything runs. Subscription capacity needs an explicit `acceptTermsRisk` and then carries its warning.",
+      "surfaces": ["agent"],
+      "operations": ["pools.use", "pools.lease"],
+      "settings": ["pools.maxLeaseMs"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/pools/test/pools.test.ts",
+          "test": "usage beyond a lease is refused: calls, units, expiry, and any call made under the lease slot"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/pools/test/pools.test.ts",
+          "test": "an offer's quota limit refuses a call once the owner's recorded plan window passes it, before anything runs"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/pools/test/pools.test.ts",
+          "test": "subscription capacity needs an explicit acceptTermsRisk, then carries the warning"
+        }
+      ]
+    },
+    {
+      "id": "ledger-and-reciprocity",
+      "title": "Signed receipts, and taking less than you give",
+      "summary": "Whoever runs a leased call signs a receipt for what usage.record measured; pools.receipts lists them, pools.ledger totals each member's given and taken units, and pools.rank orders the offers. A member may take at most `k × given + grace` (`pools.rates` turns tokens and slot seconds into one unit), and a lease the coordinator did not sign is refused by the owner.",
+      "surfaces": ["agent"],
+      "operations": ["pools.receipts", "pools.ledger", "pools.rank", "pools.lease"],
+      "settings": ["pools.rates"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/pools/test/pools.test.ts",
+          "test": "reciprocity refuses taking more than k × given + grace, and admits more once others used what a member offered"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/pools/test/pools.test.ts",
+          "test": "a lease the coordinator did not sign is refused by the owner"
+        }
+      ]
+    },
+    {
+      "id": "federated",
+      "title": "The value never leaves the owner's installation",
+      "summary": "A model call under a lease runs on the owner's installation and only the result comes back, with the owner's signed receipt; a peer that over-takes is refused across the wire with the reason and the way out.",
+      "surfaces": ["agent", "server"],
+      "operations": ["pools.execute", "pools.use"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/pools/test/federated.test.ts",
+          "test": "a model call under a lease runs on the owner's installation and only the result comes back, with the owner's signed receipt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/pools/test/federated.test.ts",
+          "test": "reciprocity refuses a peer across the wire with the reason and the way out"
+        }
+      ]
+    }
+  ]
+}
