@@ -84,7 +84,9 @@ const repository = (options: { readonly features: string; readonly files?: Reado
 const kinds = (report: { readonly findings: ReadonlyArray<{ readonly kind: string }> }) => report.findings.map(finding => finding.kind)
 
 /** `tooling/ui-scenes/index.json` as `SceneIndex.toJson` writes it: one entry per plugin declaration, every scene field. */
-const sceneIndex = (entries: ReadonlyArray<{ readonly plugin: string; readonly scenes: ReadonlyArray<{ readonly id: string; readonly viewport?: 'desktop' | 'phone' }> }>) =>
+const sceneIndex = (
+  entries: ReadonlyArray<{ readonly plugin: string; readonly scenes: ReadonlyArray<{ readonly id: string; readonly viewport?: 'desktop' | 'phone' }> }>,
+) =>
   JSON.stringify(
     entries.map(entry => ({
       plugin: entry.plugin,

@@ -1,0 +1,160 @@
+[
+  {
+    "plugin": "health",
+    "file": "plugins/observability/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "health-empty",
+        "label": "No background failure",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "health.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "entries": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "health-loading",
+        "label": "Reading the background failures",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "health-error",
+        "label": "The read failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "health.list",
+            "reply": {
+              "ok": false,
+              "error": "HealthStoreError: database is locked — check the SQLite file"
+            }
+          }
+        ]
+      },
+      {
+        "id": "health-populated",
+        "label": "Background failures, one of them recovered",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "health.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "entries": [
+                  {
+                    "key": "usage.record|the usage write failed",
+                    "source": "usage.record",
+                    "problem": "the usage write failed",
+                    "hint": "Check that the SQLite database under MAOCODE_HOME is writable, then retry.",
+                    "state": "failing",
+                    "count": 3,
+                    "firstAt": 1765913600000,
+                    "lastAt": 1765999940000,
+                    "lastError": "SqlError: database is locked",
+                    "notifiedAt": 1765914000000
+                  },
+                  {
+                    "key": "inbox.observer|the observer threw",
+                    "source": "inbox.observer",
+                    "problem": "the observer threw",
+                    "hint": "Run `mao doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 1,
+                    "firstAt": 1765913600000,
+                    "lastAt": 1765999940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "installation.doctor",
+            "reply": {
+              "ok": true,
+              "output": {
+                "worst": "warn",
+                "findings": [
+                  {
+                    "check": "home",
+                    "status": "ok",
+                    "summary": "the home directory is writable",
+                    "hint": null
+                  },
+                  {
+                    "check": "database",
+                    "status": "warn",
+                    "summary": "the database is 1 800 MB",
+                    "hint": "Run `mao installation backup`, then prune settled runs."
+                  },
+                  {
+                    "check": "trust",
+                    "status": "skipped",
+                    "summary": "the project is not trusted",
+                    "hint": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "health-phone",
+        "label": "Background failures on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "health.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "entries": [
+                  {
+                    "key": "usage.record|the usage write failed",
+                    "source": "usage.record",
+                    "problem": "the usage write failed",
+                    "hint": "Check that the SQLite database under MAOCODE_HOME is writable, then retry.",
+                    "state": "failing",
+                    "count": 3,
+                    "firstAt": 1765913600000,
+                    "lastAt": 1765999940000,
+                    "lastError": "SqlError: database is locked",
+                    "notifiedAt": 1765914000000
+                  },
+                  {
+                    "key": "inbox.observer|the observer threw",
+                    "source": "inbox.observer",
+                    "problem": "the observer threw",
+                    "hint": "Run `mao doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 1,
+                    "firstAt": 1765913600000,
+                    "lastAt": 1765999940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

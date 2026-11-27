@@ -4,14 +4,13 @@ import {
   type Caps,
   decodeCaps,
   decodeFile,
-  evidenceGaps,
   type Feature,
   type FeaturesFile,
-  indexedScenes,
   SceneIndex,
   sceneIndexPath,
   type Surface,
   type SurfaceName,
+  SurfaceEvidenceRules,
 } from './schema.ts'
 
 /**
@@ -80,7 +79,7 @@ const featureMapPath = ['.agents', 'skills', 'verify-maocode', 'references', 'fe
 const capsPath = ['verification', 'features', 'caps.json']
 const visionPath = ['VISION.md']
 
-/** The surfaces that carry evidence (`evidenceGaps` only knows these three). */
+/** The surfaces that carry evidence (`SurfaceEvidenceRules.gaps` only knows these three). */
 const evidenceSurfaceNames: ReadonlyArray<SurfaceName> = ['web', 'tui', 'cli']
 /** Every surface a feature declares, so an `evidence` block for one without captures is caught too. */
 const surfaceNames: ReadonlyArray<Surface> = ['web', 'tui', 'cli', 'agent', 'mcp', 'server']
@@ -223,7 +222,8 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
   // when a migrated plugin actually references one, so a plugin with no scenes yet migrates on its unit and file proofs.
   const sceneIndexFile = path.join(options.repoRoot, ...sceneIndexPath)
   const sceneIndexText = yield* Effect.result(fs.readFileString(sceneIndexFile))
-  const sceneIndex = sceneIndexText._tag === 'Success' ? yield* Effect.result(Schema.decodeUnknownEffect(Schema.fromJsonString(SceneIndex))(sceneIndexText.success)) : undefined
+  const sceneIndex =
+    sceneIndexText._tag === 'Success' ? yield* Effect.result(Schema.decodeUnknownEffect(Schema.fromJsonString(SceneIndex))(sceneIndexText.success)) : undefined
   if (sceneIndex?._tag === 'Failure')
     broken(
       '*',
@@ -231,7 +231,7 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
       `${sceneIndexPath.join('/')} does not match the scene index schema: ${sceneIndex.failure.message}`,
       'Regenerate it from the declarations: `node tooling/ui-scenes/main.ts --print > tooling/ui-scenes/index.json`.',
     )
-  const indexed = sceneIndex?._tag === 'Success' ? indexedScenes(sceneIndex.success) : []
+  const indexed = sceneIndex?._tag === 'Success' ? SurfaceEvidenceRules.scenes(sceneIndex.success) : []
   const sceneMissing = sceneIndex === undefined
   const sceneMissingFinding = (): Finding => ({
     plugin: '*',
@@ -279,14 +279,14 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
         // A feature owes only the surfaces it declares; the gap is an error for a migrated file and an advisory for one
         // still to migrate, never a silent skip.
         if (isEvidenceSurface(surface) && feature.surfaces.includes(surface))
-          for (const gap of evidenceGaps({ surface, evidence }))
-          findings.push({
-            plugin: featuresFile.plugin,
-            feature: feature.id,
-            kind: feature.evidenceVersion === 1 ? 'broken' : 'uncovered',
-            message: gap.message,
-            fix: gap.fix,
-          })
+          for (const gap of SurfaceEvidenceRules.gaps({ surface, evidence }))
+            findings.push({
+              plugin: featuresFile.plugin,
+              feature: feature.id,
+              kind: feature.evidenceVersion === 1 ? 'broken' : 'uncovered',
+              message: gap.message,
+              fix: gap.fix,
+            })
         if (evidence === undefined) continue
         for (const id of evidence.scenes) {
           const scene = indexed.find(each => each.id === id)

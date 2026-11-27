@@ -66,45 +66,75 @@ const Evidence = Schema.Struct({
   cli: Schema.optionalKey(SurfaceEvidence),
 })
 
-/**
- * The two halves a non-CLI surface owes once its plugin is migrated: a scene in the index and at least two captures
- * (desktop + phone for Web, the two snapshot sizes for TUI). The CLI surface owes one recorded session.
- */
-export const minimums = { scenes: 1, captures: 2, recordings: 1 } as const
+/** The index path, relative to the repository root: `SceneIndex` writes it with `node tooling/ui-scenes/main.ts --print`. */
+export const sceneIndexPath = ['tooling', 'ui-scenes', 'index.json'] as const
 
-/** What a surface's evidence falls short of, each with the edit that resolves it: empty means the surface is covered. */
-export const evidenceGaps = (options: {
-  readonly surface: SurfaceName
-  readonly evidence: SurfaceEvidence | undefined
-}): ReadonlyArray<{ readonly message: string; readonly fix: string }> => {
-  const gaps: Array<{ readonly message: string; readonly fix: string }> = []
-  if (options.evidence === undefined)
-    gaps.push({
-      message: `${options.surface} surface evidence is missing`,
-      fix: `Add an evidence.${options.surface} block: its scene${options.surface === 'cli' ? '' : 's and captures'}.`,
-    })
-  else if (options.surface === 'cli') {
-    if (options.evidence.recordings.length < minimums.recordings)
+/** One scene as the index declares it, with the plugin folder whose `ui/scenes.ts` declares it. */
+export interface IndexedScene {
+  readonly folder: string
+  readonly id: string
+  readonly viewport: 'desktop' | 'phone'
+}
+
+/** What a surface's evidence falls short of: what is wrong, and the edit that resolves it. */
+export interface EvidenceGap {
+  readonly message: string
+  readonly fix: string
+}
+
+/**
+ * The per-surface evidence rules (plans/sandbox.md chunk D): what a non-CLI surface owes once its feature is migrated (a
+ * scene in the index and at least two captures: desktop + phone for Web, the two snapshot sizes for TUI), what the CLI
+ * surface owes (one recorded session), and how an `evidence.*.scenes` id resolves against the scene index.
+ */
+export class SurfaceEvidenceRules {
+  static readonly minimums = { scenes: 1, captures: 2, recordings: 1 } as const
+
+  /** What a surface's evidence falls short of; empty means the surface is covered. */
+  static gaps(options: { readonly surface: SurfaceName; readonly evidence: SurfaceEvidence | undefined }): ReadonlyArray<EvidenceGap> {
+    const gaps: Array<EvidenceGap> = []
+    const { evidence, surface } = options
+    if (evidence === undefined) {
       gaps.push({
-        message: 'cli surface evidence needs a recording',
-        fix: 'Record a CLI session into apps/cli/artifacts/, then name it in evidence.cli.recordings.',
+        message: `${surface} surface evidence is missing`,
+        fix: `Add an evidence.${surface} block: its scene${surface === 'cli' ? '' : 's and captures'}.`,
       })
-  } else {
-    if (options.evidence.scenes.length < minimums.scenes)
+      return gaps
+    }
+    if (surface === 'cli') {
+      if (evidence.recordings.length < SurfaceEvidenceRules.minimums.recordings)
+        gaps.push({
+          message: 'cli surface evidence needs a recording',
+          fix: 'Record a CLI session into apps/cli/artifacts/, then name it in evidence.cli.recordings.',
+        })
+      return gaps
+    }
+    if (evidence.scenes.length < SurfaceEvidenceRules.minimums.scenes)
       gaps.push({
-        message: `${options.surface} surface evidence needs a scene`,
-        fix: `Name a scene this plugin declares in evidence.${options.surface}.scenes (\`node tooling/ui-scenes/main.ts\` lists them).`,
+        message: `${surface} surface evidence needs a scene`,
+        fix: `Name a scene its plugin declares in evidence.${surface}.scenes (\`node tooling/ui-scenes/main.ts\` lists them).`,
       })
-    if (options.evidence.screenshots.length < minimums.captures)
+    if (evidence.screenshots.length < SurfaceEvidenceRules.minimums.captures)
       gaps.push({
-        message: `${options.surface} surface evidence needs two screenshots or snapshots`,
+        message: `${surface} surface evidence needs two screenshots or snapshots`,
         fix:
-          options.surface === 'tui'
+          surface === 'tui'
             ? 'Capture the 80x24 and 120x40 snapshots and name both in evidence.tui.screenshots.'
             : 'Capture the desktop and the phone screenshot and name both in evidence.web.screenshots.',
       })
+    return gaps
   }
-  return gaps
+
+  /** The index's scenes flattened, each with its owning plugin folder: the folder's `features.json` is the one that owes it. */
+  static scenes(index: SceneIndex): ReadonlyArray<IndexedScene> {
+    return index.flatMap(entry =>
+      entry.scenes.map(scene => ({
+        folder: /^plugins\/([^/]+)\/ui\/scenes\.ts$/u.exec(entry.file)?.[1] ?? entry.plugin,
+        id: scene.id,
+        viewport: scene.viewport,
+      })),
+    )
+  }
 }
 
 export const Feature = Schema.Struct({
@@ -134,9 +164,6 @@ export const FeaturesFile = Schema.Struct({
 })
 export type FeaturesFile = typeof FeaturesFile.Type
 
-/** The surfaces whose evidence a migrated feature owes; the others (agent, mcp, server) carry no capture. */
-export const evidenceSurfaces: ReadonlyArray<SurfaceName> = ['web', 'tui', 'cli']
-
 /**
  * The scene index's own shape, as `tooling/ui-scenes/discovery.ts` writes it: one entry per in-repo declaration, data
  * only. A scene id is globally unique, so a feature names its scenes without restating a file path.
@@ -160,15 +187,6 @@ export const SceneIndex = Schema.Array(
 export type SceneIndex = typeof SceneIndex.Type
 
 /**
- * The index's scenes flattened, one per declaration, with the plugin folder that declares them: a scene id alone finds
- * the scene, and its `folder` (the `plugins/<id>` whose `ui/scenes.ts` declares it) is the `features.json` that owes it.
- */
-export const indexedScenes = (index: SceneIndex): ReadonlyArray<{ readonly folder: string; readonly id: string; readonly viewport: 'desktop' | 'phone' }> =>
-  index.flatMap(entry =>
-    entry.scenes.map(scene => ({ folder: /^plugins\/([^/]+)\/ui\/scenes\.ts$/u.exec(entry.file)?.[1] ?? entry.plugin, id: scene.id, viewport: scene.viewport })),
-  )
-
-/**
  * One `features.json`, decoded with excess properties refused: a misspelt key (`proofs`, `surfaces:` with a colon)
  * fails here instead of silently dropping what the author meant.
  */
@@ -179,6 +197,3 @@ export const Caps = Schema.Record(Schema.String, Schema.Int.check(Schema.isGreat
 export type Caps = typeof Caps.Type
 
 export const decodeCaps = (text: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(Caps))(text)
-
-/** The index path, relative to the repository root: `SceneIndex` writes it with `node tooling/ui-scenes/main.ts --print`. */
-export const sceneIndexPath = ['tooling', 'ui-scenes', 'index.json'] as const
