@@ -56,5 +56,7 @@ export const webBuiltins = (options: WebProfileOptions): ReadonlyArray<BuiltinPl
       scriptedModelIds: ['default', 'alt'],
       // The dev app's one agent, with the demo tools and (with `--core-tools`) the read-only file tools.
       agentLoop: { agents: [{ id: 'default', tools: options.coreTools ? [...demoAgentTools, ...coreReadTools] : [...demoAgentTools] }] },
+      // The dev app renders the web shell: the agent loop serves its timeline views from its own `ui/` folder.
+      webUi: true,
     }),
   ])

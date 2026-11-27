@@ -10,7 +10,7 @@ import { type RunEventBody, runsWatch, type RunState } from '@maocode/runs'
 import { approvalsPlugin, type ApprovalsOptions, ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { fsEdit } from '@maocode/tools-core/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schema, Stream } from 'effect'
-import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '../src/index.ts'
+import { AgentLoopSettings, agentLoopPlugin, ThreadSettings, webUiPlugin } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -55,6 +55,8 @@ export interface SessionOptions {
   readonly config?: boolean
   /** Built-in ids left out of the profile (`['mcp']`: no `tools.exposed`, as a profile without the MCP plugin). */
   readonly without?: ReadonlyArray<string>
+  /** Loads the agent loop in the composition of a web shell, which serves its timeline views; default: headless. */
+  readonly webUi?: boolean
 }
 
 /**
@@ -98,7 +100,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
       enabledByDefault: true,
       config: AgentLoopSettings,
       threadSettings: ThreadSettings.fields,
-      plugins: () => [agentLoopPlugin(options.agentLoop)],
+      plugins: () => [options.webUi === true ? webUiPlugin(agentLoopPlugin(options.agentLoop), NodeServices.layer) : agentLoopPlugin(options.agentLoop)],
     }),
   ]
   const base = [...builtinPlugins, ...extra].filter(entry => !(options.without ?? []).includes(entry.id))

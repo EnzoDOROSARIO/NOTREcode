@@ -1,12 +1,10 @@
-import { contributeUi, type UiContribution } from '@maocode/docklayout/contracts'
-import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsInvoke } from '@maocode/models/contracts'
 import { runsList, runsTimeline, type RunSummary, type TimelineEntry } from '@maocode/runs/contracts'
 import { type Migration, migrate } from '@maocode/storage-sqlite'
 import { type Message, messagesList } from '@maocode/threads/contracts'
-import { Effect, Option, Path, Schema, Stream } from 'effect'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { partKinds } from './history.ts'
 import {
@@ -183,16 +181,10 @@ const exposures = exposeTools({
   ],
 })
 
-const uiRoot = Effect.gen(function* () {
-  const path = yield* Path.Path
-  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
-})
-
 /**
- * `turns.summary` and `turns.timing` over the thread's messages and the run journal, plus their two web views: the line
- * under each turn (`timeline.turn.footer`) and the time beside each tool row (`timeline.tool.meta`). Part of the agent
- * loop (`turnSummary` in its config): it reads the step stamps and journal names the loop writes. Needs the `SqlClient`
- * and `Path`; it reads threads, runs and, with `model` set, models.
+ * `turns.summary` and `turns.timing` over the thread's messages and the run journal. Part of the agent loop
+ * (`turnSummary` in its config): it reads the step stamps and journal names the loop writes. Needs the `SqlClient`; it
+ * reads threads, runs and, with `model` set, models. Its web views are contributed separately by the loaded web shell.
  */
 export const turnSummaryContributions = (options: TurnSummaryOptions = {}) =>
   Effect.gen(function* () {
@@ -288,49 +280,10 @@ export const turnSummaryContributions = (options: TurnSummaryOptions = {}) =>
     const timing = (input: typeof turnsTiming.input.Type) =>
       Effect.map(turnsOf(input), turns => ({ calls: turns.flatMap(turn => timingsOf(turn.run.runId, turn.calls, turn.entries)) }))
 
-    const footer = settings.footer !== false
-    const toolTiming = settings.toolTiming !== false
-    const ui =
-      !footer && !toolTiming
-        ? []
-        : [
-            yield* serveUiFolder({ plugin: 'agent-loop', root: yield* uiRoot }),
-            contributeUi({
-              plugin: 'agent-loop',
-              entries: [
-                ...(footer
-                  ? [
-                      {
-                        _tag: 'SlotItem',
-                        plugin: 'agent-loop',
-                        slot: 'timeline.turn.footer',
-                        id: 'turn-summary.footer',
-                        title: 'Turn summary',
-                        source: { _tag: 'Module', path: 'ui/turn-footer.js' },
-                      } satisfies UiContribution,
-                    ]
-                  : []),
-                ...(toolTiming
-                  ? [
-                      {
-                        _tag: 'SlotItem',
-                        plugin: 'agent-loop',
-                        slot: 'timeline.tool.meta',
-                        id: 'turn-summary.tool-meta',
-                        title: 'Tool timing',
-                        source: { _tag: 'Module', path: 'ui/tool-meta.js' },
-                      } satisfies UiContribution,
-                    ]
-                  : []),
-              ],
-            }),
-          ]
-
     return [
       contribute(turnsSummary).impl({ name: 'messages', strength: 'default', run: summary }),
       contribute(turnsTiming).impl({ name: 'journal', strength: 'default', run: timing }),
       whenLoaded(exposures),
-      ...ui,
     ]
   })
 

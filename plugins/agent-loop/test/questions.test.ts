@@ -17,6 +17,7 @@ import { node } from '@maocode/storage-sqlite/node'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { questionOperations, questionsAnswer, questionsAsk, questionsGet, questionsList, type QuestionsOptions } from '../src/question-contracts.ts'
 import { questionContributions } from '../src/questions.ts'
+import { viewsPlugin } from '../src/web-views.ts'
 
 const exposureBase = definePlugin({
   id: 'exposure-base',
@@ -52,7 +53,16 @@ const agentIn = (thread: string, runId = 'run-1'): Invocation => ({
 
 const withQuestions = <A, E>(options: QuestionsOptions, body: (kernel: KernelShape) => Effect.Effect<A, E, Scope.Scope | SqlClient.SqlClient>) =>
   Effect.gen(function* () {
-    const kernel = yield* makeKernel([exposureBase, layoutPlugin(), threadsPlugin, runsPlugin(), inboxPlugin, questionsUnderTest(options)])
+    // `viewsPlugin` is the web shell's side of the loop: it serves the timeline card from the plugin's `ui/` folder.
+    const kernel = yield* makeKernel([
+      exposureBase,
+      layoutPlugin(),
+      threadsPlugin,
+      runsPlugin(),
+      inboxPlugin,
+      questionsUnderTest(options),
+      viewsPlugin(NodeServices.layer),
+    ])
     return yield* body(kernel)
   }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer))
 

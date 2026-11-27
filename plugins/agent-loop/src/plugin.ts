@@ -46,6 +46,7 @@ import { questionOperations } from './question-contracts.ts'
 import { questionContributions } from './questions.ts'
 import { turnOperations } from './turn-summary-contracts.ts'
 import { turnSummaryContributions } from './turn-summary.ts'
+import { WebUi } from './web-views.ts'
 
 /** How an approved plan reaches the agent: the user's instruction, so the build turn treats it as the task. */
 const planApprovedPreface = 'The plan below is approved. Switch to building: implement it now, step by step, and verify it.'
@@ -327,7 +328,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
       const turnSummary = yield* turnSummaryContributions(decoded.turnSummary ?? {})
       const questions = decoded.questions?.enabled === false ? [] : yield* questionContributions(decoded.questions ?? {})
 
-      return [
+      const contributions = [
         ...turnSummary,
         ...questions,
         ...runKind({
@@ -545,5 +546,12 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             ),
         }),
       ]
+
+      // A headless runtime (a server, a Durable Object, a CLI) has no web shell, so it loads no views for one: its setup
+      // needs no FileSystem and no Path to run a turn.
+      const web = yield* Effect.serviceOption(WebUi)
+      if (Option.isNone(web)) return contributions
+      const entries = web.value.entries.filter(entry => (entry.id === 'questions.card' ? questions.length > 0 : turnSummary.length > 0))
+      return [...contributions, ...(yield* web.value.views({ root: web.value.root, entries }))]
     }),
   })

@@ -55,6 +55,7 @@ describe('turn summary and tool timing', () => {
             home: dirs.home,
             workspace: dirs.workspace,
             agentLoop: { defaultModel: model, turnSummary: { model } },
+            webUi: true,
             turns: [
               () => ({
                 toolCalls: [

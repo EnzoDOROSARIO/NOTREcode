@@ -66,6 +66,8 @@ export interface CapabilityBuiltinsOptions {
   readonly toolsPlugins?: () => Promise<ReadonlyArray<Plugin<RuntimeServices>>>
   /** Defaults the agent loop starts from, under its config: the dev app's one default agent and its tool list. */
   readonly agentLoop?: AgentLoopSettings
+  /** The profile renders the web shell: the agent loop then serves its timeline views from its `ui/` folder. */
+  readonly webUi?: boolean
 }
 
 /** An entry that reads or writes the project's tree needs one: the dev app runs without `--project`, the CLI always has one. */
@@ -285,14 +287,11 @@ const agentLoopEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     config: AgentLoopSettings,
     threadSettings: ThreadSettings.fields,
     load: async config => {
-      const { agentLoopPlugin } = await import('@maocode/agent-loop')
-      return [
-        agentLoopPlugin({
-          ...options.agentLoop,
-          ...config,
-          ...(config.defaultModel === undefined && options.scriptedTurns !== undefined ? { defaultModel: 'scripted/default' } : {}),
-        }),
-      ]
+      const { agentLoopPlugin, webUiPlugin } = await import('@maocode/agent-loop')
+      const agentLoop = agentLoopPlugin({ ...options.agentLoop, ...config })
+      // Only a profile that renders the web shell (not the CLI) serves the timeline views from the plugin's `ui/` folder.
+      if (options.webUi !== true) return [agentLoop]
+      return [withSetupServices<SqlClient.SqlClient, PlatformServices>(webUiPlugin(agentLoop, options.platform), options.platform)]
     },
   })
 

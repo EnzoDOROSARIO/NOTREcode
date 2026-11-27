@@ -1,10 +1,8 @@
-import { contributeUi } from '@maocode/docklayout/contracts'
-import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { contribute, CurrentInvocation, Kernel, minIdPrefix, type Participant, resolveIdPrefix, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type Migration, migrate } from '@maocode/storage-sqlite'
 import { type MessagePart, messagesList, messagesSend, threadsTree } from '@maocode/threads/contracts'
-import { Clock, Deferred, Duration, Effect, Option, Path, Schema } from 'effect'
+import { Clock, Deferred, Duration, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   type AskOutcome,
@@ -117,15 +115,10 @@ const exposures = exposeTools({
   ],
 })
 
-const uiRoot = Effect.gen(function* () {
-  const path = yield* Path.Path
-  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
-})
-
 /**
  * Questions with choices that wait for the user's answer, stored in SQLite and shown as an inbox row (when the inbox is
- * loaded), a timeline card under the `questions.ask` tool row (`ui/question-card.js`), `mao questions …` and MCP tools.
- * Part of the agent loop (`questions` in its config). Needs the `SqlClient` and `Path`.
+ * loaded), a timeline card under the `questions.ask` tool row (`ui/question-card.js`, when the web shell is loaded),
+ * `mao questions …` and MCP tools. Part of the agent loop (`questions` in its config). Needs the `SqlClient`.
  */
 export const questionContributions = (options: QuestionsOptions = {}) =>
   Effect.gen(function* () {
@@ -440,19 +433,5 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
       contribute(questionsGet).impl({ name: 'sqlite', strength: 'default', run: get }),
       contribute(questionsList).impl({ name: 'sqlite', strength: 'default', run: list }),
       whenLoaded(exposures),
-      yield* serveUiFolder({ plugin: 'agent-loop', root: yield* uiRoot }),
-      contributeUi({
-        plugin: 'agent-loop',
-        entries: [
-          {
-            _tag: 'SlotItem',
-            plugin: 'agent-loop',
-            slot: `timeline.card:${questionsAsk.id}`,
-            id: 'questions.card',
-            title: 'Question',
-            source: { _tag: 'Module', path: 'ui/question-card.js' },
-          },
-        ],
-      }),
     ]
   })
