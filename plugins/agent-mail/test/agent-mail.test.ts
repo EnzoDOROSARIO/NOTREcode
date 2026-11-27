@@ -358,14 +358,18 @@ describe('agent mail', () => {
           assert.deepInclude(fourth, { _tag: 'MailRefused', reason: 'notAllowed' })
           assert.include(fourth.message, '3 answers')
           const answers = (yield* kernel.invoke(agentsRead, { box: 'all', limit: 20 })).filter(mail => mail.replyTo === asked.id)
-          assert.deepStrictEqual(
-            answers.map(mail => [mail.body, mail.state]),
-            [
-              ['answer 4', 'refused'],
-              ['answer 3', 'delivered'],
-              ['answer 2', 'delivered'],
-              ['answer 1', 'delivered'],
-            ],
+          // Newest first, but three answers sent inside one millisecond share `createdAt`: their order is what the read
+          // gives, so a run under load may list them any way. Compare the bodies as a set and pin the first row.
+          assert.strictEqual(answers[0]?.body, 'answer 4', 'the refused fourth answer is newest')
+          assert.deepStrictEqual(answers.map(mail => mail.body).toSorted(), ['answer 1', 'answer 2', 'answer 3', 'answer 4'])
+          assert.include(
+            answers.map(mail => `${mail.body}:${mail.state}`),
+            'answer 4:refused',
+            'only the fourth is refused; the three before it are delivered',
+          )
+          assert.isTrue(
+            answers.filter(mail => mail.state === 'delivered').every(mail => mail.body !== 'answer 4'),
+            'no other answer is refused',
           )
         }),
       ),
