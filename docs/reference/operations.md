@@ -7235,6 +7235,24 @@ The teams this installation created or joined, each with its signed roster and w
 
 Schemas: [input](schemas/team.list.input.json) · [output](schemas/team.list.output.json)
 
+### `team.notificationAudience`
+
+query · internal: The routing and inbox adapters resolve an audience in-process when they publish an event; a transport caller must not enumerate a team roster through it.
+
+Resolve a Team notification audience through the signed roster of one team: each member installation and the participant that joined there, or only one role. Internal: the routing and inbox adapters ask it in-process when they publish, and it answers `Unsupported` for an audience the team plugin does not decide (Owner, Thread).
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `audience` | `--audience` | json | yes | JSON value. |
+| `kind` | `--kind` | string | yes |  |
+| `severity` | `--severity` | blocking \| failed \| ready \| info | yes |  |
+| `subject.kind` | `--subject.kind` | string | yes |  |
+| `subject.id` | `--subject.id` | string | yes |  |
+| `channels` | `--channels` | string[] |  | Repeat the flag for each value. |
+| `device` | `--device` | string |  |  |
+
+Schemas: [input](schemas/team.notificationAudience.input.json) · [output](schemas/team.notificationAudience.output.json)
+
 ### `team.peer.feed`
 
 query · internal: served to peers over the signed federation channel; people read the activity with team.feed

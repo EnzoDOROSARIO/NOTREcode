@@ -9,7 +9,7 @@ import {
   peersAsk,
   peersCall,
 } from '@maocode/federation/contracts'
-import { contribute, CurrentInvocation, definePlugin, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
+import { CallerGrant, contribute, CurrentInvocation, definePlugin, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
 import { type Thread, threadsGet, threadsList } from '@maocode/threads/contracts'
@@ -44,6 +44,13 @@ import {
   operations,
 } from './contracts.ts'
 import { CommitLinks } from './commit-links.ts'
+import {
+  TeamAudience,
+  teamAudienceLimit,
+  teamAudienceUnsupported,
+  teamNotificationAudience,
+  teamNotificationAudienceExposure,
+} from './notification-audience.ts'
 import { Comments } from './comments.ts'
 import { Feed, type FeedRow, type FeedRun } from './feed.ts'
 import { reconcile } from './grants.ts'
@@ -125,7 +132,7 @@ const asTeamFailure =
 export const teamPlugin = definePlugin({
   id: 'team',
   version: '0.1.0',
-  operations,
+  operations: [...operations, teamNotificationAudience],
   setup: Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     yield* migrateTeam
@@ -859,6 +866,82 @@ export const teamPlugin = definePlugin({
         strength: 'default',
         run: input => Resolve.resolve({ input, installation: local.identity.did, spawner }),
       }),
+      contribute(teamNotificationAudience).impl({
+        name: 'roster',
+        strength: 'default',
+        run: request =>
+          Effect.gen(function* () {
+            if ((yield* CallerGrant) !== undefined)
+              return yield* Effect.fail(
+                teamAudienceUnsupported(
+                  request.audience._tag,
+                  'a transport caller cannot resolve which teammates a notification reaches',
+                  'The adapter that publishes the event resolves its audience in-process; a paired device asks for its own inbox, never for a team roster.',
+                ),
+              )
+            if (request.audience._tag !== 'Team')
+              return yield* Effect.fail(
+                teamAudienceUnsupported(
+                  request.audience._tag,
+                  `a team does not decide the ${request.audience._tag} audience`,
+                  'Compose the members notification audience resolver into the routing plugin for Owner, Thread, Participant and Caller.',
+                ),
+              )
+            const { team: teamId, role: asked } = request.audience
+            if (asked !== undefined && asked !== 'admin' && asked !== 'member')
+              return yield* Effect.fail(
+                teamAudienceUnsupported(
+                  'Team',
+                  `${asked} is not a team role`,
+                  'A team role is `admin` or `member`; leave the role out to reach every member of the roster.',
+                ),
+              )
+            const row = yield* teamRow(teamId).pipe(
+              Effect.catchTag('TeamFailure', error =>
+                Effect.fail(
+                  teamAudienceUnsupported(
+                    'Team',
+                    `no team ${teamId} on this installation, so its members cannot be resolved: ${error.message}`,
+                    'List teams with `mao team list`, or join one with `mao team join <url> <code>`.',
+                  ),
+                ),
+              ),
+            )
+            const roster = yield* rosterFrom(row).pipe(
+              Effect.catchTag('TeamFailure', error =>
+                Effect.fail(teamAudienceUnsupported('Team', `the roster of ${teamId} could not be read: ${error.message}`, error.hint)),
+              ),
+            )
+            const signed = { roster, signature: row.signature }
+            const verified = yield* Roster.verify({ identities, signed })
+            if (!verified)
+              return yield* Effect.fail(
+                teamAudienceUnsupported(
+                  'Team',
+                  `the roster of ${teamId} does not verify against its owner key, so nobody is notified`,
+                  'The stored copy changed outside this installation; join the team again for a fresh signed roster, or ask its owner to re-sign it.',
+                ),
+              )
+            const recipients = TeamAudience.recipients({ signed, verified, role: asked })
+            if (recipients.length === 0)
+              return yield* Effect.fail(
+                teamAudienceUnsupported(
+                  'Team',
+                  `${teamId} has no ${asked === undefined ? 'member' : `${asked} member`} to notify`,
+                  'Check the roster with `mao team list`, or drop the role from the audience to reach every member.',
+                ),
+              )
+            if (TeamAudience.overflow(recipients))
+              return yield* Effect.fail(
+                teamAudienceUnsupported(
+                  'Team',
+                  `${teamId} resolves to ${recipients.length} recipients, over the ${teamAudienceLimit} one event may reach`,
+                  'Narrow the audience to one participant; a fan-out this wide is refused, never silently cut.',
+                ),
+              )
+            return recipients
+          }),
+      }),
       whenLoaded(
         allowPeerOperations({
           name: 'team',
@@ -874,6 +957,7 @@ export const teamPlugin = definePlugin({
       ),
       // The commit link: a workspace snapshot or integrate stamps `Maocode-Thread: mao://<this installation>/thread/<id>`.
       ...CommitLinks.contributions({ owner: local.identity.did }),
+      whenLoaded(teamNotificationAudienceExposure),
       whenLoaded(
         exposeTools({
           name: 'team',

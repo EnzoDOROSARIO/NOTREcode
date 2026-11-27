@@ -44,6 +44,7 @@ a team (`TeamFailure reason: 'no-remote'`).
 | `team.peer.join {code, url, participant, name}`  | served to peers: checks the code, adds the member, answers the signed roster           |
 | `team.peer.roster {team}`                        | served to peers: the signed roster, to member installations only                       |
 | `team.resolve {ref, project?}`                   | a commit or a thread link → `{thread, access, title, hint}`; backs `mao thread-of`     |
+| `team.notificationAudience {audience, …}`        | a `Team` audience → its signed roster's members (one role if asked); Internal          |
 
 ## Commit links
 

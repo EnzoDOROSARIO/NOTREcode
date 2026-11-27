@@ -4390,6 +4390,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/notification-routing':
+        specifier: workspace:*
+        version: link:../notification-routing
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
