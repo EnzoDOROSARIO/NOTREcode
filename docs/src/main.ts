@@ -16,7 +16,8 @@ import { type PathKind, type SitePage, Starlight } from './starlight.ts'
 const usage = `node docs/src/main.ts build      regenerate docs/reference/ from the registry, then build the Starlight site into docs/site/dist/
 node docs/src/main.ts reference  regenerate docs/reference/ from the registry, without the Astro build
 node docs/src/main.ts check      fail when docs/reference/ is stale, a built-in has no catalog page or a page links to a missing file (CI)
-  --reference-dir <d>   compare against <d> instead of docs/reference (tests)`
+  --reference-dir <d>   compare against <d> instead of docs/reference (tests)
+  --out-dir <d>         write the site, its generated manifests and its media into <d> instead of docs/site (tests)`
 
 class DocsFailed extends Schema.TaggedError<DocsFailed>()('DocsFailed', { message: Schema.String, hint: Schema.String }) {}
 
@@ -211,18 +212,24 @@ const builderData = (catalog: CatalogData, entries: ReadonlyArray<CatalogEntry>)
     2,
   )}\n`
 
-/** `astro build` in docs/site with the absolute node binary (a PATH lookup can stall under Nix shims). */
-const astroBuild = (site: string) =>
+/** `astro build` in docs/site with the absolute node binary (a PATH lookup can stall under Nix shims), writing `dist` under `out` when a test named one. */
+const astroBuild = (options: { readonly site: string; readonly out: string | undefined }) =>
   Effect.scoped(
     Effect.gen(function* () {
       const host = yield* Host
       const path = yield* Path.Path
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      // `builder.astro` imports `src/generated/builder-data.json` from the site tree, so an out-of-tree build still
+      // imports the manifests of a real build. It therefore only runs once the site tree holds them (see runDocs).
+      const outDirectory =
+        options.out === undefined ? { MAOCODE_DOCS_OUT_DIR: path.join(options.site, 'dist') } : { MAOCODE_DOCS_OUT_DIR: path.join(options.out, 'dist') }
+      const env = { ASTRO_TELEMETRY_DISABLED: '1', ...outDirectory }
       const handle = yield* spawner.spawn(
-        ChildProcess.make(host.execPath, [path.join(site, '..', 'node_modules', 'astro', 'bin', 'astro.mjs'), 'build'], {
-          cwd: site,
+        ChildProcess.make(host.execPath, [path.join(options.site, '..', 'node_modules', 'astro', 'bin', 'astro.mjs'), 'build'], {
+          cwd: options.site,
           stdin: 'ignore',
-          env: { ASTRO_TELEMETRY_DISABLED: '1' },
+          env,
+          extendEnv: true,
         }),
       )
       const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
@@ -259,9 +266,19 @@ const parseArguments = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const [mode, ...rest] = args
     if (mode !== 'build' && mode !== 'check' && mode !== 'reference') return yield* new DocsFailed({ message: `unknown mode ${mode ?? '(none)'}`, hint: usage })
-    if (rest.length === 0) return { mode, referenceDirectory: undefined }
-    if (rest[0] === '--reference-dir' && rest[1] !== undefined && rest.length === 2) return { mode, referenceDirectory: rest[1] }
-    return yield* new DocsFailed({ message: `unknown arguments ${rest.join(' ')}`, hint: usage })
+    // A test points both at temporary directories: the build then reads and writes nothing of the checkout it runs in.
+    const named: Array<{ flag: string; value: string | undefined }> = []
+    const stray: Array<string> = []
+    for (let index = 0; index < rest.length; index += 2) {
+      const flag = rest[index] ?? ''
+      const value = rest[index + 1]
+      if (flag !== '--reference-dir' && flag !== '--out-dir') stray.push(flag)
+      else if (value === undefined) return yield* new DocsFailed({ message: `${flag} needs a directory`, hint: usage })
+      else named.push({ flag, value })
+    }
+    if (stray.length > 0) return yield* new DocsFailed({ message: `unknown arguments ${stray.join(' ')}`, hint: usage })
+    const valueOf = (flag: string) => named.find(entry => entry.flag === flag)?.value
+    return { mode, referenceDirectory: valueOf('--reference-dir'), outDirectory: valueOf('--out-dir') }
   })
 
 const staleFiles = (options: { readonly reference: ReadonlyArray<readonly [string, string]>; readonly directory: string }) =>
@@ -297,6 +314,10 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     const options = yield* parseArguments(args)
     const repo = path.resolve(yield* path.fromFileUrl(new URL('../..', import.meta.url)))
     const referenceDirectory = options.referenceDirectory ?? path.join(repo, 'docs', 'reference')
+    // The generated tree and the built site: docs/site for a real build, a temporary directory for a test that must leave
+    // the checkout untouched (the manifests are gitignored, so a rebuild of them is only ever reproducible, never a diff).
+    const site = path.join(repo, 'docs', 'site')
+    const out = options.outDirectory ?? site
     if (options.mode === 'reference') return yield* refreshReference({ repo, directory: referenceDirectory })
     const [installation, entries, features, pluginFolders] = yield* Effect.all(
       [collectInstallation(repo), readEntries(repo), readFeatures(repo), (yield* FileSystem.FileSystem).readDirectory(path.join(repo, 'plugins'))],
@@ -400,8 +421,15 @@ export const runDocs = (args: ReadonlyArray<string>) =>
 
     yield* fs.makeDirectory(referenceDirectory, { recursive: true })
     yield* Effect.forEach(stale, ([file, text]) => fs.writeFileString(path.join(referenceDirectory, file), text), { discard: true })
-    const site = path.join(repo, 'docs', 'site')
-    yield* writeTree({ root: path.join(site, 'src', 'content', 'docs'), files: generatedPages.pages })
+    yield* writeTree({ root: path.join(out, 'src', 'content', 'docs'), files: generatedPages.pages })
+    const media = yield* Effect.forEach(generatedPages.media, ([from, to]) => Effect.map(fs.readFile(path.join(repo, from)), bytes => [to, bytes] as const), {
+      concurrency: 16,
+    })
+    yield* writeTree({ root: path.join(out, 'public', 'media'), files: media })
+    yield* writeTree({ root: path.join(out, 'public', 'reference'), files: schemas.map(([file, text]) => [`schemas/${file}`, text] as const) })
+    // The site tree keeps `src/generated/`: `builder.astro` imports that path at build time whatever the output directory,
+    // and it is gitignored, so a test's build writes the same manifests a real build does and only `dist` moves.
+    const testOut = options.outDirectory !== undefined
     yield* writeTree({
       root: path.join(site, 'src', 'generated'),
       files: [
@@ -410,12 +438,7 @@ export const runDocs = (args: ReadonlyArray<string>) =>
         ['catalog-projection.json', `${JSON.stringify(projection, null, 2)}\n`],
       ],
     })
-    const media = yield* Effect.forEach(generatedPages.media, ([from, to]) => Effect.map(fs.readFile(path.join(repo, from)), bytes => [to, bytes] as const), {
-      concurrency: 16,
-    })
-    yield* writeTree({ root: path.join(site, 'public', 'media'), files: media })
-    yield* writeTree({ root: path.join(site, 'public', 'reference'), files: schemas.map(([file, text]) => [`schemas/${file}`, text] as const) })
-    yield* astroBuild(site)
+    yield* astroBuild({ site, out: testOut ? out : undefined })
     // The projection's inventory lands after the build, which owns public/: a consumer reads the JSON and fetches each
     // path it lists. Only paths the projection lists are copied, so a stray file cannot leak through the export.
     const inventory = yield* Effect.forEach(
@@ -426,11 +449,11 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     yield* Effect.forEach(
       inventory,
       ([file, bytes]) =>
-        Effect.andThen(fs.makeDirectory(path.dirname(path.join(site, 'dist', file)), { recursive: true }), fs.writeFile(path.join(site, 'dist', file), bytes)),
+        Effect.andThen(fs.makeDirectory(path.dirname(path.join(out, 'dist', file)), { recursive: true }), fs.writeFile(path.join(out, 'dist', file), bytes)),
       { concurrency: 16, discard: true },
     )
     yield* Console.log(
-      `built docs/site/dist: ${generatedPages.pages.length} pages (${catalog.plugins.length} catalog pages, ${media.length} images); projection: ${projection.entries.length} entries, ${inventory.length} artifacts at /catalog-media/; docs/reference: ${stale.length === 0 ? 'unchanged' : `updated ${stale.map(([file]) => file).join(', ')}`}`,
+      `built ${path.relative(repo, out)}/dist: ${generatedPages.pages.length} pages (${catalog.plugins.length} catalog pages, ${media.length} images); projection: ${projection.entries.length} entries, ${inventory.length} artifacts at /catalog-media/; docs/reference: ${stale.length === 0 ? 'unchanged' : `updated ${stale.map(([file]) => file).join(', ')}`}`,
     )
   }).pipe(Effect.catchTag('DocsFailed', error => Console.error(`${error.message}\n${error.hint}`).pipe(Effect.andThen(Effect.fail(error)))))
 

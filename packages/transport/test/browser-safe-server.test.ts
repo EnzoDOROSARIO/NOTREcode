@@ -213,6 +213,8 @@ describe('transport server entry', () => {
           './client': './src/client.ts',
           './contracts': './src/contracts.ts',
           './server': './src/server-entry.ts',
+          // `packages/replay` digests a recording's footer with this module rather than a second copy of SHA-256.
+          './sha256': './src/sha256.ts',
         })
 
         // Every existing `from '@maocode/transport'` keeps its `serve`/`makeNodeHttpServer`.
