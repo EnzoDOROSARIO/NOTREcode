@@ -14,12 +14,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request cancels the previous run: an older commit's green result is not worth a runner. A push
-# to main never cancels a run that is in flight (GitHub still replaces a pending run when a third push of the same ref
-# queues), so the unit and system jobs of a main push finish instead of dying to the next push.
+# A newer push supersedes an in-flight run on the same ref, including main. Keep full-run triggers separate so a
+# routine push cannot cancel the nightly or a maintainer's explicit dispatch.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   checks:
