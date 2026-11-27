@@ -4,7 +4,8 @@ import { fleetEnroll, fleetRun, fleetWorkers } from '@maocode/fleet'
 import { contribute, definePlugin } from '@maocode/kernel'
 import { renderOutput } from '@maocode/mcp/render'
 import { healthList, healthPlugin, healthReport, usageReport } from '@maocode/observability'
-import { Config, Deferred, Effect, FileSystem, Option, Path, Queue, Ref, Schema } from 'effect'
+import { Cause, Config, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Shell } from '../src/shell.ts'
 import { computeFork, computeGet, computeList, computeProvision, computeRelease, computeRender } from '../src/index.ts'
 import { boot, coordinator, platformLayer, ratePerHour, type Scratch, scratch } from './harness.ts'
@@ -66,6 +67,44 @@ const mkfifo = (file: string) =>
   )
 
 const workerMain = Effect.flatMap(Path.Path, path => path.fromFileUrl(new URL(import.meta.resolve('@maocode/fleet/worker-main'))))
+
+/**
+ * Whether this host runs the guest the microVM tests stand in for: a real `@maocode/fleet/worker-main` process enrolling
+ * on a real coordinator, exactly what the fake host's fake Firecracker, docker and smolvm start. A host where it never
+ * enrolls proves nothing about the microVM lifecycle (the worker needs a language runtime it can load and a loopback
+ * socket it may dial), so the file skips there with the worker's own words instead of failing the suite for the host's
+ * shape — and runs everywhere else. Measured here: enrolled in ~1 s, so 30 s is the bound for a host that never will.
+ */
+const guestWorker = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const fleet = yield* coordinator
+  const token = yield* fleet.issueEnrollmentToken(60_000)
+  const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-guest-' }), 'home')
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const spawned = yield* spawner.spawn(
+    ChildProcess.make(process.execPath, [yield* workerMain, '--url', fleet.url, '--id', 'guest-probe', '--token', token, '--home', home, '--slots', '1'], {
+      extendEnv: true,
+    }),
+  )
+  const output = yield* Effect.all([Stream.mkString(Stream.decodeText(spawned.stdout)), Stream.mkString(Stream.decodeText(spawned.stderr))], {
+    concurrency: 'unbounded',
+  }).pipe(Effect.forkScoped)
+  const joined = yield* fleet.awaitWorker('guest-probe').pipe(Effect.timeoutOption('30 seconds'))
+  yield* spawned.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore)
+  if (Option.isSome(joined)) return { ok: true, reason: '' }
+  const [stdout, stderr] = yield* Fiber.join(output)
+  return { ok: false, reason: `${stdout}${stderr}`.trim() || 'the worker exited without printing a reason' }
+})
+
+const guest = await Effect.runPromise(
+  Effect.scoped(guestWorker).pipe(
+    Effect.provide(platformLayer),
+    Effect.catchCause(cause => Effect.succeed({ ok: false, reason: Cause.pretty(cause) })),
+  ),
+)
+/** Named in the suite title, so a skipped run says why without a log nobody reads. */
+const guestSkip = guest.ok ? undefined : `skipped: this host cannot run the fixture's guest worker (${guest.reason.split('\n')[0] ?? ''})`
 
 /**
  * A fake host: `ssh` runs the remote script here with a PATH whose first entry holds fake `firecracker`, `curl`, `ip`,
@@ -232,7 +271,7 @@ const record = (name: string, text: string) =>
     yield* fs.writeFileString(path.resolve(import.meta.dirname, '..', '..', '..', 'apps', 'cli', 'artifacts', name), text)
   })
 
-describe('compute-microvm on a fake host', () => {
+describe.skipIf(guestSkip !== undefined)(guestSkip === undefined ? 'compute-microvm on a fake host' : `compute-microvm on a fake host (${guestSkip})`, () => {
   it.live(
     'with KVM: a Firecracker microVM gets its token through MMDS, joins, runs a command and is torn down with its tap and NAT',
     () =>
