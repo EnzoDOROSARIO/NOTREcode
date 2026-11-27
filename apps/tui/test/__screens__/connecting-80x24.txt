@@ -21,4 +21,4 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ○ connecting  default  ctrl+p palette · ctrl+o model · ctrl+n new · tab…
+ local  ○ connecting  default           enter send · ctrl+j newline · tab focus

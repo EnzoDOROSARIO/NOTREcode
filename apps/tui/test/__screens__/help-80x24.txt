@@ -1,24 +1,24 @@
 ┌─ threads 4 ──────────┐┌─ new thread ─────────────────────────────────────────┐
-│/ se┌─ keys ─────────────────────────────────────────────────────────────┐    │
-│  Fi│ ctrl+p              palette: actions and every exposed operation   │    │
-│  Po│ ctrl+o              choose agent or model                          │    │
-│  Bu│ ctrl+n              new thread                                     │    │
-│  Wh│ ctrl+f, /           search threads                                 │    │
-│    │ ctrl+b              toggle sidebar                                 │    │
-│    │ ctrl+t              inbox                                          │    │
-│    │ tab / shift+tab     move focus                                     │    │
-│    │ enter               send; while running: steer at the next step    │    │
-│    │ meta+enter, ctrl+s  steer now (interrupts the model call)          │    │
-│    │ ctrl+j              newline in the composer                        │    │
-│    │ ctrl/alt+←→ cmd+←→  word, or line start/end with cmd; shift select │    │
-│    │ home/end ctrl+a/e   line start/end; ctrl+u/k/w delete              │    │
-│    │ paste               4+ lines collapse; click or enter expands      │    │
-│    │ /                   commands: ↑↓ tab pick, enter runs, esc hides   │    │
-│    │ esc                 close the overlay or list on top               │    │
-│    │ a / r               approve / reject a pending call                │    │
-│    │ ↑↓ enter            select and expand tool rows                    │    │
-│    │ pgup / pgdn         scroll the timeline                            │────┘
-│    │ ctrl+c              interrupt the run, clear, or quit              │────┐
-│    └────────────────────────────────────────────────────────────────────┘    │
+│/┌─ keys · composer ────────────────────────────────────────────────────────┐ │
+│ │ [enter]             send                                                 │ │
+│ │ [ctrl+j]            newline                                              │ │
+│ │ [tab]               focus                                                │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │─┘
+│ │                                                                          │─┐
+│ └──────────────────────────────────────────────────────────────────────────┘ │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  ctrl+p palette · ctrl+o model · ctrl+n new · tab focus
+ local  ● idle  default                 esc close · ←→ page · c a here, context

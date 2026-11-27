@@ -21,4 +21,4 @@
 │ └──────────────────────────────────────────────────────────────────────────┘─┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  ctx 1%  ctrl+p palette · ctrl+o model · ctrl+n new · t…
+ local  ● idle  default  ctx 1%           esc back · ↑↓ scroll · pgup pgdn page

@@ -27,4 +27,4 @@
 │                      │┌─ steer · enter next step · meta+enter now ───────────────────────────────┐
 │                      ││ and run the suite three times                                            │
 └──────────────────────┘└──────────────────────────────────────────────────────────────────────────┘
- local  ▶ step 3  default  budget 42%  ✉ 3 !1  ctrl+p palette · ctrl+o model · ctrl+n new · tab foc…
+ local  ▶ step 3  default  budget 42%  ✉ 3 !1     enter next step · meta+enter now · ctrl+j newline

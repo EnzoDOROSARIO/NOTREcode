@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││ ▸ [pasted 42 lines]                                  │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  ctrl+p palette · ctrl+o model · ctrl+n new · tab focus
+ local  ● idle  default                 enter send · ctrl+j newline · tab focus

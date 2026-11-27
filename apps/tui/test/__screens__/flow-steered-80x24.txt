@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ✓ done  default  ctx 0.2% · cache 0%  ctrl+p palette · ctrl+o model · c…
+ local  ✓ done  default  ctx 0.2% · cache 0%        enter send · ctrl+j newline

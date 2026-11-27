@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││ /team                                                │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  ctrl+p palette · ctrl+o model · ctrl+n new · tab focus
+ local  ● idle  default               esc hide · enter run · ↑↓ pick · tab next

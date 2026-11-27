@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ⏸ approval  default  budget 42%  ✉ 3 !1  ctrl+p palette · ctrl+o model …
+ local  ⏸ approval  default  budget 42%  ✉ 3 !1            a approve · r reject

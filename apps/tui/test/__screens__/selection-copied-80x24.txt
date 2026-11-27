@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  ctrl+p palette · ctrl+o model · ctrl+n new · tab focus
+ local  ● idle  default     esc composer · enter expand · ↑↓ select · tab focus

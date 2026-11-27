@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  ctx 0.9%  ctrl+p palette · ctrl+o model · ctrl+n new ·…
+ local  ● idle  default  ctx 0.9%           any key cancels · x again to run it
