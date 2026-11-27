@@ -291,3 +291,6 @@ unused fixtures), `apps/web/test/dev-session.ts` (`layout`); delete `plans/27-un
 
 Order: C1 (knip signal first; its findings tell C4 what to delete), then C2 and C3 in parallel, C4 last with the cap rewrite.
 `packages/kernel/test` is C2's deliverable and C4's dependency — land it in C2 even if C3 starts earlier.
+
+## Lead decisions
+1. Order accepted: C1 first (K1/K2/K4 landed 2026-11-27), then C2 and C3 in parallel, C4 last with the cap rewrite.
