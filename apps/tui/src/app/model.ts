@@ -11,6 +11,7 @@ import type { Message, MessagesEvent, Thread, ThreadSearchHit, ThreadsEvent } fr
 import type { Schema } from 'effect'
 import type { InputEvent } from '../input/keys.ts'
 import type { ScreenRow } from './screens/spec.ts'
+import type { PasteBlock } from './pastes.ts'
 import { emptyLive, type LiveStep, type SteerStatus } from './timeline.ts'
 
 export type Focus = 'sidebar' | 'timeline' | 'composer' | 'card'
@@ -18,7 +19,7 @@ export type Focus = 'sidebar' | 'timeline' | 'composer' | 'card'
 export type SteerMode = 'next-step' | 'now'
 
 /** A cell on the frame's grid (0-based), the unit of a mouse drag selection. */
-export interface Cell {
+interface Cell {
   readonly x: number
   readonly y: number
 }
@@ -88,6 +89,8 @@ export type Target =
   | { readonly _tag: 'Row'; readonly list: 'overlay' | 'slash'; readonly index: number }
   /** Inside the open overlay, not on a row. A press anywhere else closes it. */
   | { readonly _tag: 'Overlay' }
+  /** The header row of a composer paste block: a click expands or collapses it. */
+  | { readonly _tag: 'Paste'; readonly index: number }
 
 interface ActiveRun {
   readonly runId: string
@@ -141,6 +144,8 @@ export interface Model {
   readonly timeline: { readonly scroll: number; readonly selected: number | null; readonly follow: boolean; readonly expanded: ReadonlyArray<string> }
   /** The transcript text selection (a mouse drag), or null. */
   readonly selection: Selection | null
+  /** Long bracketed pastes, kept as a marker in the composer until expanded or sent. */
+  readonly pastes: ReadonlyArray<PasteBlock>
   readonly agents: ReadonlyArray<AgentInfo>
   readonly models: ReadonlyArray<ModelInfo>
   readonly choice: { readonly agent: string | null; readonly model: string | null }
@@ -184,6 +189,7 @@ const initialModel = (options: { readonly width: number; readonly height: number
   slash: { index: 0, dismissed: false },
   timeline: { scroll: 0, selected: null, follow: false, expanded: [] },
   selection: null,
+  pastes: [],
   agents: [],
   models: [],
   choice: { agent: null, model: null },

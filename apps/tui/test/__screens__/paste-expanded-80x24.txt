@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ Paste the log ──────────────────────────────────────┐
+│/ search              ││ you                                                  │
+│● Paste the log       ││  What is in the log?                                 │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││ ▾ [pasted 42 lines]                                  │
+│                      ││ line 1                                               │
+│                      ││ line 2                                               │
+│                      ││ line 3                                               │
+│                      ││ line 4                                               │
+│                      ││ line 5                                               │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  ctrl+p palette · ctrl+o model · ctrl+n new · tab focus

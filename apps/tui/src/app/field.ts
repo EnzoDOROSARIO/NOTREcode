@@ -47,9 +47,8 @@ const withoutSelection = (field: Field): Field => {
 }
 
 const at = (text: string, caret: number, anchor?: number): Field => {
-  const field: { text: string; caret: number; anchor?: number } = { text, caret }
-  if (anchor !== undefined) field.anchor = anchor
-  return field
+  if (anchor === undefined) return { text, caret }
+  return { text, caret, anchor }
 }
 
 /** Inserts text at the caret, replacing the selection; a typed character replaces a shift selection. */

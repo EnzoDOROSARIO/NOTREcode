@@ -1,6 +1,6 @@
 import type { Rect } from '../render/screen.ts'
-import { Text } from '../render/text.ts'
 import type { Model } from './model.ts'
+import { Pastes } from './pastes.ts'
 
 interface Regions {
   readonly tooSmall: boolean
@@ -30,7 +30,7 @@ const layoutOf = (model: Model): Regions => {
   const sidebarWidth = sidebarShown(model) ? (width >= 120 ? 32 : width >= 80 ? 24 : Math.min(28, width - 20)) : 0
   const sidebar: Rect | null = sidebarWidth > 0 ? { x: 0, y: 0, width: sidebarWidth, height: height - 1 } : null
   const mainWidth = width - sidebarWidth
-  const composerRows = Text.wrap(model.composer.text, Math.max(1, mainWidth - 4)).length
+  const composerRows = Pastes.view(model.composer, model.pastes, Math.max(1, mainWidth - 4)).rows.length
   const composerHeight = Math.min(8, Math.max(3, composerRows + 2), Math.max(3, Math.floor((height - 1) / 2)))
   const composer: Rect = { x: sidebarWidth, y: height - 1 - composerHeight, width: mainWidth, height: composerHeight }
   const timeline: Rect = { x: sidebarWidth, y: 0, width: mainWidth, height: height - 1 - composerHeight }

@@ -21,6 +21,7 @@ import {
   type Target,
   TuiModel,
 } from './model.ts'
+import { type PasteBlock, Pastes } from './pastes.ts'
 import { Slash, type SlashRow } from './slash.ts'
 import { screenOf } from './screens/index.ts'
 import { ScreenSpecs, type ScreenSpec } from './screens/spec.ts'
@@ -109,6 +110,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     review: null,
     timeline: { scroll: 0, selected: null, follow: false, expanded: [] },
     selection: null,
+    pastes: [],
     overlay: { _tag: 'None' },
     focus,
     budget: null,
@@ -135,7 +137,7 @@ const titleOf = (text: string) => {
 
 /** Enter in the composer: a new thread, a new turn on an idle thread, or a steer of the running one. */
 const submit = (model: Model, mode: SteerMode): Next => {
-  const typed = model.composer.text.trim()
+  const typed = Pastes.expand(model.composer.text, model.pastes).trim()
   if (typed === '') return model.question === null ? stay(model) : stay({ ...model, notice: 'pick an option with a digit, or type an answer' })
   if (model.connection !== 'ready') return stay(model)
   const command = Slash.parse(model, typed)
@@ -144,7 +146,7 @@ const submit = (model: Model, mode: SteerMode): Next => {
   if (command !== 'not-a-command') return runSlash({ ...model, composer: emptyField }, command.row, command.argument)
   const text = typed.startsWith('//') ? typed.slice(1) : typed
   if (model.question !== null) return answerQuestion(model, model.questionPick, text)
-  const cleared: Model = { ...model, composer: emptyField, timeline: { ...model.timeline, scroll: 0, follow: false } }
+  const cleared: Model = { ...model, composer: emptyField, pastes: [], timeline: { ...model.timeline, scroll: 0, follow: false } }
   if (model.selected === null) return run({ ...cleared, notice: 'creating thread' }, { _tag: 'CreateThread', title: titleOf(text), text })
   if (model.run !== null && model.run.state !== 'waitingApproval')
     return run(
@@ -339,7 +341,12 @@ const updateSlash = (model: Model, key: KeyPress): Next | undefined => {
 
 /** The composer after an edit: the slash list starts over, and the operations load when a `/` starts it. */
 const editComposer = (model: Model, composer: Field): Next => {
-  const next: Model = { ...model, composer, slash: { index: 0, dismissed: model.slash.dismissed && composer.text.startsWith('/') } }
+  const next: Model = {
+    ...model,
+    composer,
+    pastes: Pastes.keep(composer.text, model.pastes),
+    slash: { index: 0, dismissed: model.slash.dismissed && composer.text.startsWith('/') },
+  }
   const entering = Slash.queryOf(model.composer.text) === null && Slash.queryOf(composer.text) !== null
   return entering && model.tools === null && !model.unavailable.includes('tools') ? run(next, { _tag: 'LoadTools' }) : stay(next)
 }
@@ -603,8 +610,27 @@ const updateCard = (model: Model, key: KeyPress): Next => {
   return stay(model)
 }
 
+/** The collapsed paste block whose marker holds the caret, if any: Enter expands it instead of sending. */
+const collapsedPasteAt = (model: Model): number | undefined => {
+  let cursor = 0
+  for (let index = 0; index < model.pastes.length; index++) {
+    const block = model.pastes[index]
+    if (block === undefined || block.expanded) continue
+    const start = model.composer.text.indexOf(block.marker, cursor)
+    if (start === -1) continue
+    const end = start + block.marker.length
+    if (model.composer.caret >= start && model.composer.caret <= end) return index
+    cursor = end
+  }
+  return undefined
+}
+
 const updateComposer = (model: Model, key: KeyPress): Next => {
-  if (key.id === 'return') return submit(model, 'next-step')
+  if (key.id === 'return') {
+    const paste = collapsedPasteAt(model)
+    if (paste !== undefined) return stay({ ...model, pastes: model.pastes.map((block, index) => (index === paste ? { ...block, expanded: true } : block)) })
+    return submit(model, 'next-step')
+  }
   if (key.id === 'meta+return' || key.id === 'ctrl+s') return submit(model, 'now')
   // Esc with nothing open never touches the draft.
   if (key.id === 'escape') return stay(model)
@@ -686,7 +712,9 @@ const updateInput = (model: Model, event: InputEvent): Next => {
         return stay({ ...model, overlay: { ...model.overlay, query: insert(model.overlay.query, event.text.replace(/\n/gu, ' ')) } })
       if (model.overlay._tag === 'OpForm')
         return stay({ ...model, overlay: { ...model.overlay, input: insert(model.overlay.input, event.text.replace(/\n/gu, ' ')) } })
-      return editComposer({ ...model, focus: 'composer' }, insert(model.composer, event.text))
+      if (!Pastes.collapses(event.text)) return editComposer({ ...model, focus: 'composer' }, insert(model.composer, event.text))
+      const block: PasteBlock = { marker: Pastes.markerFor(event.text), text: event.text, expanded: false }
+      return editComposer({ ...model, focus: 'composer', pastes: [...model.pastes, block] }, insert(model.composer, block.marker))
     }
     case 'Mouse':
       // The runtime resolves mouse events against the last frame (`Pointer`); a bare one has nothing to land on.
@@ -791,6 +819,12 @@ const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['
     }
     case 'CardKey':
       return updateCard({ ...pressed, focus: 'card' }, target.key === 'esc' ? press('escape') : letter(target.key))
+    case 'Paste':
+      return stay({
+        ...pressed,
+        focus: 'composer',
+        pastes: pressed.pastes.map((block, index) => (index === target.index ? { ...block, expanded: !block.expanded } : block)),
+      })
     case 'Region':
       return stay({ ...pressed, focus: target.focus })
     case 'Row':

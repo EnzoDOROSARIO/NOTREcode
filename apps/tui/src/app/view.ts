@@ -4,6 +4,7 @@ import { Canvas, type Rect, type Screen } from '../render/screen.ts'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
 import { Layout } from './layout.ts'
+import { Pastes } from './pastes.ts'
 import { selectionOrder } from './selection.ts'
 import { Lists, type Row } from './lists.ts'
 import { type Line, markdownLines, type Span } from './markdown.ts'
@@ -298,15 +299,6 @@ const drawSidebar = (screen: Screen, rect: Rect, model: Model, theme: Theme, hit
   })
 }
 
-/** The caret's screen position for a field drawn wrapped at `width` from `x, y`. */
-const caretOf = (field: Field, width: number): { readonly row: number; readonly column: number } => {
-  const before = Text.wrap(field.text.slice(0, field.caret), width)
-  const last = before.at(-1) ?? ''
-  const row = before.length - 1
-  const column = Text.width(last)
-  return column >= width ? { row: row + 1, column: 0 } : { row, column }
-}
-
 const composerTitle = (model: Model): string => {
   if (model.selected === null) return 'new thread · enter sends'
   if (model.run !== null && model.run.state !== 'waitingApproval') return 'steer · enter next step · meta+enter now'
@@ -319,21 +311,27 @@ const drawComposer = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
   Canvas.box(screen, rect, focused ? theme.focusBorder : theme.border, Text.truncate(composerTitle(model), rect.width - 6))
   const padding = theme.contentPadding
   const width = Math.max(1, rect.width - padding * 2)
-  const rows = Text.wrap(model.composer.text, width)
+  const view = Pastes.view(model.composer, model.pastes, width)
+  const rows = view.rows
   const visible = rect.height - 2
-  const caret = caretOf(model.composer, width)
+  const caret = view.caret
   const start = Math.max(0, Math.min(rows.length - visible, caret.row - visible + 1))
-  rows
-    .slice(start, start + visible)
-    .forEach((row, offset) => Canvas.put(screen, rect.x + padding, rect.y + 1 + offset, row, theme.text, rect.x + rect.width - padding))
+  rows.slice(start, start + visible).forEach((row, offset) => {
+    const index = start + offset
+    const block = view.blocks.find(entry => index >= entry.row && index <= entry.endRow)
+    const style = block === undefined ? theme.text : index === block.row ? theme.accent : theme.codeBlock
+    Canvas.put(screen, rect.x + padding, rect.y + 1 + offset, row, style, rect.x + rect.width - padding)
+    if (block !== undefined && index === block.row)
+      hits.push({ rect: { x: rect.x + padding, y: rect.y + 1 + offset, width, height: 1 }, target: { _tag: 'Paste', index: block.index } })
+  })
   const anchor = model.composer.anchor
   const selected =
     anchor === undefined || anchor === model.composer.caret
       ? null
       : { from: Math.min(anchor, model.composer.caret), to: Math.max(anchor, model.composer.caret) }
   if (selected !== null) {
-    const from = caretOf({ text: model.composer.text, caret: selected.from }, width)
-    const to = caretOf({ text: model.composer.text, caret: selected.to }, width)
+    const from = view.position(selected.from)
+    const to = view.position(selected.to)
     for (let row = from.row; row <= to.row; row++) {
       const y = rect.y + 1 + row - start
       if (y < rect.y + 1 || y >= rect.y + 1 + visible) continue
@@ -448,9 +446,9 @@ const helpRows: ReadonlyArray<readonly [string, string]> = [
   ['enter', 'send; while running: steer at the next step'],
   ['meta+enter, ctrl+s', 'steer now (interrupts the model call)'],
   ['ctrl+j', 'newline in the composer'],
-  ['ctrl/alt+←→', 'move by word; shift+←→ selects, typing replaces'],
+  ['ctrl/alt+←→ cmd+←→', 'word, or line start/end with cmd; shift selects'],
   ['home/end ctrl+a/e', 'line start/end; ctrl+u/k/w delete'],
-  ['cmd+←→', 'line start/end (kitty super+arrow)'],
+  ['paste', '4+ lines collapse; click or enter expands'],
   ['/', 'commands: ↑↓ tab pick, enter runs, esc hides'],
   ['esc', 'close the overlay or list on top'],
   ['a / r', 'approve / reject a pending call'],

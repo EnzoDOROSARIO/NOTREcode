@@ -17,6 +17,9 @@ export const selectionOrder = (selection: Selection): Ordered => {
 const clamp = (value: number, minimum: number, maximum: number) => Math.min(Math.max(value, minimum), maximum)
 
 /**
+ * Transcript selection copy, after opencode's TUI (`packages/tui/src/util/selection.ts`): a drag selects, release
+ * copies, Ctrl+C copies, Esc clears. This file owns only the cell-to-text mapping; the runtime writes OSC 52.
+ *
  * The text a selection covers in the transcript: one line per selected row, the first from the anchor's column and
  * the last through the head's, trailing blanks trimmed. The row grid is the frame the user selected on, so it is what
  * they saw, not a re-render under a later model.

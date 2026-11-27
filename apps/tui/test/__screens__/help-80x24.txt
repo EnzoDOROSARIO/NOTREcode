@@ -10,9 +10,9 @@
 │    │ enter               send; while running: steer at the next step    │    │
 │    │ meta+enter, ctrl+s  steer now (interrupts the model call)          │    │
 │    │ ctrl+j              newline in the composer                        │    │
-│    │ ctrl/alt+←→         move by word; shift+←→ selects, typing replace │    │
+│    │ ctrl/alt+←→ cmd+←→  word, or line start/end with cmd; shift select │    │
 │    │ home/end ctrl+a/e   line start/end; ctrl+u/k/w delete              │    │
-│    │ cmd+←→              line start/end (kitty super+arrow)             │    │
+│    │ paste               4+ lines collapse; click or enter expands      │    │
 │    │ /                   commands: ↑↓ tab pick, enter runs, esc hides   │    │
 │    │ esc                 close the overlay or list on top               │    │
 │    │ a / r               approve / reject a pending call                │    │
