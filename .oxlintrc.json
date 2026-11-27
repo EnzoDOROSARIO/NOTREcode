@@ -71,6 +71,7 @@
     "maocode/no-effect-api-promise-lift": "error",
     "maocode/no-try-catch-around-effect": "error",
     "maocode/no-unscoped-timer": "error",
+    "maocode/no-wall-clock-in-tests": "warn",
     "maocode/no-gen-inside-fn": "error",
     "maocode/no-repeat-over-uncaught-effect": "error",
     "maocode/no-void-then": "error",

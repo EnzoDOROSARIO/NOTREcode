@@ -279,6 +279,31 @@ const repeatMessage =
 const plugin = {
   meta: { name: 'maocode' },
   rules: {
+    'no-wall-clock-in-tests': {
+      create(context) {
+        if (!/(?:^|\/)test\//u.test(normalizePath(context.getFilename()))) return {}
+        const report = node => context.report({ node, message: 'Use a fixed timestamp, TestClock, or a readiness signal instead of wall-clock time or fixed sleeps in tests.' })
+        const nameOf = node => {
+          if (node?.type === 'Identifier') return node.name
+          if (node?.type !== 'MemberExpression') return undefined
+          const name = node.computed ? staticString(node.property) : memberName(node)
+          const owner = nameOf(node.object)
+          if (owner === 'globalThis' || owner === 'global' || owner === 'window' || owner === 'self') return name
+          return owner === undefined || name === undefined ? undefined : `${owner}.${name}`
+        }
+        const timers = new Set(['setTimeout', 'sleep', 'Bun.sleep', 'timers.setTimeout', 'timers.sleep'])
+        const sleeps = new Set(['sleep'])
+        const check = node => {
+          const name = nameOf(node.callee)
+          if (node.type === 'NewExpression') {
+            if (name === 'Date' && node.arguments.length === 0) report(node)
+            return
+          }
+          if (name === 'Date.now' || timers.has(name) || isEffectCall(node, sleeps, context) || isMemberCall(node, 'Clock', sleeps, effectImports(context))) report(node)
+        }
+        return { CallExpression: check, NewExpression: check }
+      },
+    },
     'no-effect-unstable-import': {
       create(context) {
         const check = (node, source) => {

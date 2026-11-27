@@ -11,5 +11,6 @@
   "maocode(no-cause-dropping-catch)": 2,
   "maocode(no-deeply-nested-ternary)": 20,
   "maocode(no-direct-json-parse)": 14,
-  "maocode(no-raw-error-in-effect)": 10
+  "maocode(no-raw-error-in-effect)": 10,
+  "maocode(no-wall-clock-in-tests)": 89
 }

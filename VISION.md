@@ -376,3 +376,4 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 20. ◐ CLI startup skips runtime boot for help and loads only the necessary code for one-shot queries. missing: lazy resume-picker loading and repeatable warm-start and memory-budget proof across runtimes.
 21. ◐ Each plugin has a sandbox page in web and TUI, driven by the same scenes as automated tests and screenshots. Scene tests exist. missing: per-plugin sandbox browsers, shared scene contracts and screenshot wiring for both surfaces.
 22. ✓ Land and CI reject unexplained increases to bundle budgets and quality caps. missing: none.
+23. ✓ Lint caps wall-clock calls and fixed sleeps in tests. missing: removing the existing findings.

@@ -324,6 +324,8 @@ Counts of the rows in §1–§15, read from each row's status cell (the two `—
 
 Budget ratchet (`DECIDED`): land and CI check each new commit's bundle budgets and quality caps against its parent,
 for the range not already on main. Increases require a nonempty `Budget-Raise: <reason>` commit trailer.
+Test clocks (`DECIDED`): Oxlint reports wall-clock calls and fixed sleeps under `test/` and the warning ratchet caps legacy uses.
+Use fixed timestamps, `TestClock`, or readiness signals for new tests.
 
 # 13. Deployment and storage (P10, plan 07)
 
