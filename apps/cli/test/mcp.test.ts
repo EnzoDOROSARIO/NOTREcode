@@ -45,6 +45,33 @@ describe('exposed tools and MCP servers on the CLI', () => {
   )
 
   live(
+    '`mao tools` discovers, describes and calls an exposed operation with the documented arguments',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args: [...args, '--json'] })
+        const listed = yield* run(['tools', '--include', 'threads.list'])
+        assert.isTrue(listed.success, listed.output)
+        const search = yield* run(['tools', 'search', 'select:threads.list'])
+        assert.isTrue(search.success, search.output)
+        assert.deepStrictEqual(
+          parse<{ tools: ReadonlyArray<{ operation: string }> }>(search.stdout).tools.map(tool => tool.operation),
+          ['threads.list'],
+        )
+        const described = yield* run(['tools', 'describe', 'threads.list'])
+        assert.isTrue(described.success, described.output)
+        assert.isObject(parse<{ tools: ReadonlyArray<{ inputSchema: unknown }> }>(described.stdout).tools[0]?.inputSchema)
+        const created = yield* run(['tool', 'threads.create', 'title=found through tools call'])
+        assert.isTrue(created.success, created.output)
+        const thread = parse<{ id: string }>(created.stdout).id
+        const called = yield* run(['tools', 'call', 'threads.get', '--input', JSON.stringify({ thread })])
+        assert.isTrue(called.success, called.output)
+        assert.strictEqual(parse<{ title: string }>(called.stdout).title, 'found through tools call')
+      }),
+    10_000,
+  )
+
+  live(
     '`mao mcp add/list/refresh/remove` manage a server; one that cannot connect is listed as failed with a hint',
     () =>
       Effect.gen(function* () {

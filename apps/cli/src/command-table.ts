@@ -86,6 +86,7 @@ export const commandGroups: Readonly<Record<string, string>> = {
   processes: 'Long-running processes (dev servers, watchers) under a supervisor that survives restarts.',
   code: 'Code intelligence: language-server diagnostics.',
   mcp: 'MCP: serve the exposed tools to MCP clients, and use MCP servers as operations.',
+  tools: 'Tools exposed to agents and MCP clients: list, search, describe or call one.',
   page: 'An open maocode web page: list and call the WebMCP tools it registered, through the Chrome DevTools protocol.',
   fleet: "This installation's fleet coordinator (`mao config set fleet.enabled true`, hosted by `mao serve`).",
   worker: 'Fleet workers: dial out to a coordinator and serve its work.',

@@ -94,8 +94,10 @@ const argumentOf = (positional: GeneratedCommand['positionals'][number]) => {
 
 const leaf = (command: GeneratedCommand, name: string = command.path.at(-1) ?? command.exposed.operation) => {
   const operationId = command.exposed.operation
+  // An explicitly named field may claim --input (`tools call` takes the called tool's input there).
+  const wholeInput = command.fields.some(field => field.flag === 'input') ? 'input-object' : 'input'
   const config = {
-    input: Flag.optional(Flag.String('input')).pipe(Flag.withDescription('The whole input as one JSON object, or - for stdin; flags set on top of it win.')),
+    input: Flag.optional(Flag.String(wholeInput)).pipe(Flag.withDescription('The whole input as one JSON object, or - for stdin; flags set on top of it win.')),
     // Accepted everywhere so scripts can pass it uniformly; listed only where it confirms something.
     yes: command.destructive
       ? Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Confirm without asking (required when nobody can be asked: a pipe, --json).'))
@@ -173,7 +175,7 @@ const withGenerated =
   }
 
 /**
- * A hand-written leaf (`mao tools`) with generated commands under its name gets them as subcommands, unless it takes a
+ * A hand-written leaf with generated commands under its name gets them as subcommands, unless it takes a
  * positional argument: `mao wake <thread> …` cannot also be `mao wake <verb>`, so those stay reachable as `mao tool <id>`.
  */
 const attachGenerated = <Name extends string, Input, ContextInput, E, R>(generated: Generated, command: Command.Command<Name, Input, ContextInput, E, R>) => {

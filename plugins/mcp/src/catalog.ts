@@ -22,9 +22,9 @@ export const defaultExposures: ReadonlyArray<Exposure> = [
     operation: 'tools.ids',
     reason: 'the selection of tools.list without its JSON Schemas: agent-loop, tools.search and the runtime server call it; tools.list is the exposed read',
   },
-  { _tag: 'Tool', operation: 'tools.search' },
+  { _tag: 'Tool', operation: 'tools.search', cli: { positional: ['query'] } },
   { _tag: 'Tool', operation: 'tools.describe', cli: { positional: ['operations'] } },
-  { _tag: 'Tool', operation: 'tools.call', cli: { positional: ['operation'] } },
+  { _tag: 'Tool', operation: 'tools.call', cli: { positional: ['operation'], flags: { input: { name: 'input', aliases: ['input-value'] } } } },
   {
     _tag: 'Tool',
     operation: 'tools.surface',
