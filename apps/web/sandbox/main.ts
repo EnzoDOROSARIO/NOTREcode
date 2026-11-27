@@ -15,7 +15,7 @@ import { sandboxIndex, buildSandbox } from './serve.ts'
  */
 
 /** The built file a URL asks for: `/` is the page, and a URL the page routes itself answers with the page. */
-export const fileFor = (files: ReadonlyArray<{ readonly fileName: string; readonly text: string }>, requestUrl: string) => {
+const fileFor = (files: ReadonlyArray<{ readonly fileName: string; readonly text: string }>, requestUrl: string) => {
   const pathname = new URL(requestUrl, 'http://sandbox.invalid').pathname.replace(/^\//u, '')
   return files.find(file => file.fileName === (pathname === '' ? 'index.html' : pathname)) ?? files.find(file => file.fileName === 'index.html')
 }

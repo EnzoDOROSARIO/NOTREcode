@@ -24,9 +24,8 @@ const LauncherStyle = ButtonStyles.ghost
 const launcherClass = css.class({ flex: 1, minWidth: 0, justifyContent: 'flex-start' })
 
 /** The sidebar's "Board" button. It lives with the page (not the lazy body), so the first screen never waits on it. */
-export const boardLauncher = <M>(model: Model, h: HtmlBuilder<M>, open: M): Html => {
-  void model
-  return Button.view(
+export const boardLauncher = <M>(h: HtmlBuilder<M>, open: M): Html =>
+  Button.view(
     {
       label: 'Board',
       icon: icon('panel', h),
@@ -36,7 +35,6 @@ export const boardLauncher = <M>(model: Model, h: HtmlBuilder<M>, open: M): Html
     },
     h,
   )
-}
 
 /** The island's chunk loads the first time the shell draws it, never before (`backlog-body.ts`, `effect-ui/island.ts`). */
 let loadBoard: () => void = () => {}

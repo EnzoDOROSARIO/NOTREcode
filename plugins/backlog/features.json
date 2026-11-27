@@ -11,9 +11,12 @@
       "vision": ["8.1"],
       "reach": { "at": "/", "expect": "Board" },
       "proof": [
-        { "kind": "scene", "file": "apps/web/test/backlog.scene.test.ts", "test": "turning the plugin on from the board shows the columns" },
-        { "kind": "scene", "file": "apps/web/test/backlog.scene.test.ts", "test": "adding an item sends one create with the trimmed title" },
-        { "kind": "scene", "file": "apps/web/test/backlog.scene.test.ts", "test": "a blank draft sends nothing" },
+        { "kind": "unit", "file": "apps/web/test/backlog.effect.test.ts", "test": "scene: the plugin off offers its switch, and turning it on adds the board" },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/backlog.effect.test.ts",
+          "test": "scene: adding an item sends one create with the trimmed title, and a blank draft sends nothing"
+        },
         {
           "kind": "system",
           "file": "apps/web/test/backlog.system.test.ts",
@@ -60,7 +63,11 @@
           "file": "plugins/backlog/test/backlog.test.ts",
           "test": "with reviewMode off the run completes; reconcile moves the item to review, never to done"
         },
-        { "kind": "scene", "file": "apps/web/test/backlog.scene.test.ts", "test": "moving a card to done while its review waits asks first" },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/backlog.effect.test.ts",
+          "test": "scene: → moves the focused card one column, and a move to done while its review waits asks first"
+        },
         {
           "kind": "system",
           "file": "apps/web/test/backlog.system.test.ts",

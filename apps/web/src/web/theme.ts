@@ -13,13 +13,12 @@ export const themeNames = ['default', 'warm', 'contrast'] as const
 export const WebTheme = Schema.Struct({ mode: Schema.Literals(themeModes), name: Schema.Literals(themeNames) })
 export type WebTheme = typeof WebTheme.Type
 
-export const defaultTheme: WebTheme = { mode: 'system', name: 'default' }
-
-export const themeLabels: Readonly<Record<WebTheme['name'], string>> = { default: 'Graphite', warm: 'Warm', contrast: 'High contrast' }
 export const modeLabels: Readonly<Record<WebTheme['mode'], string>> = { system: 'System', light: 'Light', dark: 'Dark' }
 
 const storageKey = 'maocode.theme'
 const darkQuery = '(prefers-color-scheme: dark)'
+
+const defaultTheme: WebTheme = { mode: 'system', name: 'default' }
 
 const decodeTheme = (value: unknown): Option.Option<WebTheme> => Schema.decodeUnknownOption(WebTheme)(value)
 

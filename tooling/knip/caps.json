@@ -6,7 +6,7 @@
   "apps/tui exports": 1,
   "apps/tui types": 4,
   "apps/web devDependencies": 1,
-  "apps/web exports": 21,
+  "apps/web exports": 19,
   "apps/web types": 5,
   "deploy dependencies": 3,
   "deploy exports": 10,

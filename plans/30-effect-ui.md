@@ -17,10 +17,10 @@ end state is a full Effect UI shell. The TUI question is settled for now: the 20
 OpenTUI is `REJECTED` for good, our renderer is `DECIDED`, and Effect UI components on our own `Canvas` renderer stay
 `CANDIDATE` until all three gates in §6 hold.
 
-Resume here: chunks A–D, F, G, H and the Config and plugin-manager panels landed 2026-11-26/27 (dependency, button classes, the
-island bridge, Usage, Plugins, Budgets, Traces, Settings › General, Settings › Plugins). Next leaf panels in §2's order: the
-Backlog body and the Onboarding body, one commit per panel with the same recipe as F; chunk E (record the TUI decision) is
-still open, then phases 2–4.
+Resume here: chunks A–D, F, G, H and every phase-1 leaf panel landed 2026-11-26/27 (dependency, button classes, the
+island bridge, Usage, Plugins, Budgets, Traces, Settings › General, Settings › Plugins, the Backlog board, the first-run
+card). Phase 1's list in §2 is complete; next is phase 2 (plugin UI API v2, its own short plan), then phases 3–4. Chunk E
+(record the TUI decision in `apps/tui/README.md`) is still open and independent of both.
 
 ## 1. Decision and evidence
 
@@ -84,9 +84,12 @@ Inventory of what moves today:
    chunk (its docs: a vendor group pulls lazy-only framework modules back into the initial load), and only through lazy
    chunks, so the page's initial budget does not grow during coexistence.
 2. Phase 1 — leaf panels, one per chunk (D first, then the same recipe): Usage, Plugins, Budgets, Traces, Config, Plugin
-   manager, Backlog body, Onboarding body. Each keeps its Foldkit `Bundle.lazy` declaration in `views/<name>.ts` (so
-   `main.ts` is untouched) and its `-body.ts` view becomes one **island** (a Foldkit Mount that mounts the Effect UI
-   component). The island reads what it needs through kernel operations itself; props stay small and stable.
+   manager, Backlog body, Onboarding body — all landed. Each keeps its Foldkit `Bundle.lazy` declaration in
+   `views/<name>.ts` (so `main.ts` is untouched) and its `-body.ts` view becomes one **island** (a Foldkit Mount that mounts
+   the Effect UI component). The island reads what it needs through kernel operations itself; props stay small and stable.
+   Two leaves keep props on purpose: the plugin manager takes the Plugins panel's install request, and the first-run card
+   takes the checklist the page read, because the page's `#onboarding` element is what the layout and
+   `first-view.system.test.ts` read (§7 items 11–12).
 3. Phase 2 — plugin UI API v2: `Module` bodies may export an Effect UI component (`api.version === 2`); v1 Foldkit
    `hosted` stays until every first-party module moved; docklayout hosts both. Needs the "Plugin UI delivery" and
    "First-party plugin UI" rows of [09-decisions.md](09-decisions.md) updated when it lands.
@@ -246,6 +249,8 @@ Files: new `apps/web/src/web/views/plugins-component.ts`, `apps/web/src/web/view
 | H     | Settings › Traces as the 4th island                                                               | done 2026-11-27                       | commit `14d66557`; `traces.effect` 4/4, red first; `empty-states.scene` 7/7; `traces.system` 1/1; `inspection-line` 2/2; entry 64 864 → 64 280 B gz, initial 314 352 → 313 092 B gz, the 4 577 B gz `traces-component` chunk loads lazily and `traces-body` is 679 B gz                                                                                                                                  |
 | I     | Settings › General (Config) as the 5th island                                                     | done 2026-11-27                       | commit `eb04a2a0`; `config.effect` 8/8 (red first, the module did not exist), the typed-control Scene cases moved into it; `config.system` pass; entry 64 264 → 63 935 B gz, initial 313 076 → 312 747 B gz, `config-body` 4 569 → 687 B gz and the 5 090 B gz `config-component` loads lazily                                                                                                           |
 | J     | The plugin manager as the 6th island (the Plugins panel's install request rides mount-time props) | done 2026-11-27                       | commit `84321830`; `plugin-manager.effect` 9/9 (red first: 3 failed with the save command removed); `plugins.system`, `packs.system`, `plugin-grants.system` pass; the Foldkit `setting-fields.ts` and `settings-forms.scene` are deleted; entry 63 935 → 63 338 B gz, initial 312 747 → 312 150 B gz, `plugin-manager-body` 7 298 → 783 B gz and the 7 940 B gz `plugin-manager-component` loads lazily |
+| K     | The Backlog board as the 7th island (drag and drop on the host's `draggable`/`dropTarget`)        | done 2026-11-27                       | commit `6ad14678`; `backlog.effect` 5/5 (red first: the module did not exist), its typed `backlog.scene` cases moved there; `empty-states.scene` 7/7; `backlog.system` timed out on main and here on the loaded machine (§7 item 11); entry 63 411 -> 62 985 B gz, initial 313 088 -> 312 518 B gz, `backlog-body` 4 367 -> 718 B gz and the 8 099 B gz `backlog-component` loads lazily                 |
+| L     | The first-run card as the 8th island (props in, dismissal out, `#onboarding` moved onto the host) | done 2026-11-27                       | commit `235e3ee6`; `onboarding.effect` 8/8 (red first: the card had no props); `first-view.system` 2/2; entry 62 985 -> 63 154 B gz, initial 312 518 -> 312 746 B gz, `onboarding-body` 735 -> 1 110 B gz and the 3 981 B gz `onboarding-component` loads lazily                                                                                                                                         |
 | 2     | Plugin UI API v2 (`api.version === 2`)                                                            | not started, needs its own short plan | —                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 3     | Thread panel, timeline, composer, palette, thread list                                            | blocked until those files are free    | —                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 4     | Shell root on Effect UI; Foldkit removed; budgets lowered                                         | not started                           | —                                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -258,6 +263,9 @@ cleared it, and F took the `apps/web types` cap down one (9 → 8) after the she
 (7 → 6), and the two old bodies' nested ternaries left the lint ratchet with them (`maocode(no-deeply-nested-ternary)` 22 → 21, `antislop(no-known-value-widening)` 142 → 141).
 Config and the plugin manager took two more down as their bodies left: `maocode(no-deeply-nested-ternary)` 21 → 20 and
 `antislop(no-conditional-empty-object-spread)` 512 → 508; removing the Foldkit `setting-fields.ts` left `apps/web files` at 0.
+The Backlog island took `antislop(no-conditional-empty-object-spread)` 508 → 506, `antislop(no-unknown-parameters)` 173 → 172
+and `maocode(no-deeply-nested-ternary)` 20 → 19 with its Foldkit body, and one export (`apps/web exports` 20 → 19) with the
+typed scene test it replaced.
 
 Done criteria for the chunk batch (lead): `pnpm exec vitest run
 apps/web/test/{bundle-budget,styles,island,usage.effect,empty-states.scene}.test.ts` all pass;
@@ -318,3 +326,10 @@ Rows (2026-11-26 sweep; sources `.tmp/plans/effect-ui.md` and `.tmp/plans/tui-re
    the value: the key is what makes the request land (`effect-ui/island.ts`, `args`; `plugin-manager-body.ts`).
 10. `@effect/ui/html` has no SVG tags: an island cannot draw the shell's `icon()`, so the plugin manager's Install and Back
     controls keep their text labels only.
+11. An island that draws a page-covering panel must draw nothing until its first read answers: the Backlog's host stayed in
+    the layout while `backlog.list` was pending, and its empty board (a fixed layer, `[hidden]` and all) took the clicks of
+    the first-run card on the same page. The answer that held was `hidden` on the Foldkit host element itself, which the
+    style sheet cannot overrule, plus no board at all until the read lands.
+12. A Foldkit `Mount` does not re-execute when the parent draws the same element again: the card's placement Mount ran
+    once per key, and the shell's own re-render put `#onboarding` back in the page. Keying the host on the shell's report
+    (`placed`) is what puts the placed element back, and it is also why a fold click cannot lose it.
