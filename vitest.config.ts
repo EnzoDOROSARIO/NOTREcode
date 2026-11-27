@@ -65,7 +65,17 @@ export default defineConfig({
         },
       },
       // End-to-end milestone proofs over built bundles and real processes: `pnpm run test:acceptance`.
-      { test: { ...shared, name: 'acceptance', include: ['acceptance/test/**/*.test.ts'] } },
+      {
+        test: {
+          ...shared,
+          name: 'acceptance',
+          include: ['acceptance/test/**/*.test.ts'],
+          // One `mao` bundle for the whole run, keyed by this variable: twelve files used to build their own copy, each
+          // queued on the web UI's build lock.
+          env: { MAOCODE_ACCEPTANCE_RUN: `${Date.now()}-${Math.random().toString(36).slice(2)}` },
+          globalSetup: ['./acceptance/support/bundle-teardown.ts'],
+        },
+      },
     ],
   },
 })

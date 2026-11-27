@@ -17,6 +17,21 @@ const defaultAgent = Effect.gen(function* () {
 const isLoaded = (agent: string) => Effect.flatMap(Effect.service(Kernel), kernel => Effect.isSuccess(kernel.invokeEncoded('agents.get', { id: agent })))
 
 /**
+ * A replayed script (`MAOCODE_SCRIPTED_MODEL`) answers every call itself: offering a signed-in subscription instead sent
+ * a scripted demo, a recording or a test to the real CLI, which spent a real turn and ignored the script. When a
+ * non-offline provider beyond the scripted one can answer, the choice is the user's again.
+ */
+const scriptedOnly = Effect.flatMap(Effect.service(Kernel), kernel =>
+  Effect.map(Effect.option(kernel.invokeEncoded('models.list', {})), read => {
+    const models = Option.flatMap(read, Schema.decodeUnknownOption(Schema.Array(Schema.Struct({ provider: Schema.String, available: Schema.Boolean })))).pipe(
+      Option.getOrElse(() => []),
+    )
+    const providers = new Set(models.filter(model => model.available).map(model => model.provider))
+    return providers.has('scripted') && ![...providers].some(provider => provider !== 'scripted' && provider !== 'offline')
+  }),
+)
+
+/**
  * Dogfooding F7: `mao setup --yes` adopted the Codex and OpenCode logins and still picked `offline/default`, because a
  * subscription is not a model route: its turns run through the official CLI as an external agent. `models.recommend`
  * now names those agents (`agents`) while one is usable (an enabled account its CLI reports signed in, its runtime
@@ -42,6 +57,8 @@ export const subscriptionRoute = (options: {
               : Effect.map(Effect.option(options.status(view.account.id)), checked => Option.isSome(checked) && checked.value.state === 'authenticated'),
           )
           const current = yield* defaultAgent
+          // A scripted replay is the whole point of the run: a subscription would answer instead of it.
+          if (yield* scriptedOnly) return { ...recommendation, agents: [], runtimesMissing: [] }
           const candidates = Object.entries(options.agents).flatMap(([agent, kind]) => {
             const account = signedIn.find(view => view.account.kind === kind)
             return account === undefined ? [] : [{ agent, kind, priority: account.account.priority }]

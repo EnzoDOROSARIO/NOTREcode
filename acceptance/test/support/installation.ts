@@ -70,21 +70,39 @@ export const installation = (
   })
 
 /**
- * Builds the `mao` Node bundle with the real build script into a directory this test owns. `apps/cli/dist` is rebuilt by
- * the CLI's own system test in parallel, so sharing it would race; the bundle is the same artifact (`--no-binaries`
- * only skips the Bun executables).
+ * The `mao` Node bundle every acceptance test runs, built once per run.
+ *
+ * `apps/cli/build.ts` also embeds the web UI, which serializes on `apps/web/dist` through a build lock: twelve files each
+ * building their own copy queued on that lock and paid the whole build again (measured 28 s per build on a loaded laptop
+ * against 8 s quiet, 12 builds back to back). One directory per run, claimed with `mkdir` so a second run of the suite
+ * builds its own instead of deleting the first one's bundle mid-test.
  */
-export const buildCli: Effect.Effect<string, unknown, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope> = Effect.gen(
-  function* () {
+const bundleDirectoryOf = (options: { readonly root: string; readonly stamp: string }) =>
+  Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+    const built = path.join(options.root, 'acceptance', '.runtime', `cli-${options.stamp}`)
+    const claimed = yield* fs.makeDirectory(built).pipe(
+      Effect.match({ onFailure: () => false, onSuccess: () => true }),
+    )
+    if (!claimed) return built
+    yield* succeeded(
+      yield* run('node', [path.join(options.root, 'apps/cli/build.ts'), '--out-dir', built, '--no-binaries'], { cwd: options.root }),
+      'apps/cli/build.ts',
+    )
+    return built
+  })
+
+/** The bundle of this run, built by whichever test file reaches it first. */
+export const buildCli: Effect.Effect<string, unknown, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> =
+  Effect.gen(function* () {
+    const path = yield* Path.Path
     const root = yield* repoRoot
-    const out = path.join(root, 'acceptance', '.runtime', `cli-${Date.now()}-${Math.random().toString(36).slice(2)}`)
-    yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(out, { recursive: true })))
-    yield* succeeded(yield* run('node', [path.join(root, 'apps/cli/build.ts'), '--out-dir', out, '--no-binaries'], { cwd: root }), 'apps/cli/build.ts')
-    return path.join(out, 'mao.mjs')
-  },
-)
+    // One stamp for the whole run: the workers inherit the parent's `MAOCODE_ACCEPTANCE_RUN`.
+    const stamp = process.env['MAOCODE_ACCEPTANCE_RUN'] ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    const directory = yield* bundleDirectoryOf({ root, stamp })
+    return path.join(directory, 'mao.mjs')
+  })
 
 /** One `mao` command, as a user runs it in a shell: a new Node process on the installation's home and project. */
 export const mao = (cli: string, where: Installation, args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
