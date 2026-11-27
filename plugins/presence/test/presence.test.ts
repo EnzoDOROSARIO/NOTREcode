@@ -135,6 +135,27 @@ describe('presence leases', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.effect('renews in the same millisecond and just before expiry, then joins again at expiry', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernel([makePresencePlugin({ ttlMillis: 3_000 })])
+      const heartbeat = kernel.invoke(presenceWatch, { thread: 't1' }).pipe(withInvocation(alice))
+
+      assert.isTrue((yield* heartbeat).joined)
+      assert.isFalse((yield* heartbeat).joined, 'a same-millisecond heartbeat is a renewal')
+
+      yield* TestClock.adjust(2_999)
+      const renewed = yield* heartbeat
+      assert.isFalse(renewed.joined)
+      assert.deepInclude(renewed.watchers[0], { since: 10_000, seenAt: 12_999 })
+
+      yield* TestClock.adjust(3_000)
+      const rejoined = yield* heartbeat
+      assert.isTrue(rejoined.joined)
+      assert.deepInclude(rejoined.watchers[0], { since: 15_999, seenAt: 15_999 })
+    }).pipe(Effect.provide(database)),
+  )
+
   it.effect('a lease turns stale after a missed heartbeat, disappears on read once expired, and the read deletes it', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(0)
@@ -349,8 +370,9 @@ describe('presence on private threads (members loaded)', () => {
 })
 
 describe('presence.changed', () => {
-  it.live('sends the view first, then a new view on join and leave, and nothing on a renewal', () =>
+  it.effect('sends the view first, then a new view on join and leave, and nothing on a renewal', () =>
     Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
       const kernel = yield* makeKernel([makePresencePlugin()])
       const views = yield* Queue.unbounded<number>()
       yield* kernel.stream(presenceChanged, { thread: 't1' }).pipe(
@@ -360,7 +382,8 @@ describe('presence.changed', () => {
       assert.strictEqual(yield* Queue.take(views), 0)
       yield* kernel.invoke(presenceWatch, { thread: 't1' }).pipe(withInvocation(alice))
       assert.strictEqual(yield* Queue.take(views), 1)
-      yield* kernel.invoke(presenceWatch, { thread: 't1' }).pipe(withInvocation(alice))
+      const renewal = yield* kernel.invoke(presenceWatch, { thread: 't1' }).pipe(withInvocation(alice))
+      assert.isFalse(renewal.joined)
       yield* kernel.invoke(presenceWatch, { thread: 't2' }).pipe(withInvocation(bob))
       yield* kernel.invoke(presenceWatch, { thread: 't1' }).pipe(withInvocation(bob))
       assert.strictEqual(yield* Queue.take(views), 2, 'the renewal and the other thread sent nothing before bob joined')

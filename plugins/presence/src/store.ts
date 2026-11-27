@@ -43,7 +43,6 @@ const LeaseRow = Schema.Struct({
 })
 export type LeaseRow = typeof LeaseRow.Type
 const decodeLeases = Schema.decodeUnknownEffect(Schema.Array(LeaseRow))
-const decodeSince = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ since: Schema.Number })))
 const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread: Schema.String })))
 
 const storageFailure = (cause: { readonly message: string }) =>
@@ -87,18 +86,20 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
   /** Inserts or renews; a renewal of an expired row starts a new lease. Returns whether this heartbeat started one. */
   const beat = (heartbeat: Heartbeat) =>
     run(
-      Effect.map(
-        Effect.flatMap(
-          sql`INSERT INTO presence_leases (thread, participant, session, kind, via, name, run_id, since, seen_at, expires_at)
-            VALUES (${heartbeat.thread}, ${heartbeat.participant}, ${heartbeat.session}, ${heartbeat.kind}, ${heartbeat.via}, ${heartbeat.name}, ${heartbeat.runId}, ${heartbeat.now}, ${heartbeat.now}, ${heartbeat.expiresAt})
-            ON CONFLICT (thread, participant, session) DO UPDATE SET
-              since = CASE WHEN presence_leases.expires_at <= excluded.seen_at THEN excluded.since ELSE presence_leases.since END,
-              kind = excluded.kind, via = excluded.via, name = excluded.name, run_id = excluded.run_id,
-              seen_at = excluded.seen_at, expires_at = excluded.expires_at
-            RETURNING since`,
-          decodeSince,
-        ),
-        rows => rows[0]?.since === heartbeat.now,
+      sql.withTransaction(
+        Effect.gen(function* () {
+          const renewed = yield* sql`UPDATE presence_leases
+            SET kind = ${heartbeat.kind}, via = ${heartbeat.via}, name = ${heartbeat.name}, run_id = ${heartbeat.runId},
+                seen_at = ${heartbeat.now}, expires_at = ${heartbeat.expiresAt}
+            WHERE thread = ${heartbeat.thread} AND participant = ${heartbeat.participant} AND session = ${heartbeat.session}
+              AND expires_at > ${heartbeat.now}
+            RETURNING thread`
+          if (renewed.length > 0) return false
+
+          yield* sql`INSERT OR REPLACE INTO presence_leases (thread, participant, session, kind, via, name, run_id, since, seen_at, expires_at)
+            VALUES (${heartbeat.thread}, ${heartbeat.participant}, ${heartbeat.session}, ${heartbeat.kind}, ${heartbeat.via}, ${heartbeat.name}, ${heartbeat.runId}, ${heartbeat.now}, ${heartbeat.now}, ${heartbeat.expiresAt})`
+          return true
+        }),
       ),
     )
 
