@@ -1,0 +1,19 @@
+import { assert, describe, it } from '@effect/vitest'
+import { exposureOf } from '../src/exposure.ts'
+
+const dropExposure = (group: string) => exposureOf([group]).filter(id => id.startsWith('drop.')).sort()
+
+const guest = ['drop.keys.get', 'drop.keys.register', 'drop.list', 'drop.open', 'drop.send', 'drop.watch']
+
+describe('Drop exposure', () => {
+  it('limits guests to sending within their thread and receiving their own drops', () => {
+    assert.deepStrictEqual(dropExposure('@guest'), guest)
+  })
+
+  it('gives a paired client target discovery, decline and revoke, but not secret import or installation audit', () => {
+    assert.deepStrictEqual(dropExposure('@default'), [...guest, 'drop.decline', 'drop.revoke', 'drop.targets'].sort())
+    assert.deepStrictEqual(dropExposure('@ui'), ['drop.accept'])
+    assert.deepStrictEqual(dropExposure('@admin'), ['drop.audit'])
+    assert.deepStrictEqual(dropExposure('@tools'), [])
+  })
+})

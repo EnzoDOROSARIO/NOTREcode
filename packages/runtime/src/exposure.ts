@@ -221,6 +221,16 @@ export const clientOperations: ReadonlyArray<string> = [
   // one writes a repository, so those stay @admin.
   'workspaces.list',
   'workspaces.status',
+  // Paired clients discover eligible targets and send or manage their own drops; the plugin enforces row and thread access.
+  'drop.targets',
+  'drop.send',
+  'drop.list',
+  'drop.watch',
+  'drop.open',
+  'drop.decline',
+  'drop.revoke',
+  'drop.keys.register',
+  'drop.keys.get',
 ]
 
 /**
@@ -367,6 +377,8 @@ export const adminOperations: ReadonlyArray<string> = [
   // Who joined an invitation, from where and with what client: other people's addresses, so @admin (rule 11). Creating,
   // listing and revoking invitations is the thread header's job and stays in `uiOperations`.
   'invites.audit',
+  // The installation's drop audit reveals other participants' activity; only an owner token may read it.
+  'drop.audit',
   // Team space (rule 11): a roster names every teammate's installation key and url, and the threads they see; a commit
   // link maps a public commit to a thread. Everything a person runs at the CLI, none of it for a paired device.
   // `team.peer.*` is deliberately absent: only the federation allowlist reaches it.
@@ -438,6 +450,8 @@ export const uiOperations: ReadonlyArray<string> = [
   'invites.list',
   'invites.revoke',
   'invites.accept',
+  // Secret import writes the installation's secret store; a paired @default client or a guest cannot call it.
+  'drop.accept',
   // Portals (portals built-in, off by default): the thread header's Portals panel lists a thread's portals, opens one in
   // a browser through the gateway, and mints the link another installation attaches with. Opening, closing and extending
   // need the thread's `manage` right, which the plugin itself checks; `portals.connect` and the audit are not here.
@@ -532,6 +546,13 @@ export const guestOperations: ReadonlyArray<string> = [
   'drafts.watch',
   'drafts.update',
   'drafts.cursor',
+  // An invited participant can send within the invited thread, read its own drops and manage its own public key.
+  'drop.send',
+  'drop.list',
+  'drop.watch',
+  'drop.open',
+  'drop.keys.register',
+  'drop.keys.get',
   // The page itself: the thread view's contributions, its plugin modules and the layout it renders.
   'ui.contributions',
   'ui.module',
