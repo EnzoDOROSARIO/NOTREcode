@@ -1,0 +1,373 @@
+import { harnessVersionTargets } from '@maocode/agent-runtimes'
+import { Kernel } from '@maocode/kernel'
+import { Clock, Config, Effect, FileSystem, Option, Path, PlatformError } from 'effect'
+import { HttpClient } from 'effect/http'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import type { AiAccountsOptions } from './options.ts'
+import { HarnessInventoryUnavailable, type VersionRow } from './version-contract.ts'
+import { boundedText, makeVersionRegistry, type Registry } from './version-registry.ts'
+
+type Provider = VersionRow['provider']
+
+/**
+ * One harness CLI to inventory: the executable the runtime uses by default, the version banner it prints, and the
+ * registry package an update would come from when that is evidenced. `label` is the alternative spellings its
+ * `--version` line may prefix (`codex-cli 0.159.2`), matched case-insensitively.
+ */
+interface Adapter {
+  readonly provider: Provider
+  readonly executable: string
+  /** The `agent-runtimes` protocol this CLI serves: a configured runtime for it decides the executable, args included. */
+  readonly protocol: string
+  readonly label: string
+  /** Listed only when found: the plan registers Gemini and Cursor on request, so an absent one is not a missing row. */
+  readonly optional?: boolean
+  readonly registry?: Registry
+}
+
+const adapters: ReadonlyArray<Adapter> = [
+  {
+    provider: 'claude',
+    executable: 'claude',
+    protocol: 'claude-code',
+    label: 'Claude Code',
+    registry: { kind: 'npm', pkg: '@anthropic-ai/claude-code' },
+  },
+  { provider: 'codex', executable: 'codex', protocol: 'codex', label: 'codex-cli|codex', registry: { kind: 'npm', pkg: '@openai/codex' } },
+  { provider: 'opencode', executable: 'opencode', protocol: 'opencode', label: 'opencode', registry: { kind: 'npm', pkg: 'opencode-ai' } },
+  {
+    provider: 'copilot',
+    executable: 'copilot',
+    protocol: 'copilot',
+    label: 'GitHub Copilot CLI|copilot',
+    registry: { kind: 'npm', pkg: '@github/copilot' },
+  },
+  { provider: 'vibe', executable: 'vibe', protocol: 'vibe', label: 'Mistral Vibe|vibe', registry: { kind: 'pypi', pkg: 'mistral-vibe' } },
+  {
+    provider: 'gemini',
+    executable: 'gemini',
+    protocol: 'gemini',
+    label: 'Gemini CLI|gemini',
+    optional: true,
+    registry: { kind: 'npm', pkg: '@google/gemini-cli' },
+  },
+  // The plan's `agent` CLI; `cursor --version` identifies the editor, so only the agent binary counts.
+  { provider: 'cursor', executable: 'cursor-agent', protocol: 'cursor-agent', label: 'Cursor Agent|cursor-agent', optional: true },
+]
+
+/** SemVer 2.0.0, prerelease and build metadata included: a prerelease is a valid installed version, not an unknown one. */
+const semver =
+  /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u
+/** Cursor's calendar build (`2026.11.22-e9042b2`), which no semver grammar accepts. */
+const calendarVersion = /^20\d{2}\.\d{1,2}\.\d{1,2}-[0-9a-f]{6,}$/u
+
+/**
+ * The version a CLI prints. A banner is `<label> <version>` or the version alone, sometimes followed by trailing
+ * punctuation (`GitHub Copilot CLI 1.0.98.`) or a parenthetical (`2.1.314 (Claude Code)`); later lines are hints
+ * (`Run 'copilot version' …`). Only a line matching the adapter's own banner counts, so an unrelated version in a
+ * wrapper's output never becomes the installed one; an unrecognized grammar stays `parse-failed` plus raw output.
+ */
+const parseVersion = (adapter: Adapter, text: string) => {
+  const linePattern = new RegExp(`^(?:(?:${adapter.label})\\s+)?v?(\\d[0-9A-Za-z.!+-]{0,79}?)(?:\\s+\\([^)]{1,40}\\))?\\.?$`, 'iu')
+  for (const line of text.split('\n')) {
+    const rawVersion = line.trim()
+    if (rawVersion.length === 0) continue
+    const version = linePattern.exec(rawVersion)?.[1]
+    if (version === undefined) continue
+    if (adapter.provider === 'cursor' && calendarVersion.test(version)) return { version, rawVersion, versionKind: 'calendar' } as const
+    if (semver.test(version)) return { version, rawVersion, versionKind: 'semver' } as const
+  }
+}
+
+type Location = { readonly resolvedPath: string; readonly realPath: string }
+type Owner = Pick<VersionRow, 'installOwner' | 'ownerEvidence'>
+
+/** `@scope/name` or `name` of the first Node package tree a path crosses. */
+const npmPackageOf = (target: string) => /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/@][^/]*)\//u.exec(target)?.[1]
+
+/**
+ * Who owns the installation, from the resolved path only: evidence, never a guess. A configured wrapper or a `shims`
+ * directory proves nothing about the package behind it, so it is reported as `manual` with the evidence that says why.
+ */
+const ownerOf = (options: { readonly location: Location | undefined; readonly wrapped: boolean }): Owner => {
+  const location = options.location
+  if (location === undefined) return { installOwner: 'manual', ownerEvidence: 'No verified executable path: the CLI is not installed.' }
+  const selected = location.resolvedPath.replaceAll('\\', '/')
+  const target = location.realPath.replaceAll('\\', '/')
+  if (options.wrapped || /(?:^|\/)shims\//u.test(selected))
+    return {
+      installOwner: 'manual',
+      ownerEvidence: 'The selected launcher is a configured wrapper or a version-manager shim; the resolved path does not prove which package owns it.',
+    }
+  if (/^\/nix\/store\/[a-z0-9]{32}-[^/]+\//u.test(target))
+    return {
+      installOwner: 'nix',
+      ownerEvidence:
+        'The executable resolves inside the Nix store; find the owning flake input or package pin and activate it with nixapply, never `nix profile`.',
+    }
+  if (/(?:^|\/)(?:Cellar|Caskroom)\/[^/]+\/[^/]+\//u.test(target))
+    return { installOwner: 'brew', ownerEvidence: 'The executable resolves to a versioned Homebrew Cellar or Caskroom path.' }
+  if (target.startsWith('/nix/store/'))
+    return { installOwner: 'nix', ownerEvidence: 'The executable resolves inside the Nix store, but not to a versioned package path; inspect its derivation.' }
+  if (npmPackageOf(target) !== undefined)
+    return { installOwner: 'npm', ownerEvidence: 'The executable resolves inside a Node package tree; check its prefix to tell npm from pnpm.' }
+  if (/(?:\/\.local\/share\/claude\/versions\/|\/\.opencode\/bin\/)/u.test(target))
+    return { installOwner: 'binary', ownerEvidence: 'The executable resolves inside a known standalone installer layout.' }
+  return { installOwner: 'manual', ownerEvidence: 'The resolved path does not prove an installer; check how this executable was installed.' }
+}
+
+/**
+ * The `cli` override for a provider, by field: `options.cli` names exactly the five providers accounts route turns
+ * for, so a `provider` outside them has no entry without an index assertion.
+ */
+const accountCli = (options: AiAccountsOptions, provider: Provider) => {
+  const cli = options.cli
+  if (cli === undefined) return undefined
+  switch (provider) {
+    case 'claude':
+      return cli.claude
+    case 'codex':
+      return cli.codex
+    case 'opencode':
+      return cli.opencode
+    case 'copilot':
+      return cli.copilot
+    case 'vibe':
+      return cli.vibe
+    default:
+      return undefined
+  }
+}
+
+/** What to do next, per registry state: a row always says which step is actionable. */
+const registryHints = {
+  offline: 'Registry metadata is opt-in: run `mao harness versions --refresh` to look it up.',
+  stale: 'The cached registry version is expired; `mao harness versions --refresh` looks it up again.',
+  timeout: 'The registry did not answer; check network access, then retry `mao harness versions --refresh`.',
+  unavailable: 'The registry did not answer; check network access, then retry `mao harness versions --refresh`.',
+  unsupported: 'No registry is evidenced for this CLI: update it through the installer its owner evidence names.',
+  fresh: 'Registry versions are untrusted: update with the installer this row names, then run this again to verify.',
+} satisfies Readonly<Record<VersionRow['latestState'], string>>
+
+const inventoryError = (message: string) =>
+  new HarnessInventoryUnavailable({ message, hint: 'Check that PATH and the temporary directory are available to maocode, then retry `mao harness versions`.' })
+
+/** What a probe found, before the row's owner and registry fields are added. */
+interface ProbedState {
+  readonly installedState: VersionRow['installedState']
+  readonly versionKind: VersionRow['versionKind']
+  readonly version?: string
+  readonly rawVersion?: string
+}
+
+/**
+ * The one banner line a version read may echo: the first line that names a version at all, bounded and stripped of the
+ * rest. A CLI's whole output is never carried: a wrapper can print anything, credentials included, and `rawVersion` is
+ * a row a caller reads.
+ */
+const bannerOf = (adapter: Adapter, text: string) => {
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim()
+    if (trimmed.length === 0 || trimmed.length > 200) continue
+    const versionish = new RegExp(`^(?:(?:${adapter.label})\\s+)?v?\\d`, 'iu').test(trimmed)
+    if (versionish) return trimmed
+  }
+}
+
+const withBanner = (adapter: Adapter, state: ProbedState, text: string): ProbedState => {
+  const rawVersion = bannerOf(adapter, text)
+  return rawVersion === undefined ? state : { ...state, rawVersion }
+}
+
+/** The environment a version banner may read, minus every provider profile and credential. */
+const probeEnv = (options: { readonly searchPath: string; readonly home: string }) => ({
+  PATH: options.searchPath,
+  HOME: options.home,
+  USERPROFILE: options.home,
+  TMPDIR: options.home,
+  XDG_CONFIG_HOME: options.home,
+  XDG_DATA_HOME: options.home,
+  XDG_STATE_HOME: options.home,
+  XDG_CACHE_HOME: options.home,
+  CI: '1',
+  NO_COLOR: '1',
+})
+
+/**
+ * Local harness inventory: the executable each runtime selects, the version it reports and who installed it. Read-only:
+ * no profile directory, token or account store is read, the probe runs from an empty temporary HOME with no inherited
+ * environment, and registry metadata is fetched only when the caller asks for `refresh`.
+ */
+export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAccountsOptions) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const timeoutMs = options.versionProbeTimeoutMs ?? 10_000
+  const latest = makeVersionRegistry({
+    client: yield* Effect.serviceOption(HttpClient.HttpClient),
+    ttlMs: options.versionCacheTtlMs ?? 60 * 60_000,
+    timeoutMs,
+  })
+  const separator = path.sep === '\\' ? ';' : ':'
+
+  /**
+   * A candidate executable, found only when it is a regular file with an execute bit: a directory or a non-executable
+   * file on PATH is not what a shell would run. An unreadable candidate stays out of the way rather than failing the row.
+   */
+  const locate = Effect.fnUntraced(function* (resolvedPath: string) {
+    return yield* Effect.gen(function* () {
+      const metadata = yield* fs.stat(resolvedPath)
+      // `FileSystem.access` has no execute-bit check, so require a regular file with an executable mode before spawning.
+      if (metadata.type !== 'File' || (Number(metadata.mode) & 0o111) === 0) return { state: 'not-executable' } as const
+      return { state: 'found', location: { resolvedPath, realPath: yield* fs.realPath(resolvedPath) } } as const
+    }).pipe(
+      Effect.catchIf(
+        error => error.reason._tag === 'NotFound',
+        () => Effect.succeed({ state: 'missing' } as const),
+      ),
+      // A loop, a permission error or a name too long on one PATH entry: that candidate is not runnable, and the row
+      // continues with the others. The state is not `found`, so the executable is reported missing with a hint.
+      Effect.catchIf(PlatformError.isPlatformError, () => Effect.succeed({ state: 'not-executable' } as const)),
+    )
+  })
+
+  /** Runs `[args…, --version]` and reads only its exit code and bounded output; a start failure is its own state. */
+  const probe = Effect.fn('harness version probe')(function* (input: {
+    readonly location: Location
+    readonly adapter: Adapter
+    readonly args: ReadonlyArray<string>
+    readonly searchPath: string
+    readonly home: string
+  }): Effect.fn.Return<ProbedState, PlatformError.PlatformError> {
+    const capture = Effect.gen(function* () {
+      const child = yield* spawner.spawn(
+        ChildProcess.make(input.location.resolvedPath, [...input.args, '--version'], {
+          cwd: input.home,
+          env: probeEnv({ searchPath: input.searchPath, home: input.home }),
+          extendEnv: false,
+          stdin: 'ignore',
+          forceKillAfter: '250 millis',
+        }),
+      )
+      const result = yield* Effect.all(
+        { exitCode: child.exitCode, stdout: boundedText(child.stdout, 4096), stderr: boundedText(child.stderr, 4096) },
+        { concurrency: 'unbounded' },
+      )
+      if (result.exitCode !== 0)
+        return withBanner(input.adapter, { installedState: 'probe-failed', versionKind: 'unknown' } as const, result.stdout || result.stderr)
+      const version = parseVersion(input.adapter, result.stdout) ?? parseVersion(input.adapter, result.stderr)
+      if (version === undefined) return withBanner(input.adapter, { installedState: 'parse-failed', versionKind: 'unknown' } as const, result.stdout)
+      return { installedState: 'installed', ...version } as const
+    }).pipe(Effect.scoped)
+    // The time limit wraps the scoped capture, so a child killed for answering too slowly ends with the scope (its
+    // EOF is the kill's, never a clean empty `--version`): `timeout` cannot be mistaken for `parse-failed`.
+    // Both remaining named failures are findings too: a flooded banner (`output-limit`) and a binary that cannot start
+    // (`ENOEXEC`, a bad interpreter). Anything else keeps its own meaning and still fails the row.
+    const bounded = Effect.timeoutOrElse(capture, {
+      duration: timeoutMs,
+      orElse: () => Effect.succeed<ProbedState>({ installedState: 'timeout', versionKind: 'unknown' }),
+    }).pipe(
+      Effect.catchIf(
+        error => error === 'output-limit',
+        () => Effect.succeed<ProbedState>({ installedState: 'parse-failed', versionKind: 'unknown' }),
+      ),
+      Effect.catchIf(PlatformError.isPlatformError, () => Effect.succeed<ProbedState>({ installedState: 'probe-failed', versionKind: 'unknown' })),
+    )
+    return yield* bounded
+  })
+
+  return (input: { readonly refresh?: boolean }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // An unset or undecodable PATH inventories nothing rather than failing: every row then reports `missing`.
+        const searchPath = Option.getOrElse(() => '')(yield* Effect.orElseSucceed(Config.option(Config.String('PATH')), () => Option.none<string>()))
+        const directories = [
+          ...new Set(
+            searchPath
+              .split(separator)
+              .filter(directory => directory.length > 0)
+              .map(directory => path.resolve(directory)),
+          ),
+        ].slice(0, 256)
+        const home = yield* fs
+          .makeTempDirectoryScoped({ prefix: 'mao-version-' })
+          .pipe(Effect.mapError(() => inventoryError('Could not create an isolated temporary home for version probes.')))
+        const kernel = yield* Kernel
+        const targets = yield* kernel.invoke(harnessVersionTargets, {})
+        const probesPath = directories.join(separator)
+
+        const read = (adapter: Adapter): Effect.Effect<ReadonlyArray<VersionRow>, HarnessInventoryUnavailable> =>
+          Effect.gen(function* () {
+            const matching = targets.filter(target => target.protocol === adapter.protocol)
+            const runtime = matching.find(target => target.agent === adapter.protocol) ?? (matching.length === 1 ? matching[0] : undefined)
+            const account = accountCli(options, adapter.provider)
+            // The runtime the turn actually spawns wins (`binary` + leading `args`); an accounts `cli` override is next.
+            const override = runtime !== undefined && (runtime.binary !== adapter.executable || runtime.args.length > 0) ? runtime : account
+            const executable = override?.binary ?? adapter.executable
+            const args = override?.args ?? []
+            const candidates = (command: string) =>
+              command.includes('/') || command.includes('\\') ? [path.resolve(command)] : directories.map(directory => path.join(directory, command))
+            const selectedPaths = candidates(executable)
+            const found = new Map<string, Location>()
+            const considered = [...new Set([...selectedPaths, ...candidates(adapter.executable)])].slice(0, 256)
+            const checked = yield* Effect.forEach(considered, locate, { concurrency: 8 })
+            considered.forEach((candidate, index) => {
+              const result = checked[index]
+              if (result?.state === 'found') found.set(candidate, result.location)
+            })
+            const selected = selectedPaths.find(candidate => found.has(candidate))
+            const location = selected === undefined ? undefined : found.get(selected)
+            // A registered runtime under another name still gets a row; an optional CLI nobody installed does not.
+            if (adapter.optional && location === undefined) return []
+            const state: ProbedState =
+              location === undefined
+                ? { installedState: 'missing', versionKind: 'unknown' }
+                : yield* probe({ location, adapter, args, searchPath: probesPath, home }).pipe(
+                    // `probe` already names a start failure `probe-failed`; one that still escapes keeps its meaning.
+                    Effect.mapError(() => inventoryError(`Reading \`${executable} --version\` failed.`)),
+                    Effect.annotateSpans({ provider: adapter.provider }),
+                  )
+            const owner = ownerOf({ location, wrapped: args.length > 0 })
+            const registry = yield* latest(location === undefined ? undefined : adapter.registry, input.refresh === true)
+            const compatibility =
+              adapter.registry === undefined
+                ? {}
+                : {
+                    latestCompatibility:
+                      owner.installOwner === 'npm' &&
+                      adapter.registry.kind === 'npm' &&
+                      location !== undefined &&
+                      npmPackageOf(location.realPath.replaceAll('\\', '/')) === adapter.registry.pkg
+                        ? ('same-registry-package' as const)
+                        : ('reference-only' as const),
+                  }
+            const invocation = `${executable}${args.length > 0 ? ' ' + args.join(' ') : ''} --version`
+            const hintOf = (): string => {
+              if (state.installedState === 'missing')
+                return `Install ${adapter.executable}, or point the ${adapter.protocol} runtime at the executable it should use.`
+              if (state.installedState !== 'installed') return `Run \`${invocation}\` by hand: it must exit 0 and print a version.`
+              return registryHints[registry.latestState]
+            }
+            const hint = hintOf()
+            return [
+              {
+                provider: adapter.provider,
+                executable,
+                ...location,
+                shadowedPaths: [...found.keys()].filter(candidate => candidate !== selected),
+                ...state,
+                ...owner,
+                ...registry,
+                ...compatibility,
+                observedAt: yield* Clock.currentTimeMillis,
+                hint,
+              },
+            ]
+          })
+
+        // Two probes at a time: Node-based launchers measured 1.7–2.5 s cold, and running seven at once on a loaded
+        // machine pushed a healthy one past the per-probe limit. The plan wants this configurable.
+        return (yield* Effect.forEach(adapters, read, { concurrency: options.versionProbeConcurrency ?? 2 })).flat()
+      }),
+    )
+})

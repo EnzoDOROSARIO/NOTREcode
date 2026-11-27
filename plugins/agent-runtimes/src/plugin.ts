@@ -10,7 +10,7 @@ import {
   NothingToRun,
   SteerUnsupported,
 } from '@maocode/agent-loop'
-import { contribute, CurrentInvocation, definePlugin, Kernel } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
 import { runKind, runsCancel, runsGet, runsList, runsStart, type RunSummary, runsWatch } from '@maocode/runs'
 import { messagesSend, ThreadArchived, threadsGet } from '@maocode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
@@ -26,6 +26,7 @@ import {
 import { ExternalThreadHistory } from './history.ts'
 import { protocolOf } from './protocols.ts'
 import { externalTurnBody } from './turn.ts'
+import { harnessVersionTargets } from './version-targets.ts'
 
 const activeStates = ['queued', 'running', 'waitingApproval', 'paused'] as const
 const runErrorTags = ['RunNotFound', 'UnknownRunKind', 'RunStateConflict', 'JournalError', 'StaleEpoch'] as const
@@ -190,6 +191,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
         })
 
       return [
+        whenLoaded(
+          contribute(harnessVersionTargets).finalize({
+            name: definition.id,
+            map: targets => Effect.succeed([...targets, { agent: definition.id, protocol: definition.protocol, binary, args }]),
+          }),
+        ),
         ...runKind({
           kind,
           description: 'One external agent CLI turn on a thread: spawn the CLI in the workspace, post its output, record its usage.',

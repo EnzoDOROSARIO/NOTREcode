@@ -4,6 +4,7 @@ import {
   agentExternalRateLimits,
   type ExternalAccountLease,
   ExternalAccountUnavailable,
+  harnessVersionTargets,
 } from '@maocode/agent-runtimes'
 import { contribute, definePlugin, Kernel, KernelHandle } from '@maocode/kernel'
 import { Secrets } from '@maocode/models'
@@ -40,6 +41,8 @@ import { Logins } from './detect.ts'
 import { rankBy } from './strategies.ts'
 import { makeStore, migrations } from './store.ts'
 import { subscriptionRoute } from './subscription-route.ts'
+import { harnessVersions } from './version-contract.ts'
+import { makeVersionInventory } from './version-inventory.ts'
 
 import { AiAccountsOptions } from './options.ts'
 
@@ -72,9 +75,10 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
   definePlugin({
     id: 'ai-accounts',
     version: '0.1.0',
-    operations: [...accountsOperations, agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits],
+    operations: [...accountsOperations, agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits, harnessVersionTargets, harnessVersions],
     setup: Effect.gen(function* () {
       const decoded = yield* Schema.decodeUnknownEffect(AiAccountsOptions)(options)
+      const inventory = yield* makeVersionInventory(decoded)
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'ai-accounts', migrations })
       const store = makeStore(sql)
@@ -144,6 +148,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       )
 
       const strategies = [
+        contribute(harnessVersionTargets).impl({ name: 'runtime-targets', run: () => Effect.succeed([]) }),
+        contribute(harnessVersions).impl({ name: 'local-inventory', run: inventory }),
         contribute(accountsRank).impl({ name: 'priority', match: { keys: ['priority'] }, run: input => Effect.succeed(rankBy.priority(input.candidates)) }),
         contribute(accountsRank).impl({
           name: 'most-remaining',
