@@ -469,6 +469,13 @@ export const PackPlan = Schema.Struct({
   source: Schema.NullOr(Schema.String),
   /** An installation of this pack is recorded: the items are a diff against it. */
   installed: Schema.Boolean,
+  /** The scope the items are planned for. */
+  scope: Schema.optionalKey(ConfigScope),
+  /**
+   * The state this plan was computed on: pass it to `packs.install`/`packs.update` as `expect` so an apply that would
+   * write different state (the pack's content, or the plugins and config it plans against) is refused instead.
+   */
+  fingerprint: Schema.optionalKey(Schema.String),
   items: Schema.Array(PlanItem),
   unmapped: Schema.Array(Unmapped),
   warnings: Schema.Array(Schema.String),
@@ -555,7 +562,14 @@ export const packsInstall = defineOperation({
   kind: 'mutation',
   description:
     'Install a pack by name, document or source (a pack directory, a Claude Code plugin folder or marketplace entry, a git URL): plugins and config presets in one reload, then agents, skills, MCP servers, triggers and prompts through their own operations, recording each item so packs.remove can undo it. packs.preview shows the same items first. Overwrites what it lists: requires confirm: true. Runs only when the user asked.',
-  input: Schema.Struct({ ...PackSelector, ...Scope, grant: Schema.optionalKey(Schema.Array(GrantToken)), confirm: Schema.Literal(true) }),
+  input: Schema.Struct({
+    ...PackSelector,
+    ...Scope,
+    grant: Schema.optionalKey(Schema.Array(GrantToken)),
+    /** The `fingerprint` packs.preview returned: the install is refused (no write) when the state changed since. */
+    expect: Schema.optionalKey(Schema.String),
+    confirm: Schema.Literal(true),
+  }),
   output: PackApplyResult,
   error: PluginManagerError,
 })
@@ -563,18 +577,43 @@ export const packsInstall = defineOperation({
 export const RevertedItem = Schema.Struct({
   kind: PackItemKind,
   id: Schema.String,
-  /** `removed`: the pack added it; `restored`: the pack changed it and the previous value is back; `kept`: it changed since, or failed (see `reason`). */
-  outcome: Schema.Literals(['removed', 'restored', 'kept']),
+  /**
+   * `removed`: the pack added it; `restored`: the pack changed it and the previous value is back; `patched`: the switch
+   * the pack changed is back and every other value of it keeps what changed since; `kept`: it was left as it is (a preset
+   * never disables a plugin), or it failed (see `reason`).
+   */
+  outcome: Schema.Literals(['removed', 'restored', 'patched', 'kept']),
   reason: Schema.NullOr(Schema.String),
 })
 export type RevertedItem = typeof RevertedItem.Type
+
+/** One option that applying or undoing a preset would touch, the ways it could be written, and which undo the caller picked. */
+export const PresetChoice = Schema.Struct({
+  kind: PackItemKind,
+  id: Schema.String,
+  /** `enabled` or `config`. */
+  key: Schema.String,
+  /** What the option is now. */
+  current: Schema.Json,
+  /** Each way the option could be written: what an option would be under `restored`, and what it keeps under `patched`. */
+  options: Schema.Array(Schema.Json),
+  /** Which undo the caller picked for this option; absent follows the call's `restore`. */
+  restore: Schema.optionalKey(Schema.Literals(['patched', 'restored'])),
+})
+export type PresetChoice = typeof PresetChoice.Type
 
 export const packsRemove = defineOperation({
   id: 'packs.remove',
   kind: 'mutation',
   description:
-    'Undo an installed pack: remove each item it added and restore each item it changed (plugins, config, agents, skills, MCP servers, triggers, prompts), newest first, then delete its installation record. Destructive: requires confirm: true. Runs only when the user asked.',
-  input: Schema.Struct({ name: Schema.String, confirm: Schema.Literal(true) }),
+    "Undo an installed pack: remove each item it added and restore each item it changed (plugins, config, agents, skills, MCP servers, triggers, prompts), newest first, then delete its installation record. `restore` says what puts an option back: `restored` writes the value from the installation record as it was before the pack (default, the whole option is the pack's); `patched` puts back only the option the pack changed and keeps what changed since, and a switch the pack turned on that the record shows was off is left as it is (`kept`: a preset never disables a plugin) unless `choices` names it as `restored`. Destructive: requires confirm: true. Runs only when the user asked.",
+  input: Schema.Struct({
+    name: Schema.String,
+    restore: Schema.optionalKey(Schema.Literals(['patched', 'restored'])),
+    /** Per option, which strategy undoes it; defaults to `restore`. */
+    choices: Schema.optionalKey(Schema.Array(PresetChoice)),
+    confirm: Schema.Literal(true),
+  }),
   output: Schema.Struct({
     pack: Schema.String,
     items: Schema.Array(RevertedItem),
@@ -596,6 +635,8 @@ export const packsUpdate = defineOperation({
     plugin: Schema.optionalKey(Schema.String),
     path: Schema.optionalKey(Schema.String),
     grant: Schema.optionalKey(Schema.Array(GrantToken)),
+    /** The `fingerprint` packs.preview returned: the update is refused (no write) when the state changed since. */
+    expect: Schema.optionalKey(Schema.String),
     confirm: Schema.Literal(true),
   }),
   output: PackApplyResult,
@@ -616,6 +657,102 @@ export const packsExport = defineOperation({
     include: Schema.optionalKey(Schema.Array(Schema.Literals(['plugins', 'agents', 'skills', 'triggers', 'mcpServers', 'prompts']))),
   }),
   output: PackDocument,
+  error: PluginManagerError,
+})
+
+export const PresetSummary = Schema.Struct({
+  name: Schema.String,
+  version: Schema.String,
+  description: Schema.String,
+  /** The plugins it switches, in the order its document names them. */
+  plugins: Schema.Array(Schema.String),
+  /** `applied`: every plugin it names is enabled with its config (or it has an installation record). */
+  applied: Schema.Boolean,
+})
+export type PresetSummary = typeof PresetSummary.Type
+
+export const presetsList = defineOperation({
+  id: 'presets.list',
+  kind: 'query',
+  description:
+    'The named presets (essentials, daily, team) and the built-in packs they apply: one sentence each, their version, the plugins they switch and whether each one is applied. Changes nothing.',
+  input: Schema.Struct({}),
+  output: Schema.Array(PresetSummary),
+  error: PluginManagerError,
+})
+
+export const PresetPlan = Schema.Struct({
+  preset: Schema.String,
+  version: Schema.String,
+  description: Schema.String,
+  scope: ConfigScope,
+  /** What applying it does now, item by item: the pack plan plus every switch it does not change. */
+  items: Schema.Array(PlanItem),
+  /** The installation record already holds this preset: applying it again diffs against that. */
+  installed: Schema.Boolean,
+  warnings: Schema.Array(Schema.String),
+})
+export type PresetPlan = typeof PresetPlan.Type
+
+export const presetsPreview = defineOperation({
+  id: 'presets.preview',
+  kind: 'query',
+  description:
+    'What applying a preset would add, change, leave unchanged or skip, item by item; the unchanged switches are listed too, so the exact set is the answer. `token` is the one previews.apply and previews.install take. Changes nothing: no plugin is disabled and no switch is removed.',
+  input: Schema.Struct({ name: Schema.String, ...Scope }),
+  output: PresetPlan,
+  error: PluginManagerError,
+})
+
+export const presetsApply = defineOperation({
+  id: 'presets.apply',
+  kind: 'mutation',
+  description:
+    "Apply a named preset (a pack: plugins, switches and config in one reload) after previewing it with presets.preview: `choices` answers who applies a write it would need to undo (`patched`: edit the live config in place, so the preset's other values survive; `restored`: remove the preset installation and restore the values it changed, whatever changed since). Default `patched`; a preset never disables a plugin. Refuses when what it previewed changed since (`token`): preview again. Idempotent: an unchanged preset applies nothing. Requires confirm: true. Runs only when the user asked.",
+  input: Schema.Struct({
+    name: Schema.String,
+    ...Scope,
+    choices: Schema.optionalKey(Schema.Array(PresetChoice)),
+    /** The `token` presets.preview returned for this preset: applying refuses when what it saw changed since. */
+    token: Schema.optionalKey(Schema.String),
+    confirm: Schema.Literal(true),
+  }),
+  output: PackApplyResult,
+  error: PluginManagerError,
+})
+
+export const PresetInstall = Schema.Struct({
+  name: Schema.String,
+  version: Schema.String,
+  description: Schema.String,
+  plugins: Schema.Array(Schema.String),
+  /** The state this preview is for: pass it back to previews.install. */
+  token: Schema.String,
+})
+export type PresetInstall = typeof PresetInstall.Type
+
+export const presetsInstallPreview = defineOperation({
+  id: 'presets.installPreview',
+  kind: 'query',
+  description:
+    'What installing a preset would add: its plugins as installation records with the locked content a restart reinstalls, and the config it applies. `apply: false` names what would be left out so a preview never writes. Changes nothing.',
+  input: Schema.Struct({ name: Schema.String, ...Scope, apply: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Struct({
+    preset: PresetInstall,
+    items: Schema.Array(PlanItem),
+    skipped: Schema.Array(PlanItem),
+    warnings: Schema.Array(Schema.String),
+  }),
+  error: PluginManagerError,
+})
+
+export const presetsInstall = defineOperation({
+  id: 'presets.install',
+  kind: 'mutation',
+  description:
+    'Install a preset as a pack named after it: every plugin it switches, with its lock entry and config, applied in one reload. The installation record makes `packs.remove <preset>` undo it from live state rather than restoring a stale snapshot, so other changes made since stay. Refuses when what it previewed changed since (`token`); an installation of the preset is replaced. Requires confirm: true. Runs only when the user asked.',
+  input: Schema.Struct({ name: Schema.String, ...Scope, token: Schema.optionalKey(Schema.String), confirm: Schema.Literal(true) }),
+  output: PackApplyResult,
   error: PluginManagerError,
 })
 
@@ -791,6 +928,11 @@ export const operations = [
   packsRemove,
   packsUpdate,
   packsExport,
+  presetsList,
+  presetsPreview,
+  presetsApply,
+  presetsInstallPreview,
+  presetsInstall,
   onboardingStatus,
   onboardingSkip,
   pluginsIsolation,

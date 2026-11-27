@@ -51,6 +51,8 @@ export const writeFixture = (options: {
   readonly id: string
   readonly version?: string
   readonly manifest?: Readonly<Record<string, Schema.Json>>
+  /** The module's extra source: a `configSchema` export, more operations; it is appended to the generated plugin. */
+  readonly source?: string
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -76,7 +78,7 @@ export const writeFixture = (options: {
       path.join(options.directory, 'src', 'plugin.ts'),
       `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
-
+${options.source ?? ''}
 const ping = defineOperation({ id: '${options.id}.ping', kind: 'query', description: 'Answers its plugin id.', input: Schema.Struct({}), output: Schema.String })
 
 export default definePlugin({

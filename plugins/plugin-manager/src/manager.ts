@@ -38,6 +38,7 @@ import {
 import { Grants } from './grants.ts'
 import { CheckingOnboarding, harnessSteps, Onboarding } from './onboarding.ts'
 import { makePacks } from './pack-engine.ts'
+import { makePresets } from './preset-engine.ts'
 import { Sources } from './sources.ts'
 import { type JsonObject, Store } from './store.ts'
 
@@ -1143,6 +1144,15 @@ export const makeManager = (options: ManagerOptions) =>
       checkGrant,
     })
 
+    const presets = makePresets({
+      preview: packs.packsPreview,
+      previewDocument: packs.packsPreview,
+      install: packs.packsInstall,
+      remove: input => packs.packsRemove(input),
+      installed: () => packs.packsInstalled,
+      applied: name => Effect.map(packs.packsList, listed => listed.find(pack => pack.name === name)?.applied ?? false),
+    })
+
     return {
       list,
       info,
@@ -1156,6 +1166,11 @@ export const makeManager = (options: ManagerOptions) =>
       disable: (input: { readonly id: string; readonly scope?: ConfigScope | undefined }) => setEnabled({ ...input, enabled: false }),
       configure,
       ...packs,
+      presetsList: presets.list,
+      presetsPreview: presets.preview,
+      presetsApply: presets.apply,
+      presetsInstallPreview: presets.installPreview,
+      presetsInstall: presets.install,
       onboarding,
       skipStep,
       isolation,

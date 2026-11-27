@@ -14,6 +14,11 @@ import {
   packsPreview,
   packsRemove,
   packsUpdate,
+  presetsApply,
+  presetsInstall,
+  presetsInstallPreview,
+  presetsList,
+  presetsPreview,
   pluginsConfigure,
   pluginsDisable,
   pluginsEnable,
@@ -51,7 +56,18 @@ const normalize = (error: { readonly message: string; readonly hint?: unknown })
 const exposures = exposeTools({
   name: managerId,
   entries: [
-    ...[pluginsList, pluginsInfo, pluginsPermissions, pluginsIsolation, packsPreview, packsExport, onboardingStatus].map(operation => ({
+    ...[
+      pluginsList,
+      pluginsInfo,
+      pluginsPermissions,
+      pluginsIsolation,
+      packsPreview,
+      packsExport,
+      presetsList,
+      presetsPreview,
+      presetsInstallPreview,
+      onboardingStatus,
+    ].map(operation => ({
       _tag: 'Tool' as const,
       operation: operation.id,
     })),
@@ -105,7 +121,18 @@ const exposures = exposeTools({
         ],
       },
     },
-    ...[pluginsInstall, pluginsUpdate, pluginsEnable, pluginsDisable, pluginsConfigure, packsUpdate, onboardingSkip, pluginsAllowNetwork].map(operation => ({
+    ...[
+      pluginsInstall,
+      pluginsUpdate,
+      pluginsEnable,
+      pluginsDisable,
+      pluginsConfigure,
+      packsUpdate,
+      presetsApply,
+      presetsInstall,
+      onboardingSkip,
+      pluginsAllowNetwork,
+    ].map(operation => ({
       _tag: 'Tool' as const,
       operation: operation.id,
     })),
@@ -189,6 +216,11 @@ export const pluginManagerPlugin = definePlugin({
       contribute(packsRemove).impl({ name: 'manager', run: input => run(manager.packsRemove(input)) }),
       contribute(packsUpdate).impl({ name: 'manager', run: input => run(manager.packsUpdate(input)) }),
       contribute(packsExport).impl({ name: 'manager', run: input => run(manager.packsExport(input)) }),
+      contribute(presetsList).impl({ name: 'manager', run: () => run(manager.presetsList) }),
+      contribute(presetsPreview).impl({ name: 'manager', run: input => run(manager.presetsPreview(input)) }),
+      contribute(presetsApply).impl({ name: 'manager', run: input => run(manager.presetsApply(input)) }),
+      contribute(presetsInstallPreview).impl({ name: 'manager', run: input => run(manager.presetsInstallPreview(input)) }),
+      contribute(presetsInstall).impl({ name: 'manager', run: input => run(manager.presetsInstall(input)) }),
       contribute(onboardingStatus).impl({ name: 'manager', run: input => run(manager.onboarding(input)) }),
       contribute(onboardingSkip).impl({ name: 'manager', run: input => run(manager.skipStep(input)) }),
       contribute(pluginsIsolation).impl({ name: 'manager', run: () => run(manager.isolation) }),

@@ -14,7 +14,7 @@ import {
   type TriggerSpec,
 } from '@maocode/triggers/contracts'
 import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import type * as Digest from 'effect/crypto/Digest'
+import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import { ClaudeCode } from './claude-code.ts'
 import {
@@ -35,6 +35,7 @@ import {
   type PackSummary,
   type PlanItem,
   type PluginSource,
+  type PresetChoice,
   type RevertedItem,
   type Unmapped,
 } from './contracts.ts'
@@ -133,6 +134,20 @@ type PackRecord = typeof PackRecord.Type
 const RecordJson = Schema.fromJsonString(PackRecord)
 const AnyPackJson = Schema.fromJsonString(AnyPack)
 const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json))
+
+/**
+ * The config a `patched` undo writes: every key the pack did not set keeps what it is now, a key the pack set goes back
+ * to the value recorded before the pack (its current value when there was none). `undefined`: no config left.
+ */
+const patchedConfig = (current: JsonObject, packSet: JsonObject, before: Schema.Json | undefined): Schema.Json | undefined => {
+  const kept = { ...current }
+  for (const key of Object.keys(packSet)) {
+    const previous = isJsonObject(before) ? before[key] : undefined
+    if (previous === undefined) delete kept[key]
+    else kept[key] = previous
+  }
+  return Object.keys(kept).length === 0 ? undefined : kept
+}
 const isJsonArray = Schema.is(Schema.Array(Schema.Json))
 const decodeAgent = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }))
 
@@ -243,6 +258,38 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
     )
 
   const recordFile = (path: Path.Path, name: string) => path.join(installedDirectory(path), `${name}.json`)
+
+  /**
+   * The files a preset-made pack touched, as they were before it: recorded next to the installation record, so a
+   * `patched` undo puts back only what the pack changed and every later edit to the same file survives. Absent for a
+   * pack whose record predates it, and for a `restored` undo, which uses the record's values instead.
+   */
+  const readBefore = (scope: ConfigScope) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const file = path.join(deps.packsDirectory, 'before', `${scope}.json`)
+      if (!(yield* fs.exists(file))) return undefined
+      const decoded = yield* Schema.decodeUnknownEffect(
+        Schema.fromJsonString(Schema.Struct({ scope: Schema.String, files: Schema.Record(Schema.String, Schema.NullOr(Schema.String)) })),
+      )(yield* fs.readFileString(file)).pipe(
+        Effect.mapError(error =>
+          failed(
+            `${file} is not a pre-pack snapshot: ${error.message}`,
+            'Delete it, then remove the pack (a removal then restores the values its record holds).',
+          ),
+        ),
+      )
+      return decoded.files
+    })
+
+  const writeBefore = (scope: ConfigScope, files: Record<string, string | null>) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const file = path.join(deps.packsDirectory, 'before', `${scope}.json`)
+      yield* Store.writeJson(file, { scope, files })
+      return file
+    })
 
   const readRecord = (name: string) =>
     Effect.gen(function* () {
@@ -528,7 +575,8 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const document = resolved.document
       const contents = contentsOf(document)
       const name = document.name
-      const file = yield* deps.scopeFile(scope ?? Option.match(previous, { onNone: () => undefined, onSome: record => record.scope }))
+      const recordScope: ConfigScope = scope ?? Option.match(previous, { onNone: () => 'installation' as const, onSome: record => record.scope })
+      const file = yield* deps.scopeFile(recordScope)
       const scopeObject = yield* readScopeObject(file)
       const earlier = Option.match(previous, { onNone: (): ReadonlyArray<RecordItem> => [], onSome: record => record.items })
       const earlierItem = (kind: RecordItem['kind'], id: string) => earlier.find(each => each.kind === kind && each.id === id)
@@ -613,10 +661,17 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         })
         if (action === 'unchanged') {
           carry('plugin', plugin.id)
+          pluginRecords.push({
+            kind: 'plugin',
+            id: plugin.id,
+            previous: previousOf('plugin', plugin.id, current),
+            applied: { enabled, config: plugin.config ?? null },
+          })
           continue
         }
         pluginEdits.push(deps.settingEdit({ file, known: target, key: 'enabled', value: enabled }))
         if (plugin.config !== undefined) pluginEdits.push(deps.settingEdit({ file, known: target, key: 'config', value: plugin.config }))
+        // `previous` stays the pre-pack value across an update, so a removal before re-applying a preset still sees it.
         pluginRecords.push({
           kind: 'plugin',
           id: plugin.id,
@@ -649,6 +704,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         })
         if (action === 'unchanged') {
           carry('agent', agent.id)
+          agentRecords.push({ kind: 'agent', id: agent.id, previous: previousOf('agent', agent.id, current), applied: value })
           continue
         }
         agentValues.push({ id: agent.id, value })
@@ -819,6 +875,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       return {
         view,
         file,
+        scope: recordScope,
         items,
         steps,
         carried,
@@ -927,14 +984,44 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       }
     })
 
-  /** Plugin settings, lock entries and agents put back in one generation; returns the installed plugins whose files to delete. */
-  const revertConfig = (items: ReadonlyArray<RecordItem>, scope: ConfigScope) =>
+  /** What undo puts back: `restored` writes the recorded pre-pack value, `patched` only the option the pack changed. */
+  type Strategy = 'restored' | 'patched'
+
+  const strategyFor =
+    (options: { readonly strategy: Strategy; readonly choices: ReadonlyArray<PresetChoice> }) =>
+    (kind: RecordItem['kind'], id: string, key: 'enabled' | 'config' | 'agents'): Strategy =>
+      options.choices.find(each => each.kind === kind && each.id === id && each.key === key)?.restore ?? options.strategy
+
+  /**
+   * Plugin settings, lock entries and agents put back in one generation, newest first; returns the files it wrote.
+   *
+   * `restored` writes the pre-pack value from the record, whatever is there now. `patched` puts back only the option the
+   * pack changed and keeps the rest of the value (`config` merges the keys the pack set, `enabled` is a boolean the pack
+   * is the only writer of), and a plugin the pack merely switched on is left on: an undo never disables a plugin unless
+   * the record shows it was off before the pack. That is what a preset undo uses, so a later edit is not lost.
+   */
+  const revertConfig = (
+    items: ReadonlyArray<RecordItem>,
+    scope: ConfigScope,
+    options: { readonly strategy: Strategy; readonly choices: ReadonlyArray<PresetChoice> },
+  ) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const view = yield* deps.collect
       const file = yield* deps.scopeFile(scope)
+      const strategy = strategyFor(options)
+      // An option left to `restored` (the default, and what a preset's own file edit is not) writes the value the record
+      // holds back. `patched` starts from the file as it was before the record was written, so only the option the pack
+      // set is put back and every later edit to the same file survives.
+      const mirrored = items.some(item => strategy(item.kind, item.id, 'config') === 'patched' || strategy(item.kind, item.id, 'enabled') === 'patched')
+      const snapshots = mirrored ? yield* readBefore(scope) : undefined
+      // A `restored` option re-imposes the file from the record, so it drops every key it does not name: the writes are
+      // applied in order, the `patched` ones first, and the `restored` ones start from the file they already wrote.
+      const written = new Map<string, JsonObject | undefined>()
       const edits: Array<Edit> = []
+      const outcomes = new Map<string, RevertedItem['outcome']>()
+      const reasons = new Map<string, string>()
       const uninstall: Array<string> = []
       for (const item of items.filter(each => each.kind === 'plugin')) {
         const previous = Schema.decodeUnknownOption(Schema.Struct({ installed: Schema.Boolean, enabled: Schema.Json, config: Schema.Json }))(item.previous)
@@ -948,14 +1035,66 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           })
           if (file !== control.files.installation)
             edits.push({ file, change: `plugins.installed.${item.id} removed`, update: config => Store.withoutInstalled(config, item.id) })
+          outcomes.set(`plugin:${item.id}`, 'removed')
           continue
         }
-        const value = (key: 'enabled' | 'config') => Option.match(previous, { onNone: () => undefined, onSome: each => each[key] ?? undefined })
-        edits.push(deps.settingEdit({ file, known, key: 'enabled', value: value('enabled') }))
-        edits.push(deps.settingEdit({ file, known, key: 'config', value: value('config') }))
+        const before = Option.match(previous, { onNone: () => undefined, onSome: each => each })
+        const enabledNow = known.configured
+        const enabledThen = before !== undefined && typeof before.enabled === 'boolean' ? before.enabled : undefined
+        const configNow = view.known.find(each => each.id === item.id) === undefined ? undefined : deps.effectiveConfig(view, known)
+        const configThen = before?.config ?? undefined
+        const enabledStrategy = strategy('plugin', item.id, 'enabled')
+        const configStrategy = strategy('plugin', item.id, 'config')
+        // The keys the pack set: those the `patched` undo puts back, every other key keeping what it is now.
+        const packSet = isJsonObject(item.applied) && isJsonObject(item.applied['config']) ? item.applied['config'] : undefined
+        // `patched` never disables a plugin: a switch that is on stays on and one that is off stays off, so its only
+        // write is the config. `restored` writes the recorded value of each option back.
+        const nextEnabled = enabledStrategy === 'restored' ? enabledThen : enabledNow
+        const nextConfig =
+          configStrategy === 'restored'
+            ? configThen
+            : isJsonObject(configNow) && packSet !== undefined
+              ? patchedConfig(configNow, packSet, configThen)
+              : configThen
+        const writesConfig = !sameJson(toJson(nextConfig ?? null), toJson(configNow ?? null))
+        const writesEnabled = !sameJson(toJson(nextEnabled ?? null), toJson(enabledNow))
+        if (enabledStrategy === 'patched' && enabledThen === false && enabledNow === true) {
+          // One the pack switched on: left on, and the report says what it was and how to get that back.
+          outcomes.set(`plugin:${item.id}`, 'kept')
+          reasons.set(
+            `plugin:${item.id}`,
+            'left on: a preset undo never disables a plugin, and the record says it was off (mao plugins disable to turn it off)',
+          )
+        } else if (writesEnabled) outcomes.set(`plugin:${item.id}`, enabledStrategy === 'restored' ? 'restored' : 'patched')
+        else if (writesConfig) outcomes.set(`plugin:${item.id}`, configStrategy === 'restored' ? 'restored' : 'patched')
+        else outcomes.set(`plugin:${item.id}`, 'kept')
+        // The `patched` writes all share one file object (the pre-pack file), so they merge; a `restored` write adds an
+        // edit of its own that re-imposes the file from the record. Runs after every `patched` write, a `restored` option
+        // next to a `patched` one still keeps the keys the pack never set, unless the two touch the same option.
+        const write = (key: 'enabled' | 'config', value: Schema.Json | undefined, restored: boolean) => {
+          const section = known.kind === 'builtin' ? 'builtin' : 'installed'
+          const change = `plugins.${section}.${known.id}.${key} ${value === undefined ? 'removed' : `= ${JSON.stringify(value)}`}`
+          // A `restored` write re-imposes the whole file from the record: every key it does not name goes, which is what
+          // restoring the value means. The file written from here on is that value, so a later `patched` write merges it.
+          if (snapshots === undefined) return edits.push(deps.settingEdit({ file, known, key, value }))
+          if (restored) {
+            const fromRecord: JsonObject = {}
+            written.set(file, fromRecord)
+            return edits.push({ file, change, update: () => Store.withPluginSetting({ config: fromRecord, section, id: known.id, key, value }) })
+          }
+          const base = written.get(file)
+          if (base !== undefined)
+            return edits.push({ file, change, update: () => Store.withPluginSetting({ config: base, section, id: known.id, key, value }) })
+          const start = snapshotObject(snapshots, file)
+          written.set(file, start)
+          edits.push({ file, change, update: () => Store.withPluginSetting({ config: start, section, id: known.id, key, value }) })
+        }
+        if (writesConfig) write('config', nextConfig, configStrategy === 'restored')
+        if (writesEnabled) write('enabled', nextEnabled, enabledStrategy === 'restored')
       }
       const agentItems = items.filter(each => each.kind === 'agent')
-      if (agentItems.length > 0)
+      if (agentItems.length > 0) {
+        for (const item of agentItems) outcomes.set(`agent:${item.id}`, item.previous === null ? 'removed' : 'restored')
         edits.push({
           file,
           change: `plugins.builtin.${agentLoopId}.config.agents: ${agentItems.map(each => (each.previous === null ? `-${each.id}` : `~${each.id}`)).join(' ')}`,
@@ -965,7 +1104,8 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
               agentItems.reduce((agents, each) => upsert(agents, each.id, each.previous), agentsIn(config)),
             ),
         })
-      if (edits.length === 0 && uninstall.length === 0) return { files: [], generation: null }
+      }
+      if (edits.length === 0 && uninstall.length === 0) return { files: [], generation: null, outcomes, reasons }
       const lock: Lockfile = yield* Store.readLock(deps.lockFile)
       const extra = uninstall.length === 0 ? [] : [{ file: deps.lockFile, previous: yield* Store.snapshot(deps.lockFile) }]
       if (uninstall.length > 0)
@@ -978,11 +1118,17 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       return {
         files: [...uninstall.map(id => Store.describeChange(deps.lockFile, `${id} removed`)), ...result.files],
         generation: deps.changeOf(result.info),
+        outcomes,
+        reasons,
       }
     })
 
   /** Reverts items newest first: content through its operations, then plugins and agents in one generation. */
-  const revertAll = (items: ReadonlyArray<RecordItem>, scope: ConfigScope) =>
+  const revertAll = (
+    items: ReadonlyArray<RecordItem>,
+    scope: ConfigScope,
+    options: { readonly strategy: Strategy; readonly choices: ReadonlyArray<PresetChoice> } = { strategy: 'restored', choices: [] },
+  ) =>
     Effect.gen(function* () {
       const reverted: Array<RevertedItem> = []
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- undo runs newest first: a later item may depend on an earlier one (a trigger on an MCP tool)
@@ -991,18 +1137,47 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         reverted.push({ kind: item.kind, id: item.id, outcome: outcome.outcome, reason: outcome.reason })
       }
       const config = items.filter(each => each.kind === 'plugin' || each.kind === 'agent')
-      const result = yield* revertConfig(config, scope)
+      const result = yield* revertConfig(config, scope, options)
       for (const item of config)
-        reverted.push({ kind: item.kind, id: item.id, outcome: item.previous === null || isUninstall(item) ? 'removed' : 'restored', reason: null })
+        reverted.push({
+          kind: item.kind,
+          id: item.id,
+          outcome:
+            result.outcomes.get(`${item.kind}:${item.id}`) ?? (item.previous === null || isUninstall(item) ? ('removed' as const) : ('restored' as const)),
+          reason: result.reasons.get(`${item.kind}:${item.id}`) ?? null,
+        })
       return { reverted, files: result.files, generation: result.generation }
     })
 
   const isUninstall = (item: RecordItem) => isJsonObject(item.previous) && item.previous['installed'] === false
 
+  /**
+   * What a plan was computed on: the scope, the document as applied, the installation record and the collected plugin
+   * state. `packs.install` and `packs.update` take it as `expect` and refuse when the state they would write differs, so
+   * a stale preview is never applied to a different state.
+   */
+  const fingerprintOf = (options: { readonly scope: ConfigScope; readonly document: PackDocument; readonly previous: Option.Option<PackRecord> }) =>
+    Effect.gen(function* () {
+      const view = yield* deps.collect
+      const digest = yield* Digest.Digest
+      const state = view.known
+        .map(known => ({ id: known.id, kind: known.kind, enabled: known.configured, config: deps.effectiveConfig(view, known) }))
+        .sort((left, right) => left.id.localeCompare(right.id))
+      const text = JSON.stringify({
+        scope: options.scope,
+        document: options.document,
+        installed: Option.match(options.previous, { onNone: () => null, onSome: record => record.items }),
+        plugins: state,
+      })
+      return `sha256-${(yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))).slice(0, 32)}`
+    })
+
   const toPlan = (
     resolved: Resolved,
     planned: { readonly items: ReadonlyArray<PlanItem>; readonly warnings: ReadonlyArray<string> },
     installed: boolean,
+    scope: ConfigScope,
+    fingerprint: string,
   ): PackPlan => ({
     pack: resolved.document.name,
     version: resolved.document.version ?? null,
@@ -1010,6 +1185,8 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
     origin: resolved.origin,
     source: resolved.source,
     installed,
+    scope,
+    fingerprint,
     items: planned.items,
     unmapped: resolved.unmapped,
     warnings: planned.warnings,
@@ -1030,7 +1207,9 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         const resolved = yield* resolve(input, stage)
         const previous = yield* readRecord(resolved.document.name)
         const planned = yield* planFor(resolved, input.scope, previous)
-        return toPlan(resolved, planned, Option.isSome(previous))
+        const scope = input.scope ?? planned.scope
+        const fingerprint = yield* fingerprintOf({ scope, document: resolved.document, previous })
+        return toPlan(resolved, planned, Option.isSome(previous), scope, fingerprint)
       }),
     ).pipe(Effect.withSpan('pack preview', { attributes: { source: input.source === undefined ? 'name' : 'source' } }))
 
@@ -1040,9 +1219,19 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const previous = yield* readRecord(resolved.document.name)
       const recordScope: ConfigScope = scope ?? Option.match(previous, { onNone: () => 'installation' as const, onSome: record => record.scope })
       const planned = yield* planFor(resolved, recordScope, previous)
+
       const applied: Array<RecordItem> = []
       const files: Array<FileChange> = []
       let generation: GenerationChange | null = null
+      // The pre-pack text of the files this install edits, kept with the record so a `patched` undo puts back only what
+      // the pack changed. A later install of the same pack keeps the original snapshot: that is what its record means.
+      // SAFETY: `filter` keeps only the non-null paths, so every tuple key is a string and the record is one too.
+      const before = Option.isSome(previous)
+        ? yield* readBefore(recordScope)
+        : yield* Effect.forEach(
+            [control.files.installation, control.files.project].filter(each => each !== null),
+            file => Effect.map(Store.snapshot(file), text => [file, Option.getOrNull(text)] as const),
+          ).pipe(Effect.map(entries => Object.fromEntries(entries) as Record<string, string | null>))
 
       const run = Effect.gen(function* () {
         // Items the new version dropped go first, so a renamed trigger or skill does not clash with its old self.
@@ -1120,6 +1309,9 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         ),
       )
 
+      // Edited but unchanged plugins still belong to the record: a later update must be able to put them back, and an
+      // installation that wrote nothing but its record is still an installation `packs.remove` can undo.
+      applied.push(...(generation === null ? planned.pluginRecords : []))
       const record: PackRecord = {
         format: recordFormat,
         schema: 1,
@@ -1131,10 +1323,11 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         scope: recordScope,
         installedAt: yield* Clock.currentTimeMillis,
         document: resolved.document,
-        items: [...planned.carried, ...applied],
+        items: byKey([...planned.carried, ...applied]),
       }
       const file = yield* writeRecord(record)
       files.push(Store.describeChange(file, `${record.items.length} item${record.items.length === 1 ? '' : 's'} recorded`))
+      if (before !== undefined) files.push(Store.describeChange(yield* writeBefore(recordScope, before), 'config files before the pack recorded'))
       const contents = contentsOf(resolved.document)
       return {
         pack: resolved.document.name,
@@ -1149,12 +1342,37 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       }
     })
 
-  const install = (input: Selection & { readonly scope?: ConfigScope | undefined; readonly grant?: ReadonlyArray<string> | undefined }) =>
-    withStage(stage => Effect.flatMap(resolve(input, stage), resolved => apply(resolved, input.scope, input.grant))).pipe(
-      Effect.withSpan('pack install', { attributes: { source: input.source === undefined ? 'name' : 'source' } }),
-    )
+  const install = (
+    input: Selection & { readonly scope?: ConfigScope | undefined; readonly grant?: ReadonlyArray<string> | undefined; readonly expect?: string | undefined },
+  ) =>
+    withStage(stage =>
+      Effect.gen(function* () {
+        const resolved = yield* resolve(input, stage)
+        yield* expectState({ resolved, scope: input.scope, expect: input.expect })
+        return yield* apply(resolved, input.scope, input.grant)
+      }),
+    ).pipe(Effect.withSpan('pack install', { attributes: { source: input.source === undefined ? 'name' : 'source' } }))
 
-  const remove = (input: { readonly name: string }) =>
+  /**
+   * Refuses an apply whose preview no longer holds: the same scope, document, installation record and plugin state must
+   * still produce the fingerprint the caller previewed. It runs right before the mutation, from the same read the
+   * mutation plans on, so the window is one read, not the caller's round trip.
+   */
+  const expectState = (options: { readonly resolved: Resolved; readonly scope: ConfigScope | undefined; readonly expect: string | undefined }) =>
+    Effect.gen(function* () {
+      if (options.expect === undefined) return
+      const previous = yield* readRecord(options.resolved.document.name)
+      const planned = yield* planFor(options.resolved, options.scope, previous)
+      const fingerprint = yield* fingerprintOf({ scope: planned.scope, document: options.resolved.document, previous })
+      if (fingerprint === options.expect) return
+      const items = planned.items.filter(item => item.action !== 'unchanged').map(item => `${item.action} ${item.kind} ${item.id}`)
+      return yield* failed(
+        `${options.resolved.document.name} changed since the preview`,
+        `Nothing was written. Preview it again and apply the new plan: ${items.length === 0 ? 'every item is now unchanged, so applying it would write nothing' : items.join(', ')}.`,
+      )
+    })
+
+  const remove = (input: { readonly name: string; readonly restore?: Strategy | undefined; readonly choices?: ReadonlyArray<PresetChoice> | undefined }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -1164,13 +1382,15 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           `no installation of a pack named ${input.name} is recorded`,
           '`mao packs list` shows installed packs (with an installation date); packs installed before records existed are undone by hand.',
         )
-      const result = yield* revertAll(record.value.items, record.value.scope)
+      const result = yield* revertAll(record.value.items, record.value.scope, { strategy: input.restore ?? 'restored', choices: input.choices ?? [] })
       const file = recordFile(path, input.name)
+      const snapshot = path.join(deps.packsDirectory, 'before', `${record.value.scope}.json`)
       yield* fs.remove(file, { force: true })
+      yield* fs.remove(snapshot, { force: true })
       return { pack: input.name, items: result.reverted, files: [...result.files, Store.describeChange(file, 'deleted')], generation: result.generation }
     }).pipe(Effect.withSpan('pack remove'))
 
-  const update = (input: Selection & { readonly name: string; readonly grant?: ReadonlyArray<string> | undefined }) =>
+  const update = (input: Selection & { readonly name: string; readonly grant?: ReadonlyArray<string> | undefined; readonly expect?: string | undefined }) =>
     Effect.gen(function* () {
       const record = yield* readRecord(input.name)
       if (Option.isNone(record))
@@ -1187,6 +1407,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
               `the source now holds the pack ${resolved.document.name}, not ${input.name}`,
               `Install it as a new pack (mao packs install), or remove ${input.name} first.`,
             )
+          yield* expectState({ resolved, scope: record.value.scope, expect: input.expect })
           return yield* apply(resolved, record.value.scope, input.grant)
         }),
       )
@@ -1311,8 +1532,29 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
     packsRemove: remove,
     packsUpdate: update,
     packsExport: exportPack,
+    /** The plugins this installation has, with the lock entry a restart reinstalls (a preset names no source). */
+    packsInstalled: Effect.map(deps.collect, view => view.known.flatMap(known => (known.lock === undefined ? [] : [{ id: known.id, lock: known.lock }]))),
   }
 }
+
+/** Record items keyed by kind and id, last one winning: a plugin the plan re-lists is recorded once. */
+const byKey = (items: ReadonlyArray<RecordItem>): ReadonlyArray<RecordItem> => {
+  const byId = new Map<string, RecordItem>()
+  for (const item of items) byId.set(`${item.kind}:${item.id}`, item)
+  return [...byId.values()]
+}
+
+/**
+ * The pre-pack text of one file, parsed as a JSON object: what a `patched` undo starts from. A snapshot of a missing file
+ * (or a text that is not an object) gives `{}`, which the undo then edits like any other config file.
+ */
+const JsonObjectText = Schema.Record(Schema.String, Schema.Json)
+
+const snapshotObject = (snapshots: Record<string, string | null>, file: string): JsonObject =>
+  Option.match(Schema.decodeUnknownOption(Schema.fromJsonString(JsonObjectText))(snapshots[file] ?? '{}'), {
+    onNone: () => ({}),
+    onSome: value => value,
+  })
 
 const withoutKey = (value: JsonObject, key: string): JsonObject => Object.fromEntries(Object.entries(value).filter(([each]) => each !== key))
 
