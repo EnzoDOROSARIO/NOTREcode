@@ -106,6 +106,48 @@ or the CLI requires the bucket, so it can go away once the repository is public.
 also ends with a leak check: a process still naming a test temporary home the run deleted fails it with the pid and a
 recovery hint ([tooling/test-leaks](tooling/test-leaks/leaks.ts)), never a kill.
 
+### CI
+
+[CI](.github/workflows/ci.yml) runs checks and affected unit tests on code pushes to `main` and on pull requests. Docs-only diffs
+(`docs/**`, `plans/**`, Markdown anywhere, or `.agents/**`) run formatting and documentation checks but no test jobs.
+System tests run when their test files or fixtures change, acceptance when `acceptance/` changes, and Secret Service
+when `plugins/secret-stores/` changes. Unit selection uses the previous push tip (the prior main commit on a one-commit
+main push), or the base parent of a pull request's merge commit. A lockfile, dependency or test configuration change,
+or a missing baseline, runs the full unit suite.
+
+All suites run nightly at **02:37 UTC** on the default branch. To run all suites sooner, choose **Actions → ci → Run
+workflow**, or put `[full-ci]` in the tip commit message of a push to `main`. New pushes cancel older pushes on the same
+ref; a routine push does not cancel a nightly or manual run.
+
+A full run used about **30 Linux runner minutes** (system 15.6, acceptance 5.5, unit 6.3, checks 1.5, Secret Service
+1.5). Before runner setup and any billing-rounding differences, expect **about 1.5 minutes plus the change detection
+job** for docs-only, and **up to 7.8 minutes plus change detection** on ordinary code pushes without heavy-suite
+changes. The top of that range already includes unit setup and running the full unit suite. The estimates use GitHub runner
+measurements, not measured Blacksmith performance.
+
+#### Switch CI runners
+
+1. In the [Blacksmith console](https://app.blacksmith.sh/), sign in with GitHub and install the Blacksmith GitHub App for
+   the `astahmer` account. Choose **Only select repositories** and select `astahmer/maocode`. The [free allowance](https://www.blacksmith.sh/pricing)
+   is 3,000 minutes per month on 2-vCPU Ubuntu x64, no credit card required. Do not enable paid add-ons for this setup.
+2. In [maocode repository variables](https://github.com/astahmer/maocode/settings/variables/actions) (**Settings → Secrets
+   and variables → Actions → Variables**), create `CI_RUNNER` with value `blacksmith-2vcpu-ubuntu-2404`. Use a variable,
+   not a secret. This label applies to all jobs in `ci`, not the release workflow.
+3. Dispatch `ci` and check that jobs start on Blacksmith. If a job queues indefinitely, verify the app can access
+   `astahmer/maocode` and that the variable matches the runner label. Delete `CI_RUNNER` to return to `ubuntu-latest`.
+
+For the CachyOS VPS fallback, run the [official-runner installer](deploy/ci-runner/install.sh) in **disposable Ubuntu
+24.04 x86_64 guests**, not on the CachyOS host. The workload expects Ubuntu system libraries. Install Git, curl, Node.js
+24/npm and Python 3 in each guest. Run the installer with `--help` to obtain the `gh api` command; run that command on a
+trusted admin machine, then use `sudo bash deploy/ci-runner/install.sh --install` in the guest and paste the short-lived
+token at the hidden prompt. The installer does not call `gh` or store the token. It runs the service as a dedicated user
+without sudo and adds a `maocode-ci` label in addition to the standard `self-hosted` label.
+
+Set `CI_RUNNER=self-hosted` only once enough guests are online in **Settings → Actions → Runners**. Each runner takes
+exactly one job and deregisters: provision two guests for a docs-only run, three for checks plus unit, or six for a full
+run. Re-create guests after use and before the next run. Do not use this fallback for untrusted PR code or on a network
+with access to VPS services, private keys or other workloads. Never clone a guest after registration.
+
 ## Toolchain
 
 pnpm 12, Node 24, TypeScript 7, Effect 4, oxlint + oxfmt, tsrs for type checking. Versions are pinned exactly.

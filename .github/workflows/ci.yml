@@ -124,11 +124,11 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Typecheck
-        if: needs.changes.outputs.docs-only != 'true'
+        if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'
         run: node --run typecheck
 
       - name: Lint (ratchet, workspace cycles, unused code)
-        if: needs.changes.outputs.docs-only != 'true'
+        if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'
         run: node --run lint
 
       - name: Check formatting
@@ -138,11 +138,11 @@ jobs:
         run: node --run docs:check
 
       - name: Check the feature map against the operation registry
-        if: needs.changes.outputs.docs-only != 'true'
+        if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'
         run: node verification/src/scratch/main.ts map --check
 
       - name: Check the feature map and its proof screenshots
-        if: needs.changes.outputs.docs-only != 'true'
+        if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'
         run: node --run features:check
 
   unit:
@@ -241,9 +241,13 @@ jobs:
       # the test would reach a bus that no process owns org.freedesktop.secrets on. The macOS keychain test stays
       # local-only (no macOS runner): plans/17 records it.
       - name: Run the Secret Service backend test against a real keyring
+        env:
+          CI_RUNNER: ${{ vars.CI_RUNNER }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libsecret-tools gnome-keyring dbus-x11
+          if [ "$CI_RUNNER" != self-hosted ]; then
+            sudo apt-get update
+            sudo apt-get install -y libsecret-tools gnome-keyring dbus-x11
+          fi
           dbus-run-session -- sh -c 'echo -n maocode-ci | gnome-keyring-daemon --daemonize --login --components=secrets && MAOCODE_TEST_SECRET_TOOL=1 pnpm exec vitest run plugins/secret-stores/test/secret-service.test.ts'
 
   system:
@@ -290,8 +294,15 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # The web, docs and dock-layout system tests launch Chromium through Playwright; the browser is not on the image.
-      - name: Install Playwright Chromium with its system dependencies
-        run: pnpm exec playwright install --with-deps chromium
+      - name: Install Playwright Chromium
+        env:
+          CI_RUNNER: ${{ vars.CI_RUNNER }}
+        run: |
+          if [ "$CI_RUNNER" = self-hosted ]; then
+            pnpm exec playwright install chromium
+          else
+            pnpm exec playwright install --with-deps chromium
+          fi
 
       - name: Give git and jj an identity for the tests that spawn them
         run: |
