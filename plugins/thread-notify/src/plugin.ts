@@ -296,6 +296,6 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
       })
       yield* Effect.forkScoped(followSettles)
 
-      return [creatorEdge, promptEdge, unsubscribe, exposures]
+      return [creatorEdge, promptEdge, unsubscribe, whenLoaded(exposures)]
     }),
   })
