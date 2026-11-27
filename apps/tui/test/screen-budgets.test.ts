@@ -61,6 +61,7 @@ const call = (change: Partial<Call> = {}) =>
     inputTokens: 24_000,
     outputTokens: 1_600,
     cachedTokens: 20_000,
+    cacheWriteTokens: 0,
     costMicros: 925_000,
     measured: true,
     ...change,
