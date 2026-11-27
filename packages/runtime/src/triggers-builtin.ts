@@ -1,6 +1,7 @@
 import { definePlugin } from '@maocode/kernel'
 import { Effect, Redacted, Schema } from 'effect'
-import { builtin, type BuiltinPlugin } from './builtins.ts'
+import type { BuiltinPlugin } from './builtins.ts'
+import { builtin } from './builtin.ts'
 import { RuntimeConfig } from './config.ts'
 import { Secrets, type SecretsShape } from './secrets.ts'
 import { TrustStore, type TrustStoreShape } from './trust.ts'

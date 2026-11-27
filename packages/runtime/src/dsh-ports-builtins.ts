@@ -4,7 +4,8 @@ import { PoliciesOptions } from '@maocode/policies/contracts'
 import { ProjectChecksOptions } from '@maocode/project-checks/contracts'
 import { ReferencesOptions } from '@maocode/references/contracts'
 import { Effect, Path } from 'effect'
-import { builtin, type BuiltinPlugin } from './builtins.ts'
+import type { BuiltinPlugin } from './builtins.ts'
+import { builtin } from './builtin.ts'
 import { PluginControl } from './plugin-control.ts'
 
 /**

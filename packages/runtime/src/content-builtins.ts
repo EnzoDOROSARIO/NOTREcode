@@ -1,6 +1,7 @@
 import { definePlugin } from '@maocode/kernel'
 import { Effect, Path, Schema } from 'effect'
-import { builtin, type BuiltinPlugin } from './builtins.ts'
+import type { BuiltinPlugin } from './builtins.ts'
+import { builtin } from './builtin.ts'
 import { PluginControl } from './plugin-control.ts'
 
 const SkillsConfig = Schema.Struct({
