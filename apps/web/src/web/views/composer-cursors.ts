@@ -32,6 +32,12 @@ export const shouldShare = (watchers: ReadonlyArray<CursorWatcher>, self: string
   return people.has(self) && people.size >= 2
 }
 
+/** The `presence.list` answer the composer binds on: how often to re-read it, and who watches the thread. */
+export interface SharedPresence {
+  readonly heartbeatMillis: number
+  readonly watchers: ReadonlyArray<CursorWatcher>
+}
+
 /** One folded caret: the participant and tab it belongs to, and the anchors as the client sent them. */
 interface FoldedCursor {
   readonly participant: { readonly id: string; readonly kind: string }

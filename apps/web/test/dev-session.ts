@@ -98,7 +98,11 @@ export const openSession = (
       concurrency: 'unbounded',
     })
     const pageErrors: Array<string> = []
-    const open = (viewport: Viewport) =>
+    /**
+     * One page, connected. `as` opens it as another person: the dev entry lists one server token per participant and
+     * `?as=<participant>` serves that person's token in the page's meta tags, so the second session is a different identity.
+     */
+    const open = (viewport: Viewport, options: { readonly as?: string } = {}) =>
       Effect.promise(async () => {
         // Reduced motion settles the drawer and dialog at once, so a screenshot never catches them mid-slide.
         const page = await browser.newPage({
@@ -112,7 +116,7 @@ export const openSession = (
         page.on('console', message => {
           if (message.type() === 'error') pageErrors.push(message.text())
         })
-        await page.goto(ready.url)
+        await page.goto(options.as === undefined ? ready.url : `${ready.url}/?as=${encodeURIComponent(options.as)}`)
         await page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 })
         return page
       })

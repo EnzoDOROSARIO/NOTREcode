@@ -6,11 +6,10 @@ import { CurrentInvocation, makeKernel, withInvocation, type Invocation, type Ke
 import { node } from '@maocode/storage-sqlite/node'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { defineMessageUnion } from 'foldkit/message'
-import type { MountAction } from 'foldkit/mount'
-import type { ThreadViewMessage } from '../src/web/views/thread-view.ts'
-import { foldCursors, shouldShare } from '../src/web/views/composer-cursors.ts'
+import { foldCursors, shouldShare, type SharedPresence } from '../src/web/views/composer-cursors.ts'
 import { createCursorOverlay } from '../src/web/views/cursor-overlay.ts'
-import { bindSharedComposer, sharedComposer, type SharedComposerClient, type SharedPresence } from '../src/web/views/shared-composer.ts'
+import { bindWhenShared } from '../src/web/views/composer-presence.ts'
+import type { SharedComposerClient } from '../src/web/views/shared-composer.ts'
 
 /**
  * The shared composer (plan invite-collab C7): who it binds for, how two editors converge through the drafts CRDT, how
@@ -161,15 +160,6 @@ describe('the shared composer decides when to bind', () => {
     dom.form.remove()
   })
 
-  it('is the mount the thread view calls, with the thread id as its one argument', () => {
-    // Exactly lead hunk H1: the page's own `Message.UpdatedDraft`, put on the textarea and dispatched like any message.
-    const SharedComposer = sharedComposer({ updated: H1Message.UpdatedDraft })
-    const action: MountAction<ThreadViewMessage> = SharedComposer({ threadId: 'thread-1' })
-    assert.strictEqual(action.name, 'SharedComposer')
-    assert.deepStrictEqual(action.args, { threadId: 'thread-1' })
-    assert.strictEqual(typeof action.f, 'function')
-  })
-
   it.layer(database, { excludeTestServices: true })(it => {
     it.effect(
       'two browsers type into one thread, converge, see each other’s caret, and Send clears both fields',
@@ -193,7 +183,7 @@ describe('the shared composer decides when to bind', () => {
             dom.field.value = message.value
           }
           yield* Effect.forkScoped(
-            bindSharedComposer({
+            bindWhenShared({
               client: aliceClient,
               threadId: 'thread-1',
               field: alice.field,
@@ -204,7 +194,7 @@ describe('the shared composer decides when to bind', () => {
             }),
           )
           yield* Effect.forkScoped(
-            bindSharedComposer({
+            bindWhenShared({
               client: bobClient,
               threadId: 'thread-1',
               field: bob.field,

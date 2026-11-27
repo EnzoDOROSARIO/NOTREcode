@@ -88,8 +88,13 @@ const devConfig = (options: {
   readonly enable: ReadonlyArray<string>
   readonly modelsAccounts: ReadonlyArray<Account> | undefined
   readonly defaultModel: string | undefined
+  /** A second browser participant for co-editing proofs: its own server token, never the local identity. */
+  readonly secondParticipant?: string | undefined
+  /** `presence.heartbeatMillis`: a test wants two watchers listed within a second instead of ten. */
+  readonly presenceHeartbeatMillis?: number | undefined
 }) => {
   const builtin: Record<string, unknown> = Object.fromEntries(options.enable.map(id => [id, { enabled: true }]))
+  if (options.presenceHeartbeatMillis !== undefined) builtin.presence = { config: { heartbeatMillis: options.presenceHeartbeatMillis } }
   if (options.reviewMode !== undefined) builtin.reviews = { config: { mode: options.reviewMode } }
   if (options.modelsAccounts !== undefined) builtin.models = { config: { accounts: options.modelsAccounts } }
   if (options.defaultModel !== undefined) builtin['agent-loop'] = { config: { defaultModel: options.defaultModel } }
@@ -99,7 +104,12 @@ const devConfig = (options: {
     server: {
       host: '127.0.0.1',
       port: options.serverPort,
-      tokens: [{ token: 'secret:WEB_DEV_TOKEN', participant: { ...devParticipant } }],
+      tokens: [
+        { token: 'secret:WEB_DEV_TOKEN', participant: { ...devParticipant } },
+        ...(options.secondParticipant === undefined
+          ? []
+          : [{ token: 'secret:WEB_SECOND_TOKEN', participant: { id: options.secondParticipant, kind: 'human' as const } }]),
+      ],
       expose: [...webExpose],
     },
     approvals: { mode: 'ask' },
@@ -155,19 +165,37 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
     })
   // `MAOCODE_WEB_ENABLE=members,…` turns built-ins that are off by default on for this session.
   const enable = yield* listOf('MAOCODE_WEB_ENABLE')
+  // Co-editing proofs open a second browser as another person: `MAOCODE_WEB_SECOND_PARTICIPANT=<id>` with its token, and
+  // `MAOCODE_WEB_PRESENCE_HEARTBEAT` so both watchers are listed within a second.
+  const secondParticipant = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_WEB_SECOND_PARTICIPANT')))
+  const secondToken = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_WEB_SECOND_TOKEN')))
+  const presenceHeartbeatMillis = Option.getOrUndefined(yield* Config.option(Config.Int('MAOCODE_WEB_PRESENCE_HEARTBEAT')))
+  if ((secondParticipant === undefined) !== (secondToken === undefined))
+    return yield* Effect.die('MAOCODE_WEB_SECOND_PARTICIPANT and MAOCODE_WEB_SECOND_TOKEN go together')
   yield* fs.writeFileString(
     configFile,
-    `${JSON.stringify(devConfig({ serverPort: options.serverPort, reviewMode: options.reviewMode, enable, modelsAccounts: options.modelsAccounts, defaultModel: options.defaultModel }), null, 2)}\n`,
+    `${JSON.stringify(
+      devConfig({
+        serverPort: options.serverPort,
+        reviewMode: options.reviewMode,
+        enable,
+        modelsAccounts: options.modelsAccounts,
+        defaultModel: options.defaultModel,
+        secondParticipant,
+        presenceHeartbeatMillis,
+      }),
+      null,
+      2,
+    )}\n`,
   )
   // `loadConfig` and `layerEnvSecrets` read the Effect ConfigProvider: these values take precedence over the environment.
-  const devEnvironment = ConfigProvider.layerAdd(
-    ConfigProvider.fromEnvRecord({
-      MAOCODE_HOME: home,
-      MAOCODE_SECRET_WEB_DEV_TOKEN: token,
-      ...(options.profile === undefined ? {} : { MAOCODE_PROFILE: options.profile }),
-    }),
-    { asPrimary: true },
-  )
+  const environment = new Map<string, string>([
+    ['MAOCODE_HOME', home],
+    ['MAOCODE_SECRET_WEB_DEV_TOKEN', token],
+  ])
+  if (secondToken !== undefined) environment.set('MAOCODE_SECRET_WEB_SECOND_TOKEN', secondToken)
+  if (options.profile !== undefined) environment.set('MAOCODE_PROFILE', options.profile)
+  const devEnvironment = ConfigProvider.layerAdd(ConfigProvider.fromEnvRecord(Object.fromEntries(environment)), { asPrimary: true })
   const scriptedTurns = yield* loadScriptedTurns
   const extraPlugins = yield* devPlugins
 
@@ -200,11 +228,17 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
           ...(shared.plugins ?? []),
           {
             name: 'maocode-dev-boot',
-            transformIndexHtml: async () => [
-              { tag: 'meta', attrs: { name: 'maocode-ws', content: wsUrl }, injectTo: 'head' },
-              { tag: 'meta', attrs: { name: 'maocode-server', content: wsUrl.replace(/^ws/, 'http') }, injectTo: 'head' },
-              { tag: 'meta', attrs: { name: 'maocode-token', content: token }, injectTo: 'head' },
-            ],
+            // `?as=<participant>` opens the page as the configured second participant: a co-editing proof uses one browser
+            // per person against one kernel, without a login flow in the dev entry.
+            transformIndexHtml: async (_html, ctx) => {
+              const requested = ctx.originalUrl === undefined ? '' : (new URL(ctx.originalUrl, 'http://dev').searchParams.get('as') ?? '')
+              const pageToken = secondParticipant !== undefined && secondToken !== undefined && requested === secondParticipant ? secondToken : token
+              return [
+                { tag: 'meta', attrs: { name: 'maocode-ws', content: wsUrl }, injectTo: 'head' },
+                { tag: 'meta', attrs: { name: 'maocode-server', content: wsUrl.replace(/^ws/, 'http') }, injectTo: 'head' },
+                { tag: 'meta', attrs: { name: 'maocode-token', content: pageToken }, injectTo: 'head' },
+              ]
+            },
           },
         ],
         server: {

@@ -9,7 +9,7 @@ import {
   threadsCreate,
 } from '@maocode/threads/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
-import { Command, Subscription, type Update } from 'foldkit'
+import { Command, Mount, Subscription, type Update } from 'foldkit'
 import type { Html, HtmlBuilder } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
@@ -818,16 +818,29 @@ const timelineView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
   )
 }
 
-const SendStyle = ButtonStyles.iconSquare
-const StopStyle = ButtonStyles.iconSquare
+const IconSquareStyle = ButtonStyles.iconSquare
+
+/**
+ * The thread's shared composer: a shim that loads presence on mount, and the CRDT binder (drafts + Yjs) only once two
+ * people watch (plan invite-collab C7/H1), so the first load pays neither.
+ */
+const SharedComposer = Mount.defineStream('SharedComposer', {
+  args: { threadId: Schema.String },
+  messages: [Message.UpdatedDraft],
+  execute: ({ element, threadId }) =>
+    Stream.unwrap(
+      Effect.map(
+        Effect.promise(() => import('./composer-presence.ts')),
+        gate => gate.compose({ element, threadId, updated: Message.UpdatedDraft }),
+      ),
+    ),
+})
 
 const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html =>
   h.div(
     [],
     [
-      model.error === ''
-        ? h.p([h.Id(scopedId('thread-error'))], [])
-        : h.p([h.Id(scopedId('thread-error')), h.Class(inlineError), h.Role('alert')], [model.error]),
+      model.error === '' ? null : h.p([h.Id(scopedId('thread-error')), h.Class(inlineError), h.Role('alert')], [model.error]),
       Attachments.tray(model.pending, index => Message.RemovedFile({ index }), h),
       h.form(
         [
@@ -843,7 +856,7 @@ const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
             {
               label: 'Attach files',
               icon: icon('attach', h, '2xs'),
-              style: StopStyle,
+              style: IconSquareStyle,
               disabled: model.busy || model.pending.length >= maxPending,
               onClick: Message.PickFiles(),
               attributes: { button: [h.Id(scopedId('attach')), h.Class(classes(styles.interrupt, phoneTargets))] },
@@ -864,6 +877,15 @@ const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
               return Option.some(model.busy && (modifiers.metaKey || modifiers.ctrlKey) ? Message.SubmittedNow() : Message.Submitted({}))
             }),
           ]),
+          // Keyed by thread: the mount starts when a thread opens and restarts when another one shows, and its element is
+          // the caret overlay's container (the shared-draft binder draws the other people's carets there).
+          model.threadId === ''
+            ? null
+            : h.keyed('div')(
+                model.threadId,
+                [h.DataAttribute('part', 'composer-cursors'), h.AriaHidden(true), h.OnMount(SharedComposer({ threadId: model.threadId }))],
+                [],
+              ),
           h.div(
             [h.Class(classes(styles.composerBar, phoneTargets))],
             model.busy
@@ -872,7 +894,7 @@ const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
                     {
                       label: 'Stop',
                       icon: icon('stop', h, '2xs'),
-                      style: StopStyle,
+                      style: IconSquareStyle,
                       disabled: model.runId === '',
                       onClick: Message.Interrupt(),
                       attributes: { button: [h.Id(scopedId('interrupt')), h.Class(styles.interrupt)] },
@@ -883,7 +905,7 @@ const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
                     {
                       label: 'Interrupt and send now (⌘/Ctrl+Enter)',
                       icon: icon('now', h, '2xs'),
-                      style: StopStyle,
+                      style: IconSquareStyle,
                       disabled: model.draft.trim() === '' || model.runId === '',
                       onClick: Message.SubmittedNow(),
                       attributes: { button: [h.Id(scopedId('steer-now')), h.Class(styles.interrupt)] },
@@ -895,7 +917,7 @@ const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
                       label: 'Steer at the next step (Enter)',
                       icon: icon('steer', h),
                       type: 'submit',
-                      style: SendStyle,
+                      style: IconSquareStyle,
                       disabled: model.draft.trim() === '' || model.runId === '',
                       attributes: { button: [h.Id(scopedId('send')), h.Class(styles.send)] },
                     },
@@ -908,7 +930,7 @@ const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
                       label: 'Send',
                       icon: icon('send', h),
                       type: 'submit',
-                      style: SendStyle,
+                      style: IconSquareStyle,
                       disabled: model.draft.trim() === '' && model.pending.length === 0,
                       attributes: { button: [h.Id(scopedId('send')), h.Class(styles.send)] },
                     },
