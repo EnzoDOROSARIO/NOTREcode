@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { ThreadSearchHit } from '@maocode/threads/contracts'
 import { shellActions } from '../src/web/shell-actions.ts'
-import { Palette } from '../src/web/views/palette.ts'
+import { Palette, type PaletteContext } from '../src/web/views/palette.ts'
 import { type PaletteTool, toolFormFor } from '../src/web/views/palette-tools.ts'
 import { PaletteTools } from '../src/web/views/palette-tools-body.ts'
 
@@ -21,7 +21,7 @@ const hit = (id: string, title: string): ThreadSearchHit => ({
   matches: 1,
 })
 
-const context = {
+const context: PaletteContext = {
   threadId: 't1',
   runId: 'run-1',
   busy: true,
@@ -31,7 +31,7 @@ const context = {
   composerOpen: true,
   canSend: false,
   canAttach: false,
-  pluginPanels: ['processes'] as ReadonlyArray<string>,
+  pluginPanels: ['processes'],
 }
 
 /** The palette's rows with the shell actions loaded, as the page has them from right after boot. */

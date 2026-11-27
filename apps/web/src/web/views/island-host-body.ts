@@ -104,7 +104,7 @@ export const hostedIsland = (options: { readonly id: string; readonly panel: boo
   })
   return {
     ...adapter,
-    panelRequest: (message: unknown) =>
+    panelRequest: (message: Schema.Json) =>
       Option.map(decodeMessage(message), decoded => ({ kind: decoded.kind, params: decoded.params })).pipe(Option.getOrUndefined),
   }
 }

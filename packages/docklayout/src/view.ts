@@ -524,7 +524,7 @@ export const makeView = <R>(registry: Registry<R>) => {
       slotId: `wb-${options.instance}`,
       h,
       wrap: message => {
-        const request = body.panelRequest?.(message)
+        const request = Schema.is(Schema.Json)(message) ? body.panelRequest?.(message) : undefined
         return request === undefined
           ? Message.GotBodyMessage({ instance: options.instance, body: options.key, input: options.input, message })
           : Message.OpenedPanel(request)
